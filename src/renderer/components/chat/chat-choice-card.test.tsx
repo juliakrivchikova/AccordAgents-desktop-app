@@ -4,7 +4,7 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
 import type { ChatMessage, ChatPendingChoice } from "../../../shared/types";
-import { ChatAnsweredCardsProvider } from "./chat-answered-cards";
+import { ChatAnsweredCardsProvider, useCardSettleClass } from "./chat-answered-cards";
 import { ChatChoiceCard } from "./chat-choice-card";
 import { formatChatTime } from "./chat-format";
 
@@ -107,24 +107,28 @@ test("her own answer and a note are written in one field with the composer's rou
 test("an answered card's line settles in as it is answered, and stands at once when its row comes back or the chat is opened with it", () => {
   const asked: ChatAwaitingItem[] = [{ kind: "choice", id: "choice:m1", askedAt: "", message: { id: "m1" } as ChatMessage, choice: ASKED }];
   const none: ChatAwaitingItem[] = [];
-  const view = (items: ChatAwaitingItem[], line: boolean) => (
-    <ChatAnsweredCardsProvider items={items}>
-      {line && <ChatChoiceCard choice={{ ...ASKED, status: "selected", selectedOptionId: "o1" }} requesterLabel="@taylor" submitting={false} onConfirm={() => undefined} />}
-    </ChatAnsweredCardsProvider>
-  );
+  let moves = false;
+  const Line = (): null => {
+    moves = useCardSettleClass(ASKED.id) !== "";
+    return null;
+  };
+  const view = (items: ChatAwaitingItem[], line: boolean) => <ChatAnsweredCardsProvider items={items}>{line && <Line />}</ChatAnsweredCardsProvider>;
   test.mock.timers.enable({ apis: ["setTimeout"] });
   try {
     let renderer: ReturnType<typeof create> | undefined;
-    const settles = (): boolean => renderer!.root.findByType("section").props.className.includes("ui-motion-rise");
     act(() => { renderer = create(view(none, true)); });
-    assert.equal(settles(), false, "the chat opened with it");
+    assert.equal(moves, false, "the chat opened with it");
     act(() => renderer!.update(view(asked, false)));
     act(() => renderer!.update(view(none, true)));
-    assert.equal(settles(), true, "answered above the composer");
-    act(() => test.mock.timers.tick(1000));
+    assert.equal(moves, true, "answered above the composer");
     act(() => renderer!.update(view(none, false)));
     act(() => renderer!.update(view(none, true)));
-    assert.equal(settles(), false, "scrolled away and back");
+    assert.equal(moves, false, "scrolled away and back at once");
+    act(() => renderer!.update(view(asked, false)));
+    act(() => renderer!.update(view(none, false)));
+    act(() => test.mock.timers.tick(1000));
+    act(() => renderer!.update(view(none, true)));
+    assert.equal(moves, false, "its row came long after the answer");
   } finally {
     test.mock.timers.reset();
   }

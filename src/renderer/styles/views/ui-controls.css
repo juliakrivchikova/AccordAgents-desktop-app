@@ -132,6 +132,8 @@
   padding: 2px;
   border-radius: var(--ui-radius-8);
   background: var(--ui-bg-subtle);
+  /* The sliding ground stays under every tab's words, not only its own. */
+  isolation: isolate;
 }
 
 :is(.artifact-list-tabs) {
@@ -142,7 +144,6 @@
   display: inline-flex;
   height: var(--ui-control-xs);
   position: relative;
-  isolation: isolate;
   align-items: center;
   gap: 6px;
   padding: 0 10px;

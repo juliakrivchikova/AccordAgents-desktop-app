@@ -408,8 +408,11 @@ export function claudeToolSurfaceNow(surface: AgentToolSurface, response: Record
     mcpServers: surface.mcpServers.map((server) => {
       const record = live.get(server.name);
       if (!record) return server;
-      const toolCount = Array.isArray(record.tools) ? record.tools.length : 0;
-      return { ...server, status: stringField(record, "status") ?? server.status, ...(toolCount ? { toolCount } : {}) };
+      const { toolCount: before, ...rest } = server;
+      const status = stringField(record, "status") ?? server.status;
+      // A server that is not connected any more has no tools to count.
+      const toolCount = status === "connected" ? (Array.isArray(record.tools) && record.tools.length) || before : undefined;
+      return { ...rest, status, ...(toolCount ? { toolCount } : {}) };
     })
   }) ?? surface;
 }

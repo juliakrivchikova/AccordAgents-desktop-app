@@ -381,7 +381,10 @@ export class ClaudeProcess {
         state.controlWaiters.set(requestId, finish);
         signal?.addEventListener("abort", onAbort, { once: true });
       });
-    const followPendingServers = followClaudePendingServers(state.toolContext, askControl, () => !closed && child.exitCode === null && !child.killed);
+    const followPendingServers = followClaudePendingServers(state.toolContext, askControl, () => !closed && child.exitCode === null && !child.killed, (surface) => {
+      // A reply still open brings it with its end.
+      if (state.replies.length === 0 && state.sessionId) state.onToolSurfaceChanged?.(surface, state.sessionId);
+    });
     const entry: WarmAgentEntry = {
       key,
       scopeKey,
@@ -456,6 +459,9 @@ export class ClaudeProcess {
         }
         if (claude?.onBackgroundTasksChanged) {
           state.onBackgroundTasksChanged = claude.onBackgroundTasksChanged;
+        }
+        if (claude?.onToolSurfaceChanged) {
+          state.onToolSurfaceChanged = claude.onToolSurfaceChanged;
         }
         return new Promise<ParticipantRunResult>((resolve, reject) => {
           const reply = newClaudeWarmReply({

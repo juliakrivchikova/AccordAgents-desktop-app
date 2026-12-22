@@ -14,7 +14,7 @@ import { NativeProcessUnavailableError } from "../../nativeProcess";
 import { consumeOneTimePermissionApprovals, oneTimePermissionApprovalsForParticipant } from "../approvals/permissionGrants";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
-import { updateParticipantToolSurface } from "../members/toolSurfaces";
+import { saveLateToolSurface, updateParticipantToolSurface } from "../members/toolSurfaces";
 import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { missingRunFolderText, startFailedOnMissingPath } from "../host/runFolders";
 import { claudeMemberMode, cliParticipantWithHost, lockParticipantRoleVersion, participantForRun, upsertSession } from "../members/identity";
@@ -613,6 +613,7 @@ export class ParticipantTurn {
           byUser: triggerMessage.role === "user",
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
+          onToolSurfaceChanged: (surface, sessionId) => saveLateToolSurface(this.chat, this.deps, { conversationId: conversation.id, participantId: participant.id, sessionId }, surface),
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,

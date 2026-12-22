@@ -1,11 +1,12 @@
-import { clipboard, Menu, type BrowserWindow, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { clipboard, Menu, type BrowserWindow, type HandlerDetails, type LoadURLOptions, type MenuItemConstructorOptions, type WebContents } from "electron";
 import { browserSite, isBrowserPageUrl, isLocalHost, type BrowserShortcut } from "../../../shared/browser";
 import { showNewWindow, showOnCreate } from "../backgroundTestCopy";
 
 /** What a page asks of the browser around it. */
 export interface PageHost {
   window(): BrowserWindow | undefined;
-  openTab(url: string, options?: { background?: boolean }): void;
+  /** `request`: what the page sends along, a form's fields for one. */
+  openTab(url: string, options?: { background?: boolean; request?: LoadURLOptions }): void;
   closeTab(): void;
   openOutside(url: string): void;
   /** Whether a member acts on the page now. */
@@ -32,14 +33,26 @@ function keepToPages(contents: WebContents): void {
   });
 }
 
+/** What a page's link or form sends to the new tab it opens. */
+function requestOf({ referrer, postBody }: HandlerDetails): LoadURLOptions {
+  return {
+    ...(referrer.url ? { httpReferrer: referrer } : {}),
+    ...(postBody ? {
+      postData: postBody.data as LoadURLOptions["postData"],
+      extraHeaders: `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ""}`
+    } : {})
+  };
+}
+
 /** `window.open` with a size (a sign-in's window) gets a real window, which
  *  the page that opened it can talk to; any other new page is a new tab. */
 function openWindows(contents: WebContents, host: PageHost): void {
-  contents.setWindowOpenHandler(({ url, disposition }) => {
+  contents.setWindowOpenHandler((details) => {
+    const { url, disposition } = details;
     if (disposition === "new-window" && (isBrowserPageUrl(url) || url === "")) {
       return { action: "allow", overrideBrowserWindowOptions: { show: showOnCreate(), autoHideMenuBar: true } };
     }
-    if (isBrowserPageUrl(url)) host.openTab(url, { background: disposition === "background-tab" });
+    if (isBrowserPageUrl(url)) host.openTab(url, { background: disposition === "background-tab", request: requestOf(details) });
     return { action: "deny" };
   });
   contents.on("did-create-window", (window) => {
@@ -62,7 +75,8 @@ function openWindows(contents: WebContents, host: PageHost): void {
 function pageShortcuts(contents: WebContents, host: PageHost): void {
   contents.on("before-input-event", (event, input) => {
     const command = process.platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
-    if (input.type !== "keyDown" || !command || input.alt) return;
+    // A member's keys are for the page: they never close the User's tab.
+    if (input.type !== "keyDown" || !command || input.alt || host.memberActs()) return;
     const actions: Record<string, () => void> = input.shift
       ? { KeyB: () => host.shortcut("toggle-panel"), KeyS: () => host.shortcut("pick-element"), KeyR: () => contents.reloadIgnoringCache() }
       : {

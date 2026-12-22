@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { BrowserWindow, Rectangle } from "electron";
+import type { BrowserWindow, LoadURLOptions, Rectangle } from "electron";
 import {
   browserAddress, browserSiteFromInput,
   type BrowserChatState, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserPreferences, type BrowserPreferencesUpdate,
@@ -9,6 +9,7 @@ import { browserSession, clearBrowsingData } from "./browserSession";
 import { BrowserStore, type StoredTab } from "./browserStore";
 import { BrowserTab } from "./browserTab";
 import { DevServers } from "./devServers";
+import { devServerCommandLine } from "./launchConfig";
 import { PageControl } from "./pageControl";
 
 /** The width a card's picture of a page is kept at: twice the card's own. */
@@ -22,6 +23,8 @@ export interface BrowserServiceDependencies {
   emit(event: BrowserEvent): void;
   /** The folder a chat works in: its project, else the chat's own. */
   projectRoot(conversationId: string): Promise<string>;
+  /** The chat's own folder, which goes with it. */
+  chatFolder(conversationId: string): string;
   openOutside(url: string): void;
   log(event: string, payload: Record<string, unknown>): void;
 }
@@ -47,9 +50,7 @@ export class BrowserService {
   constructor(private readonly deps: BrowserServiceDependencies) {
     this.store = new BrowserStore(deps.dataDir, deps.log);
     this.devServers = new DevServers((root) => {
-      for (const conversationId of this.serverViewers.get(root) ?? []) {
-        void this.emitServers(conversationId).catch((error: Error) => deps.log("browser.servers-not-shown", { message: error.message }));
-      }
+      void this.emitServers(root).catch((error: Error) => deps.log("browser.servers-not-shown", { message: error.message }));
     });
   }
 
@@ -62,6 +63,8 @@ export class BrowserService {
 
   setSlot(slot: BrowserSlot | undefined): void {
     this.slot = slot;
+    // An element is picked on a page the User sees.
+    if (this.picking && this.picking.conversationId !== slot?.conversationId) this.picking.stop.abort();
     this.layout();
   }
 
@@ -133,9 +136,9 @@ export class BrowserService {
     return tabs.find((tab) => tab.id === activeTabId);
   }
 
-  addTab(conversationId: string, url: string, options: { background?: boolean } = {}): BrowserTab {
+  addTab(conversationId: string, url: string, options: { background?: boolean; request?: LoadURLOptions } = {}): BrowserTab {
     const chat = this.chat(conversationId);
-    const tab = this.makeTab(conversationId, { id: randomUUID(), url, title: "" });
+    const tab = this.makeTab(conversationId, { id: randomUUID(), url, title: "" }, options.request);
     const at = chat.tabs.findIndex((item) => item.id === chat.activeTabId);
     chat.tabs.splice(at + 1, 0, tab);
     if (!options.background || !chat.activeTabId) chat.activeTabId = tab.id;
@@ -183,19 +186,21 @@ export class BrowserService {
     for (const viewers of this.serverViewers.values()) viewers.delete(conversationId);
     void this.store.forgetChat(conversationId).catch((error: Error) => this.deps.log("browser.pictures-not-removed", { message: error.message }));
     // Its own folder goes with it, and the servers started there; a project's are other chats' too.
-    void this.projectRoot(conversationId).then((root) => this.devServers.stopAll(root))
+    void this.devServers.stopAll(this.chatFolder(conversationId))
       .catch((error: Error) => this.deps.log("browser.servers-not-stopped", { message: error.message }));
   }
 
   // --- pictures of pages for the chat's cards --------------------------------
 
-  /** `url`: the address its card names, when the page may have changed its own since. */
-  async keepPicture(conversationId: string, tab: BrowserTab, url = tab.pageUrl()): Promise<void> {
-    if (!url || tab.state().problem) return;
+  /** `shown`: the address its card names and which of the tab's pages that was. */
+  async keepPicture(conversationId: string, tab: BrowserTab, shown: { url: string; page: number }): Promise<void> {
+    const isThere = (): boolean => tab.started() && tab.pageNumber() === shown.page && tab.pageUrl() === shown.url && !tab.state().problem;
+    if (!isThere()) return;
     const image = await this.control(tab).picture();
     // Of a chat deleted meanwhile, nothing is kept.
-    if (image.isEmpty() || !this.chats.has(conversationId)) return;
-    await this.store.savePicture(conversationId, url, image.resize({ width: CARD_PICTURE_WIDTH, quality: "best" }).toJPEG(CARD_PICTURE_QUALITY));
+    if (image.isEmpty() || !isThere() || !this.chats.has(conversationId)) return;
+    await this.store.savePicture(conversationId, shown.url, image.resize({ width: CARD_PICTURE_WIDTH, quality: "best" }).toJPEG(CARD_PICTURE_QUALITY));
+    this.deps.emit({ type: "picture", conversationId, url: shown.url });
   }
 
   picture(conversationId: string, url: string): Promise<string | undefined> {
@@ -206,6 +211,10 @@ export class BrowserService {
 
   projectRoot(conversationId: string): Promise<string> {
     return this.deps.projectRoot(conversationId);
+  }
+
+  chatFolder(conversationId: string): string {
+    return this.deps.chatFolder(conversationId);
   }
 
   async servers(conversationId: string): Promise<BrowserDevServers> {
@@ -219,7 +228,13 @@ export class BrowserService {
     const root = await this.projectRoot(conversationId);
     switch (command.type) {
       case "start": {
-        const { url, ready } = await this.devServers.start(root, await this.devServers.find(root, command.name));
+        const server = await this.devServers.find(root, command.name);
+        // The file may have changed since the User read it: what she saw is what runs.
+        if (devServerCommandLine(server, root) !== command.command) {
+          await this.emitServers(root);
+          throw new Error(`The command of "${command.name}" has changed. Look at it, then start it.`);
+        }
+        const { url, ready } = await this.devServers.start(root, server);
         // One that ended before it answered says why in the list; its chat may be gone too.
         void ready.then((up) => up && this.chats.has(conversationId) ? this.command(conversationId, { type: "open", address: url, reuseTab: true }) : undefined)
           .catch((error: Error) => this.deps.log("browser.server-page-not-opened", { message: error.message }));
@@ -282,10 +297,11 @@ export class BrowserService {
     return chat;
   }
 
-  private makeTab(conversationId: string, stored: StoredTab): BrowserTab {
+  private makeTab(conversationId: string, stored: StoredTab, request?: LoadURLOptions): BrowserTab {
     const tab: BrowserTab = new BrowserTab({
       ...stored,
-      session: browserSession(this.store.preferences.keepCookies),
+      request,
+      session: () => browserSession(this.store.preferences.keepCookies),
       onChanged: () => { this.emitTabs(conversationId); this.layout(); },
       onNavigated: () => this.remember(conversationId),
       host: {
@@ -315,8 +331,11 @@ export class BrowserService {
     if (this.chats.has(conversationId)) this.deps.emit({ type: "tabs", state: this.state(conversationId) });
   }
 
-  private async emitServers(conversationId: string): Promise<void> {
-    this.deps.emit({ type: "servers", conversationId, servers: await this.servers(conversationId) });
+  private async emitServers(root: string): Promise<void> {
+    const viewers = this.serverViewers.get(root);
+    if (!viewers?.size) return;
+    const servers = await this.devServers.list(root);
+    for (const conversationId of viewers) this.deps.emit({ type: "servers", conversationId, servers });
   }
 
   private remember(conversationId: string): void {
@@ -351,13 +370,8 @@ export class BrowserService {
   private reopenTabs(): void {
     this.picking?.stop.abort();
     this.shown = undefined;
-    for (const [conversationId, chat] of this.chats) {
-      chat.tabs = chat.tabs.map((tab) => {
-        const { id, url, title } = tab.state();
-        tab.close();
-        return this.makeTab(conversationId, { id, url, title });
-      });
-      this.emitTabs(conversationId);
+    for (const { tabs } of this.chats.values()) {
+      for (const tab of tabs) tab.restart();
     }
     this.layout();
   }
@@ -372,6 +386,8 @@ export class BrowserService {
     const picking = { conversationId, tab, stop: new AbortController() };
     this.picking = picking;
     this.deps.emit({ type: "picking", conversationId, active: true });
+    // Escape ends it: the keyboard goes to the page.
+    tab.contents().focus();
     try {
       const element = await this.control(tab).pickElement(picking.stop.signal);
       if (!element) return;
@@ -383,7 +399,7 @@ export class BrowserService {
       if (!picking.stop.signal.aborted) throw error;
     } finally {
       if (this.picking === picking) this.picking = undefined;
-      this.deps.emit({ type: "picking", conversationId, active: false });
+      if (this.picking?.conversationId !== conversationId) this.deps.emit({ type: "picking", conversationId, active: false });
     }
   }
 }

@@ -2,8 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from "react-dom";
 import { CheckIcon, CaretDownIcon } from "@phosphor-icons/react";
 
-import { usePresence } from "@/components/ui/use-presence";
-
 /**
  * One quiet control of a sessions-view composer and its own small menu, the
  * way Claude's desktop app, Codex and T3 Code put the model, the effort and
@@ -77,14 +75,13 @@ export function ComposerMenu(props: {
     props.onOpenChange?.(next);
   };
   const triggerRef = useRef<HTMLButtonElement>(null);
-  // Closed, the menu fades out where it stands before it goes.
-  const { mounted, ref: menuRef } = usePresence<HTMLDivElement>(open);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<MenuPlace>();
   const width = props.width ?? 300;
 
   useLayoutEffect(() => {
     if (!open) {
-      if (!mounted) setPlace(undefined);
+      setPlace(undefined);
       return;
     }
     let hadTriggerSize = false;
@@ -144,7 +141,7 @@ export function ComposerMenu(props: {
       window.removeEventListener("scroll", onScroll, true);
       observer?.disconnect();
     };
-  }, [open, mounted, props.align, width]);
+  }, [open, props.align, width]);
 
   useEffect(() => {
     if (!open || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
@@ -209,8 +206,8 @@ export function ComposerMenu(props: {
   };
 
   // Over a modal window: placed from its inside, whatever its own transform.
-  const modal = mounted ? modalOf(triggerRef.current) : undefined;
-  const menu = mounted ? (
+  const modal = open ? modalOf(triggerRef.current) : undefined;
+  const menu = open ? (
     <div
       ref={menuRef}
       tabIndex={-1}
@@ -218,7 +215,6 @@ export function ComposerMenu(props: {
       role="menu"
       aria-label={props.title}
       data-testid={`${props.testId}-menu`}
-      data-state={open ? "open" : "closed"}
       data-side={place?.bottom === undefined ? "bottom" : "top"}
       style={{
         ...(modal ? { position: "absolute" as const } : {}),

@@ -1,4 +1,6 @@
+import { homedir } from "node:os";
 import type { BrowserColorScheme, BrowserCommand, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserViewport } from "../../../shared/browser";
+import { expandHomeFolder } from "../../../shared/localFilePath";
 import { boolean, fields, finite, oneOf, optional, string } from "./inputFields";
 
 /** What the window asks of the browser, checked before anything acts on it. */
@@ -10,6 +12,11 @@ export function readConversationId(value: unknown): string {
   const id = string(value, "conversationId");
   if (!/^[\w-]+$/.test(id)) throw new Error("\"conversationId\" is not a chat's id.");
   return id;
+}
+
+/** An address as typed or named, with the home folder where it says `~`. */
+export function readAddress(value: unknown, name: string): string {
+  return expandHomeFolder(string(value, name).trim(), homedir());
 }
 
 export function readViewport(value: unknown): BrowserViewport | undefined {
@@ -30,10 +37,10 @@ function readColorScheme(value: unknown): BrowserColorScheme | undefined {
 export function readBrowserCommand(value: unknown): BrowserCommand {
   const request = fields(value);
   switch (request.type) {
-    case "new-tab": return { type: "new-tab", ...(request.url === undefined ? {} : { url: string(request.url, "url") }) };
+    case "new-tab": return { type: "new-tab", ...(request.url === undefined ? {} : { url: readAddress(request.url, "url") }) };
     case "close-tab":
     case "select-tab": return { type: request.type, tabId: string(request.tabId, "tabId") };
-    case "open": return { type: "open", address: string(request.address, "address"), reuseTab: request.reuseTab === true };
+    case "open": return { type: "open", address: readAddress(request.address, "address"), reuseTab: request.reuseTab === true };
     case "viewport": return { type: "viewport", viewport: readViewport(request.viewport) };
     case "color-scheme": return { type: "color-scheme", colorScheme: readColorScheme(request.colorScheme) };
     case "back":
@@ -51,8 +58,8 @@ export function readBrowserCommand(value: unknown): BrowserCommand {
 export function readServerCommand(value: unknown): BrowserServerCommand {
   const request = fields(value);
   switch (request.type) {
-    case "start":
-    case "stop": return { type: request.type, name: string(request.name, "name") };
+    case "start": return { type: "start", name: string(request.name, "name"), command: string(request.command, "command") };
+    case "stop": return { type: "stop", name: string(request.name, "name") };
     case "auto-verify": return { type: "auto-verify", enabled: boolean(request.enabled, "enabled") };
     case "stop-all":
     case "create-config": return { type: request.type };

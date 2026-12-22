@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import test from "node:test";
 import { chatToolPermissionCoveredByScopes, chatToolPermissionScope, type ChatToolPermissionScope } from "../../../shared/toolPermissionScope";
-import { devServerCommandLine, launchConfigFor, parseLaunchConfig, withAutoVerify } from "./launchConfig";
+import { devServerCommandLine, launchConfigFor, mayMovePort, onPort, parseLaunchConfig, withAutoVerify } from "./launchConfig";
 
-const ROOT = "/project";
+const ROOT = path.resolve("/project");
 const one = (entry: Record<string, unknown>) => parseLaunchConfig(JSON.stringify({ configurations: [{ name: "web", ...entry }] }), ROOT).servers[0]!;
 
 test("a launch.json as editors keep it is read: comments, trailing commas, the project's folder", () => {
@@ -18,15 +19,18 @@ test("a launch.json as editors keep it is read: comments, trailing commas, the p
   }`, ROOT);
   assert.equal(autoVerify, false);
   assert.deepEqual(servers, [
-    { name: "web", port: 4000, command: { file: "npm", args: ["run", "dev"], cwd: "/project/web", env: { DIR: "/project", N: "1" } } },
-    { name: "api", port: 3000, autoPort: true, command: { file: "node", args: ["server.js", "--url", "http://x // not a comment, }"], cwd: "/project", env: {} } }
+    { name: "web", port: 4000, command: { file: "npm", args: ["run", "dev"], cwd: path.join(ROOT, "web"), env: { DIR: ROOT, N: "1" } } },
+    { name: "api", port: 3000, autoPort: true, command: { file: "node", args: ["server.js", "--url", "http://x // not a comment, }"], cwd: ROOT, env: {} } }
   ]);
-  assert.equal(devServerCommandLine(servers[1]!), "node server.js --url 'http://x // not a comment, }'");
+  assert.equal(devServerCommandLine(servers[1]!, ROOT), "node server.js --url 'http://x // not a comment, }'");
 });
 
 test("a server someone else runs is only opened, at its own port", () => {
   assert.deepEqual(one({ url: "https://staging.example.com/app" }), { name: "web", port: 3000, url: "https://staging.example.com/app" });
   assert.deepEqual(one({ url: "http://localhost:8080" }), { name: "web", port: 8080, url: "http://localhost:8080/" });
+  // One that names no port is served on the usual one of its kind.
+  assert.equal(one({ url: "http://localhost" }).port, 80);
+  assert.equal(one({ url: "https://app.localhost/" }).port, 443);
 });
 
 test("the command shown for approval names the variables the file sets, each value as it is", () => {
@@ -38,7 +42,7 @@ test("the command shown for approval names the variables the file sets, each val
   ];
   const saved: ChatToolPermissionScope[] = [{ kind: "commands", prefixes: ["npm run dev"] }];
   for (const [env, line] of lines) {
-    const command = devServerCommandLine(one({ runtimeExecutable: "npm", runtimeArgs: ["run", "dev"], env }));
+    const command = devServerCommandLine(one({ runtimeExecutable: "npm", runtimeArgs: ["run", "dev"], env }), ROOT);
     assert.equal(command, line);
     // Allowed for the chat, the plain command never lets one with variables through.
     const plain = Object.keys(env).length === 0;
@@ -66,6 +70,7 @@ test("what is wrong with the file is said", () => {
     [{ runtimeExecutable: "npm", cwd: "/project-other" }, /outside the project/],
     [{ url: "file:///etc/hosts" }, /must start with http/],
     [{ url: "http://localhost:3000/admin" }, /must have no path/],
+    [{ url: "https://me:secret@staging.example.com" }, /must not hold a name or a password/],
     [{ url: "http://localhost:3000", port: 4000 }, /different ports/]
   ];
   for (const [entry, problem] of entries) assert.throws(() => one(entry), problem, JSON.stringify(entry));
@@ -78,12 +83,44 @@ test("turning autoVerify over leaves the rest of the file as written", () => {
   assert.equal(parseLaunchConfig(off, ROOT).autoVerify, false);
   assert.match(off, /\/\/ mine/);
   assert.equal(withAutoVerify(off, true), off.replace("false", "true"));
+  // Only the file's own setting counts, not a note about it nor a server's field.
+  const noted = `{\n  // "autoVerify": true\n  "configurations": [{ "name": "web", "url": "http://x.dev", "autoVerify": true, }],\n  "autoVerify" /* on */ : true // yes\n}`;
+  assert.equal(withAutoVerify(noted, false), noted.replace("*/ : true", "*/ : false"));
+  assert.deepEqual(JSON.parse(withAutoVerify("{}", false)), { autoVerify: false });
+  assert.throws(() => withAutoVerify("{", true));
+});
+
+test("a file of nothing but unfinished comments and commas is refused at once", () => {
+  const started = performance.now();
+  for (const piece of [",/**/", ",//\n", "\"\\", ", "]) assert.throws(() => parseLaunchConfig(`{"a": [1${piece.repeat(50_000)}`, ROOT), /not valid JSON/);
+  assert.ok(performance.now() - started < 2_000);
+});
+
+test("a server started elsewhere in the project shows where; on another port its own arguments say so", () => {
+  const web = one({ runtimeExecutable: "npm", runtimeArgs: ["run", "dev", "--", "--port", "3000", "-p=3000", "3000"], cwd: "web" });
+  assert.equal(devServerCommandLine(web, ROOT), "cd web && npm run dev -- --port 3000 -p=3000 3000");
+  assert.deepEqual(onPort(web, 3001).command?.args, ["run", "dev", "--", "--port", "3001", "-p=3001", "3000"]);
+});
+
+test("a busy port moves unless the entry forbids it or its script names the port", () => {
+  const packageJson = JSON.stringify({ scripts: { dev: "vite --port 3000", plain: "vite", long: "vite --port 30001" } });
+  const moves = (entry: Record<string, unknown>, file: string | undefined = packageJson) => mayMovePort(one({ runtimeExecutable: "npm", port: 3000, ...entry }), file);
+  assert.equal(moves({ runtimeArgs: ["run", "dev"] }), false);
+  assert.equal(moves({ runtimeArgs: ["run", "dev"], autoPort: true }), true);
+  assert.equal(moves({ runtimeArgs: ["run", "dev", "--", "--port", "3000"] }), true);
+  assert.equal(moves({ runtimeArgs: ["run", "plain"] }), true);
+  assert.equal(moves({ runtimeArgs: ["run", "plain"], autoPort: false }), false);
+  assert.equal(moves({ runtimeArgs: ["run", "long"] }), true);
+  assert.equal(moves({ runtimeArgs: ["run", "missing"] }), false);
+  assert.equal(mayMovePort(one({ runtimeExecutable: "npm", runtimeArgs: ["run", "plain"] }), undefined), false);
+  assert.equal(moves({ runtimeArgs: ["run", "plain"] }, "{ not JSON"), false);
+  assert.equal(moves({ runtimeExecutable: "node", runtimeArgs: ["server.js"] }), true);
 });
 
 test("a first launch.json runs the project's own dev script, on the port it serves", () => {
   const made = (scripts: Record<string, string>, files: string[] = []) => {
     const server = parseLaunchConfig(launchConfigFor(JSON.stringify({ scripts }), files), ROOT).servers[0]!;
-    return `${devServerCommandLine(server)} ${server.port}`;
+    return `${devServerCommandLine(server, ROOT)} ${server.port}`;
   };
   assert.equal(made({ dev: "vite", start: "node ." }), "npm run dev 5173");
   assert.equal(made({ dev: "next dev -p 4100" }, ["pnpm-lock.yaml"]), "pnpm run dev 4100");

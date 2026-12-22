@@ -425,7 +425,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     no used approval cards).
     When and what it approves is between the User and it: the app adds no
     rule. The app's own cards (rights, members, scheduled tasks, sign-ins)
-    stay the User's.
+    stay the User's. A member's site or dev server command in the chat's
+    browser asks by a permission card like its CLI's (`MemberAccess`), so
+    the main session answers those too.
   - It is woken, once per card, when a member doing its task (asked by it, or
     by a member doing one of its tasks) waits on such a card: a line in the
     task's thread with the card's choices (`MainApprovals.chatSaved`, on the

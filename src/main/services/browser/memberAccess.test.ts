@@ -29,7 +29,7 @@ function cards(): { ask: AskUser; asked: string[]; answer(allow: boolean, messag
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 test("the project's own pages and the sites she listed need no card; another site does, however alike", async () => {
-  const access = new MemberAccess({ allowedSites: () => ["linear.app"], askUser: cards().ask });
+  const access = new MemberAccess({ allowedSites: () => ["linear.app"], askUser: cards().ask, allowedInChat: async () => () => false });
   const may = (url: string, actor = member()) => access.mayUse(actor, url, "/project");
   for (const url of ["", "about:blank", "http://localhost:3000/", "http://127.0.0.1:8000/x", "https://www.linear.app/team"]) assert.equal(await may(url), true, url);
   for (const url of ["https://example.com/", "https://linear.app.evil.dev/", "https://linear.app:8443/", "https://localhost.evil.dev/", "http://192.168.1.1/"]) {
@@ -40,6 +40,34 @@ test("the project's own pages and the sites she listed need no card; another sit
     const runPermissions = { ...normalizeChatAgentPermissions(undefined), webAccess };
     assert.equal(await may("https://example.com/", member({ agentMode: "full-access", runPermissions })), webAccess);
   }
+  // Codex's Plan only looks: a page with her sign-ins is asked about.
+  const planning = { ...normalizeChatAgentPermissions(undefined), webAccess: true, cliApprovals: true as const, codexPlanMode: true as const };
+  assert.equal(may("https://example.com/", member({ agentMode: "auto", runPermissions: planning })), false);
+});
+
+test("a dev server's command runs without a card only in a mode that asks before none", async () => {
+  const user = cards();
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const rights = normalizeChatAgentPermissions(undefined);
+  const start = (agentMode: AppMcpActor["agentMode"], runPermissions = rights, signal?: AbortSignal) =>
+    access.requireCommand(member({ agentMode, runPermissions }), "npm run dev", "Start web", signal);
+  await start("auto");
+  await start("full-access");
+  assert.equal(user.asked.length, 0);
+  const denied = { ...rights, shell: { ...rights.shell, rules: [{ action: "deny" as const, match: "prefix" as const, pattern: "rm" }] } };
+  const asks = [start("default"), start("default"), start("auto", { ...rights, cliApprovals: true as const, codexPlanMode: true as const }), start("full-access", denied)];
+  await settled();
+  assert.equal(user.asked.length, asks.length, "one card starts one server");
+  for (const _ of asks) user.answer(true);
+  await Promise.all(asks);
+  // A call given up before its card, or while it is open, starts nothing.
+  await assert.rejects(start("default", rights, AbortSignal.abort()));
+  assert.equal(user.asked.length, asks.length);
+  const given = new AbortController();
+  const waiting = assert.rejects(start("default", rights, given.signal), /aborted/);
+  await settled();
+  given.abort();
+  await waiting;
 });
 
 test("a file opens only inside the project, whatever leads to it; with full access any does", async (t) => {
@@ -49,7 +77,7 @@ test("a file opens only inside the project, whatever leads to it; with full acce
   await mkdir(root);
   await Promise.all([writeFile(path.join(root, "a.html"), ""), writeFile(path.join(dir, "secret.html"), "")]);
   await symlink(path.join(dir, "secret.html"), path.join(root, "link.html"));
-  const access = new MemberAccess({ allowedSites: () => [], askUser: cards().ask });
+  const access = new MemberAccess({ allowedSites: () => [], askUser: cards().ask, allowedInChat: async () => () => false });
   const url = (...parts: string[]) => pathToFileURL(path.join(dir, ...parts)).href;
   assert.equal(await access.mayUse(member(), url("project", "a.html"), root), true);
   for (const outside of [url("secret.html"), url("project", "link.html"), url("project", "missing.html")]) {
@@ -60,7 +88,7 @@ test("a file opens only inside the project, whatever leads to it; with full acce
 
 test("a site allowed once holds for the reply being written, for that member alone", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask });
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
   // Two calls at once share one card.
   const both = Promise.all([access.requirePage(member(), "https://example.com/a", "/p"), access.requirePage(member(), "https://www.example.com/b", "/p")]);
   await settled();
@@ -74,7 +102,7 @@ test("a site allowed once holds for the reply being written, for that member alo
 
 test("the page a tab comes to rest on is the one asked about, again when it moved while User answered", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask });
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
   // An allowed address that leads to another site, which leads to a third one.
   let page = "https://bank.example/";
   const arrival = access.requireArrivedPage(member(), async () => page, "/p");
@@ -97,7 +125,7 @@ test("the page a tab comes to rest on is the one asked about, again when it move
 
 test("a refusal says why; a card given up by its call is asked again by the one waiting on it", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask });
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
   const refused = assert.rejects(access.requirePage(member(), "https://example.com/", "/p"), /did not let you use example\.com in the browser\. Use the docs/);
   await settled();
   user.answer(false, "Use the docs.");
@@ -117,4 +145,18 @@ test("a refusal says why; a card given up by its call is asked again by the one 
   user.answer(false);
   user.answer(true);
   await waiting;
+});
+
+test("a call that waits on another's card ends when it is given up itself", async () => {
+  const user = cards();
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const first = access.requirePage(member(), "https://example.com/", "/p");
+  const second = new AbortController();
+  const given = assert.rejects(access.requirePage(member(), "https://example.com/x", "/p", second.signal), /aborted/);
+  await settled();
+  second.abort();
+  await given;
+  user.answer(true);
+  await first;
+  assert.equal(user.asked.length, 1);
 });

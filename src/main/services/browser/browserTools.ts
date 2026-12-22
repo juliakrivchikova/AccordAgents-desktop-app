@@ -1,31 +1,34 @@
-import { realpath } from "node:fs/promises";
-import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { BROWSER_VIEWPORT_PRESETS, browserAddress, browserSite, type BrowserViewport } from "../../../shared/browser";
+import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../shared/agentPermissions";
+import { BROWSER_VIEWPORT_PRESETS, browserPageAddress, browserSite, type BrowserViewport } from "../../../shared/browser";
 import {
   APP_BROWSER_BATCH_TOOL, APP_BROWSER_COMPUTER_TOOL, APP_BROWSER_FILL_TOOL, APP_BROWSER_LOGS_TOOL, APP_BROWSER_NAVIGATE_TOOL, APP_BROWSER_READ_TOOL,
   APP_BROWSER_RESIZE_TOOL, APP_BROWSER_SCRIPT_TOOL, APP_BROWSER_SERVERS_TOOL, APP_BROWSER_TABS_TOOL, APP_BROWSER_UPLOAD_TOOL, isAppBrowserTool,
   type AppBrowserToolName
 } from "../../../shared/appMcpToolContracts";
 import type { AppMcpActor } from "../appMcp";
-import type { AppBrowserTools, AppToolPart } from "../appMcp/handlerTypes";
-import { isPathInside } from "../repoFile";
+import type { AppBrowserTools, AppToolAnswer, AppToolPart } from "../appMcp/handlerTypes";
+import { resolveRepoFile } from "../repoFile";
+import { abortable } from "./abortable";
 import type { BrowserService } from "./browserService";
 import type { BrowserTab } from "./browserTab";
-import { readViewport } from "./browserRequests";
-import { boolean, fields, finite, oneOf, optional, string, type Fields } from "./inputFields";
+import { readAddress, readViewport } from "./browserRequests";
+import { boolean, fields, finite, given, oneOf, optional, string, whole, within, type Fields } from "./inputFields";
 import { clickModifiers } from "./keyPresses";
-import { devServerCommandLine } from "./launchConfig";
-import { MemberAccess, memberKey, type AskUser } from "./memberAccess";
-import type { PageControl, PagePoint } from "./pageControl";
-import { consoleLines, cutText, requestLines, scriptValueText, tabLine } from "./toolTexts";
+import { devServerCommandLine, type DevServerConfig } from "./launchConfig";
+import { MemberAccess, memberKey, type MemberAccessDependencies } from "./memberAccess";
+import { LOAD_WAIT_MS, type PageControl, type PagePoint } from "./pageControl";
+import { consoleLines, cutText, goneText, lastLines, requestLines, scriptValueText, siteName, tabLine } from "./toolTexts";
 
+const NOT_ANSWERED = "The page has not answered yet. Look at it in a while.";
 const DEFAULT_LOG_LINES = 50;
 const FOUND_ELEMENTS_MAX = 20;
 /** One tick of a wheel, in the page's pixels. */
 const WHEEL_TICK = 100;
 const WAIT_MAX_SECONDS = 30;
 const WAIT_POLL_MS = 200;
+/** A server that builds before it answers is waited for this long, then left to go on. */
+const SERVER_WAIT_MS = 120_000;
 /** A page draws itself for a moment after it has loaded. */
 const PICTURE_DELAY_MS = 1_000;
 /** A page narrower than this is shown as a phone's. */
@@ -56,9 +59,8 @@ interface Page {
   control: PageControl;
 }
 
-export interface BrowserToolsDependencies {
+export interface BrowserToolsDependencies extends Pick<MemberAccessDependencies, "askUser" | "allowedInChat"> {
   browser: BrowserService;
-  askUser: AskUser;
   /** A page a member opened, for the reply it is writing. */
   opened(actor: AppMcpActor, url: string): void;
   log(event: string, payload: Record<string, unknown>): void;
@@ -79,25 +81,37 @@ export class BrowserTools implements AppBrowserTools {
   private readonly access: MemberAccess;
   /** The tab each member used last. */
   private readonly lastTabs = new Map<string, string>();
-  /** Tabs members opened; the others are the User's. */
-  private readonly memberTabs = new Set<string>();
+  /** Tabs members opened, each with whose it is; the others are the User's. */
+  private readonly memberTabs = new Map<string, string>();
+  /** The address each tab's card in the chat names. */
+  private readonly cards = new WeakMap<BrowserTab, string>();
+  /** Tabs a member's click or key took to a page without a card yet, each with whose it was. */
+  private readonly led = new WeakMap<BrowserTab, string>();
 
   constructor(private readonly deps: BrowserToolsDependencies) {
-    this.access = new MemberAccess({ allowedSites: () => deps.browser.preferences().allowedSites, askUser: deps.askUser });
+    const { askUser, allowedInChat } = deps;
+    this.access = new MemberAccess({ allowedSites: () => deps.browser.preferences().allowedSites, askUser, allowedInChat });
   }
 
   offered(): boolean {
     return this.deps.browser.preferences().membersMayUse;
   }
 
-  async call(actor: AppMcpActor, toolName: AppBrowserToolName, request: unknown, signal?: AbortSignal): Promise<AppToolPart[]> {
-    if (!this.offered()) throw new Error("User turned the browser off for members (Settings → General).");
-    const root = await this.deps.browser.projectRoot(actor.conversationId);
-    return this.run(toolName, { actor, input: fields(request ?? {}), root, signal });
+  async call(actor: AppMcpActor, toolName: AppBrowserToolName, request: unknown, signal?: AbortSignal): Promise<AppToolAnswer> {
+    const call: Call = { actor, input: fields(request ?? {}), root: await this.rootOf(actor), signal };
+    if (toolName === APP_BROWSER_BATCH_TOOL) return this.batch(call);
+    return { parts: await this.run(toolName, call), failed: false };
   }
 
-  private run(toolName: AppBrowserToolName, call: Call): Promise<AppToolPart[]> {
+  /** The folder the member works in, as its own commands do (runPathForParticipant). */
+  private async rootOf(actor: AppMcpActor): Promise<string> {
+    const { repoRead } = effectiveChatAgentPermissionsForProvider(undefined, normalizeChatAgentMode(actor.agentMode), normalizeChatAgentPermissions(actor.runPermissions));
+    return repoRead ? this.deps.browser.projectRoot(actor.conversationId) : this.deps.browser.chatFolder(actor.conversationId);
+  }
+
+  private async run(toolName: Exclude<AppBrowserToolName, typeof APP_BROWSER_BATCH_TOOL>, call: Call): Promise<AppToolPart[]> {
     call.signal?.throwIfAborted();
+    if (!this.offered()) throw new Error("User turned the browser off for members (Settings → General).");
     switch (toolName) {
       case APP_BROWSER_SERVERS_TOOL: return this.servers(call);
       case APP_BROWSER_TABS_TOOL: return this.tabs(call);
@@ -109,7 +123,6 @@ export class BrowserTools implements AppBrowserTools {
       case APP_BROWSER_LOGS_TOOL: return this.onPage(call, (page) => this.logs(call, page));
       case APP_BROWSER_RESIZE_TOOL: return this.onPage(call, (page) => this.resize(call, page));
       case APP_BROWSER_UPLOAD_TOOL: return this.onPage(call, (page) => this.upload(call, page));
-      case APP_BROWSER_BATCH_TOOL: return this.batch(call);
     }
   }
 
@@ -124,31 +137,35 @@ export class BrowserTools implements AppBrowserTools {
       if (problem) throw new Error(problem);
       return say(configPath ? JSON.stringify(servers, null, 2) : "The project has no .claude/launch.json, so it lists no dev servers.");
     }
-    const server = await devServers.find(root, string(input.name, "name"));
-    switch (action) {
-      case "start": return this.startServer(call, server);
-      case "stop":
-        await devServers.stop(root, server.name);
-        return say(`Stopped "${server.name}".`);
-      case "logs": {
-        const search = optional(input.search, "search", string)?.toLowerCase();
-        const lines = devServers.readLogs(root, server.name).split("\n").filter((line) => line.trim() && (!search || line.toLowerCase().includes(search)));
-        return say(lines.slice(-(optional(input.lines, "lines", finite) ?? DEFAULT_LOG_LINES)).join("\n") || "It wrote nothing.");
-      }
+    const name = string(input.name, "name");
+    if (action === "start") return this.startServer(call, await devServers.find(root, name));
+    // One that runs outlives its entry in the file.
+    if (!devServers.known(root, name)) await devServers.find(root, name);
+    if (action === "stop") {
+      await devServers.stop(root, name);
+      return say(`Stopped "${name}".`);
     }
+    const search = optional(input.search, "search", string)?.toLowerCase();
+    const lines = devServers.readLogs(root, name).split("\n").filter((line) => line.trim() && (!search || line.toLowerCase().includes(search)));
+    return say(lastLines(lines, optional(input.lines, "lines", whole(1)) ?? DEFAULT_LOG_LINES) || "It wrote nothing.");
   }
 
-  private async startServer(call: Call, server: Awaited<ReturnType<BrowserService["devServers"]["find"]>>): Promise<AppToolPart[]> {
+  private async startServer(call: Call, server: DevServerConfig): Promise<AppToolPart[]> {
     const { devServers } = this.deps.browser;
-    const command = devServerCommandLine(server);
-    if (command && !devServers.isRunning(call.root, server.name)) await this.access.requireCommand(call.actor, command, call.signal);
-    const { url, ready } = await devServers.start(call.root, server);
-    if (!await Promise.race([ready, aborted(call.signal)])) {
-      const failure = devServers.failure(call.root, server.name) ?? "It was stopped.";
-      const output = devServers.readLogs(call.root, server.name).split("\n").slice(-DEFAULT_LOG_LINES).join("\n").trim();
-      throw new Error([`"${server.name}" did not start. ${failure}`, output].filter(Boolean).join("\n\n"));
+    const { actor, root, signal } = call;
+    const command = devServerCommandLine(server, root);
+    if (command && !devServers.isRunning(root, server.name)) {
+      await this.access.requireCommand(actor, command, `Start the dev server ${server.name} (${command})`, signal);
     }
-    return this.openPage(call, url, this.tabShowing(call, url));
+    const { url, ready } = await devServers.start(root, server);
+    // Given up on, it goes on: it stops from the User's list, by its name here, or with the app.
+    const up = await abortable(Promise.race([ready, delay(SERVER_WAIT_MS, "starting" as const, { ref: false })]), signal);
+    const output = up === true ? "" : lastLines(devServers.readLogs(root, server.name).trim().split("\n"), DEFAULT_LOG_LINES);
+    if (up === "starting") {
+      return say([`"${server.name}" runs, but nothing answers at ${url} yet. Read its logs in a while, then open the page.`, output].filter(Boolean).join("\n\n"));
+    }
+    if (!up) throw new Error([`"${server.name}" did not start. ${devServers.failure(root, server.name) ?? "It was stopped."}`, output].filter(Boolean).join("\n\n"));
+    return this.openPage(call, url, this.tabForServer(call, url));
   }
 
   // --- tabs ------------------------------------------------------------------
@@ -160,16 +177,13 @@ export class BrowserTools implements AppBrowserTools {
     switch (action) {
       case "list": {
         const front = browser.activeTab(conversationId);
-        const lines = await Promise.all(browser.tabs(conversationId).map(async (tab) => {
-          const state = tab.state();
-          // Another site's page is named only by its site until it is allowed.
-          const known = await this.access.mayUse(call.actor, state.url, call.root);
-          return tabLine({ ...state, known, front: tab === front, opener: this.memberTabs.has(tab.id) ? "a member" : "User" });
-        }));
+        const states = browser.tabs(conversationId).map((tab) => ({ ...tab.state(), front: tab === front, opener: this.openerOf(call, tab) }));
+        const known = await this.access.knownPages(call.actor, states.map(({ url }) => url), call.root);
+        const lines = states.map((state) => tabLine({ ...state, known: known.has(state.url) }));
         return say(lines.join("\n") || "The browser has no tabs. Open a page with app_browser_navigate.");
       }
       case "new": {
-        const address = optional(input.url, "url", string);
+        const address = optional(input.url, "url", readAddress);
         if (address) return this.openPage(call, pageAddress(address));
         const tab = this.newTab(call, "");
         return say(`Opened an empty tab, tabId ${tab.id}.`);
@@ -183,7 +197,7 @@ export class BrowserTools implements AppBrowserTools {
       }
       case "close": {
         const tab = this.tabById(call, string(input.tabId, "tabId"));
-        if (!this.memberTabs.has(tab.id)) throw new Error("This tab is User's own: leave it open.");
+        if (!this.isOwn(call, tab)) throw new Error(`This tab was opened by ${this.openerOf(call, tab)}: leave it open.`);
         browser.closeTab(conversationId, tab.id);
         this.memberTabs.delete(tab.id);
         return say(`Closed tab ${tab.id}.`);
@@ -209,10 +223,20 @@ export class BrowserTools implements AppBrowserTools {
     return this.deps.browser.tabs(call.actor.conversationId).find((tab) => tab.id === id);
   }
 
-  /** The tab that already shows this address's site from a dev server. */
-  private tabShowing(call: Call, url: string): BrowserTab | undefined {
+  /** The tab a dev server's page opens in again: the member's own one, or one
+   *  where it did not open. What User reads there stays. */
+  private tabForServer(call: Call, url: string): BrowserTab | undefined {
     const site = browserSite(url);
-    return this.deps.browser.tabs(call.actor.conversationId).find((tab) => browserSite(tab.state().url) === site);
+    return this.deps.browser.tabs(call.actor.conversationId)
+      .find((tab) => browserSite(tab.state().url) === site && (this.isOwn(call, tab) || tab.state().problem));
+  }
+
+  private isOwn(call: Call, tab: BrowserTab): boolean {
+    return this.memberTabs.get(tab.id) === memberKey(call.actor);
+  }
+
+  private openerOf(call: Call, tab: BrowserTab): string {
+    return this.isOwn(call, tab) ? "you" : this.memberTabs.has(tab.id) ? "another member" : "User";
   }
 
   /** A tab of the member's own: in front, unless User reads a page of hers there. */
@@ -220,7 +244,7 @@ export class BrowserTools implements AppBrowserTools {
     const { browser } = this.deps;
     const front = browser.activeTab(call.actor.conversationId);
     const tab = browser.addTab(call.actor.conversationId, url, { background: Boolean(front?.state().url) && !this.memberTabs.has(front!.id) });
-    this.memberTabs.add(tab.id);
+    this.memberTabs.set(tab.id, memberKey(call.actor));
     this.lastTabs.set(memberKey(call.actor), tab.id);
     return tab;
   }
@@ -228,41 +252,75 @@ export class BrowserTools implements AppBrowserTools {
   // --- pages -----------------------------------------------------------------
 
   private async navigate(call: Call): Promise<AppToolPart[]> {
-    const address = string(call.input.url, "url").trim();
+    const address = readAddress(call.input.url, "url");
+    if (address === "back" || address === "forward" || address === "reload") return this.moveInHistory(call, address);
     const named = optional(call.input.tabId, "tabId", string);
-    if (address !== "back" && address !== "forward" && address !== "reload") {
-      const last = this.lastTab(call);
-      return this.openPage(call, pageAddress(address), named ? this.tabById(call, named) : last && this.memberTabs.has(last.id) ? last : undefined);
-    }
-    return this.onPage(call, async ({ tab, control }) => {
-      const history = tab.contents().navigationHistory;
-      if (address === "back" && !history.canGoBack() || address === "forward" && !history.canGoForward()) throw new Error(`There is no page to go ${address} to.`);
-      if (address === "reload") tab.reload();
-      else if (address === "back") history.goBack();
-      else history.goForward();
+    const last = this.lastTab(call);
+    return this.openPage(call, pageAddress(address), named ? this.tabById(call, named) : last && this.isOwn(call, last) ? last : undefined);
+  }
+
+  /** Of a page that did not open as well: it may be there by now, or the one before it is. */
+  private async moveInHistory(call: Call, move: "back" | "forward" | "reload"): Promise<AppToolPart[]> {
+    const tab = this.openTab(call);
+    const { url, problem } = tab.state();
+    if (move === "reload" || !problem) await this.access.requirePage(call.actor, url, call.root, call.signal);
+    this.lastTabs.set(memberKey(call.actor), tab.id);
+    const { canGoBack, canGoForward } = tab.state();
+    if (move === "back" && !canGoBack || move === "forward" && !canGoForward) throw new Error(`There is no page to go ${move} to.`);
+    const control = this.deps.browser.control(tab);
+    const before = tab.pageNumber();
+    const { notes } = await control.acting(async () => {
+      if (move === "reload") tab.reload();
+      else if (move === "back") tab.contents().navigationHistory.goBack();
+      else tab.contents().navigationHistory.goForward();
       await control.settle();
-      return this.opened(call, tab);
-    });
+    }, () => call.signal?.throwIfAborted());
+    if (tab.pageNumber() === before && tab.state().loading) throw new Error(NOT_ANSWERED);
+    return [...await this.opened(call, tab), ...notes.flatMap(say)];
   }
 
   private async openPage(call: Call, url: string, reused?: BrowserTab): Promise<AppToolPart[]> {
     const { browser } = this.deps;
-    await this.access.requirePage(call.actor, url, call.root, call.signal);
-    const tab = reused ?? this.newTab(call, "");
-    this.lastTabs.set(memberKey(call.actor), tab.id);
-    browser.showPanel(call.actor.conversationId);
-    const { value: shown, notes } = await browser.control(tab).acting(() => Promise.race([tab.open(url), aborted(call.signal)]));
-    if (!shown) throw new Error(`${url} has no page to show: it is a download, or its answer is empty.`);
+    const { actor, signal } = call;
+    await this.access.requirePage(actor, url, call.root, signal);
+    // The tab may have been closed while User answered.
+    const tab = reused && browser.tabs(actor.conversationId).includes(reused) ? reused : this.newTab(call, "");
+    this.lastTabs.set(memberKey(actor), tab.id);
+    browser.showPanel(actor.conversationId);
+    const before = tab.pageNumber();
+    // Whose page was there before does not matter: nothing of it is read.
+    const { value: outcome, notes } = await browser.control(tab).acting(
+      () => abortable(Promise.race([tab.open(url, signal), delay(LOAD_WAIT_MS, "slow" as const, { ref: false })]), signal), () => signal?.throwIfAborted()
+    );
+    if (outcome === "slow" && tab.pageNumber() === before) {
+      this.led.set(tab, memberKey(actor));
+      throw new Error(NOT_ANSWERED);
+    }
+    if (outcome === "replaced") throw new Error(`Another page was opened in this tab before ${url} came.`);
+    if (outcome === "none") throw new Error(`${url} has no page to show: it is a download, or its answer is empty.`);
     return [...await this.opened(call, tab), ...notes.flatMap(say)];
   }
 
   /** What a page opened as; one that led to another site is asked about first. */
   private async opened(call: Call, tab: BrowserTab): Promise<AppToolPart[]> {
     const url = await this.arrive(call, tab);
-    this.keepPicture(call, tab, url, PICTURE_DELAY_MS);
-    this.deps.opened(call.actor, url);
+    this.addCard(call, tab, url);
     const { title } = tab.state();
     return say(`Opened ${url}${title ? `, titled ${JSON.stringify(title)}` : ""}, in tab ${tab.id}.`);
+  }
+
+  private addCard(call: Call, tab: BrowserTab, url: string): void {
+    this.led.delete(tab);
+    this.cards.set(tab, url);
+    this.keepPicture(call, tab, PICTURE_DELAY_MS);
+    this.deps.opened(call.actor, url);
+  }
+
+  /** A page the member's own action led to is one it opened, once it may use it. */
+  private addCardOfLed(call: Call, tab: BrowserTab): void {
+    const url = tab.pageUrl();
+    if (this.led.get(tab) !== memberKey(call.actor) || !url || url === "about:blank" || tab.state().problem) return;
+    if (this.access.mayUse(call.actor, url, call.root)) this.addCard(call, tab, url);
   }
 
   /** Waits for the page the tab is on the way to and lets the member at it:
@@ -271,10 +329,10 @@ export class BrowserTools implements AppBrowserTools {
     const arrived = await this.access.requireArrivedPage(call.actor, async () => {
       // Its tab may be one of an earlier start, whose page loads only now.
       tab.contents();
-      await this.deps.browser.control(tab).loaded();
-      call.signal?.throwIfAborted();
+      await this.deps.browser.control(tab).loaded(call.signal);
       const { problem, url } = tab.state();
-      if (problem) throw new Error(`${problem} (${url})`);
+      if (problem) throw new Error(`${problem} (${this.nameOf(call, url)})`);
+      if (!tab.pageUrl() || tab.waits()) throw new Error(NOT_ANSWERED);
       return tab.pageUrl();
     }, call.root, call.signal);
     // A file of the project may show one from outside it in a frame.
@@ -282,40 +340,70 @@ export class BrowserTools implements AppBrowserTools {
     return arrived;
   }
 
-  /** The page as the reply's card shows it. */
-  private keepPicture(call: Call, tab: BrowserTab, url: string, delayMs = 0): void {
+  /** An address as the member may know it. */
+  private nameOf(call: Call, url: string): string {
+    return this.access.mayUse(call.actor, url, call.root) ? url : siteName(url);
+  }
+
+  /** The page as the reply's card shows it, unless another came to the tab meanwhile. */
+  private keepPicture(call: Call, tab: BrowserTab, delayMs = 0): void {
+    const url = this.cards.get(tab);
+    if (!url || url !== tab.pageUrl()) return;
+    const page = tab.pageNumber();
     setTimeout(() => {
-      if (!tab.started()) return;
-      void this.deps.browser.keepPicture(call.actor.conversationId, tab, url)
+      void this.deps.browser.keepPicture(call.actor.conversationId, tab, { url, page })
         .catch((error: Error) => this.deps.log("browser.picture-not-kept", { message: error.message }));
     }, delayMs).unref();
+  }
+
+  private openTab(call: Call): BrowserTab {
+    const tab = this.targetTab(call);
+    if (!tab?.state().url) throw new Error("No page is open. Open one with app_browser_navigate.");
+    return tab;
   }
 
   /** Acts on the page of the call's tab, once the member may: whose page it
    *  is now counts, not whose it was. */
   private async onPage(call: Call, act: (page: Page) => Promise<AppToolPart[]>): Promise<AppToolPart[]> {
-    const tab = this.targetTab(call);
-    const { url = "", problem } = tab?.state() ?? {};
-    if (!tab || !url) throw new Error("No page is open. Open one with app_browser_navigate.");
-    if (problem) throw new Error(`The page is not there: ${problem} (${url})`);
-    await this.access.requirePage(call.actor, url, call.root, call.signal);
-    this.lastTabs.set(memberKey(call.actor), tab.id);
-    await this.arrive(call, tab);
-    const control = this.deps.browser.control(tab);
-    const { value, notes } = await control.acting(() => act({ tab, control }));
-    return [...value, ...notes.flatMap(say)];
+    const { actor, root, signal } = call;
+    const tab = this.openTab(call);
+    const { url, problem } = tab.state();
+    if (problem) throw new Error(`The page is not there: ${problem} (${this.nameOf(call, url)})`);
+    await this.access.requirePage(actor, url, root, signal);
+    this.lastTabs.set(memberKey(actor), tab.id);
+    const before = await this.arrive(call, tab);
+    this.addCardOfLed(call, tab);
+    const { browser } = this.deps;
+    const control = browser.control(tab);
+    const tabs = new Set(browser.tabs(actor.conversationId));
+    // Its chat may be deleted meanwhile, with the tab.
+    const opened = (): BrowserTab[] => tab.started() ? browser.tabs(actor.conversationId).filter((item) => !tabs.has(item)) : [];
+    try {
+      const { value, notes } = await control.acting(() => act({ tab, control }), () => {
+        signal?.throwIfAborted();
+        if (!this.access.mayUse(actor, tab.pageUrl(), root)) throw new Error(`The page went to ${siteName(tab.pageUrl())} meanwhile, so the rest was not done. Call again to go on there.`);
+      });
+      return [...value, ...notes.flatMap(say), ...opened().flatMap(({ id }) => say(`It opened a new tab, tabId ${id}.`))];
+    } finally {
+      const news = opened();
+      for (const { id } of news) this.memberTabs.set(id, memberKey(actor));
+      for (const item of tab.pageUrl() === before ? news : [tab, ...news]) {
+        this.led.set(item, memberKey(actor));
+        this.addCardOfLed(call, item);
+      }
+    }
   }
 
   private async read({ input }: Call, { control }: Page): Promise<AppToolPart[]> {
     const what = oneOf(input.what, ["elements", "interactive", "text", "find"], "what");
-    const maxChars = optional(input.maxChars, "maxChars", finite);
+    const maxChars = optional(input.maxChars, "maxChars", whole(1));
     switch (what) {
       case "text": return say(cutText(await control.run<string>("text"), maxChars) || "The page has no text.");
       case "find": {
         const query = string(input.query, "query");
         const { lines, total } = await control.run<{ lines: string[]; total: number }>("find", { query, limit: FOUND_ELEMENTS_MAX });
         if (total === 0) return say(`Nothing on the page has "${query}".`);
-        return say([...lines, ...(total > lines.length ? [`${total - lines.length} more match: use a longer query.`] : [])].join("\n"));
+        return say(cutText([...lines, ...(total > lines.length ? [`${total - lines.length} more match: use a longer query.`] : [])].join("\n"), maxChars));
       }
       case "elements":
       case "interactive": {
@@ -336,7 +424,7 @@ export class BrowserTools implements AppBrowserTools {
     switch (action) {
       case "screenshot": {
         const data = await control.screenshot();
-        this.keepPicture(call, tab, tab.pageUrl());
+        this.keepPicture(call, tab);
         return [{ type: "image", data, mimeType: "image/jpeg" }];
       }
       case "zoom": {
@@ -360,9 +448,9 @@ export class BrowserTools implements AppBrowserTools {
         return say("Dragged.");
       case "scroll": {
         const direction = oneOf(input.direction, ["up", "down", "left", "right"], "direction");
-        const by = (optional(input.amount, "amount", finite) ?? 3) * WHEEL_TICK * (direction === "up" || direction === "left" ? -1 : 1);
+        const by = (optional(input.amount, "amount", whole(1, 10)) ?? 3) * WHEEL_TICK * (direction === "up" || direction === "left" ? -1 : 1);
         const sideways = direction === "left" || direction === "right";
-        const place = input.coordinate === undefined && input.ref === undefined ? await control.center() : await at();
+        const place = !given(input.coordinate) && !given(input.ref) ? await control.center() : await at();
         await control.scroll(place, sideways ? by : 0, sideways ? 0 : by);
         return say(`Scrolled ${direction}.`);
       }
@@ -373,7 +461,7 @@ export class BrowserTools implements AppBrowserTools {
         await control.type(string(input.text, "text"));
         return say("Typed.");
       case "key":
-        await control.press(string(input.text, "text"), optional(input.repeat, "repeat", finite), call.signal);
+        await control.press(string(input.text, "text"), optional(input.repeat, "repeat", whole(1, 100)));
         return say("Pressed.");
       case "wait": return this.wait(call, { control, tab });
     }
@@ -382,7 +470,7 @@ export class BrowserTools implements AppBrowserTools {
   private async wait(call: Call, { control, tab }: Page): Promise<AppToolPart[]> {
     const { input, signal } = call;
     const text = optional(input.untilText, "untilText", string);
-    const seconds = Math.min(WAIT_MAX_SECONDS, Math.max(0, optional(input.seconds, "seconds", finite) ?? (text ? WAIT_MAX_SECONDS : 1)));
+    const seconds = optional(input.seconds, "seconds", within(0, WAIT_MAX_SECONDS)) ?? (text ? WAIT_MAX_SECONDS : 1);
     if (!text) {
       await delay(seconds * 1000, undefined, { signal });
       return say(`Waited ${seconds} s.`);
@@ -416,31 +504,34 @@ export class BrowserTools implements AppBrowserTools {
     return say(`Filled: ${line}`);
   }
 
-  private async logs({ input }: Call, { tab, control }: Page): Promise<AppToolPart[]> {
+  private async logs({ actor, input, root, signal }: Call, { tab, control }: Page): Promise<AppToolPart[]> {
     const kind = oneOf(input.kind, ["console", "network"], "kind");
     const requestId = optional(input.requestId, "requestId", string);
-    if (kind === "network" && requestId) return say(cutText(await control.responseBody(requestId)) || "The response has no body.");
+    if (kind === "network" && requestId) {
+      const request = tab.records.request(requestId);
+      if (!request) throw new Error(`The page made no request ${requestId}. List them first, without a requestId.`);
+      // A page cannot read what another site answered it: that is the other site's page.
+      await this.access.requirePage(actor, request.url, root, signal);
+      return say(cutText(await control.responseBody(requestId)) || "The response has no body.");
+    }
     const lines = (kind === "console" ? consoleLines : requestLines)(tab.records, {
       onlyErrors: optional(input.onlyErrors, "onlyErrors", boolean) ?? false,
       search: optional(input.search, "search", string)
     });
-    const shown = lines.slice(-(optional(input.limit, "limit", finite) ?? DEFAULT_LOG_LINES));
-    const earlier = lines.length - shown.length;
-    return say([...(earlier ? [`(${earlier} earlier not shown)`] : []), ...shown].join("\n") || (kind === "console" ? "The console is empty." : "No requests."));
+    const shown = lastLines(lines, optional(input.limit, "limit", whole(1)) ?? DEFAULT_LOG_LINES);
+    return say(goneText(tab.records, kind) + (shown || (kind === "console" ? "The console is empty." : "No requests.")));
   }
 
   private async resize({ input }: Call, { tab, control }: Page): Promise<AppToolPart[]> {
     const device = optional(input.device, "device", (value, name) => oneOf(value, ["mobile", "tablet", "desktop"], name));
     const scheme = optional(input.colorScheme, "colorScheme", (value, name) => oneOf(value, ["light", "dark", "system"], name));
-    const sized = input.width !== undefined || input.height !== undefined;
+    const sized = given(input.width) || given(input.height);
     if (!device && !scheme && !sized) throw new Error("Name a device, a width and height, or a colorScheme.");
+    const size: BrowserViewport | undefined = sized
+      ? readViewport({ width: input.width, height: input.height, mobile: Number(input.width) < TABLET_WIDTH })
+      : device && device !== "desktop" ? BROWSER_VIEWPORT_PRESETS[device] : undefined;
     if (scheme) tab.setColorScheme(scheme === "system" ? undefined : scheme);
-    if (device || sized) {
-      const size: BrowserViewport | undefined = sized
-        ? readViewport({ width: input.width, height: input.height, mobile: Number(input.width) < TABLET_WIDTH })
-        : device === "desktop" ? undefined : BROWSER_VIEWPORT_PRESETS[device!];
-      tab.setViewport(size);
-    }
+    if (device || sized) tab.setViewport(size);
     await control.settle();
     const { width, height } = await control.run<{ width: number; height: number }>("size");
     return say(`The page is ${width}x${height}${scheme ? `, in the ${scheme} theme` : ""}. A page that read its size or device when it loaded needs a reload.`);
@@ -448,50 +539,42 @@ export class BrowserTools implements AppBrowserTools {
 
   private async upload({ input, root }: Call, { control }: Page): Promise<AppToolPart[]> {
     if (!Array.isArray(input.paths) || input.paths.length === 0) throw new Error(`"paths" must list the files.`);
-    const project = await realpath(root);
     const files = await Promise.all(input.paths.map(async (item) => {
       const named = string(item, "paths");
-      const file = await realpath(path.resolve(root, named)).catch(() => { throw new Error(`There is no file ${named}.`); });
-      if (!isPathInside(project, file)) throw new Error(`${named} is outside this chat's project.`);
-      return file;
+      const file = await resolveRepoFile(root, named);
+      if (file.ok) return file.absolutePath;
+      throw new Error(file.reason === "outside-repo" ? `${named} is outside this chat's project.` : `There is no file ${named}.`);
     }));
     await control.setFiles(string(input.ref, "ref"), files);
     await control.settle();
     return say(`Gave the page ${files.length === 1 ? "the file" : `${files.length} files`}.`);
   }
 
-  private async batch(call: Call): Promise<AppToolPart[]> {
+  /** One step after another, until one fails: what the ones before it gave is kept. */
+  private async batch(call: Call): Promise<AppToolAnswer> {
     const { steps } = call.input;
     if (!Array.isArray(steps) || steps.length === 0) throw new Error(`"steps" must list the steps.`);
     const parts: AppToolPart[] = [];
     for (const [index, item] of steps.entries()) {
-      const { tool, input } = fields(item);
-      const name = `${index + 1}. ${String(tool)}`;
+      let name = String(index + 1);
       try {
+        const { tool, input } = fields(item);
+        name += `. ${String(tool)}`;
         if (!isAppBrowserTool(tool) || tool === APP_BROWSER_BATCH_TOOL) throw new Error("This is not a browser tool a step can use.");
-        parts.push({ type: "text", text: name }, ...await this.run(tool, { ...call, input: fields(input ?? {}) }));
+        parts.push(...say(name), ...await this.run(tool, { ...call, input: fields(input ?? {}) }));
       } catch (error) {
         call.signal?.throwIfAborted();
         const left = steps.length - index - 1;
-        parts.push({ type: "text", text: `${name} failed: ${(error as Error).message}${left ? ` The ${left === 1 ? "step" : `${left} steps`} after it ${left === 1 ? "was" : "were"} not done.` : ""}` });
-        break;
+        parts.push(...say(`${name} failed: ${(error as Error).message}${left ? ` The ${left === 1 ? "step" : `${left} steps`} after it ${left === 1 ? "was" : "were"} not done.` : ""}`));
+        return { parts, failed: true };
       }
     }
-    return parts;
+    return { parts, failed: false };
   }
 }
 
 function pageAddress(input: string): string {
-  const url = browserAddress(input);
+  const url = browserPageAddress(input);
   if (!url) throw new Error(`"${input}" is not a page's address.`);
   return url;
-}
-
-/** Fails once the call is given up, for a wait that would outlive it. */
-function aborted(signal: AbortSignal | undefined): Promise<never> {
-  return new Promise((_resolve, reject) => {
-    const stop = (): void => reject(signal?.reason instanceof Error ? signal.reason : new Error("The call was stopped."));
-    if (signal?.aborted) stop();
-    else signal?.addEventListener("abort", stop, { once: true });
-  });
 }

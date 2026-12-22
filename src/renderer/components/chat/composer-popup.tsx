@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 export const ComposerPopup = (props: { children: ReactNode }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const placement = useComposerPlacement(rootRef);
-  return <div ref={rootRef} className="slash-menu" style={placement}>{props.children}</div>;
+  return <div ref={rootRef} className="slash-menu" data-tight={placement?.tight || undefined} style={placement?.style}>{props.children}</div>;
 };
 
 interface ComposerPopupListProps {
@@ -60,7 +60,7 @@ export const ComposerPopupGroup = (props: { title: string; count?: number }) => 
 );
 
 export const ComposerPopupFooter = (props: { children?: ReactNode; canInsert: boolean }) => (
-  <div className="slash-menu-footer">
+  <div className={props.children === undefined ? "slash-menu-footer is-keys-only" : "slash-menu-footer"}>
     <span className="slash-menu-footer-lead">{props.children}</span>
     <span className="slash-menu-keys" aria-hidden="true">
       {/* With nothing to insert, Enter sends the message: no hint claims otherwise. */}
@@ -115,8 +115,9 @@ ComposerPopupRow.displayName = "ComposerPopupRow";
 
 interface ComposerPopupItemProps extends ComposerPopupRowEvents {
   icon: ReactNode;
+  /** The name and the description as drawn, and as plain text for the tooltip. */
   name: ReactNode;
-  /** The description as drawn, and as plain text for the tooltip. */
+  nameText: string;
   description: ReactNode;
   descriptionText: string;
   /** Why the item cannot be inserted. */
@@ -125,48 +126,61 @@ interface ComposerPopupItemProps extends ComposerPopupRowEvents {
   trailing?: ReactNode;
 }
 
+const isCut = (element: HTMLElement | null): boolean => Boolean(element && element.scrollWidth > element.clientWidth + 1);
+
 /** One item: its icon, its name, and a description cut to the row. The
- *  tooltip adds only what the row cannot show: a cut description, or why the
- *  item cannot be inserted. */
+ *  tooltip adds only what the row cannot show: a cut name or description, or
+ *  why the item cannot be inserted. */
 export const ComposerPopupItem = (props: ComposerPopupItemProps) => {
+  const nameRef = useRef<HTMLSpanElement>(null);
   const descriptionRef = useRef<HTMLSpanElement>(null);
-  const { icon, name, description, descriptionText, unavailableReason, trailing, ...row } = props;
-  const wantsTooltip = (): boolean => {
-    const element = descriptionRef.current;
-    return Boolean(unavailableReason) || Boolean(descriptionText && element && element.scrollWidth > element.clientWidth + 1);
-  };
+  const [cut, setCut] = useState({ name: false, description: false });
+  const { icon, name, nameText, description, descriptionText, unavailableReason, trailing, ...row } = props;
+  const detail = unavailableReason ?? (cut.description ? descriptionText : undefined);
   return (
     <Tooltip>
       {/* A row that wants no tooltip stops the pointer before the kit tooltip
           sees it: a refused open would still switch the app's tooltips to
           opening without their delay. */}
       <TooltipTrigger asChild onPointerMove={(event) => {
-        if (!wantsTooltip()) {
+        const next = { name: isCut(nameRef.current), description: isCut(descriptionRef.current) };
+        if (next.name !== cut.name || next.description !== cut.description) setCut(next);
+        if (!unavailableReason && !next.name && !next.description) {
           event.preventDefault();
         }
       }}>
         <ComposerPopupRow {...row}>
           <span className="slash-menu-icon">{icon}</span>
-          <span className="slash-menu-name">{name}</span>
+          <span className="slash-menu-name" ref={nameRef}>{name}</span>
           <span className="slash-menu-desc" ref={descriptionRef}>{description}</span>
           {trailing}
         </ComposerPopupRow>
       </TooltipTrigger>
       {/* Over the menu, which sits above popovers. */}
-      <TooltipContent side="top" align="start" className="z-(--z-overlay)">{unavailableReason ?? descriptionText}</TooltipContent>
+      <TooltipContent side="top" align="start" className="z-(--z-overlay) flex-col items-start">
+        {cut.name && <span>{nameText}</span>}
+        {detail && <span>{detail}</span>}
+      </TooltipContent>
     </Tooltip>
   );
 };
 
 // The chat header stays visible above the menu.
 const TOP_CLEARANCE = 52;
+/** The least room (slash-menu.css) for a group's title, one row and the footer: with less, only rows are shown. */
+const ROW_WITH_FRAME = 96;
+
+interface ComposerPlacement {
+  style: CSSProperties;
+  tight: boolean;
+}
 
 /** Places the menu over the whole composer card at its width (it lives in
  *  the text field's wrapper, which is narrower and below the card's own
  *  controls), and caps its height to the room above the card, so a composer
  *  in the middle of the window (New chat) never pushes it off the top. */
-function useComposerPlacement(ref: RefObject<HTMLElement>): CSSProperties | undefined {
-  const [placement, setPlacement] = useState<CSSProperties>();
+function useComposerPlacement(ref: RefObject<HTMLElement>): ComposerPlacement | undefined {
+  const [placement, setPlacement] = useState<ComposerPlacement>();
   useLayoutEffect(() => {
     const anchor = ref.current?.offsetParent;
     const card = ref.current?.closest(".chat-composer-shell") ?? anchor;
@@ -176,14 +190,16 @@ function useComposerPlacement(ref: RefObject<HTMLElement>): CSSProperties | unde
     const measure = (): void => {
       const field = anchor.getBoundingClientRect();
       const box = card.getBoundingClientRect();
-      setPlacement({
+      // No floor: a tall terminal can leave little room, and a taller menu
+      // would be cut off by the chat pane.
+      const room = Math.max(0, Math.floor(box.top - TOP_CLEARANCE));
+      const style = {
         "--slash-menu-lift": `${Math.round(field.top - box.top)}px`,
         "--slash-menu-inset-left": `${Math.round(field.left - box.left)}px`,
         "--slash-menu-inset-right": `${Math.round(box.right - field.right)}px`,
-        // No floor: a tall terminal can leave little room, and a taller menu
-        // would be cut off by the chat pane.
-        "--slash-menu-room": `${Math.max(0, Math.floor(box.top - TOP_CLEARANCE))}px`
-      } as CSSProperties);
+        "--slash-menu-room": `${room}px`
+      } as CSSProperties;
+      setPlacement({ style, tight: room < ROW_WITH_FRAME });
     };
     measure();
     const observer = new ResizeObserver(measure);

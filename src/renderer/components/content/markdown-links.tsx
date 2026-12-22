@@ -111,14 +111,14 @@ export function ExternalLink({ url, label }: { url: string; label: string }): JS
       href={url}
       onClick={(event) => {
         event.preventDefault();
-        open(url, { outside: event.metaKey || event.ctrlKey });
+        open(url, event.metaKey || event.ctrlKey ? "outside" : undefined);
       }}
       onAuxClick={(event) => {
         if (event.button !== 1) {
           return;
         }
         event.preventDefault();
-        open(url, { outside: true });
+        open(url, "outside");
       }}
       onKeyDown={(event) => {
         if (event.key === " ") {

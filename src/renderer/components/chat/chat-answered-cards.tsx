@@ -1,14 +1,20 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
 
 const NONE: ReadonlySet<string> = new Set();
 
-const AnsweredCardsContext = createContext<ReadonlySet<string>>(NONE);
+interface AnsweredCards {
+  ids: ReadonlySet<string>;
+  /** The card's line has come into the timeline: put there again, it stands. */
+  onArrived: (id: string) => void;
+}
+
+const AnsweredCardsContext = createContext<AnsweredCards>({ ids: NONE, onArrived: () => undefined });
 
 /** What the card's line knows it by: its approval, its choice, its alert's message. */
 const cardId = (item: ChatAwaitingItem): string => item.kind === "choice" ? item.choice.id : item.kind === "alert" ? item.message.id : item.id;
 
-/** Longer than the line's fade, so that it is told only as the card is answered. */
+/** How long a line may take to come after its card was answered. */
 const JUST_ANSWERED_MS = 400;
 
 /**
@@ -29,12 +35,19 @@ export const ChatAnsweredCardsProvider = (props: { items: readonly ChatAwaitingI
     const timer = setTimeout(() => setState((current) => ({ ...current, answered: NONE })), JUST_ANSWERED_MS);
     return () => clearTimeout(timer);
   }, [answered]);
-  return <AnsweredCardsContext.Provider value={answered}>{props.children}</AnsweredCardsContext.Provider>;
+  const onArrived = useCallback((id: string) => setState((current) => current.answered.has(id)
+    ? { ...current, answered: new Set([...current.answered].filter((other) => other !== id)) }
+    : current), []);
+  const cards = useMemo(() => ({ ids: answered, onArrived }), [answered, onArrived]);
+  return <AnsweredCardsContext.Provider value={cards}>{props.children}</AnsweredCardsContext.Provider>;
 };
 
 /** The motion of the line a card leaves: only where it was put as its card was answered. */
 export function useCardSettleClass(id: string): string {
-  const answered = useContext(AnsweredCardsContext);
-  const [settles] = useState(() => answered.has(id));
+  const { ids, onArrived } = useContext(AnsweredCardsContext);
+  const [settles] = useState(() => ids.has(id));
+  useLayoutEffect(() => {
+    if (settles) onArrived(id);
+  }, [settles, onArrived, id]);
   return settles ? " ui-motion-rise" : "";
 }

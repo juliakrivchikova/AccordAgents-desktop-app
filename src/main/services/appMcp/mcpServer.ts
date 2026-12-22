@@ -82,8 +82,12 @@ export class McpServer {
       return;
     }
 
-    if (isWaitingToolCall(payload) && /text\/event-stream/i.test(String(request.headers.accept ?? ""))) {
-      await this.streamWaitingToolCall(actor, payload as JsonRpcRequest, response);
+    if (isWaitingToolCall(payload)) {
+      if (/text\/event-stream/i.test(String(request.headers.accept ?? ""))) {
+        await this.streamWaitingToolCall(actor, payload as JsonRpcRequest, response);
+      } else {
+        writeJson(response, await this.answerWaitingCall(actor, payload as JsonRpcRequest, response));
+      }
       return;
     }
 
@@ -181,15 +185,6 @@ export class McpServer {
    *  on the call (the connection closes first) the wait is aborted, so its
    *  card does not stay open for an answer nobody reads. */
   private async streamWaitingToolCall(actor: AppMcpActor, request: JsonRpcRequest, response: http.ServerResponse): Promise<void> {
-    const abandoned = new AbortController();
-    let finished = false;
-    response.on("close", () => {
-      if (!finished) abandoned.abort();
-    });
-    const callKey = String(request.id);
-    const calls = this.waitingCalls.get(actor) ?? new Map<string, AbortController>();
-    calls.set(callKey, abandoned);
-    this.waitingCalls.set(actor, calls);
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     response.flushHeaders();
     const send = (message: unknown): void => {
@@ -207,17 +202,28 @@ export class McpServer {
       }
     }, this.waitingProgressMs);
     ticker.unref();
-    let answer: JsonRpcResponse;
-    try {
-      answer = rpcResult(request.id, await this.mcp.toolCalls.callTool(actor, request.params, abandoned.signal));
-    } catch (error) {
-      answer = rpcError(request.id, -32603, error instanceof Error ? error.message : String(error));
-    } finally {
-      clearInterval(ticker);
-      if (calls.get(callKey) === abandoned) calls.delete(callKey);
-    }
-    finished = true;
+    const answer = await this.answerWaitingCall(actor, request, response).finally(() => clearInterval(ticker));
     send(answer);
     if (!response.writableEnded) response.end();
+  }
+
+  /** Runs a call that may wait for the User, until its caller is gone (the
+   *  connection closes, or it says so in `notifications/cancelled`). */
+  private async answerWaitingCall(actor: AppMcpActor, request: JsonRpcRequest, response: http.ServerResponse): Promise<JsonRpcResponse> {
+    const abandoned = new AbortController();
+    const abandon = (): void => abandoned.abort();
+    response.once("close", abandon);
+    const callKey = String(request.id);
+    const calls = this.waitingCalls.get(actor) ?? new Map<string, AbortController>();
+    calls.set(callKey, abandoned);
+    this.waitingCalls.set(actor, calls);
+    try {
+      return rpcResult(request.id, await this.mcp.toolCalls.callTool(actor, request.params, abandoned.signal));
+    } catch (error) {
+      return rpcError(request.id, -32603, error instanceof Error ? error.message : String(error));
+    } finally {
+      response.off("close", abandon);
+      if (calls.get(callKey) === abandoned) calls.delete(callKey);
+    }
   }
 }

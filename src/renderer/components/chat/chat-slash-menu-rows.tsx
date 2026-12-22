@@ -30,6 +30,7 @@ export const SlashItemRow = (props: ComposerPopupRowEvents & {
       tone={item.disabled ? "unavailable" : "item"}
       icon={slashItemIcon(item.value)}
       name={<><span className="slash-menu-slash">/</span><SlashName name={item.name} marked={match.name} /></>}
+      nameText={`/${item.name}`}
       description={<SlashDescription text={item.description} span={match.description} />}
       descriptionText={item.description}
       unavailableReason={unavailable?.reason}

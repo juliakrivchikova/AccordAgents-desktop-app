@@ -1,17 +1,20 @@
-import { realpath } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../shared/agentPermissions";
+import { normalizeChatAgentMode, normalizeChatAgentPermissions, runsCommandsWithoutAsking } from "../../../shared/agentPermissions";
 import { browserSite, isLocalHost } from "../../../shared/browser";
 import { BROWSER_PERMISSION_TOOL } from "../../../shared/toolPermissionScope";
 import type { AppMcpActor } from "../appMcp";
 import { isPathInside } from "../repoFile";
+import { abortable } from "./abortable";
 
 /** A card the User answers: `behavior` "allow", or why not in `message`. */
-export type AskUser = (actor: AppMcpActor, request: { tool_name: string; input: Record<string, unknown> }, signal?: AbortSignal) => Promise<Record<string, unknown>>;
+export type AskUser = (actor: AppMcpActor, request: { tool_name: string; input: Record<string, unknown>; reason?: string }, signal?: AbortSignal) => Promise<Record<string, unknown>>;
 
 export interface MemberAccessDependencies {
   /** Sites every member opens without asking (Settings → General). */
   allowedSites(): readonly string[];
+  /** The User's leaves for the whole chat: whether one covers a page's site. */
+  allowedInChat(actor: AppMcpActor): Promise<(url: string) => boolean>;
   askUser: AskUser;
 }
 
@@ -22,16 +25,17 @@ interface CardAnswer {
   abandoned: boolean;
 }
 
-/** A mode that asks nothing, for what the member's rights let it do at all. */
-function runsUnasked(actor: AppMcpActor, right: (rights: ReturnType<typeof normalizeChatAgentPermissions>) => boolean): boolean {
+/** Any site without a card: a mode that asks nothing, for a member that may
+ *  use the web. A page is used with the User's sign-ins, so not in Codex's Plan. */
+function usesSitesWithoutAsking(actor: AppMcpActor): boolean {
   const mode = normalizeChatAgentMode(actor.agentMode);
-  return (mode === "auto" || mode === "full-access") && right(normalizeChatAgentPermissions(actor.runPermissions));
+  const rights = normalizeChatAgentPermissions(actor.runPermissions);
+  return (mode === "auto" || mode === "full-access") && !rights.codexPlanMode && rights.webAccess;
 }
 
-async function isProjectFile(url: string, root: string): Promise<boolean> {
+function isProjectFile(url: string, root: string): boolean {
   try {
-    const [file, project] = await Promise.all([realpath(fileURLToPath(url)), realpath(root)]);
-    return isPathInside(project, file);
+    return isPathInside(realpathSync(root), realpathSync(fileURLToPath(url)));
   } catch {
     return false;
   }
@@ -47,24 +51,33 @@ export class MemberAccess {
 
   constructor(private readonly deps: MemberAccessDependencies) {}
 
-  /** Whether the member may read and use the page as it is, without a card. */
-  async mayUse(actor: AppMcpActor, url: string, root: string): Promise<boolean> {
+  /** Whether the member may read and use the page as it is, without a card.
+   *  Asked before each thing it does to one, so it answers at once. */
+  mayUse(actor: AppMcpActor, url: string, root: string): boolean {
     if (url === "" || url === "about:blank") return true;
     const parsed = new URL(url);
     if (parsed.protocol === "file:") {
       return normalizeChatAgentMode(actor.agentMode) === "full-access" || isProjectFile(url, root);
     }
     const site = browserSite(url);
-    return site !== undefined && (isLocalHost(parsed.hostname) || runsUnasked(actor, (rights) => rights.webAccess)
+    return site !== undefined && (isLocalHost(parsed.hostname) || usesSitesWithoutAsking(actor)
       || this.deps.allowedSites().includes(site) || this.sitesOf(actor).has(site));
+  }
+
+  /** Which pages the member may be told the address and title of: those of a
+   *  site allowed for the chat too, though it was not used in this turn yet. */
+  async knownPages(actor: AppMcpActor, urls: readonly string[], root: string): Promise<Set<string>> {
+    const usable = urls.filter((url) => this.mayUse(actor, url, root));
+    const others = urls.filter((url) => browserSite(url) && !usable.includes(url));
+    return new Set([...usable, ...others.length ? others.filter(await this.deps.allowedInChat(actor)) : []]);
   }
 
   /** Lets the member at the page, after the User's leave where it needs it; throws without it. */
   async requirePage(actor: AppMcpActor, url: string, root: string, signal?: AbortSignal): Promise<void> {
-    if (await this.mayUse(actor, url, root)) return;
+    if (this.mayUse(actor, url, root)) return;
     const site = browserSite(url);
     if (!site) throw new Error("Only files of this chat's project can be opened in the browser.");
-    const answer = await this.ask(actor, site, { tool_name: BROWSER_PERMISSION_TOOL, input: { url } }, signal);
+    const answer = await this.askAboutSite(actor, site, url, signal);
     if (!answer.allowed) throw new Error(`User did not let you use ${site} in the browser. ${answer.reason}`.trim());
     this.sitesOf(actor).add(site);
   }
@@ -74,17 +87,18 @@ export class MemberAccess {
    *  as well. Answers with the address the member was let at. */
   async requireArrivedPage(actor: AppMcpActor, arrived: () => Promise<string>, root: string, signal?: AbortSignal): Promise<string> {
     let url = await arrived();
-    while (!await this.mayUse(actor, url, root)) {
+    while (!this.mayUse(actor, url, root)) {
       await this.requirePage(actor, url, root, signal);
       url = await arrived();
     }
     return url;
   }
 
-  /** A command of the project the member starts (a dev server). */
-  async requireCommand(actor: AppMcpActor, command: string, signal?: AbortSignal): Promise<void> {
-    if (runsUnasked(actor, (rights) => rights.shell.enabled)) return;
-    const answer = await this.ask(actor, command, { tool_name: "Bash", input: { command } }, signal);
+  /** A command of the project the member starts (a dev server): one card, one start. */
+  async requireCommand(actor: AppMcpActor, command: string, reason: string, signal?: AbortSignal): Promise<void> {
+    if (runsCommandsWithoutAsking(normalizeChatAgentMode(actor.agentMode), normalizeChatAgentPermissions(actor.runPermissions))) return;
+    const answer = await this.ask(actor, { tool_name: "Bash", input: { command }, reason }, signal);
+    signal?.throwIfAborted();
     if (!answer.allowed) throw new Error(`User did not let you start it. ${answer.reason}`.trim());
   }
 
@@ -97,18 +111,23 @@ export class MemberAccess {
     return sites;
   }
 
-  private async ask(actor: AppMcpActor, subject: string, request: Parameters<AskUser>[1], signal?: AbortSignal): Promise<CardAnswer> {
-    const key = [memberKey(actor), actor.runId, subject].join("\n");
+  private async askAboutSite(actor: AppMcpActor, site: string, url: string, signal?: AbortSignal): Promise<CardAnswer> {
+    const key = [memberKey(actor), actor.runId, site].join("\n");
     for (let open = this.asking.get(key); open; open = this.asking.get(key)) {
-      const answer = await open;
+      const answer = await abortable(open, signal);
       if (!answer.abandoned) return answer;
-      signal?.throwIfAborted();
     }
-    const card = this.deps.askUser(actor, request, signal)
-      .then(({ behavior, message }) => ({ allowed: behavior === "allow", reason: typeof message === "string" ? message : "", abandoned: signal?.aborted === true }))
-      .finally(() => this.asking.delete(key));
+    const card = this.ask(actor, { tool_name: BROWSER_PERMISSION_TOOL, input: { url } }, signal).finally(() => this.asking.delete(key));
     this.asking.set(key, card);
-    return card;
+    const answer = await card;
+    signal?.throwIfAborted();
+    return answer;
+  }
+
+  private async ask(actor: AppMcpActor, request: Parameters<AskUser>[1], signal?: AbortSignal): Promise<CardAnswer> {
+    signal?.throwIfAborted();
+    const { behavior, message } = await this.deps.askUser(actor, request, signal);
+    return { allowed: behavior === "allow", reason: typeof message === "string" ? message : "", abandoned: signal?.aborted === true };
   }
 }
 

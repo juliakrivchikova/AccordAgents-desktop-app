@@ -106,6 +106,8 @@ export type BrowserEvent =
   | { type: "tabs"; state: BrowserChatState }
   | { type: "servers"; conversationId: string; servers: BrowserDevServers }
   | { type: "preferences"; preferences: BrowserPreferences }
+  /** The picture of a page a card shows is there now, or a newer one. */
+  | { type: "picture"; conversationId: string; url: string }
   /** A member opened a page in this chat: its panel comes up when nothing else is open there. */
   | { type: "show"; conversationId: string }
   /** A shortcut pressed while the page has the keyboard. */
@@ -126,7 +128,9 @@ export type BrowserCommand =
   | { type: "color-scheme"; colorScheme?: BrowserColorScheme };
 
 export type BrowserServerCommand =
-  | { type: "start" | "stop"; name: string }
+  /** `command`: what the list showed, which is all that may run. */
+  | { type: "start"; name: string; command: string }
+  | { type: "stop"; name: string }
   | { type: "stop-all" }
   | { type: "auto-verify"; enabled: boolean }
   /** Writes `.claude/launch.json` from what the project's package.json runs. */
@@ -173,7 +177,17 @@ export function isBrowserPageUrl(url: string): boolean {
  */
 export function browserAddress(input: string): string | undefined {
   const text = input.trim();
-  if (!text) return undefined;
+  const address = browserPageAddress(text);
+  if (address) return address;
+  // `mailto:`, `javascript:` and the like are not words to search for, nor is
+  // an address or a file's path that cannot be read.
+  if (!text || /^[a-z][a-z\d+.-]*:\S/i.test(text) || /^(~?[\\/]|~$)/.test(text)) return undefined;
+  return `https://www.google.com/search?q=${encodeURIComponent(text)}`;
+}
+
+/** The same for what is an address already; words are none. */
+export function browserPageAddress(input: string): string | undefined {
+  const text = input.trim();
   if (text === "about:blank") return text;
   if (/^(https?|file):\/\//i.test(text)) {
     const url = parsedUrl(text);
@@ -190,9 +204,7 @@ export function browserAddress(input: string): string | undefined {
     const url = parsedUrl(`${isLocalHost(host) || IPV4_HOST.test(host) ? "http" : "https"}://${text}`);
     if (url) return url.href;
   }
-  // `mailto:`, `javascript:` and the like are not words to search for.
-  if (/^[a-z][a-z\d+.-]*:\S/i.test(text)) return undefined;
-  return `https://www.google.com/search?q=${encodeURIComponent(text)}`;
+  return undefined;
 }
 
 /** The site of an address as permissions name it: its host without `www.`,
@@ -202,10 +214,12 @@ export function browserSite(url: string): string | undefined {
   return parsed && /^https?:$/.test(parsed.protocol) && parsed.host ? parsed.host.toLowerCase().replace(/^www\./, "") : undefined;
 }
 
-/** A site the User typed or a page's address, as the allowed list keeps it. */
+/** A site the User typed or a page's address, as the allowed list keeps it; none for a file. */
 export function browserSiteFromInput(input: string): string | undefined {
   const text = input.trim();
-  return browserSite(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  if (/^[~./\\]/.test(text)) return undefined;
+  // `host:port` has no scheme; `file:` and `mailto:` are other ones.
+  return browserSite(/^[a-z][a-z\d+.-]*:(?!\d+(?:$|[/?#]))/i.test(text) ? text : `https://${text}`);
 }
 
 function filePath(url: URL): string {

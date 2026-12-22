@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -56,7 +56,7 @@ test("a server starts once, serves its page, keeps its output and is gone when s
 
 test("a busy port is said, or another is taken where the entry lets it", async (t) => {
   const port = await busyPort(t);
-  const { root, servers } = await project(t, [node("fixed", SERVE, port), node("moves", SERVE, port, { autoPort: true })]);
+  const { root, servers } = await project(t, [node("fixed", SERVE, port, { autoPort: false }), node("moves", SERVE, port)]);
   await assert.rejects(async () => servers.start(root, await servers.find(root, "fixed")), new RegExp(`Port ${port} is already in use`));
   const { url, ready } = await servers.start(root, await servers.find(root, "moves"));
   await ready;
@@ -91,6 +91,41 @@ test("a server started again while it stops is a new one; one stopped before it 
   assert.equal(await mute.ready, false);
 });
 
+test("one stopped while its port is still looked at never starts", async (t) => {
+  const { root, servers } = await project(t, [node("web", SERVE, await freePort())]);
+  const start = servers.start(root, await servers.find(root, "web"));
+  assert.equal(servers.isRunning(root, "web"), true, "its second start is this one");
+  await servers.stopAll(root);
+  assert.equal(await (await start).ready, false);
+  assert.equal((await servers.list(root)).servers[0]?.status, "stopped");
+  assert.equal(servers.known(root, "web"), false, "no process ran");
+});
+
+test("what a command left running ends with it, one deaf to the request too", { skip: process.platform === "win32" }, async (t) => {
+  const port = await freePort();
+  const left = (own: string) => `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(`process.on("SIGTERM", () => {});${SERVE}`)}], { stdio: "inherit" }); ${own}`;
+  const { root, servers } = await project(t, [node("deaf", left("setInterval(() => {}, 1000)"), port), node("gone", left("setTimeout(() => process.exit(0), 1000)"), port)]);
+  assert.equal(await (await servers.start(root, await servers.find(root, "deaf"))).ready, true);
+  await servers.stop(root, "deaf");
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/`));
+  await (await servers.start(root, await servers.find(root, "gone"))).ready;
+  while (servers.isRunning(root, "gone")) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.match(servers.failure(root, "gone") ?? "", /exit code 0/);
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/`));
+});
+
+test("a running server stays listed when the file changes under it, and can be stopped", async (t) => {
+  const { root, servers } = await project(t, [node("web", SERVE, await freePort())]);
+  await (await servers.start(root, await servers.find(root, "web"))).ready;
+  for (const source of [`{"configurations": [{ "name": "renamed", "url": "http://x.dev" }]}`, "{", undefined]) {
+    if (source === undefined) await rm(path.join(root, LAUNCH_CONFIG_FILE));
+    else await writeFile(path.join(root, LAUNCH_CONFIG_FILE), source);
+    assert.equal((await servers.list(root)).servers.find(({ name }) => name === "web")?.status, "running", source);
+  }
+  await servers.stop(root, "web");
+  assert.deepEqual(await servers.list(root), { servers: [] });
+});
+
 test("a project without the file gets one from its package.json, never over one that is there", async (t) => {
   const { root, servers } = await project(t, []);
   await writeFile(path.join(root, "package.json"), `{"scripts":{"dev":"vite"}}`);
@@ -102,4 +137,20 @@ test("a project without the file gets one from its package.json, never over one 
   assert.match(await readFile(path.join(root, LAUNCH_CONFIG_FILE), "utf8"), /5173/);
   await servers.setAutoVerify(root, false);
   assert.equal((await servers.list(root)).servers[0]?.autoVerify, false);
+});
+
+test("a link that leads out of the project neither starts a server there nor is written through", async (t) => {
+  const { root, servers } = await project(t, [node("web", "", 4599, { cwd: "linked" })]);
+  const outside = await realpath(await mkdtemp(path.join(tmpdir(), "outside-")));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await symlink(outside, path.join(root, "linked"));
+  await assert.rejects(servers.start(root, await servers.find(root, "web")), /leads outside the project/);
+
+  const kept = path.join(outside, "launch.json");
+  await rename(path.join(root, LAUNCH_CONFIG_FILE), kept);
+  await symlink(kept, path.join(root, LAUNCH_CONFIG_FILE));
+  const before = await readFile(kept, "utf8");
+  await assert.rejects(servers.setAutoVerify(root, false), /outside the project/);
+  assert.equal(await readFile(kept, "utf8"), before);
+  assert.equal((await servers.list(root)).servers.length, 1, "it is still read");
 });

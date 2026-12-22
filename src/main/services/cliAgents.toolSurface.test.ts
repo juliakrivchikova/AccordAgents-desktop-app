@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MAX_AGENT_TOOL_SURFACE_JSON, normalizeAgentToolSurface } from "../../shared/agentToolSurface";
 import type { Conversation } from "../../shared/types";
-import { updateParticipantToolSurface } from "./chat/members/toolSurfaces";
+import { agentToolSurfaceByParticipant, saveLateToolSurface, updateParticipantToolSurface } from "./chat/members/toolSurfaces";
+import { chatDependencies, chatParts } from "./chat/test/chatParts";
+import { chatConversation, chatParticipant, testService } from "./chat/test/permissionFixtures";
 import { ClaudeReplyFlow } from "./cliAgents/claude/claudeReplyFlow";
 import { claudeToolSurface, newClaudeWarmReply, noteClaudeToolContext } from "./cliAgents/claude/replies";
 import { followClaudePendingServers } from "./cliAgents/claude/pendingServers";
@@ -35,6 +37,12 @@ test("a report too big to send is shortened, never dropped: own tool names to a 
   assert.equal(surface.mcpServers.length + (surface.moreServers ?? 0), 100);
   // Saving and reading re-normalizes the shortened report: toolCount must survive.
   assert.deepEqual(normalizeAgentToolSurface(surface), surface);
+});
+
+test("every app connected in ChatGPT is reported while the report fits", () => {
+  const apps = Array.from({ length: 130 }, (_, index) => ({ name: `App ${index}`, toolCount: 1 }));
+  const surface = normalizeAgentToolSurface({ source: "codex-cli", updatedAt: "2026-12-22T09:00:00.000Z", mcpServers: [{ name: "codex_apps", status: "connected", toolCount: 130, apps }] });
+  assert.equal(surface?.mcpServers[0]?.apps?.length, 130);
 });
 
 test("updateParticipantToolSurface keeps a near-limit report within MAX_AGENT_TOOL_SURFACE_JSON and rejects unbounded updatedAt", () => {
@@ -120,6 +128,93 @@ test("Claude Code: servers pending at system/init are asked about until none is"
   }
   assert.equal(asked, 2);
   assert.deepEqual(toolContext.toolSurface?.mcpServers, [{ name: "claude.ai Linear", status: "connected", toolCount: 2 }]);
+});
+
+test("Claude Code: an answer asked for before a new system/init does not touch the new report", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const toolContext: Parameters<typeof followClaudePendingServers>[0] = {};
+  const waiting: Array<(status: string) => void> = [];
+  const changed: string[] = [];
+  const noteLine = followClaudePendingServers(toolContext, () => new Promise((resolve) => {
+    waiting.push((status) => resolve({ subtype: "success", response: { mcpServers: [{ name: "slow", status }] } }));
+  }), () => true, (surface) => changed.push(surface.mcpServers[0]?.status ?? ""));
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const start = () => { noteClaudeToolContext({ tools: [], mcp_servers: [{ name: "slow", status: "pending" }] }, toolContext); noteLine(); };
+  start();
+  context.mock.timers.tick(1_000);
+  await settle();
+  assert.equal(waiting.length, 1);
+  start();
+  // A reply that ended now holds this report; its turn has yet to save it.
+  const held = toolContext.toolSurface;
+  waiting[0]?.("failed");
+  await settle();
+  assert.equal(toolContext.toolSurface?.mcpServers[0]?.status, "pending");
+  context.mock.timers.tick(1_000);
+  await settle();
+  assert.equal(waiting.length, 2, "one look at a time");
+  waiting[1]?.("connected");
+  await settle();
+  assert.equal(held?.mcpServers[0]?.status, "connected");
+  assert.deepEqual(changed, ["connected"]);
+});
+
+test("a report that changed after its reply is saved while the member runs that session, and is no activity in the chat", async () => {
+  const member = chatParticipant("claude-code");
+  const { service, storage } = testService({ conversation: chatConversation([member], { participantSessions: [{ participantId: member.id, sessionId: "s-2" }] }) });
+  const updatedAt = storage.current.updatedAt;
+  const save = async (sessionId: string, status: string) => {
+    saveLateToolSurface(chatParts(service), chatDependencies(service), { conversationId: storage.current.id, participantId: member.id, sessionId },
+      { source: "claude-code", updatedAt: "2026-12-22T09:00:00.000Z", mcpServers: [{ name: "slow", status }] });
+    await chatParts(service).store.withSavedChat({ ...storage.current }, async () => undefined);
+    await chatParts(service).store.waitForQueuedSave(storage.current.id);
+    return agentToolSurfaceByParticipant(storage.current)[member.id]?.mcpServers[0]?.status;
+  };
+  assert.equal(await save("s-1", "failed"), undefined, "a session the member has left");
+  assert.equal(await save("s-2", "connected"), "connected");
+  assert.equal(storage.current.updatedAt, updatedAt);
+});
+
+test("Codex: a server that started again is read again, and an answer from before it did is dropped", async () => {
+  const answers: Array<(app: string) => void> = [];
+  const { tools, status } = codexTools(() => new Promise((resolve) => {
+    answers.push((app) => resolve({ data: [{ name: "codex_apps", runtimeStatus: "connected", tools: { a: { _meta: { connector_name: app } } } }] }));
+  }));
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const report = async () => (await tools.withSurface({ participant: {} as never, ok: true, content: "", sessionId: "t-1" })).toolSurface?.mcpServers;
+  const apps = (name: string) => [{ name: "codex_apps", status: "connected", toolCount: 1, apps: [{ name, toolCount: 1 }] }];
+  status("codex_apps", "ready");
+  answers[0]?.("Figma");
+  await settle();
+  assert.deepEqual(await report(), apps("Figma"));
+  status("codex_apps", "ready");
+  assert.equal(answers.length, 1, "said again unchanged: nothing to ask");
+
+  status("codex_apps", "starting");
+  assert.deepEqual(await report(), [{ name: "codex_apps", status: "starting" }]);
+  status("codex_apps", "ready");
+  status("codex_apps", "starting");
+  status("codex_apps", "ready");
+  answers[1]?.("Figma");
+  await settle();
+  answers[2]?.("GitHub");
+  await settle();
+  assert.deepEqual(await report(), apps("GitHub"));
+});
+
+test("Codex: a plugin's server that fails is still the plugin's, and one not signed in needs a sign-in", async () => {
+  const { tools, status } = codexTools((name) => ({ data: [name === "notion"
+    ? { name, runtimeStatus: "failed", authStatus: "notLoggedIn", tools: {} }
+    : { name, runtimeStatus: "connected", pluginId: "build-ios-apps@openai", tools: { a: {} } }] }));
+  const report = async () => (await tools.withSurface({ participant: {} as never, ok: true, content: "", sessionId: "t-1" })).toolSurface?.mcpServers;
+  status("notion", "ready");
+  status("xcodebuildmcp", "ready");
+  assert.deepEqual(await report(), [
+    { name: "notion", status: "needs-auth" },
+    { name: "xcodebuildmcp", status: "connected", toolCount: 1, plugin: "build-ios-apps@openai" }
+  ]);
+  status("xcodebuildmcp", "failed");
+  assert.deepEqual((await report())?.[1], { name: "xcodebuildmcp", status: "failed", plugin: "build-ios-apps@openai" });
 });
 
 test("Codex: a server it did not answer for is asked again with the next turn's end", async () => {

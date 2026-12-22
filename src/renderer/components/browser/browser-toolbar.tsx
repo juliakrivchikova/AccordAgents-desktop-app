@@ -26,7 +26,7 @@ const DevServersMenu = ({ conversationId, servers }: { conversationId: string; s
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <IconButton label="Dev servers" tooltip="Dev servers" icon={HardDrivesIcon} iconWeight={running ? "fill" : "regular"} data-testid="browser-dev-servers" />
+        <IconButton label="Dev servers" tooltip="Dev servers" tooltipSide="top" icon={HardDrivesIcon} iconWeight={running ? "fill" : "regular"} data-testid="browser-dev-servers" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-1">
         <DevServerList conversationId={conversationId} servers={servers} onOpened={() => setOpen(false)} />
@@ -35,15 +35,16 @@ const DevServersMenu = ({ conversationId, servers }: { conversationId: string; s
   );
 };
 
+/** Its hints open upwards: below is the page, which gives way to a picture under anything HTML. */
 export const BrowserToolbar = ({ conversationId, tab, servers, picking, addressRef, pageSize }: BrowserToolbarProps): JSX.Element => {
   const act = (type: "back" | "forward" | "reload" | "stop" | "pick-element" | "cancel-pick") => (): void => void browserCommand(conversationId, { type });
   return (
     <div className="flex shrink-0 items-center gap-0.5 px-2 py-1.5">
-      <IconButton label="Back" tooltip="Back" icon={ArrowLeftIcon} disabled={!tab?.canGoBack} onClick={act("back")} />
-      <IconButton label="Forward" tooltip="Forward" icon={ArrowRightIcon} disabled={!tab?.canGoForward} onClick={act("forward")} />
+      <IconButton label="Back" tooltip="Back" tooltipSide="top" icon={ArrowLeftIcon} disabled={!tab?.canGoBack} onClick={act("back")} />
+      <IconButton label="Forward" tooltip="Forward" tooltipSide="top" icon={ArrowRightIcon} disabled={!tab?.canGoForward} onClick={act("forward")} />
       {tab?.loading
         ? <IconButton label="Stop loading" icon={XIcon} onClick={act("stop")} />
-        : <IconButton label="Reload" tooltip="Reload" icon={ArrowClockwiseIcon} disabled={!tab?.url} onClick={act("reload")} />}
+        : <IconButton label="Reload" tooltip="Reload" tooltipSide="top" icon={ArrowClockwiseIcon} disabled={!tab?.url} onClick={act("reload")} />}
       <div className="mx-1 flex min-w-0 flex-1">
         <BrowserAddressField ref={addressRef} tabId={tab?.id} url={tab?.url ?? ""} onOpen={(address) => void browserCommand(conversationId, { type: "open", address })} />
       </div>
@@ -52,6 +53,7 @@ export const BrowserToolbar = ({ conversationId, tab, servers, picking, addressR
       <IconButton
         label="Select an element for the message"
         tooltip={`Select an element for the message (${isMacPlatform() ? "⇧⌘S" : "Ctrl+Shift+S"})`}
+        tooltipSide="top"
         icon={CrosshairSimpleIcon}
         pressed={picking}
         disabled={!tab?.url || Boolean(tab.problem)}

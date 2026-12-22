@@ -105,8 +105,7 @@ export function ChatSearchModal({
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              // Not from a composer that took the focus while the window faded out.
-              if (document.activeElement === document.body) searchReturnFocusTarget(returnFocusRef.current)?.focus();
+              searchReturnFocusTarget(returnFocusRef.current)?.focus();
               returnFocusRef.current = null;
             }}
             onEscapeKeyDown={(event) => {

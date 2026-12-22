@@ -62,6 +62,7 @@ const MembersMenu = (props: ChatComposerMenusProps) => (
               onActivate={() => props.insertMention(participant)}
               icon={props.renderParticipantAvatar(participant)}
               name={chatParticipantDisplayName(participant)}
+              nameText={chatParticipantDisplayName(participant)}
               description={props.participantRoleLabel(participant)}
               descriptionText={props.participantRoleLabel(participant)}
             />
@@ -98,6 +99,7 @@ const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[]
                 onActivate={() => props.insertArtifactMention?.(artifact)}
                 icon={<FilesIcon size={14} />}
                 name={artifact.name}
+                nameText={artifact.name}
                 description={artifactSummaryStatusLabel(artifact)}
                 descriptionText={artifactSummaryStatusLabel(artifact)}
               />
@@ -114,6 +116,7 @@ const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[]
                   onActivate={() => props.insertFileMention(file)}
                   icon={<FileTextIcon size={14} />}
                   name={repoFileBasename(file.path)}
+                  nameText={repoFileBasename(file.path)}
                   description={file.path}
                   descriptionText={file.path}
                 />

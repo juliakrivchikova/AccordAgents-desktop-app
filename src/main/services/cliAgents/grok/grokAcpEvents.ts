@@ -1,6 +1,8 @@
 import type { AgentContextUsage, ChatAgentActivityKind } from "../../../../shared/types";
 import { asRecord, stringField } from "../runs/records";
 import type { AcpToolActivity } from "../acp/acpAgentProcess";
+import { sitesOpenedByGrokCall } from "../../openedSiteCalls";
+import { grokMcpToolName } from "./grokLaunch";
 import { acpActivityStatus, acpContextUsage } from "../acp/acpProtocol";
 
 /** The ACP request Grok sends before a tool the mode asks about runs, and its
@@ -31,7 +33,10 @@ export function grokToolActivity(update: Record<string, unknown>, previous?: Acp
   const path = stringField(raw ?? {}, "file_path") ?? stringField(raw ?? {}, "path");
   const detail = command ?? path ?? previous?.detail;
   const status = acpActivityStatus(stringField(update, "status"));
-  return { label, kind, ...(detail ? { detail } : {}), ...(status ? { status } : {}) };
+  // The update that completes a call may come without its name and arguments.
+  const sites = sitesOpenedByGrokCall(grokMcpToolName(update), raw?.tool_input ?? raw);
+  const opens = sites.length > 0 ? sites : previous?.opens;
+  return { label, kind, ...(detail ? { detail } : {}), ...(status ? { status } : {}), ...(opens ? { opens } : {}) };
 }
 
 function grokActivityKind(acpKind: string | undefined, toolKind: string | undefined): ChatAgentActivityKind | undefined {

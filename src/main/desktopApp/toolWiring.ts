@@ -5,9 +5,12 @@ import { NATIVE_PROCESS_REGISTRY_FILE, usesNativeProcessRegistry } from "../serv
 import { quitStep } from "../terminal/quitConfirmation";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
 import { BrowserTools } from "../services/browser/browserTools";
+import { toolPermissionPolicyFor } from "../services/chat/approvals/toolPermissionRules";
+import { chatParticipants } from "../services/chat/members/identity";
 import { DesktopTasks } from "../services/desktopTasks";
 import { appSkillsSourceRoot } from "./agentDetection";
 import { TaskSync } from "../services/taskSync";
+import { BROWSER_PERMISSION_TOOL } from "../../shared/toolPermissionScope";
 import { memoryProjectName, type MemoryOwnerListValue, type MemorySettingsListRequest, type MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
 import { readOwnProcessIdentity } from "../services/processTermination";
@@ -52,6 +55,11 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   desktopApp.appMcpService.setBrowserTools(new BrowserTools({
     browser: desktopApp.browserService,
     askUser: (actor, request, signal) => desktopApp.chatService.requestToolPermissionFromTool(actor, request, signal),
+    allowedInChat: async ({ conversationId, participantId }) => {
+      const chat = await desktopApp.storageService.getConversation(conversationId);
+      const member = chat && chatParticipants(chat).find(({ id }) => id === participantId);
+      return (url) => Boolean(member && toolPermissionPolicyFor(chat, member, BROWSER_PERMISSION_TOOL, { url }));
+    },
     opened: (actor, url) => desktopApp.chatService.noteOpenedSite(actor.runId, url),
     log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
   }));

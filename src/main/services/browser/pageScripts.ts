@@ -1,17 +1,31 @@
+/** An element's place in the top page, through the frames around it, and that page's view. */
+const BOX_OF = String.raw`const boxOf = (element) => {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const box = { x: left, y: top, width, height, view: element.ownerDocument.defaultView };
+  for (let frame = box.view.frameElement; frame; frame = box.view.frameElement) {
+    const outer = frame.getBoundingClientRect();
+    box.x += outer.left + frame.clientLeft;
+    box.y += outer.top + frame.clientTop;
+    box.view = frame.ownerDocument.defaultView;
+  }
+  return box;
+};`;
+
 /**
  * What the browser tools run inside a page, in a world of its own (the page
  * neither sees it nor can change it). Kept as text: the main process has no
  * DOM types, and the bundler must not touch what the page runs.
  *
- * An element a member is told about gets a ref (`ref_12`), kept until the
- * page goes: the member clicks and fills by it.
+ * An element a member is told about gets a ref (`ref_3_12`: the tab's third
+ * page, its 12th element), kept until the page goes: the member clicks and
+ * fills by it.
  */
 const PAGE_LIBRARY = String.raw`
 const refs = globalThis.__refs ??= { byId: new Map(), ids: new WeakMap(), next: 1 };
 const refOf = (element) => {
   let id = refs.ids.get(element);
   if (!id) {
-    id = "ref_" + refs.next++;
+    id = "ref_" + pageNumber + "_" + refs.next++;
     refs.ids.set(element, id);
     refs.byId.set(id, new WeakRef(element));
   }
@@ -39,9 +53,20 @@ const INTERACTIVE = new Set(["link", "button", "combobox", "textbox", "checkbox"
 const isInteractive = (element) => INTERACTIVE.has(roleOf(element)) || element.isContentEditable && !element.parentElement?.isContentEditable
   || element.hasAttribute("onclick") || element.tabIndex >= 0 && element.hasAttribute("tabindex");
 const isShown = (element) => element.checkVisibility ? element.checkVisibility({ visibilityProperty: true, opacityProperty: false }) : element.getClientRects().length > 0;
-/** The words of a label, without those of the field inside it. */
-const wordsOf = (node) => node.nodeType === Node.TEXT_NODE ? node.textContent
-  : /^(SELECT|TEXTAREA|SCRIPT|STYLE)$/.test(node.tagName) ? "" : [...node.childNodes].map(wordsOf).join("");
+/** The words of a label, without those of the field inside it, as many as a name shows. */
+const wordsOf = (node, room = { left: 400 }) => {
+  if (node.nodeType === Node.TEXT_NODE) {
+    room.left -= node.textContent.trim().length;
+    return node.textContent;
+  }
+  let words = "";
+  if (/^(SELECT|TEXTAREA|SCRIPT|STYLE)$/.test(node.tagName)) return words;
+  for (let child = node.firstChild; child && room.left > 0; child = child.nextSibling) words += wordsOf(child, room);
+  return words;
+};
+/** The top of the page: a drawing or a feed has no body, nor has a page that only begins. */
+const pageTop = () => document.body ?? document.documentElement;
+const pageText = (element) => element.innerText ?? element.textContent ?? "";
 const nameOf = (element) => {
   const labelled = element.getAttribute("aria-labelledby")?.split(/\s+/).map((id) => element.ownerDocument.getElementById(id)?.textContent).filter(Boolean).join(" ");
   const field = /^(INPUT|SELECT|TEXTAREA)$/.test(element.tagName);
@@ -83,24 +108,14 @@ const walk = (node, visit, depth = 0) => {
   if (inner === false) return;
   for (const child of childrenOf(node)) walk(child, visit, inner ?? depth);
 };
-/** The element's place in the top page, through the frames around it. */
-const boxOf = (element) => {
-  const box = element.getBoundingClientRect();
-  let { left, top } = box;
-  for (let frame = element.ownerDocument.defaultView?.frameElement; frame; frame = frame.ownerDocument.defaultView?.frameElement) {
-    const outer = frame.getBoundingClientRect();
-    left += outer.left + frame.clientLeft;
-    top += outer.top + frame.clientTop;
-  }
-  return { x: left, y: top, width: box.width, height: box.height };
-};
+${BOX_OF}
 `;
 
 const SCRIPTS = {
   /** The page as a tree of roles, names and refs. */
   tree: String.raw`({ interactiveOnly, ref }) => {
     const lines = [];
-    walk(ref ? elementOf(ref) : document.body, {
+    walk(ref ? elementOf(ref) : pageTop(), {
       element: (element, depth) => {
         const interactive = isInteractive(element);
         const shown = interactive || !interactiveOnly && (roleOf(element) || element.hasAttribute("aria-label"));
@@ -120,28 +135,34 @@ const SCRIPTS = {
   /** Elements whose line in the tree has the words. */
   find: String.raw`({ query, limit }) => {
     const wanted = query.toLowerCase();
-    const found = [];
-    walk(document.body, {
+    const lines = [];
+    let total = 0;
+    walk(pageTop(), {
       element: (element) => {
         const own = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join(" ");
         const line = (roleOf(element) + " " + nameOf(element) + " " + own + " " + (element.placeholder ?? "")).toLowerCase();
-        if ((isInteractive(element) || oneLine(own)) && line.includes(wanted)) found.push("- " + lineOf(element) + (isInteractive(element) ? "" : " text: " + oneLine(own)));
+        if (!isInteractive(element) && !oneLine(own) || !line.includes(wanted)) return;
+        total += 1;
+        if (total <= limit) lines.push("- " + lineOf(element) + (isInteractive(element) ? "" : " text: " + oneLine(own)));
       }
     });
-    return { lines: found.slice(0, limit), total: found.length };
+    return { lines, total };
   }`,
-  text: String.raw`() => (document.querySelector("article, main, [role=main]") ?? document.body).innerText.replace(/\n{3,}/g, "\n\n").trim()`,
-  hasText: String.raw`({ text }) => document.body.innerText.toLowerCase().includes(text.toLowerCase())`,
+  text: String.raw`() => pageText(document.querySelector("article, main, [role=main]") ?? pageTop()).replace(/\n{3,}/g, "\n\n").trim()`,
+  hasText: String.raw`({ text }) => pageText(pageTop()).toLowerCase().includes(text.toLowerCase())`,
   /** Where to click an element, once it is scrolled into view. */
   locate: String.raw`({ ref }) => {
     const element = elementOf(ref);
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     const box = boxOf(element);
     if (!box.width || !box.height) throw new Error("Element " + ref + " has no size on the page, so it cannot be clicked.");
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2, line: lineOf(element) };
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }`,
   fill: String.raw`({ ref, value }) => {
     const element = elementOf(ref);
+    const refuse = (why) => { throw new Error("Element " + ref + " was not filled in: " + why + "."); };
+    if (element.matches(":disabled") || element.getAttribute("aria-disabled") === "true") refuse("it is disabled");
+    if (element.readOnly) refuse("it is read-only");
     element.scrollIntoView({ block: "center", behavior: "instant" });
     element.focus();
     const changed = () => { for (const type of ["input", "change"]) element.dispatchEvent(new Event(type, { bubbles: true })); };
@@ -152,28 +173,33 @@ const SCRIPTS = {
       element.value = option.value;
       changed();
     } else if (element.type === "checkbox" || element.type === "radio") {
-      if (element.checked !== (value === true || value === "true")) element.click();
+      const wanted = value === true || value === "true";
+      if (element.checked !== wanted) element.click();
+      if (element.checked !== wanted) refuse("it stayed " + (wanted ? "unchecked" : "checked"));
     } else if (element.isContentEditable) {
       element.ownerDocument.getSelection().selectAllChildren(element);
-      element.ownerDocument.execCommand("insertText", false, String(value));
+      if (String(value)) element.ownerDocument.execCommand("insertText", false, String(value));
+      else element.ownerDocument.execCommand("delete");
     } else if ("value" in element) {
       // The setter of the element itself, so a framework that watches it (React) sees the change.
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, String(value));
+      if (String(value) && !element.value) refuse("a field of type " + element.type + " does not take " + JSON.stringify(value));
       changed();
     } else {
       throw new Error("Element " + ref + " cannot be filled in.");
     }
     return lineOf(element);
   }`,
-  size: String.raw`() => ({ width: innerWidth, height: innerHeight, title: document.title, url: location.href })`,
+  size: String.raw`() => ({ width: innerWidth, height: innerHeight, scrollX, scrollY })`,
   /** Marks the element for the CDP call that needs a handle on it. */
   handle: String.raw`({ ref }) => elementOf(ref)`
 } as const;
 
 export type PageScript = keyof typeof SCRIPTS;
 
-export function pageScript(name: PageScript, input: Record<string, unknown> = {}): string {
-  return `(() => {${PAGE_LIBRARY}\nreturn (${SCRIPTS[name]})(${JSON.stringify(input)});})()`;
+/** `pageNumber`: which of its tab's pages it runs in, for the refs it gives out. */
+export function pageScript(name: PageScript, pageNumber: number, input: Record<string, unknown> = {}): string {
+  return `(() => {const pageNumber = ${pageNumber};${PAGE_LIBRARY}\nreturn (${SCRIPTS[name]})(${JSON.stringify(input)});})()`;
 }
 
 /** Run on an element the User picked: a short selector that finds it, and its HTML. */
@@ -190,10 +216,11 @@ export const DESCRIBE_PICKED_ELEMENT = String.raw`function () {
     if (unique(parts.join(" > "))) break;
   }
   const html = this.outerHTML.replace(/\s+/g, " ");
-  const box = this.getBoundingClientRect();
+  ${BOX_OF}
+  const { x, y, width, height, view } = boxOf(this);
   return {
     selector: parts.join(" > "),
     html: html.length > 1500 ? html.slice(0, 1500) + "…" : html,
-    box: { x: box.x + scrollX, y: box.y + scrollY, width: box.width, height: box.height }
+    box: { x: x + view.scrollX, y: y + view.scrollY, width, height }
   };
 }`;

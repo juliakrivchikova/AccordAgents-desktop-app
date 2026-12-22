@@ -1,4 +1,4 @@
-import { WebContentsView, type BrowserWindow, type Rectangle, type Session, type WebContents } from "electron";
+import { WebContentsView, type BrowserWindow, type LoadURLOptions, type Rectangle, type Session, type WebContents } from "electron";
 import type { BrowserColorScheme, BrowserTabState, BrowserViewport } from "../../../shared/browser";
 import { readFavicon } from "./browserSession";
 import { hostPage, type PageHost } from "./tabContents";
@@ -16,11 +16,24 @@ export interface BrowserTabOptions {
   id: string;
   url: string;
   title?: string;
-  session: Session;
+  /** What its first page is asked for with. */
+  request?: LoadURLOptions;
+  /** The storage its page starts in: the one the User keeps cookies in, or not. */
+  session: () => Session;
   host: PageHost;
   onChanged: () => void;
   /** The tab's address changed: its chat's tabs are written down. */
   onNavigated: () => void;
+}
+
+/** `none`: the address has no page (a download, an empty answer), so the one
+ *  before it stays. `replaced`: another was asked for before this one came. */
+export type OpenOutcome = "shown" | "none" | "replaced";
+
+interface Opening {
+  url: string;
+  title: string;
+  replaced?: boolean;
 }
 
 /** One tab. Its page starts when it is first shown or used, so the tabs of
@@ -34,13 +47,22 @@ export class BrowserTab {
   private url: string;
   private title: string;
   /** What is on its way: until it answers, the page before it is there. */
-  private opening?: { url: string; title: string };
+  private opening?: Opening;
+  /** Settles once the page asked for last came, failed, or turned out to be none. */
+  private loading: Promise<OpenOutcome> = Promise.resolve("shown");
+  private request?: LoadURLOptions;
   private favicon?: string;
+  private iconRead?: AbortController;
   private problem?: string;
   private viewport?: BrowserViewport;
   private colorScheme?: BrowserColorScheme;
-  /** Chromium gives a page's picture only once it was in a window. */
+  /** Counts the pages it has shown, to tell one from the next. */
+  private pages = 0;
+  /** Whether the page was drawn once. Of one never in a window Chromium has
+   *  no picture, and it drops the clicks on it. */
   private painted = false;
+  /** The first pictures of a page never shown, one after another. */
+  private painting: Promise<unknown> = Promise.resolve();
   private window?: BrowserWindow;
   /** How much smaller than its viewport the page is drawn. */
   private scale = 1;
@@ -50,6 +72,7 @@ export class BrowserTab {
     this.id = options.id;
     this.url = options.url;
     this.title = options.title ?? "";
+    this.request = options.request;
   }
 
   state(): BrowserTabState {
@@ -75,6 +98,11 @@ export class BrowserTab {
     return this.url;
   }
 
+  /** Which page it shows: another number is another page, at the same address too. */
+  pageNumber(): number {
+    return this.pages;
+  }
+
   /** The local files the page shows in frames. */
   fileFrames(): string[] {
     return (this.liveContents()?.mainFrame.framesInSubtree ?? []).map((frame) => frame.url).filter((url) => url.startsWith("file:"));
@@ -85,10 +113,12 @@ export class BrowserTab {
     if (this.closed) throw new Error("This tab was closed.");
     const live = this.liveContents();
     if (live) return live;
+    // One that crashed starts again when it is opened again, not when it is looked at.
+    if (this.problem) throw new Error(this.problem);
     // A page that closed itself leaves its dead view behind.
     this.detach();
     const view = new WebContentsView({
-      webPreferences: { session: this.options.session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true }
+      webPreferences: { session: this.options.session(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true }
     });
     this.view = view;
     this.painted = false;
@@ -104,26 +134,39 @@ export class BrowserTab {
     this.url = "";
     if (url) {
       this.opening ??= { url, title };
-      void view.webContents.loadURL(url).catch(() => undefined);
+      this.load(view.webContents, this.opening);
     }
     return view.webContents;
   }
 
-  /** Opens an address and waits until its page loaded or failed. False when
-   *  it has no page (a download, an empty answer): the one before it stays. */
-  async open(url: string): Promise<boolean> {
-    const opening = { url, title: "" };
-    this.opening = opening;
+  /** Opens an address and waits until its page loaded or failed; given up by
+   *  `signal`, it does not come any more. */
+  async open(url: string, signal?: AbortSignal): Promise<OpenOutcome> {
+    signal?.throwIfAborted();
+    if (this.opening) this.opening.replaced = true;
+    const opening: Opening = this.opening = { url, title: "" };
+    this.request = undefined;
     this.problem = undefined;
-    const started = !this.liveContents();
-    const contents = this.contents();
-    if (started) await loaded(contents);
+    // One that starts now opens it by itself.
+    if (this.liveContents()) this.load(this.contents(), this.opening);
+    else this.contents();
+    const stop = (): void => { if (this.opening === opening) this.liveContents()?.stop(); };
+    signal?.addEventListener("abort", stop, { once: true });
+    return this.loading.finally(() => signal?.removeEventListener("abort", stop));
+  }
+
+  private load(contents: WebContents, opening: Opening): void {
+    const { request } = this;
+    // A form is sent once: the tab's next start only opens its address.
+    this.request = undefined;
     // A failure is told by did-fail-load; a rejected load here says the same.
-    else await contents.loadURL(url).catch(() => undefined);
-    if (this.opening !== opening) return true;
-    this.opening = undefined;
-    this.options.onChanged();
-    return false;
+    this.loading = contents.loadURL(opening.url, request).catch(() => undefined).then(() => {
+      if (opening.replaced) return "replaced";
+      if (this.opening !== opening) return "shown";
+      this.opening = undefined;
+      this.options.onChanged();
+      return "none";
+    });
   }
 
   /** Draws the page in the window at `area`, or takes it off the window.
@@ -139,7 +182,6 @@ export class BrowserTab {
       this.detach();
       window.contentView.addChildView(view);
       this.window = window;
-      this.painted = true;
     }
     const scale = this.viewport ? Math.min(1, area.width / this.viewport.width, area.height / this.viewport.height) : 1;
     const width = this.viewport ? Math.floor(this.viewport.width * scale) : area.width;
@@ -181,6 +223,12 @@ export class BrowserTab {
     return this.liveContents() !== undefined;
   }
 
+  /** Whether a page is on its way that has not answered yet. Until it does,
+   *  Chromium holds back every command to the one that is there. */
+  waits(): boolean {
+    return this.liveContents()?.isWaitingForResponse() ?? false;
+  }
+
   /** Whether the User sees the page now. */
   onScreen(): boolean {
     return this.window !== undefined;
@@ -195,6 +243,14 @@ export class BrowserTab {
     // One that failed, crashed or never came has no page to reload: opened again.
     if (this.problem || this.opening) void this.open(this.target().url);
     else this.contents().reload();
+  }
+
+  /** Starts the page again, in the storage the User keeps now, when it is next used. */
+  restart(): void {
+    this.problem = undefined;
+    this.favicon = undefined;
+    this.dropPage();
+    this.options.onChanged();
   }
 
   async send<T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> {
@@ -212,13 +268,46 @@ export class BrowserTab {
     return () => this.cdpListeners.delete(listener);
   }
 
-  /** Makes the page one that can be pictured: a page never shown is put at
-   *  the window's very corner (one pixel of it) for as long as `use` runs. */
+  /** Makes the page one that can be pictured for as long as `use` runs. */
   async whilePaintable<T>(window: BrowserWindow | undefined, use: () => Promise<T>): Promise<T> {
     this.contents();
-    const view = this.view!;
     if (this.painted) return use();
+    // One at a time: the first to end takes the page off the window.
+    const picture = this.painting.then(() => this.painted || this.window ? use() : this.inCorner(window, use));
+    this.painting = picture.catch(() => undefined);
+    const value = await picture;
+    this.painted = true;
+    return value;
+  }
+
+  wasPainted(): boolean {
+    return this.painted;
+  }
+
+  close(): void {
+    this.closed = true;
+    this.dropPage();
+  }
+
+  /** Ends the page and keeps its address: the tab's next use starts it anew. */
+  private dropPage(): void {
+    const { url, title } = this.target();
+    const contents = this.liveContents();
+    this.detach();
+    this.iconRead?.abort();
+    this.view = undefined;
+    this.opening = undefined;
+    this.url = url;
+    this.title = title;
+    // Not within an event of its own.
+    setImmediate(() => { if (contents && !contents.isDestroyed()) contents.close({ waitForBeforeUnload: false }); });
+  }
+
+  /** A page never shown is put at the window's very corner, one pixel of it. */
+  private async inCorner<T>(window: BrowserWindow | undefined, use: () => Promise<T>): Promise<T> {
     if (!window) throw new Error("The app's window is closed, so the page cannot be pictured.");
+    this.contents();
+    const view = this.view!;
     const { width, height } = window.contentView.getBounds();
     const size = view.getBounds();
     view.setBounds({ ...size, x: width - 1, y: height - 1 });
@@ -226,18 +315,9 @@ export class BrowserTab {
     try {
       return await use();
     } finally {
-      this.painted = true;
       // Shown in the panel meanwhile: it stays where the panel put it.
       if (!this.window && !window.isDestroyed()) window.contentView.removeChildView(view);
     }
-  }
-
-  close(): void {
-    this.closed = true;
-    this.detach();
-    const contents = this.liveContents();
-    this.view = undefined;
-    contents?.close({ waitForBeforeUnload: false });
   }
 
   /** Where the tab is or is going to be: what the User is shown. */
@@ -258,26 +338,35 @@ export class BrowserTab {
   }
 
   private listen(contents: WebContents): void {
-    const { onChanged, onNavigated } = this.options;
+    const { onNavigated } = this.options;
+    // One that was dropped has nothing to say about the tab.
+    const isPage = (): boolean => this.view?.webContents === contents;
+    const onChanged = (): void => { if (isPage()) this.options.onChanged(); };
     contents.debugger.on("message", (_event, method, params) => {
       if (method.startsWith("Network.")) this.records.noteNetwork(method, params);
       for (const listener of this.cdpListeners) listener(method, params);
     });
     this.attach(contents.debugger);
+    // Clicked by the User it has the focus itself, and loses it as any page does.
+    contents.on("focus", () => { if (isPage()) void this.send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => undefined); });
     contents.on("did-start-loading", onChanged);
     contents.on("did-stop-loading", onChanged);
     contents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
       if (!isMainFrame || isSameDocument) return;
-      this.records.clear();
+      this.records.begin();
       if (this.problem) this.problem = undefined;
     });
     const navigated = (url: string): void => {
+      if (!isPage()) return;
       this.url = url;
       this.opening = undefined;
       onNavigated();
       onChanged();
     };
     contents.on("did-navigate", (_event, url) => {
+      this.pages += 1;
+      this.records.arrived();
+      this.iconRead?.abort();
       this.favicon = undefined;
       this.title = "";
       navigated(url);
@@ -285,21 +374,25 @@ export class BrowserTab {
     contents.on("did-navigate-in-page", (_event, url, isMainFrame) => { if (isMainFrame) navigated(url); });
     contents.on("page-title-updated", (_event, title) => { this.title = title; onNavigated(); onChanged(); });
     contents.on("page-favicon-updated", (_event, urls) => {
-      const page = this.url;
-      void readFavicon(this.options.session, urls[0] ?? "").catch(() => undefined).then((favicon) => {
-        if (!favicon || this.url !== page) return;
+      this.iconRead?.abort();
+      const read = this.iconRead = new AbortController();
+      void readFavicon(contents.session, urls[0] ?? "", read.signal).catch(() => undefined).then((favicon) => {
+        if (!favicon || read.signal.aborted) return;
         this.favicon = favicon;
         onChanged();
       });
     });
     contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
-      if (!isMainFrame || code === ERR_ABORTED) return;
+      if (!isMainFrame || code === ERR_ABORTED || !isPage()) return;
       this.url = url || this.target().url;
       this.opening = undefined;
       this.fail(loadProblem(description, code));
     });
     contents.on("render-process-gone", (_event, details) => {
-      if (details.reason !== "clean-exit") this.fail("The page crashed.");
+      if (details.reason === "clean-exit" || !isPage()) return;
+      // Its next one starts whole: sizes, theme and records are set with it.
+      this.dropPage();
+      this.fail("The page crashed.");
     });
   }
 
@@ -314,7 +407,7 @@ export class BrowserTab {
     await Promise.all([
       this.applyViewport(),
       this.send("Emulation.setTouchEmulationEnabled", { enabled: mobile, ...(mobile ? { maxTouchPoints: 5 } : {}) }),
-      this.send("Emulation.setUserAgentOverride", { userAgent: mobile ? mobileUserAgent(this.options.session.getUserAgent()) : "" }),
+      this.send("Emulation.setUserAgentOverride", { userAgent: mobile ? mobileUserAgent(this.contents().session.getUserAgent()) : "" }),
       this.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: this.colorScheme ?? "" }] })
     ]).catch(() => undefined);
   }
@@ -324,18 +417,6 @@ export class BrowserTab {
       ? this.send("Emulation.setDeviceMetricsOverride", { ...this.viewport, deviceScaleFactor: 0, scale: this.scale })
       : this.send("Emulation.clearDeviceMetricsOverride")).catch(() => undefined);
   }
-}
-
-function loaded(contents: WebContents): Promise<void> {
-  return new Promise((resolve) => {
-    const done = (): void => {
-      contents.off("did-stop-loading", done);
-      contents.off("destroyed", done);
-      resolve();
-    };
-    contents.once("did-stop-loading", done);
-    contents.once("destroyed", done);
-  });
 }
 
 function loadProblem(description: string, code: number): string {

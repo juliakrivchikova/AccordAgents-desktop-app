@@ -60,7 +60,7 @@ export const BrowserPanel = ({ conversationId, sharedResize, onClose }: BrowserP
   const addressRef = useRef<HTMLInputElement>(null);
   const tab = state?.tabs.find((item) => item.id === state.activeTabId);
   const shown = Boolean(tab?.url && !tab.problem);
-  const { slotRef, still } = usePageSlot(conversationId, shown);
+  const { slotRef, still } = usePageSlot(conversationId, shown ? tab?.id : undefined);
 
   useEffect(() => window.consensus.onBrowserEvent((event) => {
     if (event.type === "picking" && event.conversationId === conversationId) setPicking(event.active);
@@ -73,30 +73,28 @@ export const BrowserPanel = ({ conversationId, sharedResize, onClose }: BrowserP
     return { width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0) };
   };
 
-  const newTab = (): void => {
-    void browserCommand(conversationId, { type: "new-tab" });
+  const newTab = async (): Promise<void> => {
+    // Focused once the tab is there: what is typed is that tab's address.
+    await browserCommand(conversationId, { type: "new-tab" });
     addressRef.current?.focus();
   };
 
   return (
     <PanelFrame
       title="Browser"
-      header={<BrowserTabStrip conversationId={conversationId} tabs={state?.tabs ?? []} activeTabId={state?.activeTabId} onNewTab={newTab} />}
+      header={<BrowserTabStrip conversationId={conversationId} tabs={state?.tabs ?? []} activeTabId={state?.activeTabId} onNewTab={() => void newTab()} />}
       closeLabel="Close browser"
       sharedResize={sharedResize}
       onClose={onClose}
+      onKeyDown={(event) => panelShortcut(event, {
+        address: () => addressRef.current?.focus(),
+        newTab: () => void newTab(),
+        closeTab: () => { if (tab) void browserCommand(conversationId, { type: "close-tab", tabId: tab.id }); },
+        reload: () => void browserCommand(conversationId, { type: "reload" }),
+        pick: () => void browserCommand(conversationId, { type: "pick-element" })
+      })}
     >
-      <div
-        className="flex min-h-0 flex-1 flex-col"
-        data-testid="browser-panel"
-        onKeyDown={(event) => panelShortcut(event, {
-          address: () => addressRef.current?.focus(),
-          newTab,
-          closeTab: () => { if (tab) void browserCommand(conversationId, { type: "close-tab", tabId: tab.id }); },
-          reload: () => void browserCommand(conversationId, { type: "reload" }),
-          pick: () => void browserCommand(conversationId, { type: "pick-element" })
-        })}
-      >
+      <div className="flex min-h-0 flex-1 flex-col" data-testid="browser-panel">
         <BrowserToolbar conversationId={conversationId} tab={tab} servers={servers} picking={picking} addressRef={addressRef} pageSize={pageSize} />
         {tab?.viewport && <ViewportBar conversationId={conversationId} viewport={tab.viewport} />}
         <div className="relative flex min-h-0 flex-1 flex-col">

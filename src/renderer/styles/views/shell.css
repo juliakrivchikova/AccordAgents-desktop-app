@@ -223,7 +223,9 @@
   /* Under popovers, menus and dialog overlays: a notice never covers a dialog
      or closes it with a stray click. */
   z-index: calc(var(--z-dropdown) + 5);
-  right: 16px;
+  /* Beside the browser's page, not over it (browser/use-page-slot.ts), and
+     never past the window's left edge. */
+  right: min(calc(var(--browser-page-clearance, 0px) + 16px), calc(100vw - min(380px, calc(100vw - 32px)) - 16px));
   bottom: calc(var(--chat-composer-clearance, 0px) + 10px);
   /* What a new one rises from: past the stack's end it would show a scrollbar. */
   padding-bottom: 6px;

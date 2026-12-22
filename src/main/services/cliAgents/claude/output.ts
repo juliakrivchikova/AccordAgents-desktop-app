@@ -36,7 +36,8 @@ export async function compactClaudeThroughProcess(
         allowEmptyContent: true,
         localCommand: true,
         onSelfResumedTurn: options.warm?.onSelfResumedTurn,
-        onBackgroundTasksChanged: options.warm?.onBackgroundTasksChanged
+        onBackgroundTasksChanged: options.warm?.onBackgroundTasksChanged,
+        onToolSurfaceChanged: options.warm?.onToolSurfaceChanged
       });
   } catch (error) {
     return signal?.aborted || (error instanceof Error && error.message === CLAUDE_WARM_CANCELLED_MESSAGE)

@@ -28,11 +28,13 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
 
   // It slides from the window's lower edge; the content above takes its new
   // height at once (terminal.css).
-  const motion = usePanelMotion(state.open, state.scope);
+  const moving = usePanelMotion(state.open, state.scope);
+  // Without the project's last terminal there is nothing left to slide out.
+  const motion = state.terminals.length > 0 ? moving : undefined;
   const closing = motion === "closing";
   const height = dragHeight ?? state.height;
 
-  if (!state.allTerminals.length && !closing) return null;
+  if (!state.allTerminals.length) return null;
 
   return (
     <section

@@ -116,3 +116,38 @@ test("buildSidePanelMcpSummary tells connectors, servers and plugins apart, and 
     ["plugin", "xcodebuildmcp", "connected", 1]
   ]);
 });
+
+test("buildSidePanelMcpSummary keeps servers that only look alike apart: another config name, another plugin", () => {
+  const participants = [participant("p-claude", "main", "claude-code"), participant("p-codex", "sub", "codex-cli")];
+  const updatedAt = "2026-12-22T10:00:00.000Z";
+  const summary = buildSidePanelMcpSummary({
+    metadata: {
+      agentToolSurfaceByParticipant: {
+        "p-claude": {
+          source: "claude-code", updatedAt,
+          mcpServers: [
+            { name: "plugin:company:docs", status: "connected" },
+            { name: "plugin:internal:docs", status: "failed" },
+            { name: "dev-tools", status: "connected" },
+            { name: "dev_tools", status: "failed" },
+            { name: "claude.ai Prism MCP", status: "connected" }
+          ]
+        },
+        "p-codex": {
+          source: "codex-cli", updatedAt,
+          mcpServers: [
+            { name: "docs", status: "connected", plugin: "company@openai" },
+            { name: "codex_apps", status: "connected", apps: [{ name: "prism_mcp" }] }
+          ]
+        }
+      }
+    }
+  }, participants);
+  assert.deepEqual(summary.servers.map((server) => [server.kind, server.name, server.status, server.members.length]), [
+    ["server", "dev_tools", "failed", 1],
+    ["plugin", "docs (internal)", "failed", 1],
+    ["server", "dev-tools", "connected", 1],
+    ["plugin", "docs (company)", "connected", 2],
+    ["connector", "Prism MCP", "connected", 2]
+  ]);
+});

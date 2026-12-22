@@ -6,7 +6,7 @@ import {
 import type { AppMcpToolContract } from "./types";
 
 const TAB_ID = { type: "string", description: "The tab to act on. Omit for the one you used last in this chat, else the one User sees." };
-const REF = { type: "string", description: "An element's ref from app_browser_read, e.g. ref_12." };
+const REF = { type: "string", description: "An element's ref from app_browser_read, e.g. ref_1_12." };
 const POINT = { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 };
 // "Open world" would have Codex ask the User itself, for every call; the app
 // asks about each site and command (services/browser/memberAccess.ts).

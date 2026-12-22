@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { browserAddress, browserAddressLabel, browserSite, browserSiteFromInput, isBrowserPageUrl } from "./browser";
+import { browserAddress, browserAddressLabel, browserPageAddress, browserSite, browserSiteFromInput, isBrowserPageUrl } from "./browser";
 
 test("the address field reads addresses, files and words as a browser does", () => {
   const read: Array<[typed: string, opens: string | undefined]> = [
@@ -28,9 +28,15 @@ test("the address field reads addresses, files and words as a browser does", () 
     ["data:text/html,<b>x", undefined],
     ["mailto:a@example.com", undefined],
     ["accordagents://x", undefined],
-    ["http://", undefined]
+    ["http://", undefined],
+    ["~/notes/a.html", undefined],
+    ["~", undefined],
+    ["//share/a.html", undefined]
   ];
-  for (const [typed, opens] of read) assert.equal(browserAddress(typed), opens, typed);
+  for (const [typed, opens] of read) {
+    assert.equal(browserAddress(typed), opens, typed);
+    assert.equal(browserPageAddress(typed), opens?.startsWith("https://www.google.com/search") ? undefined : opens, typed);
+  }
 });
 
 test("only pages open in a tab", () => {
@@ -52,7 +58,9 @@ test("a site has one name however its address is written, and a look-alike has a
   for (const [url, site] of others) assert.equal(browserSite(url), site, url);
   assert.equal(browserSiteFromInput(" https://www.Linear.app/team "), "linear.app");
   assert.equal(browserSiteFromInput("linear.app:8080/x"), "linear.app:8080");
-  assert.equal(browserSiteFromInput("two words"), undefined);
+  for (const typed of ["two words", "/Users/me/site", "~/site", "./site", "file:///tmp/a.html", "ftp://example.com", "mailto:a@example.com"]) {
+    assert.equal(browserSiteFromInput(typed), undefined, typed);
+  }
 });
 
 test("an address is written short, a file by its path", () => {

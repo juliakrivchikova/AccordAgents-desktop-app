@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import type { BrowserLinkTarget } from "../../shared/browser";
 import type { Conversation } from "../../shared/types";
 import type { ArtifactsState } from "../components/artifacts/use-artifacts";
-import { openInBrowserPanel, updateBrowserPreferences } from "../components/browser/browser-commands";
+import { browserCommand, updateBrowserPreferences } from "../components/browser/browser-commands";
 import { openInDefaultBrowser, type OpenExternalLink } from "../components/browser/external-link-context";
 import { addPickedElementToChat } from "../components/browser/picked-element-draft";
 import { getChatSlotPanel, setChatSlotPanel } from "../components/chat/chat-right-panel-store";
@@ -46,7 +46,7 @@ const LinkQuestion = ({ url, onAnswer, onClose }: { url: string; onAnswer: (targ
 export function useBrowserPanel(args: {
   activeChat?: Conversation;
   artifacts: ArtifactsState;
-  /** Settings or New chat is on screen: the shortcut does nothing. */
+  /** False while Settings or another screen covers the chat: its shortcut and its links are not the chat's. */
   enabled: boolean;
 }): { toggle: JSX.Element | null; openLink: OpenExternalLink; linkQuestion: JSX.Element | null } {
   const { activeChat, artifacts, enabled } = args;
@@ -58,8 +58,16 @@ export function useBrowserPanel(args: {
     if (open) artifacts.closePanel();
     else artifacts.openBrowser();
   };
-  const latest = useRef({ toggle, conversationId: activeChat?.id });
-  latest.current = { toggle, conversationId: activeChat?.id };
+  /** In the tab that has the page, else in a new one. */
+  const openInPanel = (conversationId: string, url: string): void => {
+    // Of the open chat it goes through its panel's own way in, so a file still being read does not take its place.
+    if (conversationId === activeChat?.id) artifacts.openBrowser();
+    else setChatSlotPanel(conversationId, { kind: "browser" });
+    void browserCommand(conversationId, { type: "open", address: url, reuseTab: true });
+  };
+  const now = { toggle, openInPanel, conversationId: enabled ? activeChat?.id : undefined };
+  const latest = useRef(now);
+  latest.current = now;
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -82,14 +90,18 @@ export function useBrowserPanel(args: {
     }
   }), []);
 
-  const openLink = useCallback<OpenExternalLink>((url, options) => {
+  const openLink = useCallback<OpenExternalLink>((url, where) => {
     const { conversationId } = latest.current;
-    if (options?.outside || !conversationId || !/^https?:/i.test(url)) {
+    if (!conversationId || where === "outside" || (!where && !/^https?:/i.test(url))) {
       openInDefaultBrowser(url);
       return;
     }
+    if (where === "panel") {
+      latest.current.openInPanel(conversationId, url);
+      return;
+    }
     void window.consensus.browserPreferences().then(({ linkTarget }) => {
-      if (linkTarget === "pane") openInBrowserPanel(conversationId, url);
+      if (linkTarget === "pane") latest.current.openInPanel(conversationId, url);
       else if (linkTarget === "browser") openInDefaultBrowser(url);
       else setAsked({ conversationId, url });
     }, () => openInDefaultBrowser(url));
@@ -114,7 +126,7 @@ export function useBrowserPanel(args: {
         onAnswer={(linkTarget) => {
           setAsked(undefined);
           void updateBrowserPreferences({ linkTarget });
-          if (linkTarget === "pane") openInBrowserPanel(asked.conversationId, asked.url);
+          if (linkTarget === "pane") openInPanel(asked.conversationId, asked.url);
           else openInDefaultBrowser(asked.url);
         }}
       />

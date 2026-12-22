@@ -1,7 +1,8 @@
 /* The app's motion, one implementation per kind (src/components/ui/AGENTS.md,
    Motion). Only transform and opacity move, so the compositor does the work;
    the one exception is `.ui-fold`, for short content outside the timeline.
-   Something that leaves takes --ui-duration-fast and no longer takes clicks. */
+   What holds focus or keys closes at once; anything else may leave, taking
+   --ui-duration-fast and no longer any clicks. */
 
 @keyframes ui-enter {
   from {
@@ -62,7 +63,13 @@
   --ui-motion-x: -4px;
 }
 
-:is(.ui-motion-fade, .ui-motion-rise, .ui-motion-dialog, .ui-motion-popup)[data-state="closed"] {
+/* Radix keeps a layer, with its focus and its Escape, for as long as a closing
+   animation runs: a menu, select, popover or dialog has none. */
+:is(.ui-motion-fade, .ui-motion-dialog, .ui-motion-popup)[data-state="closed"] {
+  animation: none;
+}
+
+:is(.ui-motion-rise, [data-slot="tooltip-content"])[data-state="closed"] {
   pointer-events: none;
   animation: ui-exit var(--ui-duration-fast) var(--ui-ease-out) forwards;
 }

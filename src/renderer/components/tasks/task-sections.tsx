@@ -137,14 +137,16 @@ export const TaskHistory = (props: { history: readonly TaskHistoryEntry[] }): JS
         <span className="chat-tasks-fold-count">{props.history.length}</span>
       </button>
       <Fold open={open} className="task-history-body">
-        <ol className="task-history">
-          {[...props.history].reverse().map((entry, index) => (
-            <li key={`${index}:${entry.at}`}>
-              <span className="task-history-text"><b>{entry.by}</b> {entry.text}</span>
-              <time dateTime={entry.at} className="task-history-at">{historyTime(entry.at, now)}</time>
-            </li>
-          ))}
-        </ol>
+        {() => (
+          <ol className="task-history">
+            {[...props.history].reverse().map((entry, index) => (
+              <li key={`${index}:${entry.at}`}>
+                <span className="task-history-text"><b>{entry.by}</b> {entry.text}</span>
+                <time dateTime={entry.at} className="task-history-at">{historyTime(entry.at, now)}</time>
+              </li>
+            ))}
+          </ol>
+        )}
       </Fold>
     </section>
   );

@@ -23,6 +23,7 @@ import type { SelfCompactionEnd } from "./selfCompactionMarks";
 import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { startFailedOnMissingPath } from "../host/runFolders";
 import { chatParticipants, cliParticipantWithHost, participantForRun, upsertSession } from "../members/identity";
+import { saveLateToolSurface } from "../members/toolSurfaces";
 import {
   agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, runPathForParticipant,
   warmAgentContextKey
@@ -429,6 +430,7 @@ export class Compaction {
         onReplyStarted: grantBeforeStart,
         onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
         onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
+        onToolSurfaceChanged: (surface, sessionId) => saveLateToolSurface(this.chat, this.deps, { conversationId: conversation.id, participantId: participant.id, sessionId }, surface),
         // Started with suggestions on, as a turn starts it; the compaction
         // itself is not a reply a suggestion follows.
         onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({

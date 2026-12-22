@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, KeyboardEventHandler, ReactNode } from "react";
 import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { fileBasename } from "../../../shared/filePreview";
@@ -34,6 +34,8 @@ export function PanelFrame(props: {
   back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
   onClose: () => void;
+  /** Keys pressed anywhere in the panel, its title row included. */
+  onKeyDown?: KeyboardEventHandler;
   children: JSX.Element;
 }): JSX.Element {
   const ownResize = useArtifactsPanelResize();
@@ -50,6 +52,7 @@ export function PanelFrame(props: {
       data-resizing={resizing ? "true" : undefined}
       data-testid="file-panel"
       style={{ width: `${panelWidth}px` } as CSSProperties}
+      onKeyDown={props.onKeyDown}
     >
       <div
         className="artifacts-panel-resizer"

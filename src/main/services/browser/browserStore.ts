@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_BROWSER_PREFERENCES, isBrowserPageUrl, type BrowserPreferences } from "../../../shared/browser";
+import { browserSiteFromInput, DEFAULT_BROWSER_PREFERENCES, isBrowserPageUrl, type BrowserPreferences } from "../../../shared/browser";
 import { isRecord } from "../../../shared/stableJson";
+import { refuseWhenDataGone, refuseWhenDataGoneSync } from "../databaseFileGuard";
 
 export interface StoredTab {
   id: string;
@@ -25,7 +26,8 @@ function storedPreferences(value: unknown): BrowserPreferences {
     ...(saved.linkTarget === "pane" || saved.linkTarget === "browser" ? { linkTarget: saved.linkTarget } : {}),
     keepCookies: flag("keepCookies"),
     membersMayUse: flag("membersMayUse"),
-    allowedSites: Array.isArray(saved.allowedSites) ? saved.allowedSites.filter((site): site is string => typeof site === "string") : []
+    allowedSites: Array.isArray(saved.allowedSites)
+      ? [...new Set(saved.allowedSites.flatMap((site) => (typeof site === "string" && browserSiteFromInput(site)) || []))] : []
   };
 }
 
@@ -63,6 +65,7 @@ export class BrowserStore {
     clearTimeout(this.saving);
     this.saving = undefined;
     try {
+      refuseWhenDataGoneSync(this.file);
       mkdirSync(this.dir, { recursive: true });
       const temporary = `${this.file}.tmp`;
       writeFileSync(temporary, JSON.stringify({ preferences: this.preferences, chats: Object.fromEntries(this.chats) }));
@@ -74,6 +77,7 @@ export class BrowserStore {
 
   async savePicture(conversationId: string, url: string, jpeg: Buffer): Promise<void> {
     const file = this.pictureFile(conversationId, url);
+    await refuseWhenDataGone(file);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, jpeg);
   }
@@ -106,9 +110,9 @@ export class BrowserStore {
     return path.join(this.dir, "pictures", hash(conversationId));
   }
 
-  /** One picture a page, whatever its hash. */
+  /** One picture an address: its query and its hash name the page too. */
   private pictureFile(conversationId: string, url: string): string {
-    return path.join(this.picturesOf(conversationId), `${hash(url.replace(/#.*$/s, "").replace(/\/$/, ""))}.jpg`);
+    return path.join(this.picturesOf(conversationId), `${hash(url)}.jpg`);
   }
 }
 

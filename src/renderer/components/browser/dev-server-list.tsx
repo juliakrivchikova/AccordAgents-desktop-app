@@ -15,6 +15,7 @@ const STATUS: Record<BrowserDevServerStatus, { label: string; dot: string }> = {
 
 const DevServerRow = ({ conversationId, server, onOpened }: { conversationId: string; server: BrowserDevServer; onOpened?: () => void }): JSX.Element => {
   const { label, dot } = STATUS[server.status];
+  const { command, name } = server;
   const up = server.status === "running" || server.status === "starting";
   return (
     <div className="flex min-h-10 items-center gap-2 rounded-ui-8 px-2 py-1" data-testid="dev-server-row" data-status={server.status}>
@@ -35,12 +36,12 @@ const DevServerRow = ({ conversationId, server, onOpened }: { conversationId: st
           }}
         />
       )}
-      {server.command && (
+      {command && (
         <IconButton
-          label={`${up ? "Stop" : "Start"} ${server.name}`}
+          label={`${up ? "Stop" : "Start"} ${name}`}
           icon={up ? StopIcon : PlayIcon}
           iconWeight="fill"
-          onClick={() => void devServerCommand(conversationId, { type: up ? "stop" : "start", name: server.name })}
+          onClick={() => void devServerCommand(conversationId, up ? { type: "stop", name } : { type: "start", name, command })}
         />
       )}
     </div>

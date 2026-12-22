@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 export type PanelMotion = "opening" | "closing";
 
@@ -29,19 +29,43 @@ export function usePanelMotion(shown: boolean, scope: string | undefined): Panel
   return state.motion;
 }
 
+/** What slides out, among the view's own children (layout.css, board.css). */
+const SIDE_PANELS = ":scope > :is(.chat-thread-panel, .artifacts-panel, .tasks-board-drawer)";
+
+interface SidePanel {
+  /** The element whose child the panel is. */
+  view: RefObject<HTMLElement>;
+  content: ReactNode | null;
+  scope: string | undefined;
+  /** False for a panel that cannot fade (the browser's page is a native view
+   *  over the window): closed, it goes at once. */
+  slidesOut?: boolean;
+}
+
 /**
  * The right side of a view moves as the left sidebar does (the User,
  * 2026-11-26): opened, it slides in and fades in; closed, what it showed
  * stays while it slides out over the content, then goes. Switching from one
  * panel to another while the side is open does not move it.
  */
-export function useSidePanelMotion(content: ReactNode | null, scope: string | undefined): { content: ReactNode | null; motion?: PanelMotion } {
+export function useSidePanelMotion({ view, content, scope, slidesOut = true }: SidePanel): { content: ReactNode | null; motion?: PanelMotion } {
   const shown = content !== null;
-  const lastShown = useRef<ReactNode | null>(content);
-  const motion = usePanelMotion(shown, scope);
+  const lastShown = useRef({ content, slidesOut });
+  const moving = usePanelMotion(shown, scope);
+  const motion = moving === "closing" && !lastShown.current.slidesOut ? undefined : moving;
+  const leaving = motion === "closing";
   useLayoutEffect(() => {
+    if (shown) lastShown.current = { content, slidesOut };
     // Kept only while it slides out: once gone, nothing of it is held.
-    lastShown.current = shown ? content : motion === "closing" ? lastShown.current : null;
+    else if (!leaving) lastShown.current = { content: null, slidesOut: false };
   });
-  return { content: shown ? content : motion === "closing" ? lastShown.current : null, motion };
+  // Leaving, it takes no clicks, keys or focus: what is typed next is not
+  // its composer's. Set here, once for every panel the side shows.
+  useLayoutEffect(() => {
+    if (!leaving) return undefined;
+    const panels = [...view.current?.querySelectorAll(SIDE_PANELS) ?? []];
+    for (const panel of panels) panel.setAttribute("inert", "");
+    return () => { for (const panel of panels) panel.removeAttribute("inert"); };
+  }, [leaving, view]);
+  return { content: shown ? content : leaving ? lastShown.current.content : null, motion };
 }

@@ -17,6 +17,7 @@ export function createBrowser(desktopApp: DesktopApp): void {
       const chat = await desktopApp.storageService.conversationRepoPath(conversationId);
       return chat?.repoPath || chatFolderPath(userData, conversationId);
     },
+    chatFolder: (conversationId) => chatFolderPath(userData, conversationId),
     openOutside: (url) => { void openExternalUrl(url).catch(() => undefined); },
     log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });

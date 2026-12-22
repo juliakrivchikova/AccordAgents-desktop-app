@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ForkCutRequest } from "../forkCut";
+import type { AgentToolSurface } from "../../../shared/agentToolSurface";
 import type { McpServerStatus } from "../../../shared/connectorSignIn";
 import type {
   AgentContextUsage, ChatAgentActivityEvent, ChatAgentActivityKind, ChatAgentMode, ChatAgentPermissions, CliTranscriptMark,
@@ -156,6 +157,9 @@ export type CliAgentCodexServerRequest = CodexInboundServerRequest;
 
 export type CliAgentCodexServerRequestCallback = (request: CliAgentCodexServerRequest) => Promise<unknown>;
 
+/** A new report of what the CLI session `sessionId` can use. */
+export type CliAgentToolSurfaceCallback = (surface: AgentToolSurface, sessionId: string) => void;
+
 export interface CliAgentWarmOptions {
   conversationId: string;
   participantId: string;
@@ -170,6 +174,8 @@ export interface CliAgentWarmOptions {
   /** Claude: the member's live background tasks changed (one started or
    *  finished, or the process ended with them). Always the full current list. */
   onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
+  /** Claude: what the member's session can use changed while no reply was open (a slow MCP server connected). */
+  onToolSurfaceChanged?: CliAgentToolSurfaceCallback;
   /** Claude: the CLI handed this run's message to a step (it starts now, or joins the step that is running). Until
    *  then the process may still be working on an earlier message. */
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
@@ -439,6 +445,7 @@ export interface ClaudeWarmRunContext {
   origin?: CliAgentReplyOrigin;
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
   onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
+  onToolSurfaceChanged?: CliAgentToolSurfaceCallback;
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
   /** This run's message went to the CLI (Claude: written to its queue; Codex: started as its turn). */
   onMessageWritten?: () => void;

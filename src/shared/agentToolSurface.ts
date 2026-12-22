@@ -7,7 +7,6 @@ export const CODEX_APPS_SERVER = "codex_apps";
 
 const MAX_NAME = 200;
 const MAX_SERVERS = 100;
-const MAX_APPS = 100;
 const MAX_TOOLS = 300;
 /** What one report may weigh: it goes with every turn's end to the User's
  *  server and into every `app_chat_get_participant_activity` answer (about
@@ -40,7 +39,6 @@ function apps(value: unknown): AgentMcpAppReport[] | undefined {
     if (!name || name.length > MAX_NAME || byName.has(name)) continue;
     const toolCount = count(record.toolCount);
     byName.set(name, { name, ...(toolCount !== undefined ? { toolCount } : {}) });
-    if (byName.size >= MAX_APPS) break;
   }
   return byName.size > 0 ? [...byName.values()] : undefined;
 }

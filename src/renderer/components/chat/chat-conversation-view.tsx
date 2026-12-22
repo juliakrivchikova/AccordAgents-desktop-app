@@ -155,17 +155,22 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
 
   // The right side's panels, kept on screen while they slide out. The view is
   // one per chat, so a panel restored with its chat does not slide.
-  const rightSide = useSidePanelMotion(hasThread || showArtifactsPanel ? (
-    <ChatViewRightSide
-      chat={props}
-      model={model}
-      showArtifactsPanel={showArtifactsPanel}
-      panelWidth={panelWidth}
-      panelMessageContext={panelMessageContext}
-      stopRuns={stopRuns}
-      sendThreadDraft={sendThreadDraft}
-    />
-  ) : null, "chat");
+  const rightSide = useSidePanelMotion({
+    view: viewport.viewRef,
+    scope: "chat",
+    slidesOut: !showArtifactsPanel || artifacts.fileTarget?.kind !== "browser",
+    content: hasThread || showArtifactsPanel ? (
+      <ChatViewRightSide
+        chat={props}
+        model={model}
+        showArtifactsPanel={showArtifactsPanel}
+        panelWidth={panelWidth}
+        panelMessageContext={panelMessageContext}
+        stopRuns={stopRuns}
+        sendThreadDraft={sendThreadDraft}
+      />
+    ) : null
+  });
 
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>

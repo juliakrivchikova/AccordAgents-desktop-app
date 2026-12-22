@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { nativeImage, type BrowserWindow, type NativeImage } from "electron";
 import { setTimeout as delay } from "node:timers/promises";
 import type { BrowserTab } from "./browserTab";
@@ -12,7 +13,12 @@ const SCREENSHOT_MAX_SIDE = 1_568;
 const SCREENSHOT_QUALITY = 80;
 /** A click's or a key's effect shows within this, or as a page loading. */
 const SETTLE_MS = 150;
-const LOAD_WAIT_MS = 15_000;
+/** A page that has not loaded by then is left to go on. */
+export const LOAD_WAIT_MS = 15_000;
+/** How an element under the pointer is marked while one is picked, in the colours of Chromium's own inspector. */
+const PICK_HIGHLIGHT = {
+  showInfo: true, contentColor: { r: 111, g: 168, b: 220, a: 0.4 }, paddingColor: { r: 147, g: 196, b: 125, a: 0.35 }, marginColor: { r: 246, g: 178, b: 107, a: 0.35 }
+};
 
 export interface PagePoint {
   x: number;
@@ -21,14 +27,25 @@ export interface PagePoint {
 
 type MouseButton = "left" | "right";
 
+/** Something a member does to the page. */
+interface PageAction {
+  /** What the page said meanwhile. */
+  notes: string[];
+  /** Throws once it may not go on: given up, or on a page the member was not let at. */
+  check: () => void;
+  over: boolean;
+}
+
 /** Drives one tab the way a person does: through its input, never the
  *  computer's mouse and keyboard, so it works while the tab is hidden. */
 export class PageControl {
   /** How many of the page's pixels one of the last picture's is. */
   private pictureScale = 1;
 
-  /** Members' actions running now, each with what the page said meanwhile. */
-  private readonly actions = new Set<string[]>();
+  /** Members' actions running now. */
+  private readonly actions = new Set<PageAction>();
+  /** The one a command to the page is part of. */
+  private readonly action = new AsyncLocalStorage<PageAction>();
 
   constructor(private readonly tab: BrowserTab, private readonly window: () => BrowserWindow | undefined) {
     tab.onCdp((method, params) => {
@@ -37,17 +54,24 @@ export class PageControl {
     });
   }
 
-  /** Runs a member's action. A dialog the page raises meanwhile (alert,
-   *  confirm) would stop the page for good: it is answered, and told in
-   *  `notes`. A file chooser would open on the User's screen: it does not. */
-  async acting<T>(action: () => Promise<T>): Promise<{ value: T; notes: string[] }> {
-    const notes: string[] = [];
-    this.actions.add(notes);
+  /** Runs a member's action, with `check` before each command it sends the
+   *  page. A dialog the page raises meanwhile (alert, confirm) would stop the
+   *  page for good: it is answered, and told in `notes`. A file chooser would
+   *  open on the User's screen: it does not. */
+  async acting<T>(action: () => Promise<T>, check: () => void): Promise<{ value: T; notes: string[] }> {
+    const own: PageAction = { notes: [], check, over: false };
+    this.actions.add(own);
     try {
-      await this.interceptFileChooser(true);
-      return { value: await action(), notes };
+      const value = await this.action.run(own, async () => {
+        const intercepted = this.interceptFileChooser(true);
+        if (this.tab.waits()) intercepted.catch(() => undefined);
+        else await intercepted;
+        return action();
+      });
+      return { value, notes: own.notes };
     } finally {
-      this.actions.delete(notes);
+      own.over = true;
+      this.actions.delete(own);
       if (!this.busy()) void this.interceptFileChooser(false).catch(() => undefined);
     }
   }
@@ -64,7 +88,7 @@ export class PageControl {
   }
 
   async run<T>(script: PageScript, input?: Record<string, unknown>): Promise<T> {
-    const response = await this.evaluate(pageScript(script, input), await this.world());
+    const response = await this.evaluate(pageScript(script, this.tab.pageNumber(), input), await this.world());
     return response.value as T;
   }
 
@@ -75,22 +99,25 @@ export class PageControl {
   }
 
   async screenshot(region?: { x: number; y: number; width: number; height: number }): Promise<string> {
+    const page = await this.run<{ width: number; height: number; scrollX: number; scrollY: number }>("size");
+    // Chromium cuts a part out of the whole page, a member out of what is in view.
     const image = await this.picture(region && {
-      x: region.x * this.pictureScale, y: region.y * this.pictureScale,
+      x: page.scrollX + region.x * this.pictureScale, y: page.scrollY + region.y * this.pictureScale,
       width: region.width * this.pictureScale, height: region.height * this.pictureScale
     });
-    const size = region ? undefined : await this.run<{ width: number; height: number }>("size");
-    const { width, height } = size ?? image.getSize();
+    const { width, height } = region ? image.getSize() : page;
     const shrink = Math.min(1, SCREENSHOT_MAX_SIDE / Math.max(width, height));
-    if (size) this.pictureScale = 1 / shrink;
+    if (!region) this.pictureScale = 1 / shrink;
     return image.resize({ width: Math.round(width * shrink), height: Math.round(height * shrink), quality: "best" }).toJPEG(SCREENSHOT_QUALITY).toString("base64");
   }
 
   /** The page as it is drawn now, at the screen's own resolution. */
   async picture(clip?: { x: number; y: number; width: number; height: number }, beyondViewport = false): Promise<NativeImage> {
-    const { data } = await this.tab.whilePaintable(this.window(), () => this.tab.send<{ data: string }>("Page.captureScreenshot", {
+    const { data } = await this.tab.whilePaintable(this.window(), () => this.send<{ data: string }>("Page.captureScreenshot", {
       format: "jpeg", quality: 90, ...(clip ? { clip: { ...clip, scale: 1 } } : {}), ...(beyondViewport ? { captureBeyondViewport: true } : {})
     }));
+    // It may be of a page that came meanwhile.
+    this.check();
     return nativeImage.createFromBuffer(Buffer.from(data, "base64"));
   }
 
@@ -101,7 +128,7 @@ export class PageControl {
 
   async click(point: PagePoint, options: { button?: MouseButton; count?: number; modifiers?: number } = {}): Promise<void> {
     const { button = "left", count = 1, modifiers = 0 } = options;
-    await this.focus();
+    await this.takeInput();
     await this.mouse("mouseMoved", point, { modifiers });
     for (let clickCount = 1; clickCount <= count; clickCount += 1) {
       await this.mouse("mousePressed", point, { button, clickCount, modifiers });
@@ -111,12 +138,13 @@ export class PageControl {
   }
 
   async hover(point: PagePoint): Promise<void> {
+    await this.takeInput();
     await this.mouse("mouseMoved", point);
     await delay(SETTLE_MS);
   }
 
   async drag(from: PagePoint, to: PagePoint): Promise<void> {
-    await this.focus();
+    await this.takeInput();
     await this.mouse("mouseMoved", from);
     await this.mouse("mousePressed", from, { button: "left", clickCount: 1 });
     const steps = 10;
@@ -129,66 +157,81 @@ export class PageControl {
   }
 
   async scroll(point: PagePoint, deltaX: number, deltaY: number): Promise<void> {
+    await this.takeInput();
     await this.mouse("mouseWheel", point, { deltaX, deltaY });
     await delay(SETTLE_MS);
   }
 
   async type(text: string): Promise<void> {
-    await this.focus();
+    await this.takeInput();
     // Line breaks are the Enter key: a form or an editor acts on it.
     for (const [index, line] of text.split(/\r?\n/).entries()) {
       if (index > 0) await this.press("Enter");
-      if (line) await this.tab.send("Input.insertText", { text: line });
+      if (line) await this.send("Input.insertText", { text: line });
     }
     await this.settle();
   }
 
-  async press(keys: string, repeat = 1, signal?: AbortSignal): Promise<void> {
-    await this.focus();
+  async press(keys: string, repeat = 1): Promise<void> {
+    await this.takeInput();
     const presses = keyPresses(keys, process.platform === "darwin");
     for (let count = 0; count < repeat; count += 1) {
-      signal?.throwIfAborted();
       for (const { down, up } of presses) {
-        await this.tab.send("Input.dispatchKeyEvent", { ...down });
-        await this.tab.send("Input.dispatchKeyEvent", { ...up });
+        await this.send("Input.dispatchKeyEvent", { ...down });
+        await this.send("Input.dispatchKeyEvent", { ...up });
       }
     }
     await this.settle();
   }
 
   async setFiles(ref: string, files: string[]): Promise<void> {
-    const { objectId } = await this.evaluate(pageScript("handle", { ref }), await this.world(), false);
-    await this.tab.send("DOM.setFileInputFiles", { files, objectId });
+    const { objectId } = await this.evaluate(pageScript("handle", this.tab.pageNumber(), { ref }), await this.world(), false);
+    await this.send("DOM.setFileInputFiles", { files, objectId });
   }
 
   async responseBody(requestId: string): Promise<string> {
-    const { body, base64Encoded } = await this.tab.send<{ body: string; base64Encoded: boolean }>("Network.getResponseBody", { requestId });
+    const { body, base64Encoded } = await this.send<{ body: string; base64Encoded: boolean }>("Network.getResponseBody", { requestId });
     return base64Encoded ? `(binary, ${Buffer.byteLength(body, "base64")} bytes)` : body;
   }
 
-  /** The next element the User clicks on the page; undefined once `signal` ends the wait. */
+  /** The next element the User clicks on the page; undefined once `signal`
+   *  ends the wait or the page goes. */
   async pickElement(signal: AbortSignal): Promise<{ selector: string; html: string; image?: string } | undefined> {
-    await this.tab.send("DOM.enable");
-    await this.tab.send("Overlay.enable");
-    const picked = new Promise<number | undefined>((resolve) => {
-      const stop = this.tab.onCdp((method, params) => {
-        if (method === "Overlay.inspectNodeRequested") finish(params.backendNodeId);
-        if (method === "Overlay.inspectModeCanceled") finish(undefined);
-      });
-      const finish = (node: number | undefined): void => { stop(); resolve(node); };
-      if (signal.aborted) finish(undefined);
-      else signal.addEventListener("abort", () => finish(undefined), { once: true });
+    await this.send("DOM.enable");
+    await this.send("Overlay.enable");
+    let finish: (node?: number) => void = () => undefined;
+    const picked = new Promise<number | undefined>((resolve) => { finish = resolve; });
+    const cancel = (): void => finish();
+    const stop = this.tab.onCdp((method, params) => {
+      if (method === "Overlay.inspectNodeRequested") finish(params.backendNodeId);
+      if (method === "Overlay.inspectModeCanceled" || method === "Page.frameNavigated" && !params.frame.parentId) finish();
     });
-    await this.tab.send("Overlay.setInspectMode", {
-      mode: "searchForNode",
-      highlightConfig: { showInfo: true, contentColor: { r: 111, g: 168, b: 220, a: 0.4 }, paddingColor: { r: 147, g: 196, b: 125, a: 0.35 }, marginColor: { r: 246, g: 178, b: 107, a: 0.35 } }
-    });
-    const backendNodeId = await picked;
-    await this.tab.send("Overlay.setInspectMode", { mode: "none", highlightConfig: {} });
-    await this.tab.send("Overlay.disable");
-    if (backendNodeId === undefined) return undefined;
-    const { object } = await this.tab.send("DOM.resolveNode", { backendNodeId });
-    const { result } = await this.tab.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: DESCRIBE_PICKED_ELEMENT, returnByValue: true });
+    signal.addEventListener("abort", cancel, { once: true });
+    if (signal.aborted) cancel();
+    try {
+      await this.send("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: PICK_HIGHLIGHT });
+      const node = await picked;
+      const element = node === undefined || !this.tab.started() ? undefined : await this.describe(node);
+      return signal.aborted ? undefined : element;
+    } finally {
+      stop();
+      signal.removeEventListener("abort", cancel);
+      // A page that crashed took it along.
+      if (this.tab.started()) await this.endPicking().catch(() => undefined);
+    }
+  }
+
+  private async endPicking(): Promise<void> {
+    await this.send("Overlay.setInspectMode", { mode: "none", highlightConfig: {} });
+    await this.send("Overlay.disable");
+  }
+
+  private async describe(backendNodeId: number): Promise<{ selector: string; html: string; image?: string }> {
+    // Its picture is without the mark it was picked with.
+    await this.endPicking();
+    const { object } = await this.send("DOM.resolveNode", { backendNodeId });
+    const { result, exceptionDetails } = await this.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: DESCRIBE_PICKED_ELEMENT, returnByValue: true });
+    if (exceptionDetails) throw new Error("This element could not be read.");
     const { selector, html, box } = result.value;
     const image = box.width > 0 && box.height > 0 ? await this.picture(box, true).catch(() => undefined) : undefined;
     return { selector, html, ...(image && !image.isEmpty() ? { image: `data:image/jpeg;base64,${image.toJPEG(SCREENSHOT_QUALITY).toString("base64")}` } : {}) };
@@ -200,10 +243,10 @@ export class PageControl {
     await this.loaded();
   }
 
-  /** The page as it is, or the one it is on the way to. */
-  async loaded(): Promise<void> {
+  /** The page as it is, or the one it is on the way to; a slow one is waited for only so long. */
+  async loaded(signal?: AbortSignal): Promise<void> {
     const until = Date.now() + LOAD_WAIT_MS;
-    while (this.tab.contents().isLoadingMainFrame() && Date.now() < until) await delay(SETTLE_MS);
+    while (this.tab.contents().isLoadingMainFrame() && Date.now() < until) await delay(SETTLE_MS, undefined, { signal });
   }
 
   /** On screen with no member acting, the dialog is the User's to answer. */
@@ -215,32 +258,45 @@ export class PageControl {
   }
 
   private note(text: string): void {
-    for (const notes of this.actions) notes.push(text);
+    for (const { notes } of this.actions) notes.push(text);
+  }
+
+  private check(): void {
+    const action = this.action.getStore();
+    if (action && !action.over) action.check();
+  }
+
+  private async send<T = any>(method: string, params?: Record<string, unknown>): Promise<T> {
+    this.check();
+    return this.tab.send<T>(method, params);
   }
 
   private async interceptFileChooser(enabled: boolean): Promise<void> {
     // An empty tab has no page yet to answer.
-    if (this.tab.pageUrl()) await this.tab.send("Page.setInterceptFileChooserDialog", { enabled });
+    if (this.tab.pageUrl() && this.tab.started()) await this.send("Page.setInterceptFileChooserDialog", { enabled });
   }
 
-  private async focus(): Promise<void> {
-    // A page off the screen acts as one in front of the User.
-    await this.tab.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  /** Makes a page off the screen take input as one in front of the User:
+   *  Chromium drops it before the page is drawn once and holds it back while
+   *  the page is hidden. */
+  private async takeInput(): Promise<void> {
+    if (!this.tab.wasPainted()) await this.picture();
+    await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   }
 
   private mouse(type: string, point: PagePoint, options: Record<string, unknown> = {}): Promise<unknown> {
     const scale = this.tab.inputScale();
-    return this.tab.send("Input.dispatchMouseEvent", { type, x: point.x * scale, y: point.y * scale, ...options });
+    return this.send("Input.dispatchMouseEvent", { type, x: point.x * scale, y: point.y * scale, ...options });
   }
 
   private async world(): Promise<number> {
-    const { frameTree } = await this.tab.send("Page.getFrameTree");
-    const { executionContextId } = await this.tab.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: TOOLS_WORLD });
+    const { frameTree } = await this.send("Page.getFrameTree");
+    const { executionContextId } = await this.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: TOOLS_WORLD });
     return executionContextId;
   }
 
   private async evaluate(expression: string, contextId?: number, returnByValue = true): Promise<{ value?: unknown; objectId?: string; description?: string }> {
-    const { result, exceptionDetails } = await this.tab.send("Runtime.evaluate", {
+    const { result, exceptionDetails } = await this.send("Runtime.evaluate", {
       expression, returnByValue, awaitPromise: true, userGesture: true, replMode: contextId === undefined, ...(contextId === undefined ? {} : { contextId })
     });
     if (exceptionDetails) {

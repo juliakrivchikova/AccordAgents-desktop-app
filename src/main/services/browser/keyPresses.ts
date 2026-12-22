@@ -43,8 +43,10 @@ const ALIASES: Record<string, string> = {
   return: "enter", esc: "escape", up: "arrowup", down: "arrowdown", left: "arrowleft", right: "arrowright", page_up: "pageup", page_down: "pagedown", del: "delete"
 };
 
-/** The editing shortcuts macOS answers itself, which a page never gets as keys alone. */
+/** The editing shortcuts macOS answers itself, which a page never gets as keys
+ *  alone: with cmd, and with cmd and shift. */
 const MAC_COMMANDS: Record<string, string> = { a: "selectAll", c: "copy", v: "paste", x: "cut", z: "undo" };
+const MAC_SHIFT_COMMANDS: Record<string, string> = { v: "pasteAndMatchStyle", z: "redo" };
 
 function heldModifiers(names: readonly string[]): number {
   return names.reduce((held, name) => {
@@ -56,7 +58,7 @@ function heldModifiers(names: readonly string[]): number {
 
 /** The keys held during a click ("cmd+shift"). */
 export function clickModifiers(keys: string | undefined): number {
-  return heldModifiers(keys?.split("+") ?? []);
+  return heldModifiers(keys?.trim() ? keys.split("+") : []);
 }
 
 function pressOf(chord: string, mac: boolean): KeyPress {
@@ -66,7 +68,7 @@ function pressOf(chord: string, mac: boolean): KeyPress {
   const modifiers = heldModifiers(parts);
   const lower = name.toLowerCase();
   const functionKey = /^f([1-9]|1[0-2])$/.exec(lower);
-  const character = name === "plus" ? "+" : name;
+  const character = lower === "plus" ? "+" : name;
   const named = NAMED_KEYS[ALIASES[lower] ?? lower]
     ?? (functionKey ? { key: name.toUpperCase(), code: name.toUpperCase(), keyCode: 111 + Number(functionKey[1]) } : undefined);
   if (!named && [...character].length !== 1) throw new Error(`"${name}" is not a key. Use names such as Enter, Tab, Escape, ArrowDown, or a single character.`);
@@ -81,9 +83,11 @@ function pressOf(chord: string, mac: boolean): KeyPress {
     windowsVirtualKeyCode: named?.keyCode ?? character.toUpperCase().charCodeAt(0),
     modifiers
   };
-  const command = mac && modifiers & MODIFIERS.cmd! ? MAC_COMMANDS[lower] : undefined;
+  const command = !mac ? undefined
+    : modifiers === MODIFIERS.cmd! ? MAC_COMMANDS[lower]
+      : modifiers === (MODIFIERS.cmd! | MODIFIERS.shift!) ? MAC_SHIFT_COMMANDS[lower] : undefined;
   return {
-    down: { type: text ? "keyDown" : "rawKeyDown", ...event, ...(text ? { text } : {}), ...(command ? { commands: [command === "undo" && modifiers & MODIFIERS.shift! ? "redo" : command] } : {}) },
+    down: { type: text ? "keyDown" : "rawKeyDown", ...event, ...(text ? { text } : {}), ...(command ? { commands: [command] } : {}) },
     up: { type: "keyUp", ...event }
   };
 }

@@ -111,11 +111,11 @@ export function classifyMcpServerStatus(rawStatus: string | undefined): {
   }
 }
 
-interface McpEntry {
-  kind: SidePanelMcpKind;
-  name: string;
-  toolCount?: number;
-}
+type McpEntry = { name: string; toolCount?: number } & (
+  | { kind: Exclude<SidePanelMcpKind, "plugin"> }
+  /** `plugin` without its marketplace ("acme@openai"), which only Codex names. */
+  | { kind: "plugin"; plugin: string }
+);
 
 /** What one reported server stands for in the list. Claude Code names a
  *  connector "claude.ai Sentry" and a plugin's server "plugin:acme:sentry";
@@ -129,15 +129,23 @@ function mcpEntries(server: AgentMcpServerReport): McpEntry[] {
   }
   const connector = /^claude\.ai\s+(.+)$/i.exec(name);
   if (connector) return [{ kind: "connector", name: connector[1]!, toolCount }];
-  const plugin = /^plugin:[^:]+:(.+)$/i.exec(name);
-  if (plugin || server.plugin) return [{ kind: "plugin", name: plugin?.[1] ?? name, toolCount }];
+  const claudePlugin = /^plugin:([^:]+):(.+)$/i.exec(name);
+  const plugin = claudePlugin?.[1] ?? server.plugin;
+  if (plugin) return [{ kind: "plugin", name: claudePlugin?.[2] ?? name, plugin: plugin.replace(/(?<=.)@.*$/, ""), toolCount }];
   return [{ kind: "server", name, toolCount }];
 }
 
-/** One service under the names two CLIs give it: "Prism MCP", "prism_mcp". */
+/** What is one row for every member: a connector is one service under the
+ *  names two CLIs give it ("Prism MCP", "prism_mcp"); a server is the name its
+ *  config gives it ("dev-tools" and "dev_tools" are two); a plugin's server
+ *  is that plugin's. */
 function mcpEntryKey(entry: McpEntry): string {
   const name = entry.name.toLowerCase();
-  return `${entry.kind}:${name.replace(/[\s_-]+/g, "") || name}`;
+  switch (entry.kind) {
+    case "connector": return `connector:${name.replace(/[\s_-]+/g, "") || name}`;
+    case "server": return `server:${name}`;
+    case "plugin": return `plugin:${entry.plugin.toLowerCase()}:${name}`;
+  }
 }
 
 function memberDisplayLabel(
@@ -165,7 +173,7 @@ export function buildSidePanelMcpSummary(
     ? (rawRecord as Record<string, unknown>)
     : {};
   const mainSessionId = conversation.metadata.mainSessionParticipantId;
-  const grouped = new Map<string, { kind: SidePanelMcpKind; name: string; membersById: Map<string, SidePanelMcpMemberStatus> }>();
+  const grouped = new Map<string, { entry: McpEntry; membersById: Map<string, SidePanelMcpMemberStatus> }>();
   const uninstrumented = new Set<ChatProviderKind>();
   let latestUpdatedAt: string | undefined;
   let omittedServers = 0;
@@ -194,7 +202,7 @@ export function buildSidePanelMcpSummary(
       const { normalizedStatus, statusLabel } = classifyMcpServerStatus(server.status);
       for (const entry of mcpEntries(server)) {
         const key = mcpEntryKey(entry);
-        const row = grouped.get(key) ?? { kind: entry.kind, name: entry.name, membersById: new Map<string, SidePanelMcpMemberStatus>() };
+        const row = grouped.get(key) ?? { entry, membersById: new Map<string, SidePanelMcpMemberStatus>() };
         const existing = row.membersById.get(participant.id);
         if (!existing || STATUS_PRIORITY[normalizedStatus] < STATUS_PRIORITY[existing.normalizedStatus]) {
           row.membersById.set(participant.id, {
@@ -212,7 +220,13 @@ export function buildSidePanelMcpSummary(
     }
   }
 
-  const servers: SidePanelMcpServerRow[] = [...grouped].map(([key, { kind, name, membersById }]) => {
+  const pluginServerNames = [...grouped.values()].filter(({ entry }) => entry.kind === "plugin").map(({ entry }) => entry.name.toLowerCase());
+  const servers: SidePanelMcpServerRow[] = [...grouped].map(([key, { entry, membersById }]) => {
+    const { kind } = entry;
+    // Two plugins may each bring a "docs": then each says whose it is.
+    const name = entry.kind === "plugin" && pluginServerNames.filter((other) => other === entry.name.toLowerCase()).length > 1
+      ? `${entry.name} (${entry.plugin})`
+      : entry.name;
     const members = [...membersById.values()];
     let serverLatest: string | undefined;
     for (const member of members) {

@@ -3,7 +3,7 @@ import type { ClaudePermissionMode } from "./permissionModes";
 import type { ClaudeNotices } from "./claudeNotices";
 import type {
   ClaudeCompactBoundary, ClaudePermissionDenialLayer, ClaudeWarmReply, CliAgentBackgroundTasksCallback, CliAgentOutputEvent,
-  CliAgentReplyOrigin, CliAgentSelfResumedTurn
+  CliAgentReplyOrigin, CliAgentSelfResumedTurn, CliAgentToolSurfaceCallback
 } from "../types";
 
 export interface ClaudePermissionDenialDiagnostic {
@@ -53,6 +53,7 @@ export interface ClaudeWarmProcessState {
   model?: string;
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
   onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
+  onToolSurfaceChanged?: CliAgentToolSurfaceCallback;
   /** What was last reported through onBackgroundTasksChanged. */
   reportedBackgroundTasks: string;
   /** Whether the process still runs with environment values members no

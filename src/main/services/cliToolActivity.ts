@@ -438,6 +438,16 @@ export function antigravityArgument(args: Record<string, unknown> | undefined, k
   }
 }
 
+/** What agy's `call_mcp_tool` calls: the server, its tool and the tool's
+ *  arguments. None without a tool. */
+export function antigravityMcpCall(args: Record<string, unknown> | undefined): { server?: string; tool: string; input: unknown } | undefined {
+  const text = (...keys: string[]): string | undefined => keys.map((key) => antigravityArgument(args, key))
+    .find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim();
+  const server = text("ServerName", "serverName", "server");
+  const tool = text("ToolName", "toolName", "tool");
+  return tool ? { ...(server ? { server } : {}), tool, input: antigravityArgument(args, "Arguments") ?? antigravityArgument(args, "arguments") } : undefined;
+}
+
 /** The command an agy `run_command` call runs. */
 export function antigravityCommandLine(args: Record<string, unknown> | undefined): string | undefined {
   const value = antigravityArgument(args, "CommandLine");

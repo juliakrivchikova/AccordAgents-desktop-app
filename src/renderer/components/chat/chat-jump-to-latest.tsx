@@ -10,6 +10,6 @@ export const ChatJumpToLatest = (props: { shown: boolean; onClick: () => void })
   if (!mounted) return null;
   return (
     <IconButton ref={ref} className={cn("chat-jump-to-latest", moved && "ui-motion-rise")} data-state={props.shown ? undefined : "closed"}
-      floating label="Jump to latest" icon={ArrowDownIcon} onClick={props.onClick} />
+      {...(props.shown ? {} : { inert: "" })} floating label="Jump to latest" icon={ArrowDownIcon} onClick={props.onClick} />
   );
 };

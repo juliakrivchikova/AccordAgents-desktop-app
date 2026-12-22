@@ -38,7 +38,7 @@ export const ViewportMenu = ({ conversationId, tab, pageSize }: ViewportMenuProp
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label="Page size and theme" tooltip="Page size and theme" icon={viewport?.mobile ? DeviceMobileIcon : DesktopIcon} pressed={Boolean(viewport ?? tab?.colorScheme)} disabled={!tab?.url} />
+        <IconButton label="Page size and theme" tooltip="Page size and theme" tooltipSide="top" icon={viewport?.mobile ? DeviceMobileIcon : DesktopIcon} pressed={Boolean(viewport ?? tab?.colorScheme)} disabled={!tab?.url || Boolean(tab.problem)} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-52">
         <DropdownMenuCheckboxItem checked={!viewport} onCheckedChange={() => setViewport()}>
@@ -102,7 +102,7 @@ export const ViewportBar = ({ conversationId, viewport }: { conversationId: stri
       <SideField label="Width" value={viewport.width} onChange={(width) => change({ width })} />
       <span aria-hidden>×</span>
       <SideField label="Height" value={viewport.height} onChange={(height) => change({ height })} />
-      <IconButton size="xs" label="Fit the panel" tooltip="Fit the panel" icon={XIcon} onClick={() => void browserCommand(conversationId, { type: "viewport" })} />
+      <IconButton size="xs" label="Fit the panel" tooltip="Fit the panel" tooltipSide="top" icon={XIcon} onClick={() => void browserCommand(conversationId, { type: "viewport" })} />
     </div>
   );
 };

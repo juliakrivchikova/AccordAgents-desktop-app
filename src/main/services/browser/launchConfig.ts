@@ -18,7 +18,7 @@ export interface DevServerConfig {
   /** None: a server someone else runs, only opened here. */
   command?: { file: string; args: string[]; cwd: string; env: Record<string, string> };
   port: number;
-  /** Take a free port when `port` is busy. Unset: say that it is busy. */
+  /** A busy `port`: true takes a free one, false says so; unset, see mayMovePort. */
   autoPort?: boolean;
   /** Set only when the file gives an address of its own. */
   url?: string;
@@ -29,10 +29,39 @@ export interface LaunchConfig {
   autoVerify: boolean;
 }
 
-/** JSON as editors keep it in this file: with comments and trailing commas. */
-function parseJsonWithComments(text: string): unknown {
-  const tokens = /"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\/|,(?=(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*[}\]])/g;
-  return JSON.parse(text.replace(tokens, (token) => token.startsWith("\"") ? token : ""));
+/** Where the string that opens at `start` ends, past its closing quote. */
+function stringEnd(text: string, start: number): number {
+  let at = start + 1;
+  while (at < text.length && text[at] !== "\"") at += text[at] === "\\" ? 2 : 1;
+  return at + 1;
+}
+
+/** JSON as editors keep it in this file (comments, trailing commas) as plain
+ *  JSON, with spaces in their place: every other character keeps its own. */
+function plainJson(source: string): string {
+  const parts: string[] = [];
+  const blank = (from: number, to: number): void => { parts.push(source.slice(from, to).replace(/[^\n]/g, " ")); };
+  /** The part that is a comma nothing followed yet. */
+  let comma = -1;
+  let at = 0;
+  while (at < source.length) {
+    const char = source[at]!;
+    const start = at;
+    if (char === "/" && source[at + 1] === "/") {
+      const end = source.indexOf("\n", at);
+      blank(start, at = end < 0 ? source.length : end);
+    } else if (char === "/" && source[at + 1] === "*") {
+      const end = source.indexOf("*/", at + 2);
+      blank(start, at = end < 0 ? source.length : end + 2);
+    } else if (/[\s\uFEFF]/.test(char)) {
+      blank(start, at += 1);
+    } else {
+      if (comma >= 0 && (char === "}" || char === "]")) parts[comma] = " ";
+      comma = char === "," ? parts.length : -1;
+      parts.push(source.slice(start, at = char === "\"" ? stringEnd(source, at) : at + 1));
+    }
+  }
+  return parts.join("");
 }
 
 function text(value: unknown): string | undefined {
@@ -54,17 +83,16 @@ function environment(value: unknown): Record<string, string> {
 }
 
 function port(value: unknown): number {
-  if (value === undefined) return DEFAULT_PORT;
   const number = Number(value);
   if (!Number.isInteger(number) || number < 1 || number > 65_535) throw new Error(`"port" must be a number from 1 to 65535.`);
   return number;
 }
 
-/** A local address must be the bare origin of the entry's own port: a page
- *  of it is opened once the server is up. */
-function serverUrl(value: unknown, givenPort: number | undefined): string | undefined {
+/** An entry's own address and the port it serves on. A local one must be the
+ *  bare origin of that port: a page of it is opened once the server is up. */
+function serverAddress(value: unknown, givenPort: number | undefined): { url?: string; port: number } {
   const raw = text(value);
-  if (!raw) return undefined;
+  if (!raw) return { port: givenPort ?? DEFAULT_PORT };
   let url: URL;
   try {
     url = new URL(raw);
@@ -72,12 +100,12 @@ function serverUrl(value: unknown, givenPort: number | undefined): string | unde
     throw new Error(`"url" is not an address: ${raw}`);
   }
   if (!/^https?:$/.test(url.protocol)) throw new Error(`"url" must start with http:// or https://.`);
-  if (isLocalHost(url.hostname)) {
-    const urlPort = Number(url.port || (url.protocol === "https:" ? 443 : 80));
-    if (url.pathname !== "/" || url.search || url.hash) throw new Error(`"url" of a local server must have no path: ${url.origin}`);
-    if (givenPort !== undefined && urlPort !== givenPort) throw new Error(`"url" and "port" name different ports (${urlPort} and ${givenPort}).`);
-  }
-  return url.href;
+  if (url.username || url.password) throw new Error(`"url" must not hold a name or a password.`);
+  if (!isLocalHost(url.hostname)) return { url: url.href, port: givenPort ?? DEFAULT_PORT };
+  const urlPort = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+  if (url.pathname !== "/" || url.search || url.hash) throw new Error(`"url" of a local server must have no path: ${url.origin}`);
+  if (givenPort !== undefined && urlPort !== givenPort) throw new Error(`"url" and "port" name different ports (${urlPort} and ${givenPort}).`);
+  return { url: url.href, port: urlPort };
 }
 
 function serverConfig(value: unknown, root: string): DevServerConfig {
@@ -86,26 +114,25 @@ function serverConfig(value: unknown, root: string): DevServerConfig {
   if (!entry || !name) throw new Error("A configuration has no name.");
   try {
     const inRoot = (item: string): string => item.split(WORKSPACE_VARIABLE).join(root);
-    const url = serverUrl(entry.url, entry.port === undefined ? undefined : port(entry.port));
+    const address = serverAddress(entry.url, entry.port === undefined ? undefined : port(entry.port));
     const program = text(entry.program);
     const file = text(entry.runtimeExecutable) ?? (program ? "node" : undefined);
-    if (!file && !url) throw new Error(`"runtimeExecutable" or "url" is required.`);
+    if (!file && !address.url) throw new Error(`"runtimeExecutable" or "url" is required.`);
     const cwd = path.resolve(root, inRoot(text(entry.cwd) ?? "."));
     if (cwd !== root && !isPathInside(root, cwd)) throw new Error(`"cwd" is outside the project.`);
     const env = Object.fromEntries(Object.entries(environment(entry.env)).map(([key, item]) => [key, inRoot(item)]));
     return {
       name,
-      port: url && entry.port === undefined ? Number(new URL(url).port) || port(undefined) : port(entry.port),
+      ...address,
       ...(file ? {
         command: {
           file: inRoot(file),
-          args: [...strings(entry.runtimeArgs, "runtimeArgs"), ...(program ? [program] : []), ...strings(entry.args, "args")].map(inRoot),
+          args: [...strings(entry.runtimeArgs, "runtimeArgs"), ...(program ? [program, ...strings(entry.args, "args")] : [])].map(inRoot),
           cwd,
           env
         }
       } : {}),
-      ...(typeof entry.autoPort === "boolean" ? { autoPort: entry.autoPort } : {}),
-      ...(url ? { url } : {})
+      ...(typeof entry.autoPort === "boolean" ? { autoPort: entry.autoPort } : {})
     };
   } catch (error) {
     throw new Error(`${name}: ${(error as Error).message}`);
@@ -116,7 +143,7 @@ function serverConfig(value: unknown, root: string): DevServerConfig {
 export function parseLaunchConfig(source: string, root: string): LaunchConfig {
   let parsed: unknown;
   try {
-    parsed = parseJsonWithComments(source);
+    parsed = JSON.parse(plainJson(source));
   } catch (error) {
     throw new Error(`${LAUNCH_CONFIG_FILE} is not valid JSON: ${(error as Error).message}`);
   }
@@ -129,25 +156,90 @@ export function parseLaunchConfig(source: string, root: string): LaunchConfig {
   return { servers, autoVerify: config.autoVerify !== false };
 }
 
+/** Where the value of the file's own `name` is, not that of something inside it. */
+function fieldValue(plain: string, name: string): { from: number; to: number } | undefined {
+  const colon = /\s*:\s*/y;
+  let depth = 0;
+  let from = -1;
+  for (let at = 0; at < plain.length;) {
+    const char = plain[at]!;
+    const end = char === "\"" ? stringEnd(plain, at) : at + 1;
+    if (from >= 0 && depth === 1 && (char === "," || char === "}")) return { from, to: from + plain.slice(from, at).trimEnd().length };
+    if (from < 0 && depth === 1 && char === "\"" && JSON.parse(plain.slice(at, end)) === name) {
+      colon.lastIndex = end;
+      if (colon.test(plain)) {
+        at = from = colon.lastIndex;
+        continue;
+      }
+    }
+    if (char === "{" || char === "[") depth += 1;
+    if (char === "}" || char === "]") depth -= 1;
+    at = end;
+  }
+  return undefined;
+}
+
 /** The file's text with `autoVerify` changed, the rest of it (comments
  *  included) as it was. */
 export function withAutoVerify(source: string, enabled: boolean): string {
-  const existing = /("autoVerify"\s*:\s*)(?:true|false)/;
-  return existing.test(source)
-    ? source.replace(existing, `$1${enabled}`)
-    : source.replace("{", `{\n  "autoVerify": ${enabled},`);
+  const plain = plainJson(source);
+  const empty = Object.keys(asRecord(JSON.parse(plain)) ?? {}).length === 0;
+  const value = fieldValue(plain, "autoVerify");
+  if (value) return `${source.slice(0, value.from)}${enabled}${source.slice(value.to)}`;
+  const start = plain.indexOf("{") + 1;
+  return `${source.slice(0, start)}\n  "autoVerify": ${enabled}${empty ? "\n" : ","}${source.slice(start)}`;
 }
 
 function shellWord(text: string): string {
   return /^[\w@%+=:,./-]+$/.test(text) ? text : shellQuotePosix(text);
 }
 
-/** What the entry runs, as typed in a terminal, with the variables it sets:
- *  they can change what the command does (`NODE_OPTIONS`, `PATH`). */
-export function devServerCommandLine(server: DevServerConfig): string | undefined {
+/** What the entry runs, as typed in the project's folder, with the variables it
+ *  sets: they can change what the command does (`NODE_OPTIONS`, `PATH`). */
+export function devServerCommandLine(server: DevServerConfig, root: string): string | undefined {
   if (!server.command) return undefined;
-  const { file, args, env } = server.command;
-  return [...Object.entries(env).map(([name, value]) => `${name}=${shellWord(value)}`), ...[file, ...args].map(shellWord)].join(" ");
+  const { file, args, env, cwd } = server.command;
+  const command = [...Object.entries(env).map(([name, value]) => `${name}=${shellWord(value)}`), ...[file, ...args].map(shellWord)].join(" ");
+  const folder = path.relative(root, cwd);
+  return folder ? `cd ${shellWord(folder)} && ${command}` : command;
+}
+
+/** `--port=3000`; without the port in it, it is the next argument. */
+const PORT_FLAG = /^(--port|-p)(?:=(\d+))?$/;
+
+/** The entry on another port: a port its arguments name moves with it. */
+export function onPort(server: DevServerConfig, port: number): DevServerConfig {
+  if (!server.command) return { ...server, port };
+  const args = server.command.args.map((arg, index, all) => {
+    const flag = PORT_FLAG.exec(arg);
+    if (flag?.[2]) return `${flag[1]}=${port}`;
+    const before = PORT_FLAG.exec(all[index - 1] ?? "");
+    return before && !before[2] && /^\d+$/.test(arg) ? String(port) : arg;
+  });
+  return { ...server, port, command: { ...server.command, args } };
+}
+
+const PACKAGE_MANAGERS = new Set(["npm", "yarn", "pnpm", "bun"]);
+
+/** Whether a server whose port is busy starts on a free one, as Claude Code
+ *  decides it: unless the entry forbids it, or says nothing and starts a
+ *  package.json script that names the port itself (or cannot be read). */
+export function mayMovePort(server: DevServerConfig, packageJson: string | undefined): boolean {
+  if (server.autoPort !== undefined) return server.autoPort;
+  const { file = "", args = [] } = server.command ?? {};
+  if (!PACKAGE_MANAGERS.has(path.parse(file).name) || args.some((arg) => PORT_FLAG.test(arg))) return true;
+  const name = args.find((arg) => arg !== "run" && !arg.startsWith("-"));
+  let script: string | undefined;
+  try {
+    script = packageJson === undefined || name === undefined ? undefined : text(packageScripts(packageJson)[name]);
+  } catch {
+    // Not JSON: what the script names is not known.
+  }
+  return script !== undefined && !new RegExp(`\\b${server.port}\\b`).test(script);
+}
+
+function packageScripts(packageJson: string): Record<string, unknown> {
+  return asRecord(asRecord(JSON.parse(packageJson))?.scripts) ?? {};
 }
 
 /** The port each tool serves on when its script names none. */
@@ -164,7 +256,7 @@ const SERVER_SCRIPTS = ["dev", "start", "serve"];
 /** A first launch.json from the project's package.json: its dev script, run
  *  by the package manager whose lockfile is there. */
 export function launchConfigFor(packageJson: string, files: readonly string[]): string {
-  const scripts = asRecord(asRecord(JSON.parse(packageJson))?.scripts) ?? {};
+  const scripts = packageScripts(packageJson);
   const name = SERVER_SCRIPTS.find((script) => text(scripts[script]));
   if (!name) throw new Error(`package.json has no ${SERVER_SCRIPTS.map((script) => `"${script}"`).join(", ")} script to start.`);
   const script = String(scripts[name]);

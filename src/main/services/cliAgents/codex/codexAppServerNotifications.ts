@@ -243,6 +243,9 @@ export class CodexAppServerNotifications {
         const finishedItem = priorSummary?.item && item ? { ...priorSummary.item, ...item } : item;
         const completedSummary = codexAppServerToolSummary(finishedItem, true, pending.cwd);
         const itemStatus = stringField(finishedItem ?? {}, "status");
+        // An MCP tool can answer with an error of its own in a call that completed.
+        const failed = itemStatus === "failed" || itemStatus === "declined"
+          || (itemType === "mcpToolCall" && (Boolean(asRecord(finishedItem?.error)) || asRecord(finishedItem?.result)?.isError === true));
         // The row takes the CLI's finished words ("Ran …", "Called …"); a
         // step that failed or was declined ends failed.
         const summary = completedSummary
@@ -261,17 +264,17 @@ export class CodexAppServerNotifications {
             );
           emitLiveOutput(pending.onOutput, "tool", `${summary.label}\n`, undefined, {
             activityKind: summary.kind,
-            activityStatus: itemStatus === "failed" || itemStatus === "declined" ? "failed" : "completed",
+            activityStatus: failed ? "failed" : "completed",
             ...(itemId ? { activityItemId: itemId } : {}),
             ...(detail ? { activityDetail: detail } : {})
           });
         }
-        if (itemType === "mcpToolCall" && itemStatus !== "failed" && itemStatus !== "declined") {
+        if (itemType === "mcpToolCall" && !failed) {
           for (const openedSite of sitesOpenedByMcpCall(stringField(finishedItem ?? {}, "server"), stringField(finishedItem ?? {}, "tool"), finishedItem?.arguments)) {
             pending.onOutput?.({ kind: "tool", text: "", openedSite });
           }
         }
-        if (itemType === "fileChange" && itemStatus !== "failed" && itemStatus !== "declined") {
+        if (itemType === "fileChange" && !failed) {
           for (const fileEdit of codexFileEdits(finishedItem?.changes, pending.cwd)) {
             pending.onOutput?.({ kind: "tool", text: "", fileEdit });
           }

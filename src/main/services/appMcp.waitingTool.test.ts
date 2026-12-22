@@ -70,6 +70,32 @@ test("the CLI giving up on a waiting call aborts the wait", async () => {
   }
 });
 
+test("the wait of a client that takes only JSON (Antigravity's) ends with its connection too", async () => {
+  const service = new AppMcpService();
+  let asked!: () => void;
+  const open = new Promise<void>((resolve) => { asked = resolve; });
+  const aborted = new Promise<void>((resolve) => {
+    service.setConnectorSignInHandler((_actor, _request, signal) => new Promise((settle) => {
+      asked();
+      signal?.addEventListener("abort", () => { resolve(); settle({ status: "expired" }); });
+    }));
+  });
+  await service.start();
+  try {
+    const connection = service.issueToken(GRANT)!;
+    const request = http.request(connection.url, {
+      method: "POST", headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${connection.token}` }
+    });
+    request.on("error", () => undefined);
+    request.end(JSON.stringify(call(10)));
+    await open;
+    request.destroy();
+    await aborted;
+  } finally {
+    await service.stop();
+  }
+});
+
 test("a client that takes only JSON gets a plain JSON answer", async () => {
   const service = new AppMcpService();
   service.setConnectorSignInHandler(async () => ({ status: "connected" }));

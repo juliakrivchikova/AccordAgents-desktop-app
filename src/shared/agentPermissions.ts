@@ -162,6 +162,12 @@ export function effectiveChatAgentPermissions(mode: ChatAgentMode, permissions: 
  * may not run (a deny rule the task would get around) asks on a card.
  */
 export function managesScheduledTasksItself(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+  return runsCommandsWithoutAsking(mode, permissions);
+}
+
+/** Whether what a member has the app run (a scheduled task, a dev server of
+ *  the project) runs without a card: the modes and rights above. */
+export function runsCommandsWithoutAsking(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
   const given = normalizeChatAgentPermissions(permissions);
   if (mode !== "auto" && mode !== "full-access") return false;
   if (given.codexPlanMode) return false;

@@ -4,7 +4,7 @@ import { ArrowSquareOutIcon, BroomIcon, CodeIcon, DotsThreeIcon } from "@phospho
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { browserSite, isLocalHost, type BrowserDevServers, type BrowserTabState } from "../../../shared/browser";
 import { IconButton } from "../primitives";
@@ -27,7 +27,7 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <IconButton label="More browser actions" tooltip="More" icon={DotsThreeIcon} data-testid="browser-more" />
+          <IconButton label="More browser actions" tooltip="More" tooltipSide="top" icon={DotsThreeIcon} data-testid="browser-more" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-60">
           <DropdownMenuItem disabled={!site} onSelect={() => void browserCommand(conversationId, { type: "open-outside" })}>
@@ -61,7 +61,8 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
                 Open chat links here
               </DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem checked={preferences.keepCookies} onCheckedChange={(keepCookies) => void updateBrowserPreferences({ keepCookies })}>
-                Keep cookies after quitting
+                <span>Keep cookies after quitting</span>
+                <DropdownMenuShortcut className="tracking-normal">Reloads pages</DropdownMenuShortcut>
               </DropdownMenuCheckboxItem>
             </>
           )}

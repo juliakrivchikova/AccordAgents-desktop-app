@@ -1,4 +1,4 @@
-import type { AppToolPart } from "./handlerTypes";
+import type { AppToolAnswer } from "./handlerTypes";
 import { APP_MCP_TOOL_POLICIES } from "../../../shared/appMcpToolContracts";
 
 export function diagnosticToolName(params: unknown): string {
@@ -69,8 +69,8 @@ export function toolTextResult(result: unknown): unknown {
 }
 
 /** An answer of texts and pictures, given as they are. */
-export function toolPartsResult(parts: AppToolPart[]): unknown {
-  return { content: parts };
+export function toolPartsResult({ parts, failed }: AppToolAnswer): unknown {
+  return { content: parts, ...(failed ? { isError: true } : {}) };
 }
 
 export function toolImageResult(result: unknown): unknown {

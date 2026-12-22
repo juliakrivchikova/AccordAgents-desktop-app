@@ -1,13 +1,12 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ArrowSquareOutIcon, CopyIcon, DotsThreeIcon, GlobeSimpleIcon, GoogleChromeLogoIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { browserAddressLabel } from "../../../shared/browser";
+import { browserAddressLabel, browserSite } from "../../../shared/browser";
 import type { ChatOpenedSite } from "../../../shared/types";
 import { IconButton } from "../primitives";
-import { openInBrowserPanel } from "./browser-commands";
-import { openInDefaultBrowser } from "./external-link-context";
+import { ExternalLinkContext, openInDefaultBrowser } from "./external-link-context";
 
 /** The cards shown before "Show N more". */
 const SHOWN_AT_ONCE = 3;
@@ -18,23 +17,33 @@ const OPENED_WITH: Record<Exclude<ChatOpenedSite["via"], "pane">, string> = {
 };
 
 // A card scrolled back into the timeline has its picture at once, so its row
-// keeps its height.
-const pictures = new Map<string, string>();
+// keeps its height. Those of the chat on screen only: they are large.
+let kept: { conversationId?: string; pictures: Map<string, string> } = { pictures: new Map() };
 
 /** The page as it looked when it was opened; none on another device. */
 function usePagePicture(conversationId: string, url: string): string | undefined {
-  const key = `${conversationId}\n${url}`;
-  const [, setLoaded] = useState<string>();
+  const [, redraw] = useState<string>();
   useEffect(() => {
+    if (kept.conversationId !== conversationId) kept = { conversationId, pictures: new Map() };
     let current = true;
-    void window.consensus.browserPicture(conversationId, url).then((picture) => {
-      if (!picture) return;
-      pictures.set(key, picture);
-      if (current) setLoaded(key);
-    }, () => undefined);
-    return () => { current = false; };
-  }, [conversationId, key, url]);
-  return pictures.get(key);
+    const read = (): void => {
+      window.consensus.browserPicture(conversationId, url).then((picture) => {
+        if (!current || !picture) return;
+        kept.pictures.set(url, picture);
+        redraw(picture);
+      }, () => undefined);
+    };
+    read();
+    // It is taken a moment after the page opens, when a short reply may be on screen already.
+    const stop = window.consensus.onBrowserEvent((event) => {
+      if (event.type === "picture" && event.conversationId === conversationId && event.url === url) read();
+    });
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [conversationId, url]);
+  return kept.conversationId === conversationId ? kept.pictures.get(url) : undefined;
 }
 
 const SiteText = ({ url, where }: { url: string; where: string }): JSX.Element => (
@@ -49,7 +58,8 @@ const CARD = "w-full max-w-md overflow-hidden rounded-ui-8 border border-ui-bord
 /** A page a member opened in the app's own browser. */
 const PaneSiteCard = ({ conversationId, url }: { conversationId: string; url: string }): JSX.Element => {
   const picture = usePagePicture(conversationId, url);
-  const open = (): void => openInBrowserPanel(conversationId, url);
+  const openLink = useContext(ExternalLinkContext);
+  const open = (): void => openLink(url, "panel");
   return (
     <div className={CARD} data-testid="opened-site-pane">
       {picture && (
@@ -66,10 +76,12 @@ const PaneSiteCard = ({ conversationId, url }: { conversationId: string; url: st
             <IconButton label={`More for ${browserAddressLabel(url)}`} tooltip="More" icon={DotsThreeIcon} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => openInDefaultBrowser(url)}>
-              <ArrowSquareOutIcon aria-hidden />
-              <span>Open in default browser</span>
-            </DropdownMenuItem>
+            {browserSite(url) && (
+              <DropdownMenuItem onSelect={() => openInDefaultBrowser(url)}>
+                <ArrowSquareOutIcon aria-hidden />
+                <span>Open in default browser</span>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(url)}>
               <CopyIcon aria-hidden />
               <span>Copy link</span>

@@ -6,7 +6,10 @@ const TEMPORARY_PARTITION = "browser-temporary";
  *  notifications, devices) is refused, as in Claude's browser pane. */
 const ALLOWED_PERMISSIONS = new Set(["fullscreen", "clipboard-sanitized-write", "pointerLock"]);
 const FAVICON_SIZE = 32;
+/** The largest icon kept as it is; a larger picture is drawn small. */
 const FAVICON_MAX_BYTES = 256 * 1024;
+const FAVICON_DOWNLOAD_MAX_BYTES = 2 * 1024 * 1024;
+const FAVICON_TIMEOUT_MS = 10_000;
 
 const prepared = new WeakSet<Session>();
 
@@ -35,15 +38,31 @@ export async function clearBrowsingData(own: Session): Promise<void> {
   await Promise.all([own.clearStorageData(), own.clearCache(), own.clearAuthCache()]);
 }
 
+/** The answer's body, or nothing once it is larger than `max`. */
+async function bodyUpTo(response: Response, max: number): Promise<Buffer | undefined> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > max) return undefined;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** A page's icon as a data URL, asked for from the browser's own storage so
  *  the app's window never calls the site. */
-export async function readFavicon(own: Session, url: string): Promise<string | undefined> {
+export async function readFavicon(own: Session, url: string, signal: AbortSignal): Promise<string | undefined> {
   if (url.startsWith("data:image/")) return url.length <= FAVICON_MAX_BYTES ? url : undefined;
   if (!/^https?:/.test(url)) return undefined;
-  const response = await own.fetch(url);
+  const response = await own.fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(FAVICON_TIMEOUT_MS)]) });
   const type = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
-  if (!response.ok || !type.startsWith("image/")) return undefined;
-  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!response.ok || !type.startsWith("image/")) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  const bytes = await bodyUpTo(response, FAVICON_DOWNLOAD_MAX_BYTES);
+  if (!bytes) return undefined;
   if (type === "image/png" || type === "image/jpeg") {
     const image = nativeImage.createFromBuffer(bytes);
     if (!image.isEmpty()) return image.resize({ width: FAVICON_SIZE, height: FAVICON_SIZE, quality: "best" }).toDataURL();

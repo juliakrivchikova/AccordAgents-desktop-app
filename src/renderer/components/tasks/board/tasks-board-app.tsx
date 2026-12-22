@@ -120,13 +120,17 @@ export const TasksBoardApp = (): JSX.Element => {
   const drawerShown = Boolean(openTaskId && board);
   const drawerWidth = useSidePanelWidth(mainRoot, drawerShown, 420);
   // It slides as the chat's right side does; one the window was opened with stands at once.
-  const drawer = useSidePanelMotion(openTaskId && board ? (
-    <BoardDrawer key={openTaskId} taskId={openTaskId} boardOf={(project) => listed?.boards.get(project)} live={live} chatTitle={chatTitle}
-      memberLive={(task, participantId) => boardLive(task.members?.find((member) => member.participantId === participantId)?.live,
-        task.conversationId ? summaries.get(task.conversationId) : undefined)}
-      starting={starting}
-      onStart={(task) => void start(task)} onClose={() => setOpenTaskId(undefined)} />
-  ) : null, board ? scope : undefined);
+  const drawer = useSidePanelMotion({
+    view: mainRef,
+    scope: board ? scope : undefined,
+    content: openTaskId && board ? (
+      <BoardDrawer key={openTaskId} taskId={openTaskId} boardOf={(project) => listed?.boards.get(project)} live={live} chatTitle={chatTitle}
+        memberLive={(task, participantId) => boardLive(task.members?.find((member) => member.participantId === participantId)?.live,
+          task.conversationId ? summaries.get(task.conversationId) : undefined)}
+        starting={starting}
+        onStart={(task) => void start(task)} onClose={() => setOpenTaskId(undefined)} />
+    ) : null
+  });
   const projectOptions = useMemo(() => {
     const known = projects.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }));
     for (const project of chosen) if (!known.some((entry) => entry.value === project)) known.unshift({ value: project, label: taskProjectName(project) });

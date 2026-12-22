@@ -105,19 +105,19 @@
   object-fit: contain;
 }
 
-/* A member's mark at the size of the other rows' icons. */
+/* A member's picture, or its provider's logo tile (the New chat screen), at
+   the size of the other rows' icons; a bare logo has that size already. */
 .slash-menu-icon .mini-avatar,
-.slash-menu-icon .chat-provider-icon {
+.slash-menu-icon .chat-provider-icon.is-mini:not(.is-bare) {
   width: 16px;
   height: 16px;
   border-radius: var(--ui-radius-4);
   font-size: 8px;
 }
 
-.slash-menu-icon .chat-provider-icon svg,
-.slash-menu-icon .chat-provider-icon img {
-  width: 14px;
-  height: 14px;
+.slash-menu-icon .chat-provider-icon.is-mini:not(.is-bare) > * {
+  width: 12px;
+  height: 12px;
 }
 
 .slash-menu-row.is-active:not(.is-unavailable) .slash-menu-icon {
@@ -277,9 +277,23 @@
 }
 
 @container (max-width: 420px) {
-  .slash-menu-keys {
+  .slash-menu-keys,
+  .slash-menu-footer.is-keys-only {
     display: none;
   }
+}
+
+/* Little room above the composer (a tall terminal): all of it is for rows. */
+.slash-menu[data-tight] :is(.slash-menu-group, .slash-menu-footer) {
+  display: none;
+}
+
+.slash-menu[data-tight] .slash-menu-list {
+  padding-top: 4px;
+}
+
+.slash-menu[data-tight] .slash-menu-row {
+  scroll-margin-top: 4px;
 }
 
 .slash-menu-keys kbd {

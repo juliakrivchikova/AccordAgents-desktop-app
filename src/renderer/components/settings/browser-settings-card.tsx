@@ -80,7 +80,7 @@ export const BrowserSettingsCard = (): JSX.Element => {
         <div className="gen-row-text">
           <div className="gen-row-title">Sites members open without asking</div>
           <div className="gen-row-desc">
-            Pages of your dev servers never ask. Any other site asks you first, unless the member’s mode runs without questions or the site is listed here.
+            Pages on this computer (localhost, any port) and the project’s files never ask. Any other site asks you first, unless the member’s mode runs without questions or the site is listed here.
           </div>
         </div>
       </div>
@@ -106,7 +106,7 @@ export const BrowserSettingsCard = (): JSX.Element => {
       <div className="gen-row">
         <div className="gen-row-text">
           <div className="gen-row-title">Keep cookies after quitting</div>
-          <div className="gen-row-desc">Sign-ins and site data in the built-in browser stay until you clear them. Turned off, they last until the app quits.</div>
+          <div className="gen-row-desc">Sign-ins and site data in the built-in browser stay until you clear them. Turned off, they last until the app quits. Switching this reloads the open pages.</div>
         </div>
         <Switch
           data-testid="browser-keep-cookies-toggle"

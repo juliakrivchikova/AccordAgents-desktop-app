@@ -127,7 +127,7 @@ export function useChatComposerImages(
       }
       return;
     }
-    const existingValid = pendingImages.filter((item) => item.status !== "error");
+    const existingValid = validAttachments(pendingImages);
     const availableSlots = CHAT_FILE_MAX_ATTACHMENTS - existingValid.length;
     if (availableSlots <= 0) {
       setPendingImages((current) => [...current, ...dirErrors, tooManyAttachmentsError()]);
@@ -135,16 +135,13 @@ export function useChatComposerImages(
     }
     const acceptedFiles = files.slice(0, availableSlots);
     const overflow = files.length - acceptedFiles.length;
-    let totalBytes = existingValid.reduce((sum, item) => sum + item.sizeBytes, 0);
+    let totalBytes = totalSize(existingValid);
 
     const placeholders = acceptedFiles.map((file): PendingChatImage => {
       const inferredMime = inferChatAttachmentMimeType(file.name, file.type);
       const isImage = isRasterChatImageMimeType(inferredMime);
       const kind: "image" | "file" = isImage ? "image" : "file";
-      let validationError = pendingAttachmentValidationError(file, kind);
-      if (!validationError && totalBytes + file.size > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
-        validationError = `Total attachments must stay under ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)}.`;
-      }
+      const validationError = pendingAttachmentValidationError(file.size, kind, totalBytes);
       if (!validationError) {
         totalBytes += file.size;
       }
@@ -248,12 +245,32 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
-function pendingAttachmentValidationError(file: File, kind: "image" | "file"): string | undefined {
-  if (kind === "image" && file.size > CHAT_IMAGE_MAX_BYTES) {
+function validAttachments(images: PendingChatImage[]): PendingChatImage[] {
+  return images.filter((item) => item.status !== "error");
+}
+
+function totalSize(images: PendingChatImage[]): number {
+  return images.reduce((sum, item) => sum + item.sizeBytes, 0);
+}
+
+/** `attachedBytes`: what the draft's other attachments take. */
+function pendingAttachmentValidationError(sizeBytes: number, kind: "image" | "file", attachedBytes: number): string | undefined {
+  if (kind === "image" && sizeBytes > CHAT_IMAGE_MAX_BYTES) {
     return `Use images up to ${formatBytes(CHAT_IMAGE_MAX_BYTES)}.`;
   }
-  if (kind === "file" && file.size > CHAT_FILE_MAX_BYTES) {
+  if (kind === "file" && sizeBytes > CHAT_FILE_MAX_BYTES) {
     return `Use files up to ${formatBytes(CHAT_FILE_MAX_BYTES)}.`;
   }
+  if (attachedBytes + sizeBytes > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
+    return `Total attachments must stay under ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)}.`;
+  }
   return undefined;
+}
+
+/** A draft's attachments with one more picture the app made, by the same limits as a file the User adds. */
+export function withAttachedPicture(images: PendingChatImage[], picture: PendingChatImage): PendingChatImage[] {
+  const valid = validAttachments(images);
+  if (valid.length >= CHAT_FILE_MAX_ATTACHMENTS) return [...images, tooManyAttachmentsError()];
+  const error = pendingAttachmentValidationError(picture.sizeBytes, "image", totalSize(valid));
+  return [...images, error ? { ...picture, status: "error", error } : picture];
 }
