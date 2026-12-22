@@ -385,15 +385,15 @@ test("a Replied row reads like a task's: the member's title and logo, the answer
   assert.deepEqual(done, { messageId: "a", participantId: "p-drew", title: "Restyle the login button", kind: "codex-cli", status: "done", durationMs: 6000, line: "Use Staging" },
     "its first line without markdown, read by the view's mention rule; its time is how long its turn worked");
   const failed = sessionsReplyEntry(message("a", "participant", 31, { ...base, status: "error", content: "@main failed: limit" }), member, (text) => text.replace("@main ", ""));
-  assert.equal(failed.status, "failed");
-  assert.equal(failed.line, "failed: limit", "a failure is worded by the app's rule");
+  assert.equal(failed?.status, "failed");
+  assert.equal(failed?.line, "failed: limit", "a failure is worded by the app's rule");
   const stopped = sessionsReplyEntry(message("a", "participant", 31, { ...base, status: "error", content: "partial", metadata: { ...base.metadata, terminalReason: "user-stopped" } }), member);
-  assert.deepEqual([stopped.status, stopped.line, stopped.lineMuted], ["stopped", "Stopped", true]);
+  assert.deepEqual([stopped?.status, stopped?.line, stopped?.lineMuted], ["stopped", "Stopped", true]);
   const cut = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "Use the", metadata: { ...base.metadata, turnContinues: true } }), member);
-  assert.deepEqual([cut.status, cut.line], ["done", "Use the"], "a part a message delivered now joined: the turn goes on, nothing was stopped");
+  assert.deepEqual([cut?.status, cut?.line], ["done", "Use the"], "a part a message delivered now joined: the turn goes on, nothing was stopped");
+  assert.equal(sessionsReplyEntry(message("a", "participant", 31, { ...base, content: " ", metadata: { ...base.metadata, turnContinues: true } }), member), undefined, "such a part that wrote nothing answered no one: no row");
   const removed = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "" }), { id: "p-gone", title: "Agent" });
-  assert.equal(removed.kind, undefined, "no provider known: no logo");
-  assert.equal(removed.line, undefined, "nothing written: no line");
+  assert.deepEqual([removed?.status, removed?.kind, removed?.line], ["done", undefined, undefined], "no provider known: no logo; nothing written: no line");
   assert.equal(SESSIONS_REPLIED_SUMMARY, "Replied");
 });
 

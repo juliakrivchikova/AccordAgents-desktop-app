@@ -83,6 +83,12 @@ test("a turn that answers a member shows its words, steps and cards, and only it
       { id: "u2", role: "user", content: "Whose address is it?", status: "done", createdAt: at(24), metadata: { askedParticipantIds: [MAIN.id] } },
       { id: "line2", role: "system", content: "@main goes on after the compaction it asked for.\nYour context was compacted.", status: "done", createdAt: at(26), metadata: { sourceMessageId: "u2" } },
       { id: "r2", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: JOINED, status: "done", createdAt: at(27), metadata: { runId: "run-2b", sourceMessageId: "line2" } },
+      // Her message joined this one before it wrote a word to drew.
+      ask("q3", 30, "Which font?", "answered", { replyMessageId: "r3" }),
+      { id: "r3-first", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "done", createdAt: at(31),
+        metadata: { runId: "run-3", sourceMessageId: "q3", turnContinues: true, activityEvents: [step("command", "Running command", "ls fonts", 0, 32)] } },
+      { id: "u3", role: "user", content: "Keep the font.", status: "done", createdAt: at(33), metadata: { askedParticipantIds: [MAIN.id] } },
+      { id: "r3", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "Kept.", status: "done", createdAt: at(34), metadata: { runId: "run-3b", sourceMessageId: "u3" } },
       ask("q1", 40, "Which size?", "running"),
       { id: "r1", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "pending", createdAt: at(41),
         metadata: { runId: "run-1", sourceMessageId: "q1" } }
@@ -129,6 +135,8 @@ test("a turn that answers a member shows its words, steps and cards, and only it
   assert.equal(await app.evaluate(`${row("r2")}.querySelector(".message-copy > .message-content").textContent.trim()`), JOINED);
   assert.equal(await app.evaluate(`${row("r2")}.querySelector(".sessions-replies") === null`), true, "it answers the User");
   assert.equal(await app.evaluate(`${row("r2-first")}.querySelector(".sessions-replies") !== null`), true, "what it said to drew before her message is its Replied row");
+  assert.deepEqual(await app.evaluate(`[${row("r3-first")}.querySelector(".sessions-replies") === null, ${row("r3-first")}.querySelector(".sessions-worked-toggle")?.textContent.trim()]`), [true, "Listed 1 directory"],
+    "a part that wrote nothing keeps its steps, with no empty Replied row");
   await app.evaluate(`${row("r2")}.scrollIntoView({ block: "center" })`);
   await shot("phone-joined-reply.png");
   await app.evaluate(`${row("r0")}.scrollIntoView({ block: "start" })`);

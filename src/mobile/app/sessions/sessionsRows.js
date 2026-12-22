@@ -133,6 +133,7 @@ function sessionsRepliedOf(state, message) {
   const wordsText = function (text) { return names && typeof shared.sessionsMentionText === "function" ? shared.sessionsMentionText(text, names) : text; };
   const kind = member && member.kind ? member.kind : "";
   const entry = shared.sessionsReplyEntry(message, { id: participantId, title: sessionsMemberTitleOf(state, participantId), ...(kind ? { kind: kind } : {}) }, appText, wordsText);
+  if (!entry) return undefined;
   return {
     summary: shared.SESSIONS_REPLIED_SUMMARY || "Replied",
     participantId: participantId,

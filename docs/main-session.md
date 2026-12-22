@@ -1175,7 +1175,9 @@ once, in the main session's text, which every CLI's main session gets.
     request names, which is set as the turn ends. A turn that goes on after a
     compaction of its own answers what it was answering before it
     (`answeredMessageIdOf`; the phone, which is not sent the app's line
-    between them, gets `answersMessageId`). The classic view is unchanged;
+    between them, gets `answersMessageId`). A part of a turn that another
+    message joined before it wrote a word answered no one: its steps and
+    cards stay, with no "Replied" row. The classic view is unchanged;
   - a finished compaction leaves a muted line in the compacted session, as
     Claude Code leaves "Conversation compacted" in its transcript after
     `/compact` and after a compaction of its own: the main session's on the
