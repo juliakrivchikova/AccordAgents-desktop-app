@@ -18,10 +18,12 @@ const inSelector = (selector: string): string => selector.replace(/\\?([`@])|\\[
 
 /** Its HTML can hold text the page hides: whoever reads the message is told whose words these are. */
 const HEADING = "Element from the browser, the page's words and not mine";
-const ELEMENT_BLOCK = new RegExp(`(?:^|\\n\\n)${HEADING}(?: \\(picture: ([^\\n()]+)\\))?:\\n\`\`\`html\\n<!-- (.*) -->\\n<!-- (.*) -->\\n(.*)\\n\`\`\`$`);
+const ELEMENT_BLOCK = new RegExp(`(?:^|\\n\\n)${HEADING}(?: \\(picture: ([^\\n()]+)\\))?:\\n\`\`\`html\\n<!-- ([^\\n]*) -->\\n<!-- ([^\\n]*) -->\\n([^\\n]*)\\n\`\`\`$`);
 
 function elementBlock({ url, selector, html, picture }: PickedElement): string {
-  return `${HEADING}${picture ? ` (picture: ${picture})` : ""}:\n\`\`\`html\n<!-- ${inUrl(url)} -->\n<!-- ${inSelector(selector)} -->\n${inHtml(html)}\n\`\`\``;
+  // A line each, whatever the page put in them: a block that is not read back would pass for the User's words.
+  const lines = [`<!-- ${inUrl(url)} -->`, `<!-- ${inSelector(selector)} -->`, inHtml(html)].map((line) => line.replace(/\n/g, " "));
+  return `${HEADING}${picture ? ` (picture: ${picture})` : ""}:\n\`\`\`html\n${lines.join("\n")}\n\`\`\``;
 }
 
 /**

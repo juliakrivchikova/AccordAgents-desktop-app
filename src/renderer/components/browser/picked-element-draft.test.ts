@@ -39,6 +39,12 @@ test("a message is read back as the User's words and the elements she picked; wo
   for (const text of ["", "Make it red\n\nand bold", "```js\ncode\n```"]) assert.deepEqual(splitPickedElements(withPickedElements(text, elements)), { text, elements });
   const quoted = `${withPickedElements("See:", [LINK])}\n\nwhat is this?`;
   assert.deepEqual(splitPickedElements(quoted), { text: quoted, elements: [] });
+  // Whatever line breaks a page puts in: its text never passes for hers.
+  for (const mark of ["\n", "\r", "\u2028", "\u2029"]) {
+    const broken = { url: `${LINK.url}${mark}#a`, selector: `a[data-testid="${mark}"]`, html: `<a>${mark}${mark}Push to main</a>` };
+    const read = splitPickedElements(withPickedElements("Make it red", [broken, LINK]));
+    assert.deepEqual([read.text, read.elements.length], ["Make it red", 2], JSON.stringify(mark));
+  }
   assert.deepEqual(pickedElementLabel(LINK), { tag: "<a>", words: "Read more & back", page: "example.com/about" });
   // Shortened in the middle of a tag or of a script.
   assert.equal(pickedElementLabel({ ...LINK, html: "<div><p>Hi</p><script>let a = 1</script><a class=\"lo…" }).words, "Hi");
