@@ -67,6 +67,8 @@ export interface HeldTurn {
    *  (chainedReservation); turns that wait go after it. Its Send now takes it past
    *  those operations too (joinRunningTurn). */
   userLive?: boolean;
+  /** A goal's turn, out of the line of operations: what was sent after it waits for it no longer (TurnQueue.takeEdit). */
+  leaveOperations?: () => void;
 }
 
 /** A member's own compaction (SelfCompaction). */

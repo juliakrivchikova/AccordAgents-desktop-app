@@ -139,6 +139,8 @@ export class ParticipantTurn {
     // A Claude Code member may take this message while an earlier one is still waiting in its CLI; context counts as
     // delivered only once the CLI has handed that message to a step (onReplyStarted below).
     const sharedClaudeTurn = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared";
+    // Its reply starts after the CLI's work before it (a goal she made of a message in the queue, too).
+    const startsLater = sharedClaudeTurn || Boolean(options.queuedInCli);
     // How a reply its CLI never started ends (endQueuedReply): taken back while its message waited
     // (ActiveRuns.takenBackRunIds), stopped (not by Send now, the archive or a quit: each says so as for a turn that
     // ran), or only ended.
@@ -428,7 +430,7 @@ export class ParticipantTurn {
       return { ...appMcpGrant, agentMode: access.agentMode, runPermissions: effectiveChatAgentPermissionsForProvider(participant.kind, access.agentMode, access.permissions) };
     };
     const existingConnection = this.chat.appMcpGrants.appMcpTokens.has(memberKey) ? this.chat.appMcpGrants.appMcpConnections.get(memberKey) : undefined;
-    const grantAtReplyStart = (participant.kind === "claude-code" || (participant.kind === "codex-cli" && Boolean(options.steerIntoRunningTurn))) && !nativeGoal && Boolean(existingConnection);
+    const grantAtReplyStart = (participant.kind === "claude-code" || (participant.kind === "codex-cli" && Boolean(options.steerIntoRunningTurn))) && (!nativeGoal || startsLater) && Boolean(existingConnection);
     const grantThisRun = (): void => {
       const grant = grantNow();
       this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
@@ -459,7 +461,7 @@ export class ParticipantTurn {
       this.chat.activeRuns.waitingRunIds.delete(runId);
       replyStarted = true;
       cliTook();
-      if (sharedClaudeTurn || options.queuedInCli) {
+      if (startsLater) {
         const started = cliStartedReplyStart(conversation, pendingMessage, start);
         if (started) {
           // The run's own copy too: its "Worked for …" is counted from it.
@@ -610,9 +612,8 @@ export class ParticipantTurn {
           onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
           onToolSurfaceChanged: (surface, sessionId) => saveLateToolSurface(this.chat, this.deps, { conversationId: conversation.id, participantId: participant.id, sessionId }, surface),
           // Always: a message that waited in the live CLI stops waiting only here
-          // (waitingRunIds, its queue marks), whatever else its start does. A goal waits here, not there: only one she
-          // made of a message in the CLI's queue (runInOrder) starts so, once the CLI's work before it is done.
-          onReplyStarted: nativeGoal && !sharedClaudeTurn ? undefined : onReplyStarted,
+          // (waitingRunIds, its queue marks), whatever else its start does. A goal whose place came starts at once.
+          onReplyStarted: nativeGoal && !startsLater ? undefined : onReplyStarted,
           onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); takenLater = true; cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); this.chat.queueEdits.written(runId); },
           onWithdrawable: (withdraw, sendNow) => this.chat.queueEdits.withdrawable(runId, withdraw, sendNow),
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
@@ -633,10 +634,11 @@ export class ParticipantTurn {
       // whose prompt has to reach it again (promptSentRunIds).
       const runCli = async (clean = false): Promise<ParticipantRunResult> => {
         this.chat.activeRuns.cliRunsAgain(runId);
+        takenLater = took = false;
         try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
       };
       // In its place among her messages to the member while she edits one of them (QueueEdits), made again with what she saved.
-      let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, signal, async (kept) => {
+      let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, triggerMessage.id, signal, async (kept) => {
         if (kept) { ({ nativeGoal, promptTriggerMessage, promptConversation } = readTrigger()); preparedPromptContext = await prepareContext(); [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
         return runCli();
       });
