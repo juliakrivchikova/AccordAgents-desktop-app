@@ -8,7 +8,7 @@ import { browserAddressLabel, type BrowserTabState } from "../../../shared/brows
 import { IconButton } from "../primitives";
 import { browserCommand } from "./browser-commands";
 
-export function browserTabTitle(tab: Pick<BrowserTabState, "title" | "url">): string {
+function browserTabTitle(tab: Pick<BrowserTabState, "title" | "url">): string {
   return tab.title || (tab.url ? browserAddressLabel(tab.url) : "New tab");
 }
 

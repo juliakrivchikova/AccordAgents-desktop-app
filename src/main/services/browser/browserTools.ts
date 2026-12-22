@@ -143,9 +143,8 @@ export class BrowserTools implements AppBrowserTools {
     const command = devServerCommandLine(server);
     if (command && !devServers.isRunning(call.root, server.name)) await this.access.requireCommand(call.actor, command, call.signal);
     const { url, ready } = await devServers.start(call.root, server);
-    await Promise.race([ready, aborted(call.signal)]);
-    const failure = devServers.failure(call.root, server.name);
-    if (failure) {
+    if (!await Promise.race([ready, aborted(call.signal)])) {
+      const failure = devServers.failure(call.root, server.name) ?? "It was stopped.";
       const output = devServers.readLogs(call.root, server.name).split("\n").slice(-DEFAULT_LOG_LINES).join("\n").trim();
       throw new Error([`"${server.name}" did not start. ${failure}`, output].filter(Boolean).join("\n\n"));
     }
@@ -252,26 +251,42 @@ export class BrowserTools implements AppBrowserTools {
     const tab = reused ?? this.newTab(call, "");
     this.lastTabs.set(memberKey(call.actor), tab.id);
     browser.showPanel(call.actor.conversationId);
-    const { notes } = await browser.control(tab).acting(() => Promise.race([tab.open(url), aborted(call.signal)]));
+    const { value: shown, notes } = await browser.control(tab).acting(() => Promise.race([tab.open(url), aborted(call.signal)]));
+    if (!shown) throw new Error(`${url} has no page to show: it is a download, or its answer is empty.`);
     return [...await this.opened(call, tab), ...notes.flatMap(say)];
   }
 
   /** What a page opened as; one that led to another site is asked about first. */
   private async opened(call: Call, tab: BrowserTab): Promise<AppToolPart[]> {
-    const { problem, url } = tab.state();
-    if (problem) throw new Error(`${problem} (${url})`);
-    await this.access.requirePage(call.actor, url, call.root, call.signal);
-    this.keepPicture(call, tab, PICTURE_DELAY_MS);
+    const url = await this.arrive(call, tab);
+    this.keepPicture(call, tab, url, PICTURE_DELAY_MS);
     this.deps.opened(call.actor, url);
     const { title } = tab.state();
     return say(`Opened ${url}${title ? `, titled ${JSON.stringify(title)}` : ""}, in tab ${tab.id}.`);
   }
 
+  /** Waits for the page the tab is on the way to and lets the member at it:
+   *  an allowed address may lead to another site's. Answers with its address. */
+  private async arrive(call: Call, tab: BrowserTab): Promise<string> {
+    const arrived = await this.access.requireArrivedPage(call.actor, async () => {
+      // Its tab may be one of an earlier start, whose page loads only now.
+      tab.contents();
+      await this.deps.browser.control(tab).loaded();
+      call.signal?.throwIfAborted();
+      const { problem, url } = tab.state();
+      if (problem) throw new Error(`${problem} (${url})`);
+      return tab.pageUrl();
+    }, call.root, call.signal);
+    // A file of the project may show one from outside it in a frame.
+    for (const frame of tab.fileFrames()) await this.access.requirePage(call.actor, frame, call.root, call.signal);
+    return arrived;
+  }
+
   /** The page as the reply's card shows it. */
-  private keepPicture(call: Call, tab: BrowserTab, delayMs = 0): void {
+  private keepPicture(call: Call, tab: BrowserTab, url: string, delayMs = 0): void {
     setTimeout(() => {
       if (!tab.started()) return;
-      void this.deps.browser.keepPicture(call.actor.conversationId, tab)
+      void this.deps.browser.keepPicture(call.actor.conversationId, tab, url)
         .catch((error: Error) => this.deps.log("browser.picture-not-kept", { message: error.message }));
     }, delayMs).unref();
   }
@@ -285,10 +300,8 @@ export class BrowserTools implements AppBrowserTools {
     if (problem) throw new Error(`The page is not there: ${problem} (${url})`);
     await this.access.requirePage(call.actor, url, call.root, call.signal);
     this.lastTabs.set(memberKey(call.actor), tab.id);
+    await this.arrive(call, tab);
     const control = this.deps.browser.control(tab);
-    // Its tab may be one of an earlier start, whose page loads only now.
-    tab.contents();
-    await control.loaded();
     const { value, notes } = await control.acting(() => act({ tab, control }));
     return [...value, ...notes.flatMap(say)];
   }
@@ -314,7 +327,7 @@ export class BrowserTools implements AppBrowserTools {
   }
 
   private async computer(call: Call, { control, tab }: Page): Promise<AppToolPart[]> {
-    const { input, signal } = call;
+    const { input } = call;
     const action = oneOf(input.action, COMPUTER_ACTIONS, "action");
     const at = async (): Promise<PagePoint> => {
       const ref = optional(input.ref, "ref", string);
@@ -323,7 +336,7 @@ export class BrowserTools implements AppBrowserTools {
     switch (action) {
       case "screenshot": {
         const data = await control.screenshot();
-        this.keepPicture(call, tab);
+        this.keepPicture(call, tab, tab.pageUrl());
         return [{ type: "image", data, mimeType: "image/jpeg" }];
       }
       case "zoom": {
@@ -360,23 +373,31 @@ export class BrowserTools implements AppBrowserTools {
         await control.type(string(input.text, "text"));
         return say("Typed.");
       case "key":
-        await control.press(string(input.text, "text"), optional(input.repeat, "repeat", finite));
+        await control.press(string(input.text, "text"), optional(input.repeat, "repeat", finite), call.signal);
         return say("Pressed.");
-      case "wait": return this.wait(control, input, signal);
+      case "wait": return this.wait(call, { control, tab });
     }
   }
 
-  private async wait(control: PageControl, input: Fields, signal: AbortSignal | undefined): Promise<AppToolPart[]> {
+  private async wait(call: Call, { control, tab }: Page): Promise<AppToolPart[]> {
+    const { input, signal } = call;
     const text = optional(input.untilText, "untilText", string);
     const seconds = Math.min(WAIT_MAX_SECONDS, Math.max(0, optional(input.seconds, "seconds", finite) ?? (text ? WAIT_MAX_SECONDS : 1)));
     if (!text) {
       await delay(seconds * 1000, undefined, { signal });
       return say(`Waited ${seconds} s.`);
     }
+    // A page that goes to another one while it is read is read again there.
+    const shown = (): Promise<boolean> => control.run<boolean>("hasText", { text }).catch((error: Error) => {
+      if (tab.started()) return false;
+      throw error;
+    });
     const until = Date.now() + seconds * 1000;
-    while (!await control.run<boolean>("hasText", { text })) {
+    while (!await shown()) {
       if (Date.now() >= until) throw new Error(`The page did not show "${text}" within ${seconds} s.`);
       await delay(WAIT_POLL_MS, undefined, { signal });
+      // Another site it went to is asked about before it is read.
+      await this.access.requireArrivedPage(call.actor, async () => tab.pageUrl(), call.root, signal);
     }
     return say(`The page shows "${text}".`);
   }

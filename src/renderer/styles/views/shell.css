@@ -224,7 +224,9 @@
      or closes it with a stray click. */
   z-index: calc(var(--z-dropdown) + 5);
   right: 16px;
-  bottom: calc(var(--chat-composer-clearance, 0px) + 16px);
+  bottom: calc(var(--chat-composer-clearance, 0px) + 10px);
+  /* What a new one rises from: past the stack's end it would show a scrollbar. */
+  padding-bottom: 6px;
   display: flex;
   width: min(380px, calc(100vw - 32px));
   /* Never up into the title rows, which drag the window on macOS. */

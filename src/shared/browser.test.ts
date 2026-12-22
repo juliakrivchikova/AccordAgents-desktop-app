@@ -15,6 +15,8 @@ test("the address field reads addresses, files and words as a browser does", () 
     ["HTTP://example.com", "http://example.com/"],
     ["file:///tmp/a.html", "file:///tmp/a.html"],
     ["/tmp/a b#1?.html", "file:///tmp/a%20b%231%3F.html"],
+    ["C:\\site\\a b.html", "file:///C:/site/a%20b.html"],
+    ["d:/site/a.html", "file:///d:/site/a.html"],
     ["about:blank", "about:blank"],
     ["react useEffect cleanup", "https://www.google.com/search?q=react%20useEffect%20cleanup"],
     ["node.js streams", "https://www.google.com/search?q=node.js%20streams"],
@@ -57,4 +59,6 @@ test("an address is written short, a file by its path", () => {
   assert.equal(browserAddressLabel("https://www.example.com/"), "example.com");
   assert.equal(browserAddressLabel("http://localhost:3000/a?b#c"), "localhost:3000/a?b#c");
   assert.equal(browserAddressLabel("file:///tmp/a%20b.html"), "/tmp/a b.html");
+  assert.equal(browserAddressLabel("file:///C:/site/a.html"), "C:/site/a.html");
+  assert.equal(browserAddressLabel("file:///tmp/100%.html"), "/tmp/100%.html");
 });

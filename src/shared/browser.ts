@@ -179,7 +179,11 @@ export function browserAddress(input: string): string | undefined {
     const url = parsedUrl(text);
     return url && isBrowserPageUrl(url.href) ? url.href : undefined;
   }
-  if (/^\/[^/\s]/.test(text)) return parsedUrl(`file://${encodeURI(text).replace(/[?#]/g, encodeURIComponent)}`)?.href;
+  const windowsPath = /^[a-z]:[\\/]/i.test(text);
+  if (windowsPath || /^\/[^/\s]/.test(text)) {
+    const file = windowsPath ? `/${text.replace(/\\/g, "/")}` : text;
+    return parsedUrl(`file://${encodeURI(file).replace(/[?#]/g, encodeURIComponent)}`)?.href;
+  }
   const bare = BARE_ADDRESS.exec(text);
   const host = bare?.[1];
   if (host && (isLocalHost(host) || IPV4_HOST.test(host) || bare[2] || /\.[a-z][a-z\d-]+$/i.test(host))) {
@@ -204,12 +208,22 @@ export function browserSiteFromInput(input: string): string | undefined {
   return browserSite(/^https?:\/\//i.test(text) ? text : `https://${text}`);
 }
 
+function filePath(url: URL): string {
+  const pathname = url.pathname.replace(/^\/(?=[a-z]:\/)/i, "");
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    // A name with a lone "%" is written as it is in the address.
+    return pathname;
+  }
+}
+
 /** How the panel and the cards write an address: without `https://`, `www.`
  *  and a lone closing slash. */
 export function browserAddressLabel(url: string): string {
   const parsed = parsedUrl(url);
   if (!parsed) return url;
-  if (parsed.protocol === "file:") return decodeURIComponent(parsed.pathname);
+  if (parsed.protocol === "file:") return filePath(parsed);
   if (!parsed.host) return url;
   const rest = `${parsed.pathname}${parsed.search}${parsed.hash}`;
   return `${parsed.host.replace(/^www\./, "")}${rest === "/" ? "" : rest}`;

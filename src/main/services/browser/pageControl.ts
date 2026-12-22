@@ -19,7 +19,7 @@ export interface PagePoint {
   y: number;
 }
 
-export type MouseButton = "left" | "right";
+type MouseButton = "left" | "right";
 
 /** Drives one tab the way a person does: through its input, never the
  *  computer's mouse and keyboard, so it works while the tab is hidden. */
@@ -33,19 +33,28 @@ export class PageControl {
   constructor(private readonly tab: BrowserTab, private readonly window: () => BrowserWindow | undefined) {
     tab.onCdp((method, params) => {
       if (method === "Page.javascriptDialogOpening") this.answerDialog(params.type, params.message);
+      if (method === "Page.fileChooserOpened") this.note("The page asked for a file. Give it one with app_browser_upload.");
     });
   }
 
   /** Runs a member's action. A dialog the page raises meanwhile (alert,
-   *  confirm) would stop the page for good: it is answered, and told in `notes`. */
+   *  confirm) would stop the page for good: it is answered, and told in
+   *  `notes`. A file chooser would open on the User's screen: it does not. */
   async acting<T>(action: () => Promise<T>): Promise<{ value: T; notes: string[] }> {
     const notes: string[] = [];
     this.actions.add(notes);
     try {
+      await this.interceptFileChooser(true);
       return { value: await action(), notes };
     } finally {
       this.actions.delete(notes);
+      if (!this.busy()) void this.interceptFileChooser(false).catch(() => undefined);
     }
+  }
+
+  /** Whether a member acts on the page now. */
+  busy(): boolean {
+    return this.actions.size > 0;
   }
 
   /** The middle of the page in view. */
@@ -134,10 +143,11 @@ export class PageControl {
     await this.settle();
   }
 
-  async press(keys: string, repeat = 1): Promise<void> {
+  async press(keys: string, repeat = 1, signal?: AbortSignal): Promise<void> {
     await this.focus();
     const presses = keyPresses(keys, process.platform === "darwin");
     for (let count = 0; count < repeat; count += 1) {
+      signal?.throwIfAborted();
       for (const { down, up } of presses) {
         await this.tab.send("Input.dispatchKeyEvent", { ...down });
         await this.tab.send("Input.dispatchKeyEvent", { ...up });
@@ -166,7 +176,8 @@ export class PageControl {
         if (method === "Overlay.inspectModeCanceled") finish(undefined);
       });
       const finish = (node: number | undefined): void => { stop(); resolve(node); };
-      signal.addEventListener("abort", () => finish(undefined), { once: true });
+      if (signal.aborted) finish(undefined);
+      else signal.addEventListener("abort", () => finish(undefined), { once: true });
     });
     await this.tab.send("Overlay.setInspectMode", {
       mode: "searchForNode",
@@ -197,10 +208,19 @@ export class PageControl {
 
   /** On screen with no member acting, the dialog is the User's to answer. */
   private answerDialog(type: string, message: string): void {
-    if (this.actions.size === 0 && this.tab.onScreen()) return;
+    if (!this.busy() && this.tab.onScreen()) return;
     const accept = type === "alert" || type === "beforeunload";
     void this.tab.send("Page.handleJavaScriptDialog", { accept }).catch(() => undefined);
-    for (const notes of this.actions) notes.push(`The page showed ${type === "alert" ? "an alert" : `a ${type} dialog`} (${accept ? "accepted" : "dismissed"}): ${message}`);
+    this.note(`The page showed ${type === "alert" ? "an alert" : `a ${type} dialog`} (${accept ? "accepted" : "dismissed"}): ${message}`);
+  }
+
+  private note(text: string): void {
+    for (const notes of this.actions) notes.push(text);
+  }
+
+  private async interceptFileChooser(enabled: boolean): Promise<void> {
+    // An empty tab has no page yet to answer.
+    if (this.tab.pageUrl()) await this.tab.send("Page.setInterceptFileChooserDialog", { enabled });
   }
 
   private async focus(): Promise<void> {

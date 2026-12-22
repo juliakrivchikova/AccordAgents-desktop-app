@@ -13,6 +13,9 @@ const LOG_MAX_CHARS = 256 * 1024;
 const READY_POLL_MS = 200;
 /** A server asked to stop that is still there after this is killed. */
 const STOP_GRACE_MS = 3_000;
+/** Windows ends a console program's tree only by force: a gentler request
+ *  is refused, and what the command started would stay on the port. */
+const STOP_SIGNAL: NodeJS.Signals = process.platform === "win32" ? "SIGKILL" : "SIGTERM";
 
 interface RunningServer {
   child: ChildProcess;
@@ -20,8 +23,8 @@ interface RunningServer {
   url: string;
   status: Exclude<BrowserDevServerStatus, "stopped">;
   error?: string;
-  /** Settled once it answers on its port, or ended before it did. */
-  ready: Promise<void>;
+  /** Whether it answers on its port; false once it ended before it did. */
+  ready: Promise<boolean>;
   exited: Promise<void>;
   stopping?: boolean;
 }
@@ -81,11 +84,14 @@ export class DevServers {
   }
 
   /** Starts the entry as given (what was approved is what runs) and answers
-   *  once its process is up; `ready` says when it serves pages. */
-  async start(root: string, server: DevServerConfig): Promise<{ url: string; ready: Promise<void> }> {
-    if (!server.command) return { url: server.url ?? `http://localhost:${server.port}/`, ready: Promise.resolve() };
+   *  once its process is up; `ready` says when it serves pages, or that it
+   *  ended before that. */
+  async start(root: string, server: DevServerConfig): Promise<{ url: string; ready: Promise<boolean> }> {
+    if (!server.command) return { url: server.url ?? `http://localhost:${server.port}/`, ready: Promise.resolve(true) };
     const current = this.running(root, server.name);
     if (current) return { url: current.url, ready: current.ready };
+    // One being stopped holds its port until it is gone.
+    await this.projects.get(root)?.get(server.name)?.exited;
     const { command } = server;
     const busy = await portAnswers(server.port);
     if (busy && server.autoPort !== true) {
@@ -105,13 +111,13 @@ export class DevServers {
     });
     const logKey = `${root}\n${server.name}`;
     this.logs.set(logKey, "");
-    const append = (chunk: Buffer): void => {
-      this.logs.set(logKey, `${this.logs.get(logKey) ?? ""}${plainOutput(chunk.toString("utf8"))}`.slice(-LOG_MAX_CHARS));
+    const append = (chunk: string): void => {
+      this.logs.set(logKey, `${this.logs.get(logKey) ?? ""}${plainOutput(chunk)}`.slice(-LOG_MAX_CHARS));
     };
-    child.stdout?.on("data", append);
-    child.stderr?.on("data", append);
+    child.stdout?.setEncoding("utf8").on("data", append);
+    child.stderr?.setEncoding("utf8").on("data", append);
     const url = server.url && !busy ? server.url : `http://localhost:${port}/`;
-    const entry: RunningServer = { child, port, url, status: "starting", ready: Promise.resolve(), exited: Promise.resolve() };
+    const entry: RunningServer = { child, port, url, status: "starting", ready: Promise.resolve(false), exited: Promise.resolve() };
     entry.exited = new Promise((resolve) => {
       const ended = (reason: string) => (): void => {
         resolve();
@@ -138,7 +144,7 @@ export class DevServers {
       return;
     }
     entry.stopping = true;
-    terminateProcessTreeIfRunning(entry.child, "SIGTERM");
+    terminateProcessTreeIfRunning(entry.child, STOP_SIGNAL);
     const stopped = await Promise.race([entry.exited.then(() => true), delay(STOP_GRACE_MS, false, { ref: false })]);
     if (!stopped) terminateProcessTreeIfRunning(entry.child, "SIGKILL");
     await entry.exited;
@@ -153,7 +159,7 @@ export class DevServers {
     for (const servers of this.projects.values()) {
       for (const entry of servers.values()) {
         entry.stopping = true;
-        terminateProcessTreeIfRunning(entry.child, "SIGTERM");
+        terminateProcessTreeIfRunning(entry.child, STOP_SIGNAL);
       }
     }
   }
@@ -201,7 +207,7 @@ export class DevServers {
 
   private running(root: string, name: string): RunningServer | undefined {
     const entry = this.projects.get(root)?.get(name);
-    return entry && entry.status !== "failed" ? entry : undefined;
+    return entry && entry.status !== "failed" && !entry.stopping ? entry : undefined;
   }
 
   private describe(root: string, server: DevServerConfig, autoVerify: boolean): BrowserDevServer {
@@ -217,17 +223,17 @@ export class DevServers {
     };
   }
 
-  private async waitUntilReady(root: string, entry: RunningServer): Promise<void> {
+  private async waitUntilReady(root: string, entry: RunningServer): Promise<boolean> {
     while (entry.status === "starting" && !entry.stopping) {
       if (await portAnswers(entry.port)) {
         // It may have ended while the port was asked.
-        if (entry.child.exitCode === null && entry.child.signalCode === null) {
-          entry.status = "running";
-          this.onChanged(root);
-        }
-        return;
+        if (entry.stopping || entry.child.exitCode !== null || entry.child.signalCode !== null) return false;
+        entry.status = "running";
+        this.onChanged(root);
+        return true;
       }
       await Promise.race([delay(READY_POLL_MS, undefined, { ref: false }), entry.exited]);
     }
+    return false;
   }
 }

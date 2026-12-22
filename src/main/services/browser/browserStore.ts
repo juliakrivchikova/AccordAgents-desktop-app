@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_BROWSER_PREFERENCES, isBrowserPageUrl, type BrowserPreferences } from "../../../shared/browser";
+import { isRecord } from "../../../shared/stableJson";
 
 export interface StoredTab {
   id: string;
@@ -16,10 +17,6 @@ export interface StoredChatTabs {
 }
 
 const SAVE_DELAY_MS = 500;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
 
 function storedPreferences(value: unknown): BrowserPreferences {
   const saved = isRecord(value) ? value : {};
@@ -109,9 +106,9 @@ export class BrowserStore {
     return path.join(this.dir, "pictures", hash(conversationId));
   }
 
-  /** One picture a page, whatever its query and hash. */
+  /** One picture a page, whatever its hash. */
   private pictureFile(conversationId: string, url: string): string {
-    return path.join(this.picturesOf(conversationId), `${hash(url.replace(/[?#].*$/s, "").replace(/\/$/, ""))}.jpg`);
+    return path.join(this.picturesOf(conversationId), `${hash(url.replace(/#.*$/s, "").replace(/\/$/, ""))}.jpg`);
   }
 }
 

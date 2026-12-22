@@ -30,7 +30,7 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
           <IconButton label="More browser actions" tooltip="More" icon={DotsThreeIcon} data-testid="browser-more" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-60">
-          <DropdownMenuItem disabled={!tab?.url} onSelect={() => void browserCommand(conversationId, { type: "open-outside" })}>
+          <DropdownMenuItem disabled={!site} onSelect={() => void browserCommand(conversationId, { type: "open-outside" })}>
             <ArrowSquareOutIcon aria-hidden />
             <span>Open in default browser</span>
           </DropdownMenuItem>

@@ -3,8 +3,8 @@ import { boolean, fields, finite, oneOf, optional, string } from "./inputFields"
 
 /** What the window asks of the browser, checked before anything acts on it. */
 
-/** Chromium draws no page larger than this. */
-const VIEWPORT_MAX = 10_000;
+/** The largest side Chromium emulates (Emulation.setDeviceMetricsOverride). */
+const VIEWPORT_MAX = 10_000_000;
 
 export function readConversationId(value: unknown): string {
   const id = string(value, "conversationId");

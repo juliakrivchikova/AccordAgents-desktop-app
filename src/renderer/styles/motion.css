@@ -115,7 +115,6 @@
 }
 
 .ui-fold[data-state="closed"] {
-  pointer-events: none;
   animation: ui-fold-close var(--ui-duration-fast) var(--ui-ease-out) forwards;
 }
 

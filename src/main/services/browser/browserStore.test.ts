@@ -19,13 +19,15 @@ test("settings and tabs come back after a restart, and a forgotten chat leaves n
   store.chats.set("a", { tabs: [{ id: "1", url: "https://example.com/", title: "Example" }], activeTabId: "1" });
   store.chats.set("b", { tabs: [{ id: "2", url: "", title: "" }] });
   store.save();
-  await store.savePicture("a", "https://example.com/?utm=1#top", Buffer.from("jpeg"));
+  await store.savePicture("a", "https://example.com/#top", Buffer.from("jpeg"));
+  await store.savePicture("a", "https://example.com/watch?v=1", Buffer.from("video"));
   store.flush();
 
   const next = new BrowserStore(dir, () => undefined);
   assert.deepEqual(next.preferences, store.preferences);
   assert.deepEqual([...next.chats], [...store.chats]);
   assert.equal(await next.readPicture("a", "https://example.com"), `data:image/jpeg;base64,${Buffer.from("jpeg").toString("base64")}`);
+  assert.equal(await next.readPicture("a", "https://example.com/watch?v=2"), undefined, "another query is another page");
   assert.equal(await next.readPicture("b", "https://example.com"), undefined);
   await next.forgetChat("a");
   next.flush();

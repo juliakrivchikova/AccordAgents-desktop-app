@@ -1,4 +1,4 @@
-import { normalizeAgentToolSurface, type AgentMcpServerReport, type AgentToolSurface } from "../../../../../shared/agentToolSurface";
+import { CODEX_APPS_SERVER, normalizeAgentToolSurface, type AgentMcpServerReport, type AgentToolSurface } from "../../../../../shared/agentToolSurface";
 import type { AgentMcpAppReport } from "../../../../../shared/types";
 import type { ParticipantRunResult } from "../../../providers";
 import { asRecord, stringField } from "../../runs/records";
@@ -19,9 +19,6 @@ interface ThreadToolsState {
   readFor?: string;
   reading?: Promise<void>;
 }
-
-/** Codex's one server for every app connected in ChatGPT; each tool names its app. */
-const CODEX_APPS_SERVER = "codex_apps";
 
 function codexApps(tools: readonly unknown[]): AgentMcpAppReport[] {
   const counts = new Map<string, number>();

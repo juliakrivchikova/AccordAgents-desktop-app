@@ -72,6 +72,29 @@ test("a site allowed once holds for the reply being written, for that member alo
   assert.equal(await access.mayUse(member({ runId: "run-2" }), "https://example.com/", "/p"), false);
 });
 
+test("the page a tab comes to rest on is the one asked about, again when it moved while User answered", async () => {
+  const user = cards();
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask });
+  // An allowed address that leads to another site, which leads to a third one.
+  let page = "https://bank.example/";
+  const arrival = access.requireArrivedPage(member(), async () => page, "/p");
+  await settled();
+  assert.deepEqual(user.asked, [`{"url":"https://bank.example/"}`]);
+  page = "https://mail.example/inbox";
+  user.answer(true);
+  await settled();
+  assert.equal(user.asked[1], `{"url":"https://mail.example/inbox"}`);
+  user.answer(true);
+  assert.equal(await arrival, page);
+  // Back on a page of the project no card comes, and a refusal ends it.
+  assert.equal(await access.requireArrivedPage(member(), async () => "http://localhost:3000/", "/p"), "http://localhost:3000/");
+  const refused = assert.rejects(access.requireArrivedPage(member(), async () => "https://other.dev/", "/p"), /did not let you use other\.dev/);
+  await settled();
+  user.answer(false);
+  await refused;
+  assert.equal(user.asked.length, 3);
+});
+
 test("a refusal says why; a card given up by its call is asked again by the one waiting on it", async () => {
   const user = cards();
   const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask });

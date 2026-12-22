@@ -69,6 +69,18 @@ export class MemberAccess {
     this.sitesOf(actor).add(site);
   }
 
+  /** The same for the page a tab comes to rest on, which `arrived` waits for:
+   *  while the User answered it may have gone to another site, asked about
+   *  as well. Answers with the address the member was let at. */
+  async requireArrivedPage(actor: AppMcpActor, arrived: () => Promise<string>, root: string, signal?: AbortSignal): Promise<string> {
+    let url = await arrived();
+    while (!await this.mayUse(actor, url, root)) {
+      await this.requirePage(actor, url, root, signal);
+      url = await arrived();
+    }
+    return url;
+  }
+
   /** A command of the project the member starts (a dev server). */
   async requireCommand(actor: AppMcpActor, command: string, signal?: AbortSignal): Promise<void> {
     if (runsUnasked(actor, (rights) => rights.shell.enabled)) return;

@@ -29,8 +29,12 @@ export class BrowserTab {
   readonly id: string;
   readonly records = new TabRecords();
   private view?: WebContentsView;
+  private closed = false;
+  /** The page that is there; before the tab starts, the one it will open. */
   private url: string;
   private title: string;
+  /** What is on its way: until it answers, the page before it is there. */
+  private opening?: { url: string; title: string };
   private favicon?: string;
   private problem?: string;
   private viewport?: BrowserViewport;
@@ -50,10 +54,11 @@ export class BrowserTab {
 
   state(): BrowserTabState {
     const contents = this.liveContents();
+    const { url, title } = this.target();
     return {
       id: this.id,
-      url: this.url,
-      title: this.title,
+      url,
+      title,
       ...(this.favicon ? { favicon: this.favicon } : {}),
       loading: contents?.isLoadingMainFrame() ?? false,
       canGoBack: contents?.navigationHistory.canGoBack() ?? false,
@@ -64,10 +69,24 @@ export class BrowserTab {
     };
   }
 
+  /** The address of the page that is there now, which is whose page is read
+   *  and used; `state().url` may already be the one asked for after it. */
+  pageUrl(): string {
+    return this.url;
+  }
+
+  /** The local files the page shows in frames. */
+  fileFrames(): string[] {
+    return (this.liveContents()?.mainFrame.framesInSubtree ?? []).map((frame) => frame.url).filter((url) => url.startsWith("file:"));
+  }
+
   /** The tab's page, started if it is not yet. */
   contents(): WebContents {
+    if (this.closed) throw new Error("This tab was closed.");
     const live = this.liveContents();
     if (live) return live;
+    // A page that closed itself leaves its dead view behind.
+    this.detach();
     const view = new WebContentsView({
       webPreferences: { session: this.options.session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true }
     });
@@ -81,26 +100,36 @@ export class BrowserTab {
     hostPage(view.webContents, this.options.host);
     this.records.watchConsole(view.webContents);
     void this.applyEmulation();
-    if (this.url) void view.webContents.loadURL(this.url).catch(() => undefined);
+    const { url, title } = this.target();
+    this.url = "";
+    if (url) {
+      this.opening ??= { url, title };
+      void view.webContents.loadURL(url).catch(() => undefined);
+    }
     return view.webContents;
   }
 
-  /** Opens an address and waits until its page loaded or failed. */
-  async open(url: string): Promise<void> {
-    this.url = url;
-    this.title = "";
+  /** Opens an address and waits until its page loaded or failed. False when
+   *  it has no page (a download, an empty answer): the one before it stays. */
+  async open(url: string): Promise<boolean> {
+    const opening = { url, title: "" };
+    this.opening = opening;
     this.problem = undefined;
     const started = !this.liveContents();
     const contents = this.contents();
     if (started) await loaded(contents);
     // A failure is told by did-fail-load; a rejected load here says the same.
     else await contents.loadURL(url).catch(() => undefined);
+    if (this.opening !== opening) return true;
+    this.opening = undefined;
+    this.options.onChanged();
+    return false;
   }
 
   /** Draws the page in the window at `area`, or takes it off the window.
    *  A page in a viewport larger than the area is shown smaller. */
   place(window: BrowserWindow | undefined, area: Rectangle | undefined): void {
-    if (!window || !area || !this.url || this.problem) {
+    if (!window || !area || !this.target().url || this.problem) {
       this.detach();
       return;
     }
@@ -163,8 +192,8 @@ export class BrowserTab {
   }
 
   reload(): void {
-    // One that failed or crashed has no page to reload: opened again.
-    if (this.problem) void this.open(this.url);
+    // One that failed, crashed or never came has no page to reload: opened again.
+    if (this.problem || this.opening) void this.open(this.target().url);
     else this.contents().reload();
   }
 
@@ -204,10 +233,16 @@ export class BrowserTab {
   }
 
   close(): void {
+    this.closed = true;
     this.detach();
     const contents = this.liveContents();
     this.view = undefined;
     contents?.close({ waitForBeforeUnload: false });
+  }
+
+  /** Where the tab is or is going to be: what the User is shown. */
+  private target(): { url: string; title: string } {
+    return this.opening ?? { url: this.url, title: this.title };
   }
 
   private liveContents(): WebContents | undefined {
@@ -238,6 +273,7 @@ export class BrowserTab {
     });
     const navigated = (url: string): void => {
       this.url = url;
+      this.opening = undefined;
       onNavigated();
       onChanged();
     };
@@ -258,7 +294,8 @@ export class BrowserTab {
     });
     contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === ERR_ABORTED) return;
-      this.url = url || this.url;
+      this.url = url || this.target().url;
+      this.opening = undefined;
       this.fail(loadProblem(description, code));
     });
     contents.on("render-process-gone", (_event, details) => {

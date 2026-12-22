@@ -1,5 +1,5 @@
 import { clipboard, Menu, type BrowserWindow, type MenuItemConstructorOptions, type WebContents } from "electron";
-import { isBrowserPageUrl, isLocalHost, type BrowserShortcut } from "../../../shared/browser";
+import { browserSite, isBrowserPageUrl, isLocalHost, type BrowserShortcut } from "../../../shared/browser";
 import { showNewWindow, showOnCreate } from "../backgroundTestCopy";
 
 /** What a page asks of the browser around it. */
@@ -8,6 +8,8 @@ export interface PageHost {
   openTab(url: string, options?: { background?: boolean }): void;
   closeTab(): void;
   openOutside(url: string): void;
+  /** Whether a member acts on the page now. */
+  memberActs(): boolean;
   shortcut(shortcut: BrowserShortcut): void;
 }
 
@@ -42,6 +44,16 @@ function openWindows(contents: WebContents, host: PageHost): void {
   });
   contents.on("did-create-window", (window) => {
     showNewWindow(window);
+    // It ends with its tab, and with the app's window: left alone, it would
+    // keep the Dock icon from bringing that window back.
+    const appWindow = host.window();
+    const close = (): void => { if (!window.isDestroyed()) window.close(); };
+    contents.once("destroyed", close);
+    appWindow?.once("closed", close);
+    window.once("closed", () => {
+      contents.off("destroyed", close);
+      appWindow?.off("closed", close);
+    });
     keepToPages(window.webContents);
     openWindows(window.webContents, host);
   });
@@ -73,10 +85,12 @@ function pageShortcuts(contents: WebContents, host: PageHost): void {
 
 function contextMenu(contents: WebContents, host: PageHost): void {
   contents.on("context-menu", (_event, page) => {
+    // A member's right click is for the page: no menu comes up at the User's pointer.
+    if (host.memberActs()) return;
     const history = contents.navigationHistory;
     const link: MenuItemConstructorOptions[] = isBrowserPageUrl(page.linkURL) ? [
       { label: "Open Link in New Tab", click: () => host.openTab(page.linkURL, { background: true }) },
-      { label: "Open Link in Default Browser", click: () => host.openOutside(page.linkURL) },
+      { label: "Open Link in Default Browser", enabled: browserSite(page.linkURL) !== undefined, click: () => host.openOutside(page.linkURL) },
       { label: "Copy Link", click: () => clipboard.writeText(page.linkURL) },
       { type: "separator" }
     ] : [];

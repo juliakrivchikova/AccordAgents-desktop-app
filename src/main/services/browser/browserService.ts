@@ -42,12 +42,14 @@ export class BrowserService {
   private readonly serverViewers = new Map<string, Set<string>>();
   private slot?: BrowserSlot;
   private shown?: BrowserTab;
-  private picking?: AbortController;
+  private picking?: { conversationId: string; tab: BrowserTab; stop: AbortController };
 
   constructor(private readonly deps: BrowserServiceDependencies) {
     this.store = new BrowserStore(deps.dataDir, deps.log);
     this.devServers = new DevServers((root) => {
-      for (const conversationId of this.serverViewers.get(root) ?? []) void this.emitServers(conversationId);
+      for (const conversationId of this.serverViewers.get(root) ?? []) {
+        void this.emitServers(conversationId).catch((error: Error) => deps.log("browser.servers-not-shown", { message: error.message }));
+      }
     });
   }
 
@@ -65,15 +67,16 @@ export class BrowserService {
 
   /** The page on screen as a picture, to stand in for it while the app draws over it. */
   async still(conversationId: string): Promise<BrowserStill | undefined> {
-    const tab = this.shown;
-    if (!tab || !this.slot || this.slot.conversationId !== conversationId) return undefined;
+    const { shown: tab, slot } = this;
+    if (!tab || slot?.conversationId !== conversationId) return undefined;
     const bounds = tab.bounds();
-    const image = await tab.contents().capturePage();
-    if (image.isEmpty() || !this.slot) return undefined;
     const zoom = this.zoom();
+    const image = await tab.contents().capturePage();
+    // Another tab or chat may have come to the front meanwhile.
+    if (image.isEmpty() || this.slot?.conversationId !== conversationId || this.activeTab(conversationId) !== tab) return undefined;
     return {
       image: `data:image/jpeg;base64,${image.toJPEG(90).toString("base64")}`,
-      x: bounds.x / zoom - this.slot.x, y: bounds.y / zoom - this.slot.y, width: bounds.width / zoom, height: bounds.height / zoom
+      x: bounds.x / zoom - slot.x, y: bounds.y / zoom - slot.y, width: bounds.width / zoom, height: bounds.height / zoom
     };
   }
 
@@ -113,11 +116,8 @@ export class BrowserService {
       }
       case "dev-tools": return active?.contents().openDevTools({ mode: "detach" });
       case "pick-element": return this.pickElement(conversationId);
-      case "cancel-pick": return this.picking?.abort();
-      case "viewport": {
-        active?.setViewport(command.viewport);
-        return this.layout();
-      }
+      case "cancel-pick": return this.picking?.stop.abort();
+      case "viewport": return active?.setViewport(command.viewport);
       case "color-scheme": return active?.setColorScheme(command.colorScheme);
     }
   }
@@ -147,7 +147,6 @@ export class BrowserService {
   selectTab(conversationId: string, tabId: string): void {
     const chat = this.chat(conversationId);
     if (!chat.tabs.some((tab) => tab.id === tabId)) return;
-    this.picking?.abort();
     chat.activeTabId = tabId;
     this.changed(conversationId);
   }
@@ -157,10 +156,7 @@ export class BrowserService {
     const at = chat.tabs.findIndex((tab) => tab.id === tabId);
     if (at < 0) return;
     const [tab] = chat.tabs.splice(at, 1);
-    if (chat.activeTabId === tabId) {
-      this.picking?.abort();
-      chat.activeTabId = (chat.tabs[at] ?? chat.tabs[at - 1])?.id;
-    }
+    if (chat.activeTabId === tabId) chat.activeTabId = (chat.tabs[at] ?? chat.tabs[at - 1])?.id;
     if (this.shown === tab) this.shown = undefined;
     tab!.close();
     this.changed(conversationId);
@@ -178,6 +174,7 @@ export class BrowserService {
   }
 
   forgetChat(conversationId: string): void {
+    if (this.picking?.conversationId === conversationId) this.picking.stop.abort();
     for (const tab of this.chats.get(conversationId)?.tabs ?? []) {
       if (this.shown === tab) this.shown = undefined;
       tab.close();
@@ -185,15 +182,19 @@ export class BrowserService {
     this.chats.delete(conversationId);
     for (const viewers of this.serverViewers.values()) viewers.delete(conversationId);
     void this.store.forgetChat(conversationId).catch((error: Error) => this.deps.log("browser.pictures-not-removed", { message: error.message }));
+    // Its own folder goes with it, and the servers started there; a project's are other chats' too.
+    void this.projectRoot(conversationId).then((root) => this.devServers.stopAll(root))
+      .catch((error: Error) => this.deps.log("browser.servers-not-stopped", { message: error.message }));
   }
 
   // --- pictures of pages for the chat's cards --------------------------------
 
-  async keepPicture(conversationId: string, tab: BrowserTab): Promise<void> {
-    const { url, problem } = tab.state();
-    if (!url || problem) return;
+  /** `url`: the address its card names, when the page may have changed its own since. */
+  async keepPicture(conversationId: string, tab: BrowserTab, url = tab.pageUrl()): Promise<void> {
+    if (!url || tab.state().problem) return;
     const image = await this.control(tab).picture();
-    if (image.isEmpty()) return;
+    // Of a chat deleted meanwhile, nothing is kept.
+    if (image.isEmpty() || !this.chats.has(conversationId)) return;
     await this.store.savePicture(conversationId, url, image.resize({ width: CARD_PICTURE_WIDTH, quality: "best" }).toJPEG(CARD_PICTURE_QUALITY));
   }
 
@@ -219,7 +220,8 @@ export class BrowserService {
     switch (command.type) {
       case "start": {
         const { url, ready } = await this.devServers.start(root, await this.devServers.find(root, command.name));
-        void ready.then(() => this.command(conversationId, { type: "open", address: url, reuseTab: true }))
+        // One that ended before it answered says why in the list; its chat may be gone too.
+        void ready.then((up) => up && this.chats.has(conversationId) ? this.command(conversationId, { type: "open", address: url, reuseTab: true }) : undefined)
           .catch((error: Error) => this.deps.log("browser.server-page-not-opened", { message: error.message }));
         return;
       }
@@ -249,8 +251,9 @@ export class BrowserService {
     return this.store.preferences;
   }
 
+  /** Both storages: what was kept before the User turned keeping off is still on disk. */
   async clearData(): Promise<void> {
-    await clearBrowsingData(browserSession(this.store.preferences.keepCookies));
+    await Promise.all([true, false].map((kept) => clearBrowsingData(browserSession(kept))));
     for (const { tabs } of this.chats.values()) {
       for (const tab of tabs) if (tab.started()) tab.reload();
     }
@@ -280,7 +283,7 @@ export class BrowserService {
   }
 
   private makeTab(conversationId: string, stored: StoredTab): BrowserTab {
-    return new BrowserTab({
+    const tab: BrowserTab = new BrowserTab({
       ...stored,
       session: browserSession(this.store.preferences.keepCookies),
       onChanged: () => { this.emitTabs(conversationId); this.layout(); },
@@ -290,15 +293,19 @@ export class BrowserService {
         openTab: (url, options) => { this.addTab(conversationId, url, options); },
         closeTab: () => this.closeTab(conversationId, stored.id),
         openOutside: this.deps.openOutside,
+        memberActs: () => this.control(tab).busy(),
         shortcut: (shortcut) => {
           this.deps.window()?.webContents.focus();
           this.deps.emit({ type: "shortcut", conversationId, shortcut });
         }
       }
     });
+    return tab;
   }
 
   private changed(conversationId: string): void {
+    const { picking } = this;
+    if (picking?.conversationId === conversationId && this.activeTab(conversationId) !== picking.tab) picking.stop.abort();
     this.remember(conversationId);
     this.emitTabs(conversationId);
     this.layout();
@@ -342,6 +349,7 @@ export class BrowserService {
 
   /** The browser's storage changed: every page starts again in the new one. */
   private reopenTabs(): void {
+    this.picking?.stop.abort();
     this.shown = undefined;
     for (const [conversationId, chat] of this.chats) {
       chat.tabs = chat.tabs.map((tab) => {
@@ -357,16 +365,22 @@ export class BrowserService {
   private async pickElement(conversationId: string): Promise<void> {
     const tab = this.activeTab(conversationId);
     if (!tab?.state().url) return;
-    this.picking?.abort();
-    const picking = new AbortController();
+    const before = this.picking;
+    before?.stop.abort();
+    // The shortcut pressed again ends it, as the button does.
+    if (before?.tab === tab) return;
+    const picking = { conversationId, tab, stop: new AbortController() };
     this.picking = picking;
     this.deps.emit({ type: "picking", conversationId, active: true });
     try {
-      const element = await this.control(tab).pickElement(picking.signal);
+      const element = await this.control(tab).pickElement(picking.stop.signal);
       if (!element) return;
       // The message goes on being written: the keyboard leaves the page.
       this.deps.window()?.webContents.focus();
-      this.deps.emit({ type: "picked", element: { conversationId, url: tab.state().url, ...element } });
+      this.deps.emit({ type: "picked", element: { conversationId, url: tab.pageUrl(), ...element } });
+    } catch (error) {
+      // Its tab closed under it: there is nothing to say.
+      if (!picking.stop.signal.aborted) throw error;
     } finally {
       if (this.picking === picking) this.picking = undefined;
       this.deps.emit({ type: "picking", conversationId, active: false });

@@ -2,6 +2,9 @@ import type { AgentContextUsageSource, AgentMcpAppReport, AgentMcpServerReport, 
 
 export type { AgentMcpServerReport, AgentToolSurface } from "./types";
 
+/** Codex's one server for every app connected in ChatGPT; each tool names its app. */
+export const CODEX_APPS_SERVER = "codex_apps";
+
 const MAX_NAME = 200;
 const MAX_SERVERS = 100;
 const MAX_APPS = 100;

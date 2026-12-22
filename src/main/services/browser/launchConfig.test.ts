@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { chatToolPermissionCoveredByScopes, chatToolPermissionScope, type ChatToolPermissionScope } from "../../../shared/toolPermissionScope";
 import { devServerCommandLine, launchConfigFor, parseLaunchConfig, withAutoVerify } from "./launchConfig";
 
 const ROOT = "/project";
@@ -20,12 +21,30 @@ test("a launch.json as editors keep it is read: comments, trailing commas, the p
     { name: "web", port: 4000, command: { file: "npm", args: ["run", "dev"], cwd: "/project/web", env: { DIR: "/project", N: "1" } } },
     { name: "api", port: 3000, autoPort: true, command: { file: "node", args: ["server.js", "--url", "http://x // not a comment, }"], cwd: "/project", env: {} } }
   ]);
-  assert.equal(devServerCommandLine(servers[1]!), `node server.js --url "http://x // not a comment, }"`);
+  assert.equal(devServerCommandLine(servers[1]!), "node server.js --url 'http://x // not a comment, }'");
 });
 
 test("a server someone else runs is only opened, at its own port", () => {
   assert.deepEqual(one({ url: "https://staging.example.com/app" }), { name: "web", port: 3000, url: "https://staging.example.com/app" });
   assert.deepEqual(one({ url: "http://localhost:8080" }), { name: "web", port: 8080, url: "http://localhost:8080/" });
+});
+
+test("the command shown for approval names the variables the file sets, each value as it is", () => {
+  const lines: Array<[env: Record<string, unknown>, line: string]> = [
+    [{}, "npm run dev"],
+    [{ PORT: 1, NODE_OPTIONS: "--require ./x.js" }, "PORT=1 NODE_OPTIONS='--require ./x.js' npm run dev"],
+    [{ EMPTY: "", PATH: "./bin:$PATH" }, "EMPTY='' PATH='./bin:$PATH' npm run dev"],
+    [{ QUOTED: `it's "$(id)" \`id\`` }, `QUOTED='it'\\''s "$(id)" \`id\`' npm run dev`]
+  ];
+  const saved: ChatToolPermissionScope[] = [{ kind: "commands", prefixes: ["npm run dev"] }];
+  for (const [env, line] of lines) {
+    const command = devServerCommandLine(one({ runtimeExecutable: "npm", runtimeArgs: ["run", "dev"], env }));
+    assert.equal(command, line);
+    // Allowed for the chat, the plain command never lets one with variables through.
+    const plain = Object.keys(env).length === 0;
+    assert.equal(chatToolPermissionScope("Bash", { command }) !== undefined, plain, line);
+    assert.equal(chatToolPermissionCoveredByScopes("Bash", { command }, saved), plain, line);
+  }
 });
 
 test("what is wrong with the file is said", () => {
@@ -41,6 +60,8 @@ test("what is wrong with the file is said", () => {
     [{}, /web: "runtimeExecutable" or "url" is required/],
     [{ runtimeExecutable: "npm", port: 70_000 }, /"port" must be/],
     [{ runtimeExecutable: "npm", runtimeArgs: "run dev" }, /"runtimeArgs" must be a list/],
+    [{ runtimeExecutable: "npm", env: { "A B": 1 } }, /no variable can have: "A B"/],
+    [{ runtimeExecutable: "npm", env: { "A=1;B": 1 } }, /no variable can have/],
     [{ runtimeExecutable: "npm", cwd: "../other" }, /outside the project/],
     [{ runtimeExecutable: "npm", cwd: "/project-other" }, /outside the project/],
     [{ url: "file:///etc/hosts" }, /must start with http/],

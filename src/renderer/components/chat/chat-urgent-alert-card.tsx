@@ -138,7 +138,8 @@ export function ChatUrgentAlertCard(props: {
   const status = urgentAlertStatus(alert, requester, now);
   const folds = Boolean(alert.closedAt) && !awaiting;
   return (
-    <article ref={card} data-message-id={message.id} className="chat-urgent-alert" aria-label={appText(`Urgent alert from ${requester}`)}>
+    // The same class as folded: the one element, so folding it again does not play the arrival again.
+    <article ref={card} data-message-id={message.id} className={`chat-urgent-alert${settleClass}`} aria-label={appText(`Urgent alert from ${requester}`)}>
       <div className={`chat-urgent-alert-panel is-${status.tone}${awaiting ? " is-awaiting" : ""}${urgentAlertAlarming(alert) ? " is-alarming" : ""}`}>
         <div className="chat-urgent-alert-head">
           <BellRingingIcon className="chat-urgent-alert-bell" size={16} aria-hidden="true" />

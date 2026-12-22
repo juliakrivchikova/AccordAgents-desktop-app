@@ -1,4 +1,4 @@
-import { normalizeAgentToolSurface } from "../../../shared/agentToolSurface";
+import { CODEX_APPS_SERVER, normalizeAgentToolSurface } from "../../../shared/agentToolSurface";
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
 import type { AgentMcpServerReport, ChatParticipant, ChatProviderKind, Conversation } from "../../../shared/types";
 
@@ -51,8 +51,6 @@ export interface SidePanelMcpSummary {
 }
 
 const INTERNAL_APP_MCP_SERVER = "accord_agents";
-/** Codex's one server for every app connected in ChatGPT. */
-const CODEX_APPS_SERVER = "codex_apps";
 const INSTRUMENTED_PROVIDERS = new Set<ChatProviderKind>(["claude-code", "codex-cli"]);
 
 const STATUS_PRIORITY: Record<SidePanelMcpStatus, number> = {

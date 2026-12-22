@@ -59,7 +59,8 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
     <div className={`chat-awaiting-dock-wrap${pinned ? "" : " is-empty"}`} ref={wrapRef}>
       {props.children}
       {pinned && (
-        <div className="chat-awaiting-dock" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock">
+        // The 6px a card rises from is room of the dock's own, under the composer: past its end it would show a scrollbar.
+        <div className="chat-awaiting-dock -mb-1.5 pb-1.5" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock">
           {props.items.map((item) => (
             <ChatAwaitingDockItem key={item.id} kind={item.kind} arrives={settled}>
               <ChatAwaitingCard item={item} {...props} />

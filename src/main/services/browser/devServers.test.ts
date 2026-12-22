@@ -45,7 +45,7 @@ test("a server starts once, serves its page, keeps its output and is gone when s
   const [started, again] = await Promise.all([servers.start(root, entry), servers.start(root, entry)]);
   assert.equal(started.url, `http://localhost:${port}/`);
   assert.equal(again.url, started.url);
-  await started.ready;
+  assert.equal(await started.ready, true);
   assert.equal(await (await fetch(`http://127.0.0.1:${port}/`)).text(), "hello");
   assert.equal(servers.readLogs(root, "web").trim(), `up on ${port}`, "once, and without the terminal's colours");
   assert.equal((await servers.list(root)).servers[0]?.status, "running");
@@ -67,12 +67,28 @@ test("a busy port is said, or another is taken where the entry lets it", async (
 test("a server that ends by itself says so, keeps its last words and can be started again", async (t) => {
   const { root, servers } = await project(t, [node("broken", `console.error("no config"); process.exit(3);`, await freePort())]);
   const { ready } = await servers.start(root, await servers.find(root, "broken"));
-  await ready;
+  assert.equal(await ready, false);
   assert.match(servers.failure(root, "broken") ?? "", /exit code 3/);
   assert.match(servers.readLogs(root, "broken"), /no config/);
   assert.equal(servers.isRunning(root, "broken"), false);
   await (await servers.start(root, await servers.find(root, "broken"))).ready;
   assert.match(servers.failure(root, "broken") ?? "", /exit code 3/);
+});
+
+test("a server started again while it stops is a new one; one stopped before it answered is not up", async (t) => {
+  const { root, servers } = await project(t, [node("web", SERVE, await freePort()), node("mute", "setInterval(() => {}, 1000)", await freePort())]);
+  const entry = await servers.find(root, "web");
+  await (await servers.start(root, entry)).ready;
+  const stopped = servers.stop(root, "web");
+  assert.equal(servers.isRunning(root, "web"), false, "its command is approved again");
+  const { url, ready } = await servers.start(root, entry);
+  await stopped;
+  assert.equal(await ready, true);
+  assert.equal(await (await fetch(url)).text(), "hello");
+
+  const mute = await servers.start(root, await servers.find(root, "mute"));
+  await servers.stop(root, "mute");
+  assert.equal(await mute.ready, false);
 });
 
 test("a project without the file gets one from its package.json, never over one that is there", async (t) => {

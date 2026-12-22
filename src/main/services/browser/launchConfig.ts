@@ -1,5 +1,7 @@
 import path from "node:path";
 import { isLocalHost } from "../../../shared/browser";
+import { shellQuotePosix } from "../../../shared/shellQuote";
+import { asRecord } from "../../../shared/stableJson";
 import { isPathInside } from "../repoFile";
 
 /**
@@ -33,10 +35,6 @@ function parseJsonWithComments(text: string): unknown {
   return JSON.parse(text.replace(tokens, (token) => token.startsWith("\"") ? token : ""));
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
@@ -45,6 +43,14 @@ function strings(value: unknown, field: string): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new Error(`"${field}" must be a list.`);
   return value.map((item) => String(item));
+}
+
+/** Names a shell takes too: the command shown for approval sets them as one would type it. */
+function environment(value: unknown): Record<string, string> {
+  const env = asRecord(value) ?? {};
+  const wrong = Object.keys(env).find((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name));
+  if (wrong !== undefined) throw new Error(`"env" has a name no variable can have: ${JSON.stringify(wrong)}.`);
+  return Object.fromEntries(Object.entries(env).map(([name, item]) => [name, String(item)]));
 }
 
 function port(value: unknown): number {
@@ -75,7 +81,7 @@ function serverUrl(value: unknown, givenPort: number | undefined): string | unde
 }
 
 function serverConfig(value: unknown, root: string): DevServerConfig {
-  const entry = record(value);
+  const entry = asRecord(value);
   const name = text(entry?.name);
   if (!entry || !name) throw new Error("A configuration has no name.");
   try {
@@ -86,7 +92,7 @@ function serverConfig(value: unknown, root: string): DevServerConfig {
     if (!file && !url) throw new Error(`"runtimeExecutable" or "url" is required.`);
     const cwd = path.resolve(root, inRoot(text(entry.cwd) ?? "."));
     if (cwd !== root && !isPathInside(root, cwd)) throw new Error(`"cwd" is outside the project.`);
-    const env = Object.fromEntries(Object.entries(record(entry.env) ?? {}).map(([key, item]) => [key, inRoot(String(item))]));
+    const env = Object.fromEntries(Object.entries(environment(entry.env)).map(([key, item]) => [key, inRoot(item)]));
     return {
       name,
       port: url && entry.port === undefined ? Number(new URL(url).port) || port(undefined) : port(entry.port),
@@ -114,7 +120,7 @@ export function parseLaunchConfig(source: string, root: string): LaunchConfig {
   } catch (error) {
     throw new Error(`${LAUNCH_CONFIG_FILE} is not valid JSON: ${(error as Error).message}`);
   }
-  const config = record(parsed);
+  const config = asRecord(parsed);
   const entries = config?.configurations ?? [];
   if (!config || !Array.isArray(entries)) throw new Error(`${LAUNCH_CONFIG_FILE} has no "configurations" list.`);
   const servers = entries.map((entry) => serverConfig(entry, root));
@@ -132,9 +138,16 @@ export function withAutoVerify(source: string, enabled: boolean): string {
     : source.replace("{", `{\n  "autoVerify": ${enabled},`);
 }
 
+function shellWord(text: string): string {
+  return /^[\w@%+=:,./-]+$/.test(text) ? text : shellQuotePosix(text);
+}
+
+/** What the entry runs, as typed in a terminal, with the variables it sets:
+ *  they can change what the command does (`NODE_OPTIONS`, `PATH`). */
 export function devServerCommandLine(server: DevServerConfig): string | undefined {
   if (!server.command) return undefined;
-  return [server.command.file, ...server.command.args].map((part) => /^[\w@%+=:,./-]+$/.test(part) ? part : JSON.stringify(part)).join(" ");
+  const { file, args, env } = server.command;
+  return [...Object.entries(env).map(([name, value]) => `${name}=${shellWord(value)}`), ...[file, ...args].map(shellWord)].join(" ");
 }
 
 /** The port each tool serves on when its script names none. */
@@ -151,7 +164,7 @@ const SERVER_SCRIPTS = ["dev", "start", "serve"];
 /** A first launch.json from the project's package.json: its dev script, run
  *  by the package manager whose lockfile is there. */
 export function launchConfigFor(packageJson: string, files: readonly string[]): string {
-  const scripts = record(record(JSON.parse(packageJson))?.scripts) ?? {};
+  const scripts = asRecord(asRecord(JSON.parse(packageJson))?.scripts) ?? {};
   const name = SERVER_SCRIPTS.find((script) => text(scripts[script]));
   if (!name) throw new Error(`package.json has no ${SERVER_SCRIPTS.map((script) => `"${script}"`).join(", ")} script to start.`);
   const script = String(scripts[name]);

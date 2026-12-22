@@ -27,7 +27,14 @@ function Fold({ open, motion = "height", className, children, ...props }: FoldPr
     return <div className={cn(className, moved && "ui-motion-unfold")} {...props}>{content}</div>
   }
   return (
-    <div ref={ref} data-slot="fold" data-state={open ? "open" : "closed"} className={cn("ui-fold", moved && "is-moving")}>
+    <div
+      ref={ref}
+      data-slot="fold"
+      data-state={open ? "open" : "closed"}
+      className={cn("ui-fold", moved && "is-moving")}
+      // Leaving, it takes neither clicks nor focus: a Tab right after closing goes past it.
+      {...(open ? {} : { inert: "" })}
+    >
       <div className={className} {...props}>{content}</div>
     </div>
   )
