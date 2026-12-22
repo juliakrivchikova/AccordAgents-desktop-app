@@ -1,5 +1,6 @@
 import type { HubOp, HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, Conversation, EditQueuedMessageRequest, EditQueuedMessageResult } from "../../../../shared/types";
+import { nativeGoalOfEdit } from "../../../../shared/nativeGoalCommand";
 import { userQueueOf, waitingMessages } from "../../../../shared/waitingMessages";
 import { newOpId } from "../../chatServerOps";
 import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "../../cliAgents/claude/constants";
@@ -16,6 +17,8 @@ const TAKEN = "This message was already taken.";
 const IN_ITS_OWN_QUEUE = "It is already with the agent, in its own queue: remove it from the queue and send it again instead.";
 const ANOTHER_EDIT = "Another edit of this agent's queued messages is still going on: try again once it is saved or cancelled.";
 const UNREACHABLE = "Its agent runs on another device, and your server cannot be reached: try again once it is back.";
+/** After why a text cannot be saved. */
+const GOES_AS_IT_WAS = "Your message goes as it was: copy your edit to send it again.";
 /** How long her server's answer to an edit asked of a member on another device is waited for: then it is taken as asked. */
 const SERVER_ANSWER_MS = 5_000;
 
@@ -31,6 +34,8 @@ interface OrderedRun {
   /** Written again in its place (or its run ended, or a step took it first). */
   done: Promise<void>;
   finish: () => void;
+  /** Its run waits for that place now (waitForWriteTurn). */
+  waits?: boolean;
 }
 
 /** A Claude Code member's messages from the one she edits on: its CLI holds
@@ -52,9 +57,11 @@ interface WriteOrder {
  * waits behind it. A Claude Code member's CLI has the message in its own
  * queue already: it and what was written after it are taken out of that queue
  * (withdrawClaudeWarmReply) and written again in order (WriteOrder,
- * runInOrder). Save puts the new text in the message, then the member takes it
- * as it would have. A member on another device is asked through her server, as
- * her phone asks (askElsewhere; that device answers in editFromServer).
+ * runInOrder). Save puts the new text in the message and in the runs it waits
+ * as (TurnQueue.takeEdit), then the member takes it as a new message with that
+ * text: a /goal she added, changed or took out counts. A member on another
+ * device is asked through her server, as her phone asks (askElsewhere; that
+ * device answers in editFromServer).
  */
 export class QueueEdits {
   private readonly holds = new Map<string, Hold>();
@@ -108,9 +115,18 @@ export class QueueEdits {
       const content = request.content?.trim();
       // Only for her members waiting here: a device elsewhere writes what it saved itself, on her server.
       const here = this.turnsOf(conversation, message.id, true);
-      if (content && content !== message.content && here.length) {
+      if (content === message.content) {
+        // Saved as it was: the editor on her other device waits for the answer all the same.
+        if (fromServer) this.answer(conversation.id, message.id, here, editId, { action: "saved", content });
+      } else if (content && here.length) {
+        const goal = nativeGoalOfEdit(content, message, chatParticipants(conversation));
+        if (goal.refusal) {
+          result = { ok: false, reason: `${goal.refusal} ${GOES_AS_IT_WAS}` };
+          return;
+        }
         message.content = content;
-        message.metadata = { ...message.metadata, editedAt: new Date().toISOString() };
+        message.metadata = { ...message.metadata, editedAt: new Date().toISOString(), nativeCommand: goal.nativeCommand };
+        this.chat.turnQueue.takeEdit(conversation.id, message);
         conversation.updatedAt = new Date().toISOString();
         this.chat.store.queueSnapshot(conversation);
         this.answer(conversation.id, message.id, here, editId, { action: "saved", content });
@@ -118,6 +134,8 @@ export class QueueEdits {
       result = { ok: true };
     });
     if (request.action === "save") this.release(key);
+    // Not saved here: her members elsewhere, held for the same edit, let it go too.
+    if (request.action === "save" && !result.ok && !fromServer) void this.askElsewhere(conversation, { ...request, action: "cancel" }, editId);
     for (const order of orders) {
       if (await this.withdraw(order)) continue;
       this.release(key);
@@ -166,17 +184,13 @@ export class QueueEdits {
   }
 
   /** A run waits here while its message is held for an edit, and while a
-   *  Claude Code member's earlier messages wait to be written again; then it
-   *  goes with the text she saved. True when it waited for such messages. */
+   *  Claude Code member's earlier messages wait to be written again. True when
+   *  it waited for such messages. */
   async waitWhileHeld(conversationId: string, participantId: string, runId: string, trigger: ChatMessage, signal: AbortSignal): Promise<boolean> {
     const hold = this.holds.get(`${conversationId}:${trigger.id}`);
     const ordered = this.keepsOrder(conversationId, participantId);
     if (hold) await untilAborted(hold.released, signal);
-    await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal);
-    if (!hold || signal.aborted) return ordered;
-    const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
-    const saved = conversation?.messages.find((item) => item.id === trigger.id)?.content;
-    if (saved) trigger.content = saved;
+    await this.waitForWriteTurn(conversationId, participantId, runId, trigger.id, signal);
     return ordered;
   }
 
@@ -212,12 +226,12 @@ export class QueueEdits {
 
   /** Runs a Claude Code member's CLI call in its place: it waits while her edit keeps the member's messages in
    *  order, and goes again, with what she saved, each time her edit took its message out of the CLI's queue. */
-  async runInOrder(conversationId: string, participantId: string, runId: string, trigger: ChatMessage, signal: AbortSignal | undefined,
+  async runInOrder(conversationId: string, participantId: string, runId: string, messageId: string, signal: AbortSignal | undefined,
     run: (kept: boolean) => Promise<ParticipantRunResult>): Promise<ParticipantRunResult> {
     try {
-      let result = await run(await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal));
+      let result = await run(await this.waitForWriteTurn(conversationId, participantId, runId, messageId, signal));
       while (result.error === CLAUDE_WARM_WITHDRAWN_MESSAGE && !signal?.aborted) {
-        const kept = await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal);
+        const kept = await this.waitForWriteTurn(conversationId, participantId, runId, messageId, signal);
         if (signal?.aborted) break;
         result = await run(kept);
       }
@@ -229,17 +243,18 @@ export class QueueEdits {
 
   /** Waits for its place in a Claude Code member's write order (one not in it waits for all of it); true when it
    *  waited there: its prompt, made before, is made again, with what she saved in it and in the chat it reads. */
-  private async waitForWriteTurn(conversationId: string, participantId: string, runId: string, trigger: ChatMessage, signal: AbortSignal | undefined): Promise<boolean> {
+  private async waitForWriteTurn(conversationId: string, participantId: string, runId: string, messageId: string, signal: AbortSignal | undefined): Promise<boolean> {
     const order = this.orders.get(`${conversationId}:${participantId}`);
     if (!order) return false;
     const index = order.runs.findIndex((run) => run.runId === runId);
+    const own = order.runs[index];
+    if (own) own.waits = true;
     await untilAborted(Promise.all([order.released, ...(index < 0 ? order.runs : order.runs.slice(0, index)).map((run) => run.done)]), signal);
-    if (signal?.aborted) order.runs[index]?.finish();
-    if (signal?.aborted) return false;
-    const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
-    const saved = conversation?.messages.find((item) => item.id === trigger.id)?.content;
-    if (saved) trigger.content = saved;
-    return true;
+    // She edits it while it waits here (membersToOrder).
+    for (let hold = this.holds.get(`${conversationId}:${messageId}`); hold && !signal?.aborted; hold = this.holds.get(`${conversationId}:${messageId}`)) await untilAborted(hold.released, signal);
+    if (own) own.waits = false;
+    if (signal?.aborted) own?.finish();
+    return !signal?.aborted;
   }
 
   /** The members whose CLI has the message in its own queue (Claude Code here): theirs are kept in order; a refusal
@@ -251,8 +266,11 @@ export class QueueEdits {
       const waiting = waitingMessages(messages, member.id).get(message.id);
       // One elsewhere is asked through her server (askElsewhere).
       if (!waiting || !this.chat.host.runsHere(member) || this.chat.turnQueue.waitsForPlace(waiting.runId)) continue;
-      if (member.kind !== "claude-code" || !this.chat.activeRuns.waitingRunIds.has(waiting.runId)) return IN_ITS_OWN_QUEUE;
       const kept = this.orders.get(`${conversationId}:${member.id}`);
+      // Out of the CLI, behind a goal she made of a message before it: held where it waits (waitForWriteTurn).
+      if (kept?.isReleased && kept.runs.some((run) => run.runId === waiting.runId && run.waits)) continue;
+      // A goal past its place waits for its CLI as it was handed over (runClaudeTurn).
+      if (member.kind !== "claude-code" || !this.chat.activeRuns.waitingRunIds.has(waiting.runId) || message.metadata?.nativeCommand) return IN_ITS_OWN_QUEUE;
       if (kept && (kept.holdKey !== holdKey || kept.isReleased)) return ANOTHER_EDIT;
       ordered.push(member.id);
     }

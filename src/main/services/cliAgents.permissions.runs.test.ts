@@ -104,6 +104,17 @@ test("warmAgentKey changes when the manual agent environment version changes", (
   assert.equal(JSON.parse(secondKey).agentEnvKey, "agent-env-v2");
 });
 
+test("a Claude Code goal says its reply started once the member's live process is idle, before its own process runs", async () => {
+  const runner = makeRunner() as any;
+  const steps: string[] = [];
+  const warm = { conversationId: "c1", participantId: "p1", contextKey: "", idleTimeoutMs: 1, onReplyStarted: () => steps.push("started") };
+  cliParts(runner).warmAgents.entries.set("live", { key: "live", scopeKey: "c1:p1", closed: false, isIdle: () => false, whenIdle: async () => { steps.push("idle"); } } as never);
+  const runs = cliParts(runner).claudeRuns as any;
+  runs.runClaudeOneShot = async () => { steps.push("goal"); };
+  await runs.runClaudeTurn({ participant: { id: "p1", kind: "claude-code", label: "@drew" }, prompt: "x", repoPath: "/r", kind: "chat", options: { warm, nativeGoal: { name: "goal", objective: "x" } } });
+  assert.deepEqual(steps, ["idle", "started", "goal"]);
+});
+
 test("a Chrome switch waits for a busy member process instead of the member waiting for it", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "accordagents-chrome-defer-"));
   try {

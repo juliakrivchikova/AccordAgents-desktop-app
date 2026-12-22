@@ -345,6 +345,12 @@ test("her edit of a queued message from her phone (turn.edit) reaches the member
   await h.write(h.machine, edit("refused", { editId: "e2", reason: "This message was already taken." }));
   message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;
   assert.deepEqual([message.content, message.metadata?.queueEdit], ["@box go now", { editId: "e2", states: { "p-box": "refused" }, reason: "This message was already taken." }]);
+  for (const [content, nativeCommand] of [["@box /goal make it red", { name: "goal", objective: "make it red" }], ["@box make it red", undefined]] as const) {
+    await h.write(h.machine, edit("saved", { content }));
+    message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;
+    assert.deepEqual([message.content, message.metadata?.nativeCommand], [content, nativeCommand], "the goal the saved text asks for goes with it");
+  }
+  await h.write(h.machine, edit("refused", { editId: "e2", reason: "This message was already taken." }));
   // Only her server writes the answers: a device's copy keeps them as they are.
   await h.write(h.phone, { opId: id("op"), kind: "message.update", conversationId: chat, message: { ...message, metadata: { ...message.metadata, queueEdit: { editId: "forged", states: {} } } } });
   message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;
