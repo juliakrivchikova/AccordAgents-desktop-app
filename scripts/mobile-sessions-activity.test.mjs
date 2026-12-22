@@ -24,6 +24,7 @@ import { attachApp, launchChrome, member, openChat, pairPage, serveMobileShell, 
 
 const require = createRequire(import.meta.url);
 const chatChanges = require("../dist/main/main/services/chatChanges.js");
+const { withPickedElements } = require("../dist/main/shared/pickedElements.js");
 for (const key of ["mainSessionParticipantId", "chatView"]) {
   if (!chatChanges.SHARED_CONVERSATION_METADATA_KEYS.includes(key)) chatChanges.SHARED_CONVERSATION_METADATA_KEYS.push(key);
 }
@@ -473,7 +474,8 @@ test("the queue's pencil on the phone: her message edited where it stands, held 
   const waitingFor = (messageId, minutesAgo) => ({ id: `q-${messageId}`, role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "pending",
     createdAt: at(minutesAgo), metadata: { runId: `turn-${messageId}-${MAIN.id}`, sourceMessageId: messageId, turnQueued: true } });
   const u2 = { id: "u2", role: "user", content: "And the signup page", status: "done", createdAt: at(1), metadata: { deliveryTargets: [MAIN.id] } };
-  const u3 = { id: "u3", role: "user", content: "Then the tests", status: "done", createdAt: at(0.8), metadata: { deliveryTargets: [MAIN.id] } };
+  const picked = [{ url: "http://localhost:3000/pricing", selector: "#buy", html: "<button id=\"buy\">Buy now</button>" }];
+  const u3 = { id: "u3", role: "user", content: withPickedElements("Then the tests", picked), status: "done", createdAt: at(0.8), metadata: { deliveryTargets: [MAIN.id] } };
   await hub.createChat("conv-edit", {
     title: "Edit", participants: [MAIN], createdAt: at(31), metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" },
     messages: [{ id: "u1", role: "user", content: "Fix the login page", status: "done", createdAt: at(3), metadata: { deliveryTargets: [MAIN.id] } }, running({ createdAt: at(2) }),
@@ -523,6 +525,16 @@ test("the queue's pencil on the phone: her message edited where it stands, held 
   assert.equal(await app.evaluate(`${field("u3")}.value`), "Then the tests, all of them", "her edit stays");
   await press("u3", "is-close");
   await app.waitFor(`!${editor("u3")} && Boolean(${row("u3")}.querySelector(".message-queued-actions .is-edit"))`, "the pencil again");
+
+  // --- the element she picked on the computer is a chip, not code: an edit of her words keeps it
+  assert.deepEqual(await app.evaluate(`[${row("u3")}.querySelector(".message-content").textContent, ...[...${row("u3")}.querySelectorAll(".message-file-chip.is-element span")].map((node) => node.textContent)]`),
+    ["Then the tests", "<button> Buy now", "localhost:3000/pricing"]);
+  await press("u3", "is-edit");
+  await app.waitFor(`${field("u3")}?.value === "Then the tests"`, "her words alone in the edit box");
+  await typeIn("u3", "Then its tests");
+  await press("u3", "is-save");
+  const third = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "save" && op.messageId === "u3");
+  assert.equal(third.content, withPickedElements("Then its tests", picked));
 });
 
 test("a running reply whose turn waits on the User's card says Waiting for you on the phone instead of Working for, and Working for again once she answers", { timeout: 240_000 }, async (t) => {

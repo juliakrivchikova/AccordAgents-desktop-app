@@ -325,12 +325,13 @@ function appendInlineLine(parent, source) {
  *  its own. */
 export function displayedMessageText(content, author) {
   const text = typeof content === "string" ? content : "";
+  const shared = self.AccordMobileShared;
   // The desktop applies this to a member's message only: what the User typed
   // is her own words, even when a line of it happens to start "User choice:".
+  // The page elements she picked for it are its chips (media/attachments.js).
   if (author !== undefined && author !== "agent") {
-    return text;
+    return author === "you" && shared && typeof shared.splitPickedElements === "function" ? shared.splitPickedElements(text).text : text;
   }
-  const shared = self.AccordMobileShared;
   return shared && typeof shared.stripChatControlBlocks === "function"
     ? shared.stripChatControlBlocks(text)
     : text;

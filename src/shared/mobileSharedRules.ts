@@ -40,6 +40,8 @@ export { accessConfirmation, applyChatAccessOptionById, chatAccessModeSet, chatA
 export { runsOnThisComputerOnly, THIS_COMPUTER_ONLY_REASON } from "./chatParticipantHome";
 export { newChatIntro, newChatLeadStart, newChatMainSessionFor, newChatMemberFitsProject, newChatMetadata, newChatParticipants, newChatPickedMembers, newChatTitle } from "./newChat";
 export { chatAttachmentExtension, normalizeChatFileFilename } from "./chatAttachments";
+// The page elements picked for a message are chips, not the code in its text.
+export { pickedElementLabel, splitPickedElements, withPickedElements } from "./pickedElements";
 // The list row of a chat the phone started, as the server will list it.
 export { mobileChatGroupLabel, mobileSnippet } from "./mobileChatRow";
 // An artifact note becomes a card on the timeline: the same reading of the

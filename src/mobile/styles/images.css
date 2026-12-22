@@ -36,6 +36,10 @@
   cursor: pointer;
 }
 
+.message-file-chip.is-element {
+  cursor: default;
+}
+
 .message-file-chip-name {
   max-width: 100%;
   overflow: hidden;

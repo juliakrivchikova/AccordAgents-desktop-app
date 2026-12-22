@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PaperclipIcon } from "@phosphor-icons/react";
 
 import { IconButton, ResizableTextarea } from "@/renderer/components/primitives";
+import { withPickedElements } from "../../../shared/pickedElements";
 import { AccordMergeIcon } from "./accord-merge-icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatComposerAttachmentChips } from "./chat-composer-attachment-chips";
@@ -17,6 +18,7 @@ import { ChatComposerSendButton } from "./chat-composer-send-button";
 import {
   extractDroppedFiles,
   revokePendingImageUrls,
+  pickedElementsOf,
   useChatComposerImages
 } from "./use-chat-composer-images";
 import { useChatComposerMentions } from "./use-chat-composer-mentions";
@@ -181,7 +183,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     if (current.hasInvalidImages) {
       return false;
     }
-    const serialized = serializeComposerDraft(draftToSend);
+    const serialized = withPickedElements(serializeComposerDraft(draftToSend), pickedElementsOf(current.pendingImages));
     const hasContent = Boolean(serialized.trim()) ||
       current.readyImageInputs.length > 0 ||
       current.readyFileInputs.length > 0 ||

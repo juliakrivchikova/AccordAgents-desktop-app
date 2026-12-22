@@ -1,8 +1,10 @@
 import { cancelQueueEdit, queueEditOf, saveQueueEdit, startQueueEdit, watchQueueEdit } from "./queueEdit.js";
 import { lineIcon } from "../base/icons.js";
 import { selectedConversationId } from "../chats/openChat.js";
+import { mobileSharedRules } from "../members/avatars.js";
 import { sendNowPressedRunIds, stopRequestedRunIds, stopRunFromPhone } from "../outbox/sending.js";
 import { sessionsMessageOf, sessionsRules } from "../sessions/sessionsState.js";
+import { displayedMessageText } from "../text/messageText.js";
 
 /**
  * Her queue, as Claude desktop's and the desktop app's (chat-queue.tsx; the
@@ -91,7 +93,7 @@ function actionsLine(entry) {
   const line = document.createElement("div");
   line.className = "message-queued-actions";
   line.append(
-    queueButton("is-copy", lineIcon(COPY_ICON, 16), "Copy message", false, function () { return navigator.clipboard.writeText(String(entry.content || "")); }, true),
+    queueButton("is-copy", lineIcon(COPY_ICON, 16), "Copy message", false, function () { return navigator.clipboard.writeText(displayedMessageText(entry.content, "you")); }, true),
     queueButton("is-edit", lineIcon(PENCIL_ICON, 16), "Edit", removing, function () { return startQueueEdit(selectedConversationId(), id, members, String(entry.content || "").trim()); }),
     queueButton("is-take-back", lineIcon(X_ICON, 16), "Remove from queue", removing, async function () {
       for (const member of members) await stopRunFromPhone(member.runId, undefined, { messageId: id, participantId: member.participantId });
@@ -142,7 +144,13 @@ function syncEditor(item, entry) {
   }
   const about = queueButton("is-about", "ⓘ", "About editing a queued message", false, function () { hint.hidden = !hint.hidden; }, true);
   actions.append(about, queueButton("is-cancel", "Cancel", "Cancel the edit", edit.phase === "saving", cancelQueueEdit),
-    queueButton("is-save", edit.phase === "saving" ? "Saving…" : "Save", "Save the edit", edit.phase !== "editing", function () { return saveQueueEdit(field.value); }));
+    queueButton("is-save", edit.phase === "saving" ? "Saving…" : "Save", "Save the edit", edit.phase !== "editing", function () { return saveQueueEdit(withElementsOf(edit.content || String(entry.content || ""), field.value)); }));
+}
+
+/** Her edit with the page elements the message had: they are not hers to edit as text. */
+function withElementsOf(original, text) {
+  const shared = mobileSharedRules();
+  return shared && typeof shared.withPickedElements === "function" ? shared.withPickedElements(text, shared.splitPickedElements(original).elements) : text;
 }
 
 function editorBox(edit, original) {
@@ -151,7 +159,7 @@ function editorBox(edit, original) {
   box.dataset.messageId = edit.messageId;
   const field = document.createElement("textarea");
   field.className = "message-queued-editor-text";
-  field.value = edit.content || original;
+  field.value = displayedMessageText(edit.content || original, "you");
   field.setAttribute("aria-label", "Edit queued message");
   const hint = document.createElement("div");
   hint.className = "message-queued-editor-hint";

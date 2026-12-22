@@ -4,12 +4,16 @@ import type {
 } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { stripChatControlBlocks } from "../../../shared/chatControlBlocks";
+import { splitPickedElements } from "../../../shared/pickedElements";
 
 /** `mainSessionHandle`: in the sessions view, a request to the main session
  *  shows its question alone (the main session is named by nothing there). */
 export function chatDisplayContent(message: Conversation["messages"][number], author: string, mainSessionHandle?: string): string {
   if (message.metadata?.participantRequest) {
     return participantRequestDisplayContent(message.metadata.participantRequest, mainSessionHandle);
+  }
+  if (message.role === "user") {
+    return splitPickedElements(message.content).text;
   }
   if (message.role !== "participant") {
     return message.content;

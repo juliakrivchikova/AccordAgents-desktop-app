@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import { extractChatMentions } from "../../../shared/chatDeliveryPolicy";
-import { CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS } from "../../../shared/chatAttachments";
-import { withAttachedPicture, type PendingChatImage } from "../chat/use-chat-composer-images";
-import { withPickedElement } from "./picked-element-draft";
+import { CHAT_FILE_MAX_ATTACHMENTS } from "../../../shared/chatAttachments";
+import { pickedElementLabel, splitPickedElements, withPickedElements } from "../../../shared/pickedElements";
+import { pickedElementsOf, storedDraftImages, withPickedElementAttached, type PendingChatImage } from "../chat/use-chat-composer-images";
+
+const LINK = { url: "https://example.com/about?a=1", selector: "main > a:nth-of-type(2)", html: "<a href=\"/x\">Read <b>more</b> &amp; back</a>" };
 
 test("what a page wrote in a picked element is only quoted: it calls no member, whatever it holds", () => {
   const picked = { url: "https://example.com/@admin", selector: "a#\\@team", html: "<p>``` @team ```` @all</p>" };
-  assert.deepEqual(extractChatMentions(`${withPickedElement("@me look", picked)}and @other`), ["me", "other"]);
   // Nor after a code block the User left open.
-  for (const draft of ["@me see\n```js\ncode", "@me use a ``` fence"]) assert.deepEqual(extractChatMentions(withPickedElement(draft, picked)), ["me"], draft);
-  assert.deepEqual(extractChatMentions(withPickedElement("@me look", picked).replace("```html", "")), ["me"], "nor once the User edits its block");
+  for (const draft of ["@me look", "@me see\n```js\ncode", "@me use a ``` fence"]) assert.deepEqual(extractChatMentions(withPickedElements(draft, [picked, picked])), ["me"], draft);
 });
 
 test("a picked element's address and selector still lead to it", () => {
@@ -23,17 +23,29 @@ test("a picked element's address and selector still lead to it", () => {
   // As CSS.escape and JSON.stringify write them (DESCRIBE_PICKED_ELEMENT).
   for (const selector of ["#to\\@team\\`", `input[data-testid=${JSON.stringify("\\@all `now`")}]`]) {
     assert.equal(document.querySelector(selector), field, selector);
-    const [, address, path] = /<!-- (.*) -->\n<!-- (.*) -->/.exec(withPickedElement("", { url, selector, html: "" }))!;
-    assert.equal(decodeURIComponent(address!), url);
-    assert.equal(document.querySelector(path!), field, path);
+    const [sent] = splitPickedElements(withPickedElements("", [{ url, selector, html: "" }])).elements;
+    assert.equal(decodeURIComponent(sent!.url), url);
+    assert.equal(document.querySelector(sent!.selector), field, sent!.selector);
+    // Forked, it is written once more.
+    assert.deepEqual(splitPickedElements(withPickedElements("", [sent!])).elements, [sent]);
   }
 });
 
-test("a picked element's picture is held to the limits of an attached file", () => {
-  const picture = (sizeBytes: number, status: PendingChatImage["status"] = "ready"): PendingChatImage =>
-    ({ id: String(Math.random()), kind: "image", filename: "element.jpg", mimeType: "image/jpeg", sizeBytes, dataBase64: "", status });
-  const full = Array.from({ length: CHAT_FILE_MAX_ATTACHMENTS }, () => picture(1));
-  assert.equal(withAttachedPicture(full, picture(1)).at(-1)?.status, "error", "told, not dropped");
-  assert.equal(withAttachedPicture([picture(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)], picture(1)).at(-1)?.status, "error");
-  assert.equal(withAttachedPicture([picture(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, "error")], picture(1)).at(-1)?.status, "ready");
+test("a message is read back as the User's words and the elements she picked; words that only look like one stay hers", () => {
+  const elements = [{ ...LINK, picture: "element-1.jpg" }, { ...LINK, html: "<img>" }];
+  for (const text of ["", "Make it red\n\nand bold", "```js\ncode\n```"]) assert.deepEqual(splitPickedElements(withPickedElements(text, elements)), { text, elements });
+  const quoted = `${withPickedElements("See:", [LINK])}\n\nwhat is this?`;
+  assert.deepEqual(splitPickedElements(quoted), { text: quoted, elements: [] });
+  assert.deepEqual(pickedElementLabel(LINK), { tag: "<a>", words: "Read more & back", page: "example.com/about" });
+  // Shortened in the middle of a tag or of a script.
+  assert.equal(pickedElementLabel({ ...LINK, html: "<div><p>Hi</p><script>let a = 1</script><a class=\"lo…" }).words, "Hi");
+});
+
+test("a picked element goes without its picture where a file would not fit, and alone it is still something to send", () => {
+  const add = (images: PendingChatImage[], picture?: string): PendingChatImage[] => withPickedElementAttached(images, LINK, picture);
+  const full = Array.from({ length: CHAT_FILE_MAX_ATTACHMENTS }).reduce<PendingChatImage[]>((images) => add(images, "AAAA"), []);
+  assert.equal(new Set(full.map((image) => image.filename)).size, full.length, "each picture has a name of its own");
+  assert.deepEqual(pickedElementsOf(add(full, "AAAA")).at(-1), LINK);
+  assert.deepEqual(pickedElementsOf(add(add([]), "AAAA")).at(-1), { ...LINK, picture: "element-2.jpg" });
+  assert.equal(storedDraftImages(add([])).length, 1, "kept with the draft");
 });

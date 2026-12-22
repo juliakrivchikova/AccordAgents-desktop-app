@@ -3,6 +3,7 @@ import { statusShownAsLine } from "./chat-sessions-activity";
 import { ChatMessageRefusal } from "./chat-message-refusal";
 import { WarningIcon, FileTextIcon, ListChecksIcon } from "@phosphor-icons/react";
 import { machineStopPendingText, machineWaitingText } from "../../../shared/machineWaitingText";
+import { splitPickedElements, type PickedElement } from "../../../shared/pickedElements";
 import type { ChatParticipantRequestBatch } from "../../../shared/types";
 import { participantRequestStatusLabel, providerLabel } from "./chat-conversation-data";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
@@ -19,6 +20,7 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
   toggleReaction: (emoji: string) => void;
 }): JSX.Element {
   const { message } = props;
+  const pickedElements = message.role === "user" ? splitPickedElements(message.content).elements : NO_ELEMENTS;
   const { accordLaunch, isStreaming, participantRequests, skillMentions, repoFileMentions, imageAttachments, fileAttachments, stopPending, reactionEntries, delivery } = d;
   // Waiting for its machine shows until the reply shows a line of its own,
   // and never again after it: a bare bubble between the two lines made the
@@ -59,8 +61,8 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
               <span>Skills: {skillMentions.map((mention) => `${mention.displayName} (${mention.variants.map((variant) => providerLabel(variant.providerKind)).join(", ")})`).join(", ")}</span>
             </div>
           )}
-          {imageAttachments.length > 0 && (
-            <ChatImageAttachmentStrip conversationId={props.conversationId} attachments={imageAttachments} />
+          {imageAttachments.length + pickedElements.length > 0 && (
+            <ChatImageAttachmentStrip conversationId={props.conversationId} attachments={imageAttachments} elements={pickedElements} />
           )}
           {fileAttachments.length > 0 && (
             <ChatFileAttachmentStrip conversationId={props.conversationId} attachments={fileAttachments} />
@@ -77,6 +79,8 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
         </>
   );
 }
+
+const NO_ELEMENTS: PickedElement[] = [];
 
 /** Replies that showed a line of their own in this window: kept across a
  *  remount (scrolling, another chat opened and back), so their wait never
