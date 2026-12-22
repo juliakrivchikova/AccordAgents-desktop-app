@@ -29,6 +29,8 @@ export function PanelFrame(props: {
   closeLabel?: string;
   status?: string;
   actions?: JSX.Element;
+  /** In place of the title (the browser's tabs). */
+  header?: ReactNode;
   back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
   onClose: () => void;
@@ -67,11 +69,13 @@ export function PanelFrame(props: {
         {props.back && (
           <IconButton label={props.back.label} tooltip={props.back.label} icon={ArrowLeftIcon} onClick={props.back.onClick} />
         )}
-        <div className="artifacts-panel-title-block file-panel-title-block">
-          <h3 className="artifacts-panel-title" title={props.subtitle ?? props.title}>
-            <span>{props.title}</span>
-          </h3>
-        </div>
+        {props.header ?? (
+          <div className="artifacts-panel-title-block file-panel-title-block">
+            <h3 className="artifacts-panel-title" title={props.subtitle ?? props.title}>
+              <span>{props.title}</span>
+            </h3>
+          </div>
+        )}
         {props.status && <span className="file-panel-status">{props.status}</span>}
         {props.actions}
         <IconButton label={props.closeLabel ?? "Close file"} icon={XIcon} onClick={props.onClose} />

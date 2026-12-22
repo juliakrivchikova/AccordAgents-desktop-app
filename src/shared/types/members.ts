@@ -5,7 +5,7 @@ import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRun
 import type { ChatSkillMention } from "./skills";
 import type { SessionInsertKind, SessionInsertsMode } from "./sessionTransfer";
 
-export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in";
+export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in" | "browser.use";
 
 export interface ChatStaleRunRecovery {
   runId?: string;

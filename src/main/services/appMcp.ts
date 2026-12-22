@@ -1,5 +1,5 @@
 import type {
-  AppArtifactToolHandler, AppChatAttachmentExportHandler, AppChatAttachmentListHandler, AppChatAttachmentReadHandler,
+  AppArtifactToolHandler, AppBrowserTools, AppChatAttachmentExportHandler, AppChatAttachmentListHandler, AppChatAttachmentReadHandler,
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
@@ -162,6 +162,15 @@ export class AppMcpService {
 
   setEnvironmentToolHandler(handler: AppEnvironmentToolHandler | undefined): void {
     this.modules.toolHandlers.setEnvironmentToolHandler(handler);
+  }
+
+  setBrowserTools(tools: AppBrowserTools): void {
+    this.modules.toolHandlers.setBrowserTools(tools);
+  }
+
+  /** Whether a member on this computer gets the browser's tools now. */
+  offersBrowserTools(): boolean {
+    return this.modules.toolHandlers.browserTools?.offered() === true;
   }
 
   setScriptApiHandler(handler: ScriptApiHandler | undefined): void {

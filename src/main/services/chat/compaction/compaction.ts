@@ -32,7 +32,7 @@ import { waitForParticipantTurnReservation } from "../turns/turnOrder";
 import { chatHistoryFiles } from "../store/chatFolder";
 import { createChatMessage } from "../store/messages";
 import {
-  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, preauthorizedAppMcpToolNamesFor
+  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, memberHasBrowser, preauthorizedAppMcpToolNamesFor
 } from "../turns/promptSections";
 import { emitChatRunFailure, emitProgress } from "../turns/replyMessages";
 import type { ChatAppMcpTokenGrant, ParticipantTurnReservation, ProgressCallback } from "../types";
@@ -354,7 +354,8 @@ export class Compaction {
     saveEnvironmentWithoutAsking: boolean,
     memoryList: string | undefined
   ): CliAgentRunOptions {
-    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession);
+    const browser = memberHasBrowser(this.deps.appMcp, participant);
+    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession, browser);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);
     const appMcpClientGenerationId = appMcpClientGenerationIdFor(conversation, participant, session, appMcpToolInventoryKey);
@@ -405,7 +406,7 @@ export class Compaction {
       // The session's instructions, as its next turn gives them: Claude Code
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.
-      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking }, workspacePath, "",
+      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking, browser }, workspacePath, "",
         memoryList),
       ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
       appMcp: appMcp

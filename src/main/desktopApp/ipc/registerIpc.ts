@@ -1,5 +1,6 @@
 import { registerAppIpc } from "./appIpc";
 import { registerTerminalIpc } from "./terminalIpc";
+import { registerBrowserIpc } from "./browserIpc";
 import { registerSettingsIpc } from "./settingsIpc";
 import { registerFilesIpc } from "./filesIpc";
 import { registerProjectTreeIpc } from "./projectTreeIpc";
@@ -27,6 +28,7 @@ import type { DesktopApp } from "../desktopApp";
 export function registerIpc(desktopApp: DesktopApp): void {
   registerAppIpc(desktopApp);
   registerTerminalIpc(desktopApp);
+  registerBrowserIpc(desktopApp);
   registerSettingsIpc(desktopApp);
   registerFilesIpc(desktopApp);
   registerProjectTreeIpc(desktopApp);

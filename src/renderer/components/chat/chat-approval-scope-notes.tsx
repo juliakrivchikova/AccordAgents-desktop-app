@@ -29,7 +29,7 @@ export function ChatApprovalScopeNotes(props: {
           {appText(toolPermissionRequest.agentMode === "auto"
             ? `Applies only to ${requesterLabel}. Claude Auto approvals are per occurrence and do not grant future calls.`
             : toolPermissionRequest.chatScope
-              ? `Applies only to ${requesterLabel}. Allow once approves this blocked call; the chat grant lets it ${chatToolPermissionScopeSummary(toolPermissionRequest.chatScope)} in this chat without asking.`
+              ? `Applies only to ${requesterLabel}. Allow once approves this blocked call; the chat grant lets it ${chatToolPermissionScopeSummary(toolPermissionRequest.toolName, toolPermissionRequest.chatScope)} in this chat without asking.`
               : !chatToolPermissionAllowsChatScope(toolPermissionRequest)
                 ? `Applies only to ${requesterLabel}. Allow once approves this blocked call; the next one asks again.`
                 : `Applies only to ${requesterLabel}. Allow once approves this blocked call; chat grants apply to future ${toolPermissionRequest.toolName} calls from this member in this chat.`)}

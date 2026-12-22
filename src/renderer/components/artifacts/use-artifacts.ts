@@ -8,7 +8,8 @@ import {
   setChatSlotPanel,
   setLastSelectedArtifactId,
   subscribeChatSlotPanels,
-  touchChatSlotPanel
+  touchChatSlotPanel,
+  type PersistedChatSlotPanel
 } from "../chat/chat-right-panel-store";
 import type { ArtifactFocus, ArtifactsContextValue } from "./artifacts-context";
 
@@ -62,8 +63,14 @@ export interface PanelProjectTarget {
   returnThreadRootId?: undefined;
 }
 
+/** The chat's browser. */
+export interface PanelBrowserTarget {
+  kind: "browser";
+  returnThreadRootId?: undefined;
+}
+
 /** What the side panel shows instead of artifacts. One thing at a time. */
-export type PanelFileLikeTarget = PanelFileTarget | PanelAttachmentTarget | PanelChangesTarget | PanelProjectTarget;
+export type PanelFileLikeTarget = PanelFileTarget | PanelAttachmentTarget | PanelChangesTarget | PanelProjectTarget | PanelBrowserTarget;
 
 export interface ArtifactsState {
   artifacts: ArtifactSummary[];
@@ -91,6 +98,7 @@ export interface ArtifactsState {
   openChanges: (target: Omit<PanelChangesTarget, "kind">) => void;
   /** The project tree (no path), or a file of it shown in its place. */
   openProjectFiles: (target?: Omit<PanelProjectTarget, "kind" | "returnThreadRootId">) => void;
+  openBrowser: () => void;
   selectArtifact: (artifactId: string | undefined) => void;
   refresh: () => Promise<void>;
 }
@@ -132,7 +140,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
         ...(slot.changesOf ? { changesOf: slot.changesOf } : {})
       };
     }
-    if (slot?.kind === "changes" || slot?.kind === "project") return slot;
+    if (slot?.kind === "changes" || slot?.kind === "project" || slot?.kind === "browser") return slot;
     if (slot?.kind === "attachment") {
       return slot.target;
     }
@@ -249,34 +257,30 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     });
   }, [rememberCurrentArtifact]);
 
-  const openChanges = useCallback((target: Omit<PanelChangesTarget, "kind">) => {
+  const showInstead = useCallback((panel: PersistedChatSlotPanel) => {
     const id = conversationIdRef.current;
     if (!id) return;
     openFileSeq.current += 1;
     rememberCurrentArtifact(id);
     setCreateState({ conversationId: id });
     setFocusState({ conversationId: id });
-    setChatSlotPanel(id, {
-      kind: "changes",
-      messageId: target.messageId,
-      ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {})
-    });
+    setChatSlotPanel(id, panel);
   }, [rememberCurrentArtifact]);
 
-  const openProjectFiles = useCallback((target?: Omit<PanelProjectTarget, "kind" | "returnThreadRootId">) => {
-    const id = conversationIdRef.current;
-    if (!id) return;
-    openFileSeq.current += 1;
-    rememberCurrentArtifact(id);
-    setCreateState({ conversationId: id });
-    setFocusState({ conversationId: id });
-    setChatSlotPanel(id, {
-      kind: "project",
-      ...(target?.path ? { path: target.path } : {}),
-      ...(target?.path && target.line !== undefined ? { line: target.line } : {}),
-      ...(target?.path && target.column !== undefined ? { column: target.column } : {})
-    });
-  }, [rememberCurrentArtifact]);
+  const openChanges = useCallback((target: Omit<PanelChangesTarget, "kind">) => showInstead({
+    kind: "changes",
+    messageId: target.messageId,
+    ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {})
+  }), [showInstead]);
+
+  const openProjectFiles = useCallback((target?: Omit<PanelProjectTarget, "kind" | "returnThreadRootId">) => showInstead({
+    kind: "project",
+    ...(target?.path ? { path: target.path } : {}),
+    ...(target?.path && target.line !== undefined ? { line: target.line } : {}),
+    ...(target?.path && target.column !== undefined ? { column: target.column } : {})
+  }), [showInstead]);
+
+  const openBrowser = useCallback(() => showInstead({ kind: "browser" }), [showInstead]);
 
   const openAttachment = useCallback((target: Omit<PanelAttachmentTarget, "kind"> & { conversationId?: string; requestToken?: number }) => {
     const id = conversationIdRef.current;
@@ -362,6 +366,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     openAttachment,
     openChanges,
     openProjectFiles,
+    openBrowser,
     selectArtifact,
     refresh
   };

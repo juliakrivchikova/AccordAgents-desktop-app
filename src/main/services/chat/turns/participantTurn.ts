@@ -35,7 +35,7 @@ import {
 } from "./promptContextRecords";
 import {
   appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, claudeMemberSessionName, combinedChainRootIds,
-  combinedRequestDepth, newMessageNonce, preauthorizedAppMcpToolNamesFor
+  combinedRequestDepth, memberHasBrowser, newMessageNonce, preauthorizedAppMcpToolNamesFor
 } from "./promptSections";
 import {
   cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
@@ -232,11 +232,13 @@ export class ParticipantTurn {
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
       ?? (importNotTold ? (session.providerSwitchedFrom ? providerSwitchedNote(participant, session.providerSwitchedFrom) : importedMainSessionNote(participant)) : undefined);
+    const browser = memberHasBrowser(this.deps.appMcp, participant);
     const access: ChatMemberAccess = {
       agentMode,
       permissions,
       // Told only while the User's switch lets it (savesNewVariablesWithoutCard).
-      saveEnvironmentWithoutAsking: await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant)
+      saveEnvironmentWithoutAsking: await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant),
+      browser
     };
     // Compacted since its access was last said (accessRestateDue; after a
     // restart, as its session keeps it): said again in full. A new session
@@ -377,7 +379,7 @@ export class ParticipantTurn {
     // `permissions.request` and the appMcp `app_tool_permission` handler on both,
     // so if either is ever removed or scoped back to role config, native
     // escalation silently denies every un-pre-approved tool call.
-    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, await this.chat.accord.accordFromAnySession());
+    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, await this.chat.accord.accordFromAnySession(), browser);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);
     const appMcpClientGenerationId = appMcpClientGenerationIdFor(conversation, participant, session, appMcpToolInventoryKey);

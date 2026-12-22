@@ -1,3 +1,4 @@
+import type { AppBrowserToolName } from "../../../shared/appMcpToolContracts";
 import type { AppMcpActor, ScriptApiContext } from "./types";
 
 export type AppRosterChangeHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
@@ -67,6 +68,16 @@ export type AppEnvironmentToolHandler = (actor: AppMcpActor, request: unknown) =
 export type AppMemoryToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
 
 export type AppTaskToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
+
+/** One piece of a browser tool's answer. */
+export type AppToolPart = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+/** The chat's browser, given to members where one is (the desktop app). */
+export interface AppBrowserTools {
+  /** The User lets members use it (Settings → General). */
+  offered(): boolean;
+  call(actor: AppMcpActor, toolName: AppBrowserToolName, request: unknown, signal?: AbortSignal): Promise<AppToolPart[]>;
+}
 
 export type AppUrgentAlertToolHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
 

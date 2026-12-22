@@ -1,5 +1,6 @@
 import type { WindowAppearanceSync } from "../appearance";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
+import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserStill } from "../browser";
 import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
   SaveTrustedDeviceRequest, RemoveMachineRequest, MachineInactivityQuestion, AnswerMachineInactivityRequest
@@ -244,6 +245,20 @@ export interface AppBridge {
   /** The path of a file dropped on a terminal ("" when it has none). */
   terminalPathForFile(file: unknown): string;
   onTerminalHostState(callback: (event: TerminalHostStateEvent) => void): () => void;
+  /** The browser in a chat's right panel (shared/browser.ts). Its pages are
+   *  drawn by the main process, over the slot the panel reports. */
+  browserState(conversationId: string): Promise<BrowserChatState>;
+  browserCommand(conversationId: string, command: BrowserCommand): Promise<void>;
+  setBrowserSlot(slot?: BrowserSlot): Promise<void>;
+  browserStill(conversationId: string): Promise<BrowserStill | undefined>;
+  /** The picture of a page this chat opened, for its card. */
+  browserPicture(conversationId: string, url: string): Promise<string | undefined>;
+  browserServers(conversationId: string): Promise<BrowserDevServers>;
+  browserServerCommand(conversationId: string, command: BrowserServerCommand): Promise<void>;
+  browserPreferences(): Promise<BrowserPreferences>;
+  updateBrowserPreferences(update: BrowserPreferencesUpdate): Promise<BrowserPreferences>;
+  clearBrowserData(): Promise<void>;
+  onBrowserEvent(callback: (event: BrowserEvent) => void): () => void;
   selectRepoDirectory(): Promise<string | undefined>;
   inspectRepo(repoPath: string): Promise<GitRepoInfo>;
   /** Switches a folder to one of its own branches (`git switch`); rejects

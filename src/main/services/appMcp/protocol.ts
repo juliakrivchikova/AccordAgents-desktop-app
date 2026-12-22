@@ -1,7 +1,7 @@
 import http from "node:http";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../shared/agentPermissions";
 import {
-  APP_TOOL_PERMISSION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, appMcpToolDefinitionsForCapabilities
+  APP_TOOL_PERMISSION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, appMcpToolDefinitionsForCapabilities, isAppBrowserTool
 } from "../../../shared/appMcpToolContracts";
 import { MAX_MCP_BODY_BYTES, MCP_PROTOCOL_VERSION } from "./constants";
 import type { AppMcpActor, AppMcpClientState, AppMcpClientStatus, AppMcpTokenGrant, JsonRpcRequest, JsonRpcResponse } from "./types";
@@ -113,13 +113,13 @@ export function rpcError(id: unknown, code: number, message: string): JsonRpcRes
 }
 
 /** A call of a tool that waits for the User (a sign-in card, Claude
- *  Code's permission prompt). */
+ *  Code's permission prompt, a browser tool's card for a site). */
 export function isWaitingToolCall(payload: unknown): boolean {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
   const request = payload as JsonRpcRequest;
   const params = request.params && typeof request.params === "object" ? request.params as { name?: unknown } : undefined;
   return request.method === "tools/call" && request.id !== undefined &&
-    (params?.name === APP_CONNECTOR_SIGN_IN_TOOL || params?.name === APP_TOOL_PERMISSION_TOOL);
+    (params?.name === APP_CONNECTOR_SIGN_IN_TOOL || params?.name === APP_TOOL_PERMISSION_TOOL || isAppBrowserTool(params?.name));
 }
 
 export function writeJson(response: http.ServerResponse, payload: unknown): void {

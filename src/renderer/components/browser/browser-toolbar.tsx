@@ -1,0 +1,64 @@
+import { useState, type RefObject } from "react";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, CrosshairSimpleIcon, HardDrivesIcon, XIcon } from "@phosphor-icons/react";
+
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { BrowserDevServers, BrowserTabState } from "../../../shared/browser";
+import { isMacPlatform } from "../../lib/platform";
+import { IconButton } from "../primitives";
+import { BrowserAddressField } from "./browser-address-field";
+import { browserCommand } from "./browser-commands";
+import { BrowserMoreMenu } from "./browser-more-menu";
+import { ViewportMenu } from "./browser-viewport";
+import { DevServerList } from "./dev-server-list";
+
+interface BrowserToolbarProps {
+  conversationId: string;
+  tab?: BrowserTabState;
+  servers?: BrowserDevServers;
+  picking: boolean;
+  addressRef: RefObject<HTMLInputElement>;
+  pageSize: () => { width: number; height: number };
+}
+
+const DevServersMenu = ({ conversationId, servers }: { conversationId: string; servers: BrowserDevServers }): JSX.Element => {
+  const [open, setOpen] = useState(false);
+  const running = servers.servers.some((server) => server.status === "running");
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <IconButton label="Dev servers" tooltip="Dev servers" icon={HardDrivesIcon} iconWeight={running ? "fill" : "regular"} data-testid="browser-dev-servers" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-1">
+        <DevServerList conversationId={conversationId} servers={servers} onOpened={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+export const BrowserToolbar = ({ conversationId, tab, servers, picking, addressRef, pageSize }: BrowserToolbarProps): JSX.Element => {
+  const act = (type: "back" | "forward" | "reload" | "stop" | "pick-element" | "cancel-pick") => (): void => void browserCommand(conversationId, { type });
+  return (
+    <div className="flex shrink-0 items-center gap-0.5 px-2 py-1.5">
+      <IconButton label="Back" tooltip="Back" icon={ArrowLeftIcon} disabled={!tab?.canGoBack} onClick={act("back")} />
+      <IconButton label="Forward" tooltip="Forward" icon={ArrowRightIcon} disabled={!tab?.canGoForward} onClick={act("forward")} />
+      {tab?.loading
+        ? <IconButton label="Stop loading" icon={XIcon} onClick={act("stop")} />
+        : <IconButton label="Reload" tooltip="Reload" icon={ArrowClockwiseIcon} disabled={!tab?.url} onClick={act("reload")} />}
+      <div className="mx-1 flex min-w-0 flex-1">
+        <BrowserAddressField ref={addressRef} url={tab?.url ?? ""} onOpen={(address) => void browserCommand(conversationId, { type: "open", address })} />
+      </div>
+      {servers && <DevServersMenu conversationId={conversationId} servers={servers} />}
+      <ViewportMenu conversationId={conversationId} tab={tab} pageSize={pageSize} />
+      <IconButton
+        label="Select an element for the message"
+        tooltip={`Select an element for the message (${isMacPlatform() ? "⇧⌘S" : "Ctrl+Shift+S"})`}
+        icon={CrosshairSimpleIcon}
+        pressed={picking}
+        disabled={!tab?.url || Boolean(tab.problem)}
+        data-testid="browser-pick-element"
+        onClick={act(picking ? "cancel-pick" : "pick-element")}
+      />
+      <BrowserMoreMenu conversationId={conversationId} tab={tab} servers={servers} />
+    </div>
+  );
+};

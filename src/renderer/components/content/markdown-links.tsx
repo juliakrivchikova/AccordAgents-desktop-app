@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { FilesIcon } from "@phosphor-icons/react";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
+import { ExternalLinkContext } from "../browser/external-link-context";
 import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
 
 // A clickable reference to another chat message. Authors write `[label](#msg:<id>)` (or a bare
@@ -102,32 +103,27 @@ export function ArtifactLink({ artifactId, label }: { artifactId: string; label?
   );
 }
 
-function openExternalLink(url: string): void {
-  void window.consensus.openExternal(url).catch((error) => {
-    console.error("Failed to open external link.", error);
-  });
-}
-
 export function ExternalLink({ url, label }: { url: string; label: string }): JSX.Element {
+  const open = useContext(ExternalLinkContext);
   return (
     <a
       className="message-link external-link"
       href={url}
       onClick={(event) => {
         event.preventDefault();
-        openExternalLink(url);
+        open(url, { outside: event.metaKey || event.ctrlKey });
       }}
       onAuxClick={(event) => {
         if (event.button !== 1) {
           return;
         }
         event.preventDefault();
-        openExternalLink(url);
+        open(url, { outside: true });
       }}
       onKeyDown={(event) => {
         if (event.key === " ") {
           event.preventDefault();
-          openExternalLink(url);
+          open(url);
         }
       }}
     >

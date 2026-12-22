@@ -26,7 +26,9 @@ export type PersistedChatSlotPanel =
   /** The files a member's reply changed, one under another (its card's Review). */
   | { kind: "changes"; messageId: string; returnThreadRootId?: string }
   /** The chat's project folder as a tree; `path` is a file opened from it, shown in its place. */
-  | { kind: "project"; path?: string; line?: number; column?: number };
+  | { kind: "project"; path?: string; line?: number; column?: number }
+  /** The chat's browser; its tabs live in the main process (shared/browser.ts). */
+  | { kind: "browser" };
 
 export type StoredChatSlotPanel =
   | PersistedChatSlotPanel
@@ -49,8 +51,8 @@ export function isChatRightPanelKind(panel: StoredChatSlotPanel): panel is Persi
 
 export function isArtifactsSlotKind(
   panel: StoredChatSlotPanel
-): panel is Extract<StoredChatSlotPanel, { kind: "artifacts" | "file" | "attachment" | "changes" | "project" }> {
-  return panel.kind === "artifacts" || panel.kind === "file" || panel.kind === "attachment" || panel.kind === "changes" || panel.kind === "project";
+): panel is Exclude<StoredChatSlotPanel, PersistedChatRightPanel> {
+  return !isChatRightPanelKind(panel);
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -116,6 +118,8 @@ function parsePersistedPanel(value: unknown): PersistedChatSlotPanel | undefined
         ...(column !== undefined ? { column } : {})
       };
     }
+    case "browser":
+      return { kind: "browser" };
     case "changes": {
       const messageId = nonEmptyString(record.messageId);
       const returnThreadRootId = nonEmptyString(record.returnThreadRootId);
@@ -168,6 +172,7 @@ function samePersistedPanel(left: PersistedChatSlotPanel | undefined, right: Per
   if (!left || !right || left.kind !== right.kind) return false;
   switch (left.kind) {
     case "members":
+    case "browser":
       return true;
     case "member":
       return right.kind === "member" && left.participantId === right.participantId;

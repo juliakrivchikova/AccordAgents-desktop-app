@@ -60,6 +60,8 @@ import { AppSettingsView } from "./app/app-settings-view";
 import { AppNewChatScreen } from "./app/app-new-chat-screen";
 import { AppRosterMenu } from "./app/app-roster-menu";
 import { useProjectFiles } from "./app/use-project-files";
+import { useBrowserPanel } from "./app/use-browser-panel";
+import { ExternalLinkContext } from "./components/browser/external-link-context";
 import { ProjectFilesAppContext } from "./components/project-files/project-files-actions";
 import "./styles/app.css";
 function App(): JSX.Element {
@@ -93,6 +95,7 @@ function App(): JSX.Element {
 
   const navigation = useAppNavigation(state, conversationActions);
   const projectFiles = useProjectFiles({ activeChat: view.activeChatConversation, projectGroups: view.projectSessionGroups, artifacts, terminal, openChat: navigation.openChat, enabled: state.railView === "chats" });
+  const browser = useBrowserPanel({ activeChat: view.activeChatConversation, artifacts, enabled: state.railView === "chats" });
   useTaskChatOpens(navigation);
   useFileEditLifecycle({ conversationId: state.conversation?.id, artifacts, openChat: navigation.openChat });
   const { forkToNewChat, subagentActions, urgentAlertActions } = useAppChatContexts(state, chatActions, navigation);
@@ -189,6 +192,7 @@ function App(): JSX.Element {
       {/* The open chat's view switch and members button (its chat view provides them). */}
       <ChatViewHeaderControls />
       {projectFiles.toggle}
+      {browser.toggle}
       {terminalToggle}
       {state.busy && (
         <Button variant="outline" size="sm" onClick={() => void conversationActions.cancelReview()}>
@@ -359,7 +363,9 @@ function App(): JSX.Element {
       <ChatEnvironmentPendingContext.Provider value={view.participantEnvironmentPending}>
         <UrgentAlertActionsContext.Provider value={urgentAlertActions}>
           <SubagentProvidersContext.Provider value={subagentActions}>
-            <ProjectFilesAppContext.Provider value={projectFiles.appActions}>{shell}</ProjectFilesAppContext.Provider>
+            <ProjectFilesAppContext.Provider value={projectFiles.appActions}>
+              <ExternalLinkContext.Provider value={browser.openLink}>{shell}{browser.linkQuestion}</ExternalLinkContext.Provider>
+            </ProjectFilesAppContext.Provider>
           </SubagentProvidersContext.Provider>
         </UrgentAlertActionsContext.Provider>
       </ChatEnvironmentPendingContext.Provider>

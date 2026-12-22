@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { ScriptsUpdatedEvent } from "../shared/scripts";
 import type { TaskChatTarget, TasksBoardTarget, TasksUpdatedEvent } from "../shared/tasks";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
+import type { BrowserCommand, BrowserEvent, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot } from "../shared/browser";
 import type { WindowAppearanceSync } from "../shared/appearance";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
@@ -352,6 +353,21 @@ const bridge: AppBridge = {
     const listener = (_event: Electron.IpcRendererEvent, update: TerminalHostStateEvent) => callback(update);
     ipcRenderer.on("terminal:host-state", listener);
     return () => ipcRenderer.removeListener("terminal:host-state", listener);
+  },
+  browserState: (conversationId: string) => ipcRenderer.invoke("browser:state", conversationId),
+  browserCommand: (conversationId: string, command: BrowserCommand) => ipcRenderer.invoke("browser:command", conversationId, command),
+  setBrowserSlot: (slot?: BrowserSlot) => ipcRenderer.invoke("browser:slot", slot),
+  browserStill: (conversationId: string) => ipcRenderer.invoke("browser:still", conversationId),
+  browserPicture: (conversationId: string, url: string) => ipcRenderer.invoke("browser:picture", conversationId, url),
+  browserServers: (conversationId: string) => ipcRenderer.invoke("browser:servers", conversationId),
+  browserServerCommand: (conversationId: string, command: BrowserServerCommand) => ipcRenderer.invoke("browser:server-command", conversationId, command),
+  browserPreferences: () => ipcRenderer.invoke("browser:preferences"),
+  updateBrowserPreferences: (update: BrowserPreferencesUpdate) => ipcRenderer.invoke("browser:update-preferences", update),
+  clearBrowserData: () => ipcRenderer.invoke("browser:clear-data"),
+  onBrowserEvent: (callback: (event: BrowserEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: BrowserEvent) => callback(update);
+    ipcRenderer.on("browser:event", listener);
+    return () => ipcRenderer.removeListener("browser:event", listener);
   },
   inspectLocalFile: (request: InspectLocalFileRequest) => ipcRenderer.invoke("app:inspect-local-file", request),
   openLocalFile: (request: OpenLocalFileRequest) => ipcRenderer.invoke("app:open-local-file", request),

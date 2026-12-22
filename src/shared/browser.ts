@@ -1,0 +1,216 @@
+/**
+ * The browser in a chat's right panel: its tabs, the project's dev servers
+ * and the addresses it opens. The pages live in the main process
+ * (src/main/services/browser); the window draws the panel around them.
+ */
+
+export interface BrowserViewport {
+  width: number;
+  height: number;
+  /** A phone: touch, the mobile user agent, the page's own mobile layout. */
+  mobile: boolean;
+}
+
+export type BrowserColorScheme = "light" | "dark";
+
+export interface BrowserTabState {
+  id: string;
+  /** Empty: the start page (dev servers and the address field). */
+  url: string;
+  title: string;
+  /** The page's icon as a data URL. */
+  favicon?: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  /** Why the page did not open, or that it crashed. */
+  problem?: string;
+  viewport?: BrowserViewport;
+  colorScheme?: BrowserColorScheme;
+}
+
+export interface BrowserChatState {
+  conversationId: string;
+  tabs: BrowserTabState[];
+  activeTabId?: string;
+}
+
+export type BrowserDevServerStatus = "stopped" | "starting" | "running" | "failed";
+
+export interface BrowserDevServer {
+  name: string;
+  url: string;
+  /** The command as typed in a terminal; none for a server the app only opens. */
+  command?: string;
+  status: BrowserDevServerStatus;
+  error?: string;
+  /** After changing files it shows, a member checks the page by itself. */
+  autoVerify: boolean;
+}
+
+export interface BrowserDevServers {
+  /** `.claude/launch.json`, when the project has one. */
+  configPath?: string;
+  /** Why it could not be read. */
+  problem?: string;
+  servers: BrowserDevServer[];
+}
+
+/** Where a link of the chat opens; none chosen yet: the first click asks. */
+export type BrowserLinkTarget = "pane" | "browser";
+
+export interface BrowserPreferences {
+  linkTarget?: BrowserLinkTarget;
+  /** Sign-ins and site data outlive the app. */
+  keepCookies: boolean;
+  /** Members on this computer get the browser tools. */
+  membersMayUse: boolean;
+  /** Sites members open without asking (hosts, with a port when not the usual one). */
+  allowedSites: string[];
+}
+
+export const DEFAULT_BROWSER_PREFERENCES: BrowserPreferences = { keepCookies: true, membersMayUse: true, allowedSites: [] };
+
+/** An element the User picked on a page, for the message being written. */
+export interface BrowserPickedElement {
+  conversationId: string;
+  url: string;
+  selector: string;
+  /** The element's own HTML, shortened. */
+  html: string;
+  /** A picture of it (JPEG data URL). */
+  image?: string;
+}
+
+/** A picture of the page standing in for it, at its place in the slot. */
+export interface BrowserStill {
+  image: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where the panel wants the page drawn, in the window's CSS pixels. */
+export interface BrowserSlot {
+  conversationId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Something of the app is drawn over the page: a still stands in for it. */
+  covered: boolean;
+}
+
+export type BrowserEvent =
+  | { type: "tabs"; state: BrowserChatState }
+  | { type: "servers"; conversationId: string; servers: BrowserDevServers }
+  | { type: "preferences"; preferences: BrowserPreferences }
+  /** A member opened a page in this chat: its panel comes up when nothing else is open there. */
+  | { type: "show"; conversationId: string }
+  /** A shortcut pressed while the page has the keyboard. */
+  | { type: "shortcut"; conversationId: string; shortcut: BrowserShortcut }
+  | { type: "picking"; conversationId: string; active: boolean }
+  | { type: "picked"; element: BrowserPickedElement };
+
+export type BrowserShortcut = "focus-address" | "toggle-panel" | "pick-element";
+
+export type BrowserCommand =
+  | { type: "new-tab"; url?: string }
+  | { type: "close-tab"; tabId: string }
+  | { type: "select-tab"; tabId: string }
+  /** What was typed in the address field, or a link: in the open tab, or in the tab that already shows it. */
+  | { type: "open"; address: string; reuseTab?: boolean }
+  | { type: "back" | "forward" | "reload" | "stop" | "open-outside" | "dev-tools" | "pick-element" | "cancel-pick" }
+  | { type: "viewport"; viewport?: BrowserViewport }
+  | { type: "color-scheme"; colorScheme?: BrowserColorScheme };
+
+export type BrowserServerCommand =
+  | { type: "start" | "stop"; name: string }
+  | { type: "stop-all" }
+  | { type: "auto-verify"; enabled: boolean }
+  /** Writes `.claude/launch.json` from what the project's package.json runs. */
+  | { type: "create-config" };
+
+export type BrowserPreferencesUpdate = Partial<Omit<BrowserPreferences, "allowedSites">> & {
+  allowSite?: string;
+  forgetSite?: string;
+};
+
+export const BROWSER_VIEWPORT_PRESETS: Record<"mobile" | "tablet", BrowserViewport> = {
+  mobile: { width: 375, height: 812, mobile: true },
+  tablet: { width: 768, height: 1024, mobile: false }
+};
+
+const LOCAL_HOST = /^(localhost|(?:[\w-]+\.)+localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/i;
+const IPV4_HOST = /^\d{1,3}(\.\d{1,3}){3}$/;
+/** `host`, `host:port`, then a path, a query or a hash. */
+const BARE_ADDRESS = /^(\[[\da-f:]+\]|[^\s/?#:[\]]+)(:\d{1,5})?([/?#].*)?$/i;
+
+export function isLocalHost(hostname: string): boolean {
+  return LOCAL_HOST.test(hostname);
+}
+
+function parsedUrl(value: string): URL | undefined {
+  try {
+    return new URL(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Addresses a tab may show. Everything else (`javascript:`, `data:`, an
+ *  app's own scheme) is not a page to open. */
+export function isBrowserPageUrl(url: string): boolean {
+  return /^(https?|file):$/.test(parsedUrl(url)?.protocol ?? "") || url === "about:blank";
+}
+
+/**
+ * What was typed in the address field, as a browser reads it: an address
+ * (https unless it is a local one, which dev servers serve over http), a
+ * file's path, else words to search for. Undefined for nothing or for an
+ * address no tab may show.
+ */
+export function browserAddress(input: string): string | undefined {
+  const text = input.trim();
+  if (!text) return undefined;
+  if (text === "about:blank") return text;
+  if (/^(https?|file):\/\//i.test(text)) {
+    const url = parsedUrl(text);
+    return url && isBrowserPageUrl(url.href) ? url.href : undefined;
+  }
+  if (/^\/[^/\s]/.test(text)) return parsedUrl(`file://${encodeURI(text).replace(/[?#]/g, encodeURIComponent)}`)?.href;
+  const bare = BARE_ADDRESS.exec(text);
+  const host = bare?.[1];
+  if (host && (isLocalHost(host) || IPV4_HOST.test(host) || bare[2] || /\.[a-z][a-z\d-]+$/i.test(host))) {
+    const url = parsedUrl(`${isLocalHost(host) || IPV4_HOST.test(host) ? "http" : "https"}://${text}`);
+    if (url) return url.href;
+  }
+  // `mailto:`, `javascript:` and the like are not words to search for.
+  if (/^[a-z][a-z\d+.-]*:\S/i.test(text)) return undefined;
+  return `https://www.google.com/search?q=${encodeURIComponent(text)}`;
+}
+
+/** The site of an address as permissions name it: its host without `www.`,
+ *  with the port when it is not the usual one. None without a host. */
+export function browserSite(url: string): string | undefined {
+  const parsed = parsedUrl(url);
+  return parsed && /^https?:$/.test(parsed.protocol) && parsed.host ? parsed.host.toLowerCase().replace(/^www\./, "") : undefined;
+}
+
+/** A site the User typed or a page's address, as the allowed list keeps it. */
+export function browserSiteFromInput(input: string): string | undefined {
+  const text = input.trim();
+  return browserSite(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+}
+
+/** How the panel and the cards write an address: without `https://`, `www.`
+ *  and a lone closing slash. */
+export function browserAddressLabel(url: string): string {
+  const parsed = parsedUrl(url);
+  if (!parsed) return url;
+  if (parsed.protocol === "file:") return decodeURIComponent(parsed.pathname);
+  if (!parsed.host) return url;
+  const rest = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  return `${parsed.host.replace(/^www\./, "")}${rest === "/" ? "" : rest}`;
+}

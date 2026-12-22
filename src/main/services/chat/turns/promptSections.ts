@@ -24,6 +24,7 @@ import { shortHash } from "../members/roleRuntime";
 import { participantRequestPromptForTarget } from "../requests/requestRecords";
 import { delimitedScriptMessage, scriptTriggerNotice } from "../store/historyText";
 import { chatAutoTitleEligibility } from "../store/titles";
+import type { ChatAppMcpGateway } from "../types";
 
 /** A message's nonce (ChatPromptBuildOptions.turnNonce): 8 hex characters,
  *  new for every message. */
@@ -382,7 +383,7 @@ export function mainSessionMemberRules(mainSessionHandle: string, askUser?: stri
 
 /** Decided by the member's chat and CLI (memberToolCapabilities), never by
  *  its role. */
-const MEMBER_TOOL_CAPABILITIES: ReadonlySet<ChatAppToolCapability> = new Set(["roles.manage", "permissions.prompt", "chat.title", "connectors.sign-in"]);
+const MEMBER_TOOL_CAPABILITIES: ReadonlySet<ChatAppToolCapability> = new Set(["roles.manage", "permissions.prompt", "chat.title", "connectors.sign-in", "browser.use"]);
 
 export function appToolCapabilitiesForRun(
   conversation: Conversation,
@@ -391,7 +392,9 @@ export function appToolCapabilitiesForRun(
   permissions: ChatAgentPermissions,
   /** Settings → General → New chats → "Any agent can start an Accord", as
    *  it is when the run starts (ChatAccord.accordFromAnySession). */
-  accordFromAnySession = false
+  accordFromAnySession = false,
+  /** memberHasBrowser, as the run starts. */
+  browser = false
 ): ChatAppToolCapability[] {
   const isMainSession = isMainSessionParticipant(conversation.metadata, participant.id);
   const capabilities = memberToolCapabilities(appToolCapabilitiesForRolePolicy(
@@ -410,7 +413,13 @@ export function appToolCapabilitiesForRun(
     agentMode: normalizeChatAgentMode(participant.agentMode),
     cliApprovals: permissions.cliApprovals === true
   });
-  return way.app ? [...capabilities, "questions.ask"] : capabilities;
+  return [...capabilities, ...(way.app ? ["questions.ask" as const] : []), ...(browser ? ["browser.use" as const] : [])];
+}
+
+/** The chat's browser is on the User's computer: a member on a machine has
+ *  none (docs/parity-requirements.md, open defects). */
+export function memberHasBrowser(appMcp: ChatAppMcpGateway | undefined, participant: Pick<ChatParticipant, "hostId">): boolean {
+  return appMcp?.offersBrowserTools?.() === true && !participant.hostId;
 }
 
 /** The tools a member's chat and CLI decide, on top of its rights (the
@@ -554,6 +563,13 @@ export function environmentAccessLines(saveWithoutAsking: boolean): string[] {
   return saveWithoutAsking
     ? [`${save} User lets you save a new variable without a card (status \`saved\`); replacing one, one she deleted, or a name that changes how programs start or which account they use still asks her on a card.`]
     : [`${save} Each save asks User on a card.`];
+}
+
+/** The chat's browser, part of the access of a member that has it. */
+export function browserAccessLines(browser: boolean): string[] {
+  return browser
+    ? ["Browser: this chat has a browser User sees beside it, and the `app_browser_*` tools drive it: open pages and the project's dev servers there, not with your shell. After you change files that a running dev server shows, check the page there yourself (its console, its text, a screenshot) before you say it works, unless its server is listed with `autoVerify` false."]
+    : [];
 }
 
 /** An Antigravity member on a Gemini API key runs agy in print mode, which
