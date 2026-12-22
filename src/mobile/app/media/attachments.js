@@ -128,7 +128,11 @@ function downloadFileFromBase64(dataBase64, mimeType, filename) {
   setTimeout(function () { URL.revokeObjectURL(url); }, 60_000);
 }
 
-/** The page elements she picked for her message on the computer (shared/pickedElements.ts). */
+/** Chips of the page elements she picked for her message on the computer (shared/pickedElements.ts). */
+export function pickedElementChips(entry) {
+  return pickedElementsOf(entry).map(pickedElementChip);
+}
+
 function pickedElementsOf(entry) {
   const shared = entry.author === "you" ? mobileSharedRules() : undefined;
   return shared && typeof shared.splitPickedElements === "function" ? shared.splitPickedElements(String(entry.content || "")).elements : [];

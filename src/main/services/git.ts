@@ -274,7 +274,7 @@ export class GitService {
   async searchRepoFiles(repoPath: string, query: string, limit = 50): Promise<RepoFileSearchResult[]> {
     const normalizedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     const normalizedQuery = projectFileQuery(query, process.platform).trim().toLowerCase();
-    const paths = await this.listRepoFiles(repoPath).catch(() => this.walkedFiles(repoPath));
+    const paths = await (await this.hasGitMarker(repoPath) ? this.listRepoFiles(repoPath) : this.walkedFiles(repoPath));
     const ranked = paths
       .map((filePath) => ({ path: filePath, score: this.repoFileSearchScore(filePath, normalizedQuery) }))
       .filter((item) => item.score < Number.POSITIVE_INFINITY)
@@ -378,7 +378,7 @@ export class GitService {
     return paths;
   }
 
-  /** A folder git lists no files of is walked, as its files tree is. What is typed next is looked for in the same list. */
+  /** A folder without git is walked, as its files tree is. What is typed next is looked for in the same list. */
   private walkedFiles(root: string): Promise<string[]> {
     if (this.walked?.root !== root || Date.now() - this.walked.at > WALKED_LIST_MS) {
       this.walked = { root, at: Date.now(), paths: walkProjectFiles(root).then(({ paths }) => paths) };

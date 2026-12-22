@@ -3,7 +3,10 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import { extractChatMentions } from "../../../shared/chatDeliveryPolicy";
 import { CHAT_FILE_MAX_ATTACHMENTS } from "../../../shared/chatAttachments";
-import { pickedElementLabel, splitPickedElements, withPickedElements } from "../../../shared/pickedElements";
+import type { ChatMessage } from "../../../shared/types";
+import { pairElementPictures, pickedElementLabel, splitPickedElements, withPickedElements } from "../../../shared/pickedElements";
+import { leaveForkedMessageInComposer } from "../../app/fork-message-draft";
+import { chatDraftKey, draftKey, storedDraft } from "../../app/composer-draft-store";
 import { pickedElementsOf, storedDraftImages, withPickedElementAttached, type PendingChatImage } from "../chat/use-chat-composer-images";
 
 const LINK = { url: "https://example.com/about?a=1", selector: "main > a:nth-of-type(2)", html: "<a href=\"/x\">Read <b>more</b> &amp; back</a>" };
@@ -48,4 +51,23 @@ test("a picked element goes without its picture where a file would not fit, and 
   assert.deepEqual(pickedElementsOf(add(full, "AAAA")).at(-1), LINK);
   assert.deepEqual(pickedElementsOf(add(add([]), "AAAA")).at(-1), { ...LINK, picture: "element-2.jpg" });
   assert.equal(storedDraftImages(add([])).length, 1, "kept with the draft");
+  const loading = full.map((image): PendingChatImage => ({ ...image, status: "loading", dataBase64: undefined }));
+  assert.deepEqual(pickedElementsOf(add(loading, "AAAA")).at(-1), LINK, "pictures still being read take their places");
+});
+
+test("each picture belongs to one element: a file the User attached under the same name stays hers", () => {
+  const [mine, hers] = [{ id: "a", filename: "element-1.jpg" }, { id: "b", filename: "element-1.jpg" }];
+  const picked = { ...LINK, picture: "element-1.jpg" };
+  assert.deepEqual(pairElementPictures([LINK, picked], [mine, hers]), { pairs: [{ element: LINK }, { element: picked, picture: mine }], others: [hers] });
+});
+
+test("a fork keeps the elements in the order they were picked, with a picture or without", () => {
+  const first = { ...LINK, selector: "#first" };
+  const second = { ...LINK, selector: "#second", picture: "element-2.jpg" };
+  const message = { id: "m", role: "user", content: withPickedElements("Make the first match the second", [first, second]), createdAt: "",
+    metadata: { imageAttachments: [{ id: "i", filename: "element-2.jpg", mimeType: "image/jpeg", sizeBytes: 3, width: 1, height: 1 }] } } as unknown as ChatMessage;
+  (globalThis as unknown as { window: unknown }).window = Object.assign(globalThis.window ?? {}, { consensus: { readChatAttachment: () => new Promise(() => undefined) } });
+  leaveForkedMessageInComposer("from", message, "fork");
+  const draft = storedDraft<PendingChatImage[]>(draftKey("images", chatDraftKey("fork")), []);
+  assert.deepEqual(draft.map((item) => item.element?.selector), ["#first", "#second"]);
 });

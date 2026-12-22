@@ -531,6 +531,7 @@ test("the queue's pencil on the phone: her message edited where it stands, held 
     ["Then the tests", "<button> Buy now", "localhost:3000/pricing"]);
   await press("u3", "is-edit");
   await app.waitFor(`${field("u3")}?.value === "Then the tests"`, "her words alone in the edit box");
+  assert.equal(await app.evaluate(`${editor("u3")}.querySelector(".message-file-chip.is-element").getBoundingClientRect().height > 0`), true, "with its chip");
   await typeIn("u3", "Then its tests");
   await press("u3", "is-save");
   const third = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "save" && op.messageId === "u3");

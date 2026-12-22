@@ -1,5 +1,5 @@
-import { splitPickedElements, type PickedElement } from "../../shared/pickedElements";
-import type { ChatMessage } from "../../shared/types";
+import { pairElementPictures, splitPickedElements, type PickedElement } from "../../shared/pickedElements";
+import type { ChatFileAttachment, ChatImageAttachment, ChatMessage } from "../../shared/types";
 import {
   chatMessageFileAttachments, chatMessageImageAttachments, chatMessageRepoFileMentions, chatMessageSkillMentions
 } from "../components/chat/chat-message-metadata";
@@ -28,26 +28,34 @@ export function leaveForkedMessageInComposer(sourceConversationId: string, messa
   return text ? text.length : undefined;
 }
 
+/** An attachment of the draft, and the message's one it is read from. */
+interface CopiedAttachment {
+  placeholder: PendingChatImage;
+  attachmentId?: string;
+}
+
+function toRead({ id, filename, mimeType, sizeBytes }: ChatImageAttachment | ChatFileAttachment, kind: "image" | "file", element?: PendingChatImage["element"]): CopiedAttachment {
+  return { attachmentId: id, placeholder: { id: crypto.randomUUID(), kind, filename, mimeType, sizeBytes, status: "loading", element } };
+}
+
 async function copyAttachments(conversationId: string, message: ChatMessage, elements: PickedElement[], key: string): Promise<void> {
-  const images = chatMessageImageAttachments(message);
-  const attachments = [
-    ...images.map((attachment) => ({ attachment, kind: "image" as const })),
-    ...chatMessageFileAttachments(message).map((attachment) => ({ attachment, kind: "file" as const }))
+  const { pairs, others } = pairElementPictures(elements, chatMessageImageAttachments(message));
+  const copied: CopiedAttachment[] = [
+    // In the order she picked them, those without a picture too.
+    ...pairs.map(({ element: { picture: _name, ...element }, picture }) =>
+      picture ? toRead(picture, "image", element) : { placeholder: withPickedElementAttached([], element)[0] }),
+    ...others.map((attachment) => toRead(attachment, "image")),
+    ...chatMessageFileAttachments(message).map((attachment) => toRead(attachment, "file"))
   ];
-  const placeholders = attachments.map(({ attachment, kind }): PendingChatImage => ({
-    id: crypto.randomUUID(), kind, filename: attachment.filename, mimeType: attachment.mimeType, sizeBytes: attachment.sizeBytes, status: "loading",
-    element: kind === "image" ? elements.find((element) => element.picture === attachment.filename) : undefined
-  }));
+  if (copied.length === 0) return;
   const update = (change: (current: PendingChatImage[]) => PendingChatImage[]): void =>
     setStoredDraft(key, change, NO_ATTACHMENTS, isEmptyDraftList, storedDraftImages);
-  const withoutPicture = elements.filter((element) => !images.some((image) => image.filename === element.picture));
-  if (placeholders.length + withoutPicture.length === 0) return;
-  update((current) => withoutPicture.reduce((items, { picture: _none, ...element }) => withPickedElementAttached(items, element), [...current, ...placeholders]));
-  await Promise.all(attachments.map(async ({ attachment, kind }, index) => {
-    const placeholder = placeholders[index];
-    const read = await window.consensus.readChatAttachment({ conversationId, attachmentId: attachment.id }).then(
+  update((current) => [...current, ...copied.map(({ placeholder }) => placeholder)]);
+  await Promise.all(copied.map(async ({ placeholder, attachmentId }) => {
+    if (!attachmentId) return;
+    const read = await window.consensus.readChatAttachment({ conversationId, attachmentId }).then(
       (result): PendingChatImage => ({ ...placeholder, dataBase64: result.dataBase64, status: "ready" }),
-      (): PendingChatImage => ({ ...placeholder, status: "error", error: `Could not copy this ${kind} from the message you forked from.` })
+      (): PendingChatImage => ({ ...placeholder, status: "error", error: `Could not copy this ${placeholder.kind} from the message you forked from.` })
     );
     // Removed meanwhile, or the chat deleted: not put back.
     update((current) => current.map((item) => item.id === placeholder.id ? read : item));

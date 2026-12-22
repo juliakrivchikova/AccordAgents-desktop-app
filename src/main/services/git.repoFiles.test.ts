@@ -122,6 +122,9 @@ test("searchRepoFiles lists a folder without git too, without what a project nev
     await writeFile(path.join(folder, "new.js"), "");
     service.forgetRepoFiles(folder);
     assert.deepEqual(await service.searchRepoFiles(folder, "new"), [{ path: "new.js" }]);
+    // A repository git cannot list is not walked: that would show what it ignores.
+    await mkdir(path.join(folder, ".git"));
+    await assert.rejects(service.searchRepoFiles(folder, "server"));
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

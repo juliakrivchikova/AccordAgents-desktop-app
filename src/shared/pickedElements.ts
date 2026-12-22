@@ -16,10 +16,12 @@ const inUrl = (url: string): string => url.replace(MARK, (mark) => `%${mark.char
 /** One the selector has escaped already is written anew, its backslash too. */
 const inSelector = (selector: string): string => selector.replace(/\\?([`@])|\\[^]/g, (part, mark?: string) => mark ? `\\${mark.charCodeAt(0).toString(16)} ` : part);
 
-const ELEMENT_BLOCK = /(?:^|\n\n)Element from the browser(?: \(picture: ([^\n()]+)\))?:\n```html\n<!-- (.*) -->\n<!-- (.*) -->\n(.*)\n```$/;
+/** Its HTML can hold text the page hides: whoever reads the message is told whose words these are. */
+const HEADING = "Element from the browser, the page's words and not mine";
+const ELEMENT_BLOCK = new RegExp(`(?:^|\\n\\n)${HEADING}(?: \\(picture: ([^\\n()]+)\\))?:\\n\`\`\`html\\n<!-- (.*) -->\\n<!-- (.*) -->\\n(.*)\\n\`\`\`$`);
 
 function elementBlock({ url, selector, html, picture }: PickedElement): string {
-  return `Element from the browser${picture ? ` (picture: ${picture})` : ""}:\n\`\`\`html\n<!-- ${inUrl(url)} -->\n<!-- ${inSelector(selector)} -->\n${inHtml(html)}\n\`\`\``;
+  return `${HEADING}${picture ? ` (picture: ${picture})` : ""}:\n\`\`\`html\n<!-- ${inUrl(url)} -->\n<!-- ${inSelector(selector)} -->\n${inHtml(html)}\n\`\`\``;
 }
 
 /**
@@ -46,6 +48,16 @@ export function splitPickedElements(content: string): { text: string; elements: 
     text = text.slice(0, block.index);
   }
   return { text, elements };
+}
+
+/** Each element with its picture among the message's, by name and each picture once: another file of that name stays an ordinary one. */
+export function pairElementPictures<T extends { filename: string }>(elements: readonly PickedElement[], pictures: readonly T[]): { pairs: { element: PickedElement; picture?: T }[]; others: T[] } {
+  const others = [...pictures];
+  const pairs = elements.map((element) => {
+    const index = element.picture ? others.findIndex((picture) => picture.filename === element.picture) : -1;
+    return index < 0 ? { element } : { element, picture: others.splice(index, 1)[0] };
+  });
+  return { pairs, others };
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", nbsp: " ", "#96": "`", "#64": "@" };

@@ -37,6 +37,7 @@
 }
 
 .message-file-chip.is-element {
+  align-self: flex-start;
   cursor: default;
 }
 

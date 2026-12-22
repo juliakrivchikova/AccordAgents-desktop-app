@@ -205,7 +205,8 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       current.setSelectedFileMentions(fileMentionsToSend);
       current.setSelectedSkillMentions(skillMentionsToSend);
       current.setSelectedPluginMentions(pluginMentionsToRestore);
-      current.setPendingImages(pendingImagesToSend);
+      // What she added while it was being sent stays after them.
+      current.setPendingImages((added) => [...pendingImagesToSend, ...added]);
       return false;
     }
     revokePendingImageUrls(pendingImagesToSend);

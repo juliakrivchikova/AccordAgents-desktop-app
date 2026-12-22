@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
-import type { PickedElement } from "../../../shared/pickedElements";
+import { pairElementPictures, type PickedElement } from "../../../shared/pickedElements";
 import type { ChatImageAttachment } from "../../../shared/types";
 import { AttachmentPanelContext, FilePanelOriginContext } from "../files/file-panel-context";
 import { formatBytes } from "./chat-format";
@@ -84,17 +84,18 @@ export function ChatImageAttachmentStrip(props: {
     else if (openAttachment && dataUrl) openAttachment(item);
     else setSelectedId(attachment.id);
   };
-  const elements = props.elements ?? NO_ELEMENTS;
-  const pictures = props.attachments.filter((attachment) => !elements.some((element) => element.picture === attachment.filename));
+  const unavailable = (attachment: ChatImageAttachment): void =>
+    setDataById((current) => ({ ...current, [attachment.id]: { error: "Image unavailable" } }));
+  const { pairs, others: pictures } = pairElementPictures(props.elements ?? NO_ELEMENTS, props.attachments);
 
   return (
     <>
-      {elements.length > 0 && (
+      {pairs.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Elements from the browser">
-          {elements.map((element, index) => {
-            const attachment = element.picture ? props.attachments.find((item) => item.filename === element.picture) : undefined;
+          {pairs.map(({ element, picture: attachment }, index) => {
             const picture = attachment && dataById[attachment.id]?.dataUrl;
-            return <PickedElementChip key={index} element={element} picture={picture} onOpen={picture ? () => open(attachment) : undefined} />;
+            return <PickedElementChip key={index} element={element} picture={picture}
+              onPictureError={attachment && (() => unavailable(attachment))} onOpen={picture ? () => open(attachment) : undefined} />;
           })}
         </div>
       )}
@@ -111,9 +112,7 @@ export function ChatImageAttachmentStrip(props: {
               key={attachment.id}
             >
               {imageData?.dataUrl ? (
-                <img src={imageData.dataUrl} alt={attachment.filename} onError={() => {
-                  setDataById((current) => ({ ...current, [attachment.id]: { error: "Image unavailable" } }));
-                }} />
+                <img src={imageData.dataUrl} alt={attachment.filename} onError={() => unavailable(attachment)} />
               ) : (
                 <ImageIcon size={18} aria-hidden />
               )}

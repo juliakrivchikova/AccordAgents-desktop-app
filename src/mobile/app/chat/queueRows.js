@@ -3,6 +3,7 @@ import { lineIcon } from "../base/icons.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { sendNowPressedRunIds, stopRequestedRunIds, stopRunFromPhone } from "../outbox/sending.js";
+import { pickedElementChips } from "../media/attachments.js";
 import { sessionsMessageOf, sessionsRules } from "../sessions/sessionsState.js";
 import { displayedMessageText } from "../text/messageText.js";
 
@@ -89,11 +90,12 @@ export function syncQueuedRow(item, entry) {
 
 function actionsLine(entry) {
   const { id, members } = entry.queued;
+  const words = displayedMessageText(entry.content, "you");
   const removing = members.length === 0 || members.some(function (member) { return stopRequestedRunIds.has(member.runId); });
   const line = document.createElement("div");
   line.className = "message-queued-actions";
   line.append(
-    queueButton("is-copy", lineIcon(COPY_ICON, 16), "Copy message", false, function () { return navigator.clipboard.writeText(displayedMessageText(entry.content, "you")); }, true),
+    queueButton("is-copy", lineIcon(COPY_ICON, 16), "Copy message", !words.trim(), function () { return navigator.clipboard.writeText(words); }, true),
     queueButton("is-edit", lineIcon(PENCIL_ICON, 16), "Edit", removing, function () { return startQueueEdit(selectedConversationId(), id, members, String(entry.content || "").trim()); }),
     queueButton("is-take-back", lineIcon(X_ICON, 16), "Remove from queue", removing, async function () {
       for (const member of members) await stopRunFromPhone(member.runId, undefined, { messageId: id, participantId: member.participantId });
@@ -167,7 +169,8 @@ function editorBox(edit, original) {
   hint.hidden = true;
   const actions = document.createElement("div");
   actions.className = "message-queued-editor-actions";
-  box.append(field, hint, actions);
+  // Its bubble is hidden meanwhile: the elements that go with her words are shown here.
+  box.append(field, ...pickedElementChips({ author: "you", content: edit.content || original }), hint, actions);
   requestAnimationFrame(function () {
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);

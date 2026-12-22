@@ -254,9 +254,9 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
-/** Those that count as the message's files: not one that failed, nor an element without a picture. */
+/** Those that count as the message's files, one still loading too: not one that failed, nor an element without a picture. */
 function validAttachments(images: PendingChatImage[]): PendingChatImage[] {
-  return images.filter((item) => item.status !== "error" && (!item.element || hasBytes(item)));
+  return images.filter((item) => item.status === "loading" || (item.status === "ready" && (!item.element || hasBytes(item))));
 }
 
 function totalSize(images: PendingChatImage[]): number {
