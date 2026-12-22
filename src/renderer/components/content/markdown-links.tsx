@@ -1,7 +1,8 @@
-import { createContext, useContext } from "react";
+import { Fragment, createContext, useContext } from "react";
 import { FilesIcon } from "@phosphor-icons/react";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
-import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
+import { ExternalLinkContext } from "../browser/external-link-context";
+import { artifactSummaryStatusLabel, artifactTextPieces } from "../../../shared/artifacts";
 
 // A clickable reference to another chat message. Authors write `[label](#msg:<id>)` (or a bare
 // `#msg:<id>`); we render a link that scrolls the referenced message into view and flashes it.
@@ -78,10 +79,18 @@ export function MessageLink({ messageId, label }: { messageId: string; label: st
 // The link always shows the artifact's CURRENT name (falling back to the authored
 // label if the artifact is unknown), while approval stays in the hover text. It
 // never embeds the artifact body. Activating it opens the artifact in the panel.
-export function ArtifactLink({ artifactId, label }: { artifactId: string; label?: string }): JSX.Element {
+export function ArtifactLink({ artifactId, label, inert }: { artifactId: string; label?: string; inert?: boolean }): JSX.Element {
   const artifacts = useContext(ArtifactsContext);
   const summary = artifacts?.byId.get(artifactId);
   const name = summary?.name ?? label ?? "artifact";
+  // Opening another document would drop an edit in progress: the name only.
+  if (inert) {
+    return (
+      <span className={`artifact-link chat-draft-artifact-token is-inert${summary ? "" : " artifact-link-unknown"}`} aria-disabled="true">
+        <FilesIcon size={15} aria-hidden /><span className="artifact-link-name">{name}</span>
+      </span>
+    );
+  }
   const title = summary
     ? `Open artifact "${summary.name}" · ${artifactSummaryStatusLabel(summary)}`
     : "Artifact reference";
@@ -102,32 +111,41 @@ export function ArtifactLink({ artifactId, label }: { artifactId: string; label?
   );
 }
 
-function openExternalLink(url: string): void {
-  void window.consensus.openExternal(url).catch((error) => {
-    console.error("Failed to open external link.", error);
-  });
+/** Plain text (a subject) as written, but for its document references,
+ *  which show as their links (inert: their names, not opening anything). */
+export function ArtifactLinkedText({ text, inert }: { text: string; inert?: boolean }): JSX.Element {
+  return (
+    <>
+      {artifactTextPieces(text).map((piece, index) => (
+        "artifactId" in piece
+          ? <ArtifactLink key={index} artifactId={piece.artifactId} label={piece.label} inert={inert} />
+          : <Fragment key={index}>{piece.text}</Fragment>
+      ))}
+    </>
+  );
 }
 
 export function ExternalLink({ url, label }: { url: string; label: string }): JSX.Element {
+  const open = useContext(ExternalLinkContext);
   return (
     <a
       className="message-link external-link"
       href={url}
       onClick={(event) => {
         event.preventDefault();
-        openExternalLink(url);
+        open(url, event.metaKey || event.ctrlKey ? "outside" : undefined);
       }}
       onAuxClick={(event) => {
         if (event.button !== 1) {
           return;
         }
         event.preventDefault();
-        openExternalLink(url);
+        open(url, "outside");
       }}
       onKeyDown={(event) => {
         if (event.key === " ") {
           event.preventDefault();
-          openExternalLink(url);
+          open(url);
         }
       }}
     >

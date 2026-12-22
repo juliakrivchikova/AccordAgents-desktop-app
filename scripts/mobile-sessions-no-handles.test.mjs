@@ -21,7 +21,9 @@ for (const key of ["mainSessionParticipantId", "chatView"]) {
 }
 
 const MAIN = member("main", { id: "p-main", roleConfigId: "main-session" });
-const DREW = member("drew", { id: "p-drew", kind: "codex-cli" });
+const DREW = member("drew", { id: "p-drew", kind: "codex-cli", model: "gpt-5.5", reasoningEffort: "high" });
+// On its CLI's default effort: the cards name it by its model alone.
+const ANA = member("ana", { id: "p-ana", kind: "codex-cli", model: "gpt-5.5" });
 const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
 const HANDLES = /(^|[^A-Za-z0-9_@./-])@(main|drew)\b/i;
 
@@ -45,8 +47,8 @@ function chatMessages() {
       metadata: { appMessageSource: "app_artifact_note", artifactEventId: "e-note" } },
     // An Accord the main session started, with the member.
     { id: "launch", role: "participant", participantId: MAIN.id, participantLabel: "@main", status: "done", createdAt: at(7),
-      content: ["@main /accord", "", "Subject:", "Pick the button colour", "", "Selected accord members: drew.",
-        "Run the accord skill for exactly those selected members and this subject."].join("\n"),
+      content: ["@main /accord", "", "Subject:", "Pick the button colour", "", "Selected accord members: drew, ana.",
+        "Run the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. The app has enabled request-members permission for you in this chat; the user can revoke it from your member controls."].join("\n"),
       metadata: { accordLaunchByMainSession: true } }
   ];
 }
@@ -71,7 +73,7 @@ test("a sessions-view chat names nobody by handle on the phone (failed replies, 
     await hub.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
-  await hub.createChat("conv-sessions", { title: "Login page", participants: [MAIN, DREW], createdAt: at(31),
+  await hub.createChat("conv-sessions", { title: "Login page", participants: [MAIN, DREW, ANA], createdAt: at(31),
     metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" }, messages: chatMessages() });
   // A chat made before the main session (its first member had another role): the classic view.
   await hub.createChat("conv-classic", { title: "Login page classic", participants: [{ ...MAIN, roleConfigId: "administrator" }, DREW], createdAt: at(31),
@@ -117,6 +119,9 @@ test("a sessions-view chat names nobody by handle on the phone (failed replies, 
   assert.doesNotMatch(shown.labels, HANDLES, shown.labels);
   assert.doesNotMatch(shown.list, /Main session/, "no label for the main session");
   assert.doesNotMatch(shown.list, /led by main|the main session/, "the Accord names the main session by nothing");
+  assert.equal(await app.evaluate(`[...document.querySelectorAll("#message-list .accord-launch-with .member-name-handle")].map((node) => node.textContent).join(", ")`),
+    // The test's computer publishes no model list: the model by its id.
+    "gpt-5.5 High, gpt-5.5", "the Accord's card names its members by the model they run on, as the desktop's cards do, not by their task");
   await app.waitFor(`document.querySelector('[data-card-id="card-cmd"]') !== null`, "the tool request's card");
   assert.match(await app.evaluate(`document.querySelector('[data-card-id="card-cmd"] .control-card-title').textContent`), /^Use Bash: echo @drew$/,
     "a command on a card is never reworded");

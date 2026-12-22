@@ -107,9 +107,13 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   with the places it knows (`namedOtherPlace`). Left out, or naming the main
   session's own place, nothing changes. Another place is never added
   silently: the call answers `pending_user_approval` and raises the card every
-  member addition shows ("wants to add a member", on the computer and the
-  phone), whose reason and summary say where the member would run and that it
-  is not where the main session runs (`Delegation.askForMember`); the task
+  member addition shows ("Asks to add a member" on the computer: the new
+  member's composer chips, model with its effort, permission mode and where it
+  runs, changed on the card with the same menus, nothing else, no role and no
+  form, the User's mockup of 2026-12-22, `ChatAppToolMemberAddition`; on the
+  phone its summary), whose summary says where the member would run and whose
+  line under the chips says it is not where the main session runs, from the
+  card's own Runs on choice (`Delegation.askForMember`); the task
   waits with the card (`ChatParticipantChangeRequest.delegation`). Approved,
   the member is added there, its task goes on the board and to it as to a
   member already in the chat (`Delegation.giveApprovedTask`), and its reply
@@ -121,9 +125,12 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   member that waits for the card starts clean, under a name no other waiting
   card has. Once she approved it, a member that cannot be added, or a task
   that cannot be given, is told to the main session in the thread that asked
-  (`Delegation.tellMain`), so it does not wait for a reply. The place is only
-  ever the app's own: it is kept on the card as raised (`withDelegationPlace`),
-  and no member's tool input places a member (`rosterRequests.ts` drops it).
+  (`Delegation.tellMain`), so it does not wait for a reply. The place is the
+  app's own or hers: the card's place as raised, or the one she chose on it,
+  and her card's mode stands too, Full Access included (`withHerCardChoices`);
+  no member's tool input places a member (`rosterRequests.ts` drops it). The
+  chat's line on her approval says where it runs, so the main session knows
+  when she moved it.
   The place's CLIs are checked before any card, wherever the main session
   runs: the computer publishes its places, each with its ready CLIs (its own,
   and those each machine reported), in the settings document of every machine
@@ -205,9 +212,18 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Approvals of members' commands still reach the User on the main timeline.
 - **Only the main session can start an Accord** (`app_chat_start_accord`); a
   member that needs one asks the main session. The User still can, as today.
-  Its subject is the User's question in her own words, verbatim, with at most
-  one line saying where the context is (this chat, an artifact link): no
-  retelling, requirements or instructions of its own (the User, 2026-12-19).
+  Its subject is the Accord's matter: the User's question in her own words,
+  verbatim and untranslated, when she asked one; when her message is an
+  instruction to the main session ("update the plan and make a new accord"),
+  what is being agreed, named plainly ("the plan"), never the instruction
+  itself. At most one line may say where the context is (this chat, an
+  artifact link): no retelling, requirements or instructions of its own (the
+  User, 2026-12-19, 2026-12-22). The Accord's document holds the thing agreed
+  itself, whole (a plan: the whole plan), never that another document or
+  another Accord's version is right; to update a document an Accord already
+  produced, the main session revises it and collects new signatures, or starts
+  a new Accord whose new document holds the whole updated text (the User,
+  2026-12-22).
   Settings → General → New chats → **Any agent can start an Accord** (off
   unless she turns it on; the User, 2026-11-26: one switch, as for
   compaction) gives every member of every chat the tool, whatever its role
@@ -425,7 +441,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     no used approval cards).
     When and what it approves is between the User and it: the app adds no
     rule. The app's own cards (rights, members, scheduled tasks, sign-ins)
-    stay the User's.
+    stay the User's. A member's site or dev server command in the chat's
+    browser asks by a permission card like its CLI's (`MemberAccess`), so
+    the main session answers those too.
   - It is woken, once per card, when a member doing its task (asked by it, or
     by a member doing one of its tasks) waits on such a card: a line in the
     task's thread with the card's choices (`MainApprovals.chatSaved`, on the
@@ -1225,7 +1243,12 @@ once, in the main session's text, which every CLI's main session gets.
     events the run already reports): thinking (brain), web search (globe),
     shell (terminal), file read (file), edit (pencil), any other tool
     (wrench). The classic view does the same, with its "Thinking" status
-    until the first words or step. A Claude Code member's reads, searches, listings, shell
+    until the first words or step. A member on a machine that has not taken
+    its turn yet has the wait as its live line, with the machine's icon:
+    "Waiting for Mac mini", or "Waiting for Mac mini · updating to <version>"
+    while the machine's program updates (the User, 2026-12-22;
+    `chat-machine-wait.ts`); its first step, words or status take that
+    line's place, and the wait never shows again for that reply. A Claude Code member's reads, searches, listings, shell
     commands and MCP calls in a row are folded into one row there, as its
     CLI folds them (the User, 2026-11-25; `claudeStepFold.ts`): how many of
     each ("Read 2 files, called accord_agents 4 times, ran 3 shell

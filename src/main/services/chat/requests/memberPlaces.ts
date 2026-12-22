@@ -2,6 +2,8 @@ import type { ChatParticipant, ChatParticipantChangeRequest, ChatPendingDelegati
 import type { MemberPlace } from "../../../../shared/subagentReadiness";
 import type { ChatTaskDelegationInput } from "../../../../shared/taskDelegationInput";
 import type { ChatAppMcpActor } from "../types";
+import { normalizeChatAgentMode } from "../../../../shared/agentPermissions";
+import { cloudRunSelection, type CloudRunSelection } from "../../../../shared/cloudRunPreparation";
 
 // Where the main session's new member runs (the User, 2026-12-20: «надо
 // выбирать свою же unless нет веской причины делать по другому, если все же
@@ -19,18 +21,46 @@ export function namedOtherPlace(main: Pick<ChatParticipant, "homeMachineId">, pl
   return (place.id ?? "") === (main.homeMachineId ?? "") ? undefined : place;
 }
 
-/** A delegation's card as she approves it: the place is the one the app chose
- *  when it raised the card, whatever the card's form sends. */
-export function withDelegationPlace(request: ChatParticipantChangeRequest, card: ChatParticipantChangeRequest): ChatParticipantChangeRequest {
-  const placed = card.delegation && card.operations[0]?.type === "add_new_participant_to_chat" ? card.operations[0].participant : undefined;
-  const [first, ...rest] = request.operations;
-  if (!placed || first?.type !== "add_new_participant_to_chat") return request;
-  return { ...request, operations: [{ ...first, participant: { ...first.participant, homeMachineId: placed.homeMachineId, cloudRun: placed.cloudRun } }, ...rest] };
+/** A member's card as she approves it: what the card shows is what she
+ *  chose. Its mode as the card has it, Full Access included: a tool's input
+ *  never asks for that (normalizeParticipantChangeRequest drops it), but the
+ *  card of a main session in its never-asking mode gives its member that
+ *  mode, and she may choose it on the card. On a delegation's card its place
+ *  too, the one she left or chose on it: no member's tool input places a
+ *  member, and without an answer of hers the place stays the one the app
+ *  chose when it raised the card. */
+export function withHerCardChoices(request: ChatParticipantChangeRequest, card: ChatParticipantChangeRequest, answer: unknown): ChatParticipantChangeRequest {
+  const chosen = newParticipantsOf(answer ?? card);
+  return {
+    ...request,
+    operations: request.operations.map((operation, index) => {
+      if (operation.type !== "add_new_participant_to_chat") return operation;
+      const raw = chosen[index];
+      const fullAccess = raw && normalizeChatAgentMode(raw.agentMode) === "full-access";
+      const placed = card.delegation && index === 0 && card.operations[0]?.type === "add_new_participant_to_chat" ? placeOf(raw ?? card.operations[0].participant) : undefined;
+      return { ...operation, participant: { ...operation.participant, ...(fullAccess ? { agentMode: "full-access" as const } : {}), ...(placed ?? {}) } };
+    })
+  };
 }
 
-/** A place as the User's card says it. */
+function newParticipantsOf(request: unknown): Array<Record<string, unknown> | undefined> {
+  const operations = request && typeof request === "object" ? (request as { operations?: unknown }).operations : undefined;
+  return Array.isArray(operations) ? operations.map((operation) => {
+    const participant = operation && typeof operation === "object" && (operation as { type?: unknown }).type === "add_new_participant_to_chat"
+      ? (operation as { participant?: unknown }).participant : undefined;
+    return participant && typeof participant === "object" ? participant as Record<string, unknown> : undefined;
+  }) : [];
+}
+
+function placeOf(participant: object): { homeMachineId?: string; cloudRun?: CloudRunSelection } {
+  const record = participant as Record<string, unknown>;
+  const homeMachineId = typeof record.homeMachineId === "string" && record.homeMachineId.trim() ? record.homeMachineId.trim() : undefined;
+  return { homeMachineId, cloudRun: cloudRunSelection(record.cloudRun) };
+}
+
+/** A place as the card's summary and the main session's refusals say it (impersonal). */
 export function placeLabel(place: MemberPlace): string {
-  return place.id ? `the machine "${place.name}"` : "your computer";
+  return place.id ? `the machine "${place.name}"` : "the computer";
 }
 
 /** What of a delegation waits on her card: its task, and the turn that asked. */

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { CaretRightIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { Fold } from "@/components/ui/fold";
 import { Spinner } from "@/components/ui/spinner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ACCORD_NEEDS_AGENT_LINE, ACCORD_NEEDS_AGENT_SETUP_LINE } from "../../../shared/accordCandidates";
@@ -173,9 +174,11 @@ function SubagentRow(props: {
         {!provider.offList && !provider.needsSignIn && <SubagentAddMember provider={provider} onAdded={props.onMemberAdded} />}
         {!provider.offList && <ChatSubagentSettings provider={provider} />}
       </div>
-      {props.open && (provider.rows.length > 0
-        ? <ul className="chat-agent-list chat-subagent-sessions">{provider.rows.map(props.renderRow)}</ul>
-        : <p className="chat-subagent-none">{provider.offList ? "Not in this thread's agents any more." : "No tasks yet."}</p>)}
+      <Fold open={props.open} className="chat-side-fold-body">
+        {() => provider.rows.length > 0
+          ? <ul className="chat-agent-list chat-subagent-sessions">{provider.rows.map(props.renderRow)}</ul>
+          : <p className="chat-subagent-none">{provider.offList ? "Not in this thread's agents any more." : "No tasks yet."}</p>}
+      </Fold>
     </div>
   );
 }

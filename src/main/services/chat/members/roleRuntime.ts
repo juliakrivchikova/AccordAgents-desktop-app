@@ -81,8 +81,12 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  the context is (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 43: Codex members reach
  *  Chrome through node_repl, else offer Playwright (codexBrowserInstructions).
  *  44: a new member runs where the main session runs; another place, or its
- *  Manage members ask, goes through User's card (DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 44;
+ *  Manage members ask, goes through User's card (DEFAULT_MAIN_SESSION_INSTRUCTIONS).
+ *  45: page elements User picked come in a PAGE block (messageDeliveryInstructions).
+ *  46: an Accord's subject is its matter, never User's instruction; an agreed
+ *  document is updated by revising it or by a new Accord whose document holds
+ *  the whole text (DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 46;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

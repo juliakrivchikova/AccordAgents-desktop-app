@@ -283,8 +283,8 @@ export class MachineAutoUpgradeService {
     this.inFlight.add(id);
     this.log("machines.auto-upgrade.start", { machineId: id, running, desktop: this.options.desktopVersion, upgrade, power, resume });
     const release = this.options.holdTurns?.(id, upgrade
-      ? `updating the runtime to ${this.options.desktopVersion}; the turn starts when the update is done`
-      : "setting up automatic stop on the machine; the turn starts when that is done");
+      ? `updating to ${this.options.desktopVersion}`
+      : "setting up automatic stop");
     try {
       const result = await this.options.upgrade({
         machineId: id,

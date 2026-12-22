@@ -34,7 +34,7 @@ test("a member's … menu restarts it as the classic roster does: idle only, not
   assert.deepEqual(memberSettingsActions({ ...base, participant: { id: "p-3", kind: "gemini-cli", hostId: "host-google" }, status: "idle" }), [],
     "Antigravity on a Gemini API key starts a process per message: nothing to restart");
   assert.deepEqual(memberSettingsActions({ ...base, status: "idle", sessionId: "3f9c2b1e" }).map((action) => action.label), ["Restart", "Copy session ID"]);
-  const waiting = memberSettingsActions({ ...base, status: "idle", restartStatus: { runId: "r-9", message: "Waiting for machine Box", waiting: true } });
+  const waiting = memberSettingsActions({ ...base, status: "idle", restartStatus: { runId: "r-9", message: "Waiting for Box", waiting: true } });
   assert.equal(waiting[0]!.label, "Stop restarting");
   waiting[0]!.onSelect();
   assert.deepEqual(stops, ["r-9"]);

@@ -33,6 +33,7 @@ export interface IconButtonProps
   // a surface so they stay readable; everything else is a bare icon.
   floating?: boolean;
   tooltip?: React.ReactNode;
+  tooltipSide?: "top" | "bottom";
   pressed?: boolean;
 }
 
@@ -48,6 +49,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
     tone = "default",
     floating = false,
     tooltip,
+    tooltipSide = "bottom",
     pressed,
     className,
     type = "button",
@@ -82,7 +84,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
   return (
     <Tooltip>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent side="bottom">{tooltip}</TooltipContent>
+      <TooltipContent side={tooltipSide}>{tooltip}</TooltipContent>
     </Tooltip>
   );
 });

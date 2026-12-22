@@ -1,5 +1,5 @@
 import type {
-  AppArtifactToolHandler, AppChatAttachmentExportHandler, AppChatAttachmentListHandler, AppChatAttachmentReadHandler,
+  AppArtifactToolHandler, AppBrowserTools, AppChatAttachmentExportHandler, AppChatAttachmentListHandler, AppChatAttachmentReadHandler,
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
@@ -46,6 +46,7 @@ export class ToolHandlers {
   memoryToolHandler?: AppMemoryToolHandler;
   taskToolHandler?: AppTaskToolHandler;
   urgentAlertToolHandler?: AppUrgentAlertToolHandler;
+  browserTools?: AppBrowserTools;
   scriptApiHandler?: ScriptApiHandler;
 
   setRosterChangeHandler(handler: AppRosterChangeHandler): void {
@@ -187,6 +188,10 @@ export class ToolHandlers {
 
   setEnvironmentToolHandler(handler: AppEnvironmentToolHandler | undefined): void {
     this.environmentToolHandler = handler;
+  }
+
+  setBrowserTools(tools: AppBrowserTools): void {
+    this.browserTools = tools;
   }
 
   setScriptApiHandler(handler: ScriptApiHandler | undefined): void {

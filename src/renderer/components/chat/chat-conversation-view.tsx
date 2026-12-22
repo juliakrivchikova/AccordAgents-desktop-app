@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
-import { ArrowDownIcon } from "@phosphor-icons/react";
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
 import { ApprovalLinkContext } from "../tasks/task-card-links";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
-import { IconButton, useSidePanelWidth } from "../primitives";
+import { useSidePanelWidth } from "../primitives";
 import { ChatMemberWaitLabelsContext } from "./chat-roster-status";
 import { ChatSessionsPresentationContext } from "./chat-member-mark";
 import { ChatCompactionRightContext } from "./chat-compaction-right";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ArtifactNoteProgressContext } from "./chat-artifact-note-card";
 import { ChatAccordDockSlot } from "./chat-accord-dock";
+import { ChatAnsweredCardsProvider } from "./chat-answered-cards";
+import { ChatJumpToLatest } from "./chat-jump-to-latest";
 import { ChatAwaitingDockSlot } from "./chat-awaiting-dock";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-panel-context";
 import { ChatConversationTimeline } from "./chat-conversation-timeline";
 import { CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY } from "../../lib/chat-split-sizing";
-import { useSidePanelMotion } from "./use-side-panel-motion";
+import { useSidePanelMotion } from "../../lib/use-panel-motion";
 import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { ChatViewHeaderContext } from "./chat-view-switch";
 import type { ChatPanelMessageContext } from "./chat-sessions-right-panel";
@@ -152,19 +153,24 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     onRespondToAppToolApproval: stableAppToolApproval
   };
 
-  // The right side's panels, kept on screen while they slide out (useSidePanelMotion).
-
-  const rightSide = useSidePanelMotion(hasThread || showArtifactsPanel ? (
-    <ChatViewRightSide
-      chat={props}
-      model={model}
-      showArtifactsPanel={showArtifactsPanel}
-      panelWidth={panelWidth}
-      panelMessageContext={panelMessageContext}
-      stopRuns={stopRuns}
-      sendThreadDraft={sendThreadDraft}
-    />
-  ) : null);
+  // The right side's panels, kept on screen while they slide out. The view is
+  // one per chat, so a panel restored with its chat does not slide.
+  const rightSide = useSidePanelMotion({
+    view: viewport.viewRef,
+    scope: "chat",
+    slidesOut: !showArtifactsPanel || artifacts.fileTarget?.kind !== "browser",
+    content: hasThread || showArtifactsPanel ? (
+      <ChatViewRightSide
+        chat={props}
+        model={model}
+        showArtifactsPanel={showArtifactsPanel}
+        panelWidth={panelWidth}
+        panelMessageContext={panelMessageContext}
+        stopRuns={stopRuns}
+        sendThreadDraft={sendThreadDraft}
+      />
+    ) : null
+  });
 
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
@@ -172,7 +178,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     <ChatMembersWaitingForUserContext.Provider value={held.members}><ChatQueueEditContext.Provider value={queueEditor}>
     <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
-      <ArtifactsContext.Provider value={artifacts.context}>
+      <ArtifactsContext.Provider value={artifacts.context}><ChatAnsweredCardsProvider items={awaitingItems}>
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
       <LocalFileLinkContext.Provider value={localFileOpen.localFileLinkContext}>
@@ -253,9 +259,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
                 onOpenInPanel={sessionsChrome.openAccord}
                 panelLaunchId={panel?.kind === "accord" ? panel.launchId : undefined}
               >
-                {!viewport.isStuckToBottom && topLevelMessages.length > 0 && (
-                  <IconButton className="chat-jump-to-latest" floating label="Jump to latest" icon={ArrowDownIcon} onClick={viewport.scrollToChatBottom} />
-                )}
+                <ChatJumpToLatest shown={!viewport.isStuckToBottom && topLevelMessages.length > 0} onClick={viewport.scrollToChatBottom} />
               </ChatAccordDockSlot>
             </ChatAwaitingDockSlot>
             <ChatViewMainComposer
@@ -306,7 +310,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </LocalFileLinkContext.Provider>
       </AccordLinesContext.Provider>
       </ArtifactNoteProgressContext.Provider>
-      </ArtifactsContext.Provider>
+      </ChatAnsweredCardsProvider></ArtifactsContext.Provider>
     </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>
     </ChatQueueEditContext.Provider></ChatMembersWaitingForUserContext.Provider>

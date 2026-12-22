@@ -5,7 +5,7 @@ import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRun
 import type { ChatSkillMention } from "./skills";
 import type { SessionInsertKind, SessionInsertsMode } from "./sessionTransfer";
 
-export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in";
+export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in" | "browser.use";
 
 export interface ChatStaleRunRecovery {
   runId?: string;
@@ -51,6 +51,16 @@ export interface AgentMcpServerReport {
    *  needs-auth, pending). */
   status?: string;
   /** How many tools the CLI listed for it, when it listed them. */
+  toolCount?: number;
+  /** The plugin that brought the server, when the CLI names it. */
+  plugin?: string;
+  /** The services one server stands for: Codex puts every app connected in
+   *  ChatGPT behind its single `codex_apps`. */
+  apps?: AgentMcpAppReport[];
+}
+
+export interface AgentMcpAppReport {
+  name: string;
   toolCount?: number;
 }
 

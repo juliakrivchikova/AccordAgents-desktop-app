@@ -16,7 +16,7 @@ import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { MarkdownText } from "../content/markdown-text";
 import { avatarForChatParticipant } from "./chat-avatars";
-import { ChatMemberMark } from "./chat-member-mark";
+import { ChatMemberMark, useChatSessionsPresentation } from "./chat-member-mark";
 import { formatChatTime } from "./chat-format";
 import { APP_ROSTER_REQUEST_CHANGE_TOOL, CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, chatApprovalKeyboardAction, chatApprovalShowsGenericSkip, chatCodexApprovalRequest, chatCodexApprovalShowsCancel, chatParticipantChangeRequest, chatParticipantRequestApprovalRequest, chatPermissionChangeRequest, chatRoleChangeRequest, chatRoleParticipantChangeRequest, chatSelfCompactionRequest, chatToolPermissionRequest, participantProviderLabel } from "./chat-conversation-data";
 import { chatCodexApprovalShowsCompactResult } from "./chat-codex-approval-presentation";
@@ -40,6 +40,7 @@ import { acpApprovalCli } from "../../../shared/codexApproval";
 import { ChatApprovalOptions, type ChatApprovalOption } from "./chat-approval-options";
 import { ChatApprovalScopeNotes } from "./chat-approval-scope-notes";
 import { ChatAppToolMemberRemovalOperation, ChatAppToolMemberRemovalResult, memberRemovalOptions, memberRemovalQuestion } from "./chat-app-tool-member-removal";
+import { addsNewMembersOnly, ChatAppToolMemberAddition, ChatAppToolMemberAdditionReason } from "./chat-app-tool-member-addition";
 
 /** Scheduled-script proposals, Settings → Environment saves, connector sign-ins, compaction
  *  requests, Claude Code's plan approvals and the CLIs' own questions have their own cards;
@@ -113,6 +114,9 @@ function GenericChatAppToolApprovalCard(props: {
   const effectiveRoleRequest = effectiveCombinedRequest?.roleRequest ?? (roleRequest ? roleDraft ?? roleRequest : undefined);
   const effectiveParticipantChange = effectiveCombinedRequest?.participantRequest ?? (participantChange ? participantDraft ?? participantChange : undefined);
   const reviewChange = Boolean(effectiveCombinedRequest || effectiveRoleRequest || effectiveParticipantChange);
+  // A chat with a main session asks to add a member with the composer's chips only (the User, 2026-12-22).
+  const sessionsView = useChatSessionsPresentation();
+  const memberAddition = sessionsView && !effectiveCombinedRequest && addsNewMembersOnly(effectiveParticipantChange) ? effectiveParticipantChange : undefined;
   const readOnly = props.approval.status !== "pending";
   const options: ChatApprovalOption[] = codexRequest
     ? codexRequest.options.map((option) => ({
@@ -161,7 +165,7 @@ function GenericChatAppToolApprovalCard(props: {
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
           <strong>{queuedDecision.approve ? "Approval saved" : "Refusal saved"}</strong>
-          <p>Waiting for machine {queuedDecision.machineName} to confirm the decision.</p>
+          <p>Waiting for {queuedDecision.machineName} to confirm the decision.</p>
         </div>
       </section>
     );
@@ -239,12 +243,12 @@ function GenericChatAppToolApprovalCard(props: {
       <div className="chat-app-tool-approval-body">
         <div className="chat-app-tool-approval-meta">
           {requesterName && <strong>{requesterName}</strong>}
-          {requester && <span className="message-provider">{reviewChange ? "Proposes changes for your approval" : participantProviderLabel(requester.kind, requester.hostLabel)}</span>}
+          {requester && <span className="message-provider">{memberAddition ? "Asks to add a member" : reviewChange ? "Proposes changes for your approval" : participantProviderLabel(requester.kind, requester.hostLabel)}</span>}
           <span className="message-when">{formatChatTime(props.approval.createdAt)}</span>
         </div>
         <div className={`chat-app-tool-approval-panel ${rosterApproval ? "is-roster-request" : ""} ${reviewChange ? "is-review-change" : ""}`}>
           {rosterApproval && <div className="chat-app-tool-approval-eyebrow">Member request</div>}
-          {reviewChange && (
+          {reviewChange && !memberAddition && (
             <div className="chat-app-tool-review-header">
               <div className="chat-app-tool-review-chip">
                 <SparkleIcon size={13} aria-hidden />
@@ -298,6 +302,8 @@ function GenericChatAppToolApprovalCard(props: {
               savedParticipants={props.savedParticipants}
               onChange={setRoleDraft}
             />
+          ) : memberAddition ? (
+            <ChatAppToolMemberAddition request={memberAddition} hosts={props.cliProviderHosts ?? []} disabled={props.submitting} onChange={setParticipantDraft} />
           ) : effectiveParticipantChange ? (
             <ChatAppToolParticipantChangeOperation
               request={effectiveParticipantChange}
@@ -318,7 +324,7 @@ function GenericChatAppToolApprovalCard(props: {
             </div>
           )}
           </fieldset>
-          {approvalReason(props.approval, effectiveCombinedRequest) && !effectiveRoleRequest && !codexRequest && (
+          {memberAddition ? <ChatAppToolMemberAdditionReason request={memberAddition} mainSession={requester} /> : approvalReason(props.approval, effectiveCombinedRequest) && !effectiveRoleRequest && !codexRequest && (
             <div className="chat-app-tool-approval-reason">
               <MarkdownText content={approvalReason(props.approval, effectiveCombinedRequest) ?? ""} />
             </div>

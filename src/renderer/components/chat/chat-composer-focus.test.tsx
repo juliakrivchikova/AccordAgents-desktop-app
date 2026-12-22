@@ -9,10 +9,13 @@ import { createRoot } from "react-dom/client";
 
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { chatDraftKey, draftKey, storedDraft } from "../../app/composer-draft-store";
 import { composerCaret, requestComposerFocus, takeComposerFocusRequest } from "../../app/composer-focus-request";
 import { ResizableTextarea } from "../primitives";
 import { ChatComposer, type ChatComposerProps } from "./chat-composer";
+import { addPickedElementToChat } from "../browser/picked-element-draft";
 import { insertFileMentionAt } from "./chat-composer-draft-utils";
+import type { PendingChatImage } from "./use-chat-composer-images";
 
 const noop = (): void => undefined;
 // The bridge answers nothing; its subscriptions hand back a way to stop.
@@ -212,6 +215,24 @@ test("while its member works, Enter sends and waits, Cmd+Enter sends now, and En
     await render({ draft: "Hello", sendNow, onSend: () => false });
     await key({ metaKey: true });
     assert.deepEqual(did.splice(0), [], "a message that was not sent interrupts nothing");
+  } finally {
+    await composer.unmount();
+  }
+});
+
+test("a send that fails gives back its elements and keeps the one picked meanwhile", async () => {
+  const composer = mount();
+  const pick = (selector: string): Promise<void> => act(async () => addPickedElementToChat({ conversationId: "chat-fail", url: "https://example.com/", selector, html: "<p>" }));
+  const picked = (): (string | undefined)[] => storedDraft<PendingChatImage[]>(draftKey("images", chatDraftKey("chat-fail")), []).map((item) => item.element?.selector);
+  let fail = (): void => undefined;
+  try {
+    await pick("#sent");
+    await composer.render(composerProps({ conversationId: "chat-fail", draftKey: chatDraftKey("chat-fail"), draft: "Hello", onSend: () => new Promise((resolve) => { fail = () => resolve(false); }) }));
+    await act(async () => { composer.field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    assert.deepEqual(picked(), [], "on its way");
+    await pick("#meanwhile");
+    await act(async () => { fail(); });
+    assert.deepEqual(picked(), ["#sent", "#meanwhile"]);
   } finally {
     await composer.unmount();
   }

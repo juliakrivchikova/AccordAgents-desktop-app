@@ -6,6 +6,7 @@ import type { SpeechToTextService } from "../services/speechToText";
 import type { CloudRunPreparationService } from "../services/cloudRunPreparation";
 import type { BrowserWindow, Tray } from "electron";
 import type { TerminalService } from "../terminal/terminalService";
+import type { BrowserService } from "../services/browser/browserService";
 import type { ArtifactClient } from "../services/artifactClient";
 import type { ArtifactStore } from "../services/artifactStore";
 import type { ScriptService } from "../services/scripts";
@@ -100,6 +101,8 @@ export interface DesktopApp {
   chatSearchService: ChatSearchService;
   cliImportService: CliImportService;
   terminalService: TerminalService;
+  /** The browser in the chats' right panel and the projects' dev servers. */
+  browserService: BrowserService;
   quitConfirmation: QuitConfirmation;
   workspaceFileResolver: WorkspaceFileResolver;
   localFileOpenerService: LocalFileOpenerService;

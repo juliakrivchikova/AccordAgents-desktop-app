@@ -10,7 +10,7 @@ import type {
 import { CHAT_PROVIDER_NATIVE_ALLOWED_TOOL_MAX_LENGTH } from "../../../../shared/agentPermissions";
 import { APP_TOOL_PERMISSION_TOOL } from "../../appMcp";
 import {
-  CHAT_TOOL_PERMISSION_EDIT_TOOLS, chatToolPermissionCoveredByScopes, chatToolPermissionIsScoped, chatToolPermissionScope
+  browserPermissionUse, CHAT_TOOL_PERMISSION_EDIT_TOOLS, chatToolPermissionCoveredByScopes, chatToolPermissionIsScoped, chatToolPermissionScope
 } from "../../../../shared/toolPermissionScope";
 import { chatAppToolApprovalPolicies, chatAppToolApprovals, isToolPermissionRequest } from "./approvalRecords";
 import { normalizePermissionChangeReason } from "./permissionGrants";
@@ -165,7 +165,8 @@ function toolPermissionInputPreview(value: unknown, depth = 0): unknown {
 
 function toolPermissionSummary(request: ChatToolPermissionRequest): string {
   const reason = request.reason ? `: ${request.reason}` : "";
-  return `Use ${request.toolName}${reason}`;
+  const use = browserPermissionUse(request.toolName, request.toolInput) ?? `use ${request.toolName}`;
+  return `${use[0]!.toUpperCase()}${use.slice(1)}${reason}`;
 }
 
 export function toolPermissionApprovalForOccurrence(

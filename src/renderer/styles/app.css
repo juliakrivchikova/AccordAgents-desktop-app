@@ -2,6 +2,7 @@
 
 @import "./app-foundation.css";
 @import "./app-theme.css";
+@import "./motion.css" layer(components);
 @import "./views/shell.css" layer(components);
 @import "./views/chat-search.css" layer(components);
 @import "./views/ui-controls.css" layer(components);

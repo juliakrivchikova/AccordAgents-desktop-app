@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { formatContextUsageLabel } from "../../../../shared/agentContext";
@@ -58,7 +58,7 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
   const contextLeft = contextUsage ? `${Math.max(0, Math.min(100, 100 - contextUsage.percentage))}% left` : undefined;
 
   return (
-    <HoverCard.Root
+    <HoverCard
       open={hoverOpen && !menuOpen}
       onOpenChange={(open) => {
         // While the menu is open the card stays shut and is not armed to come
@@ -71,7 +71,7 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
       openDelay={500}
       closeDelay={60}
     >
-      <HoverCard.Trigger asChild>
+      <HoverCardTrigger asChild>
         <span className="plan-usage-anchor">
           <ComposerMenu
             testId="chat-plan-usage"
@@ -97,13 +97,11 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
             )}
           </ComposerMenu>
         </span>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content side={hoverSide} align={hoverSide === "left" ? "center" : "end"} sideOffset={8} collisionPadding={8} className="chat-agent-card plan-usage-card"
-          data-testid="chat-plan-usage-card">
-          <PlanUsageCard usage={usage} contextLabel={contextLabel} now={now} reading={showChecking} failed={failure} />
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+      </HoverCardTrigger>
+      <HoverCardContent side={hoverSide} align={hoverSide === "left" ? "center" : "end"} sideOffset={8} collisionPadding={8} className="chat-agent-card plan-usage-card"
+        data-testid="chat-plan-usage-card">
+        <PlanUsageCard usage={usage} contextLabel={contextLabel} now={now} reading={showChecking} failed={failure} />
+      </HoverCardContent>
+    </HoverCard>
   );
 };

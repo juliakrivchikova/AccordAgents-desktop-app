@@ -750,6 +750,10 @@ export abstract class AcpAgentProcess {
     if (this.turn !== turn) return;
     const next = turn.handover && !turn.handover.ended ? turn.handover : undefined;
     this.turn = next;
+    // What still runs ends in that turn: its last update may name neither the tool nor the site it opened.
+    for (const [id, call] of turn.activity) {
+      if (call.status !== "completed" && call.status !== "failed") next?.activity.set(id, call);
+    }
     next?.activate();
   }
 

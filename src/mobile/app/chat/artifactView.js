@@ -118,7 +118,7 @@ function showSubject(name, subjectText, signers) {
   box.classList.toggle("is-only-signers", !subject);
   box.classList.toggle("is-complete", signers.length > 0 && signed === signers.length);
   box.querySelector(".note-band-head").hidden = text.hidden = !subject;
-  text.textContent = subject;
+  text.replaceChildren(...artifactLinkedText(subject));
   text.classList.remove("is-expanded");
   pill.hidden = !signers.length;
   pill.textContent = "Signed " + signed + "/" + signers.length;
@@ -132,6 +132,16 @@ function showSubject(name, subjectText, signers) {
   more.hidden = true;
   more.textContent = "Show all";
   requestAnimationFrame(function () { more.hidden = !subject || text.scrollHeight <= text.clientHeight + 1; });
+}
+
+/** Plain text (a subject) as written, but for its document references,
+ *  which show as their links (shared artifactTextPieces). */
+export function artifactLinkedText(text) {
+  const shared = mobileSharedRules();
+  const pieces = shared && typeof shared.artifactTextPieces === "function" ? shared.artifactTextPieces(String(text || "")) : [{ text: String(text || "") }];
+  return pieces.map(function (piece) {
+    return piece.artifactId ? artifactLinkElement(piece.artifactId, piece.label) : document.createTextNode(piece.text);
+  });
 }
 
 /** A reference to a document in a message, `[label](#artifact:<id>)` or a

@@ -12,7 +12,7 @@ import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
   combinedRequestsNote, compactedSkillRestatePromptSection, compactionAccessLines, handleWritingLines,
   initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand, participantPermissionPolicy,
-  participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines,
+  participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines, browserAccessLines,
   selectedSkillEndStatus, skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
 } from "./promptSections";
 import type { ChatModules } from "../modules";
@@ -54,6 +54,8 @@ interface ChatPromptBuildOptions {
   agentMode: ChatAgentMode;
   permissions: ChatAgentPermissions;
   saveEnvironmentWithoutAsking?: boolean;
+  /** ChatMemberAccess.browser. */
+  browser?: boolean;
   promptContextBlock?: string;
   memoryIndexBlock?: string;
   moveNoteBlock?: string;
@@ -679,6 +681,7 @@ export class TurnPrompt {
       ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id), participant.kind),
       ...scheduledTaskAccessLines(participant.kind, options.agentMode, options.permissions),
       ...environmentAccessLines(options.saveEnvironmentWithoutAsking === true),
+      ...browserAccessLines(options.browser === true),
       ...collaboration
     ].filter(Boolean).join("\n");
   }

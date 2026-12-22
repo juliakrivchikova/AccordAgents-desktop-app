@@ -214,6 +214,9 @@ process.stdin.on("data", (chunk) => {
       if (text.includes("CHECKPOINT_AFTER")) { send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; setTimeout(() => checkpoint(sid), 30); continue; }
       if (text.includes("QUIET")) continue; // at work on it, nothing shown yet
       if (text.includes("SLOW_CHECKPOINT")) { checkpoint(sid); if (text.includes("TWICE")) late = { sid, at: null }; } // auto-compacted early (TWICE: again before the next)
+      const browse = { toolCallId: "browse", name: "mcp_playwright_browser_navigate" }; // completed without its arguments
+      if (text.includes("BROWSE")) update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...browse, rawInput: { url: "https://a.dev/" } });
+      if (text.includes("LOADED")) update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...browse });
       if (text.includes("SLOW")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } }); continue; }
       const ask = Object.keys(asks).find((word) => text.includes(word));
       update(sid, { sessionUpdate: "agent_message_chunk", messageId: "step-1", content: { type: "text", text: "Hello" } });

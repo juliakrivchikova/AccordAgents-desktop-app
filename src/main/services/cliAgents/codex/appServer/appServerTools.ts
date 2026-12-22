@@ -1,6 +1,8 @@
-import { normalizeAgentToolSurface, type AgentMcpServerReport, type AgentToolSurface } from "../../../../../shared/agentToolSurface";
+import { CODEX_APPS_SERVER, normalizeAgentToolSurface, type AgentMcpServerReport, type AgentToolSurface } from "../../../../../shared/agentToolSurface";
+import type { AgentMcpAppReport } from "../../../../../shared/types";
 import type { ParticipantRunResult } from "../../../providers";
 import { asRecord, stringField } from "../../runs/records";
+import { codexMcpServerStatus } from "./appServerMcpSignIn";
 import type { AppServerModules } from "./modules";
 
 /** How long one server's status may take: Codex answers it from the thread's
@@ -11,23 +13,40 @@ const READ_WAIT_MS = 1_000;
 
 interface ThreadToolsState {
   statuses: Map<string, string>;
+  /** Counts the changes of `statuses`: a server that started again is ready
+   *  as before, but may have other tools, so equal statuses prove nothing. */
+  revision: number;
+  /** The plugin that brought a server, as Codex said while it was ready: a
+   *  server that then fails or is signed out is still that plugin's. */
+  plugins: Map<string, string>;
   surface?: AgentToolSurface;
-  /** The status snapshot `surface` was built for. */
-  surfaceFor?: string;
-  /** The status snapshot whose detail read succeeded for every ready server. */
-  readFor?: string;
+  /** The revision `surface` was built for. */
+  surfaceFor?: number;
+  /** The revision whose detail read succeeded for every ready server. */
+  readFor?: number;
   reading?: Promise<void>;
 }
 
-function statusKey(statuses: ReadonlyMap<string, string>): string {
-  return JSON.stringify([...statuses].sort(([left], [right]) => left.localeCompare(right)));
+function codexApps(tools: readonly unknown[]): AgentMcpAppReport[] {
+  const counts = new Map<string, number>();
+  for (const tool of tools) {
+    const name = stringField(asRecord(asRecord(tool)?._meta) ?? {}, "connector_name");
+    if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].sort(([left], [right]) => left.localeCompare(right)).map(([name, toolCount]) => ({ name, toolCount }));
 }
 
-function startupSurface(statuses: ReadonlyMap<string, string>): AgentToolSurface | undefined {
-  if (statuses.size === 0) return undefined;
-  const mcpServers: AgentMcpServerReport[] = [...statuses]
+/** What the startup state alone says of a server. */
+function startupReport(state: ThreadToolsState, name: string, status: string): AgentMcpServerReport {
+  const plugin = state.plugins.get(name);
+  return { name, status, ...(plugin ? { plugin } : {}) };
+}
+
+function startupSurface(state: ThreadToolsState): AgentToolSurface | undefined {
+  if (state.statuses.size === 0) return undefined;
+  const mcpServers = [...state.statuses]
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([name, status]) => ({ name, status }));
+    .map(([name, status]) => startupReport(state, name, status));
   return normalizeAgentToolSurface({ source: "codex-cli", updatedAt: new Date().toISOString(), mcpServers });
 }
 
@@ -50,13 +69,15 @@ export class AppServerTools {
     const params = asRecord(record.params) ?? {};
     const threadId = stringField(params, "threadId");
     const name = stringField(params, "name");
-    const status = stringField(params, "status");
+    // "failed" alone would hide that a sign-in, not the server, ran out.
+    const status = stringField(params, "failureReason") === "reauthenticationRequired" ? "authenticationRequired" : stringField(params, "status");
     if (!threadId || !name || !status) return;
     let state = this.threads.get(threadId);
     if (!state) {
-      state = { statuses: new Map() };
+      state = { statuses: new Map(), revision: 0, plugins: new Map() };
       this.threads.set(threadId, state);
     }
+    if (state.statuses.get(name) !== status) state.revision += 1;
     state.statuses.set(name, status);
     const mainThread = this.server.thread?.threadId;
     if (!mainThread || mainThread === threadId) this.startRead(threadId, state);
@@ -90,43 +111,55 @@ export class AppServerTools {
         if (timer) clearTimeout(timer);
       });
     }
-    const surface = state.surface && state.surfaceFor === statusKey(state.statuses)
-      ? state.surface
-      : startupSurface(state.statuses);
+    const surface = state.surface && state.surfaceFor === state.revision ? state.surface : startupSurface(state);
     return surface ? { ...result, toolSurface: surface } : result;
   }
 
   private startRead(threadId: string, state: ThreadToolsState): void {
     if (state.statuses.size === 0 || state.reading) return;
-    const key = statusKey(state.statuses);
-    if (state.readFor === key || [...state.statuses.values()].includes("starting")) return;
-    const reading = this.read(threadId, state, key).finally(() => {
+    const revision = state.revision;
+    if (state.readFor === revision || [...state.statuses.values()].includes("starting")) return;
+    const reading = this.read(threadId, state, revision).finally(() => {
       if (state.reading === reading) state.reading = undefined;
-      if (statusKey(state.statuses) !== key) this.startRead(threadId, state);
+      if (state.revision !== revision) this.startRead(threadId, state);
     });
     state.reading = reading;
   }
 
-  private async read(threadId: string, state: ThreadToolsState, key: string): Promise<void> {
+  private async read(threadId: string, state: ThreadToolsState, revision: number): Promise<void> {
     const snapshot = [...state.statuses].sort(([left], [right]) => left.localeCompare(right));
     const servers: AgentMcpServerReport[] = [];
     let complete = true;
     for (const [name, status] of snapshot) {
       if (status !== "ready") {
-        servers.push({ name, status });
+        servers.push(startupReport(state, name, status));
         continue;
       }
       const answer = await this.server.connection.sendRequest("mcpServerStatus/list",
         { threadId, serverName: name, detail: "toolsAndAuthOnly" }, SERVER_STATUS_TIMEOUT_MS).catch(() => undefined);
       const entry = asRecord((asRecord(answer)?.data as unknown[] | undefined)?.[0]);
-      if (!entry) complete = false;
-      const toolCount = entry ? Object.keys(asRecord(entry.tools) ?? {}).length : undefined;
-      servers.push({ name, status: (entry && stringField(entry, "runtimeStatus")) || status, ...(toolCount ? { toolCount } : {}) });
+      if (state.revision !== revision) return;
+      if (!entry) {
+        complete = false;
+        servers.push(startupReport(state, name, status));
+        continue;
+      }
+      const tools = Object.values(asRecord(entry.tools) ?? {});
+      const plugin = stringField(entry, "pluginId");
+      if (plugin) state.plugins.set(name, plugin);
+      else state.plugins.delete(name);
+      const apps = name === CODEX_APPS_SERVER ? codexApps(tools) : [];
+      servers.push({
+        name,
+        status: codexMcpServerStatus(name, entry, status).status,
+        ...(tools.length ? { toolCount: tools.length } : {}),
+        ...(plugin ? { plugin } : {}),
+        ...(apps.length ? { apps } : {})
+      });
     }
-    if (statusKey(state.statuses) !== key) return;
     state.surface = normalizeAgentToolSurface({ source: "codex-cli", updatedAt: new Date().toISOString(), mcpServers: servers });
-    state.surfaceFor = key;
+    state.surfaceFor = revision;
     // A server Codex did not answer for is asked again with the next turn's end.
-    if (complete) state.readFor = key;
+    if (complete) state.readFor = revision;
   }
 }

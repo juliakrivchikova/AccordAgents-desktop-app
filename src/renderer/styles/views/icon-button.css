@@ -19,7 +19,14 @@ button.aa-icon-button {
   cursor: pointer;
   transition:
     background-color var(--ui-duration-fast) var(--ui-ease-out),
-    color var(--ui-duration-fast) var(--ui-ease-out);
+    color var(--ui-duration-fast) var(--ui-ease-out),
+    scale var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+/* `scale`, not `transform`: some places position the button by its transform.
+   One that opens a menu stands still under it. */
+button.aa-icon-button:active:not(:disabled, [aria-haspopup]) {
+  scale: 0.94;
 }
 
 button.aa-icon-button[data-size="xs"] {

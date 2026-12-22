@@ -140,6 +140,8 @@ function stopWhatEndsWithTheApp(desktopApp: DesktopApp): void {
   const stops: Array<() => unknown> = [
     // Every shell in the terminal panel gets its hangup.
     () => desktopApp.terminalService.shutdown(),
+    // The dev servers the browser started end with it, and its tabs are written down.
+    () => desktopApp.browserService.quit(),
     // The speech model leaves memory with the app (its engine would also
     // stop on its own once the app is gone).
     () => desktopApp.speechToTextService.shutdown(),

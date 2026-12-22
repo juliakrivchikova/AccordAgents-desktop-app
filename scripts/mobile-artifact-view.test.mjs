@@ -99,6 +99,21 @@ test("a document opens from its link and its card, at its current version", { ti
   assert.equal((await opened()).unsigned, false, "does not mark its rationale as not signed");
   assert.equal((await opened()).subject, null, "and with no signers and a subject that only repeats the name, has no subject band");
 
+  // A subject that points to another document shows that document's link,
+  // never its markup, and the link opens it.
+  const pointing = (await act("artifact.create", "user", { name: "Second round", content: "# The plan, whole",
+    subject: `The plan\nContext: version 2 of [the plan](#artifact:${artifactId})` })).summary.id;
+  await hub.addMessages("conv-doc", [{ id: "m-pointing", role: "participant", participantId: taylor.id, participantLabel: "@taylor", status: "done",
+    createdAt: new Date().toISOString(), content: `[Second round](#artifact:${pointing})` }]);
+  await app.evaluate(`document.getElementById("artifact-close").click()`);
+  await app.waitFor(`document.querySelectorAll("#message-list .artifact-link").length === 4`, "the new reference is a link");
+  await app.evaluate(`document.querySelectorAll("#message-list .artifact-link")[3].click()`);
+  await app.waitFor(`document.getElementById("artifact-title").textContent === "Second round" && !document.getElementById("artifact-subject").hidden`, "the pointing document opens");
+  assert.equal((await opened()).subject.text, "The plan\nContext: version 2 of the plan");
+  assert.equal(await app.evaluate(`document.querySelectorAll("#artifact-subject-text .artifact-link").length`), 1, "the reference is a link");
+  await app.evaluate(`document.querySelector("#artifact-subject-text .artifact-link").click()`);
+  await app.waitFor(`document.getElementById("artifact-title").textContent === "Plan" && document.getElementById("artifact-state").textContent.startsWith("v2")`, "the link in the subject opens the document it names");
+
   await app.evaluate(`document.getElementById("back-to-chats").click()`);
   await app.waitFor(`document.getElementById("artifact-view").hidden`, "leaving the chat closes it");
 });

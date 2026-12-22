@@ -5,6 +5,8 @@
  * - Bash: the command's prefix, one for each command of a compound command
  *   (`Bash(mkdir:*)`; "Yes, and don't ask again for mkdir and date commands").
  * - WebFetch: the domain (`WebFetch(domain:example.com)`).
+ * - Browser (a page of the chat's browser, app_browser_*): the site, as the
+ *   browser names it (browserSite), without a port.
  * - File edits (Edit, Write, NotebookEdit): the folder: the member's working
  *   folder for a file in it, else the file's own folder.
  * - Any other tool (WebSearch, an MCP tool): the tool itself, as the CLI's
@@ -18,10 +20,15 @@
  * chat" option: it is asked each time.
  */
 
+import { browserSite } from "./browser";
+
 export type ChatToolPermissionScope =
   | { kind: "commands"; prefixes: string[] }
   | { kind: "domain"; domain: string }
   | { kind: "folder"; path: string };
+
+/** How a card names the chat's browser (src/shared/browser.ts). */
+export const BROWSER_PERMISSION_TOOL = "Browser";
 
 export const CHAT_TOOL_PERMISSION_EDIT_TOOLS: readonly string[] = ["Edit", "Write", "NotebookEdit", "MultiEdit"];
 
@@ -65,7 +72,7 @@ const PROTECTED_FILE_NAMES = new Set([
 /** Whether this tool's "for this chat" answer is scoped (Bash, WebFetch,
  *  file edits); another tool's covers the tool. */
 export function chatToolPermissionIsScoped(toolName: string): boolean {
-  return toolName === "Bash" || toolName === "WebFetch" || CHAT_TOOL_PERMISSION_EDIT_TOOLS.includes(toolName);
+  return toolName === "Bash" || toolName === "WebFetch" || toolName === BROWSER_PERMISSION_TOOL || CHAT_TOOL_PERMISSION_EDIT_TOOLS.includes(toolName);
 }
 
 /** What "for this chat" would cover for this request; undefined when the
@@ -81,8 +88,8 @@ export function chatToolPermissionScope(
     const prefixes = typeof input.command === "string" ? commandPrefixes(input.command) : undefined;
     return prefixes ? { kind: "commands", prefixes } : undefined;
   }
-  if (toolName === "WebFetch") {
-    const domain = typeof input.url === "string" ? urlDomain(input.url) : undefined;
+  if (toolName === "WebFetch" || toolName === BROWSER_PERMISSION_TOOL) {
+    const domain = requestDomain(toolName, input);
     return domain ? { kind: "domain", domain } : undefined;
   }
   if (CHAT_TOOL_PERMISSION_EDIT_TOOLS.includes(toolName)) {
@@ -120,8 +127,8 @@ export function chatToolPermissionCoveredByScopes(
       return prefixes.some((prefix) => prefixCovers(prefix, segment.words));
     });
   }
-  if (toolName === "WebFetch") {
-    const domain = typeof input.url === "string" ? urlDomain(input.url) : undefined;
+  if (toolName === "WebFetch" || toolName === BROWSER_PERMISSION_TOOL) {
+    const domain = requestDomain(toolName, input);
     return Boolean(domain) && scopes.some((scope) => scope.kind === "domain" && scope.domain === domain);
   }
   if (CHAT_TOOL_PERMISSION_EDIT_TOOLS.includes(toolName)) {
@@ -153,10 +160,25 @@ export function chatToolPermissionScopeOptionLabel(scope: ChatToolPermissionScop
 
 /** What a saved rule covers, for the chat's system line ("Allowed @x to run
  *  mkdir commands for this chat."). */
-export function chatToolPermissionScopeSummary(scope: ChatToolPermissionScope): string {
+export function chatToolPermissionScopeSummary(toolName: string, scope: ChatToolPermissionScope): string {
   if (scope.kind === "commands") return `run ${listed(scope.prefixes)} commands`;
-  if (scope.kind === "domain") return `fetch from ${scope.domain}`;
+  if (scope.kind === "domain") return toolName === BROWSER_PERMISSION_TOOL ? browserUse(scope.domain) : `fetch from ${scope.domain}`;
   return `edit files in ${scope.path}`;
+}
+
+/** What a request to use the chat's browser asks for ("use example.com in
+ *  the browser"); undefined for any other tool. Allowed once, it holds until
+ *  the member's reply ends: a page is used in many calls. */
+export function browserPermissionUse(toolName: string, toolInput: unknown): string | undefined {
+  if (toolName !== BROWSER_PERMISSION_TOOL) return undefined;
+  const page = browserPermissionPage(toolName, toolInput);
+  return browserUse((page && browserSite(page)) ?? "a page");
+}
+
+/** The page such a request is about. */
+export function browserPermissionPage(toolName: string, toolInput: unknown): string | undefined {
+  const { url } = (toolInput ?? {}) as { url?: unknown };
+  return toolName === BROWSER_PERMISSION_TOOL && typeof url === "string" ? url : undefined;
 }
 
 /** A scope as stored, or undefined when it is not one. */
@@ -356,6 +378,18 @@ function listed(items: string[]): string {
 }
 
 // --- domains and folders --------------------------------------------------------
+
+function browserUse(site: string): string {
+  return `use ${site} in the browser`;
+}
+
+function requestDomain(toolName: string, input: Record<string, unknown>): string | undefined {
+  if (typeof input.url !== "string") return undefined;
+  if (toolName !== BROWSER_PERMISSION_TOOL) return urlDomain(input.url);
+  // Another port is another site, which a domain alone does not name.
+  const site = browserSite(input.url);
+  return site && !site.includes(":") ? site : undefined;
+}
 
 function urlDomain(url: string): string | undefined {
   try {

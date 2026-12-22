@@ -36,10 +36,13 @@ export { nativeGoalObjective, parseNativeGoalCommand } from "./nativeGoalCommand
 // title (the User, 2026-10-29).
 // The sessions view's access, in each CLI's own terms: the same modes and
 // words in the phone's New chat sheet as in the computer's picker.
+export { MEMBER_DEFAULT_EFFORT_LABEL } from "./memberEffectiveRuntime";
 export { accessConfirmation, applyChatAccessOptionById, chatAccessModeSet, chatAccessOptions, confirmsBeforeChoosing, currentChatAccessId, defaultChatAccessOption, FULL_ACCESS_CONFIRMATION, selectedChatAccessOption, startChatAccessOption } from "./chatAccessModes";
 export { runsOnThisComputerOnly, THIS_COMPUTER_ONLY_REASON } from "./chatParticipantHome";
 export { newChatIntro, newChatLeadStart, newChatMainSessionFor, newChatMemberFitsProject, newChatMetadata, newChatParticipants, newChatPickedMembers, newChatTitle } from "./newChat";
 export { chatAttachmentExtension, normalizeChatFileFilename } from "./chatAttachments";
+// The page elements picked for a message are chips, not the code in its text.
+export { pickedElementLabel, splitPickedElements, withPickedElements } from "./pickedElements";
 // The list row of a chat the phone started, as the server will list it.
 export { mobileChatGroupLabel, mobileSnippet } from "./mobileChatRow";
 // An artifact note becomes a card on the timeline: the same reading of the
@@ -49,6 +52,8 @@ export { artifactNoteActorLabel, artifactNoteVerb, parseArtifactNoteCard } from 
 export { artifactNoteProgressById } from "./artifactNoteProgress";
 // A document opened on the phone: read from the server, shown by the desktop's rules.
 export { artifactReading } from "./artifactReading";
+// A subject's document references shown as links, by the desktop's rule.
+export { artifactTextPieces } from "./artifacts";
 export { HUB_ARTIFACT_PATH } from "./hubOps";
 // The message that starts an Accord becomes a card on the timeline: the same
 // reading of the launch prompt on the desktop and the phone.

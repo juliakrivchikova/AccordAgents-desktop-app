@@ -1,6 +1,7 @@
 import { memo, useState, type ReactNode } from "react";
-import { ArrowBendUpLeftIcon, CaretDownIcon, CaretRightIcon, HammerIcon } from "@phosphor-icons/react";
+import { ArrowBendUpLeftIcon, CaretRightIcon, HammerIcon } from "@phosphor-icons/react";
 
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import {
   SESSIONS_REPLIED_SUMMARY, SESSIONS_WORK_STATUS_LABELS, sessionsDelegationSummary, type SessionsReplyEntry, type SessionsTaskEntry, type SessionsWorkStatus
 } from "../../../shared/mainSessionView";
@@ -42,13 +43,15 @@ export const ChatWorkedFold = memo(function ChatWorkedFold(props: {
       {toggle ? (
         <button type="button" className="chat-worked-fold-toggle" aria-expanded={open} onClick={toggle}>
           <span>{label}</span>
-          {open ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
+          <FoldCaret />
         </button>
       ) : (
         <span className="chat-worked-fold-toggle is-static">{label}</span>
       )}
       {props.turn}
-      {hasTasks && open && <ChatDelegationRows entries={props.entries} participants={props.participants} onOpenTask={props.onOpenTask} />}
+      <Fold open={hasTasks && open} motion="fade" className="min-w-0">
+        <ChatDelegationRows entries={props.entries} participants={props.participants} onOpenTask={props.onOpenTask} />
+      </Fold>
     </div>
   );
 });

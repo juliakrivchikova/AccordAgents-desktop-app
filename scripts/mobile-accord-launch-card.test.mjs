@@ -39,7 +39,7 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
   const taylor = member("taylor");
   const drew = member("drew");
   await hub.createChat("conv-accord", { title: "Accord", participants: [taylor, drew], messages: [
-    userMessage("u-new", 31, launch("Pick the launch shape.\nKeep it to one short round.", "drew, gera")),
+    userMessage("u-new", 31, launch("Pick the launch shape.\nKeep it to one short round, as in [the notes](#artifact:notes-1).", "drew, gera")),
     userMessage("u-old", 32, launch("Old wording", "drew", "participants")),
     userMessage("u-plain", 33, "@taylor /accord please look at this"),
     { id: "m-1", role: "participant", participantId: taylor.id, participantLabel: "@taylor", content: "Starting.", status: "done", createdAt: at(34) }
@@ -71,7 +71,8 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
     "a launch is a card, opens its thread like the message did, and carries the Start Accord glyph"
   );
   assert.equal(fresh.title, "Pick the launch shape.");
-  assert.equal(fresh.body, "Keep it to one short round.");
+  assert.equal(fresh.body, "Keep it to one short round, as in the notes.", "a document the subject points to shows as its link, not as markup");
+  assert.equal(await app.evaluate(`document.querySelector('#message-list .accord-launch-body .artifact-link[data-open-artifact="notes-1"]')?.textContent ?? null`), "the notes");
   assert.deepEqual(fresh.handles, ["@taylor", "@drew", "@gera"]);
   assert.equal(fresh.avatars, 3, "every member named has a picture, a removed one its stand-in");
   assert.equal(fresh.status, await pageClock(at(31)));

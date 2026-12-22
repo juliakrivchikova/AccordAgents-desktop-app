@@ -1,3 +1,5 @@
+import { useTabSlide } from "@/components/ui/use-tab-slide";
+
 /** The Settings filter strip (Environment, Memory, Machines): a few tabs in
  *  one track, the chosen one raised. */
 export function SettingsFilterTabs<T extends string>(props: {
@@ -7,8 +9,9 @@ export function SettingsFilterTabs<T extends string>(props: {
   onSelect: (key: T) => void;
   testId: string;
 }): JSX.Element {
+  const track = useTabSlide<HTMLDivElement>(props.selected);
   return (
-    <div className="roles-filter-tabs" aria-label={props.label}>
+    <div ref={track} className="roles-filter-tabs" aria-label={props.label}>
       {props.tabs.map((tab) => (
         <button
           type="button"

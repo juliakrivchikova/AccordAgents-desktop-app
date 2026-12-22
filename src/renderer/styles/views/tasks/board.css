@@ -97,7 +97,7 @@
 
 /* A task open in the drawer: the columns keep their width, the board
    scrolls under it (mockup v5, 04 and 06). */
-.tasks-board-main:has(.tasks-board-drawer) .tasks-board-column {
+.tasks-board-main:has(.tasks-board-drawer):not([data-side-panel-motion="closing"]) .tasks-board-column {
   flex-shrink: 0;
 }
 
@@ -359,6 +359,27 @@
   min-width: 0;
   min-height: 0;
   background: var(--ui-bg-panel);
+}
+
+/* Opened and closed as the chat's right side (layout.css). */
+.tasks-board-main[data-side-panel-motion] {
+  overflow: clip;
+}
+
+.tasks-board-main[data-side-panel-motion="opening"] > .tasks-board-drawer {
+  --ui-motion-x: 24px;
+  animation: ui-enter var(--ui-duration-slow) var(--ui-ease-out);
+}
+
+.tasks-board-main[data-side-panel-motion="closing"] > .tasks-board-drawer {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 0 auto;
+  width: var(--tasks-board-drawer-width);
+  border-left: 1px solid var(--ui-border-subtle);
+  pointer-events: none;
+  --ui-motion-x: 24px;
+  animation: ui-exit var(--ui-duration-base) var(--ui-ease-out) forwards;
 }
 
 .tasks-board-drawer-head {

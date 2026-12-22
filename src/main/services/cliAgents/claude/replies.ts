@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { normalizeAgentToolSurface, type AgentToolSurface } from "../../../../shared/agentToolSurface";
 import { claudeContextWindowFromResult, claudeMainThreadContext } from "../../cliContextUsage";
 import {
-  CLAUDE_TOOLS_WITHOUT_ROW, claudeToolActivity, mcpServerToolPrefix, type ClaudeToolActivityContext, type CliToolActivity
+  CLAUDE_TOOLS_WITHOUT_ROW, claudeToolActivity, mcpServerToolPrefix, mcpToolParts, type ClaudeToolActivityContext, type CliToolActivity
 } from "../../cliToolActivity";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./constants";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
 import { claudeToolPlanOp, claudeToolResultPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import type { ReportedFileEdit } from "../../../../shared/fileChanges";
+import type { ChatOpenedSite } from "../../../../shared/types";
+import { sitesOpenedByMcpCall } from "../../openedSiteCalls";
 import type { StructuredPatchHunk } from "diff";
 import { asRecord, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentOutputCallback, CliAgentReplyStart, CliAgentWarmOptions } from "../types";
@@ -248,6 +250,7 @@ export function claudeWarmTextBlockStarted(event: unknown): boolean {
 export function emitClaudeToolRows(onOutput: CliAgentOutputCallback | undefined, event: unknown, toolContext: ClaudeToolActivityContext): void {
   for (const planOp of claudePlanOps(event)) onOutput?.({ kind: "tool", text: "", planOp });
   for (const fileEdit of claudeFileEdits(event)) onOutput?.({ kind: "tool", text: "", fileEdit });
+  for (const openedSite of claudeOpenedSites(event, toolContext)) onOutput?.({ kind: "tool", text: "", openedSite });
   for (const call of claudeToolCalls(event, toolContext)) {
     emitLiveOutput(onOutput, "tool", `${call.label}\n`, undefined, {
       activityKind: call.kind,
@@ -304,6 +307,31 @@ export function claudeFileEdits(event: unknown): ReportedFileEdit[] {
   if (!Array.isArray(result.structuredPatch)) return [];
   const hunks = result.structuredPatch.filter(isPatchHunk);
   return hunks.length === result.structuredPatch.length ? [{ path: filePath, edit: { kind: "hunks", hunks } }] : [];
+}
+
+/** The sites opened by the browser calls this event answers; the calls it
+ *  makes are remembered until then. A call that failed or was refused opened
+ *  nothing. */
+export function claudeOpenedSites(event: unknown, toolContext: ClaudeToolActivityContext): ChatOpenedSite[] {
+  const record = asRecord(event);
+  const content = record && (asRecord(record.message) ?? record).content;
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((item) => {
+    const block = asRecord(item);
+    if (!block) return [];
+    if (stringField(block, "type") === "tool_use") {
+      const id = stringField(block, "id");
+      const call = mcpToolParts(stringField(block, "name") ?? "");
+      const sites = call ? sitesOpenedByMcpCall(call.server, call.tool, block.input) : [];
+      if (id && sites.length > 0) (toolContext.openingSites ??= new Map()).set(id, sites);
+      return [];
+    }
+    const answered = stringField(block, "tool_use_id") ?? "";
+    const sites = toolContext.openingSites?.get(answered);
+    if (!sites) return [];
+    toolContext.openingSites?.delete(answered);
+    return block.is_error === true ? [] : sites;
+  });
 }
 
 function isPatchHunk(value: unknown): value is StructuredPatchHunk {
@@ -363,6 +391,34 @@ export function noteClaudeToolContext(record: Record<string, unknown>, toolConte
     toolContext.mcpServerNames = names;
   }
   toolContext.toolSurface = claudeToolSurface(record) ?? toolContext.toolSurface;
+}
+
+/** The report with each server as the CLI's `mcp_status` says it is now: its
+ *  state, and its tools once it is connected. */
+export function claudeToolSurfaceNow(surface: AgentToolSurface, response: Record<string, unknown>, updatedAt = new Date().toISOString()): AgentToolSurface {
+  const live = new Map<string, Record<string, unknown>>();
+  for (const item of Array.isArray(response.mcpServers) ? response.mcpServers : []) {
+    const record = asRecord(item);
+    const name = record && stringField(record, "name");
+    if (name) live.set(name, record);
+  }
+  return normalizeAgentToolSurface({
+    ...surface,
+    updatedAt,
+    mcpServers: surface.mcpServers.map((server) => {
+      const record = live.get(server.name);
+      if (!record) return server;
+      const { toolCount: before, ...rest } = server;
+      const status = stringField(record, "status") ?? server.status;
+      // A server that is not connected any more has no tools to count.
+      const toolCount = status === "connected" ? (Array.isArray(record.tools) ? record.tools.length : before) : undefined;
+      return { ...rest, status, ...(toolCount ? { toolCount } : {}) };
+    })
+  }) ?? surface;
+}
+
+export function claudeHasPendingServers(surface: AgentToolSurface | undefined): boolean {
+  return surface?.mcpServers.some((server) => server.status === "pending") ?? false;
 }
 
 /** `system/init` as a tool report: its own tools by name, and each MCP

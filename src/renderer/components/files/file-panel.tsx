@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, KeyboardEventHandler, ReactNode } from "react";
 import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { fileBasename } from "../../../shared/filePreview";
@@ -29,9 +29,13 @@ export function PanelFrame(props: {
   closeLabel?: string;
   status?: string;
   actions?: JSX.Element;
+  /** In place of the title (the browser's tabs). */
+  header?: ReactNode;
   back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
   onClose: () => void;
+  /** Keys pressed anywhere in the panel, its title row included. */
+  onKeyDown?: KeyboardEventHandler;
   children: JSX.Element;
 }): JSX.Element {
   const ownResize = useArtifactsPanelResize();
@@ -48,6 +52,7 @@ export function PanelFrame(props: {
       data-resizing={resizing ? "true" : undefined}
       data-testid="file-panel"
       style={{ width: `${panelWidth}px` } as CSSProperties}
+      onKeyDown={props.onKeyDown}
     >
       <div
         className="artifacts-panel-resizer"
@@ -67,11 +72,13 @@ export function PanelFrame(props: {
         {props.back && (
           <IconButton label={props.back.label} tooltip={props.back.label} icon={ArrowLeftIcon} onClick={props.back.onClick} />
         )}
-        <div className="artifacts-panel-title-block file-panel-title-block">
-          <h3 className="artifacts-panel-title" title={props.subtitle ?? props.title}>
-            <span>{props.title}</span>
-          </h3>
-        </div>
+        {props.header ?? (
+          <div className="artifacts-panel-title-block file-panel-title-block">
+            <h3 className="artifacts-panel-title" title={props.subtitle ?? props.title}>
+              <span>{props.title}</span>
+            </h3>
+          </div>
+        )}
         {props.status && <span className="file-panel-status">{props.status}</span>}
         {props.actions}
         <IconButton label={props.closeLabel ?? "Close file"} icon={XIcon} onClick={props.onClose} />

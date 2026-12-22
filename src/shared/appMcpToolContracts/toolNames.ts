@@ -75,6 +75,39 @@ export const APP_MEMORY_TAGS_TOOL = "app_memory_tags";
  *  beside memory: HubMemory "chat-search"). */
 export const APP_CHAT_SEARCH_TOOL = "app_chat_search";
 
+/** The chat's browser on this computer (shared/browser.ts). */
+export const APP_BROWSER_SERVERS_TOOL = "app_browser_servers";
+export const APP_BROWSER_TABS_TOOL = "app_browser_tabs";
+export const APP_BROWSER_NAVIGATE_TOOL = "app_browser_navigate";
+export const APP_BROWSER_READ_TOOL = "app_browser_read";
+export const APP_BROWSER_COMPUTER_TOOL = "app_browser_computer";
+export const APP_BROWSER_FILL_TOOL = "app_browser_fill";
+export const APP_BROWSER_SCRIPT_TOOL = "app_browser_script";
+export const APP_BROWSER_LOGS_TOOL = "app_browser_logs";
+export const APP_BROWSER_RESIZE_TOOL = "app_browser_resize";
+export const APP_BROWSER_UPLOAD_TOOL = "app_browser_upload";
+export const APP_BROWSER_BATCH_TOOL = "app_browser_batch";
+
+export const APP_BROWSER_TOOL_NAMES = [
+  APP_BROWSER_SERVERS_TOOL,
+  APP_BROWSER_TABS_TOOL,
+  APP_BROWSER_NAVIGATE_TOOL,
+  APP_BROWSER_READ_TOOL,
+  APP_BROWSER_COMPUTER_TOOL,
+  APP_BROWSER_FILL_TOOL,
+  APP_BROWSER_SCRIPT_TOOL,
+  APP_BROWSER_LOGS_TOOL,
+  APP_BROWSER_RESIZE_TOOL,
+  APP_BROWSER_UPLOAD_TOOL,
+  APP_BROWSER_BATCH_TOOL
+] as const;
+
+export type AppBrowserToolName = (typeof APP_BROWSER_TOOL_NAMES)[number];
+
+export function isAppBrowserTool(name: unknown): name is AppBrowserToolName {
+  return (APP_BROWSER_TOOL_NAMES as readonly unknown[]).includes(name);
+}
+
 /** Reaching the User outside the app when something urgent happens
  *  (shared/urgentAlerts.ts). */
 export const APP_URGENT_ALERT_TOOL = "app_urgent_alert";

@@ -9,6 +9,7 @@ import { IconButton } from "../primitives";
 import { ChatAttachmentIcon } from "./chat-attachment-icon";
 import { providerLabel } from "./chat-conversation-data";
 import { formatBytes } from "./chat-format";
+import { PickedElementChip } from "./picked-element-chip";
 import { isPendingChatImage, pendingImageSource, type PendingChatImage } from "./use-chat-composer-images";
 
 interface ChatComposerAttachmentChipsProps {
@@ -57,6 +58,9 @@ export const ChatComposerAttachmentChips = ({
         {pendingImages.map((item) => {
           const isImage = isPendingChatImage(item);
           const previewSrc = pendingImageSource(item);
+          if (item.element && item.status !== "error") {
+            return <PickedElementChip key={item.id} element={item.element} picture={previewSrc} onRemove={() => removePendingImage(item.id)} />;
+          }
           const detail = item.error ?? (
             isImage
               ? `${formatBytes(item.sizeBytes)}${item.status === "loading" ? ", reading" : ""}`

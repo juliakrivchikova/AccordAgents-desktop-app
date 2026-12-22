@@ -1,7 +1,8 @@
 import { useId, useMemo } from "react";
-import { PulseIcon, CaretDownIcon, CaretRightIcon, NotePencilIcon, GlobeIcon, ShieldCheckIcon, TerminalIcon, WarningIcon, WrenchIcon } from "@phosphor-icons/react";
+import { PulseIcon, NotePencilIcon, GlobeIcon, ShieldCheckIcon, TerminalIcon, WarningIcon, WrenchIcon } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import type { ChatAgentActivityEvent, ChatAgentActivityKind } from "../../../shared/types";
 import { chatActivityGroupSummary } from "../../../shared/processingTranscript";
 import { isReplyCardEvent } from "../../../shared/replyCards";
@@ -45,23 +46,19 @@ export function ChatInlineActivityGroup(props: {
         title={label}
         onClick={toggle}
       >
-        {expanded
-          ? <CaretDownIcon className="chat-inline-activity-disclosure-icon" size={14} aria-hidden />
-          : <CaretRightIcon className="chat-inline-activity-disclosure-icon" size={14} aria-hidden />}
+        <FoldCaret className="chat-inline-activity-disclosure-icon" />
         <span className={showCurrent ? "streaming-status-label" : undefined}>{label}</span>
       </button>
-      {expanded && (
-        <div id={listId} className="chat-inline-activity-group-list">
-          {events.map((event, index) => (
-            <ChatInlineActivityEvent
-              activityDisclosure={activityDisclosure}
-              event={event}
-              live={live && index === events.length - 1}
-              key={event.id}
-            />
-          ))}
-        </div>
-      )}
+      <Fold open={expanded} motion="fade" id={listId} className="chat-inline-activity-group-list">
+        {() => events.map((event, index) => (
+          <ChatInlineActivityEvent
+            activityDisclosure={activityDisclosure}
+            event={event}
+            live={live && index === events.length - 1}
+            key={event.id}
+          />
+        ))}
+      </Fold>
     </div>
   );
 }
@@ -112,9 +109,7 @@ function ChatInlineActivityStep(props: {
           title={event.label}
           onClick={() => activityDisclosure.toggleActivity(event.id)}
         >
-          {activityExpanded
-            ? <CaretDownIcon className="chat-inline-activity-disclosure-icon" size={14} aria-hidden />
-            : <CaretRightIcon className="chat-inline-activity-disclosure-icon" size={14} aria-hidden />}
+          <FoldCaret className="chat-inline-activity-disclosure-icon" />
           <span className={labelClassName}>{event.label}</span>
         </button>
       ) : (

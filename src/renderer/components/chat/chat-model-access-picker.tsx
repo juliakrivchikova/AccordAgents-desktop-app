@@ -58,6 +58,8 @@ export interface ChatMemberComposerControlsProps {
   /** The chat's main session, for a member it made: what that member's
    *  mode is held to (shown disabled with the reason, never granted). */
   mainSession?: ChatParticipant;
+  /** No plan usage ring (a card that adds a member shows only its choices). */
+  withoutPlanUsage?: boolean;
   testId?: string;
 }
 
@@ -100,7 +102,7 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
 
   return (
     <div ref={rowRef} className="chat-composer-controls" data-testid={prefix} data-density={density} data-disabled={props.disabled || undefined}>
-      <MemberPlanUsageRing participant={value} machines={machineList} defaultModel={defaultModel?.id} contextUsage={props.contextUsage} sessionId={props.sessionId} />
+      {!props.withoutPlanUsage && <MemberPlanUsageRing participant={value} machines={machineList} defaultModel={defaultModel?.id} contextUsage={props.contextUsage} sessionId={props.sessionId} />}
       <ChatModelDropdown
         value={value}
         providers={props.providers}

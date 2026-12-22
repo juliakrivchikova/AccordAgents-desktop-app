@@ -1,6 +1,8 @@
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
-import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { CaretRightIcon } from "@phosphor-icons/react";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import { chatActivityStandsAlone } from "../../../shared/processingTranscript";
 import { sessionsActivityRow, type SessionsActivityRow } from "../../../shared/sessionsActivity";
 import type { ChatLiveReplyPiece } from "../../../shared/liveReplyOrder";
@@ -15,12 +17,14 @@ import { ChatElapsed } from "./chat-task-card";
  * the same words its row has, shimmering; the newest step replaces it.
  * Pressed, it opens to every step of the run, which keeps growing while
  * open; pressed again, it folds. Without a step yet it says where the run
- * stands (`fallback`), as a line that does not open. `open`/`onToggle`: kept
- * by the run (ChatStepRun), so the run stays open once words follow it.
+ * stands (`fallback`, with `fallbackIcon` when not the status one), as a
+ * line that does not open. `open`/`onToggle`: kept by the run (ChatStepRun),
+ * so the run stays open once words follow it.
  */
 export function ChatLiveSteps(props: {
   events: readonly ChatAgentActivityEvent[];
   fallback?: string;
+  fallbackIcon?: PhosphorIcon;
   foldSteps?: boolean;
   open?: boolean;
   onToggle?: () => void;
@@ -33,7 +37,7 @@ export function ChatLiveSteps(props: {
   if (!line) {
     return null;
   }
-  const Icon = SESSIONS_ACTIVITY_ICONS[line.kind];
+  const Icon = steps.length === 0 && props.fallbackIcon ? props.fallbackIcon : SESSIONS_ACTIVITY_ICONS[line.kind];
   const newest = steps[steps.length - 1];
   const words = (
     <>
@@ -63,11 +67,9 @@ export function ChatLiveSteps(props: {
         {words}
         <CaretRightIcon className="chat-live-step-caret" size={12} aria-hidden />
       </button>
-      {open && (
-        <div className="chat-live-steps-rows" data-testid="chat-live-steps-rows">
-          <ChatSessionsCappedRows events={steps} foldSteps={props.foldSteps} />
-        </div>
-      )}
+      <Fold open={open} motion="fade" className="chat-live-steps-rows" data-testid="chat-live-steps-rows">
+        <ChatSessionsCappedRows events={steps} foldSteps={props.foldSteps} />
+      </Fold>
     </div>
   );
 }
@@ -189,9 +191,10 @@ export function ChatStepsFold(props: { count: number; children: ReactNode; folde
       <button type="button" className="chat-worked-fold-toggle chat-steps-fold" data-testid="chat-steps-fold" aria-expanded={open}
         onClick={props.onToggle ?? (() => setOwnOpen(!ownOpen))}>
         <span>{label}</span>
-        {open ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
+        <FoldCaret />
       </button>
-      {open ? props.children : props.folded}
+      <Fold open={open} motion="fade" className="min-w-0">{props.children}</Fold>
+      {!open && props.folded}
     </>
   );
 }

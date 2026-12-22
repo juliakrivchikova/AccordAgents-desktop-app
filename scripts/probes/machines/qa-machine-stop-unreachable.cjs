@@ -44,7 +44,7 @@ async function conv(client, id) {
   process.kill(machinePid, "SIGSTOP"); console.log(stamp(), "froze machine pid", machinePid);
   await client.click(".message-action-stop"); console.log(stamp(), "clicked Stop");
   // The waiting state is a mark beside the bubble (metadata.stopPending) that the
-  // renderer shows as "Stop requested — waiting for machine <name>"; delivered
+  // renderer shows as "Stop requested — waiting for <name>"; delivered
   // text is left untouched.
   let waiting = null;
   for (let i = 0; i < 30; i += 1) {

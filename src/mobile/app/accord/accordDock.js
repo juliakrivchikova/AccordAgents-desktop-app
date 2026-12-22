@@ -136,7 +136,7 @@ function sessionsPlainHandles(text) {
 export function accordDockElement(conversationId, docked, folded, inline) {
   const shared = mobileSharedRules();
   const progress = docked.progress;
-  // On the sessions view's Accord screen members are named by their tasks.
+  // On the sessions view's Accord screen members are named by their models.
   const entry = { conversationId: conversationId, ...(sessionsStateState.sessionsMentionScope ? { presentation: "sessions" } : {}) };
   const card = textElement("section", "accord-dock-card" + (progress.reached ? " is-reached" : "") + (folded ? " is-folded" : ""));
   card.setAttribute("aria-label", "Accord");
@@ -159,12 +159,12 @@ export function accordDockElement(conversationId, docked, folded, inline) {
   if (!folded) {
     const meta = textElement("span", "accord-dock-meta");
     const kind = textElement("span", "accord-dock-kind", "Accord");
-    // The sessions view names members by their tasks, not their handles,
-    // and the main session by nothing (left out, as on the desktop).
+    // The sessions view names members by the model they run on, not their
+    // handles, and the main session by nothing (left out, as on the desktop).
     const named = function (handle) {
       if (!sessionsStateState.sessionsMentionScope) return "@" + handle;
       const member = sessionsMemberByHandle(handle);
-      return member ? member.title : String(handle).toLowerCase() === sessionsStateState.sessionsMentionScope.mainHandle ? "" : handle;
+      return member ? member.cardName || member.title : String(handle).toLowerCase() === sessionsStateState.sessionsMentionScope.mainHandle ? "" : handle;
     };
     const lead = named(docked.card.facilitator);
     const others = docked.card.members.map(named).filter(Boolean);

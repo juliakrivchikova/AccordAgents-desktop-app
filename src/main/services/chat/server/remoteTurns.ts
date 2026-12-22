@@ -244,7 +244,7 @@ export class RemoteTurns {
     let turn: HubTurn | undefined = asked.turn;
     try {
       if (!turn || !placed(turn)) turn = await this.chat.serverTurns.waitForServerTurn(serverRunId, placed, signal);
-      // Taken: why it waited no longer holds; its wait shows until the reply's own line (ChatMessageFooter).
+      // Taken: why it waited no longer holds; its wait shows until the reply's own line (machineWaitOf, chat-machine-wait.ts).
       await setOnBubble(({ machinePending: was, ...rest }) => (was ? { ...rest, machinePending: { machineName: was.machineName, at: was.at } } : rest));
       // The member's device may have written its bubble before this one
       // showed the placeholder: the placeholder goes.

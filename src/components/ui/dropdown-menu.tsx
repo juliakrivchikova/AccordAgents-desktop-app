@@ -37,7 +37,7 @@ function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         align={align}
         sideOffset={sideOffset}
-        className={cn("z-(--z-menu) max-h-(--radix-dropdown-menu-content-available-height) min-w-(--radix-dropdown-menu-trigger-width) origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-ui-12 bg-ui-elevated p-1 text-ui-text shadow-ui-md duration-150 ease-ui-out data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className)}
+        className={cn("ui-motion-popup z-(--z-menu) max-h-(--radix-dropdown-menu-content-available-height) min-w-(--radix-dropdown-menu-trigger-width) origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-ui-12 bg-ui-elevated p-1 text-ui-text shadow-ui-md", className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>
@@ -112,7 +112,7 @@ function DropdownMenuSubContent({ className, sideOffset = 10, alignOffset = -4, 
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
-        className={cn("z-(--z-menu) max-h-(--radix-dropdown-menu-content-available-height) min-w-40 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-ui-12 bg-ui-elevated p-1 text-ui-text shadow-ui-md duration-120 ease-ui-out", className)}
+        className={cn("ui-motion-popup z-(--z-menu) max-h-(--radix-dropdown-menu-content-available-height) min-w-40 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-ui-12 bg-ui-elevated p-1 text-ui-text shadow-ui-md", className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>

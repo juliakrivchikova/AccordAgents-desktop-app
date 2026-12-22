@@ -8,7 +8,7 @@
   border-radius: 999px;
   background: var(--app-border-strong);
   cursor: pointer;
-  transition: background 0.18s ease;
+  transition: background-color var(--ui-duration-base) var(--ui-ease-out);
 }
 
 .chat-rt-switch.is-on {
@@ -38,12 +38,12 @@
   border-radius: 50%;
   background: var(--app-on-dark);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 30%, transparent);
-  transition: left 0.18s ease;
+  transition: transform var(--ui-duration-base) var(--ui-ease-out);
 }
 
 .chat-rt-switch.is-on .chat-rt-switch-knob,
 .chat-rt-switch.is-paused .chat-rt-switch-knob {
-  left: 17px;
+  transform: translateX(14px);
 }
 
 .chat-rt-group {

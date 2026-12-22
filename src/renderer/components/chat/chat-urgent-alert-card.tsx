@@ -6,6 +6,7 @@ import {
 } from "../../../shared/urgentAlerts";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { IconButton } from "../primitives";
+import { useCardSettleClass } from "./chat-answered-cards";
 import { ChatMessageWhen } from "./chat-streaming";
 import { UrgentAlertActionsContext } from "./urgent-alert-context";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -44,6 +45,7 @@ export function ChatUrgentAlertCard(props: {
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [expanded, setExpanded] = useState(false);
+  const settleClass = useCardSettleClass(message.id);
   const awaiting = urgentAlertAwaitsGotIt(alert);
   const counting = awaiting && Boolean(alert.callAt);
   const folded = Boolean(alert.closedAt) && !awaiting && !expanded;
@@ -113,7 +115,7 @@ export function ChatUrgentAlertCard(props: {
   if (folded) {
     const outcome = urgentAlertOutcome(alert);
     return (
-      <article ref={card} data-message-id={message.id} className="chat-urgent-alert is-folded">
+      <article ref={card} data-message-id={message.id} className={`chat-urgent-alert is-folded${settleClass}`}>
         <button
           type="button"
           className={`chat-urgent-alert-folded${outcome.done ? "" : " is-unresolved"}`}
@@ -136,7 +138,8 @@ export function ChatUrgentAlertCard(props: {
   const status = urgentAlertStatus(alert, requester, now);
   const folds = Boolean(alert.closedAt) && !awaiting;
   return (
-    <article ref={card} data-message-id={message.id} className="chat-urgent-alert" aria-label={appText(`Urgent alert from ${requester}`)}>
+    // The same class as folded: the one element, so folding it again does not play the arrival again.
+    <article ref={card} data-message-id={message.id} className={`chat-urgent-alert${settleClass}`} aria-label={appText(`Urgent alert from ${requester}`)}>
       <div className={`chat-urgent-alert-panel is-${status.tone}${awaiting ? " is-awaiting" : ""}${urgentAlertAlarming(alert) ? " is-alarming" : ""}`}>
         <div className="chat-urgent-alert-head">
           <BellRingingIcon className="chat-urgent-alert-bell" size={16} aria-hidden="true" />

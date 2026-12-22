@@ -4,6 +4,7 @@ import { chatParts } from "./chat/test/chatParts";
 import type { AppSettings, ChatAppToolApproval, ChatParticipantChangeRequest, Conversation } from "../../shared/types";
 import { mainActor, mainSession, mainSessionChat, participantsOf, permissions, sessionRecord, testService, waitFor } from "./chat/test/mainSessionFixtures";
 import { normalizeParticipantChangeRequest, normalizeRosterChangeRequest } from "./chat/members/rosterRequests";
+import { applyChatAccessOptionById, selectedChatAccessOption } from "../../shared/chatAccessModes";
 
 // A new member runs where the main session runs; another place, or its
 // Manage members "ask", waits for User's card (the User, 2026-12-20).
@@ -28,7 +29,7 @@ test("another place than the main session's waits for User's card; approved, the
   const card = approvalsOf(storage.current).find((approval) => approval.id === asked.approvalId)!;
   const request = card.request as ChatParticipantChangeRequest;
   assert.match(card.summary, /on the machine "Lena Mac"/);
-  assert.match(request.reason ?? "", /not where @main runs/);
+  assert.equal(request.reason, undefined, "where it runs the card says from its own Runs on choice");
   assert.equal(request.operations[0].type === "add_new_participant_to_chat" && request.operations[0].participant.homeMachineId, "machine-1");
   assert.equal(request.delegation?.task, task.task);
 
@@ -36,6 +37,42 @@ test("another place than the main session's waits for User's card; approved, the
   const child = participantsOf(storage.current).find((participant) => participant.id !== main.id)!;
   assert.deepEqual([child.homeMachineId, child.taskTitle, child.delegatedByParticipantId], ["machine-1", task.title, undefined], "hers, where she approved it");
   await waitFor(() => storage.current.messages.some((message) => message.metadata?.participantRequest?.items[0]?.targetParticipantId === child.id));
+});
+
+test("what she chose on the card stands: another place and Full Access; a card without her answer keeps the app's place", async () => {
+  const { service, storage, main } = placed();
+  const asked = await service.delegateTaskFromTool(mainActor(), { ...task, place: "Lena Mac", kind: "claude-code" });
+  const card = approvalsOf(storage.current).find((approval) => approval.id === asked.approvalId)!;
+  const request = card.request as ChatParticipantChangeRequest;
+  const [operation] = request.operations;
+  assert.ok(operation.type === "add_new_participant_to_chat");
+  await service.respondToAppToolApproval({ conversationId: storage.current.id, approvalId: card.id, approve: true, scope: "chat",
+    // Bypass permissions as the card's mode menu applies it (the CLI's own mode).
+    draftOverride: { ...request, operations: [{ ...operation, participant: { ...operation.participant, homeMachineId: undefined, ...applyChatAccessOptionById("claude-code", "bypassPermissions", operation.participant.permissions) } }] } });
+  const child = participantsOf(storage.current).find((participant) => participant.id !== main.id)!;
+  assert.deepEqual([child.homeMachineId, child.cloudRun, selectedChatAccessOption(child.kind, child.agentMode, child.permissions)?.id], [undefined, undefined, "bypassPermissions"], "on this computer, in Bypass permissions, as she chose");
+  assert.ok(storage.current.messages.some((message) => /^Applied member request from @main: Add @\S+ on the computer\.$/.test(message.content)), "the main session learns where it runs");
+
+  // Moved on the card to a machine where its CLI is not ready: refused, as before any card, and the main session is told.
+  const box = { id: "machine-2", name: "Box", lastHello: { providers: [] } };
+  const moved = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }), machines: [lena, box] });
+  chatParts(moved.service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+  const third = await moved.service.delegateTaskFromTool(mainActor(), { ...task, place: "Lena Mac", kind: "claude-code" });
+  const thirdCard = approvalsOf(moved.storage.current).find((approval) => approval.id === third.approvalId)!;
+  const thirdRequest = thirdCard.request as ChatParticipantChangeRequest;
+  const [thirdOperation] = thirdRequest.operations;
+  assert.ok(thirdOperation.type === "add_new_participant_to_chat");
+  await moved.service.respondToAppToolApproval({ conversationId: moved.storage.current.id, approvalId: thirdCard.id, approve: true, scope: "chat",
+    draftOverride: { ...thirdRequest, operations: [{ ...thirdOperation, participant: { ...thirdOperation.participant, homeMachineId: "machine-2" } }] } });
+  assert.equal(participantsOf(moved.storage.current).length, 1, "nothing added");
+  assert.match(String(approvalsOf(moved.storage.current)[0].error), /Claude Code is not ready on the machine "Box"/);
+
+  // A main session in its never-asking mode gives its member that mode: approved as the card has it, not lowered.
+  const bypass = placed(mainSession("claude-code", applyChatAccessOptionById("claude-code", "bypassPermissions", permissions({ workspaceWrite: true, requestParticipants: "allow" }))));
+  const raised = await bypass.service.delegateTaskFromTool(mainActor(), { ...task, place: "Lena Mac", kind: "claude-code" });
+  await bypass.service.respondToAppToolApproval({ conversationId: bypass.storage.current.id, approvalId: String(raised.approvalId), approve: true, scope: "chat" });
+  const member = participantsOf(bypass.storage.current).find((participant) => participant.id !== bypass.main.id)!;
+  assert.deepEqual([member.homeMachineId, selectedChatAccessOption(member.kind, member.agentMode, member.permissions)?.id], ["machine-1", "bypassPermissions"]);
 });
 
 test("declined, nothing is added and the chat says so; an unknown place or a CLI not ready there is refused before any card", async () => {

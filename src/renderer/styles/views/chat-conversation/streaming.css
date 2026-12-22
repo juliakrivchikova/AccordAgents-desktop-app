@@ -281,7 +281,7 @@
   left: 50%;
   bottom: 104px;
   z-index: 5;
-  transform: translateX(-50%);
+  translate: -50% 0;
 }
 
 .chat-worked-wrap {

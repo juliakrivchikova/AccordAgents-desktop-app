@@ -73,7 +73,7 @@ function visibleText(node: ReactTestInstance | string): string {
   return typeof node === "string" ? node : node.children.map(visibleText).join("");
 }
 
-function render(sessions: boolean, element: ReactElement): { text: string; visible: string; unmount: () => void } {
+function render(sessions: boolean, element: ReactElement): { text: string; visible: string; chips: number; unmount: () => void } {
   let renderer: ReturnType<typeof create> | undefined;
   act(() => {
     renderer = create(
@@ -86,7 +86,8 @@ function render(sessions: boolean, element: ReactElement): { text: string; visib
       </TooltipProvider>
     );
   });
-  return { text: shownText(renderer!.root), visible: visibleText(renderer!.root), unmount: () => act(() => renderer!.unmount()) };
+  const chips = renderer!.root.findAll((node) => typeof node.type === "string" && node.props["data-testid"] === "chat-member-addition").length;
+  return { text: shownText(renderer!.root), visible: visibleText(renderer!.root), chips, unmount: () => act(() => renderer!.unmount()) };
 }
 
 function approval(requester: typeof MAIN, patch: Partial<ChatAppToolApproval>): ChatAppToolApproval {
@@ -286,7 +287,19 @@ test("search results and add-member cards of a sessions-view chat name nobody an
     request: { operations: [{ type: "add_new_participant_to_chat", participant: { handle: "reviewer", roleConfigId: "generic-participant", kind: "codex-cli" } }] } as never });
   const sessionsCard = render(true, cardElement(addition));
   assert.doesNotMatch(sessionsCard.text, /Member handle|Change avatar|@reviewer|reviewer/, "no handle field, no avatar picker");
+  // The composer's chips only (the User, 2026-12-22): no role, no form, no preset.
+  assert.match(sessionsCard.text, /Asks to add a member/);
+  assert.doesNotMatch(sessionsCard.text, /Role|Generic|Provider \/ CLI|Reasoning|Save as member preset|Settings|Proposes changes/);
+  assert.equal(sessionsCard.chips, 1, "the new member's chips, as under the composer");
   sessionsCard.unmount();
+  // Raised by an older version on a machine: its own place sentence named a handle; the card says it from its Runs on choice.
+  const older = approval(MAIN, { toolName: "app_participants_request_change", summary: "Add @reviewer on the machine \"Lena Mac\"", request: { reason: "Runs on the machine \"Lena Mac\", not where @main runs. Needs the GPU.",
+    delegation: { title: "Review", task: "Review it." },
+    operations: [{ type: "add_new_participant_to_chat", participant: { handle: "reviewer", roleConfigId: "generic-participant", kind: "codex-cli", homeMachineId: "m-lena" } }] } as never });
+  const olderCard = render(true, cardElement(older));
+  assert.match(olderCard.text, /Runs on another machine, not where the main session runs\. Needs the GPU\./);
+  assert.doesNotMatch(olderCard.text, /@main|Lena Mac/);
+  olderCard.unmount();
   const classicCard = render(false, cardElement(addition));
   assert.match(classicCard.text, /Member handle/, "classic: the handle field as before");
   classicCard.unmount();
@@ -294,7 +307,8 @@ test("search results and add-member cards of a sessions-view chat name nobody an
   const cancelled = { ...addition, id: "a-cancelled", status: "denied" as const };
   const usedLine = render(true, cardElement(cancelled));
   assert.match(usedLine.text, /Add a member/);
-  assert.doesNotMatch(usedLine.text, /@reviewer|reviewer/);
+  assert.match(usedLine.text, /No member was added/);
+  assert.doesNotMatch(usedLine.text, /@reviewer|reviewer|role/i);
   usedLine.unmount();
   const classicLine = render(false, cardElement(cancelled));
   assert.match(classicLine.text, /Add @reviewer/, "classic: as before");

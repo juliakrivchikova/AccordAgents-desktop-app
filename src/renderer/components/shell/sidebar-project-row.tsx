@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react";
-import { CaretRightIcon, DotsThreeIcon, FolderSimpleIcon, PlusIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon, FolderSimpleIcon, PlusIcon } from "@phosphor-icons/react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { FoldCaret } from "@/components/ui/fold";
 import { cn } from "@/lib/utils";
 import type { LocalFileOpenAction } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import { CONTEXT_MENU_PARTS, DROPDOWN_MENU_PARTS, type MenuParts } from "../files/file-open-menu";
 import { ProjectMenuItems } from "../project-files/project-menus";
-import { CARET, ROW } from "./sidebar-row-classes";
+import { ROW } from "./sidebar-row-classes";
 
 export type SidebarProjectAction =
   | { kind: "panel" }
@@ -69,7 +70,7 @@ export const SidebarProjectRow = (props: {
       <button type="button" onClick={props.onToggle} aria-expanded={!props.collapsed} data-testid="project-toggle" className={cn(ROW, "min-w-0 flex-1 gap-1.5 text-ui-text-2 hover:bg-transparent")}>
         <FolderSimpleIcon className="size-3.5 shrink-0 text-ui-text-3" aria-hidden />
         <span className="min-w-0 truncate">{props.label}</span>
-        <CaretRightIcon className={cn(CARET, "text-ui-text-3", !props.collapsed && "rotate-90")} aria-hidden />
+        <FoldCaret className="text-ui-text-3" />
       </button>
       {withMenu && (
         <DropdownMenu open={dropdownOpen} onOpenChange={(open) => { setDropdownOpen(open); checkFolder(open); }}>

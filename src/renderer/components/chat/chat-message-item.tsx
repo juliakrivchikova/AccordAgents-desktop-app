@@ -33,6 +33,8 @@ import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { deriveChatMessage } from "./chat-message-derived";
+import { chatOpenedSitesOf } from "../../../shared/openedSites";
+import { OpenedSites } from "../browser/opened-sites";
 import { ChatReplyCardsProvider } from "./chat-reply-cards";
 import { ChatMessageActionsBar } from "./chat-message-actions-bar";
 import { ChatMessageContent } from "./chat-message-content";
@@ -141,6 +143,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   }
 
 
+  const openedSites = chatOpenedSitesOf(message);
   const threadActions = showThreadActions && (replyCount > 0 || participantRequest) ? (
     <button type="button" className="chat-thread-pill" onClick={() => props.onOpenThread?.(message.id)}>
       {replyPreviewAvatars.length > 0 && (
@@ -231,6 +234,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
           {isStreaming && !sessions && props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
           {!isStreaming && message.metadata?.fileChanges?.files.length ? <FileChangesCard messageId={message.id} changes={message.metadata.fileChanges} /> : null}
           </FileLinkAuthorContext.Provider>
+          {!isStreaming && props.conversationId && openedSites.length > 0 && <OpenedSites conversationId={props.conversationId} sites={openedSites} />}
           <ChatMessageFooter props={effectiveProps} d={d} appText={appText} toggleReaction={toggleReaction} />
           <ChatMessageMentionApprovals props={effectiveProps} d={d} appText={appText} authorName={nameOf(author)} />
           {!choice && threadActions}

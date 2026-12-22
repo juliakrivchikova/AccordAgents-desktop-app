@@ -14,7 +14,7 @@ import { NativeProcessUnavailableError } from "../../nativeProcess";
 import { consumeOneTimePermissionApprovals, oneTimePermissionApprovalsForParticipant } from "../approvals/permissionGrants";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
-import { updateParticipantToolSurface } from "../members/toolSurfaces";
+import { saveLateToolSurface, updateParticipantToolSurface } from "../members/toolSurfaces";
 import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { missingRunFolderText, startFailedOnMissingPath } from "../host/runFolders";
 import { claudeMemberMode, cliParticipantWithHost, lockParticipantRoleVersion, participantForRun, upsertSession } from "../members/identity";
@@ -35,7 +35,7 @@ import {
 } from "./promptContextRecords";
 import {
   appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, claudeMemberSessionName, combinedChainRootIds,
-  combinedRequestDepth, newMessageNonce, preauthorizedAppMcpToolNamesFor
+  combinedRequestDepth, memberHasBrowser, newMessageNonce, preauthorizedAppMcpToolNamesFor
 } from "./promptSections";
 import {
   cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
@@ -232,11 +232,13 @@ export class ParticipantTurn {
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
       ?? (importNotTold ? (session.providerSwitchedFrom ? providerSwitchedNote(participant, session.providerSwitchedFrom) : importedMainSessionNote(participant)) : undefined);
+    const browser = memberHasBrowser(this.deps.appMcp, participant);
     const access: ChatMemberAccess = {
       agentMode,
       permissions,
       // Told only while the User's switch lets it (savesNewVariablesWithoutCard).
-      saveEnvironmentWithoutAsking: await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant)
+      saveEnvironmentWithoutAsking: await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant),
+      browser
     };
     // Compacted since its access was last said (accessRestateDue; after a
     // restart, as its session keeps it): said again in full. A new session
@@ -377,7 +379,7 @@ export class ParticipantTurn {
     // `permissions.request` and the appMcp `app_tool_permission` handler on both,
     // so if either is ever removed or scoped back to role config, native
     // escalation silently denies every un-pre-approved tool call.
-    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, await this.chat.accord.accordFromAnySession());
+    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, await this.chat.accord.accordFromAnySession(), browser);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);
     const appMcpClientGenerationId = appMcpClientGenerationIdFor(conversation, participant, session, appMcpToolInventoryKey);
@@ -611,6 +613,7 @@ export class ParticipantTurn {
           byUser: triggerMessage.role === "user",
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
+          onToolSurfaceChanged: (surface, sessionId) => saveLateToolSurface(this.chat, this.deps, { conversationId: conversation.id, participantId: participant.id, sessionId }, surface),
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,

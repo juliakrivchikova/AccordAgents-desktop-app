@@ -203,7 +203,7 @@ test("a member on a machine is restarted there: a restart turn on the server, sh
   assert.deepEqual(closed, [], "its process is on the machine");
   assert.equal(storage.current.messages.at(-1)?.content, RESTARTED);
   assert.equal(storage.current.messages.filter((message: any) => message.role === "system").length, 1, "the machine's line only");
-  assert.deepEqual(lines, ["Restarting @admin.", "Restarting @admin. Waiting for machine Box", "Restarting @admin.", "Restarted @admin."]);
+  assert.deepEqual(lines, ["Restarting @admin.", "Restarting @admin. Waiting for Box", "Restarting @admin.", "Restarted @admin."]);
 });
 
 test("stopping a restart the machine has not taken asks the server to stop it", async () => {
@@ -327,12 +327,12 @@ test("the members list shows a restart until it ends, and a machine's wait while
     ({ runId, phase, message, memberRestart: { participantId, ...(waiting ? { waiting } : {}) }, createdAt: NOW });
   const restarting = restartingMembers([
     progress("r1", "a", "initial", "Restarting @a."),
-    progress("r1", "a", "initial", "Restarting @a. Waiting for machine Box", true),
+    progress("r1", "a", "initial", "Restarting @a. Waiting for Box", true),
     progress("r2", "b", "initial", "Restarting @b."),
     progress("r2", "b", "done", "Restarted @b."),
     { runId: "other", phase: "initial", message: "Working", createdAt: NOW } as any
   ]);
-  assert.deepEqual([...restarting.entries()], [["a", { runId: "r1", message: "Restarting @a. Waiting for machine Box", waiting: true }]]);
+  assert.deepEqual([...restarting.entries()], [["a", { runId: "r1", message: "Restarting @a. Waiting for Box", waiting: true }]]);
 });
 
 function testService(conversation: Conversation): { service: ChatService; storage: any; runner: any; closed: Array<{ conversationId: string; participantId: string; reason: string }> } {

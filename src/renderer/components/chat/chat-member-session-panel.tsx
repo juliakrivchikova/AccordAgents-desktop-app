@@ -1,7 +1,8 @@
 import { memo, useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useMessagesLiveProgress } from "../../app/progress-store";
-import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, XIcon } from "@phosphor-icons/react";
-import { HoverCard } from "radix-ui";
+import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
+import { Fold, FoldCaret } from "@/components/ui/fold";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
 import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, type SessionsWorkStatus } from "../../../shared/mainSessionView";
 import type { AppSettings, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
@@ -44,24 +45,22 @@ export interface ChatSessionMember {
  *  than running, in words, are in the card hovering the title shows, as a
  *  members panel row's card (the User, 2026-11-27). */
 const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: string }): JSX.Element => (
-  <HoverCard.Root openDelay={500} closeDelay={60}>
-    <HoverCard.Trigger asChild>
+  <HoverCard openDelay={500} closeDelay={60}>
+    <HoverCardTrigger asChild>
       {/* Focusable, so the keyboard opens its card too. */}
       <h2 className="chat-member-session-title" data-testid="chat-member-session-title" tabIndex={0}>
         {props.title}
         {props.detail && <span className="sr-only">, {props.detail}</span>}
       </h2>
-    </HoverCard.Trigger>
-    <HoverCard.Portal>
-      <HoverCard.Content side="bottom" align="start" sideOffset={8} collisionPadding={8} className="chat-agent-card" data-testid="chat-member-session-card">
-        <span className="chat-agent-card-title">{props.title}</span>
-        {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
-        {props.status !== "idle" && props.status !== "running" && (
-          <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
-        )}
-      </HoverCard.Content>
-    </HoverCard.Portal>
-  </HoverCard.Root>
+    </HoverCardTrigger>
+    <HoverCardContent side="bottom" align="start" sideOffset={8} collisionPadding={8} className="chat-agent-card" data-testid="chat-member-session-card">
+      <span className="chat-agent-card-title">{props.title}</span>
+      {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
+      {props.status !== "idle" && props.status !== "running" && (
+        <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
+      )}
+    </HoverCardContent>
+  </HoverCard>
 );
 
 const NO_MENTIONS: ChatParticipant[] = [];
@@ -358,15 +357,13 @@ export const ChatMemberTaskFold = memo(function ChatMemberTaskFold(props: { mess
   return (
     <div className={`chat-member-task ${open ? "is-open" : ""}`} data-message-id={props.message.id} data-testid="chat-member-task">
       <button type="button" className="chat-member-task-toggle" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
-        {open ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
+        <FoldCaret />
         <span className="chat-member-task-label">{label}</span>
         {!open && <span className="chat-member-task-preview">{preview}</span>}
       </button>
-      {open && (
-        <div className="chat-member-task-body">
-          <MarkdownText content={props.prompt} />
-        </div>
-      )}
+      <Fold open={open} motion="fade" className="chat-member-task-body">
+        <MarkdownText content={props.prompt} />
+      </Fold>
     </div>
   );
 });

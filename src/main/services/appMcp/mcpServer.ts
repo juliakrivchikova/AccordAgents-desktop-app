@@ -2,7 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { APP_MCP_WAITING_PROGRESS_MS } from "./constants";
 import { initializeResult, isWaitingToolCall, readJsonBody, rpcError, rpcResult, toolsForActor, writeHttp, writeJson } from "./protocol";
-import type { AppMcpActor, JsonRpcRequest, JsonRpcResponse } from "./types";
+import type { AppMcpActor, JsonRpcRequest, JsonRpcResponse, McpCaller } from "./types";
 import type { AppMcpModules } from "./modules";
 import type { AppMcpDependencies } from "./dependencies";
 
@@ -12,9 +12,9 @@ export class McpServer {
   url?: string;
   /** How often a waiting tool call reports progress (tests shorten it). */
   waitingProgressMs = APP_MCP_WAITING_PROGRESS_MS;
-  /** Calls that wait for the User, by their member's grant and request id:
+  /** Calls that wait for the User, by their member's token and request id:
    *  a `notifications/cancelled` for one ends its wait. */
-  private readonly waitingCalls = new WeakMap<AppMcpActor, Map<string, AbortController>>();
+  private readonly waitingCalls = new Map<string, AbortController>();
 
   constructor(
     private readonly mcp: Pick<AppMcpModules, "accessTokens" | "clientStates" | "toolCalls" | "toolHandlers">,
@@ -67,8 +67,8 @@ export class McpServer {
       return;
     }
 
-    const actor = this.mcp.accessTokens.actorFromRequest(request);
-    if (!actor) {
+    const caller = this.mcp.accessTokens.callerOf(request);
+    if (!caller) {
       writeHttp(response, 401, "application/json", JSON.stringify({ error: "Unauthorized" }));
       return;
     }
@@ -82,15 +82,19 @@ export class McpServer {
       return;
     }
 
-    if (isWaitingToolCall(payload) && /text\/event-stream/i.test(String(request.headers.accept ?? ""))) {
-      await this.streamWaitingToolCall(actor, payload as JsonRpcRequest, response);
+    if (isWaitingToolCall(payload)) {
+      if (/text\/event-stream/i.test(String(request.headers.accept ?? ""))) {
+        await this.streamWaitingToolCall(caller, payload as JsonRpcRequest, response);
+      } else {
+        writeJson(response, await this.answerWaitingCall(caller, payload as JsonRpcRequest, response));
+      }
       return;
     }
 
     const requests = Array.isArray(payload) ? payload : [payload];
     const results: JsonRpcResponse[] = [];
     for (const item of requests) {
-      const result = await this.handleRpcRequest(actor, item);
+      const result = await this.handleRpcRequest(caller.actor, item, caller.token);
       if (result) {
         results.push(result);
       }
@@ -103,7 +107,7 @@ export class McpServer {
     writeJson(response, Array.isArray(payload) ? results : results[0]);
   }
 
-  private async handleRpcRequest(actor: AppMcpActor, raw: unknown): Promise<JsonRpcResponse | undefined> {
+  private async handleRpcRequest(actor: AppMcpActor, raw: unknown, token = ""): Promise<JsonRpcResponse | undefined> {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       return rpcError(null, -32600, "Invalid JSON-RPC request.");
     }
@@ -125,7 +129,7 @@ export class McpServer {
         // its stream: the wait ends as if it had (its card is expired).
         const params = request.params && typeof request.params === "object" ? request.params as { requestId?: unknown } : {};
         if (typeof params.requestId === "string" || typeof params.requestId === "number") {
-          this.waitingCalls.get(actor)?.get(String(params.requestId))?.abort();
+          this.waitingCalls.get(waitKey(token, params.requestId))?.abort();
         }
         return undefined;
       }
@@ -180,16 +184,7 @@ export class McpServer {
    *  progress while the User decides, then the result. When the CLI gives up
    *  on the call (the connection closes first) the wait is aborted, so its
    *  card does not stay open for an answer nobody reads. */
-  private async streamWaitingToolCall(actor: AppMcpActor, request: JsonRpcRequest, response: http.ServerResponse): Promise<void> {
-    const abandoned = new AbortController();
-    let finished = false;
-    response.on("close", () => {
-      if (!finished) abandoned.abort();
-    });
-    const callKey = String(request.id);
-    const calls = this.waitingCalls.get(actor) ?? new Map<string, AbortController>();
-    calls.set(callKey, abandoned);
-    this.waitingCalls.set(actor, calls);
+  private async streamWaitingToolCall(caller: McpCaller, request: JsonRpcRequest, response: http.ServerResponse): Promise<void> {
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     response.flushHeaders();
     const send = (message: unknown): void => {
@@ -207,17 +202,30 @@ export class McpServer {
       }
     }, this.waitingProgressMs);
     ticker.unref();
-    let answer: JsonRpcResponse;
-    try {
-      answer = rpcResult(request.id, await this.mcp.toolCalls.callTool(actor, request.params, abandoned.signal));
-    } catch (error) {
-      answer = rpcError(request.id, -32603, error instanceof Error ? error.message : String(error));
-    } finally {
-      clearInterval(ticker);
-      if (calls.get(callKey) === abandoned) calls.delete(callKey);
-    }
-    finished = true;
+    const answer = await this.answerWaitingCall(caller, request, response).finally(() => clearInterval(ticker));
     send(answer);
     if (!response.writableEnded) response.end();
   }
+
+  /** Runs a call that may wait for the User, until its caller is gone (the
+   *  connection closes, or it says so in `notifications/cancelled`). */
+  private async answerWaitingCall({ actor, token }: McpCaller, request: JsonRpcRequest, response: http.ServerResponse): Promise<JsonRpcResponse> {
+    const abandoned = new AbortController();
+    const abandon = (): void => abandoned.abort();
+    response.once("close", abandon);
+    const callKey = waitKey(token, request.id);
+    this.waitingCalls.set(callKey, abandoned);
+    try {
+      return rpcResult(request.id, await this.mcp.toolCalls.callTool(actor, request.params, abandoned.signal));
+    } catch (error) {
+      return rpcError(request.id, -32603, error instanceof Error ? error.message : String(error));
+    } finally {
+      response.off("close", abandon);
+      if (this.waitingCalls.get(callKey) === abandoned) this.waitingCalls.delete(callKey);
+    }
+  }
+}
+
+function waitKey(token: string, requestId: unknown): string {
+  return `${token} ${JSON.stringify(requestId)}`;
 }

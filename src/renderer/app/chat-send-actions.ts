@@ -1,5 +1,6 @@
 import type { SendChatMessageOptions, StartChatOptions } from "./chat-action-types";
 import type { Conversation } from "../../shared/types";
+import { splitPickedElements } from "../../shared/pickedElements";
 import { applyConversationUpdate, messagePageAfterUpdate } from "../../shared/conversationUpdates";
 import { newChatStartParticipants, startAccordInNewChat } from "./new-chat-start";
 import { deliveryTargetIds, hasMultipleMentionedParticipants, initialChatTitle } from "./chat-action-helpers";
@@ -181,7 +182,7 @@ export function createChatSendActions(state: AppState, conversationActions: Conv
     // The draft belongs to the chat it was typed in; by the time the send
     // settles the User may have opened another chat.
     const conversationId = state.conversation.id;
-    let draftBeforeSend = state.chatMessageDraft || (options.content ?? "");
+    let draftBeforeSend = state.chatMessageDraft || splitPickedElements(options.content ?? "").text;
     const content = (options.content ?? state.chatMessageDraft).trim();
     const imageAttachments = options.imageAttachments ?? [];
     const fileAttachments = options.fileAttachments ?? [];

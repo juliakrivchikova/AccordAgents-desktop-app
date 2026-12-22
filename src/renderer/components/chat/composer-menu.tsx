@@ -211,14 +211,16 @@ export function ComposerMenu(props: {
     <div
       ref={menuRef}
       tabIndex={-1}
-      className="composer-menu"
+      className="composer-menu ui-motion-popup"
       role="menu"
       aria-label={props.title}
       data-testid={`${props.testId}-menu`}
+      data-side={place?.bottom === undefined ? "bottom" : "top"}
       style={{
         ...(modal ? { position: "absolute" as const } : {}),
         ...place
-          ? { left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight, maxWidth: place.maxWidth, width: "max-content" }
+          ? { left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight, maxWidth: place.maxWidth, width: "max-content",
+            transformOrigin: `${props.align === "end" ? "right" : "left"} ${place.bottom === undefined ? "top" : "bottom"}` }
           : { visibility: "hidden" as const, left: 0, top: 0, maxWidth: width, width: "max-content" }
       }}
       onKeyDown={onMenuKeyDown}

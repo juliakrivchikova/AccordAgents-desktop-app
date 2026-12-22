@@ -1,4 +1,5 @@
 import { memo, useMemo, type ReactNode } from "react";
+import { HardDrivesIcon } from "@phosphor-icons/react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces, finishedTurnBlocks } from "../../../shared/liveReplyOrder";
@@ -120,6 +121,8 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   /** Where a run on a machine stands ("Preparing the workspace"), shown as
    *  the live line until the first step of its own. */
   statusLabel?: string;
+  /** Its machine has not taken its turn yet (machineWaitOf): the live line. */
+  machineWait?: string;
   posts: ChatInterimPost[];
   attachments: ChatImageAttachment[];
   conversationId: string;
@@ -139,7 +142,9 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
       {props.since && <ChatSessionsWorkingHeader since={props.since} waitingForUser={props.waitingForUser} />}
       {props.plan && props.plan.length > 0 && <ChatPlanCard plan={props.plan} live />}
       <div className="chat-sessions-activity">
-        {showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status} />}
+        {props.machineWait
+          ? <ChatLiveSteps events={NO_EVENTS} fallback={props.machineWait} fallbackIcon={HardDrivesIcon} />
+          : showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status} />}
         <ChatLiveReplyPieces
           pieces={pieces}
           foldSteps={props.foldSteps}

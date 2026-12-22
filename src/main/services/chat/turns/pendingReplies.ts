@@ -1,8 +1,9 @@
 import type {
-  ChatAgentActivityEvent, ChatFileChanges, ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
+  ChatAgentActivityEvent, ChatFileChanges, ChatMessage, ChatMessageMetadata, ChatOpenedSite, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
   ChatProcessingTranscript, Conversation, ParticipantConfig
 } from "../../../../shared/types";
 import { liveRunPositions } from "./liveRunPositions";
+import { withOpenedSite } from "../../../../shared/openedSites";
 import { applyPlanOp, planSteps, type PlanStep } from "../../../../shared/taskPlan";
 import type { CliAgentOutputEvent } from "../../cliAgents";
 import { claudeTaskListPlan } from "../../cliAgents/claude/claudeTaskList";
@@ -37,6 +38,8 @@ export class PendingReplies {
   /** The edits of replies whose turn goes on in another reply (turnContinues),
    *  by their run: the reply that ends the turn takes them (TurnFileEdits.continueFrom). */
   private readonly continuingTurnEdits = new Map<string, TurnFileEdits>();
+  /** How each live run takes a site opened for its member in the app's own browser. */
+  private readonly siteTakers = new Map<string, (site: ChatOpenedSite) => void>();
 
   constructor(
     private readonly chat: Pick<
@@ -269,6 +272,11 @@ export class PendingReplies {
     }
   }
 
+  /** A member opened a page in the app's own browser during this run. */
+  noteOpenedSite(runId: string | undefined, site: ChatOpenedSite): void {
+    if (runId) this.siteTakers.get(runId)?.(site);
+  }
+
   createAgentProgressSink(
     runId: string,
     progress: ProgressCallback | undefined,
@@ -282,7 +290,7 @@ export class PendingReplies {
     beginAttempt: () => void;
     finish: () => void;
     activityEvents: () => ChatAgentActivityEvent[];
-    /** A reply's metadata with the run's tool rows and plan. */
+    /** A reply's metadata with the run's tool rows, plan and opened sites. */
     withActivity: (metadata: ChatMessage["metadata"]) => ChatMessage["metadata"];
     /** Reads the files the run's edits changed, for fileChanges (at the turn's end; paths are shown relative to
      *  `baseDir`), with those of the earlier parts of its turn (`continues`:
@@ -320,6 +328,9 @@ export class PendingReplies {
         fileEdits.continueFrom(earlier);
       }
     };
+    let openedSites: ChatOpenedSite[] = [];
+    const takeSite = (site: ChatOpenedSite): void => { openedSites = withOpenedSite(openedSites, site); };
+    this.siteTakers.set(runId, takeSite);
     const position = (): { contentLength: number; activitySequence: number } => ({
       contentLength: cumulative.length,
       activitySequence: activity.sequence
@@ -376,6 +387,10 @@ export class PendingReplies {
       }
       if (event.fileEdit) {
         fileEdits.add(event.fileEdit);
+        if (!event.text.trim()) return;
+      }
+      if (event.openedSite) {
+        takeSite(event.openedSite);
         if (!event.text.trim()) return;
       }
       if (event.planOp) {
@@ -437,6 +452,7 @@ export class PendingReplies {
       if (this.liveRunPositions.get(runId) === position) {
         this.liveRunPositions.delete(runId);
       }
+      if (this.siteTakers.get(runId) === takeSite) this.siteTakers.delete(runId);
       if (!progress) {
         return;
       }
@@ -460,7 +476,8 @@ export class PendingReplies {
       withActivity: (metadata) => ({
         ...metadata,
         ...(activity.events.length > 0 ? { activityEvents: activity.events } : {}),
-        ...(plan ? { plan } : {})
+        ...(plan ? { plan } : {}),
+        ...(openedSites.length > 0 ? { openedSites } : {})
       }),
       readFileChanges: async (baseDir, options) => {
         if (fileEditsSettled) return;
