@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { StorageService } from "../../main/services/storage";
 import type { SemanticSettingsView } from "../../shared/memory";
+import type { SearchKeyCopy } from "../../shared/serverMove";
 import type { ChatMessage } from "../../shared/types";
 import { MessageTranslations } from "./messageTranslations";
 import { EMBED_BATCH_INPUTS, EmbeddingError, OpenAiEmbeddings } from "./openAiEmbeddings";
@@ -225,23 +226,35 @@ export class HubSemantic {
       this.log("hub.semantic.key-refused", { message });
       return { ok: false, message };
     }
-    await this.updateSettings((settings) => {
-      settings.openAiKey = key;
-      settings.keySetAt = this.now().toISOString();
-      delete settings.keyError;
-    });
+    await this.keep(key, this.now().toISOString());
+    return { ok: true, value: await this.view() };
+  }
+
+  /** The key as kept here, for the computer's copy (shared/serverMove.ts). */
+  async keyCopy(): Promise<SearchKeyCopy | Record<string, never>> {
+    const settings = await this.settings();
+    return settings.openAiKey ? { openAiKey: settings.openAiKey, ...(settings.keySetAt ? { keySetAt: settings.keySetAt } : {}) } : {};
+  }
+
+  /** The key of the server before, where none is set here (it was checked there). */
+  async carryKey(raw: unknown): Promise<boolean> {
+    const copy = raw as Partial<SearchKeyCopy> | undefined;
+    const key = typeof copy?.openAiKey === "string" ? copy.openAiKey.trim() : "";
+    await this.init();
+    if (!KEY_FORMAT.test(key) || (await this.settings()).openAiKey) return false;
+    await this.keep(key, typeof copy?.keySetAt === "string" ? copy.keySetAt : this.now().toISOString());
+    return true;
+  }
+
+  private async keep(key: string, at: string): Promise<void> {
+    await this.updateSettings((settings) => { settings.openAiKey = key; settings.keySetAt = at; delete settings.keyError; });
     this.enable(key);
     this.log("hub.semantic.key-set", {});
-    return { ok: true, value: await this.view() };
   }
 
   async removeKey(): Promise<SemanticSettingsView> {
     await this.init();
-    await this.updateSettings((settings) => {
-      delete settings.openAiKey;
-      delete settings.keySetAt;
-      delete settings.keyError;
-    });
+    await this.updateSettings((settings) => { delete settings.openAiKey; delete settings.keySetAt; delete settings.keyError; });
     this.disable();
     this.log("hub.semantic.key-removed", {});
     return this.view();

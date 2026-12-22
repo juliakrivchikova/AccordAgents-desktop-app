@@ -173,6 +173,12 @@ export class MemoryMirror {
     if (imported) this.log(`memory.mirror.${deferred.name}-moved`, { imported });
   }
 
+  /** The computer left this server: the copy goes there again if it comes
+   *  back (with the notes written elsewhere meanwhile). */
+  forgetMove(hubId: string): Promise<void> {
+    return this.serialize(() => this.state().setClientState(MOVED_KEY(hubId), ""));
+  }
+
   /** Whether the copy still has to be put on this server. */
   async needsMove(hubId: string): Promise<boolean> {
     return !await this.state().clientState(MOVED_KEY(hubId));

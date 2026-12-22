@@ -268,10 +268,14 @@ export class HubMemory {
     if (device.role === "phone") return denied("The phone does not read or write members' memory.");
     switch (request.action) {
       case "semantic-settings":
-      case "semantic-key": {
+      case "semantic-key":
+      case "semantic-key-copy":
+      case "semantic-key-carry": {
         if (device.role !== "owner") return denied("Only the computer that set up this server gives it the OpenAI key.");
         if (!this.semantic) return invalid("This server does not search by meaning.");
         if (request.action === "semantic-settings") return { ok: true, value: await this.semantic.view() };
+        if (request.action === "semantic-key-copy") return { ok: true, value: await this.semantic.keyCopy() };
+        if (request.action === "semantic-key-carry") return { ok: true, value: { carried: await this.semantic.carryKey(request.copy) } };
         if (request.remove === true) return { ok: true, value: await this.semantic.removeKey() };
         const set = await this.semantic.setKey(request.key);
         return set.ok ? set : invalid(set.message);

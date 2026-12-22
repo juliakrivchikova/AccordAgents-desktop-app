@@ -11,6 +11,7 @@
  */
 
 import type { CliMemoryEntry } from "./cliMemory";
+import type { SearchKeyCopy } from "./serverMove";
 
 /** Every kind a stored note may have. `status` is no longer written (the
  *  User, 2026-12-03: where work stands lives on its task on the board):
@@ -286,6 +287,10 @@ export type HubMemoryRequest =
   // The owner only: the OpenAI key for search by meaning (Settings → General).
   | { action: "semantic-settings" }
   | { action: "semantic-key"; key?: string; remove?: boolean }
+  /** The computer's copy of the key, and that copy put on a server it moves
+   *  to, where no key is set (shared/serverMove.ts). */
+  | { action: "semantic-key-copy" }
+  | { action: "semantic-key-carry"; copy: SearchKeyCopy }
   // The owner only (Settings → Memory).
   | ({ action: "list" } & MemoryOwnerListQuery)
   | { action: "owner-read"; noteId: string }
@@ -718,7 +723,7 @@ export function isMemoryChangeAction(action: string): boolean {
 /** Sent as POST though they change no note: a message's whole text (too
  *  long for an address), and the OpenAI key (never in an address, which
  *  logs may keep). */
-export const MEMORY_POST_ONLY_ACTIONS = ["pick", "semantic-key"] as const;
+export const MEMORY_POST_ONLY_ACTIONS = ["pick", "semantic-key", "semantic-key-copy", "semantic-key-carry"] as const;
 
 /** A server older than this app does not know the action asked. */
 export function isUnknownMemoryAction(result: MemoryResult<unknown>): boolean {
