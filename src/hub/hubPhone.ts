@@ -16,7 +16,7 @@ import { buildMobileChatList, buildMobileTimelinePage, mobileChatMembers, mobile
 import { timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelineEvent, type MobileTimelineTurn } from "../main/services/mobileTimeline";
 import { TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE } from "../shared/turnFinishedNote";
 import type { StorageService } from "../main/services/storage";
-import { liveTimelineEvents, scopeCovers, withSettledApprovals, type HubProgress, type HubWaker } from "./hubPhoneState";
+import { liveTimelineEvents, scopeCovers, withAnsweredMessages, withSettledApprovals, type HubProgress, type HubWaker } from "./hubPhoneState";
 /**
  * The phone reads the User's chats from her own server: the chat list, a
  * chat's pages and what changed, from the server's copy of every chat, and
@@ -395,7 +395,7 @@ export class HubPhoneApi {
         type: "mobile.timeline.events",
         conversationId,
         message: messageId,
-        events: message ? timelineEventsFromSnapshot(await this.withSettledApprovals({ ...conversation, messages: [message] }), 1) : []
+        events: message ? timelineEventsFromSnapshot(await this.phoneChat({ ...conversation, messages: [message] }), 1) : []
       }
     };
   }
@@ -417,7 +417,7 @@ export class HubPhoneApi {
     const presence = await this.options.store.conversationPresence(conversationId);
     if (!presence || presence.kind !== "chat") return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
     const page = await buildMobileTimelinePage(this.options.store, conversationId, {
-      ...(before ? { beforeMessageId: before } : {}), prepare: (opened) => this.withSettledApprovals(opened)
+      ...(before ? { beforeMessageId: before } : {}), prepare: (opened) => this.phoneChat(opened)
     });
     const conversation = page.conversation;
     if (!conversation) {
@@ -449,6 +449,13 @@ export class HubPhoneApi {
         }
       }
     };
+  }
+
+  /** These messages of a chat with what the server alone can add for the
+   *  phone: the approvals it keeps, and what each reply answers. */
+  private async phoneChat(conversation: Conversation, options: { live?: boolean; withoutApprovals?: boolean } = {}): Promise<Conversation> {
+    const chat = options.withoutApprovals ? conversation : await this.withSettledApprovals(conversation, options);
+    return withAnsweredMessages(chat, (ids) => this.farMessages(conversation.id, ids));
   }
 
   /** The chat with the approvals settled on the server since its oldest
@@ -576,7 +583,7 @@ export class HubPhoneApi {
       .filter((id): id is string => typeof id === "string" && Boolean(id) && !held.has(id)))].slice(0, LIVE_PROGRESS_FAR_RUNS_MAX);
     const far = await this.farMessages(conversationId, missing);
     const conversation = far.length > 0 ? { ...opened.conversation, messages: [...far, ...opened.conversation.messages] } : opened.conversation;
-    const events = liveTimelineEvents(runs.length > 0 ? await this.withSettledApprovals(conversation, { live: true }) : conversation, runs);
+    const events = liveTimelineEvents(await this.phoneChat(conversation, { live: true, withoutApprovals: runs.length === 0 }), runs);
     return { status: 200, body: { ok: true, type: "mobile.timeline.events", conversationId, events, live: true } };
   }
 
