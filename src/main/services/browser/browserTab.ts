@@ -40,7 +40,7 @@ interface Opening {
  *  chats nobody opened cost nothing. */
 export class BrowserTab {
   readonly id: string;
-  readonly records = new TabRecords();
+  records = new TabRecords();
   private view?: WebContentsView;
   private closed = false;
   /** The page that is there; before the tab starts, the one it will open. */
@@ -83,7 +83,7 @@ export class BrowserTab {
     const { url, title } = this.target();
     return {
       id: this.id,
-      url,
+      url: withoutSignIn(url),
       title,
       ...(this.favicon ? { favicon: this.favicon } : {}),
       loading: contents?.isLoadingMainFrame() ?? false,
@@ -98,7 +98,7 @@ export class BrowserTab {
   /** The address of the page that is there now, which is whose page is read
    *  and used; `state().url` may already be the one asked for after it. */
   pageUrl(): string {
-    return this.url;
+    return withoutSignIn(this.url);
   }
 
   /** Which page it shows: another number is another page, at the same address too. */
@@ -124,6 +124,7 @@ export class BrowserTab {
       webPreferences: { session: this.options.session(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true }
     });
     this.view = view;
+    this.records = new TabRecords();
     this.painted = false;
     view.setBounds({ x: 0, y: 0, ...UNSEEN_SIZE });
     view.setBorderRadius(PANEL_RADIUS);
@@ -373,7 +374,7 @@ export class BrowserTab {
     contents.on("did-navigate", (_event, url) => {
       if (!isPage()) return;
       this.pages += 1;
-      this.records.clearConsole();
+      this.records.came();
       this.iconRead?.abort();
       this.favicon = undefined;
       this.title = "";

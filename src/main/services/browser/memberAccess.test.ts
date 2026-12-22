@@ -98,6 +98,15 @@ test("a site allowed once holds for the reply being written, for that member alo
   assert.equal(await access.mayUse(member(), "https://example.com/c", "/p"), true);
   assert.equal(await access.mayUse(member({ participantId: "bo" }), "https://example.com/", "/p"), false);
   assert.equal(await access.mayUse(member({ runId: "run-2" }), "https://example.com/", "/p"), false);
+  assert.equal(access.mayUse(member(), "https://example.com/", "/p"), true, "a look on behalf of another turn takes nothing from this one");
+});
+
+test("a leave for the whole chat counts where the User is asked by mode, not in Auto", async () => {
+  const access = new MemberAccess({ allowedSites: () => [], askUser: cards().ask, allowedInChat: async () => (url) => url.startsWith("https://example.com/") });
+  await access.readChatLeaves(member());
+  assert.equal(access.mayUse(member(), "https://example.com/", "/p"), true);
+  const runPermissions = { ...normalizeChatAgentPermissions(undefined), webAccess: false };
+  assert.equal(access.mayUse(member({ agentMode: "auto", runPermissions }), "https://example.com/", "/p"), false);
 });
 
 test("the page a tab comes to rest on is the one asked about, again when it moved while User answered", async () => {

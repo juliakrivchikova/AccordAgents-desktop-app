@@ -33,8 +33,10 @@ type MouseButton = "left" | "right";
 export interface ActionOf {
   /** Its call: given up, the action ends at once. */
   signal?: AbortSignal;
-  /** Why the member may not go on with the page that is there now, nor hear what it says. */
+  /** Why the member may not go on with the page that is there now. */
   refusal?: () => string | undefined;
+  /** Whether it may be told what that page says. */
+  hears: () => boolean;
   /** The page opened a tab meanwhile. */
   opened?: (tab: BrowserTab) => void;
 }
@@ -56,6 +58,8 @@ export class PageControl {
   private readonly actions = new Set<PageAction>();
   /** The one a command to the page is part of. */
   private readonly action = new AsyncLocalStorage<PageAction>();
+  /** The one whose input the page got last: what the page does next is its doing. */
+  private driver?: PageAction;
   /** Keys on their way to the page. */
   private keys = 0;
 
@@ -99,9 +103,9 @@ export class PageControl {
     return this.keys > 0;
   }
 
-  /** The page opened a tab: it is of the members that act on it now. */
+  /** The page opened a tab: it is of the member whose action made it, if one did. */
   pageOpened(tab: BrowserTab): void {
-    for (const { opened } of this.actions) opened?.(tab);
+    if (this.driver && !this.driver.over) this.driver.opened?.(tab);
   }
 
   /** The middle of the page in view. */
@@ -111,12 +115,14 @@ export class PageControl {
   }
 
   async run<T>(script: PageScript, input?: Record<string, unknown>): Promise<T> {
+    if (script === "fill") this.driver = this.action.getStore();
     const response = await this.evaluate(pageScript(script, this.tab.pageNumber(), input), await this.world());
     return response.value as T;
   }
 
   /** The member's own code in the page's own world, as its console runs it. */
   async runCode(code: string): Promise<unknown> {
+    this.driver = this.action.getStore();
     const { value, description } = await this.evaluate(code);
     return value === undefined ? description : value;
   }
@@ -208,6 +214,7 @@ export class PageControl {
   }
 
   async setFiles(ref: string, files: string[]): Promise<void> {
+    this.driver = this.action.getStore();
     const { objectId } = await this.evaluate(pageScript("handle", this.tab.pageNumber(), { ref }), await this.world(), false);
     await this.send("DOM.setFileInputFiles", { files, objectId });
   }
@@ -262,12 +269,12 @@ export class PageControl {
 
   /** Waits for what an action set off: a moment, then the page it opened. */
   async settle(): Promise<void> {
-    await delay(SETTLE_MS);
+    await delay(SETTLE_MS, undefined, { signal: this.action.getStore()?.signal });
     await this.loaded();
   }
 
   /** The page as it is, or the one it is on the way to; a slow one is waited for only so long. */
-  async loaded(signal?: AbortSignal): Promise<void> {
+  async loaded(signal = this.action.getStore()?.signal): Promise<void> {
     const until = Date.now() + LOAD_WAIT_MS;
     while (this.tab.contents().isLoadingMainFrame() && Date.now() < until) await delay(SETTLE_MS, undefined, { signal });
   }
@@ -281,7 +288,7 @@ export class PageControl {
   }
 
   private note(text: string): void {
-    for (const { notes, refusal } of this.actions) if (!refusal?.()) notes.push(text);
+    for (const { notes, hears } of this.actions) if (hears()) notes.push(text);
   }
 
   /** Throws once the member's action may not go on. */
@@ -314,6 +321,7 @@ export class PageControl {
    *  Chromium drops it before the page is drawn once and holds it back while
    *  the page is hidden. */
   private async takeInput(): Promise<void> {
+    this.driver = this.action.getStore();
     if (!this.tab.wasPainted()) await this.picture();
     await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   }

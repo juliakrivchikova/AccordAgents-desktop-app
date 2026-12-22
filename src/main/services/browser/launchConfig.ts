@@ -114,9 +114,9 @@ function serverConfig(value: unknown, root: string): DevServerConfig {
   if (!entry || !name) throw new Error("A configuration has no name.");
   try {
     const inRoot = (item: string): string => item.split(WORKSPACE_VARIABLE).join(root);
-    const args = strings(entry.runtimeArgs, "runtimeArgs");
-    const address = serverAddress(entry.url, entry.port === undefined ? undefined : port(entry.port), namedPort(args));
     const program = text(entry.program);
+    const args = [...strings(entry.runtimeArgs, "runtimeArgs"), ...(program ? [program, ...strings(entry.args, "args")] : [])].map(inRoot);
+    const address = serverAddress(entry.url, entry.port === undefined ? undefined : port(entry.port), namedPort(args));
     const file = text(entry.runtimeExecutable) ?? (program ? "node" : undefined);
     if (!file && !address.url) throw new Error(`"runtimeExecutable" or "url" is required.`);
     const cwd = path.resolve(root, inRoot(text(entry.cwd) ?? "."));
@@ -128,7 +128,7 @@ function serverConfig(value: unknown, root: string): DevServerConfig {
       ...(file ? {
         command: {
           file: inRoot(file),
-          args: [...args, ...(program ? [program, ...strings(entry.args, "args")] : [])].map(inRoot),
+          args,
           cwd,
           env
         }
@@ -214,9 +214,10 @@ const PORT_FLAG = /^(--port|-p)(?:=(\d+))?$/;
 function namedPort(args: readonly string[]): number | undefined {
   const values = args.map((arg, index) => {
     const flag = PORT_FLAG.exec(arg);
-    return Number(flag && (flag[2] ?? args[index + 1]));
+    const value = flag && (flag[2] ?? args[index + 1]);
+    return value && /^\d+$/.test(value) ? Number(value) : 0;
   });
-  return values.find((value) => Number.isInteger(value) && value > 0 && value <= 65_535);
+  return values.find((value) => value > 0 && value <= 65_535);
 }
 
 /** The entry on another port: a port its arguments name moves with it. */

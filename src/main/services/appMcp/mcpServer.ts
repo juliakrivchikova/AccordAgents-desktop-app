@@ -2,7 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { APP_MCP_WAITING_PROGRESS_MS } from "./constants";
 import { initializeResult, isWaitingToolCall, readJsonBody, rpcError, rpcResult, toolsForActor, writeHttp, writeJson } from "./protocol";
-import type { JsonRpcRequest, JsonRpcResponse, McpCaller } from "./types";
+import type { AppMcpActor, JsonRpcRequest, JsonRpcResponse, McpCaller } from "./types";
 import type { AppMcpModules } from "./modules";
 import type { AppMcpDependencies } from "./dependencies";
 
@@ -94,7 +94,7 @@ export class McpServer {
     const requests = Array.isArray(payload) ? payload : [payload];
     const results: JsonRpcResponse[] = [];
     for (const item of requests) {
-      const result = await this.handleRpcRequest(caller, item);
+      const result = await this.handleRpcRequest(caller.actor, item, caller.token);
       if (result) {
         results.push(result);
       }
@@ -107,7 +107,7 @@ export class McpServer {
     writeJson(response, Array.isArray(payload) ? results : results[0]);
   }
 
-  private async handleRpcRequest({ actor, token }: McpCaller, raw: unknown): Promise<JsonRpcResponse | undefined> {
+  private async handleRpcRequest(actor: AppMcpActor, raw: unknown, token = ""): Promise<JsonRpcResponse | undefined> {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       return rpcError(null, -32600, "Invalid JSON-RPC request.");
     }
@@ -227,5 +227,5 @@ export class McpServer {
 }
 
 function waitKey(token: string, requestId: unknown): string {
-  return `${token} ${String(requestId)}`;
+  return `${token} ${JSON.stringify(requestId)}`;
 }

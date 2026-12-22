@@ -127,10 +127,15 @@ test("a batch keeps what its steps gave before one failed, and ends when the Use
   assert.equal(malformed.failed, true);
   assert.match(words(malformed), /^1\. app_browser_read\nread\n2 failed: .*The step after it was not done\.$/s);
 
-  tabs[0]!.onSend = () => { preferences.membersMayUse = false; };
+  tabs[0]!.onSend = (method) => { if (method === "Runtime.evaluate") preferences.membersMayUse = false; };
   const off = await tools.call(member(), "app_browser_batch", { steps: [read, read] });
   assert.equal(off.failed, true);
   assert.match(words(off), /2\. app_browser_read failed: User turned the browser off/);
+
+  preferences.membersMayUse = true;
+  tabs[0]!.onSend = (method) => { if (method === "Input.dispatchKeyEvent") preferences.membersMayUse = false; };
+  await assert.rejects(tools.call(member(), "app_browser_computer", { action: "type", text: "one\ntwo" }), /User turned the browser off/);
+  assert.deepEqual(tabs[0]!.typed(), ["one"], "an action that runs stops as well");
 });
 
 test("a member closes and takes over only tabs of its own", async () => {
@@ -202,6 +207,23 @@ test("a tab someone else opened while a member acts is not the member's", async 
   await assert.rejects(tools.call(member(), "app_browser_tabs", { action: "close", tabId: "of-user" }), /opened by User/);
 });
 
+test("a tab the page opens is of the member whose click opened it, not of one that waits there", async () => {
+  const { tools, tabs, popup } = setUp(["https://allowed.dev/"]);
+  const [tab] = tabs;
+  const waits = (id: string) => tools.call(member(id), "app_browser_computer", { action: "wait", seconds: 0.4 });
+  const waiting = waits("p2");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  tab!.onSend = (_method, { type }) => { if (type === "mouseReleased") popup(tab!, new FakeTab("of-click", "https://allowed.dev/a")); };
+  const clicked = tools.call(member("p1"), "app_browser_computer", { action: "left_click", coordinate: [5, 5] });
+  const late = waits("p3");
+  assert.match(words(await clicked), /tabId of-click/);
+  // The User's own click, while both only wait.
+  popup(tab!, new FakeTab("of-user", "https://allowed.dev/b"));
+  assert.doesNotMatch([words(await waiting), words(await late)].join(), /new tab/);
+  const list = words(await tools.call(member("p1"), "app_browser_tabs", { action: "list" }));
+  assert.match(list, /of-click: .*opened by you.*\n.*of-user: .*opened by User/s);
+});
+
 test("a page the member was not let at tells it nothing, and gets no input meant for the one before", async () => {
   const { tools, tabs } = setUp(["https://allowed.dev/"]);
   const [tab] = tabs;
@@ -217,6 +239,17 @@ test("a page the member was not let at tells it nothing, and gets no input meant
   const answer = words(await tools.call(member(), "app_browser_computer", { action: "left_click", coordinate: [5, 5] }));
   assert.match(answer, /saved/);
   assert.doesNotMatch(answer, /1234/);
+  // Nor while the member opens another page in its place.
+  tab!.onSend = () => undefined;
+  tab!.open = async (url) => {
+    alert("code 1234");
+    tab!.go(url);
+    alert("welcome");
+    return "shown";
+  };
+  const opened = words(await tools.call(member(), "app_browser_navigate", { url: "https://allowed.dev/", tabId: "user-1" }));
+  assert.match(opened, /welcome/);
+  assert.doesNotMatch(opened, /1234/);
 
   // Enter sends the form, whose answer is on its way: the next line is not for whatever page comes.
   tab!.go("https://allowed.dev/");
@@ -240,7 +273,14 @@ test("a stopped call ends at once, though its page goes on loading", async () =>
   const before = Date.now();
   await assert.rejects(tools.call(member(), "app_browser_computer", { action: "left_click", coordinate: [5, 5] }, given.signal), /aborted/);
   assert.ok(Date.now() - before < 1_000);
-  tabs[0]!.loading = false;
+  // Nothing goes on looking at the page either.
+  let looked = 0;
+  tabs[0]!.contents = () => {
+    looked += 1;
+    return { isLoadingMainFrame: () => true, navigationHistory: { canGoBack: () => false, canGoForward: () => false } };
+  };
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(looked, 0);
 });
 
 test("what another site answered a page is read only with the User's leave for that site", async () => {
@@ -266,6 +306,27 @@ test("what another site answered a page is read only with the User's leave for t
   tab!.records.noteNetwork("Network.requestWillBeSent", { requestId: "next", loaderId: "2", request: { url: "https://next.dev/", method: "GET" } });
   tab!.records.noteNetwork("Page.frameNavigated", { frame: { loaderId: "2" } });
   assert.deepEqual(tab!.records.requests().map(({ id }) => id), ["next"], "what the page before asked for as it left is not the next one's");
+  const document = (loaderId: string, frameId: string, url: string) =>
+    tab!.records.noteNetwork("Network.requestWillBeSent", { requestId: loaderId, loaderId, frameId, type: "Document", request: { url, method: "GET" } });
+  tab!.records.noteNetwork("Page.frameNavigated", { frame: { id: "main", loaderId: "2" } });
+  document("3", "main", "https://bank.dev/file?token=1");
+  document("4", "child", "https://allowed.dev/frame");
+  assert.deepEqual(tab!.records.requests().map(({ id }) => id), ["next", "4"], "a page that never came is not one this page asked for");
+  document("5", "main", "https://allowed.dev/came");
+  tab!.records.noteNetwork("Network.responseReceived", { requestId: "5", response: { status: 200 } });
+  tab!.records.noteNetwork("Page.frameNavigated", { frame: { id: "main", loaderId: "5" } });
+  assert.deepEqual(tab!.records.requests().map(({ id, status }) => [id, status]), [["5", 200]]);
+
+  // A tab's first page, of which Chromium does not tell that it came.
+  const first = new TabRecords();
+  const asks = (requestId: string, loaderId: string, frameId: string, type: string) =>
+    first.noteNetwork("Network.requestWillBeSent", { requestId, loaderId, frameId, type, request: { url: "https://allowed.dev/", method: "GET" } });
+  asks("page", "page", "main", "Document");
+  assert.equal(first.requests().length, 0);
+  first.came();
+  asks("frame", "frame", "child", "Document");
+  asks("api", "page", "main", "Fetch");
+  assert.deepEqual(first.requests().map(({ id }) => id), ["page", "frame", "api"]);
 
   const list = words(await tools.call(member(), "app_browser_tabs", { action: "list" }));
   assert.match(list, /user-2: https:\/\/chat-allowed\.dev\/a/, "a site allowed for the chat is named before it is used");

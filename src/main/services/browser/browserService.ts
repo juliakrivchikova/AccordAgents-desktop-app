@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserWindow, LoadURLOptions, Rectangle } from "electron";
 import {
-  browserAddress, browserSiteFromInput, withoutSignIn,
+  browserAddress, browserSiteFromInput,
   type BrowserChatState, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserPreferences, type BrowserPreferencesUpdate,
   type BrowserServerCommand, type BrowserSlot, type BrowserStill
 } from "../../../shared/browser";
@@ -347,7 +347,7 @@ export class BrowserService {
     if (!chat) return;
     const tabs = chat.tabs.map((tab): StoredTab => {
       const { id, url, title } = tab.state();
-      return { id, url: withoutSignIn(url), title };
+      return { id, url, title };
     });
     if (tabs.length > 0) this.store.chats.set(conversationId, { tabs, ...(chat.activeTabId ? { activeTabId: chat.activeTabId } : {}) });
     else this.store.chats.delete(conversationId);

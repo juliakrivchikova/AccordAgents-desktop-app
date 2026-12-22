@@ -30,6 +30,12 @@ export interface RequestRecord {
 export class TabRecords {
   private consoleRecords: ConsoleRecord[] = [];
   private requestRecords = new Map<string, RequestRecord>();
+  /** The page's own frame, not one within it. */
+  private frame?: string;
+  /** The page that is there, as Chromium numbers them. */
+  private page?: string;
+  /** The request for a page that is on its way: it may never come, and is not one of the page that is there. */
+  private coming?: RequestRecord;
   /** How many of the page's older ones are gone. */
   private lost = { console: 0, network: 0 };
 
@@ -43,25 +49,42 @@ export class TabRecords {
   }
 
   /** Another page came: what the one before it wrote is gone, its last words too. */
-  clearConsole(): void {
+  came(): void {
     this.consoleRecords = [];
     this.lost.console = 0;
+    // Of a tab's first page Chromium may tell nothing more: it comes before the tab listens.
+    if (this.page === undefined && this.coming) this.keepRequestsOf(this.coming.page);
+  }
+
+  private keepRequestsOf(page: string): void {
+    const known = [...(this.coming ? [this.coming] : []), ...this.requestRecords.values()];
+    this.requestRecords = new Map(known.filter((record) => record.page === page).map((record) => [record.id, record]));
+    this.coming = undefined;
+    this.page = page;
+    this.lost.network = 0;
   }
 
   /** A CDP event of the page: what it asked the network for, or that another page came. */
   noteNetwork(method: string, params: Record<string, any>): void {
     if (method === "Page.frameNavigated" && !params.frame.parentId) {
-      // Its own address was asked for before it came.
-      this.requestRecords = new Map([...this.requestRecords].filter(([, { page }]) => page === params.frame.loaderId));
-      this.lost.network = 0;
+      this.frame = params.frame.id;
+      this.keepRequestsOf(params.frame.loaderId);
       return;
     }
     if (method === "Network.requestWillBeSent") {
       const url = String(params.request?.url ?? "");
       if (url.startsWith("data:")) return;
-      this.requestRecords.set(params.requestId, {
+      const record: RequestRecord = {
         id: params.requestId, page: String(params.loaderId ?? ""), method: params.request.method, url, type: params.type ?? "Other", finished: false
-      });
+      };
+      if (params.type === "Document") {
+        this.frame ??= params.frameId;
+        if (params.frameId === this.frame) {
+          this.coming = record;
+          return;
+        }
+      }
+      this.requestRecords.set(params.requestId, record);
       const oldest = this.requestRecords.keys().next().value;
       if (this.requestRecords.size > RECORDS_MAX && oldest !== undefined) {
         this.requestRecords.delete(oldest);
@@ -69,7 +92,7 @@ export class TabRecords {
       }
       return;
     }
-    const known = this.requestRecords.get(params.requestId);
+    const known = this.coming?.id === params.requestId ? this.coming : this.requestRecords.get(params.requestId);
     if (!known) return;
     if (method === "Network.responseReceived") known.status = params.response?.status;
     if (method === "Network.loadingFinished") known.finished = true;

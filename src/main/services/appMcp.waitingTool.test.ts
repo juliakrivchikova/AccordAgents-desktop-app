@@ -167,16 +167,23 @@ test("a waiting call is still cancelled by its id once the member's grant was up
   const service = new AppMcpService();
   let gone!: () => void;
   const aborted = new Promise<void>((resolve) => { gone = resolve; });
-  service.setConnectorSignInHandler((_actor, _request, signal) => new Promise((settle) => {
-    signal?.addEventListener("abort", () => { gone(); settle({ status: "expired" }); });
+  service.setConnectorSignInHandler((_actor, request, signal) => new Promise((settle) => {
+    signal?.addEventListener("abort", () => {
+      if (JSON.stringify(request).includes("Sentry")) gone();
+      settle({ status: "expired" });
+    });
   }));
   await service.start();
   try {
     const { url, token } = service.issueToken(GRANT)!;
     (await post(url, token, call(31), "text/event-stream")).response.resume();
+    // Another request: JSON-RPC tells 31 from "31".
+    const other = { ...call(31), id: "31", params: { name: APP_CONNECTOR_SIGN_IN_TOOL, arguments: { connector: "claude.ai Linear" } } };
+    const { request } = await post(url, token, other, "text/event-stream");
     service.updateToken(token, { ...GRANT, runId: "next" });
     (await post(url, token, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 31 } }, "text/event-stream")).response.resume();
     await aborted;
+    request.destroy();
   } finally {
     await service.stop();
   }

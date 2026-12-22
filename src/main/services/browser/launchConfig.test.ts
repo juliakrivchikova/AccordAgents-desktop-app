@@ -103,6 +103,11 @@ test("a server started elsewhere in the project shows where; on another port its
   assert.deepEqual(onPort(web, 3001).command?.args, ["run", "dev", "--", "--port", "3001", "-p=3001", "3000"]);
 });
 
+test("the port a program's own arguments name is the one it is waited for on", () => {
+  assert.equal(one({ program: "server.js", args: ["--port", "4500"] }).port, 4500);
+  assert.equal(one({ program: "server.js", args: ["-p", "0x10"] }).port, 3000);
+});
+
 test("a busy port moves unless the entry forbids it or its script names the port", () => {
   const packageJson = JSON.stringify({ scripts: { dev: "vite --port 3000", plain: "vite", long: "vite --port 30001" } });
   const moves = (entry: Record<string, unknown>, file: string | undefined = packageJson) => mayMovePort(one({ runtimeExecutable: "npm", port: 3000, ...entry }), file);

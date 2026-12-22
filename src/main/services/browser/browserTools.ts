@@ -28,6 +28,7 @@ const WAIT_MAX_SECONDS = 30;
 const WAIT_POLL_MS = 200;
 /** A server that builds before it answers is waited for this long, then left to go on. */
 const SERVER_WAIT_MS = 120_000;
+const TURNED_OFF = "User turned the browser off for members (Settings → General).";
 /** A page draws itself for a moment after it has loaded. */
 const PICTURE_DELAY_MS = 1_000;
 /** A page narrower than this is shown as a phone's. */
@@ -111,7 +112,7 @@ export class BrowserTools implements AppBrowserTools {
 
   private async run(toolName: Exclude<AppBrowserToolName, typeof APP_BROWSER_BATCH_TOOL>, call: Call): Promise<AppToolPart[]> {
     call.signal?.throwIfAborted();
-    if (!this.offered()) throw new Error("User turned the browser off for members (Settings → General).");
+    if (!this.offered()) throw new Error(TURNED_OFF);
     switch (toolName) {
       case APP_BROWSER_SERVERS_TOOL: return this.servers(call);
       case APP_BROWSER_TABS_TOOL: return this.tabs(call);
@@ -161,7 +162,7 @@ export class BrowserTools implements AppBrowserTools {
     const { actor, root, signal } = call;
     const command = devServerCommandLine(server, root);
     if (command && !devServers.isRunning(root, server.name)) {
-      await this.access.requireCommand(actor, command, `Start the dev server ${server.name}`, signal);
+      await this.access.requireCommand(actor, command, `Start the dev server ${server.name} (${command})`, signal);
     }
     const { url, ready } = await devServers.start(root, server);
     // Given up on, it goes on: it stops from the User's list, by its name here, or with the app.
@@ -277,7 +278,7 @@ export class BrowserTools implements AppBrowserTools {
       else if (move === "back") tab.contents().navigationHistory.goBack();
       else tab.contents().navigationHistory.goForward();
       await control.settle();
-    }, { signal: call.signal });
+    }, { signal: call.signal, hears: () => this.mayUsePage(call, tab) });
     if (tab.pageNumber() === before && tab.state().loading) throw new Error(NOT_ANSWERED);
     return [...await this.opened(call, tab), ...notes.flatMap(say)];
   }
@@ -293,7 +294,8 @@ export class BrowserTools implements AppBrowserTools {
     const before = tab.pageNumber();
     // Whose page was there before does not matter: nothing of it is read.
     const { value: outcome, notes } = await browser.control(tab).acting(
-      () => Promise.race([tab.open(url, signal), delay(LOAD_WAIT_MS, "slow" as const, { ref: false })]), { signal }
+      () => Promise.race([tab.open(url, signal), delay(LOAD_WAIT_MS, "slow" as const, { ref: false })]),
+      { signal, hears: () => this.mayUsePage(call, tab) }
     );
     if (outcome === "slow" && tab.pageNumber() === before) {
       this.led.set(tab, turnKey(actor));
@@ -323,7 +325,12 @@ export class BrowserTools implements AppBrowserTools {
   private addCardOfLed(call: Call, tab: BrowserTab): void {
     const url = tab.pageUrl();
     if (this.led.get(tab) !== turnKey(call.actor) || !tab.started() || !url || url === "about:blank" || tab.state().problem) return;
-    if (this.access.mayUse(call.actor, url, call.root)) this.addCard(call, tab, url);
+    if (this.mayUsePage(call, tab)) this.addCard(call, tab, url);
+  }
+
+  /** Whether the page that is there now is one the member may use. */
+  private mayUsePage({ actor, root }: Call, tab: BrowserTab): boolean {
+    return this.access.mayUse(actor, tab.pageUrl(), root);
   }
 
   /** Waits for the page the tab is on the way to and lets the member at it:
@@ -340,7 +347,8 @@ export class BrowserTools implements AppBrowserTools {
     }, call.root, call.signal);
     // A file of the project may show one from outside it in a frame.
     for (const frame of tab.fileFrames()) await this.access.requirePage(call.actor, frame, call.root, call.signal);
-    return arrived;
+    // Another page may have come while User answered about a frame.
+    return tab.pageUrl() === arrived ? arrived : this.arrive(call, tab);
   }
 
   /** An address as the member may know it. */
@@ -381,7 +389,7 @@ export class BrowserTools implements AppBrowserTools {
 
   /** Acts on that page, for as long as it is one the member may use. */
   private async onPage(call: Call, act: (page: Page) => Promise<AppToolPart[]>): Promise<AppToolPart[]> {
-    const { actor, root, signal } = call;
+    const { actor, signal } = call;
     const page = await this.atPage(call);
     const { tab, control } = page;
     const before = tab.pageUrl();
@@ -389,8 +397,11 @@ export class BrowserTools implements AppBrowserTools {
     try {
       const { value, notes } = await control.acting(() => act(page), {
         signal,
-        refusal: () => this.access.mayUse(actor, tab.pageUrl(), root) ? undefined
-          : `The page went to ${siteName(tab.pageUrl())} meanwhile, so the rest was not done. Call again to go on there.`,
+        refusal: () => {
+          if (!this.offered()) return TURNED_OFF;
+          return this.mayUsePage(call, tab) ? undefined : `The page went to ${siteName(tab.pageUrl())} meanwhile, so the rest was not done. Call again to go on there.`;
+        },
+        hears: () => this.mayUsePage(call, tab),
         opened: (item) => {
           tabs.push(item);
           this.memberTabs.set(item.id, memberKey(actor));

@@ -11,21 +11,23 @@ function pictureOf({ image }: BrowserPickedElement): PendingChatImage | undefine
   return { id: crypto.randomUUID(), kind: "image", filename: "element.jpg", mimeType: "image/jpeg", sizeBytes: Math.floor(dataBase64.length * 3 / 4), dataBase64, status: "ready" };
 }
 
-/** What the page wrote, with the characters the chat reads as HTML writes
- *  them: an `@name` in it calls nobody, and its backticks end no code block. */
-export function pickedElementNote({ url, selector, html }: Pick<BrowserPickedElement, "url" | "selector" | "html">): string {
-  const page = `<!-- ${url} -->\n<!-- ${selector} -->\n${html}`.replace(/[`@]/g, (mark) => `&#${mark.charCodeAt(0)};`);
-  return `Element from the browser:\n\`\`\`html\n${page}\n\`\`\`\n`;
+/** The draft with what the page wrote after it, in a code block: the chat
+ *  reads no `@name`, command or file in it. So a block the User left open ends
+ *  first, and the page's own backticks, written as HTML writes them, end none. */
+export function withPickedElement(draft: string, { url, selector, html }: Pick<BrowserPickedElement, "url" | "selector" | "html">): string {
+  const page = `<!-- ${url} -->\n<!-- ${selector} -->\n${html}`.replace(/`/g, "&#96;");
+  const before = draft.trimEnd();
+  const open = before.split("```").length % 2 === 0;
+  return `${before}${open ? "\n```" : ""}${before ? "\n\n" : ""}Element from the browser:\n\`\`\`html\n${page}\n\`\`\`\n`;
 }
 
 /** An element picked in the browser goes into the chat's composer: where it
  *  is, its HTML and its picture. Nothing is sent. */
 export function addPickedElementToChat(element: BrowserPickedElement): void {
   const composer = chatDraftKey(element.conversationId);
-  const note = pickedElementNote(element);
   let caret: number | undefined;
   setStoredDraft<string>(draftKey("text", composer), (text) => {
-    const next = `${text.trim() ? `${text.trimEnd()}\n\n` : ""}${note}`;
+    const next = withPickedElement(text, element);
     caret = next.length;
     return next;
   }, "", isEmptyDraftText);
