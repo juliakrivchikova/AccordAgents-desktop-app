@@ -171,8 +171,14 @@ export function chatToolPermissionScopeSummary(toolName: string, scope: ChatTool
  *  the member's reply ends: a page is used in many calls. */
 export function browserPermissionUse(toolName: string, toolInput: unknown): string | undefined {
   if (toolName !== BROWSER_PERMISSION_TOOL) return undefined;
+  const page = browserPermissionPage(toolName, toolInput);
+  return browserUse((page && browserSite(page)) ?? "a page");
+}
+
+/** The page such a request is about. */
+export function browserPermissionPage(toolName: string, toolInput: unknown): string | undefined {
   const { url } = (toolInput ?? {}) as { url?: unknown };
-  return browserUse((typeof url === "string" ? browserSite(url) : undefined) ?? "a page");
+  return toolName === BROWSER_PERMISSION_TOOL && typeof url === "string" ? url : undefined;
 }
 
 /** A scope as stored, or undefined when it is not one. */

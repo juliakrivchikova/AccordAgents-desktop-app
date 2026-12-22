@@ -99,6 +99,7 @@ export function usePageSlot(conversationId: string, shown: boolean): { slotRef: 
     changed.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", follow);
     document.addEventListener("transitionrun", follow, true);
+    document.addEventListener("animationstart", follow, true);
     follow();
     return () => {
       stopped = true;
@@ -108,6 +109,7 @@ export function usePageSlot(conversationId: string, shown: boolean): { slotRef: 
       changed.disconnect();
       window.removeEventListener("resize", follow);
       document.removeEventListener("transitionrun", follow, true);
+      document.removeEventListener("animationstart", follow, true);
       setStill(undefined);
       void window.consensus.setBrowserSlot(undefined);
     };

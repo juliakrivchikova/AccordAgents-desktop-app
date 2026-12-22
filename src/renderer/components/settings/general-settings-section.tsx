@@ -19,6 +19,7 @@ import type {
 import { BetaUpdatesRow } from "./beta-updates-row";
 import { SpeechToTextRow } from "./speech-to-text-row";
 import { SemanticSearchRow } from "./semantic-search-row";
+import { BrowserSettingsCard } from "./browser-settings-card";
 import { ClaudeChromeRow } from "./claude-chrome-row";
 import { ClaudeProgressRow } from "./claude-progress-row";
 import { DevicePairingSection } from "./device-pairing-section";
@@ -256,6 +257,8 @@ export function GeneralSettingsSection(props: {
           />
         </div>
       </Card>
+
+      <BrowserSettingsCard />
 
       <HubServerSection />
 
