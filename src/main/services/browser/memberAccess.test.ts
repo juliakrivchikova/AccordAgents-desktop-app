@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { normalizeChatAgentPermissions } from "../../../shared/agentPermissions";
+import type { AppMcpActor } from "../appMcp";
+import { MemberAccess, type AskUser } from "./memberAccess";
+
+const member = (fields: Partial<AppMcpActor> = {}): AppMcpActor =>
+  ({ conversationId: "chat", participantId: "ana", runId: "run-1", agentMode: "default", ...fields }) as AppMcpActor;
+
+/** The User's cards: each is answered by the test. */
+function cards(): { ask: AskUser; asked: string[]; answer(allow: boolean, message?: string): void } {
+  const asked: string[] = [];
+  const open: Array<(answer: Record<string, unknown>) => void> = [];
+  return {
+    asked,
+    ask: (_actor, request, signal) => new Promise((resolve) => {
+      asked.push(JSON.stringify(request.input));
+      signal?.addEventListener("abort", () => resolve({ behavior: "deny" }));
+      open.push(resolve);
+    }),
+    answer: (allow, message) => open.shift()!({ behavior: allow ? "allow" : "deny", message })
+  };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("the project's own pages and the sites she listed need no card; another site does, however alike", async () => {
+  const access = new MemberAccess({ allowedSites: () => ["linear.app"], askUser: cards().ask });
+  const may = (url: string, actor = member()) => access.mayUse(actor, url, "/project");
+  for (const url of ["", "about:blank", "http://localhost:3000/", "http://127.0.0.1:8000/x", "https://www.linear.app/team"]) assert.equal(await may(url), true, url);
+  for (const url of ["https://example.com/", "https://linear.app.evil.dev/", "https://linear.app:8443/", "https://localhost.evil.dev/", "http://192.168.1.1/"]) {
+    assert.equal(await may(url), false, url);
+  }
+  // A mode that asks nothing opens any site, for a member that may use the web at all.
+  for (const webAccess of [true, false]) {
+    const runPermissions = { ...normalizeChatAgentPermissions(undefined), webAccess };
+    assert.equal(await may("https://example.com/", member({ agentMode: "full-access", runPermissions })), webAccess);
+  }
+});
+
+test("a file opens only inside the project, whatever leads to it; with full access any does", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "browser-access-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const root = path.join(dir, "project");
+  await mkdir(root);
+  await Promise.all([writeFile(path.join(root, "a.html"), ""), writeFile(path.join(dir, "secret.html"), "")]);
+  await symlink(path.join(dir, "secret.html"), path.join(root, "link.html"));
+  const access = new MemberAccess({ allowedSites: () => [], askUser: cards().ask });
+  const url = (...parts: string[]) => pathToFileURL(path.join(dir, ...parts)).href;
+  assert.equal(await access.mayUse(member(), url("project", "a.html"), root), true);
+  for (const outside of [url("secret.html"), url("project", "link.html"), url("project", "missing.html")]) {
+    await assert.rejects(access.requirePage(member(), outside, root), /Only files of this chat's project/);
+  }
+  assert.equal(await access.mayUse(member({ agentMode: "full-access" }), url("secret.html"), root), true);
+});
+
+test("a site allowed once holds for the reply being written, for that member alone", async () => {
+  const user = cards();
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask });
+  // Two calls at once share one card.
+  const both = Promise.all([access.requirePage(member(), "https://example.com/a", "/p"), access.requirePage(member(), "https://www.example.com/b", "/p")]);
+  await settled();
+  assert.equal(user.asked.length, 1);
+  user.answer(true);
+  await both;
+  assert.equal(await access.mayUse(member(), "https://example.com/c", "/p"), true);
+  assert.equal(await access.mayUse(member({ participantId: "bo" }), "https://example.com/", "/p"), false);
+  assert.equal(await access.mayUse(member({ runId: "run-2" }), "https://example.com/", "/p"), false);
+});
+
+test("a refusal says why; a card given up by its call is asked again by the one waiting on it", async () => {
+  const user = cards();
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask });
+  const refused = assert.rejects(access.requirePage(member(), "https://example.com/", "/p"), /did not let you use example\.com in the browser\. Use the docs/);
+  await settled();
+  user.answer(false, "Use the docs.");
+  await refused;
+
+  const first = new AbortController();
+  const given = assert.rejects(access.requirePage(member(), "https://other.dev/", "/p", first.signal));
+  await settled();
+  const waiting = access.requirePage(member(), "https://other.dev/", "/p");
+  await settled();
+  assert.equal(user.asked.length, 2);
+  first.abort();
+  await given;
+  await settled();
+  assert.equal(user.asked.length, 3);
+  // The card given up is closed: the next answer is the new card's.
+  user.answer(false);
+  user.answer(true);
+  await waiting;
+});

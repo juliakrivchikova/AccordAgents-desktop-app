@@ -73,10 +73,15 @@ export const BrowserPanel = ({ conversationId, sharedResize, onClose }: BrowserP
     return { width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0) };
   };
 
+  const newTab = (): void => {
+    void browserCommand(conversationId, { type: "new-tab" });
+    addressRef.current?.focus();
+  };
+
   return (
     <PanelFrame
       title="Browser"
-      header={<BrowserTabStrip conversationId={conversationId} tabs={state?.tabs ?? []} activeTabId={state?.activeTabId} />}
+      header={<BrowserTabStrip conversationId={conversationId} tabs={state?.tabs ?? []} activeTabId={state?.activeTabId} onNewTab={newTab} />}
       closeLabel="Close browser"
       sharedResize={sharedResize}
       onClose={onClose}
@@ -86,7 +91,7 @@ export const BrowserPanel = ({ conversationId, sharedResize, onClose }: BrowserP
         data-testid="browser-panel"
         onKeyDown={(event) => panelShortcut(event, {
           address: () => addressRef.current?.focus(),
-          newTab: () => void browserCommand(conversationId, { type: "new-tab" }),
+          newTab,
           closeTab: () => { if (tab) void browserCommand(conversationId, { type: "close-tab", tabId: tab.id }); },
           reload: () => void browserCommand(conversationId, { type: "reload" }),
           pick: () => void browserCommand(conversationId, { type: "pick-element" })

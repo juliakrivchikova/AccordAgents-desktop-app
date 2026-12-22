@@ -55,7 +55,10 @@ function pageShortcuts(contents: WebContents, host: PageHost): void {
       ? { KeyB: () => host.shortcut("toggle-panel"), KeyS: () => host.shortcut("pick-element"), KeyR: () => contents.reloadIgnoringCache() }
       : {
         KeyL: () => host.shortcut("focus-address"),
-        KeyT: () => host.openTab(""),
+        KeyT: () => {
+          host.openTab("");
+          host.shortcut("focus-address");
+        },
         KeyW: () => host.closeTab(),
         KeyR: () => contents.reload(),
         BracketLeft: () => contents.navigationHistory.goBack(),

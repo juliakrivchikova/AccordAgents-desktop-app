@@ -23,9 +23,10 @@ interface BrowserTabStripProps {
   conversationId: string;
   tabs: BrowserTabState[];
   activeTabId?: string;
+  onNewTab: () => void;
 }
 
-export const BrowserTabStrip = ({ conversationId, tabs, activeTabId }: BrowserTabStripProps): JSX.Element => {
+export const BrowserTabStrip = ({ conversationId, tabs, activeTabId, onNewTab }: BrowserTabStripProps): JSX.Element => {
   const activeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -74,7 +75,7 @@ export const BrowserTabStrip = ({ conversationId, tabs, activeTabId }: BrowserTa
         {tabs.length === 0 && <span className="truncate text-ui-14 font-semibold text-ui-text">Browser</span>}
       </div>
       {tabs.length > 0 && (
-        <IconButton label="New tab" tooltip="New tab" icon={PlusIcon} onClick={() => void browserCommand(conversationId, { type: "new-tab" })} />
+        <IconButton label="New tab" tooltip="New tab" icon={PlusIcon} onClick={onNewTab} />
       )}
     </div>
   );

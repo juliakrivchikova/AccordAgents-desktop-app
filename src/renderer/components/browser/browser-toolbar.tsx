@@ -45,7 +45,7 @@ export const BrowserToolbar = ({ conversationId, tab, servers, picking, addressR
         ? <IconButton label="Stop loading" icon={XIcon} onClick={act("stop")} />
         : <IconButton label="Reload" tooltip="Reload" icon={ArrowClockwiseIcon} disabled={!tab?.url} onClick={act("reload")} />}
       <div className="mx-1 flex min-w-0 flex-1">
-        <BrowserAddressField ref={addressRef} url={tab?.url ?? ""} onOpen={(address) => void browserCommand(conversationId, { type: "open", address })} />
+        <BrowserAddressField ref={addressRef} tabId={tab?.id} url={tab?.url ?? ""} onOpen={(address) => void browserCommand(conversationId, { type: "open", address })} />
       </div>
       {servers && <DevServersMenu conversationId={conversationId} servers={servers} />}
       <ViewportMenu conversationId={conversationId} tab={tab} pageSize={pageSize} />

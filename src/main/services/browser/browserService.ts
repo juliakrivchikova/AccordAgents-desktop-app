@@ -91,7 +91,12 @@ export class BrowserService {
         const url = browserAddress(command.address);
         if (!url) throw new Error("This address cannot be opened here.");
         const same = command.reuseTab ? this.chat(conversationId).tabs.find((tab) => tab.state().url === url) : undefined;
-        if (same) return this.selectTab(conversationId, same.id);
+        if (same) {
+          this.selectTab(conversationId, same.id);
+          // Its server may have started since.
+          if (same.state().problem) same.reload();
+          return;
+        }
         // A link never replaces the page being read; the address field does.
         if (!active || command.reuseTab && active.state().url) this.addTab(conversationId, url);
         else await active.open(url);

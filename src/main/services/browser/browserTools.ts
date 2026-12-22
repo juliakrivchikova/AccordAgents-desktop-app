@@ -409,15 +409,15 @@ export class BrowserTools implements AppBrowserTools {
   }
 
   private async resize({ input }: Call, { tab, control }: Page): Promise<AppToolPart[]> {
-    const preset = optional(input.preset, "preset", (value, name) => oneOf(value, ["mobile", "tablet", "desktop"], name));
+    const device = optional(input.device, "device", (value, name) => oneOf(value, ["mobile", "tablet", "desktop"], name));
     const scheme = optional(input.colorScheme, "colorScheme", (value, name) => oneOf(value, ["light", "dark", "system"], name));
     const sized = input.width !== undefined || input.height !== undefined;
-    if (!preset && !scheme && !sized) throw new Error("Name a preset, a width and height, or a colorScheme.");
+    if (!device && !scheme && !sized) throw new Error("Name a device, a width and height, or a colorScheme.");
     if (scheme) tab.setColorScheme(scheme === "system" ? undefined : scheme);
-    if (preset || sized) {
+    if (device || sized) {
       const size: BrowserViewport | undefined = sized
         ? readViewport({ width: input.width, height: input.height, mobile: Number(input.width) < TABLET_WIDTH })
-        : preset === "desktop" ? undefined : BROWSER_VIEWPORT_PRESETS[preset!];
+        : device === "desktop" ? undefined : BROWSER_VIEWPORT_PRESETS[device!];
       tab.setViewport(size);
     }
     await control.settle();
