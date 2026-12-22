@@ -1222,7 +1222,12 @@ once, in the main session's text, which every CLI's main session gets.
     events the run already reports): thinking (brain), web search (globe),
     shell (terminal), file read (file), edit (pencil), any other tool
     (wrench). The classic view does the same, with its "Thinking" status
-    until the first words or step. A Claude Code member's reads, searches, listings, shell
+    until the first words or step. A member on a machine that has not taken
+    its turn yet has the wait as its live line, with the machine's icon:
+    "Waiting for Mac mini", or "Waiting for Mac mini · updating to <version>"
+    while the machine's program updates (the User, 2026-12-22;
+    `chat-machine-wait.ts`); its first step, words or status take that
+    line's place, and the wait never shows again for that reply. A Claude Code member's reads, searches, listings, shell
     commands and MCP calls in a row are folded into one row there, as its
     CLI folds them (the User, 2026-11-25; `claudeStepFold.ts`): how many of
     each ("Read 2 files, called accord_agents 4 times, ran 3 shell

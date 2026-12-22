@@ -89,6 +89,22 @@ for (const [view, tree] of [["sessions", sessionsTree], ["classic", classicTree]
   });
 }
 
+// A member on a machine that has not taken its turn yet: the wait is its live
+// line under "Working for", not an italic note under the reply (the User,
+// 2026-12-22), and its first step takes that line's place.
+for (const [view, tree] of [["sessions", sessionsTree], ["classic", classicTree]] as const) {
+  test(`${view} view: a reply waiting for its machine says so as its live line, which its first step replaces`, () => {
+    const waiting = chatMessage(`machine-${view}`, "participant", 12, { participantId: MAIN.id, status: "pending", content: "",
+      metadata: { runId: `run-machine-${view}`, machinePending: { machineName: "Mac mini", at: new Date().toISOString(), reason: "updating to 1.2.3" } } });
+    let renderer: ReactTestRenderer | undefined;
+    act(() => { renderer = create(tree(waiting, "", [])); });
+    assert.deepEqual(orderOf(renderer!.root), ["live:Waiting for Mac mini · updating to 1.2.3"]);
+    act(() => renderer!.update(tree(waiting, "", [activity("s1", "command", "Running command", 0, "npm test")])));
+    assert.deepEqual(orderOf(renderer!.root), ["live:npm test"]);
+    act(() => renderer!.unmount());
+  });
+}
+
 test("a step made in the middle of a sentence is drawn after that sentence; words after it mean the member is writing, so no live line", () => {
   const content = "I'll read the file and then check.";
   const root = create(sessionsTree(running("mid"), content, [activity("s1", "tool", "Reading file", 18, "src/a.ts")])).root;

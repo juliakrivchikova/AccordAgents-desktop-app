@@ -1,5 +1,6 @@
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { chatActivityStandsAlone } from "../../../shared/processingTranscript";
@@ -16,12 +17,14 @@ import { ChatElapsed } from "./chat-task-card";
  * the same words its row has, shimmering; the newest step replaces it.
  * Pressed, it opens to every step of the run, which keeps growing while
  * open; pressed again, it folds. Without a step yet it says where the run
- * stands (`fallback`), as a line that does not open. `open`/`onToggle`: kept
- * by the run (ChatStepRun), so the run stays open once words follow it.
+ * stands (`fallback`, with `fallbackIcon` when not the status one), as a
+ * line that does not open. `open`/`onToggle`: kept by the run (ChatStepRun),
+ * so the run stays open once words follow it.
  */
 export function ChatLiveSteps(props: {
   events: readonly ChatAgentActivityEvent[];
   fallback?: string;
+  fallbackIcon?: PhosphorIcon;
   foldSteps?: boolean;
   open?: boolean;
   onToggle?: () => void;
@@ -34,7 +37,7 @@ export function ChatLiveSteps(props: {
   if (!line) {
     return null;
   }
-  const Icon = SESSIONS_ACTIVITY_ICONS[line.kind];
+  const Icon = steps.length === 0 && props.fallbackIcon ? props.fallbackIcon : SESSIONS_ACTIVITY_ICONS[line.kind];
   const newest = steps[steps.length - 1];
   const words = (
     <>

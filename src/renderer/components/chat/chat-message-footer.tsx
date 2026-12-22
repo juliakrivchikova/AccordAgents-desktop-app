@@ -1,8 +1,7 @@
 import { CloudProviderAuth } from "../cloud-provider-auth";
-import { statusShownAsLine } from "./chat-sessions-activity";
 import { ChatMessageRefusal } from "./chat-message-refusal";
 import { WarningIcon, FileTextIcon, ListChecksIcon } from "@phosphor-icons/react";
-import { machineStopPendingText, machineWaitingText } from "../../../shared/machineWaitingText";
+import { machineStopPendingText } from "../../../shared/machineWaitingText";
 import { splitPickedElements, type PickedElement } from "../../../shared/pickedElements";
 import type { ChatParticipantRequestBatch } from "../../../shared/types";
 import { participantRequestStatusLabel, providerLabel } from "./chat-conversation-data";
@@ -22,15 +21,6 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
   const { message } = props;
   const pickedElements = message.role === "user" ? splitPickedElements(message.content).elements : NO_ELEMENTS;
   const { accordLaunch, isStreaming, participantRequests, skillMentions, repoFileMentions, imageAttachments, fileAttachments, stopPending, reactionEntries, delivery } = d;
-  // Waiting for its machine shows until the reply shows a line of its own,
-  // and never again after it: a bare bubble between the two lines made the
-  // timeline below it shake (the User, 2026-12-21).
-  if (isStreaming && message.metadata?.machinePending && !OWN_LINE_SHOWN.has(message.id) && replyShowsOwnLine(d)) {
-    OWN_LINE_SHOWN.add(message.id);
-    if (OWN_LINE_SHOWN.size > 500) OWN_LINE_SHOWN.delete(OWN_LINE_SHOWN.values().next().value!);
-  }
-  const machinePending = isStreaming && !OWN_LINE_SHOWN.has(message.id) && !stopPending && !d.queuedBehind && !d.heldForUser && !message.metadata?.cloudRunPreparation
-    ? message.metadata?.machinePending : undefined;
   return (
         <>
           {isStreaming && message.metadata?.cloudRunPreparation && !stopPending && (
@@ -42,11 +32,6 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
           {stopPending && (
             <div className="chat-queued-badge">
               <span>{machineStopPendingText(stopPending.machineName)}</span>
-            </div>
-          )}
-          {machinePending && (
-            <div className="chat-queued-badge">
-              <span>{machineWaitingText(machinePending.machineName, machinePending.reason)}</span>
             </div>
           )}
           {repoFileMentions.length > 0 && (
@@ -81,18 +66,6 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
 }
 
 const NO_ELEMENTS: PickedElement[] = [];
-
-/** Replies that showed a line of their own in this window: kept across a
- *  remount (scrolling, another chat opened and back), so their wait never
- *  shows again. */
-const OWN_LINE_SHOWN = new Set<string>();
-
-/** Whether the running reply shows a line of its own: a step, its words, a
- *  post, its plan, or where its run stands (as ChatSessionsRunningReply shows it). */
-function replyShowsOwnLine(d: ChatMessageDerived): boolean {
-  return d.liveActivityEvents.length > 0 || Boolean(d.streamedContent?.trim()) || d.interimPosts.length > 0 || Boolean(d.livePlan?.length) ||
-    statusShownAsLine(d.streamedRemoteRunStatus?.label);
-}
 
 export function participantRequestNoteClass(request: ChatParticipantRequestBatch): string {
   return `is-${request.status.replace(/_/g, "-")}`;
