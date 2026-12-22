@@ -1,4 +1,6 @@
+import { chatMessageAddressees } from "./mainSession";
 import { splitPickedElements } from "./pickedElements";
+import type { ChatMessage, ChatMessageMetadata } from "./types";
 
 export type NativeGoalCommandParseResult =
   | { kind: "none" }
@@ -34,6 +36,22 @@ export function parseNativeGoalCommand(message: string): NativeGoalCommandParseR
     return { kind: "invalid", error: "Add a goal after /goal or before a trailing /goal." };
   }
   return { kind: "valid", contentWithoutCommand: `${contentWithoutCommand}${message.slice(content.length)}` };
+}
+
+/** The goal a message of the User's asks for, by its text and the members it goes to, or why it cannot go so; neither
+ *  for an ordinary message. */
+export function nativeGoalOf(content: string, targetHandles: readonly string[]): { nativeCommand?: ChatMessageMetadata["nativeCommand"]; refusal?: string } {
+  const goal = parseNativeGoalCommand(content);
+  if (goal.kind === "none") return {};
+  if (goal.kind === "invalid") return { refusal: goal.error };
+  if (targetHandles.length !== 1) return { refusal: "/goal requires exactly one resolved chat member." };
+  return { nativeCommand: { name: "goal", objective: nativeGoalObjective(goal.contentWithoutCommand, targetHandles[0]!) } };
+}
+
+/** The same for the text she saves in a queued message: it goes to the members it was sent to. */
+export function nativeGoalOfEdit(content: string, message: Pick<ChatMessage, "metadata">, participants: ReadonlyArray<{ id: string; handle: string }>): ReturnType<typeof nativeGoalOf> {
+  const asked = chatMessageAddressees(message);
+  return nativeGoalOf(content, participants.filter((participant) => asked.includes(participant.id)).map((participant) => participant.handle));
 }
 
 export function nativeGoalObjective(contentWithoutCommand: string, targetHandle: string): string {

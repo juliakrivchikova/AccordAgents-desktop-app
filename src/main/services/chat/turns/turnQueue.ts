@@ -100,7 +100,7 @@ export class TurnQueue {
    *  (joinRunningTurn). `sendable`: the User's message or a scheduled task's
    *  post, which her composer's send-now sends. `takeable`: one she can take
    *  back while it waits (isTakeableMessage, waitsForPlace). */
-  private readonly heldRuns = new Map<string, { held: HeldTurn; conversationId: string; participantId: string; sendable: boolean; takeable: boolean }>();
+  private readonly heldRuns = new Map<string, { held: HeldTurn; conversationId: string; participantId: string; sendable: boolean; takeable: boolean; trigger: ChatMessage }>();
 
   constructor(
     private readonly chat: Pick<
@@ -159,7 +159,7 @@ export class TurnQueue {
     if (held) {
       this.heldRuns.set(runId, {
         held, conversationId: conversation.id, participantId: participant.id, sendable: triggerMessage.role === "user" || triggerMessage.role === "script",
-        takeable: isTakeableMessage(triggerMessage, participant.id)
+        takeable: isTakeableMessage(triggerMessage, participant.id), trigger: triggerMessage
       });
     }
     // The requests that go out with this one, and the end of this turn for
@@ -776,6 +776,18 @@ export class TurnQueue {
   waitsForPlace(runId: string): boolean {
     const entry = this.heldRuns.get(runId);
     return Boolean(entry?.takeable && !entry.held.running && !entry.held.ended);
+  }
+
+  /** Her queued message as she saved it (QueueEdits.edit), in every run it waits as: that text goes, and the turn is a
+   *  goal's or an ordinary one by it (reserveTurnFor `operation`), whenever its place comes. */
+  takeEdit(conversationId: string, edited: ChatMessage): void {
+    const { editedAt, nativeCommand } = edited.metadata ?? {};
+    for (const entry of this.heldRuns.values()) {
+      if (entry.conversationId !== conversationId || entry.trigger.id !== edited.id) continue;
+      entry.trigger.content = edited.content;
+      entry.trigger.metadata = { ...entry.trigger.metadata, editedAt, nativeCommand };
+      entry.held.operation = nativeCommand?.name === "goal";
+    }
   }
 
   /** The run of a request taken into another's turn has ended. */

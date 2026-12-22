@@ -139,6 +139,7 @@ export class ClaudeRuns {
       if (!idle || signal?.aborted) {
         return this.cli.cliRuns.failed(participant, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       }
+      if (options.warm) notifyClaudeReplyStarted(options.warm);
       return this.runClaudeOneShot({ participant, prompt, repoPath, kind, signal, options: withoutWarm(options) });
     }
     if (options.warm && kind === "chat") {

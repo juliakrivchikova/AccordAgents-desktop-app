@@ -106,21 +106,16 @@ export class ParticipantTurn {
     const sessionState = await this.chat.memberSessions.sessionForParticipant(conversation, participant, runId);
     const session = sessionState.session;
     const sourcePromptConversation = options.promptConversation ?? conversation;
-    const nativeGoal = triggerMessage.role === "user" && triggerMessage.metadata?.nativeCommand?.name === "goal"
-      ? triggerMessage.metadata.nativeCommand
-      : undefined;
-    const parsedTrigger = nativeGoal ? parseNativeGoalCommand(triggerMessage.content) : { kind: "none" as const };
-    const promptTriggerMessage = parsedTrigger.kind === "valid"
-      ? { ...triggerMessage, content: parsedTrigger.contentWithoutCommand }
-      : triggerMessage;
-    const promptConversation = parsedTrigger.kind === "valid"
-      ? {
-          ...sourcePromptConversation,
-          messages: sourcePromptConversation.messages.map((message) =>
-            message.id === triggerMessage.id ? promptTriggerMessage : message
-          )
-        }
-      : sourcePromptConversation;
+    // The goal its message asks for, and what its prompt says of it without the command.
+    const readTrigger = () => {
+      const goal = triggerMessage.role === "user" && triggerMessage.metadata?.nativeCommand?.name === "goal" ? triggerMessage.metadata.nativeCommand : undefined;
+      const parsed = goal ? parseNativeGoalCommand(triggerMessage.content) : { kind: "none" as const };
+      if (parsed.kind !== "valid") return { nativeGoal: goal, promptTriggerMessage: triggerMessage, promptConversation: sourcePromptConversation };
+      const said = { ...triggerMessage, content: parsed.contentWithoutCommand };
+      return { nativeGoal: goal, promptTriggerMessage: said,
+        promptConversation: { ...sourcePromptConversation, messages: sourcePromptConversation.messages.map((message) => message.id === said.id ? said : message) } };
+    };
+    let { nativeGoal, promptTriggerMessage, promptConversation } = readTrigger();
     const workspacePath = options.workspacePath ?? await this.chat.chatHistory.ensureHistoryFiles(promptConversation);
     // A member made as a fork starts from a copy of its source session (prompted as a resumed one).
     const forkSource = !session.sessionId?.trim() && session.forkFrom?.sessionId && session.forkFrom.kind === participant.kind &&
@@ -615,8 +610,9 @@ export class ParticipantTurn {
           onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
           onToolSurfaceChanged: (surface, sessionId) => saveLateToolSurface(this.chat, this.deps, { conversationId: conversation.id, participantId: participant.id, sessionId }, surface),
           // Always: a message that waited in the live CLI stops waiting only here
-          // (waitingRunIds, its queue marks), whatever else its start does.
-          onReplyStarted,
+          // (waitingRunIds, its queue marks), whatever else its start does. A goal waits here, not there: only one she
+          // made of a message in the CLI's queue (runInOrder) starts so, once the CLI's work before it is done.
+          onReplyStarted: nativeGoal && !sharedClaudeTurn ? undefined : onReplyStarted,
           onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); takenLater = true; cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); this.chat.queueEdits.written(runId); },
           onWithdrawable: (withdraw, sendNow) => this.chat.queueEdits.withdrawable(runId, withdraw, sendNow),
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
@@ -640,8 +636,8 @@ export class ParticipantTurn {
         try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
       };
       // In its place among her messages to the member while she edits one of them (QueueEdits), made again with what she saved.
-      let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, promptTriggerMessage, signal, async (kept) => {
-        if (kept) { preparedPromptContext = await prepareContext(); [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
+      let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, signal, async (kept) => {
+        if (kept) { ({ nativeGoal, promptTriggerMessage, promptConversation } = readTrigger()); preparedPromptContext = await prepareContext(); [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
         return runCli();
       });
       if (!this.chat.host.machineRuntime) {

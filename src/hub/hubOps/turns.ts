@@ -4,8 +4,9 @@ import { claimOutcomeFor } from "../../main/services/hubOpsStore";
 import { askNeedsApproval, launchesFacilitator, machineMayAsk, machineMayCompact, machineMayStop, runsOnMachine } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
 import { chatViewFor } from "../../shared/mainSession";
+import { nativeGoalOfEdit } from "../../shared/nativeGoalCommand";
 import { QUEUE_EDIT_TOO_LATE, type HubFeedEntry, type HubOp, type HubOpEffect, type HubOpResult, type HubQueueEditAsk, type HubTurn } from "../../shared/hubOps";
-import type { Conversation } from "../../shared/types";
+import type { ChatParticipant, Conversation } from "../../shared/types";
 import { contentHash, homeDeviceId, reject } from "./chatRecords";
 import type { Outcome } from "./types";
 import type { HubOpsModules } from "./modules";
@@ -206,8 +207,9 @@ export class Turns {
   }
 
   /** The answer of the device that took the turn to her edit (turn.edit): on
-   *  her message, for the device she edits on, with the text it saved, which
-   *  only her server writes into a message another device wrote. */
+   *  her message, for the device she edits on, with the text it saved (and the
+   *  goal it asks for), which only her server writes into a message another
+   *  device wrote. */
   private async answerEdit(
     device: HubDevice,
     op: Extract<HubOp, { kind: "turn.edit" }>,
@@ -218,8 +220,9 @@ export class Turns {
     if (index < 0) return reject(place.opId, "There is no such message.");
     const message = loaded.messages[index]!;
     const states = message.metadata?.queueEdit?.editId === op.editId ? message.metadata.queueEdit.states : {};
+    const members = Array.isArray(loaded.metadata?.participants) ? loaded.metadata.participants as ChatParticipant[] : [];
     const saved = op.action === "saved" && op.content?.trim() && op.content !== message.content ? op.content : undefined;
-    const next = { ...message, ...(saved ? { content: saved } : {}), metadata: { ...message.metadata, ...(saved ? { editedAt: place.acceptedAt } : {}),
+    const next = { ...message, ...(saved ? { content: saved } : {}), metadata: { ...message.metadata, ...(saved ? { editedAt: place.acceptedAt, nativeCommand: nativeGoalOfEdit(saved, message, members).nativeCommand } : {}),
       queueEdit: { editId: op.editId, states: { ...states, [op.participantId]: op.action as "refused" | "saved" }, ...(op.reason ? { reason: op.reason } : {}) } } };
     const conversation: Conversation = { ...loaded, messages: loaded.messages.map((item, at) => at === index ? next : item), updatedAt: place.acceptedAt };
     const effect: HubOpEffect = { kind: "message.update", message: next };

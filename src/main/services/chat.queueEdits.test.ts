@@ -43,6 +43,83 @@ test("her queued message held for an edit waits with what was sent after it; sav
   assert.equal(taken.ok, false, "one a member took is not edited");
 });
 
+const TEXT_EDITS = [
+  { name: "other words", from: "@codex make it blue", to: "@codex make it red", goal: undefined },
+  { name: "another goal", from: "@codex /goal make it blue", to: "@codex /goal make it red", goal: "make it red" },
+  { name: "no goal any more", from: "@codex /goal make it blue", to: "@codex make it red", goal: undefined },
+  { name: "a goal now", from: "@codex make it blue", to: "@codex make it red /goal", goal: "make it red" }
+];
+for (const { name, from, to, goal } of TEXT_EDITS) {
+  for (const savedFirst of [true, false]) {
+    test(`her queued message edited (${name}), saved ${savedFirst ? "before its turn's place comes" : "while its turn waits for her"}: it runs as a new message with that text would`, async () => {
+      const participant = chatParticipant("codex-cli");
+      const conversation = chatConversation([participant]);
+      const runs: Array<{ prompt: string; goal: unknown; activity: string }> = [];
+      let releaseFirst!: () => void;
+      const firstCanFinish = new Promise<void>((resolve) => { releaseFirst = resolve; });
+      const { service, storage, tempRoot } = testService({
+        conversation,
+        run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options: any) => {
+          runs.push({ prompt, goal: options?.nativeGoal, activity: chatParts(service).turnQueue.memberActivity(conversation.id, participant.id).running });
+          if (runs.length === 1) await firstCanFinish;
+          return { participant: runParticipant, ok: true, content: `reply ${runs.length}`, durationMs: 1, sessionId: "session" };
+        }
+      });
+      chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+      await service.sendMessage({ conversationId: conversation.id, runId: "first-send", content: "@codex first" });
+      await waitFor(() => runs.length === 1);
+      await service.sendMessage({ conversationId: conversation.id, runId: "second-send", content: from });
+      const queued = (): ChatMessage | undefined => storage.current.messages.find((message: ChatMessage) => message.metadata?.turnQueued);
+      await waitFor(() => Boolean(queued()));
+      const messageId = queued()!.metadata!.sourceMessageId!;
+      await service.sendMessage({ conversationId: conversation.id, runId: "third-send", content: "@codex third" });
+      const edit = (action: "hold" | "save", content?: string) => service.editQueuedMessage({ conversationId: conversation.id, messageId, action, ...(content ? { content } : {}) });
+      assert.equal((await edit("hold")).ok, true);
+      if (savedFirst) assert.deepEqual(await edit("save", to), { ok: true });
+      releaseFirst();
+      await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "reply 1"));
+      if (!savedFirst) assert.deepEqual(await edit("save", to), { ok: true });
+      await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "reply 3"));
+      const command = goal ? { name: "goal", objective: goal } : undefined;
+      assert.deepEqual(runs[1]!.goal, command);
+      assert.equal(runs[1]!.activity, goal ? "operation" : "turn", "a goal's turn is not cut by a message sent now");
+      assert.match(runs[1]!.prompt, /@codex make it red/);
+      assert.doesNotMatch(runs[1]!.prompt, /make it blue|\/goal/);
+      const saved = storage.current.messages.find((message: ChatMessage) => message.id === messageId);
+      assert.deepEqual([saved?.content, saved?.metadata?.nativeCommand], [to, command], "and the chat keeps it so, whatever a later turn's older copy said");
+    });
+  }
+}
+
+test("her edit to a /goal that cannot be sent is refused with why, as a new message is, and the message goes as it was", async () => {
+  const participant = chatParticipant("codex-cli");
+  const conversation = chatConversation([participant]);
+  const goals: unknown[] = [];
+  let releaseFirst!: () => void;
+  const firstCanFinish = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  const { service, storage, tempRoot } = testService({
+    conversation,
+    run: async (runParticipant, _prompt, _repoPath, _diffMode, _kind, _signal, options: any) => {
+      goals.push(options?.nativeGoal?.objective);
+      if (goals.length === 1) await firstCanFinish;
+      return { participant: runParticipant, ok: true, content: "done", durationMs: 1, sessionId: "session" };
+    }
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  await service.sendMessage({ conversationId: conversation.id, runId: "first-send", content: "@codex first" });
+  await waitFor(() => goals.length === 1);
+  await service.sendMessage({ conversationId: conversation.id, runId: "second-send", content: "@codex /goal make it blue" });
+  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.metadata?.turnQueued));
+  const messageId = storage.current.messages.find((message: ChatMessage) => message.metadata?.turnQueued)!.metadata!.sourceMessageId!;
+  await service.editQueuedMessage({ conversationId: conversation.id, messageId, action: "hold" });
+  const saved = await service.editQueuedMessage({ conversationId: conversation.id, messageId, action: "save", content: "@codex /goal" });
+  assert.equal(saved.ok, false);
+  assert.match(saved.reason ?? "", /Add a goal.*goes as it was/);
+  releaseFirst();
+  await waitFor(() => goals.length === 2);
+  assert.equal(goals[1], "make it blue");
+});
+
 test("her edit asked from her phone (turn.edit) is done here as one asked here; the saved text and a late edit's refusal are answered on her server", async () => {
   const participant = chatParticipant("codex-cli");
   const conversation = chatConversation([participant]);
@@ -213,6 +290,53 @@ test("a Claude Code member's queued message held for an edit: it and what follow
   for (let step = 0; step < 3; step += 1) cli.finishRunning();
   await waitFor(() => ["second, edited", "third", "fourth"].every((text) => storage.current.messages.some((message: ChatMessage) => message.content === `Done: @drew ${text}`)));
   assert.equal(storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && message.status === "error").length, 0, "no reply failed");
+});
+
+test("a Claude Code member's message made a /goal in its CLI's queue runs as a goal after the CLI's work, and what follows waits for it", async () => {
+  const participant = chatParticipant("claude-code");
+  const conversation = chatConversation([participant]);
+  const cli = claudeCli();
+  const goals: Array<{ prompt: string; objective: string; finish: () => void }> = [];
+  const { service, storage, tempRoot } = testService({
+    conversation,
+    // A goal runs in a process of its own once the live CLI is idle (runClaudeTurn).
+    run: (async (...args: Parameters<typeof cli.run>) => {
+      const [member, prompt, , , , , options] = args;
+      if (!options?.nativeGoal) return cli.run(...args);
+      options.warm?.onReplyStarted?.();
+      await new Promise<void>((finish) => goals.push({ prompt, objective: options.nativeGoal.objective, finish }));
+      return { participant: member, ok: true, content: `Goal met: ${options.nativeGoal.objective}`, durationMs: 1 };
+    }) as never
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  const send = (text: string) => service.sendMessage({ conversationId: conversation.id, runId: `send-${text}`, content: `@drew ${text}` });
+  const queued = (): ChatMessage[] => storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && message.metadata?.turnQueued);
+  await send("first");
+  await waitFor(() => cli.written.length === 1);
+  await send("second");
+  await waitFor(() => cli.written.length === 2);
+  await send("third");
+  await waitFor(() => cli.written.length === 3);
+  await send("fourth /goal");
+  await waitFor(() => queued().length === 3);
+  const second = queued()[0]!.metadata!.sourceMessageId!;
+  assert.equal((await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "hold" })).ok, true);
+  assert.deepEqual(await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "save", content: "@drew /goal second, edited" }), { ok: true });
+  cli.finishRunning();
+  await waitFor(() => goals.length === 1);
+  assert.equal(goals[0]!.objective, "second, edited");
+  assert.doesNotMatch(goals[0]!.prompt.split("\n").filter(Boolean).at(-1)!, /\/goal/);
+  await waitFor(() => !queued().some((reply) => reply.metadata?.sourceMessageId === second));
+  assert.equal(cli.written.length, 3, "the third waits for the goal");
+  goals[0]!.finish();
+  await waitFor(() => cli.written.length === 4);
+  assert.equal(cli.written[3], "@drew third");
+  cli.finishRunning();
+  await waitFor(() => goals.length === 2);
+  assert.equal(goals[1]!.objective, "fourth");
+  assert.doesNotMatch(goals[1]!.prompt.split("\n").filter(Boolean).at(-1)!, /\/goal/);
+  goals[1]!.finish();
+  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Goal met: fourth"));
 });
 
 test("a Claude Code member's queued message its CLI took as she pressed the pencil is not edited, and what came after it goes on in order", async () => {

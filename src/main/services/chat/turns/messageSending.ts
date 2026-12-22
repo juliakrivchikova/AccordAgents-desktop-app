@@ -5,7 +5,7 @@ import type {
   ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantInput, ChatProviderKind, ChatSkillMention, Conversation,
   RepoFileMention, SendChatMessageRequest, StartReviewResult
 } from "../../../../shared/types";
-import { nativeGoalObjective, parseNativeGoalCommand } from "../../../../shared/nativeGoalCommand";
+import { nativeGoalOf } from "../../../../shared/nativeGoalCommand";
 import type { UserSkillRunContext } from "../../userSkills";
 import { advanceAutoWatchCursorForDirectTargets, resetAutoWatchDepthForUserMessage } from "../autoWatch/watchers";
 import {
@@ -189,7 +189,7 @@ export class MessageSending {
       let repoFileMentions: RepoFileMention[];
       let dispatch: { targets: ChatParticipant[]; unknownHandles: string[] };
       let skillValidation: { skillMentions: ChatSkillMention[]; targets: ChatParticipant[]; blocks: string[] };
-      let nativeGoal: ReturnType<typeof parseNativeGoalCommand> = { kind: "none" };
+      let nativeGoal: ReturnType<typeof nativeGoalOf>;
       const requestedThreadRootId = request.chatThreadRootId?.trim() || undefined;
       // A thread root this chat does not hold — the phone can name a row the
       // desktop never had, a machine's own note or a row since deleted —
@@ -222,12 +222,9 @@ export class MessageSending {
           replyContext
         );
         dispatch = { ...dispatch, targets: skillValidation.targets };
-        nativeGoal = parseNativeGoalCommand(content);
-        if (nativeGoal.kind === "invalid") {
-          throw new Error(nativeGoal.error);
-        }
-        if (nativeGoal.kind === "valid" && dispatch.targets.length !== 1) {
-          throw new Error("/goal requires exactly one resolved chat member.");
+        nativeGoal = nativeGoalOf(content, dispatch.targets.map((target) => target.handle));
+        if (nativeGoal.refusal) {
+          throw new Error(nativeGoal.refusal);
         }
         const settings = await this.deps.settings.getPublicSettings();
         assertParticipantProvidersEnabled(dispatch.targets, settings.providers ?? []);
@@ -272,14 +269,8 @@ export class MessageSending {
       ) {
         userMessage.id = requestedMessageId;
       }
-      if (nativeGoal.kind === "valid") {
-        userMessage.metadata = {
-          ...userMessage.metadata,
-          nativeCommand: {
-            name: "goal",
-            objective: nativeGoalObjective(nativeGoal.contentWithoutCommand, dispatch.targets[0].handle)
-          }
-        };
+      if (nativeGoal.nativeCommand) {
+        userMessage.metadata = { ...userMessage.metadata, nativeCommand: nativeGoal.nativeCommand };
       }
       if (!request.threadId?.trim()) {
         userMessage.metadata = { ...userMessage.metadata, threadId: userMessage.id };

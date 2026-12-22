@@ -79,14 +79,14 @@ function mergeStoredChatMessage(
   return withLatestEdit(mergeStoredChatMessageCopies(stored, current, adopt), stored, current);
 }
 
-/** Her queued message edited (QueueEdits): its latest text wins over a copy
- *  a turn held from before the edit. */
+/** Her queued message edited (QueueEdits): its latest text, with the goal it
+ *  asks for, wins over a copy a turn held from before the edit. */
 function withLatestEdit(merged: ChatMessage, stored: ChatMessage, current: ChatMessage): ChatMessage {
   const edit = (stored.metadata?.editedAt ?? "") > (current.metadata?.editedAt ?? "") ? stored : current;
   const editedAt = edit.metadata?.editedAt;
   if (!editedAt || (merged.content === edit.content && merged.metadata?.editedAt === editedAt)) return merged;
+  merged.metadata = { ...merged.metadata, editedAt, ...(merged.content === edit.content ? {} : { nativeCommand: edit.metadata?.nativeCommand }) };
   merged.content = edit.content;
-  merged.metadata = { ...merged.metadata, editedAt };
   return merged;
 }
 
