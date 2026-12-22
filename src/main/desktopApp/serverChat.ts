@@ -47,9 +47,11 @@ export function createServerChat(desktopApp: DesktopApp): void {
   });
   // A machine that joins, is renamed or goes while the app runs is named as
   // it now is: names read only at the link's start left a VM joined later
-  // "Waiting for machine the machine" (the User, 2026-12-21).
+  // "Waiting for machine the machine" (the User, 2026-12-21). One read after
+  // another, so an older read never lands last.
+  let machineNames = Promise.resolve();
   desktopApp.settingsService.onStoredChange(() => {
-    void desktopApp.serverChatLink.refreshMachineNames().catch(() => undefined);
+    machineNames = machineNames.then(() => desktopApp.serverChatLink.refreshMachineNames()).catch(() => undefined);
   });
 
   /** What members' CLIs remember on their own, kept in members' memory on

@@ -28,8 +28,11 @@ export function machineWaitOf(message: ChatMessage, d: ChatMessageDerived): stri
 const OWN_LINE_SHOWN = new Set<string>();
 
 /** Whether the running reply shows a line of its own: a step, its words, a
- *  post, its plan, or where its run stands (as ChatSessionsRunningReply shows it). */
+ *  post, its plan, where its run stands (as ChatSessionsRunningReply shows
+ *  it), or in the classic view the step its progress names (as
+ *  StreamingContentWithInterimPosts shows it). */
 function replyShowsOwnLine(d: ChatMessageDerived): boolean {
   return d.liveActivityEvents.length > 0 || Boolean(d.streamedContent?.trim()) || d.interimPosts.length > 0 || Boolean(d.livePlan?.length) ||
-    statusShownAsLine(d.streamedRemoteRunStatus?.label);
+    statusShownAsLine(d.streamedRemoteRunStatus?.label) ||
+    (!d.sessions && Boolean(d.streamedActivity) && d.streamedActivity !== (d.streamedRemoteRunStatus?.label || "Thinking"));
 }

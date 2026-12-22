@@ -105,6 +105,14 @@ for (const [view, tree] of [["sessions", sessionsTree], ["classic", classicTree]
   });
 }
 
+test("classic view: the step a CLI's progress names takes the wait's place too", () => {
+  const waiting = chatMessage("machine-activity", "participant", 12, { participantId: MAIN.id, status: "pending", content: "",
+    metadata: { runId: "run-machine-activity", machinePending: { machineName: "Mac mini", at: new Date().toISOString() } } });
+  const props = { ...progress("", []), liveProgress: { participantLabel: "main", state: "running" as const, partialContent: "", activityEvents: [], activity: "Running npm test" } };
+  const root = create(<TooltipProvider><ChatMessageItem {...itemProps(waiting, props as Partial<Parameters<typeof ChatMessageItem>[0]>)} /></TooltipProvider>).root;
+  assert.deepEqual(orderOf(root), ["live:Running npm test"]);
+});
+
 test("a step made in the middle of a sentence is drawn after that sentence; words after it mean the member is writing, so no live line", () => {
   const content = "I'll read the file and then check.";
   const root = create(sessionsTree(running("mid"), content, [activity("s1", "tool", "Reading file", 18, "src/a.ts")])).root;
