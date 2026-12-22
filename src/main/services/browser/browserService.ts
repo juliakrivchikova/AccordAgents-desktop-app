@@ -271,9 +271,7 @@ export class BrowserService {
   /** Both storages: what was kept before the User turned keeping off is still on disk. */
   async clearData(): Promise<void> {
     await Promise.all([true, false].map((kept) => clearBrowsingData(browserSession(kept))));
-    for (const { tabs } of this.chats.values()) {
-      for (const tab of tabs) if (tab.started()) tab.reload();
-    }
+    this.reopenTabs();
   }
 
   /** The app's window closed or its page is gone: nothing is on screen. */
@@ -370,7 +368,7 @@ export class BrowserService {
     return this.deps.window()?.webContents.getZoomFactor() ?? 1;
   }
 
-  /** The browser's storage changed: every page starts again in the new one. */
+  /** The browser's storage changed or was cleared: every page starts again in it. */
   private reopenTabs(): void {
     this.picking?.stop.abort();
     this.shown = undefined;
