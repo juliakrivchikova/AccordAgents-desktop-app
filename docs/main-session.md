@@ -205,9 +205,18 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Approvals of members' commands still reach the User on the main timeline.
 - **Only the main session can start an Accord** (`app_chat_start_accord`); a
   member that needs one asks the main session. The User still can, as today.
-  Its subject is the User's question in her own words, verbatim, with at most
-  one line saying where the context is (this chat, an artifact link): no
-  retelling, requirements or instructions of its own (the User, 2026-12-19).
+  Its subject is the Accord's matter: the User's question in her own words,
+  verbatim and untranslated, when she asked one; when her message is an
+  instruction to the main session ("update the plan and make a new accord"),
+  what is being agreed, named plainly ("the plan"), never the instruction
+  itself. At most one line may say where the context is (this chat, an
+  artifact link): no retelling, requirements or instructions of its own (the
+  User, 2026-12-19, 2026-12-22). The Accord's document holds the thing agreed
+  itself, whole (a plan: the whole plan), never that another document or
+  another Accord's version is right; to update a document an Accord already
+  produced, the main session revises it and collects new signatures, or starts
+  a new Accord whose new document holds the whole updated text (the User,
+  2026-12-22).
   Settings → General → New chats → **Any agent can start an Accord** (off
   unless she turns it on; the User, 2026-11-26: one switch, as for
   compaction) gives every member of every chat the tool, whatever its role

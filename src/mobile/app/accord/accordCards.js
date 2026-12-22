@@ -1,6 +1,7 @@
 import { lineIcon, SVG_NS } from "../base/icons.js";
 import { textElement } from "../base/elements.js";
 import { sessionsViewTextFor } from "../cards/cardText.js";
+import { artifactLinkedText } from "../chat/artifactView.js";
 import { messageStatusLabel } from "../chat/messageRows.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { avatarForLabel, avatarSignature, mobileSharedRules } from "../members/avatars.js";
@@ -72,7 +73,8 @@ export function accordLaunchCardElement(entry, card) {
   const icon = textElement("span", "artifact-note-icon accord-launch-icon");
   icon.append(accordIcon(22));
   const text = textElement("div", "artifact-note-text");
-  const title = textElement("div", "artifact-note-title", parts.title);
+  const title = textElement("div", "artifact-note-title");
+  title.append(...artifactLinkedText(parts.title));
   const meta = textElement("div", "artifact-note-meta accord-launch-meta");
   const kind = textElement("span", "accord-launch-kind", "Accord");
   const led = document.createElement("span");
@@ -87,7 +89,8 @@ export function accordLaunchCardElement(entry, card) {
   meta.append(kind, led, withMembers, status);
   text.append(title, meta);
   if (parts.body) {
-    const body = textElement("div", "artifact-note-body accord-launch-body", parts.body);
+    const body = textElement("div", "artifact-note-body accord-launch-body");
+    body.append(...artifactLinkedText(parts.body));
     text.append(body);
   }
   wrap.append(icon, text);
