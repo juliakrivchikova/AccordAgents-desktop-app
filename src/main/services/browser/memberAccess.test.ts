@@ -12,7 +12,7 @@ const member = (fields: Partial<AppMcpActor> = {}): AppMcpActor =>
   ({ conversationId: "chat", participantId: "ana", runId: "run-1", agentMode: "default", ...fields }) as AppMcpActor;
 
 /** The User's cards: each is answered by the test. */
-function cards(): { ask: AskUser; asked: string[]; answer(allow: boolean, message?: string): void } {
+function cards(): { ask: AskUser; asked: string[]; answer(allow: boolean, message?: string): void; answerLast(allow: boolean): void } {
   const asked: string[] = [];
   const open: Array<(answer: Record<string, unknown>) => void> = [];
   return {
@@ -22,7 +22,8 @@ function cards(): { ask: AskUser; asked: string[]; answer(allow: boolean, messag
       signal?.addEventListener("abort", () => resolve({ behavior: "deny" }));
       open.push(resolve);
     }),
-    answer: (allow, message) => open.shift()!({ behavior: allow ? "allow" : "deny", message })
+    answer: (allow, message) => open.shift()!({ behavior: allow ? "allow" : "deny", message }),
+    answerLast: (allow) => open.pop()!({ behavior: allow ? "allow" : "deny" })
   };
 }
 
@@ -99,6 +100,19 @@ test("a site allowed once holds for the reply being written, for that member alo
   assert.equal(await access.mayUse(member({ participantId: "bo" }), "https://example.com/", "/p"), false);
   assert.equal(await access.mayUse(member({ runId: "run-2" }), "https://example.com/", "/p"), false);
   assert.equal(access.mayUse(member(), "https://example.com/", "/p"), true, "a look on behalf of another turn takes nothing from this one");
+});
+
+test("an answer to an older turn's card takes nothing from the newer one", async () => {
+  const user = cards();
+  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const older = access.requirePage(member(), "https://older.dev/", "/p");
+  const newer = access.requirePage(member({ runId: "run-2" }), "https://newer.dev/", "/p");
+  await settled();
+  user.answerLast(true);
+  await newer;
+  user.answer(true);
+  await older;
+  assert.equal(access.mayUse(member({ runId: "run-2" }), "https://newer.dev/", "/p"), true);
 });
 
 test("a leave for the whole chat counts where the User is asked by mode, not in Auto", async () => {

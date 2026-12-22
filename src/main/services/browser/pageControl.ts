@@ -58,7 +58,7 @@ export class PageControl {
   private readonly actions = new Set<PageAction>();
   /** The one a command to the page is part of. */
   private readonly action = new AsyncLocalStorage<PageAction>();
-  /** The one whose input the page got last: what the page does next is its doing. */
+  /** The one of them whose input the page got last: what the page does next is its doing. */
   private driver?: PageAction;
   /** Keys on their way to the page. */
   private keys = 0;
@@ -89,6 +89,7 @@ export class PageControl {
     } finally {
       own.over = true;
       this.actions.delete(own);
+      if (this.driver === own) this.driver = undefined;
       if (!this.busy()) void this.interceptFileChooser(false).catch(() => undefined);
     }
   }
@@ -105,7 +106,7 @@ export class PageControl {
 
   /** The page opened a tab: it is of the member whose action made it, if one did. */
   pageOpened(tab: BrowserTab): void {
-    if (this.driver && !this.driver.over) this.driver.opened?.(tab);
+    this.driver?.opened?.(tab);
   }
 
   /** The middle of the page in view. */
@@ -115,14 +116,14 @@ export class PageControl {
   }
 
   async run<T>(script: PageScript, input?: Record<string, unknown>): Promise<T> {
-    if (script === "fill") this.driver = this.action.getStore();
+    if (script === "fill") this.drive();
     const response = await this.evaluate(pageScript(script, this.tab.pageNumber(), input), await this.world());
     return response.value as T;
   }
 
   /** The member's own code in the page's own world, as its console runs it. */
   async runCode(code: string): Promise<unknown> {
-    this.driver = this.action.getStore();
+    this.drive();
     const { value, description } = await this.evaluate(code);
     return value === undefined ? description : value;
   }
@@ -214,7 +215,7 @@ export class PageControl {
   }
 
   async setFiles(ref: string, files: string[]): Promise<void> {
-    this.driver = this.action.getStore();
+    this.drive();
     const { objectId } = await this.evaluate(pageScript("handle", this.tab.pageNumber(), { ref }), await this.world(), false);
     await this.send("DOM.setFileInputFiles", { files, objectId });
   }
@@ -317,11 +318,17 @@ export class PageControl {
     if (this.tab.pageUrl() && this.tab.started()) await this.tab.send("Page.setInterceptFileChooserDialog", { enabled });
   }
 
+  /** The page gets the action's input: what it does next is that action's doing. */
+  private drive(): void {
+    this.check();
+    this.driver = this.action.getStore();
+  }
+
   /** Makes a page off the screen take input as one in front of the User:
    *  Chromium drops it before the page is drawn once and holds it back while
    *  the page is hidden. */
   private async takeInput(): Promise<void> {
-    this.driver = this.action.getStore();
+    this.drive();
     if (!this.tab.wasPainted()) await this.picture();
     await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   }

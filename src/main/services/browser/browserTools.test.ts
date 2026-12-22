@@ -82,11 +82,12 @@ function setUp(urls: string[] = []) {
   } as unknown as BrowserService;
   const asked: string[] = [];
   const opened: string[] = [];
+  const user = { answers: () => "deny" };
   const tools = new BrowserTools({
     browser,
     askUser: async (_actor, { input }) => {
       asked.push(String(input.url));
-      return { behavior: "deny", message: "" };
+      return { behavior: user.answers(), message: "" };
     },
     allowedInChat: async () => (url) => url.startsWith("https://chat-allowed.dev/"),
     opened: (_actor, url) => { opened.push(url); },
@@ -97,7 +98,7 @@ function setUp(urls: string[] = []) {
     tabs.push(tab);
     browser.control(from as unknown as BrowserTab).pageOpened(tab as unknown as BrowserTab);
   };
-  return { tools, tabs, preferences, asked, opened, popup };
+  return { tools, tabs, preferences, asked, opened, popup, user };
 }
 
 const member = (participantId = "p1"): AppMcpActor => ({
@@ -118,10 +119,15 @@ test("what is typed stops where Enter led to another site, or where the call was
   tab!.onSend = (method) => { if (method === "Input.dispatchKeyEvent") given.abort(); };
   await assert.rejects(type(given.signal), /aborted/);
   assert.deepEqual(tab!.typed(), ["name", "name"]);
+
+  // A file from outside the project, shown in a frame meanwhile.
+  tab!.onSend = (method) => { if (method === "Input.dispatchKeyEvent") tab!.fileFrames = () => ["file:///etc/hosts"]; };
+  await assert.rejects(type(), /the rest was not done/);
+  assert.deepEqual(tab!.typed(), ["name", "name", "name"]);
 });
 
 test("a batch keeps what its steps gave before one failed, and ends when the User turns the browser off", async () => {
-  const { tools, tabs, preferences } = setUp(["https://allowed.dev/"]);
+  const { tools, tabs, preferences, user } = setUp(["https://allowed.dev/"]);
   const read = { tool: "app_browser_read", input: { what: "text" } };
   const malformed = await tools.call(member(), "app_browser_batch", { steps: [read, null, read] });
   assert.equal(malformed.failed, true);
@@ -136,6 +142,11 @@ test("a batch keeps what its steps gave before one failed, and ends when the Use
   tabs[0]!.onSend = (method) => { if (method === "Input.dispatchKeyEvent") preferences.membersMayUse = false; };
   await assert.rejects(tools.call(member(), "app_browser_computer", { action: "type", text: "one\ntwo" }), /User turned the browser off/);
   assert.deepEqual(tabs[0]!.typed(), ["one"], "an action that runs stops as well");
+
+  preferences.membersMayUse = true;
+  user.answers = () => { preferences.membersMayUse = false; return "allow"; };
+  await assert.rejects(tools.call(member(), "app_browser_navigate", { url: "https://asked.dev/" }), /User turned the browser off/);
+  assert.equal(tabs.length, 1, "nor does one start whose card was open");
 });
 
 test("a member closes and takes over only tabs of its own", async () => {

@@ -44,8 +44,8 @@ function isProjectFile(url: string, root: string): boolean {
 /** Which pages a member uses without a word, and which it asks the User
  *  about: the pages are hers, with her sign-ins. */
 export class MemberAccess {
-  /** The sites she allowed a member for the turn it is on. */
-  private readonly turnSites = new Map<string, { runId: string | undefined; sites: ReadonlySet<string> }>();
+  /** The sites she allowed for one turn of a member. */
+  private readonly turnSites = new Map<string, Set<string>>();
   /** Those she allowed it for the whole chat, as its latest turn found them. */
   private readonly chatLeaves = new Map<string, { runId: string | undefined; allows: (url: string) => boolean }>();
   /** Cards open now, so calls made at once share one. */
@@ -71,7 +71,7 @@ export class MemberAccess {
     }
     const site = browserSite(url);
     return site !== undefined && (isLocalHost(parsed.hostname) || usesSitesWithoutAsking(actor)
-      || this.deps.allowedSites().includes(site) || this.sitesOf(actor)?.has(site) === true || this.inChatLeaves(actor, url));
+      || this.deps.allowedSites().includes(site) || this.turnSites.get(turnKey(actor))?.has(site) === true || this.inChatLeaves(actor, url));
   }
 
   /** Lets the member at the page, after the User's leave where it needs it; throws without it. */
@@ -81,7 +81,7 @@ export class MemberAccess {
     if (!site) throw new Error("Only files of this chat's project can be opened in the browser.");
     const answer = await this.askAboutSite(actor, site, url, signal);
     if (!answer.allowed) throw new Error(`User did not let you use ${site} in the browser. ${answer.reason}`.trim());
-    this.turnSites.set(memberKey(actor), { runId: actor.runId, sites: new Set([...this.sitesOf(actor) ?? [], site]) });
+    this.turnSites.set(turnKey(actor), new Set(this.turnSites.get(turnKey(actor))).add(site));
   }
 
   /** The same for the page a tab comes to rest on, which `arrived` waits for:
@@ -105,18 +105,13 @@ export class MemberAccess {
     if (!answer.allowed) throw new Error(`User did not let you start it. ${answer.reason}`.trim());
   }
 
-  private sitesOf(actor: AppMcpActor): ReadonlySet<string> | undefined {
-    const known = this.turnSites.get(memberKey(actor));
-    return known && known.runId === actor.runId ? known.sites : undefined;
-  }
-
   /** In Auto each card is answered for itself, as one of the CLI's own is (toolPermissions.ts). */
   private inChatLeaves(actor: AppMcpActor, url: string): boolean {
     return normalizeChatAgentMode(actor.agentMode) !== "auto" && this.chatLeaves.get(memberKey(actor))?.allows(url) === true;
   }
 
   private async askAboutSite(actor: AppMcpActor, site: string, url: string, signal?: AbortSignal): Promise<CardAnswer> {
-    const key = [memberKey(actor), actor.runId, site].join("\n");
+    const key = `${turnKey(actor)}\n${site}`;
     for (let open = this.asking.get(key); open; open = this.asking.get(key)) {
       const answer = await abortable(open, signal);
       if (!answer.abandoned) return answer;
@@ -137,4 +132,9 @@ export class MemberAccess {
 
 export function memberKey(actor: Pick<AppMcpActor, "conversationId" | "participantId">): string {
   return `${actor.conversationId}\n${actor.participantId}`;
+}
+
+/** A member's turn: what it was allowed or left undone in one is not taken up in the next. */
+export function turnKey(actor: AppMcpActor): string {
+  return `${memberKey(actor)}\n${actor.runId}`;
 }

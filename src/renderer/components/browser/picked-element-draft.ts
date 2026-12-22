@@ -13,9 +13,10 @@ function pictureOf({ image }: BrowserPickedElement): PendingChatImage | undefine
 
 /** The draft with what the page wrote after it, in a code block: the chat
  *  reads no `@name`, command or file in it. So a block the User left open ends
- *  first, and the page's own backticks, written as HTML writes them, end none. */
+ *  first, and the page's own backticks, written as HTML writes them, end none.
+ *  So are its `@`: they call nobody once the User edits the block either. */
 export function withPickedElement(draft: string, { url, selector, html }: Pick<BrowserPickedElement, "url" | "selector" | "html">): string {
-  const page = `<!-- ${url} -->\n<!-- ${selector} -->\n${html}`.replace(/`/g, "&#96;");
+  const page = `<!-- ${url} -->\n<!-- ${selector} -->\n${html}`.replace(/[`@]/g, (mark) => `&#${mark.charCodeAt(0)};`);
   const before = draft.trimEnd();
   const open = before.split("```").length % 2 === 0;
   return `${before}${open ? "\n```" : ""}${before ? "\n\n" : ""}Element from the browser:\n\`\`\`html\n${page}\n\`\`\`\n`;

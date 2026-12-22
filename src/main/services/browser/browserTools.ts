@@ -16,7 +16,7 @@ import { readAddress, readViewport } from "./browserRequests";
 import { boolean, fields, finite, given, oneOf, optional, string, whole, within, type Fields } from "./inputFields";
 import { clickModifiers } from "./keyPresses";
 import { devServerCommandLine, type DevServerConfig } from "./launchConfig";
-import { MemberAccess, memberKey, type MemberAccessDependencies } from "./memberAccess";
+import { MemberAccess, memberKey, turnKey, type MemberAccessDependencies } from "./memberAccess";
 import { LOAD_WAIT_MS, NOT_ANSWERED, type PageControl, type PagePoint } from "./pageControl";
 import { consoleLines, cutText, goneText, lastLines, requestLines, scriptValueText, siteName, tabLine } from "./toolTexts";
 
@@ -90,7 +90,16 @@ export class BrowserTools implements AppBrowserTools {
 
   constructor(private readonly deps: BrowserToolsDependencies) {
     const { askUser, allowedInChat } = deps;
-    this.access = new MemberAccess({ allowedSites: () => deps.browser.preferences().allowedSites, askUser, allowedInChat });
+    this.access = new MemberAccess({
+      allowedSites: () => deps.browser.preferences().allowedSites,
+      askUser: async (...card) => {
+        const answer = await askUser(...card);
+        // Turned off while the card was open.
+        if (!this.offered()) throw new Error(TURNED_OFF);
+        return answer;
+      },
+      allowedInChat
+    });
   }
 
   offered(): boolean {
@@ -328,9 +337,10 @@ export class BrowserTools implements AppBrowserTools {
     if (this.mayUsePage(call, tab)) this.addCard(call, tab, url);
   }
 
-  /** Whether the page that is there now is one the member may use. */
+  /** Whether the page that is there now is one the member may use, with the
+   *  local files it shows in frames. */
   private mayUsePage({ actor, root }: Call, tab: BrowserTab): boolean {
-    return this.access.mayUse(actor, tab.pageUrl(), root);
+    return [tab.pageUrl(), ...tab.fileFrames()].every((url) => this.access.mayUse(actor, url, root));
   }
 
   /** Waits for the page the tab is on the way to and lets the member at it:
@@ -347,8 +357,7 @@ export class BrowserTools implements AppBrowserTools {
     }, call.root, call.signal);
     // A file of the project may show one from outside it in a frame.
     for (const frame of tab.fileFrames()) await this.access.requirePage(call.actor, frame, call.root, call.signal);
-    // Another page may have come while User answered about a frame.
-    return tab.pageUrl() === arrived ? arrived : this.arrive(call, tab);
+    return arrived;
   }
 
   /** An address as the member may know it. */
@@ -600,11 +609,6 @@ export class BrowserTools implements AppBrowserTools {
     }
     return { parts, failed: false };
   }
-}
-
-/** A member's turn: what it left undone in one is not taken up in the next. */
-function turnKey(actor: AppMcpActor): string {
-  return `${memberKey(actor)}\n${actor.runId}`;
 }
 
 function pageAddress(input: string): string {

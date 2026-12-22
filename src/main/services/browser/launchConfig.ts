@@ -101,7 +101,7 @@ function serverAddress(value: unknown, givenPort: number | undefined, namedPort:
   }
   if (!/^https?:$/.test(url.protocol)) throw new Error(`"url" must start with http:// or https://.`);
   if (url.username || url.password) throw new Error(`"url" must not hold a name or a password.`);
-  if (!isLocalHost(url.hostname)) return { url: url.href, port: givenPort ?? DEFAULT_PORT };
+  if (!isLocalHost(url.hostname)) return { url: url.href, port: givenPort ?? namedPort ?? DEFAULT_PORT };
   const urlPort = Number(url.port || (url.protocol === "https:" ? 443 : 80));
   if (url.pathname !== "/" || url.search || url.hash) throw new Error(`"url" of a local server must have no path: ${url.origin}`);
   if (givenPort !== undefined && urlPort !== givenPort) throw new Error(`"url" and "port" name different ports (${urlPort} and ${givenPort}).`);

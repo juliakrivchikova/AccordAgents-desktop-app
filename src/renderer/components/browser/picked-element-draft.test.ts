@@ -10,6 +10,7 @@ test("what a page wrote in a picked element is only quoted: it calls no member, 
   assert.deepEqual(extractChatMentions(`${withPickedElement("@me look", picked)}and @other`), ["me", "other"]);
   // Nor after a code block the User left open.
   for (const draft of ["@me see\n```js\ncode", "@me use a ``` fence"]) assert.deepEqual(extractChatMentions(withPickedElement(draft, picked)), ["me"], draft);
+  assert.deepEqual(extractChatMentions(withPickedElement("@me look", picked).replace("```html", "")), ["me"], "nor once the User edits its block");
 });
 
 test("a picked element's picture is held to the limits of an attached file", () => {

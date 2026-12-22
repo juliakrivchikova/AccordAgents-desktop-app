@@ -105,6 +105,7 @@ test("a server started elsewhere in the project shows where; on another port its
 
 test("the port a program's own arguments name is the one it is waited for on", () => {
   assert.equal(one({ program: "server.js", args: ["--port", "4500"] }).port, 4500);
+  assert.equal(one({ program: "server.js", args: ["--port", "4500"], url: "https://preview.example.com/" }).port, 4500);
   assert.equal(one({ program: "server.js", args: ["-p", "0x10"] }).port, 3000);
 });
 
