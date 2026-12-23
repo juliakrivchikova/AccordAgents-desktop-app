@@ -64,6 +64,27 @@ test("timeout rolls back the open transaction and never retries it; a later quer
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test("time the app could not run, as in sleep, does not use up an operation's limit", async () => {
+  const db = new SqliteSession("sqlite3", ":memory:", 1000);
+  const endless = "with recursive counter(n) as (select 1 union all select n+1 from counter where n<1000000000) select sum(n) from counter;";
+  /** Starts the operation, then stops this process's event loop for 2 s. */
+  const asleep = async (sql: string): Promise<PromiseSettledResult<string>> => {
+    const outcome = Promise.allSettled([db.run(sql, 300)]);
+    while (!(db as any).child) await new Promise((resolve) => setImmediate(resolve));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+    return (await outcome)[0];
+  };
+  assert.deepEqual(await asleep("select 'answered meanwhile';"), { status: "fulfilled", value: "answered meanwhile\n" });
+  (db as any).child.kill("SIGKILL");
+  await once((db as any).child, "close");
+  const hung = await asleep(endless);
+  assert.equal(hung.status, "rejected", "one that hangs is still stopped");
+  const error = (hung as PromiseRejectedResult).reason;
+  assert.match(error.message, /timed out after 300 ms/);
+  assert.ok((sqliteOperationFacts(error)?.ranMs ?? 0) >= 2200, "the report still says how long it took by the clock");
+  assert.equal((await db.run("select 42;", 5000)).trim(), "42", "the next one runs");
+});
+
 test("a failed operation names the code that asked for it and what its process had done", async () => {
   const db = new SqliteSession("sqlite3", ":memory:", 1000);
   const endless = "with recursive counter(n) as (select 1 union all select n+1 from counter where n<1000000000) select sum(n) from counter;";

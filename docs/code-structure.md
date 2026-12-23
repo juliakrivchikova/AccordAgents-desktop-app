@@ -145,7 +145,8 @@ In `src/main/services`, most of them a facade and a folder of parts:
 - `storage.ts`: conversations in SQLite at `userData/accordagents.sqlite3`,
   through the `sqlite3` CLI. A reusable `SqliteSession`
   (`src/main/services/sqliteSession.ts`) runs commands with a default timeout
-  of 45 s (`storage/database/sqlite.ts`). Summaries and payloads are in
+  of 45 s (`storage/database/sqlite.ts`), counted only while the app can run:
+  time the computer sleeps is left out (`runningTimeLimit.ts`). Summaries and payloads are in
   `conversations`, paginated message rows in `conversation_messages`. At
   startup, `clearInterruptedRuns` preserves nonterminal remote runs.
   `RunOwners.recoverStaleChatRun` reconciles stale local state and adds an

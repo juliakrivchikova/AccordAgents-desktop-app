@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { CommandError, commandEnvironment, spawnCommand } from "./command";
 import { DatabaseFileGuard } from "./databaseFileGuard";
+import { startRunningTimeLimit } from "./runningTimeLimit";
 
 const OUTPUT_KEPT_FOR_ERRORS = 8192;
 /** A longer response is refused: holding more could take the whole process down. */
@@ -171,7 +172,7 @@ export class SqliteSession {
         sqliteOperation: { waitedMs, ranMs: Date.now() - startedAt, newProcess, printedCharacters: outputLength } satisfies SqliteOperationFacts
       });
       const cleanup = (): void => {
-        clearTimeout(timer);
+        cancelTimeLimit();
         child.stdout.off("data", onData);
         child.stderr.off("data", onErrorData);
         child.stdin.off("error", stop);
@@ -226,10 +227,10 @@ export class SqliteSession {
           stderr: stderr || failure?.message || "", exitCode: code, timedOut
         })));
       };
-      const timer = setTimeout(() => {
+      const cancelTimeLimit = startRunningTimeLimit(timeoutMs, () => {
         timedOut = true;
         stop(new Error(`SQLite operation timed out after ${timeoutMs} ms; its outcome must be verified before retry.`));
-      }, timeoutMs);
+      });
       child.stdout.on("data", onData);
       child.stderr.on("data", onErrorData);
       child.stdin.on("error", stop);
