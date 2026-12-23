@@ -52,7 +52,7 @@ export interface HeldTurn {
   /** Sent now (joinRunningTurn): it goes into the member's running turn, as
    *  a message delivered now does (`live`). */
   joinNow?: boolean;
-  /** Sent now as it was posted, a scheduled task's post (scriptPostJoinsRunningTurn):
+  /** Sent now as it was posted, a scheduled task's post (postJoinsRunningTurn):
    *  it never cuts a turn of the member, nor joins one that ended meanwhile. */
   postJoin?: boolean;
   /** Such a post its CLI did not take into the running turn: her own Send now

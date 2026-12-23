@@ -168,8 +168,11 @@ export function machineMayStop(conversation: Conversation, machineId: string | u
  *  member added without a card in a chat with a main session has no more
  *  than the main session has now (chat.ts delegatedMemberCeiling). */
 function askRight(conversation: Conversation, member: ChatParticipant): ChatParticipantRequestPermission {
+  return memberAskRight(member, participantsOf(conversation.metadata?.participants), mainSessionParticipantId(conversation.metadata));
+}
+
+export function memberAskRight(member: ChatParticipant, members: ChatParticipant[], mainSessionId: string | undefined): ChatParticipantRequestPermission {
   const own = requestRight(member);
-  const mainId = member.delegatedByParticipantId ? mainSessionParticipantId(conversation.metadata) : undefined;
-  const main = mainId && mainId !== member.id ? participantsOf(conversation.metadata?.participants).find((item) => item.id === mainId) : undefined;
+  const main = member.delegatedByParticipantId && mainSessionId !== member.id ? members.find((item) => item.id === mainSessionId) : undefined;
   return main ? lowerRight(own, requestRight(main)) : own;
 }

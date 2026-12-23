@@ -1,3 +1,4 @@
+import { noticedParticipantId } from "./serverNotices";
 import type { ChatMessage } from "./types";
 
 /**
@@ -49,16 +50,17 @@ export function runningReplyOf<T extends WaitingSource>(messages: readonly T[], 
 }
 
 /** A message the User can take back from a member while it waits (its ×):
- *  hers, a scheduled task's post, or a task's notice to that member. A task's
- *  notice (a comment, a move) waits as the User's message does: a member that
- *  cannot take it mid-turn takes it after its running turn, unless she sends
- *  it now. What another member asked waits without a line: its task says so. */
+ *  hers, a scheduled task's post, a task's notice to that member, or a message
+ *  to it from another chat. A notice waits as the User's message does: a
+ *  member that cannot take it mid-turn takes it after its running turn,
+ *  unless she sends it now. What another member asked waits without a line:
+ *  its task says so. */
 export function isTakeableMessage(message: Pick<ChatMessage, "role" | "metadata">, participantId: string): boolean {
   return message.role === "user" || message.role === "script" ||
-    (message.role === "system" && message.metadata?.taskNotice?.participantId === participantId);
+    noticedParticipantId(message) === participantId;
 }
 
-/** The User's messages (and a scheduled task's posts, a task's notices) one member has not
+/** The User's messages (and a scheduled task's posts, the server's notices) one member has not
  *  taken yet, by the message's id (a message to several members waits in each one's session on
  *  its own; isTakeableMessage). A placeholder queued on the member's device has no controls until its own bubble. */
 export function waitingMessages(messages: readonly WaitingSource[], participantId: string): ReadonlyMap<string, WaitingMessage> {

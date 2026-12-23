@@ -3,7 +3,7 @@ import { chatViewFor, mainSessionParticipantId } from "../../shared/mainSession"
 import { chatMessageHiddenFromTimeline } from "../../shared/chatParticipantRequestThreads";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
-import { taskNoticeOfMessage, taskNoticeUserText } from "../../shared/tasks";
+import { serverNoticeUserText } from "../../shared/serverNotices";
 import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 import { chatActivityIso, chatLastMessageAt } from "../../shared/chatLastMessage";
@@ -115,7 +115,7 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
       group: mobileChatGroupLabel(summary.repoPath),
       // A task's notice reads as its card does, without what the app tells
       // the member in it.
-      snippet: mobileSnippet(lastMessage && taskNoticeOfMessage(lastMessage) ? taskNoticeUserText(taskNoticeOfMessage(lastMessage)!) : lastMessage?.content),
+      snippet: mobileSnippet(lastMessage && (serverNoticeUserText(lastMessage) ?? lastMessage.content)),
       who: mobileWhoLabel(lastMessage),
       updatedAt: summary.updatedAt,
       // The time the list shows (the User, 2026-12-13): the last message,

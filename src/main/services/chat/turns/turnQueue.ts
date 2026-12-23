@@ -4,7 +4,7 @@ import { CHAT_PROMPT_SUGGESTION_LOCAL_SOURCE } from "../../chatPromptSuggestions
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { agentToolSurfaceByParticipant } from "../members/toolSurfaces";
 import { chatParticipants } from "../members/identity";
-import { deliversNow, memberDeliveryWay, participantTurnMode, takesTaskNoticeMidTurn } from "../members/roleRuntime";
+import { deliversNow, isPostFromOutside, memberDeliveryWay, participantTurnMode, takesTaskNoticeMidTurn } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { isTakeableMessage } from "../../../../shared/waitingMessages";
 import { turnSegmentKey } from "../requests/delegationGroups";
@@ -158,7 +158,7 @@ export class TurnQueue {
     const held = this.heldOf.get(reservation);
     if (held) {
       this.heldRuns.set(runId, {
-        held, conversationId: conversation.id, participantId: participant.id, sendable: triggerMessage.role === "user" || triggerMessage.role === "script",
+        held, conversationId: conversation.id, participantId: participant.id, sendable: triggerMessage.role === "user" || isPostFromOutside(triggerMessage),
         takeable: isTakeableMessage(triggerMessage, participant.id), trigger: triggerMessage
       });
     }
@@ -838,7 +838,7 @@ export class TurnQueue {
 
   /** The turn this run took, wherever it runs, by the reservation's order:
    *  a turn delivered now goes before the waiting ones (deliveryPriority).
-   *  `sentNow`: into the member's running turn, if one runs here (scriptPostJoinsRunningTurn). */
+   *  `sentNow`: into the member's running turn, if one runs here (postJoinsRunningTurn). */
   reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage, sentNow = false): ParticipantTurnReservation {
     const mode = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "");
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);

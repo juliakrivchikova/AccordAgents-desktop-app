@@ -1,6 +1,7 @@
 import { HUB_ALERTS_PATH, type HubAlertRequest, type HubAlertResult } from "../../shared/urgentAlerts";
 import { BLOB_FRAGMENT_MAX_BYTES, isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { HUB_MEMORY_PATH, isMemoryPostAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
+import { HUB_CROSS_CHAT_PATH, type CrossChatDelivered, type CrossChatResult, type HubCrossChatRequest } from "../../shared/crossChat";
 import { HUB_TASKS_PATH, isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import {
   HUB_MEMBER_RULES_PATH, HUB_PLAN_USAGE_PATH, HUB_PLAN_USAGE_REFRESH_PATH, HUB_PROGRESS_PATH, hubBlobFragmentPath, hubWebSocketUrl, planUsageUpload,
@@ -328,6 +329,11 @@ export class HubClient {
       return this.request<TaskResult<T>>("POST", HUB_TASKS_PATH, JSON.stringify(request), "application/json", REQUEST_TIMEOUT_MS, cancel);
     }
     return this.read<TaskResult<T>>(HUB_TASKS_PATH, request, cancel);
+  }
+
+  /** A message to another chat's member, or a chat a main session starts (HubCrossChat). */
+  crossChat(request: HubCrossChatRequest): Promise<CrossChatResult<CrossChatDelivered>> {
+    return this.request<CrossChatResult<CrossChatDelivered>>("POST", HUB_CROSS_CHAT_PATH, JSON.stringify(request), "application/json", REQUEST_TIMEOUT_MS);
   }
 
   /** A memory or task read: GET with the request in the address, or POST

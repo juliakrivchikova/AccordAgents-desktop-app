@@ -54,6 +54,7 @@ export function reviewPrimaryLabel(
     return opType === "create_role" ? "Create role" : opType === "archive_role" ? "Delete role" : "Save role";
   }
   if (participantChange) {
+    if (participantChange.newChat) return "Start chat";
     if (participantChange.operations.length !== 1) {
       return "Approve all";
     }
@@ -385,6 +386,7 @@ export function approvalQuestion(
     return `${requester} wants to change roles`;
   }
   if (participantChange) {
+    if (participantChange.newChat) return `${requester} wants to start a chat`;
     return participantChange.operations.length === 1
       ? `${requester} wants to add a member`
       : `${requester} wants to add members`;

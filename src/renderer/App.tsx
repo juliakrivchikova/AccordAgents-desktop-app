@@ -45,14 +45,13 @@ import { DictationHoldKey } from "./components/chat/dictation-hold-key";
 import { CHAT_SPLIT_WORKSPACE_MIN_WIDTH } from "./lib/chat-split-sizing";
 import { ChatBackgroundTasksContext } from "./components/chat/chat-roster-status";
 import { ChatEnvironmentPendingContext } from "./components/chat/chat-environment-pending";
-import { UrgentAlertActionsContext } from "./components/chat/urgent-alert-context";
-import { SubagentProvidersContext } from "./components/chat/subagent-providers-context";
 import { TerminalPanel } from "./components/terminal/terminal-panel";
 import { useTerminalPanel } from "./components/terminal/use-terminal-panel";
 import { useWindowScreenReport, windowScreenView } from "./app/window-screen";
 import { TopBarPlanUsage } from "./components/chat/plan-usage/top-bar-plan-usage";
 import { useAppAccord } from "./app/use-app-accord";
 import { usePluginNewChat } from "./app/use-plugin-new-chat";
+import { AppChatContexts } from "./app/app-chat-contexts";
 import { useAppChatContexts } from "./app/use-app-chat-contexts";
 import { useChatForks } from "./app/use-chat-forks";
 import { useSidebarFocusSwitch } from "./app/use-sidebar-focus-switch";
@@ -98,7 +97,7 @@ function App(): JSX.Element {
   const browser = useBrowserPanel({ activeChat: view.activeChatConversation, artifacts, enabled: state.railView === "chats" });
   useTaskChatOpens(navigation);
   useFileEditLifecycle({ conversationId: state.conversation?.id, artifacts, openChat: navigation.openChat });
-  const { forkToNewChat, subagentActions, urgentAlertActions } = useAppChatContexts(state, chatActions, navigation);
+  const { forkToNewChat, ...chatContexts } = useAppChatContexts(state, chatActions, navigation);
   const chatForks = useChatForks(state, chatActions, navigation.openChat, machineForkSupport);
   const { openSettingsSection } = navigation;
   const { focusAfterSwitch, collapseSidebar, expandSidebar, closeSettings } = useSidebarFocusSwitch(state, navigation);
@@ -361,13 +360,11 @@ function App(): JSX.Element {
   return (
     <ChatBackgroundTasksContext.Provider value={view.participantBackgroundTasksById}>
       <ChatEnvironmentPendingContext.Provider value={view.participantEnvironmentPending}>
-        <UrgentAlertActionsContext.Provider value={urgentAlertActions}>
-          <SubagentProvidersContext.Provider value={subagentActions}>
-            <ProjectFilesAppContext.Provider value={projectFiles.appActions}>
-              <ExternalLinkContext.Provider value={browser.openLink}>{shell}{browser.linkQuestion}</ExternalLinkContext.Provider>
-            </ProjectFilesAppContext.Provider>
-          </SubagentProvidersContext.Provider>
-        </UrgentAlertActionsContext.Provider>
+        <AppChatContexts {...chatContexts}>
+          <ProjectFilesAppContext.Provider value={projectFiles.appActions}>
+            <ExternalLinkContext.Provider value={browser.openLink}>{shell}{browser.linkQuestion}</ExternalLinkContext.Provider>
+          </ProjectFilesAppContext.Provider>
+        </AppChatContexts>
       </ChatEnvironmentPendingContext.Provider>
     </ChatBackgroundTasksContext.Provider>
   );

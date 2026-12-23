@@ -3,7 +3,7 @@ import type {
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
-  AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
+  AppCrossChatToolHandler, AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
   AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./handlerTypes";
@@ -45,6 +45,7 @@ export class ToolHandlers {
   environmentToolHandler?: AppEnvironmentToolHandler;
   memoryToolHandler?: AppMemoryToolHandler;
   taskToolHandler?: AppTaskToolHandler;
+  crossChatToolHandler?: AppCrossChatToolHandler;
   urgentAlertToolHandler?: AppUrgentAlertToolHandler;
   browserTools?: AppBrowserTools;
   scriptApiHandler?: ScriptApiHandler;
@@ -180,6 +181,10 @@ export class ToolHandlers {
 
   setTaskToolHandler(handler: AppTaskToolHandler | undefined): void {
     this.taskToolHandler = handler;
+  }
+
+  setCrossChatToolHandler(handler: AppCrossChatToolHandler): void {
+    this.crossChatToolHandler = handler;
   }
 
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {

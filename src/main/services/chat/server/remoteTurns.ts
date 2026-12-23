@@ -26,7 +26,7 @@ export class RemoteTurns {
   machineProjectReady?: (machineId: string, repoPath: string) => Promise<boolean>;
 
   constructor(
-    private readonly chat: Pick<ChatModules, "machineSupport" | "requestChanges" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store">,
+    private readonly chat: Pick<ChatModules, "host" | "machineSupport" | "requestChanges" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store">,
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
 
@@ -43,6 +43,24 @@ export class RemoteTurns {
       signal?.throwIfAborted();
       await this.prepareMachineProject(id, repoPath, signal, progress);
     }
+  }
+
+  /** Makes ready where a new chat's main session will run, before the server
+   *  starts the chat there (CrossChat): the cloud machine she chose, the
+   *  project's copy on it, and that the machine knows of it. Its machine's id;
+   *  none on this computer. A machine's own place is ready as it is. */
+  async prepareNewChatPlace(member: Pick<ChatParticipant, "cloudRun" | "homeMachineId" | "kind">, repoPath: string | undefined): Promise<string | undefined> {
+    let machineId = member.homeMachineId || undefined;
+    if (!machineId && member.cloudRun) {
+      if (!this.prepareCloudSelection) throw new Error("A Cloud run is set up only on User's computer.");
+      machineId = await this.prepareCloudSelection(member.cloudRun, member.kind, () => undefined);
+    }
+    if (!machineId || this.chat.host.machineRuntime) return machineId;
+    await this.prepareParticipantProjects(repoPath, [{ homeMachineId: machineId }]);
+    await this.beforeRemoteTurn?.(machineId).catch((error: unknown) => {
+      void this.deps.debugLogs.write("chat.remote-turn.prepare-error", { machineId, message: error instanceof Error ? error.message : String(error) });
+    });
+    return machineId;
   }
 
   /** Waiting for a machine, with why it cannot take turns now when this device knows. */

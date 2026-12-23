@@ -11,6 +11,8 @@ import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
 import { urgentAlertOfMessage } from "../../../shared/urgentAlerts";
 import { taskNoticeOfMessage } from "../../../shared/tasks";
 import { ChatTaskNoticeCard } from "./chat-task-notice-card";
+import { crossChatOfMessage } from "../../../shared/crossChat";
+import { ChatCrossChatCard } from "./chat-cross-chat-card";
 import { ChatScriptPostLine } from "./chat-script-post-line";
 import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
@@ -86,6 +88,10 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
       <ChatTaskNoticeCard message={message} notice={taskNotice} waiting={props.waiting}
         onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
     );
+  }
+  const crossChat = crossChatOfMessage(message);
+  if (crossChat) {
+    return <ChatCrossChatCard message={message} notice={crossChat} waiting={props.waiting} onStopRun={props.onStopRun} onSendNow={props.onSendNow} />;
   }
   if (props.presentation === "sessions" && message.role === "script") {
     return (

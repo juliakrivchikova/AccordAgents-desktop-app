@@ -3,7 +3,7 @@ import type {
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
-  AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
+  AppCrossChatToolHandler, AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
   AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./appMcp/handlerTypes";
@@ -154,6 +154,10 @@ export class AppMcpService {
 
   setTaskToolHandler(handler: AppTaskToolHandler | undefined): void {
     this.modules.toolHandlers.setTaskToolHandler(handler);
+  }
+
+  setCrossChatToolHandler(handler: AppCrossChatToolHandler): void {
+    this.modules.toolHandlers.setCrossChatToolHandler(handler);
   }
 
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {

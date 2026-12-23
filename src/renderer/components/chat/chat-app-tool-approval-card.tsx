@@ -20,6 +20,7 @@ import { ChatMemberMark, useChatSessionsPresentation } from "./chat-member-mark"
 import { formatChatTime } from "./chat-format";
 import { APP_ROSTER_REQUEST_CHANGE_TOOL, CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, chatApprovalKeyboardAction, chatApprovalShowsGenericSkip, chatCodexApprovalRequest, chatCodexApprovalShowsCancel, chatParticipantChangeRequest, chatParticipantRequestApprovalRequest, chatPermissionChangeRequest, chatRoleChangeRequest, chatRoleParticipantChangeRequest, chatSelfCompactionRequest, chatToolPermissionRequest, participantProviderLabel } from "./chat-conversation-data";
 import { chatCodexApprovalShowsCompactResult } from "./chat-codex-approval-presentation";
+import { ChatAppToolNewChatResult } from "./chat-app-tool-new-chat";
 import { approvalOptions, approvalQuestion, approvalReason, ChatAppToolReviewFooter, ChatAppToolReviewResult, ChatAppToolReviewStatus, participantReviewChipLabel, reviewPrimaryLabel, roleReviewChipLabel, temporaryRolesForReview } from "./chat-app-tool-approval-review";
 import { ChatCodexApprovalResult, ChatToolPermissionResult } from "./chat-codex-approval-result";
 import { ChatAppToolPermissionOperation, ChatAppToolParticipantRequestOperation, ChatAppToolPermissionPromptOperation } from "./chat-app-tool-permission-operations";
@@ -172,6 +173,7 @@ function GenericChatAppToolApprovalCard(props: {
   }
 
   // Used: one line, like a folded urgent alert (the User, 2026-11-18).
+  if (participantChange?.newChat && readOnly) return <ChatAppToolNewChatResult approval={props.approval} />;
   if ((reviewChange || memberRemoval) && readOnly) {
     return memberRemoval ? <ChatAppToolMemberRemovalResult approval={props.approval} request={memberRemoval} /> : (
       <ChatAppToolReviewResult
@@ -243,7 +245,7 @@ function GenericChatAppToolApprovalCard(props: {
       <div className="chat-app-tool-approval-body">
         <div className="chat-app-tool-approval-meta">
           {requesterName && <strong>{requesterName}</strong>}
-          {requester && <span className="message-provider">{memberAddition ? "Asks to add a member" : reviewChange ? "Proposes changes for your approval" : participantProviderLabel(requester.kind, requester.hostLabel)}</span>}
+          {requester && <span className="message-provider">{memberAddition ? memberAddition.newChat ? "Asks to start a chat" : "Asks to add a member" : reviewChange ? "Proposes changes for your approval" : participantProviderLabel(requester.kind, requester.hostLabel)}</span>}
           <span className="message-when">{formatChatTime(props.approval.createdAt)}</span>
         </div>
         <div className={`chat-app-tool-approval-panel ${rosterApproval ? "is-roster-request" : ""} ${reviewChange ? "is-review-change" : ""}`}>

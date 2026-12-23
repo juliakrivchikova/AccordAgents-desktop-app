@@ -27,6 +27,11 @@ export class HubServer {
     this.modules.deviceAuth.invalidateRoster();
   }
 
+  /** The devices connected to it now (LiveSockets.connectedDevices). */
+  connectedDevices(): ReadonlySet<string> {
+    return this.modules.liveSockets.connectedDevices();
+  }
+
   /** At start, before it listens: the cloud instance it runs on, which
    *  tells a server restored from a snapshot (MachineDiskKeys.noteInstance). */
   noteInstance(instanceId: string | undefined): Promise<void> {

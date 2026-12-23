@@ -6,7 +6,7 @@ import type { ChatParticipantRequestApprovalRequest } from "./memberRequests";
 import type { ChatAgentMode, ChatAppToolCapability, ChatShellPermissionRule } from "./members";
 import type {
   ChatParticipantChangeRequest, ChatParticipantRemovalRequest, ChatRoleChangeRequest, ChatRoleParticipantChangeRequest,
-  ChatRosterChangeRequest
+  ChatRosterChangeParticipantInput, ChatRosterChangeRequest
 } from "./rosterChanges";
 
 export type ChatMentionApprovalStatus = "pending" | "approved" | "rejected";
@@ -319,6 +319,10 @@ export interface ChatAppToolApproval {
   /** An approved (or auto-applied) addition requested by a member on a
    *  machine, waiting for the desktop, which owns the member list, to apply it. */
   memberAdditionQueuedAt?: string;
+  /** A new chat the User approved that its server has not confirmed yet, with
+   *  the main session she left on the card: the asking member's own device
+   *  starts it, after a restart too (CrossChat.startQueued). */
+  newChatQueued?: { at: string; mainSession: ChatRosterChangeParticipantInput };
   /** A scheduled task a machine's member created without a card
    *  (ChatAgentPermissions.scheduleWithoutAsking): its card stands on the
    *  User's server, answered by that machine itself, until it is settled

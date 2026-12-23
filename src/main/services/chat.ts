@@ -62,6 +62,8 @@ export class ChatService {
   private readonly modules: ChatModules;
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
+  /** Messages to members of other chats, and chats main sessions start. */
+  readonly crossChat: ChatModules["crossChat"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
   /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"];
 
@@ -78,6 +80,7 @@ export class ChatService {
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
+    this.crossChat = this.modules.crossChat;
     this.environmentSaves = this.modules.environmentSaves;
     this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches;
   }
@@ -439,16 +442,7 @@ export class ChatService {
     return this.modules.participantRequests.requestParticipantsFromTool(actor, rawRequest, undefined, abandoned);
   }
 
-  /**
-   * The main session gives a new member a task (app_chat_delegate_task,
-   * docs/main-session.md): the member is added without a card, with nothing
-   * beyond the main session's own rights, on the main session's provider,
-   * model, mode and machine unless it names others, and its task is asked of
-   * it at once as a request from the main session, whose answer comes back in
-   * a fresh main-session turn. "fork" starts the member from a copy of the
-   * main session's CLI session; where the CLI cannot do that the call says so
-   * (fork_unavailable) and nothing is added.
-   */
+  /** The main session gives a member a task (app_chat_delegate_task, Delegation.delegateTaskFromTool). */
   delegateTaskFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.delegation.delegateTaskFromTool(actor, rawRequest);
   }

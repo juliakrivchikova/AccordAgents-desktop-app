@@ -11,6 +11,7 @@ import {
 import { homeDeviceId } from "./hubOps";
 import type { HubOpApplied } from "./hubOps/types";
 import { TaskComments, type TaskCommentActor, type TaskNoticeWriter } from "./hubTaskComments";
+import { memberActorOf } from "./memberActor";
 import { quote } from "./memoryRows";
 import { checklistApplied } from "./taskChecklist";
 import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
@@ -144,7 +145,7 @@ export class HubTasks {
       case "comments":
       case "plan":
       case "subscribe": {
-        const actor = forMember ? await this.member(device, ref) : device.role === "owner" ? { kind: "owner" as const, deviceId: device.deviceId, by: "User" as const } : undefined;
+        const actor = forMember ? await memberActorOf(this.storage, device, ref, { request: "A task request", does: "reads and changes tasks" }) : device.role === "owner" ? { kind: "owner" as const, deviceId: device.deviceId, by: "User" as const } : undefined;
         if (!actor) return denied("A task request names the chat and the member it is for.");
         if ("code" in actor) return { ok: false, error: actor };
         if (request.action === "list") return this.list(actor, request);
@@ -174,27 +175,6 @@ export class HubTasks {
       default:
         return invalid(`Unknown task action: ${String((request as { action?: unknown }).action).slice(0, 40)}.`);
     }
-  }
-
-  private async member(device: HubDevice, ref: { conversationId?: unknown; participantId?: unknown }): Promise<Actor | TaskError> {
-    if (typeof ref.conversationId !== "string" || typeof ref.participantId !== "string" || !ref.conversationId || !ref.participantId) {
-      return { code: "invalid_request", message: "A task request names the chat and the member it is for." };
-    }
-    // The chat's members and project only: a chat's body can be megabytes.
-    const chat = await this.storage.conversationAccess(ref.conversationId);
-    if (!chat || chat.kind !== "chat") return { code: "access_denied", message: "The server has no such chat (yet)." };
-    const participants = chat.participants as ChatParticipant[];
-    const participant = participants.find((item) => item?.id === ref.participantId);
-    if (!participant) return { code: "access_denied", message: "This member is not in the chat." };
-    const devices = await this.storage.hub().devices();
-    if (homeDeviceId({ metadata: { participants } } as unknown as Conversation, participant.id, devices) !== device.deviceId) {
-      return { code: "access_denied", message: `@${participant.handle} runs on another device; only that device reads and changes tasks for it.` };
-    }
-    const handle = normalizeHandle(participant.handle);
-    return {
-      kind: "member", deviceId: device.deviceId, by: `@${handle}`, conversationId: ref.conversationId, participantId: participant.id, handle,
-      project: typeof chat.repoPath === "string" ? chat.repoPath.trim() : ""
-    };
   }
 
   /** A project's board: its own once changed, the defaults until then. */

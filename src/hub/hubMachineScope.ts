@@ -30,6 +30,9 @@
  *   session, one added without a card has nothing beyond the rights of the
  *   member that added it and of the main session, as the server has them
  *   before the write, wherever it runs;
+ * - a chat is started only by the server for its main session that asks
+ *   (app_chat_create): in that chat's own project, on the same machine and
+ *   with nothing beyond its rights, or as she approved it on a card;
  * - the chat's project folder and other shared fields are not the machine's
  *   to change; its title only as the app names a new chat (once, by the
  *   member that answers first).
@@ -45,8 +48,9 @@
  */
 
 export type { MachineScopedUpdate, MachineScopeContext } from "./hubMachineScope/types";
-export { approvalGrantKey, approvedMessageId, keptApproval } from "./hubMachineScope/grants";
+export { approvalGrantKey, approvedMessageId, approvedRequests, keptApproval } from "./hubMachineScope/grants";
 export { runsOnMachine } from "./hubMachineScope/records";
-export { changesMembers } from "./hubMachineScope/memberChanges";
+export { changesMembers, newChatAllowed } from "./hubMachineScope/memberChanges";
+export { withDelegator, withoutComputerOnlyFields } from "./hubMachineScope/memberFields";
 export { scopeMachineConversationUpdate } from "./hubMachineScope/conversationUpdate";
-export { machineMayAsk, machineMayCompact, machineMayStop, askNeedsApproval, launchesFacilitator } from "./hubMachineScope/askRights";
+export { machineMayAsk, machineMayCompact, machineMayStop, memberAskRight, askNeedsApproval, launchesFacilitator } from "./hubMachineScope/askRights";

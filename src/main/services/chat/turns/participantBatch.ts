@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Conversation } from "../../../../shared/types";
 import { formatHandleList } from "../members/identity";
-import { participantTurnMode, scriptPostJoinsRunningTurn } from "../members/roleRuntime";
+import { participantTurnMode, postJoinsRunningTurn } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { turnShown } from "../runs/runOwnerRecords";
@@ -159,10 +159,10 @@ export class ParticipantBatch {
             return;
           }
         }
-        // A scheduled task's post goes into the member's running turn at
-        // once, as Send now takes it (scriptPostJoinsRunningTurn).
+        // A scheduled task's post, or a message from another chat, goes into
+        // the member's running turn at once, as Send now takes it (postJoinsRunningTurn).
         const turnReservation = this.chat.turnQueue.reserveTurnFor(conversation, participant, triggerMessage,
-          scriptPostJoinsRunningTurn(participant, triggerMessage));
+          postJoinsRunningTurn(participant, triggerMessage));
         // Its CLI holds a message sent while the member works (behindMemberTurn)
         // where the CLI runs: a member on a machine says so on its own bubble
         // (turnQueued), which replaces this one; a local mark here would stay.

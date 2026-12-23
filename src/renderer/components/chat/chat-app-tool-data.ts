@@ -168,8 +168,9 @@ export function chatParticipantChangeRequest(approval: ChatAppToolApproval): Cha
     ? {
         reason: typeof request.reason === "string" ? request.reason : undefined,
         operations: request.operations,
-        // The main session's delegation waiting on the card: its place is hers to change.
-        ...(request.delegation ? { delegation: request.delegation } : {})
+        // The main session's delegation, or its new chat, waiting on the card: its place is hers to change.
+        ...(request.delegation ? { delegation: request.delegation } : {}),
+        ...(request.newChat ? { newChat: request.newChat } : {})
       }
     : undefined;
 }

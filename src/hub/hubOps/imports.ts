@@ -1,7 +1,9 @@
 import { SHARED_CONVERSATION_METADATA_KEYS } from "../../main/services/chatChanges";
 import type { HubDevice } from "../../shared/hubProtocol";
+import { crossChatOfMessage } from "../../shared/crossChat";
 import type { HubFeedEntry, HubOp, HubOpEffect, HubOpResult } from "../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../shared/types";
+import { HUB_SERVER_WRITER } from "./constants";
 import { conversationFields, homeDeviceId, reject, storedMessage, withMainSessionNamed } from "./chatRecords";
 import type { Outcome } from "./types";
 import type { HubOpsModules } from "./modules";
@@ -59,7 +61,8 @@ export class Imports {
       if (index >= 0 && Number(conversation.messages[index].metadata?.serverSeq ?? 0) > 0) continue;
       const writer = incoming.role === "participant" && incoming.participantId
         ? homeDeviceId(conversation, incoming.participantId, devices) ?? device.deviceId
-        : device.deviceId;
+        // Written by the server the chat leaves: it stays the server's here.
+        : crossChatOfMessage(incoming) ? HUB_SERVER_WRITER : device.deviceId;
       const existing = index >= 0 ? conversation.messages[index] : undefined;
       const message = storedMessage(incoming, {
         serverSeq: 0,

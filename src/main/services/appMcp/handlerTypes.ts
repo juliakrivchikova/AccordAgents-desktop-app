@@ -67,6 +67,9 @@ export type AppEnvironmentToolHandler = (actor: AppMcpActor, request: unknown) =
 
 export type AppMemoryToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
 
+/** Messages to other chats' members, and new chats (shared/crossChat.ts). */
+export type AppCrossChatToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
+
 export type AppTaskToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
 
 /** One piece of a browser tool's answer. */

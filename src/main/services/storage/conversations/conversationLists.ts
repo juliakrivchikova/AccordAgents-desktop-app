@@ -307,13 +307,14 @@ export class ConversationLists {
   }
 
   /** Chats holding an approved roster change that had not been applied yet
-   *  (ChatAppToolApproval.memberRemovalQueuedAt or memberAdditionQueuedAt);
+   *  (ChatAppToolApproval.memberRemovalQueuedAt, memberAdditionQueuedAt or newChatQueued);
    *  read once at startup. */
   async conversationIdsWithQueuedRosterChanges(): Promise<string[]> {
     await this.storage.schema.init();
     return this.queryConversationIds(
       `coalesce(nullif(body_json, ''), payload_json) like '%"memberRemovalQueuedAt":%'` +
-      ` or coalesce(nullif(body_json, ''), payload_json) like '%"memberAdditionQueuedAt":%'`
+      ` or coalesce(nullif(body_json, ''), payload_json) like '%"memberAdditionQueuedAt":%'` +
+      ` or coalesce(nullif(body_json, ''), payload_json) like '%"newChatQueued":%'`
     );
   }
 

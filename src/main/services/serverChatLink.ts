@@ -10,6 +10,7 @@ import type { ArtifactClient, ArtifactServerLink, ArtifactWriteOutcome } from ".
 import { HUB_OP_MAX_BYTES, type HubArtifactImportRows, type HubFeedEntry, type HubOp, type HubTurn } from "../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../shared/types";
 import { isMemoryChangeAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
+import type { CrossChatDelivered, CrossChatResult, HubCrossChatRequest } from "../../shared/crossChat";
 import { isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import type { MemoryMirror } from "./memoryMirror";
 import { ServerCopies, memoryCopy, type CopyLink, type CopyServer, type ServerCopy } from "./serverCopies/serverCopies";
@@ -184,6 +185,23 @@ export class ServerChatLink {
       return { ok: false, error: { code: "server_unavailable", message: isTaskChangeAction(request.action)
         ? `Your server did not confirm this change (${why}). It may still have reached it: read the task again before trying again.`
         : `Your server could not be reached (${why}), so tasks were not read. It does not mean there are none.` } };
+    }
+  }
+
+  /** A message to another chat's member, or a chat a main session starts:
+   *  only the server writes them. */
+  async crossChat(request: HubCrossChatRequest): Promise<CrossChatResult<CrossChatDelivered>> {
+    const client = this.client;
+    if (!client) return { ok: false, error: { code: "server_unavailable", message: "This device is not linked to your server yet, so nothing was sent." } };
+    try {
+      return await client.crossChat(request);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.options.log("server.cross-chat.failed", { action: request.action, status: error instanceof HubHttpError ? error.status : undefined, message: message.slice(0, 300) });
+      if (error instanceof HubHttpError && error.status === 404) {
+        return { ok: false, error: { code: "not_delivered", message: "Your server is older than this app and does not carry messages between chats yet; it will once it updates. Nothing was sent." } };
+      }
+      return { ok: false, error: { code: "server_unavailable", message: `Your server did not confirm it (${message.slice(0, 200)}). It may still have reached it: send it again with the same requestId, it is not written twice.` } };
     }
   }
 
