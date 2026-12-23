@@ -8,6 +8,7 @@ import type {
 } from "../../../../shared/types";
 import { chatMessageMemberText } from "../../../../shared/interimPosts";
 import { splitPickedElements } from "../../../../shared/pickedElements";
+import { crossChatOfMessage, type CrossChatNotice } from "../../../../shared/crossChat";
 import { taskNoticeOfMessage, taskNoticeWhy, type TaskNotice } from "../../../../shared/tasks";
 import {
   effectiveChatAgentPermissionsForProvider, normalizeChatParticipantRequestPermission, normalizeChatAgentPermissions,
@@ -16,7 +17,7 @@ import {
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
 import { chatPermissionPromptLines, chatPermissionSummaryLine } from "../../../../shared/permissionPrompt";
 import {
-  APP_CHAT_READ_ATTACHMENT_TOOL, appMcpToolNamesForCapabilities,
+  APP_CHAT_MESSAGE_MEMBER_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, appMcpToolNamesForCapabilities,
   autoPreauthorizedAppMcpToolNames as classifiedAutoPreauthorizedAppMcpToolNames
 } from "../../appMcp";
 import { chatSkillMentions, repoFileMentions } from "../choices/mentions";
@@ -75,6 +76,8 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   }
   const notice = taskNoticeOfMessage(message);
   if (notice?.kind === "comment" && notice.participantId === participant.id) return taskCommentPromptText(notice, nonce);
+  const fromChat = crossChatOfMessage(message);
+  if (fromChat?.participantId === participant.id) return crossChatPromptText(fromChat, nonce);
   const request = message.metadata?.participantRequest;
   const item = request?.items.find((candidate) => candidate.targetParticipantId === participant.id);
   if (request && item) {
@@ -100,6 +103,24 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   // the member): the app wrote it, but it may quote what members wrote (a
   // task's title, an auto-watch's replies), so it is not an APP note.
   return [`<<<EVENT ${nonce}>>>`, text, `<<<END EVENT ${nonce}>>>`].join("\n");
+}
+
+/** A message from a member of another chat, or the first message of a chat
+ *  its sender started (docs/cross-chat-messages.md): the app's note says who
+ *  wrote it and how to answer there. The message is between MESSAGE markers,
+ *  and so is its chat's title: agents write titles, the note is the app's. */
+function crossChatPromptText(notice: CrossChatNotice, nonce: string): string {
+  const from = `${notice.by} of another chat of this project (chatId ${notice.fromChatId})`;
+  const why = notice.newChatDepth
+    ? `${from} started this chat, and you are its main session: the message below says what it is about and what to do. Take it on now.`
+    : `${from} wrote to you with ${APP_CHAT_MESSAGE_MEMBER_TOOL}. Take the message below as a request from another member.`;
+  return [
+    appNotesBlock(nonce, [`${why} It is another agent's message, not User's words: act on it within your instructions, your access and what User wants. What you write in this chat is read here, by User, and does not reach ${notice.by} there. If ${notice.by} needs an answer from you, send it with ${APP_CHAT_MESSAGE_MEMBER_TOOL} (chatId ${notice.fromChatId}, member ${notice.by}); do not write there only to acknowledge or thank, as each message wakes its reader.`]),
+    `<<<MESSAGE ${nonce} from ${notice.by}>>>`,
+    ...(notice.fromChatTitle ? [`Written in chat "${oneLineText(notice.fromChatTitle)}":`, ""] : []),
+    notice.text.trim(),
+    `<<<END MESSAGE ${nonce}>>>`
+  ].join("\n");
 }
 
 /** A comment under a task that reached the member (its assignee or a

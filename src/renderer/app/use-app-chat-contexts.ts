@@ -10,8 +10,9 @@ export function useAppChatContexts(state: AppState, chatActions: ChatActions, na
   // stands when she clicks it.
   const openChatRef = React.useRef(navigation.openChat);
   openChatRef.current = navigation.openChat;
+  const openChat = React.useCallback((conversationId: string): void => openChatRef.current(conversationId), []);
   const forkToNewChat = (participantId: string): void => {
-    void chatActions.forkChatParticipantToNewChat(participantId, { openChat: (conversationId) => openChatRef.current(conversationId) });
+    void chatActions.forkChatParticipantToNewChat(participantId, { openChat });
   };
   const { openSettingsSection } = navigation;
   // The side panel's Agents (sub-agent providers): the CLIs found here and the
@@ -34,5 +35,5 @@ export function useAppChatContexts(state: AppState, chatActions: ChatActions, na
     openAlertSettings: () => openSettingsSection("alerts"),
     openServerSettings: () => openSettingsSection("machines")
   }), [openSettingsSection]);
-  return { forkToNewChat, subagentActions, urgentAlertActions };
+  return { forkToNewChat, openChat, subagentActions, urgentAlertActions };
 }

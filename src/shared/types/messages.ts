@@ -127,6 +127,9 @@ export interface ChatMessageMetadata {
    *  a blocked or done column (shared/tasks.ts TaskNotice): written into the
    *  member's chat by the User's server alone, with the turn that wakes it. */
   taskNotice?: import("../tasks").TaskNotice;
+  /** A message a member of another chat of the project sent this one
+   *  (shared/crossChat.ts CrossChatNotice), written the same way. */
+  crossChat?: import("../crossChat").CrossChatNotice;
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;

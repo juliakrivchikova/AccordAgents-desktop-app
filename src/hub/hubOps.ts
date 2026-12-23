@@ -5,6 +5,7 @@ import type {
 } from "../shared/hubOps";
 import type { ChatMessage } from "../shared/types";
 import type { HubOpApplied } from "./hubOps/types";
+import type { ServerChatStart } from "./hubOps/serverChats";
 import { HubArtifacts } from "./hubArtifacts";
 import type { StorageService } from "../main/services/storage";
 import { createHubOpsModules, type HubOpsModules } from "./hubOps/modules";
@@ -59,10 +60,15 @@ export class HubOps {
     return this.modules.operations.writeServerMessage(conversationId, message);
   }
 
-  /** A task's notice written into a member's chat with the turn that wakes
-   *  it there (Operations.writeServerNotice). */
+  /** A task's notice or a message from another chat, written into a member's
+   *  chat with the turn that wakes it there (Operations.writeServerNotice). */
   writeServerNotice(conversationId: string, message: ChatMessage, participantId: string): Promise<{ seq: number } | { refused: string }> {
     return this.modules.operations.writeServerNotice(conversationId, message, participantId);
+  }
+
+  /** A chat a main session starts, made by the server (ServerChats.start). */
+  startServerChat(device: HubDevice, asked: ServerChatStart): Promise<{ seq: number } | { refused: string }> {
+    return this.modules.operations.startServerChat(device, asked);
   }
 
   /** Cards not settled yet. */

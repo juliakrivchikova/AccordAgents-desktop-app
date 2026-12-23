@@ -40,7 +40,11 @@ to outside events. If the User wants something done once, now, just do it.
   task, `applied` for the others): nobody reads its code first, so check it
   yourself before you send it.
 - In this version a script posts only into **existing chats**. It cannot create
-  chats. Default target: the current chat.
+  chats. Default target: the current chat. When what it finds belongs to
+  topics of different chats, post it to one chat and let the member woken
+  there pass it on: `app_chat_message_member` writes to a member of another
+  chat of the project, and a main session starts a chat for a new topic with
+  `app_chat_create`.
 - A script may mention only the members listed in `members`. Mentions wake
   them; a message without mentions wakes nobody (use that for plain notes).
 - At most `maxWakeupsPerHour` messages with mentions per rolling hour (default

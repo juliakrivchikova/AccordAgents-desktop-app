@@ -112,6 +112,19 @@ export interface ChatParticipantChangeRequest {
   operations: ChatParticipantChangeOperation[];
   /** The main session's app_chat_delegate_task waiting on this card: given once User approves. */
   delegation?: ChatPendingDelegation;
+  /** The main session's app_chat_create waiting on this card: its operation
+   *  names the new chat's main session, and once User approves a chat is
+   *  started with it; no member joins this chat. */
+  newChat?: ChatPendingNewChat;
+}
+
+/** A chat that waits on User's card (docs/cross-chat-messages.md), with the turn that asked. */
+export interface ChatPendingNewChat {
+  title: string;
+  /** Its first message, for its main session. */
+  text: string;
+  requestId: string;
+  from: ChatPendingDelegation["from"];
 }
 
 /** A delegation waiting on User's card, with the turn that asked (docs/main-session.md). */

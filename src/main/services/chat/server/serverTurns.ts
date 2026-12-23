@@ -63,7 +63,7 @@ export class ServerTurns {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "compaction" | "host" | "memberMoves" | "memberRestart" | "members" | "participantBatch" | "queueEdits"
+      | "activeRuns" | "appQuit" | "compaction" | "crossChat" | "host" | "memberMoves" | "memberRestart" | "members" | "participantBatch" | "queueEdits"
       | "runCancel" | "selfCompaction" | "selfCompactionResumes" | "serverChat" | "serverLink" | "store" | "titles" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings" | "storage">
@@ -462,6 +462,9 @@ export class ServerTurns {
       });
     }
     for (const turn of requested) await this.startServerTurn(turn).catch(() => undefined);
+    void this.chat.crossChat.resumeQueued().catch((error) => {
+      void this.deps.debugLogs.write("chat.new-chat.resume-error", { message: error instanceof Error ? error.message : String(error) });
+    });
   }
 
   /** Takes a turn the server asked of a member here, for a run that has no

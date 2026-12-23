@@ -306,6 +306,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   wireTaskToolHandler(appMcpService, () => serverChatLink);
   // A main session here puts its delegated tasks on the board through it too.
   chatService.tasks.setAccess(() => serverChatLink);
+  // Messages to other chats and new chats: the server writes them.
+  chatService.crossChat.setAccess(() => serverChatLink);
   // Urgent alerts: through the User's server, raised again until it takes
   // them (a machine shows her nothing of its own).
   wireUrgentAlertToolHandler(appMcpService, { access: () => serverChatLink, store: urgentAlertOutboxStore(storageService.hub()), serverCards: chatService.unsentAlertCards, log });

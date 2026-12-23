@@ -216,7 +216,7 @@ export class ServerCardMirrors {
     // Never with a waiting marker: only the member's own device makes its
     // roster change (Д2), and a marker here would queue it on this desktop.
     const decided = (approval: ChatAppToolApproval): ChatAppToolApproval => {
-      const { memberRemovalQueuedAt: _removal, memberAdditionQueuedAt: _addition, ...shown } = approval;
+      const { memberRemovalQueuedAt: _removal, memberAdditionQueuedAt: _addition, newChatQueued: _newChat, ...shown } = approval;
       return { ...shown, conversationId: conversation.id, homeMachineId, updatedAt: laterThan(current?.updatedAt) };
     };
     // The same word read again (a reconnect lists the open cards, the feed

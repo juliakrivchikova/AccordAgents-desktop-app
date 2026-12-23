@@ -6,7 +6,9 @@ import {
   type HubTasksRequest, type TaskBoard, type TaskComment, type TaskDelivery, type TaskError, type TaskNotice, type TaskProjectMember, type TaskRecord,
   type TaskResult, type TaskSubscriber
 } from "../shared/tasks";
+import { NOTICE_EXISTS, NOTICE_REMOVED } from "./hubOps/constants";
 import { quote } from "./memoryRows";
+import { seededId } from "./seededId";
 import { COMMENTER_FOLLOW, chosenFollowEvents, commentWakes, followedColumnNames, followedTogether, memberFollowDefault, ownerFollowDefault, storedFollowEvents,
   type TaskFollowEvents } from "./taskFollows";
 import { TASK_BUMP_SQL, TASK_SEQ_SQL, rowMembers, type TaskRow } from "./taskRows";
@@ -44,17 +46,6 @@ const CHAT_ID = /^[A-Za-z0-9-]{8,64}$/;
 const HOUR_MS = 60 * 60_000;
 /** Why a member was not told: it left the chat it followed the task from. */
 const LEFT_CHAT = "it is no longer in its chat";
-/** HubOps' refusal of a message whose id its chat has already. */
-const NOTICE_EXISTS = "A message with this id already exists.";
-/** HubOps' refusal of a message the User removed from its chat. */
-const NOTICE_REMOVED = "This message was removed.";
-
-/** A notice's id, the same each time the same comment or move is told to
- *  the same member: a UUID made of its seed. */
-function noticeId(seed: string): string {
-  const hex = createHash("sha256").update(`task-notice\n${seed}`).digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${((parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
 
 interface CommentRow {
   id: string;
@@ -452,7 +443,7 @@ export class TaskComments {
     // Each member's notice of this comment or move has one id: told again
     // (the first telling was cut short), a member that has it is not told
     // twice, and it counts as told.
-    const ids = new Map(recipients.map((recipient) => [recipient, noticeId(seedFor(recipient))]));
+    const ids = new Map(recipients.map((recipient) => [recipient, seededId(`task-notice\n${seedFor(recipient)}`)]));
     const already = await this.noticesWritten(recipients.map((recipient) => ({ conversationId: recipient.conversationId, id: ids.get(recipient)! })));
     if (woken >= TASK_WAKES_PER_HOUR && already.size === 0) return { deliveries: [], quiet: limitNote };
     const deliveries: TaskDelivery[] = [];

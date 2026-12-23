@@ -15,7 +15,7 @@
  */
 
 import type {
-  ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
+  ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantChangeRequest, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
   ChatUserQuestionAnswers, Conversation
 } from "./types";
 import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
@@ -423,8 +423,16 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
     allowsCancel: false,
     status: "pending",
     createdAt: approval.createdAt,
+    ...newChatDetails(approval),
     ...(approval.request ? { draftOverride: approval.request } : {})
   };
+}
+
+/** The first message of the chat a main session asks to start: what she
+ *  approves, as the desktop's card shows it. */
+function newChatDetails(approval: ChatAppToolApproval): { details?: string } {
+  const text = (approval.request as Partial<ChatParticipantChangeRequest> | undefined)?.newChat?.text;
+  return text ? { details: text } : {};
 }
 
 /** Answers as a card may say them: a secret question's words hidden. */

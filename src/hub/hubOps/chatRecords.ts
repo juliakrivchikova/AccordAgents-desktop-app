@@ -96,12 +96,13 @@ export function storedMessage(message: ChatMessage, server: { serverSeq: number;
   const metadata: Record<string, unknown> = { ...(message.metadata ?? {}) };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete metadata[key];
   delete metadata.reactions;
-  // An urgent alert's card and a task's notice (a comment, a move) are the
-  // server's alone: a device cannot make one, nor put words in the User's
-  // mouth as a comment she wrote.
+  // An urgent alert's card, a task's notice (a comment, a move) and a message
+  // from another chat are the server's alone: a device cannot make one, nor
+  // put words in the User's or another chat's member's mouth.
   if (server.serverWriter !== HUB_SERVER_WRITER) {
     delete metadata.urgentAlert;
     delete metadata.taskNotice;
+    delete metadata.crossChat;
   }
   // How the members' devices answered her edit of a queued message: only
   // her server writes it, from their answers (turn.edit); a device's copy
@@ -142,7 +143,11 @@ export function applyReactions(
 export function homeDeviceId(conversation: Conversation, participantId: string, devices: HubDevice[]): string | undefined {
   const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as Array<{ id?: unknown; homeMachineId?: unknown }> : [];
   const participant = participants.find((item) => item?.id === participantId);
-  if (!participant) return undefined;
+  return participant ? homeDeviceOf(participant, devices) : undefined;
+}
+
+/** The device this member runs on. */
+export function homeDeviceOf(participant: { homeMachineId?: unknown }, devices: HubDevice[]): string | undefined {
   if (typeof participant.homeMachineId === "string" && participant.homeMachineId) {
     return devices.find((device) => device.role === "machine" && device.machineId === participant.homeMachineId)?.deviceId;
   }

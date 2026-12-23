@@ -338,13 +338,20 @@ export class Delegation {
   }
 
   /** What went wrong after User approved a member the main session asked for:
-   *  it is told in the thread that asked, not left waiting for a reply. */
-  async tellMain(conversationId: string, mainId: string, from: ChatPendingDelegation["from"], text: string): Promise<void> {
+   *  it is told in the thread that asked, not left waiting for a reply.
+   *  `settle` changes the chat in the same save. */
+  async tellMain(conversationId: string, mainId: string, from: ChatPendingDelegation["from"], text: string, settle?: (conversation: Conversation) => void): Promise<void> {
     const conversation = await this.chat.store.requireChat(conversationId);
     const main = chatParticipants(conversation).find((participant) => participant.id === mainId);
-    if (!main) return;
+    if (!main) {
+      if (settle) await this.chat.store.saveChatChange(conversation, () => settle(conversation));
+      return;
+    }
     const line = createChatMessage("system", text, undefined, from.triggerThreadId ? { threadId: from.triggerThreadId } : undefined);
-    await this.chat.store.saveChatChange(conversation, () => { conversation.messages.push(line); });
+    await this.chat.store.saveChatChange(conversation, () => {
+      settle?.(conversation);
+      conversation.messages.push(line);
+    });
     if (this.chat.host.runsHere(main)) await runMainSessionWake(this.chat, this.deps, conversation, main, line);
   }
 

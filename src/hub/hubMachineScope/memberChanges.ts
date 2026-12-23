@@ -11,7 +11,7 @@ import {
   APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROSTER_REQUEST_CHANGE_TOOL
 } from "../../shared/appMcpToolContracts";
 import type { HubMemberRules } from "../../shared/hubProtocol";
-import type { ChatAgentPermissions, ChatAppToolApprovalPolicy, ChatParticipant } from "../../shared/types";
+import type { ChatAgentPermissions, ChatAppToolApprovalPolicy, ChatParticipant, ChatParticipantChangeRequest, ChatPendingNewChat } from "../../shared/types";
 import { permissionsWithin, startingPermissions } from "./memberRights";
 import { CHAT_ASSISTANT_ROLE_ID, handleKey, rank, runsOnMachine } from "./records";
 import type { Approved, ApprovedMember, MemberChanges, RoleRule, Update } from "./types";
@@ -59,9 +59,16 @@ function roleRuleFrom(defaults: unknown): RoleRule {
   };
 }
 
-/** The members an approved member request adds, as the app adds each. */
-function approvedMembers(item: Approved, rules: HubMemberRules | undefined): ApprovedMember[] {
-  if (!memberChangeTool(item.approval.toolName)) return [];
+/** The chat a card starts, as it was raised: she changes on it only what its
+ *  main session runs on. */
+function newChatOf(item: Approved): Partial<ChatPendingNewChat> | undefined {
+  return (item.approval.request as Partial<ChatParticipantChangeRequest> | undefined)?.newChat;
+}
+
+/** The members an approved member request adds, as the app adds each. One
+ *  that starts a chat (`newChat`) adds nobody to the chat it was asked in. */
+function approvedMembers(item: Approved, rules: HubMemberRules | undefined, forNewChat = false): ApprovedMember[] {
+  if (!memberChangeTool(item.approval.toolName) || Boolean(newChatOf(item)) !== forNewChat) return [];
   const request = item.request as { kind?: unknown; operations?: unknown; participantRequest?: { operations?: unknown }; roleRequest?: { operations?: unknown } };
   const combined = request.kind === "role_participant_change";
   const operations = combined ? request.participantRequest?.operations : request.operations;
@@ -192,6 +199,25 @@ export function additionAllowed(member: ChatParticipant, changes: MemberChanges)
     }
   }
   return undefined;
+}
+
+/** Whether a machine's main session may start a chat with this main session
+ *  (the User, 2026-12-23): without a card when it manages members without
+ *  one, on its own machine and with nothing beyond its own rights; otherwise
+ *  the User's approval of this very chat, once (`approval`: its grant key). */
+export function newChatAllowed(
+  asked: { title: string; text: string; mainSession: ChatParticipant },
+  requester: ChatParticipant,
+  approved: Approved[],
+  rules: HubMemberRules | undefined
+): { approval?: string } | undefined {
+  if (managesWithoutCard(requester, rules, []) && runsOnMachine(asked.mainSession, requester.homeMachineId) && withinMember(asked.mainSession, requester, rules)) return {};
+  const item = approved.find((candidate) => {
+    const newChat = newChatOf(candidate);
+    return candidate.card.participantId === requester.id && newChat?.title === asked.title && newChat.text === asked.text &&
+      approvedMembers(candidate, rules, true).some((member) => isApprovedMember(asked.mainSession, member, rules));
+  });
+  return item ? { approval: item.key } : undefined;
 }
 
 /** Whether a member added without a card has nothing beyond `main`'s rights

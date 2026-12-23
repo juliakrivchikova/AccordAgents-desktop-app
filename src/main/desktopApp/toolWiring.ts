@@ -94,6 +94,8 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   });
   desktopApp.chatService.onBackgroundTasksChanged((event) => desktopApp.taskSync.noteBackground(event));
   desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
+  // Messages to other chats and new chats: the server writes them.
+  desktopApp.chatService.crossChat.setAccess(() => desktopApp.serverChatLink);
   wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
 
   // Urgent alerts go through the User's server; while it cannot take one,

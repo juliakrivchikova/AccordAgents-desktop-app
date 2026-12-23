@@ -2,6 +2,7 @@ import type {
   ChatMessage, ChatPromptContextParticipantPointers, ChatPromptContextPointerAdvance, ChatPromptContextPointerEntry,
   ChatPromptContextPointerScope, ChatPromptContextPointers, ChatPromptContextScopeSettings, Conversation
 } from "../../../../shared/types";
+import { crossChatOfMessage } from "../../../../shared/crossChat";
 import { isChatMessageHiddenFromTimeline } from "../../../../shared/chatTimelineVisibility";
 import { chatInterimPostsOf, chatMessageMemberText } from "../../../../shared/interimPosts";
 import { imageAttachments } from "../attachments/imageRecords";
@@ -280,7 +281,7 @@ export function isPromptContextMessage(message: ChatMessage): boolean {
   if (message.status === "pending" || isChatMessageHiddenFromTimeline(message)) {
     return false;
   }
-  return message.role === "user" || message.role === "participant" || message.role === "script";
+  return message.role === "user" || message.role === "participant" || message.role === "script" || Boolean(crossChatOfMessage(message));
 }
 
 export function promptContextPointerForScope(

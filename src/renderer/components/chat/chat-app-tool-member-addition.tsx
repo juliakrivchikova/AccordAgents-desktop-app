@@ -2,6 +2,7 @@ import type { MachineListResult } from "../../../shared/machineLink";
 import type { ChatParticipant, ChatParticipantChangeRequest, ChatRosterChangeParticipantInput, CliProviderHost } from "../../../shared/types";
 import { cliProviderHostForParticipant } from "../../../shared/cliProviderHosts";
 import { MarkdownText } from "../content/markdown-text";
+import { ChatAppToolNewChatBrief } from "./chat-app-tool-new-chat";
 import { ChatMemberComposerControls, type ChatModelAccessPatch, type ChatModelAccessValue } from "./chat-model-access-picker";
 import { machineIdOf, machineOf, useMachineList } from "./use-cli-start-defaults";
 
@@ -28,13 +29,14 @@ export const ChatAppToolMemberAddition = (props: {
   onChange: (request: ChatParticipantChangeRequest) => void;
 }): JSX.Element => (
   <div className="chat-app-tool-review-stack">
+    {props.request.newChat && <ChatAppToolNewChatBrief newChat={props.request.newChat} />}
     {props.request.operations.map((operation, index) => operation.type !== "add_new_participant_to_chat" ? null : (
       <div className="chat-app-tool-review-block is-participant-review" key={`${operation.participant.handle}-${index}`}>
         <ChatMemberComposerControls
           value={accessValueOf(operation.participant, props.hosts)}
           disabled={props.disabled}
-          // Where it runs is hers to change on a delegation's card (withHerCardChoices).
-          runsOn={props.request.delegation ? {} : undefined}
+          // Where it runs is hers to change on a delegation's card and a new chat's (withHerCardChoices).
+          runsOn={props.request.delegation || props.request.newChat ? {} : undefined}
           withoutPlanUsage
           testId="chat-member-addition"
           onChange={(patch) => props.onChange(withParticipantPatch(props.request, index, patch))}
@@ -61,8 +63,8 @@ const RAISED_PLACE_SENTENCE = /^Runs on (?:the machine "[^"]*"|your computer), n
 export function memberAdditionReason(request: ChatParticipantChangeRequest, mainSession: Place | undefined, machines: MachineListResult): string | undefined {
   const first = request.operations[0];
   const member = first?.type === "add_new_participant_to_chat" ? first.participant : undefined;
-  // A delegation's card is the main session's own (Delegation.askForMember).
-  const place = request.delegation && member && mainSession && !samePlace(member, mainSession) ? `Runs on ${placeName(member, machines)}, not where the main session runs.` : undefined;
+  // A delegation's card and a new chat's are the main session's own (Delegation.askForMember, CrossChat.askForChat).
+  const place = (request.delegation || request.newChat) && member && mainSession && !samePlace(member, mainSession) ? `Runs on ${placeName(member, machines)}, not where the main session runs.` : undefined;
   const own = request.reason?.replace(RAISED_PLACE_SENTENCE, "").trim();
   return [place, own].filter(Boolean).join(" ") || undefined;
 }

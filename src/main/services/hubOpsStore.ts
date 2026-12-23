@@ -286,7 +286,8 @@ export class HubOpsStore {
     return rows[0] ? turnFromRow(rows[0]) : undefined;
   }
 
-  /** The turns of these messages in a chat. */
+  /** The turns of these messages in a chat, in the order they were asked:
+   *  a device that reads the chat whole starts them so. */
   async turnsFor(conversationId: string, messageIds: string[]): Promise<HubTurn[]> {
     if (messageIds.length === 0) return [];
     await this.init();
@@ -294,7 +295,7 @@ export class HubOpsStore {
     for (let start = 0; start < messageIds.length; start += 500) {
       const slice = messageIds.slice(start, start + 500);
       const rows = await this.database.query<TurnRow>(`select ${TURN_COLUMNS} from hub_turns
-        where conversation_id = ${quote(conversationId)} and message_id in (${slice.map(quote).join(", ")}) order by run_id;`);
+        where conversation_id = ${quote(conversationId)} and message_id in (${slice.map(quote).join(", ")}) order by coalesce(requested_at, claimed_at), run_id;`);
       turns.push(...rows.map(turnFromRow));
     }
     return turns;

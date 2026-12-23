@@ -31,7 +31,7 @@ import {
 } from "../../shared/chatParticipantRequestThreads";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 import { isChatProviderKind } from "../../shared/chatProviders";
-import { taskNoticeOfMessage, taskNoticeUserText } from "../../shared/tasks";
+import { noticedParticipantId, serverNoticeUserText } from "../../shared/serverNotices";
 
 /**
  * What the phone reads of the chats, as the User's server answers it: the
@@ -505,7 +505,7 @@ function timelineEventFromMessage(
     message.metadata?.appMessageSource === APP_CHAT_SEND_MESSAGE_TOOL;
   const finishedNote = turnFinishedNoteOf(message);
   const compaction = sessionsCompactionLineOf(message);
-  const notice = taskNoticeOfMessage(message);
+  const notice = serverNoticeUserText(message);
   const addressees = message.role === "user" ? chatMessageAddressees(message).slice(0, PHONE_ADDRESSEES_MAX) : [];
   const request = message.role === "participant" && !hidden ? mobileTaskBatch(message.metadata?.participantRequest) : undefined;
   const interimPosts = message.role === "participant" && !hidden ? mobileInterimPosts(message) : [];
@@ -557,7 +557,7 @@ function timelineEventFromMessage(
       : {}),
     ...(message.role === "system" && message.metadata?.accordLaunch ? { accordLaunch: message.metadata.accordLaunch } : {}),
     ...(compaction ? { compaction } : {}),
-    ...(notice ? { taskNotice: { participantId: notice.participantId } } : {}),
+    ...(notice !== undefined ? { taskNotice: { participantId: noticedParticipantId(message)! } } : {}),
     ...(addressees.length ? { addressees } : {}),
     ...(message.role === "user" && message.metadata?.queueEdit ? { queueEdit: message.metadata.queueEdit } : {}),
     ...(request ? { participantRequest: request } : {}),
@@ -577,11 +577,11 @@ function timelineEventFromMessage(
     ...(message.role === "participant" && typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId
       ? { sourceMessageId: message.metadata.sourceMessageId } : {}),
     ...(answersMessageId ? { answersMessageId } : {}),
-    // A task's notice reads to the User as its card does on the desktop,
-    // without what the app tells the member in it.
-    content: notice ? taskNoticeUserText(notice) : compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
+    // A task's notice, or a message from another chat, reads to the User as
+    // its card does on the desktop, without what the app tells the member in it.
+    content: notice ?? (compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
       ? message.content
-      : pendingParticipantContent(message.participantLabel),
+      : pendingParticipantContent(message.participantLabel)),
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),

@@ -75,6 +75,12 @@ export const APP_MEMORY_TAGS_TOOL = "app_memory_tags";
  *  beside memory: HubMemory "chat-search"). */
 export const APP_CHAT_SEARCH_TOOL = "app_chat_search";
 
+/** Messages to members of other chats of the project, and new chats
+ *  (shared/crossChat.ts). */
+export const APP_CHAT_MESSAGE_MEMBER_TOOL = "app_chat_message_member";
+export const APP_CHAT_CREATE_TOOL = "app_chat_create";
+export const APP_CROSS_CHAT_TOOL_NAMES = [APP_CHAT_MESSAGE_MEMBER_TOOL, APP_CHAT_CREATE_TOOL] as const;
+
 /** The chat's browser on this computer (shared/browser.ts). */
 export const APP_BROWSER_SERVERS_TOOL = "app_browser_servers";
 export const APP_BROWSER_TABS_TOOL = "app_browser_tabs";

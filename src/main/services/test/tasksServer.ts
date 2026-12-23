@@ -8,11 +8,13 @@ import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../.
 import type { HubChatPage } from "../../../shared/hubOps";
 import type { TaskResult } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
+import { HubCrossChat } from "../../../hub/hubCrossChat";
 import { HubOps } from "../../../hub/hubOps";
 import { HubServer } from "../../../hub/hubServer";
 import { HubTasks } from "../../../hub/hubTasks";
 import { ChatService } from "../chat";
 import { chatParts } from "../chat/test/chatParts";
+import { MAIN_SESSION_ROLE } from "../chat/test/permissionFixtures";
 import { ChatSearchService } from "../chatSearch";
 import { DeviceIdentityService } from "../deviceIdentity";
 import { signHubRequest } from "../hubAuth";
@@ -46,7 +48,7 @@ export function trace(device: string, event: string, payload: Record<string, unk
 export function chatService(storage: StorageService, device: string): ChatService {
   const settings = {
     async getPublicSettings() {
-      return { chatRoleConfigs: [], chatParticipantConfigs: [], providers: [{ kind: "claude-code", enabled: true }, { kind: "codex-cli", enabled: true }] };
+      return { chatRoleConfigs: [MAIN_SESSION_ROLE], chatParticipantConfigs: [], providers: [{ kind: "claude-code", enabled: true }, { kind: "codex-cli", enabled: true }] };
     }
   };
   const cliRunner = { async detectAgents() { return []; }, async contextUsageForSession() { return undefined; }, async closeConversationSessions() { return undefined; } };
@@ -107,7 +109,11 @@ export async function setup(t: test.TestContext) {
   const tasks = new HubTasks(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now);
   tasks.followChats(ops);
   tasks.useNotices(ops);
-  const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops, tasks });
+  const crossChat = new HubCrossChat(hubStorage, ops, (event, payload) => trace("hub", event, payload), () => clock.now);
+  const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops, tasks, crossChat });
+  // The live links are the programs' own (hub/main.ts, machine/main.ts), not these.
+  const connected = new Set([desktopIdentity.originId, machineIdentity.originId]);
+  crossChat.useConnected(() => connected);
   const http = await server.listenHttp(0, "127.0.0.1");
   const hubUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 
@@ -149,6 +155,8 @@ export async function setup(t: test.TestContext) {
   await desktopLink.start();
   for (const conversation of chats) await until(() => page(conversation.id), (current) => Boolean(current.messages?.length));
   await machineLink.start();
+  desktopChat.crossChat.setAccess(() => desktopLink);
+  machineChat.crossChat.setAccess(() => machineLink);
   await until(async () => (await machineLink.status())?.ready, (ready) => ready === true);
 
   /** One member's tool call, from the device it runs on (or another, to test refusals). */
@@ -159,7 +167,7 @@ export async function setup(t: test.TestContext) {
   const owner = { deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, role: "owner" as const, name: "Desktop", addedAt: "" };
   /** The server's database, for a row stored by an earlier version. */
   const hubDb = path.join(dir, "hub.sqlite3");
-  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat, page, hubStorage, hubDb, ops, owner };
+  return { clock, tasks, desktopLink, machineLink, connected, machineDeviceId: machineIdentity.originId, tool, hubUrl, desktopChat, machineChat, machineStorage, page, hubStorage, hubDb, ops, owner };
 }
 
 /** The notices a chat holds on the server, for one member. */

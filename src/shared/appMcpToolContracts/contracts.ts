@@ -4,6 +4,7 @@ import { ARTIFACT_DRAFT_TOOLS } from "./artifactDraftTools";
 import { ARTIFACT_TOOLS } from "./artifactTools";
 import { BROWSER_TOOLS } from "./browserTools";
 import { CHAT_TOOLS } from "./chatTools";
+import { CROSS_CHAT_TOOLS } from "./crossChatTools";
 import { DELEGATION_TOOLS } from "./delegationTools";
 import { ENVIRONMENT_TOOLS } from "./environmentTools";
 import { MEMBER_REQUEST_TOOLS } from "./memberRequestTools";
@@ -27,6 +28,7 @@ export const APP_MCP_TOOL_CONTRACTS: readonly AppMcpToolContract[] = [
   ...MEMORY_TOOLS,
   ...TASK_TOOLS,
   ...DELEGATION_TOOLS,
+  ...CROSS_CHAT_TOOLS,
   ...BROWSER_TOOLS
 ];
 

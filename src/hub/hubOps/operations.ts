@@ -4,6 +4,7 @@ import { CHAT_LIST_ORDER_METADATA_KEYS, SHARED_CONVERSATION_METADATA_KEYS } from
 import { changesMembers, scopeMachineConversationUpdate } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
+import { noticedParticipantId } from "../../shared/serverNotices";
 import {
   HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, hubOpShapeProblem, hubTurnRunId, isHubOpId, type HubClaimOutcome, type HubFeedEntry, type HubOp,
   type HubOpEffect, type HubOpResult, type HubOpsResponse, type HubTurn
@@ -13,9 +14,10 @@ import {
   applyReactions, conversationFields, homeDeviceId, isArtifactOp, reject, requestedTurnsFor, sharedMetadata, storedMessage,
   withMainSessionNamed
 } from "./chatRecords";
-import { HUB_SERVER_WRITER } from "./constants";
+import { HUB_SERVER_WRITER, NOTICE_EXISTS, NOTICE_REMOVED } from "./constants";
 import { mayWriteMessage } from "./messageRights";
 import { type HubOpApplied, HubOpsRequestError, type Outcome } from "./types";
+import type { ServerChatStart } from "./serverChats";
 import type { HubOpsModules } from "./modules";
 import type { HubOpsDependencies } from "./dependencies";
 
@@ -24,7 +26,7 @@ export class Operations {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly ops: Pick<HubOpsModules, "cards" | "chatCache" | "feed" | "imports" | "memberRules" | "turns">,
+    private readonly ops: Pick<HubOpsModules, "cards" | "chatCache" | "feed" | "imports" | "memberRules" | "serverChats" | "turns">,
     private readonly deps: Pick<HubOpsDependencies, "artifacts" | "log" | "now" | "storage">
   ) {}
 
@@ -91,8 +93,8 @@ export class Operations {
 
   /**
    * A task's notice (a comment under it, its move to a blocked or done
-   * column) written by the server into a member's chat, with the turn that
-   * wakes that member there: the turn waits on the server for the device the
+   * column) or a message from another chat, written by the server into a
+   * member's chat with the turn that wakes that member there: the turn waits on the server for the device the
    * member runs on, as a turn a User's message asks for (Д4), so a member on
    * the computer and one on a cloud machine get it the same way, with the
    * computer off too. Refused, with a line the User reads, when it would
@@ -102,6 +104,11 @@ export class Operations {
    */
   writeServerNotice(conversationId: string, message: ChatMessage, participantId: string): Promise<{ seq: number } | { refused: string }> {
     return this.serverWrite(() => this.applyServerNotice(conversationId, message, participantId));
+  }
+
+  /** A chat a main session starts, made by the server (ServerChats.start). */
+  startServerChat(device: HubDevice, asked: ServerChatStart): Promise<{ seq: number } | { refused: string }> {
+    return this.serverWrite(() => this.ops.serverChats.start(device, asked));
   }
 
   /** A write of the server's own, in the same order as devices' operations,
@@ -123,15 +130,15 @@ export class Operations {
   }
 
   private async applyServerNotice(conversationId: string, message: ChatMessage, participantId: string): Promise<{ applied: HubOpApplied } | { refused: string }> {
-    if (!message.metadata?.taskNotice || message.metadata.taskNotice.participantId !== participantId) return { refused: "Not a task's notice for this member." };
+    if (noticedParticipantId(message) !== participantId) return { refused: "Not a notice for this member." };
     if (await this.deps.storage.conversationTombstones().isDeleted(conversationId)) return { refused: "its chat was deleted" };
     const loaded = await this.ops.chatCache.load(conversationId);
     if (!loaded) return { refused: "its chat is not on the server" };
     if (loaded.metadata?.archived === true) return { refused: "its chat is archived" };
-    if (loaded.messages.some((item) => item.id === message.id)) return { refused: "A message with this id already exists." };
+    if (loaded.messages.some((item) => item.id === message.id)) return { refused: NOTICE_EXISTS };
     // A notice told again (its first telling was cut short) that the User
     // removed meanwhile stays removed.
-    if (await this.deps.storage.hubOps().isRemoved(conversationId, message.id)) return { refused: "This message was removed." };
+    if (await this.deps.storage.hubOps().isRemoved(conversationId, message.id)) return { refused: NOTICE_REMOVED };
     const participants = Array.isArray(loaded.metadata?.participants) ? loaded.metadata.participants as Array<{ id?: unknown }> : [];
     if (!participants.some((item) => item?.id === participantId)) return { refused: "it is no longer in its chat" };
     const devices = await this.deps.storage.hub().devices();
@@ -211,8 +218,9 @@ export class Operations {
     });
 
     if (op.kind === "conversation.create") {
-      // A machine never starts a chat through the app: one it wrote around
-      // the app could name any project folder for the members it then asks.
+      // A machine never writes a chat itself: one it wrote around the app
+      // could name any project folder for the members it then asks. Its main
+      // session asks the server for one (ServerChats.start).
       if (device.role === "machine") return reject(opId, "A cloud machine does not start chats.");
       // A phone paired for one chat starts no other.
       if (device.role === "phone" && device.scope?.scope !== "device") return reject(opId, "This phone was paired for one chat, so it does not start new ones.");

@@ -20,6 +20,7 @@
 // These rules are shared so the desktop and the phone (mobileSharedRules.ts)
 // put every message in the same place.
 
+import { noticedParticipantId } from "./serverNotices";
 import type {
   ChatMessage,
   ChatParticipant,
@@ -232,9 +233,9 @@ export function sessionsViewLane(message: ChatMessage, index: SessionsViewIndex)
     }
     return { kind: "member", participantId: message.participantId };
   }
-  // A task's notice (a comment, a move) is part of the session of the
-  // member it woke.
-  const noticed = message.role === "system" ? message.metadata?.taskNotice?.participantId : undefined;
+  // A task's notice (a comment, a move) and a message from another chat are
+  // part of the session of the member they woke.
+  const noticed = noticedParticipantId(message);
   if (typeof noticed === "string" && noticed && noticed !== mainId) {
     return { kind: "member", participantId: noticed };
   }

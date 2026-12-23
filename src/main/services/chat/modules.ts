@@ -29,6 +29,7 @@ import { Compaction } from "./compaction/compaction";
 import { MemberCompaction } from "./compaction/memberCompaction";
 import { ConnectorSignIns } from "./approvals/connectorSignIns";
 import { ContextMeter } from "./compaction/contextMeter";
+import { CrossChat } from "./requests/crossChat";
 import { Delegation } from "./requests/delegation";
 import { ExecutorLeases } from "./sessions/executorLeases";
 import { InferredRequests } from "./requests/inferredRequests";
@@ -120,6 +121,7 @@ export interface ChatModules {
   readonly requestSettling: RequestSettling;
   readonly requestChanges: RequestChanges;
   readonly delegation: Delegation;
+  readonly crossChat: CrossChat;
   readonly tasks: ChatTasks;
   readonly inferredRequests: InferredRequests;
   readonly accord: ChatAccord;
@@ -205,6 +207,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.requestSettling = new RequestSettling(modules, deps);
   modules.requestChanges = new RequestChanges(modules, deps);
   modules.delegation = new Delegation(modules, deps);
+  modules.crossChat = new CrossChat(modules, deps);
   modules.tasks = new ChatTasks(modules, deps);
   modules.inferredRequests = new InferredRequests(modules, deps);
   modules.accord = new ChatAccord(modules, deps);

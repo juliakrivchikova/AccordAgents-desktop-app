@@ -25,9 +25,9 @@ export function namedOtherPlace(main: Pick<ChatParticipant, "homeMachineId">, pl
  *  chose. Its mode as the card has it, Full Access included: a tool's input
  *  never asks for that (normalizeParticipantChangeRequest drops it), but the
  *  card of a main session in its never-asking mode gives its member that
- *  mode, and she may choose it on the card. On a delegation's card its place
- *  too, the one she left or chose on it: no member's tool input places a
- *  member, and without an answer of hers the place stays the one the app
+ *  mode, and she may choose it on the card. On a delegation's card and a new
+ *  chat's its place too, the one she left or chose on it: no member's tool
+ *  input places a member, and without an answer of hers the place stays the one the app
  *  chose when it raised the card. */
 export function withHerCardChoices(request: ChatParticipantChangeRequest, card: ChatParticipantChangeRequest, answer: unknown): ChatParticipantChangeRequest {
   const chosen = newParticipantsOf(answer ?? card);
@@ -37,7 +37,7 @@ export function withHerCardChoices(request: ChatParticipantChangeRequest, card: 
       if (operation.type !== "add_new_participant_to_chat") return operation;
       const raw = chosen[index];
       const fullAccess = raw && normalizeChatAgentMode(raw.agentMode) === "full-access";
-      const placed = card.delegation && index === 0 && card.operations[0]?.type === "add_new_participant_to_chat" ? placeOf(raw ?? card.operations[0].participant) : undefined;
+      const placed = (card.delegation || card.newChat) && index === 0 && card.operations[0]?.type === "add_new_participant_to_chat" ? placeOf(raw ?? card.operations[0].participant) : undefined;
       return { ...operation, participant: { ...operation.participant, ...(fullAccess ? { agentMode: "full-access" as const } : {}), ...(placed ?? {}) } };
     })
   };

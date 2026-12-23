@@ -7,11 +7,13 @@ import { Feed } from "./feed";
 import { Imports } from "./imports";
 import { MemberRules } from "./memberRules";
 import { Operations } from "./operations";
+import { ServerChats } from "./serverChats";
 import { Turns } from "./turns";
 
 /** The operations' parts. Each names the ones it uses in its constructor. */
 export interface HubOpsModules {
   readonly operations: Operations;
+  readonly serverChats: ServerChats;
   readonly turns: Turns;
   readonly cards: Cards;
   readonly imports: Imports;
@@ -26,6 +28,7 @@ export interface HubOpsModules {
 export function createHubOpsModules(deps: HubOpsDependencies): HubOpsModules {
   const modules = {} as { -readonly [Key in keyof HubOpsModules]: HubOpsModules[Key] };
   modules.operations = new Operations(modules, deps);
+  modules.serverChats = new ServerChats(modules, deps);
   modules.turns = new Turns(modules, deps);
   modules.cards = new Cards(modules, deps);
   modules.imports = new Imports(modules, deps);

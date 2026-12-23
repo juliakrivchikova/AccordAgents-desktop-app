@@ -89,6 +89,7 @@ export function wireChatAppToolHandlers(appMcpService: AppMcpService, chatServic
   appMcpService.setChatAnswerApprovalHandler((actor, request) => chatService.memberControlFromTool("answer", actor, request));
   appMcpService.setChatAskUserHandler((actor, request) => chatService.memberControlFromTool("ask", actor, request));
   appMcpService.setChatStopParticipantHandler((actor, request) => chatService.memberControlFromTool("stop", actor, request));
+  appMcpService.setCrossChatToolHandler((actor, toolName, request) => chatService.crossChat.toolFromApp(actor, toolName, request));
   appMcpService.setScriptToolHandler((actor, toolName, request) => chatService.scriptToolFromApp(actor, toolName, request));
   appMcpService.setEnvironmentToolHandler((actor, request) => chatService.environmentSaves.environmentToolFromApp(actor, request));
 }

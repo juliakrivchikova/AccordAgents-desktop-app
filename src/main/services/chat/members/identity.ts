@@ -1,5 +1,6 @@
 import { cloudRunSelection } from "../../../../shared/cloudRunPreparation";
 import { compactsByHerAnswer, memberAsItRunsNow } from "../../../../shared/forkToNewChat";
+import { crossChatOfMessage } from "../../../../shared/crossChat";
 import { inCliOwnMode } from "../../../../shared/chatAccessModes";
 import { isMainSessionChat, MAIN_SESSION_ROLE_ID, mainSessionParticipantId } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
@@ -349,7 +350,8 @@ export function messageAuthor(message: ChatMessage): string {
   if (message.role === "script") {
     return `Scheduled task "${message.metadata?.scriptName ?? message.participantLabel ?? "task"}"`;
   }
-  return message.role;
+  const crossChat = crossChatOfMessage(message);
+  return crossChat ? `${crossChat.by} of another chat` : message.role;
 }
 
 export function formatHandleList(handles: string[]): string {

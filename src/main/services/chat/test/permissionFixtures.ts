@@ -37,7 +37,7 @@ export const ROLE: ChatRoleConfig = {
 };
 
 /** The main session's built-in role (settings.ts), as every install has it. */
-const MAIN_SESSION_ROLE: ChatRoleConfig = {
+export const MAIN_SESSION_ROLE: ChatRoleConfig = {
   id: MAIN_SESSION_ROLE_ID,
   label: "Main session",
   instructions: "Work on User's requests and delegate when it helps.",

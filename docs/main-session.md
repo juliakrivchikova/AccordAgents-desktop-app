@@ -98,6 +98,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   belongs to a task (`assignee`, `taskId`, `type`, `priority`, `description`,
   `checklist`) without `task` is refused as a task left out by mistake, and so
   is a fork, which copies the conversation only for a task given now.
+- **A main session starts new chats** with `app_chat_create` (2026-12-23), under
+  the same Manage members setting and the same card as a new member, and any
+  member writes to members of the project's other chats:
+  `docs/cross-chat-messages.md`.
 - **A new member runs where the main session runs** (the User, 2026-12-20:
   «инструкции должны говорить, что надо выбирать свою же unless нет веской
   причины делать по другому, если все же решение создать на другой - это
@@ -1303,7 +1307,7 @@ once, in the main session's text, which every CLI's main session gets.
     it goes into a busy member's running turn at once, Claude Code's too,
     and never cuts a turn: a CLI that does not take it there runs it after
     that turn (always Antigravity on a Gemini API key), with Send now under
-    it (`scriptPostJoinsRunningTurn`). A Stop of a Claude Code member sends `spare_background_tasks`,
+    it (`postJoinsRunningTurn`). A Stop of a Claude Code member sends `spare_background_tasks`,
     so its background agents keep running, as with Esc in the CLI (since
     2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and

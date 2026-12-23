@@ -3,10 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { chatImportOps } from "../main/services/chatServerOps";
 import { createDeviceIdentity } from "../main/services/deviceIdentity";
 import { signHubRequest } from "../main/services/hubAuth";
 import { hubTurnRunId, type HubChatPage, type HubFeedResponse, type HubOp, type HubOpsResponse, type HubTurn } from "../shared/hubOps";
-import type { ChatMessage } from "../shared/types";
+import { crossChatOfMessage } from "../shared/crossChat";
+import type { ChatMessage, Conversation } from "../shared/types";
 import { createChat, hub, id, type Identity, members, reply, userMessage } from "./hubOps/test/hubOpsFixtures";
 
 test("a write is accepted once, with its place; the same id again is a duplicate with the same place", async (t) => {
@@ -570,6 +572,18 @@ test("in a chat with a main session no device starts a turn for a request inferr
     const real = await h.write(h.owner, turn(chat, "turn.request", "asked-1"));
     assert.equal(real.body.results[0].status, "accepted", "a request made with the app tool runs");
   }
+});
+
+test("a message from another chat moves to another server with its chat, and a device still cannot write one", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  const note = (messageId: string): ChatMessage => ({ id: messageId, role: "system", content: "@main wrote", createdAt: "2026-12-23T10:00:00.000Z", status: "done",
+    metadata: { serverWriter: "server", serverSeq: 4, crossChat: { participantId: "p-desk", by: "@main", fromParticipantId: "p-x", fromChatId: "chat-x", text: "Hi", chain: 1 } } });
+  const conversation = { id: chat, title: "Moved", kind: "chat", createdAt: note("n").createdAt, updatedAt: note("n").createdAt, messages: [note("n")], metadata: { participants: members } } as unknown as Conversation;
+  for (const op of chatImportOps(conversation)) assert.equal((await h.write(h.owner, op)).body.results[0].status, "accepted");
+  await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: chat, message: note("forged") });
+  const { messages } = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body;
+  assert.deepEqual(messages.map((message) => [message.id, crossChatOfMessage(message)?.text]), [["n", "Hi"], ["forged", undefined]]);
 });
 
 test("the computer moves its chats to the server once: its order wins, and messages only the server had keep their place", async (t) => {

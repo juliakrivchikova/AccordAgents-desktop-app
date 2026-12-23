@@ -12,6 +12,7 @@ import { isAllowedPushEndpoint } from "../hubPush";
 import { HUB_PHONE_PATHS } from "../hubPhone";
 import { HUB_MEMBER_RULES_DOCUMENT, HubOpsRequestError } from "../hubOps";
 import { HUB_ALERTS_PATH, HUB_ALERTS_TWILIO_PATH } from "../../shared/urgentAlerts";
+import { HUB_CROSS_CHAT_PATH } from "../../shared/crossChat";
 import { HUB_MEMORY_PATH } from "../../shared/memory";
 import { HUB_TASKS_PATH } from "../../shared/tasks";
 import { HUB_FEED_PATH, HUB_MACHINE_SETTINGS_PATH, HUB_ME_PATH, HUB_OPS_PATH, type HubMe } from "../../shared/hubOps";
@@ -162,6 +163,10 @@ export class RequestRouter {
       if (this.deps.options.tasks && url.pathname === HUB_TASKS_PATH) {
         status = await this.server.deviceRequests.handleTasks(request, response, url, device, body);
         return;
+      }
+      if (this.deps.options.crossChat && url.pathname === HUB_CROSS_CHAT_PATH) {
+        if (request.method !== "POST") throw new HubRequestError(404, "Not found.");
+        return json(response, 200, await this.deps.options.crossChat.handle(device, parseJson(body)));
       }
       if (this.deps.options.alerts && url.pathname === HUB_ALERTS_PATH) {
         if (request.method !== "POST") throw new HubRequestError(404, "Not found.");

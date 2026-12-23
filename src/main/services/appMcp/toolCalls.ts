@@ -9,6 +9,7 @@ import {
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
   APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
   APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS,
+  APP_CHAT_CREATE_TOOL, APP_CROSS_CHAT_TOOL_NAMES,
   APP_ENVIRONMENT_SAVE_TOOL, isAppBrowserTool
 } from "../../../shared/appMcpToolContracts";
 import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolPartsResult, toolTextResult } from "./toolResults";
@@ -117,6 +118,15 @@ export class ToolCalls {
         throw new Error("Tasks are not available on this host yet.");
       }
       return toolTextResult(await this.mcp.toolHandlers.taskToolHandler(actor, record.name, record.arguments));
+    }
+    if (typeof record.name === "string" && (APP_CROSS_CHAT_TOOL_NAMES as readonly string[]).includes(record.name)) {
+      if (record.name === APP_CHAT_CREATE_TOOL && !hasChatAppToolCapability(actor.capabilities, "participants.delegate")) {
+        throw new Error("Only a chat's main session starts new chats; ask it to.");
+      }
+      if (!this.mcp.toolHandlers.crossChatToolHandler) {
+        throw new Error("Writing to other chats is not available on this host yet.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.crossChatToolHandler(actor, record.name, record.arguments));
     }
     if (typeof record.name === "string" && (APP_SCRIPT_TOOL_NAMES as readonly string[]).includes(record.name)) {
       if (!this.mcp.toolHandlers.scriptToolHandler) {

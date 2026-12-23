@@ -8,6 +8,7 @@ import { StorageService } from "../main/services/storage";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { HubOps } from "./hubOps";
 import { HubMemory } from "./hubMemory";
+import { HubCrossChat } from "./hubCrossChat";
 import { HubTasks } from "./hubTasks";
 import { HubSemantic } from "./semantic/hubSemantic";
 import { HubAlerts, type HubAlertsOptions } from "./hubAlerts";
@@ -262,6 +263,8 @@ export function composeHub(options: {
   // written into the chat of each member it concerns, with the turn that
   // wakes it there (HubOps.writeServerNotice).
   tasks.useNotices(ops);
+  // Messages between chats, and chats a main session starts (shared/crossChat.ts).
+  const crossChat = new HubCrossChat(storage, ops, log);
   // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts). Local QA
   // gives the address a tunnel reaches this server at.
   const publicUrlOverride = options.alerts && "publicUrlOverride" in options.alerts
@@ -292,6 +295,7 @@ export function composeHub(options: {
     ops,
     memory,
     tasks,
+    crossChat,
     alerts,
     // A machine's start waits for the owner: her phones that see the whole
     // account are rung (none of one chat).
@@ -299,6 +303,7 @@ export function composeHub(options: {
       void notify(machineKeyNotice(notice)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
     }
   });
+  crossChat.useConnected(() => server.connectedDevices());
   waker.start();
   void semantic.start().catch((error: unknown) => log("hub.semantic.start-error", { message: error instanceof Error ? error.message : String(error) }));
   void alerts.start().catch((error: unknown) => log("hub.alerts.start-error", { message: error instanceof Error ? error.message : String(error) }));
