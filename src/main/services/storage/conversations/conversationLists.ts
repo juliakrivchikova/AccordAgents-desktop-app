@@ -385,6 +385,18 @@ export class ConversationLists {
     return rows.flatMap((row) => typeof row.id === "string" && row.id.trim() ? [row.id] : []);
   }
 
+  /** The chats holding a member request that has not ended
+   *  (RequestSettling.lookAtWaitingTasks): read at a start. */
+  async conversationIdsWithRunningRequests(): Promise<string[]> {
+    await this.storage.schema.init();
+    const rows = await this.storage.sqlite.queryJson<{ id: string }>(`
+      select distinct m.conversation_id as id from conversation_messages m
+        where m.payload_json like '%"participantRequest":%'
+          and json_valid(m.payload_json)
+          and json_extract(m.payload_json, '$.metadata.participantRequest.status') in ('running', 'pending_approval');`);
+    return rows.map((row) => row.id);
+  }
+
   async queryConversationIds(whereSql: string): Promise<string[]> {
     const rows = await this.storage.sqlite.queryJson<{ id: string }>(`select id from conversations where ${whereSql};`);
     return rows.flatMap((row) => typeof row.id === "string" && row.id.trim() ? [row.id] : []);

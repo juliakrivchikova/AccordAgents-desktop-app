@@ -526,7 +526,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     started: an item whose reply is `interim` stays running with no run held
     for it; the member's later `final` reply ends it, its interim lines kept
     (`earlierReplyMessageIds`) and read too, and the requester is woken once
-    with it. Its own requests all ending without resuming it
+    with it. When that later turn goes on in the reply of a message the
+    member took meanwhile, which is marked for that message, the item ends as
+    that turn did (`unmarkedAnswer`); an `interim` mark naming another
+    request holds only that one. An answer over a day old ends its item
+    without waking the requester. Its own requests all ending without resuming it
     (`requesterResumeEnded`) end the task with that reason: a resume that
     is never made (the chat archived, the requester gone, a restart that
     will not make it) is written so by the device that wrote the request,
@@ -576,7 +580,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   still resumes a member that made it answering a task, which then answers
   it. No time limit: it waits until answered, stopped or its member removed.
   A cloud machine that wrote a waiting task stays awake for it, as for a
-  running request. An inline request (no resume of its own) whose member
+  running request; its restart for an update does not wait for it, and the
+  new program reads the chats of such tasks as it starts. An inline request (no resume of its own) whose member
   waits returns running in its call; its status tool shows the end.
 - **A background command's result reaches the requester** (the User,
   2026-11-28, as Claude Code notifies a parent again when a background task

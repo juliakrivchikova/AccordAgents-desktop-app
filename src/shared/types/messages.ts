@@ -181,6 +181,8 @@ export interface ChatMessageMetadata {
   /** "stop-unconfirmed": machines transport, Rule 2 — a Stop the member's
    *  machine never confirmed; shown as such, never as "stopped by user". */
   terminalReason?: "user-stopped" | "stop-unconfirmed";
+  /** "user-stopped" by the User's quit, not her Stop. */
+  endedByQuit?: true;
   mentions?: string[];
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];

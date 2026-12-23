@@ -6,8 +6,11 @@ import {
   PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
 } from "../constants";
 import { chatParticipants } from "../members/identity";
+import { INTERRUPTED_REPLY_TEXT } from "../runs/interruptions";
+import { repliesOfRun } from "../compaction/compactionText";
 import { runIdBase, selfCompactionResumeRunId } from "../compaction/selfCompactionMarks";
 import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { continuesTurn, turnContinuationOf } from "./joinedTurns";
 import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 
 /**
@@ -354,6 +357,57 @@ export function itemWaitsOnOwnQuestions(conversation: Conversation, item: ChatPa
   return reply?.metadata?.requestAnswer?.state === "interim";
 }
 
+/** When a member's reply ended (it may have waited in its member's queue);
+ *  now for one that ended with its compaction, which may come days later. */
+function replyEndedAt(reply: ChatMessage): number {
+  if (reply.metadata?.selfCompaction) return Date.now();
+  const ended = Date.parse(reply.metadata?.turnStartedAt ?? reply.createdAt) + (reply.metadata?.workedMs ?? 0);
+  return Math.min(Date.now(), Number.isFinite(ended) ? ended : Date.now());
+}
+
+/**
+ * How a request whose member's interim reply (`waiting`) holds it ended with
+ * no reply marked for it. Its turn went on in the reply of a message the
+ * member took meanwhile (the User's, a request delivered now), which is
+ * marked for that message: read here, as a request still held by its runner
+ * does (answerThroughJoinedTurn, answerThroughSelfCompactions). Or the
+ * interim reply is itself another request's, which the turn that took this
+ * one went on in: that one waits, and this one is answered with the reply so
+ * far (settleJoinedTurnItem).
+ * Undefined while its turn goes on (in a reply still written, after its own
+ * compaction, or in the turn its other questions are to resume) and when no
+ * turn for it since `waiting` went on elsewhere.
+ */
+function unmarkedAnswer(conversation: Conversation, participantId: string, requestMessageId: string, waiting: ChatMessage): { reply: ChatMessage; parts: ChatMessage[]; answer: ChatRequestAnswer } | undefined {
+  if (waiting.metadata?.requestAnswer?.requestMessageId !== requestMessageId) return { reply: waiting, parts: [], answer: { requestMessageId, state: "final" } };
+  const triggerOf = (message: ChatMessage) => messageById(conversation, message.metadata?.sourceMessageId);
+  const part = conversation.messages.slice(conversation.messages.indexOf(waiting) + 1).filter((message) => message.participantId === participantId && continuesTurn(message) &&
+    !message.metadata?.requestAnswer && servedRequestId(conversation, triggerOf(message), participantId) === requestMessageId).at(-1);
+  if (!part || openOwnQuestions(conversation, participantId, requestMessageId, triggerOf(part)).length > 0) return undefined;
+  const ended = (reason: ChatRequestAnswer["reason"]) => ({ reply, parts, answer: { requestMessageId, state: "ended" as const, reason } });
+  const parts: ChatMessage[] = [];
+  let reply = part;
+  for (;;) {
+    const { runId, selfCompaction: compaction, terminalReason, endedByQuit, staleRunRecovery, requestAnswer: own } = reply.metadata ?? {};
+    const joined = continuesTurn(reply);
+    if (!joined) {
+      if (own?.state === "ended") return ended(own.reason);
+      // A quit's or a crash's end is an interruption, no Stop and no failure.
+      if (endedByQuit || (reply.status === "error" && (staleRunRecovery || reply.content === INTERRUPTED_REPLY_TEXT))) return ended("interrupted");
+      if (terminalReason === "user-stopped") return ended("stopped");
+      if (reply.status === "error") return ended("failed");
+      // Its compaction's end says why nobody went on from it, if nobody did.
+      const why = compaction?.reason;
+      if (why === "stopped" || why === "failed" || why === "interrupted") return ended(why);
+      if (!compaction || compaction.state === "ended" || why) return { reply, parts, answer: { requestMessageId, state: "final" } };
+    }
+    const next = !runId ? undefined : joined ? turnContinuationOf(conversation, participantId, runId) : repliesOfRun(conversation, participantId, selfCompactionResumeRunId(runId)).at(-1);
+    if (!next || next === reply || parts.includes(next) || next.status === "pending" || next.metadata?.serverPlaceholder) return undefined;
+    parts.push(reply);
+    reply = next;
+  }
+}
+
 export interface FollowUp { requestMessageId: string; participantId: string; replyMessageId: string }
 
 export interface SettleOutcome {
@@ -385,13 +439,13 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
   const now = new Date().toISOString();
   for (const requestMessage of view.requests) {
     const batch = requestMessage.metadata?.participantRequest;
-    const replies = answers.get(requestMessage.id);
-    if (!batch || !replies || !writtenHere(requestMessage)) continue;
+    const replies = answers.get(requestMessage.id) ?? [];
+    if (!batch || (replies.length === 0 && !isOpenParticipantRequestStatus(batch.status)) || !writtenHere(requestMessage)) continue;
     let ended = false;
     let touched = false;
     const items = batch.items.map((item): ChatParticipantRequestItem => {
       const own = replies.filter((reply) => reply.participantId === item.targetParticipantId);
-      if (own.length === 0) return item;
+      if (own.length === 0 && !itemWaitsOnOwnQuestions(conversation, item, view)) return item;
       if (item.status === "answered" || item.status === "completed") {
         // Its follow-ups, and an answer it gave after the one the item holds
         // (to a request answered inside its call, or resumed once more).
@@ -408,10 +462,12 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
       }
       if (!itemWaitsOnOwnQuestions(conversation, item, view)) return item;
       const answering = own.filter((reply) => reply.metadata!.requestAnswer!.state !== "follow-up");
-      const latest = answering.at(-1) ?? view.message(item.replyMessageId)!;
-      const answer = latest.metadata!.requestAnswer!;
-      const earlier = [...new Set([...(item.earlierReplyMessageIds ?? []), ...answering.filter((reply) => reply.id !== latest.id).map((reply) => reply.id)])];
-      const withReply = { ...item, replyMessageId: latest.id, ...(earlier.length > 0 ? { earlierReplyMessageIds: earlier } : {}), updatedAt: now };
+      const marked = answering.at(-1) ?? view.message(item.replyMessageId)!;
+      const joined = marked.metadata!.requestAnswer!.state === "interim" ? unmarkedAnswer(conversation, item.targetParticipantId, requestMessage.id, marked) : undefined;
+      const latest = joined?.reply ?? marked;
+      const answer = joined?.answer ?? marked.metadata!.requestAnswer!;
+      const earlier = [...new Set([...(item.earlierReplyMessageIds ?? []), ...[...answering, ...(joined?.parts ?? [])].filter((reply) => reply.id !== latest.id).map((reply) => reply.id)])];
+      const withReply = { ...item, replyMessageId: latest.id, ...(earlier.length > 0 ? { earlierReplyMessageIds: earlier } : {}), updatedAt: joined ? new Date(replyEndedAt(latest)).toISOString() : now };
       const end = (status: "answered" | "failed" | "interrupted", error?: string): ChatParticipantRequestItem => {
         ended = true;
         touched = true;
