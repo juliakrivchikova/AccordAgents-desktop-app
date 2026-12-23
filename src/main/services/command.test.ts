@@ -327,6 +327,15 @@ for (const extension of ["cmd", "bat"]) {
   });
 }
 
+test("a database run is not timed out for the time the app could not run, as in sleep", async () => {
+  const run = runCommand("sqlite3", [":memory:"], { input: "select 'answered meanwhile';", timeoutMs: 300, primeLoginShellEnv: false });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+  assert.equal((await run).stdout, "answered meanwhile\n");
+  await assert.rejects(runCommand("sqlite3", [":memory:"], {
+    input: "with recursive c(n) as (select 1 union all select n+1 from c where n<1000000000) select sum(n) from c;", timeoutMs: 300, primeLoginShellEnv: false
+  }), /timed out after 300ms/);
+});
+
 test("runCommand treats timeoutMs 0 as no wall-clock deadline", async () => {
   const result = await runCommand(process.execPath, ["-e", "setTimeout(() => process.stdout.write('done'), 50);"], {
     timeoutMs: 0,
