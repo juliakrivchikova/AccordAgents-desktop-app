@@ -1,13 +1,11 @@
 import { ChatsCircleIcon } from "@phosphor-icons/react";
-import { createContext, useContext } from "react";
+import { useContext } from "react";
 
 import { crossChatFrom, type CrossChatNotice } from "../../../shared/crossChat";
 import type { ChatMessage } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatWaitingMessageActions, type ChatWaitingLine } from "./chat-waiting-message";
-
-/** Opens another chat from a message, as the sidebar does. */
-export const OpenChatContext = createContext<((conversationId: string) => void) | undefined>(undefined);
+import { OpenChatContext } from "./listed-chats-context";
 
 interface ChatCrossChatCardProps {
   message: Pick<ChatMessage, "id">;

@@ -27,15 +27,6 @@
   margin-top: 6px;
 }
 
-/* The chats a reply refers to: a card each under it, in the note's form
-   (chat-link-cards.tsx), as wide as a note. */
-.chat-link-cards {
-  display: grid;
-  gap: 8px;
-  max-width: 560px;
-  margin-top: 12px;
-}
-
 .chat-artifact-note-card:focus-visible {
   outline: none;
   outline-offset: 0;

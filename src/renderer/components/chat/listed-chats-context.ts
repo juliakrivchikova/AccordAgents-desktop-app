@@ -2,8 +2,12 @@ import { createContext } from "react";
 
 import type { ConversationSummary } from "../../../shared/types";
 
-export type ListedChat = Pick<ConversationSummary, "title" | "mainSessionKind">;
+/** The chats of the chat list by id: a reference to a chat shows its title as
+ *  it is now. */
+export const ListedChatsContext = createContext<ReadonlyMap<string, Pick<ConversationSummary, "title">>>(new Map());
 
-/** The chats of the chat list by id: what a reference to a chat shows of it,
- *  its title and its agent as they are now. */
-export const ListedChatsContext = createContext<ReadonlyMap<string, ListedChat>>(new Map());
+/** Opens another chat from a message, as the sidebar does. */
+export const OpenChatContext = createContext<((conversationId: string) => void) | undefined>(undefined);
+
+/** The chat whose message is being drawn; none outside a message. */
+export const MessageChatContext = createContext<string | undefined>(undefined);

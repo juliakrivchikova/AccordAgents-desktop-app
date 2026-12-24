@@ -146,26 +146,47 @@
   margin: 0 0 8px;
 }
 
-/* A member's mention: its logo and its task, opening its session. */
+/* A member's mention: its logo and its task, opening its session; a reference
+   to another chat, with a chat's icon, opens that chat (markdown-chips.tsx).
+   All of it is inline: a flex box would put its words on a line of their own
+   in copied text. As high as the line, so its words stand on the line's. */
 .chat-member-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: inline-block;
   max-width: 100%;
   padding: 0 6px 0 3px;
+  overflow: hidden;
   border: 0;
   border-radius: var(--radius-control);
   background: var(--app-surface-hover);
   color: var(--app-text-strong);
   font: inherit;
-  vertical-align: baseline;
+  text-overflow: ellipsis;
+  vertical-align: top;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.chat-member-chip > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Centered on the capitals beside it, and no part of copied text. */
+.chat-member-chip > :is(svg, .chat-provider-icon) {
+  display: inline-flex;
+  margin-right: 4px;
+  vertical-align: calc(0.36em - 7px);
+  user-select: none;
+}
+
+.chat-member-chip > svg {
+  margin-left: 2px;
+  color: var(--app-muted);
+}
+
+/* A chip and the marks around it: a full stop never starts the next line. */
+.chat-chip-line:has(.chat-member-chip) {
   white-space: nowrap;
+}
+
+/* A column takes its widest chip whole, however long the title. */
+.markdown-table .chat-member-chip {
+  max-width: 240px;
 }
 
 /* The model chip in a sessions-view composer. */

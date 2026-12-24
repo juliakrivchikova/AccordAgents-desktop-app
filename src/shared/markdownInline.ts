@@ -28,14 +28,13 @@ const ARTIFACT_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(#artifact:(${MESSAGE_I
 const ARTIFACT_URI_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(artifact:\\/\\/(${MESSAGE_ID_RE_SOURCE})\\)`, "iy");
 const BARE_ARTIFACT_RE = new RegExp(`#artifact:(${MESSAGE_ID_RE_SOURCE})`, "y");
 // Another chat: `[label](#chat:<conversationId>)`, never a bare id: "#chat:x"
-// alone may be anything (a Matrix room, a part of an address). The text keeps
-// the words; the chat is opened from the card under the reply
-// (chatReferencesOf). A label is often a chat's title, which may hold brackets
-// of its own, or only a closing one. (Bounded, so a long line of brackets is
-// not read to its end from each of them.)
+// alone may be anything (a Matrix room, a part of an address). A label is often
+// the chat's title, which may hold brackets of its own, or only a closing one.
+// (Bounded, so a long line of brackets is not read to its end from each.)
 const CHAT_LINK_RE_SOURCE = `\\[((?:[^\\[\\]\\n]|\\[[^\\[\\]\\n]*\\]|\\](?!\\()){1,300})\\]\\(#chat:(${MESSAGE_ID_RE_SOURCE})\\)`;
 const CHAT_LINK_RE = new RegExp(CHAT_LINK_RE_SOURCE, "y");
 const CHAT_LINKS_RE = new RegExp(CHAT_LINK_RE_SOURCE, "g");
+const CHAT_LINKS_OR_CODE_RE = new RegExp(`${CHAT_LINK_RE_SOURCE}|\`[^\`]+\``, "g");
 const MARKDOWN_EXTERNAL_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/iy;
 const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
 const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
@@ -259,14 +258,36 @@ function inlineNodeText(node: MarkdownInlineNode): string {
   }
 }
 
-/** The sticky `pattern` matched where the parse stands. */
 /** A text with its references to chats as their words, where its markdown is
- *  not drawn (a preview's line, the phone's bold text): a chat's id says
- *  nothing there. */
+ *  not drawn (a preview's line): a chat's id says nothing there. */
 export function withChatReferenceWords(text: string): string {
   return text.includes("](#chat:") ? text.replace(CHAT_LINKS_RE, "$1") : text;
 }
 
+/** A text cut at its references to chats, for one whose other markdown is not
+ *  read (the phone's bold text). What is in backticks is an example. */
+export function chatReferencePieces(text: string): Array<{ text: string; conversationId?: string }> {
+  const pieces: Array<{ text: string; conversationId?: string }> = [];
+  let from = 0;
+  for (const match of text.matchAll(CHAT_LINKS_OR_CODE_RE)) {
+    if (match[2] === undefined) continue;
+    if (match.index > from) pieces.push({ text: text.slice(from, match.index) });
+    pieces.push({ text: match[1]!, conversationId: match[2] });
+    from = match.index + match[0].length;
+  }
+  if (from < text.length) pieces.push({ text: text.slice(from) });
+  return pieces;
+}
+
+/** The marks that stay on a chip's line (a member's mention, a chat): the
+ *  bracket or quote right before it, and what closes or ends the words right
+ *  after it. A line may break beside a chip, and would leave them behind.
+ *  A few of them: a long run (a row of dots) may break as any text. */
+export function chipEdges(before: string, after: string): [opening: string, closing: string] {
+  return [/[([{«“„"']{0,3}$/.exec(before)![0], /^[)\]}»”"'.,;:!?…]{0,3}/.exec(after)![0]];
+}
+
+/** The sticky `pattern` matched where the parse stands. */
 function matchAt(pattern: RegExp, text: string, index: number): RegExpExecArray | null {
   pattern.lastIndex = index;
   return pattern.exec(text);

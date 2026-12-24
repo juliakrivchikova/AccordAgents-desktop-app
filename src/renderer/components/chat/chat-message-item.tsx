@@ -13,7 +13,6 @@ import { taskNoticeOfMessage } from "../../../shared/tasks";
 import { ChatTaskNoticeCard } from "./chat-task-notice-card";
 import { crossChatOfMessage } from "../../../shared/crossChat";
 import { ChatCrossChatCard } from "./chat-cross-chat-card";
-import { ChatLinkCards, replyTextsOf } from "./chat-link-cards";
 import { ChatScriptPostLine } from "./chat-script-post-line";
 import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
@@ -45,6 +44,7 @@ import { ChatMessageFooter } from "./chat-message-footer";
 import { ChatMessageMentionApprovals } from "./chat-message-mention-approvals";
 import { ChatQueuedMessageEditor, ChatQueueSendAll } from "./chat-queue";
 import { useQueueEditOf } from "./use-queued-message-edit";
+import { MessageChatContext } from "./listed-chats-context";
 
 declare global {
   interface Window {
@@ -60,7 +60,11 @@ const LOCAL_AUTHOR = { cloud: false };
 const NO_SESSIONS_WORK: readonly SessionsTaskEntry[] = [];
 const QUEUED_TITLE = "Waits until the current reply finishes.";
 
-export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element | null {
+export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element {
+  return <MessageChatContext.Provider value={props.conversationId}><ChatMessageRow {...props} /></MessageChatContext.Provider>;
+});
+
+function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
   const { message } = props;
   if (typeof window !== "undefined" && typeof window.__accordAgentsChatMessageRenderProbe === "function") {
     window.__accordAgentsChatMessageRenderProbe(message.id, message.role, message.status);
@@ -239,7 +243,6 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
             ? <ChatQueuedMessageEditor key={queueEdit.phase === "holding" ? "holding" : "open"} edit={queueEdit} original={message.content} />
             : <ChatMessageContent props={effectiveProps} d={d} />}
           {isStreaming && !sessions && props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
-          <ChatLinkCards conversationId={props.conversationId} texts={replyTextsOf(message.role, d)} />
           {!isStreaming && message.metadata?.fileChanges?.files.length ? <FileChangesCard messageId={message.id} changes={message.metadata.fileChanges} /> : null}
           </FileLinkAuthorContext.Provider>
           {!isStreaming && props.conversationId && openedSites.length > 0 && <OpenedSites conversationId={props.conversationId} sites={openedSites} />}
@@ -267,4 +270,4 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
       )}
     </ChatReplyCardsProvider>
   );
-});
+}

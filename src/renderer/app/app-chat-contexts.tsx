@@ -1,7 +1,6 @@
 import type { ContextType, ReactNode } from "react";
 
-import { OpenChatContext } from "../components/chat/chat-cross-chat-card";
-import { ListedChatsContext } from "../components/chat/listed-chats-context";
+import { ListedChatsContext, OpenChatContext } from "../components/chat/listed-chats-context";
 import { SubagentProvidersContext } from "../components/chat/subagent-providers-context";
 import { UrgentAlertActionsContext } from "../components/chat/urgent-alert-context";
 

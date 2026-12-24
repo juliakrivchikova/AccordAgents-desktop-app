@@ -19,6 +19,7 @@ import { ChatMessageItem } from "./chat-message-item";
 import { memberSessionEntries, type MemberSessionEntry } from "../../../shared/memberSessionCards";
 import type { ChatWaitingLine } from "./chat-waiting-message";
 import type { ChatQueuedRow } from "./chat-queue";
+import { MessageChatContext } from "./listed-chats-context";
 import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
 import { draftKey, isEmptyDraftText, memberDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 
@@ -197,7 +198,11 @@ export function ChatMemberSessionPanel(props: {
     const { message } = row;
     const task = taskFor(message, member.id);
     if (task) {
-      return <ChatMemberTaskFold message={message} prompt={task.prompt} fromMain={task.requester === props.mainSessionId} />;
+      return (
+        <MessageChatContext.Provider value={props.conversationId}>
+          <ChatMemberTaskFold message={message} prompt={task.prompt} fromMain={task.requester === props.mainSessionId} />
+        </MessageChatContext.Provider>
+      );
     }
     const itemProps = props.messageProps(message);
     // The main session's answer here is told apart by its provider's

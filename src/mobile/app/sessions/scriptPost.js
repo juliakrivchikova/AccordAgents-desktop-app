@@ -1,6 +1,7 @@
 import { lineIcon } from "../base/icons.js";
 import { cardRowElement } from "../cards/cardRows.js";
 import { formatClockTime } from "../chat/messageRows.js";
+import { syncChatLinks } from "../chat/chatLinks.js";
 import { renderMessageContent } from "../text/messageText.js";
 
 // A calendar with dots: the desktop's icon for a scheduled task (Phosphor's
@@ -38,6 +39,7 @@ export function scriptPostElement(entry) {
     const content = document.createElement("div");
     content.className = "message-content";
     renderMessageContent(content, post.text);
+    syncChatLinks(content);
     body.append(content);
     wrap.append(body);
   };

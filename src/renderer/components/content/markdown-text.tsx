@@ -5,6 +5,7 @@ import { FileLink } from "./local-file-link";
 import { useChatSessionsLinks, type ChatSessionsLinks } from "../chat/chat-sessions-links";
 import { CopyButton } from "../primitives";
 import { ArtifactLink, ExternalLink, MessageLink } from "./markdown-links";
+import { ChatLink, renderAroundChips } from "./markdown-chips";
 import { InlineCode, Mention, withSessionsMentions } from "./markdown-mentions";
 
 export { MessageLinkContext, useFocusChatMessage, markRenderedMessage, ExternalLink } from "./markdown-links";
@@ -148,16 +149,19 @@ function renderInlineWithBreaks(text: string, keyPrefix: string, inline: InlineO
 
 export function renderInline(text: string, keyPrefix: string, inline: InlineOptions): ReactNode[] {
   const nodes = parseMarkdownInline(text, { recognizedCommand: inline.recognizedCommand });
-  return (inline.sessionsLinks ? withSessionsMentions(nodes, inline.sessionsLinks) : nodes)
-    .map((node, index) => renderInlineNode(node, `${keyPrefix}-${index}`));
+  return renderInlineNodes(inline.sessionsLinks ? withSessionsMentions(nodes, inline.sessionsLinks) : nodes, keyPrefix, inline);
 }
 
-function renderInlineNode(node: MarkdownInlineNode, key: string): ReactNode {
+function renderInlineNodes(nodes: readonly MarkdownInlineNode[], keyPrefix: string, inline: InlineOptions): ReactNode[] {
+  return renderAroundChips(nodes, keyPrefix, Boolean(inline.sessionsLinks), (node, key) => renderInlineNode(node, key, inline));
+}
+
+function renderInlineNode(node: MarkdownInlineNode, key: string, inline: InlineOptions): ReactNode {
   if (node.type === "text") {
     return node.text;
   }
   if (node.type === "strong") {
-    return <strong key={key}>{node.children.map((child, index) => renderInlineNode(child, `${key}-${index}`))}</strong>;
+    return <strong key={key}>{renderInlineNodes(node.children, key, inline)}</strong>;
   }
   if (node.type === "code") {
     const fileTarget = parseInlineCodeFileLinkTarget(node.text);
@@ -188,8 +192,7 @@ function renderInlineNode(node: MarkdownInlineNode, key: string): ReactNode {
     return <ArtifactLink key={key} artifactId={node.artifactId} label={node.label} />;
   }
   if (node.type === "chatLink") {
-    // Plain words: the card under the reply opens the chat (chat-link-cards.tsx).
-    return node.label;
+    return <ChatLink key={key} conversationId={node.conversationId} label={node.label} />;
   }
   if (node.type === "fileLink") {
     return <FileLink key={key} path={node.path} label={node.label} line={node.line} column={node.column} />;

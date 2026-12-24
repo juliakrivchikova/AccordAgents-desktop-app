@@ -78,7 +78,7 @@
 }
 
 /* Cards, notes and transcripts take the whole reading column. */
-.chat-view.is-sessions-view :is(.chat-accord-line, .chat-used-approval, .chat-urgent-alert, .chat-artifact-note, .chat-link-cards, .chat-turn-finished-note) {
+.chat-view.is-sessions-view :is(.chat-accord-line, .chat-used-approval, .chat-urgent-alert, .chat-artifact-note, .chat-turn-finished-note) {
   max-width: none;
   margin-left: 0;
 }
