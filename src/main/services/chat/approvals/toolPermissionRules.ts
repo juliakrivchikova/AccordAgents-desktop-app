@@ -12,6 +12,7 @@ import { APP_TOOL_PERMISSION_TOOL } from "../../appMcp";
 import {
   browserPermissionUse, CHAT_TOOL_PERMISSION_EDIT_TOOLS, chatToolPermissionCoveredByScopes, chatToolPermissionIsScoped, chatToolPermissionScope
 } from "../../../../shared/toolPermissionScope";
+import { keptToolInputText } from "../../../../shared/toolPermissionInput";
 import { chatAppToolApprovalPolicies, chatAppToolApprovals, isToolPermissionRequest } from "./approvalRecords";
 import { normalizePermissionChangeReason } from "./permissionGrants";
 import type { PreparedToolPermission, ToolPermissionDecision } from "./types";
@@ -141,7 +142,7 @@ function toolPermissionInputPreview(value: unknown, depth = 0): unknown {
     return value;
   }
   if (typeof value === "string") {
-    return value.length > 2000 ? `${value.slice(0, 2000)}...` : value;
+    return keptToolInputText(value);
   }
   if (Array.isArray(value)) {
     if (depth >= 4) {

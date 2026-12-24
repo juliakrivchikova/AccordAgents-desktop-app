@@ -99,6 +99,12 @@ const CLAUDE_ASKS = [
     shown: "cd /tmp/scratch &&\n  rm -rf ./build\ndescription: Clean the cache\ntimeout: 120000"
   },
   {
+    // Longer than a request keeps: the card says that there is more.
+    tool: "Write",
+    input: { file_path: "/tmp/scratch/a.txt", content: "x".repeat(2_500) },
+    shown: `file_path: /tmp/scratch/a.txt\ncontent: ${"x".repeat(2_000)}...\n[Cut here. The rest is not shown, but it is part of the request.]`
+  },
+  {
     tool: "Edit",
     input: { file_path: "/tmp/scratch/a.ts", old_string: "a", new_string: "b", replace_all: true },
     shown: "file_path: /tmp/scratch/a.ts\nold_string: a\nnew_string: b\nreplace_all: true"
@@ -211,7 +217,7 @@ test("a CLI's approval on the phone shows what it asks for, and each choice reac
       await app.waitFor(`Boolean(${card})`, `${tool}: the card on the phone`, 30_000);
       const drawn = await app.evaluate(`(() => { const card = ${card};
         return { details: card.querySelector(".control-card-details")?.textContent ?? null, words: card.innerText.split(${JSON.stringify(`Use ${tool}`)}).length - 1 }; })()`);
-      assert.deepEqual(drawn, { details: shown, words: 1 }, `${tool}: all it asks for is shown, its tool named once`);
+      assert.deepEqual(drawn, { details: shown, words: 1 }, `${tool}: what it asks for is shown, its tool named once`);
       await app.evaluate(`${card}.querySelector('[data-option-id="allow"]').click()`);
       assert.deepEqual(await within(decision, 20_000, tool), { behavior: "allow", updatedInput: input }, `${tool}: the CLI gets its own input back`);
     }
