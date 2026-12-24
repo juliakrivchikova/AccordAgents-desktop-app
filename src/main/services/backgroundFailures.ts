@@ -56,13 +56,16 @@ export class BackgroundFailureSeries implements BackgroundFailures {
 
   constructor(private readonly options: {
     report(area: BackgroundFailureArea, error: unknown, failures: number): void;
+    /** True while failures say nothing (Windows ends the session): they are
+     *  not counted, so a fault that outlasts it is still reported. */
+    ignoring?: () => boolean;
     now?: () => number;
   }) {}
 
   failed(area: BackgroundFailureArea, error: unknown): void {
     // The database deleted under the app (its profile folder went) is not a
     // fault of the app's: nothing is learnt from reporting it.
-    if (isNetworkFailure(error) || isDatabaseVanished(error)) return;
+    if (isNetworkFailure(error) || isDatabaseVanished(error) || this.options.ignoring?.()) return;
     const series = this.series.get(area) ?? { failures: 0, reported: false };
     series.failures += 1;
     this.series.set(area, series);
