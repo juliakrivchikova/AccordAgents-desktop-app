@@ -190,7 +190,15 @@ test("a value typed in a field is saved when another tab is clicked, and typing 
     await view.type("input[aria-label=Estimate]", "4 days ");
     await arrive();
     assert.equal(view.find<HTMLInputElement>("input[aria-label=Estimate]").value, "4 days ", "what is typed since is not put back, be it a space");
-    await view.press("input[aria-label=Estimate]", "Enter");
+
+    const second = view.hold();
+    for (const text of ["5 days", "5 days "]) {
+      await view.type("input[aria-label=Estimate]", text);
+      await view.press("input[aria-label=Estimate]", "Enter");
+    }
+    await second();
+    await view.elsewhere({ fields: { estimate: "6 days" } });
+    assert.equal(view.find<HTMLInputElement>("input[aria-label=Estimate]").value, "6 days", "a stray space does not hide later changes");
     await view.type("input[aria-label=Estimate]", "5 da");
 
     const { version } = view.tasks.get("a")!;
