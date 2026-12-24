@@ -1,0 +1,83 @@
+import { createHubDeviceClient, type HubDeviceIdentity } from "../../shared/hubDeviceClient";
+import { HUB_ARTIFACT_PATH, type HubOp } from "../../shared/hubOps";
+import { MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_STARTS_REMOVE_PATH } from "../../shared/machineDiskKey";
+import { HUB_ALERTS_PATH, type HubAlertRequest } from "../../shared/urgentAlerts";
+import {
+  NOTICES_PATH, readAlert, readArtifact, readCallFrom, readChanges, readChatList, readComposer, readDone, readMachines, readMachineStarts, readMedia, readMessage,
+  readNewChat, readNotices, readOpResults, readPage, readProgress, readRevision, readWake, SEEN_PATH, type ChangesAnswer
+} from "./answers";
+import { AnswerError } from "./failures";
+import type { Reader } from "./read";
+
+/** How long the server holds a request for changes open when it has none. */
+const CHANGES_WAIT_MS = 25_000;
+/** The server reads the draft only to know whom it is for; the address must not outgrow what a proxy takes. */
+const COMPOSER_DRAFT_MAX_CHARS = 2_000;
+
+/**
+ * Everything the phone asks of her server, answered in the phone's own types.
+ * Every call either resolves with a checked answer or rejects: `failureOf`
+ * says why, in words for her.
+ */
+export const createServer = (options: { hubUrl: string; identity: () => Promise<HubDeviceIdentity>; fetch?: typeof fetch }) => {
+  const client = createHubDeviceClient({ hubUrl: options.hubUrl, identity: options.identity, fetchImpl: options.fetch });
+
+  const checked = <T>(read: Reader<T>, answer: unknown): T => {
+    const found = read(answer);
+    if (found === undefined) throw new AnswerError("Your server answered something this app cannot read.");
+    return found;
+  };
+  const get = async <T>(read: Reader<T>, path: string, query: Record<string, string | number | undefined> = {}, timeoutMs?: number): Promise<T> =>
+    checked(read, await client.getJson(path, query, { timeoutMs }));
+  const post = async <T>(read: Reader<T>, path: string, body: unknown): Promise<T> => checked(read, await client.postJson<unknown>(path, body));
+  const alert = async (request: HubAlertRequest): Promise<unknown> => {
+    const answer = await post(readAlert, HUB_ALERTS_PATH, request);
+    if ("refused" in answer) throw new AnswerError(answer.refused);
+    return answer.value;
+  };
+
+  return {
+    chats: () => get(readChatList, "/v1/phone/chats"),
+    newestPage: (conversationId: string) => get(readPage, "/v1/phone/timeline", { conversationId }),
+    pageBefore: (conversationId: string, beforeMessageId: string) => get(readPage, "/v1/phone/timeline", { conversationId, beforeMessageId }),
+    message: (conversationId: string, messageId: string) => get(readMessage, "/v1/phone/timeline", { conversationId, messageId }),
+    /** The answers being written in a chat right now. */
+    progress: (conversationId: string) => get(readProgress, "/v1/phone/progress", { conversationId }),
+    /** What changed since a place in the server's order, or since nothing. `hold`: when nothing did, the server answers later. */
+    changes: (after: Pick<ChangesAnswer, "instance" | "seq"> = { instance: "none", seq: 0 }, hold = false) =>
+      get(readChanges, "/v1/phone/changes", { instance: after.instance, after: after.seq, waitMs: hold ? CHANGES_WAIT_MS : 0 }, hold ? CHANGES_WAIT_MS + 15_000 : undefined),
+    /** What `/` offers in a chat for the draft as it stands. */
+    composer: (conversationId: string, query: string, draft: string) =>
+      get(readComposer, "/v1/phone/composer", { conversationId, query, content: draft.slice(0, COMPOSER_DRAFT_MAX_CHARS) }),
+    newChat: (fork?: { conversationId: string; participantId: string }) =>
+      get(readNewChat, "/v1/phone/new-chat", fork ? { forkOf: fork.conversationId, participantId: fork.participantId } : {}),
+    attachment: (conversationId: string, messageId: string, attachmentId: string) =>
+      get(readMedia, "/v1/phone/attachment", { conversationId, messageId, attachmentId }),
+    avatar: (conversationId: string, avatarId: string) => get(readMedia, "/v1/phone/avatar", { conversationId, avatarId }),
+    notices: () => get(readNotices, NOTICES_PATH),
+    markSeen: (through: number) => post(readDone, SEEN_PATH, { through }),
+    machines: () => get(readMachines, "/v1/phone/machines"),
+    /** Starts a stopped machine; resolves with what the server says of it. */
+    wakeMachine: async (machineId: string): Promise<string> => {
+      const { started, message } = await post(readWake, "/v1/phone/wake", { machineId });
+      if (!started) throw new AnswerError(message);
+      return message;
+    },
+    machineStarts: () => get(readMachineStarts, MACHINE_STARTS_PATH, {}, 10_000),
+    confirmMachineStart: (requestId: string, startHash: string) => post(readDone, MACHINE_STARTS_CONFIRM_PATH, { requestId, startHash }),
+    removeMachine: (deviceId: string) => post(readDone, MACHINE_STARTS_REMOVE_PATH, { deviceId }),
+    artifact: (artifactId: string) => get(readArtifact, HUB_ARTIFACT_PATH, { artifactId }),
+    artifactRevision: (artifactId: string, revision: string) => get(readRevision, HUB_ARTIFACT_PATH, { artifactId, revision }),
+    closeAlert: async (alertId: string): Promise<void> => void await alert({ action: "close", alertId }),
+    /** The number her alert calls come from. */
+    alertCallFrom: async () => checked(readCallFrom, await alert({ action: "phone.call-from" })),
+    health: () => client.health(),
+    pushKey: () => client.vapidKey(),
+    subscribeToPush: (subscription: PushSubscriptionJSON) => client.registerPushSubscription(subscription),
+    /** Only the queue sends operations and bytes: everything she does goes through it. */
+    sendOps: async (ops: HubOp[]) => checked(readOpResults, await client.postOps(ops)),
+    upload: (bytes: Uint8Array) => client.uploadBlob(bytes)
+  };
+};
+
+export type Server = ReturnType<typeof createServer>;

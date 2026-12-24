@@ -18,7 +18,7 @@ import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
-import type { ChatAppToolApproval, ChatMessageMetadata } from "../../shared/types";
+import type { ChatMessageMetadata } from "../../shared/types";
 import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";

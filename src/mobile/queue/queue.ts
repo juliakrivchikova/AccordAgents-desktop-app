@@ -1,0 +1,132 @@
+import { createStore, type ReadableStore } from "../data/store";
+import { failureOf, needsPairing, nextPause, type Failure } from "../protocol/failures";
+import type { Database } from "../storage/database";
+import { isKind, isOwed, type NewEntry, type QueueEntry } from "./entry";
+import { sendOwed, type SendDeps } from "./send";
+
+const SENT_KEPT_MS = 7 * 24 * 60 * 60_000;
+
+export interface QueueState {
+  /** All she did, until a week after it was answered, in no order. */
+  entries: readonly QueueEntry[];
+  /** Why the last attempt failed; absent once one gets through. */
+  failure?: Failure;
+}
+
+export interface Queue {
+  state: ReadableStore<QueueState>;
+  /** Keeps what she did and sends it. Resolves once it is on disk: only then may the screen let go of what she typed. */
+  add(entries: NewEntry[]): Promise<void>;
+  /** Tries now, and the pauses start over: on a return to the app, and when the network is back. */
+  send(): void;
+}
+
+type QueueDeps = Pick<SendDeps, "server" | "hubServer" | "handlesOf" | "log"> & { database: Database; isVisible(): boolean };
+
+export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; stop(): void } => {
+  const state = createStore<QueueState>({ entries: [] });
+  let stopped = false;
+  let sending = false;
+  let sendAgain = false;
+  let pause = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const show = (changed: readonly QueueEntry[]): void => {
+    const ids = new Set(changed.map((entry) => entry.eventId));
+    state.set({ ...state.get(), entries: [...state.get().entries.filter((entry) => !ids.has(entry.eventId)), ...changed] });
+  };
+
+  const change: SendDeps["change"] = async (eventId, apply) => {
+    const changed = await deps.database.write(["outbox"], async (transaction) => {
+      const kept = await transaction.get("outbox", eventId);
+      if (!kept || !isOwed(kept)) return kept;
+      const next = { ...apply(kept), updatedAt: new Date().toISOString() };
+      transaction.put("outbox", next);
+      return next;
+    });
+    if (changed) show([changed]);
+    // Gone from the phone (it was paired anew in another tab): kept here, it would be sent over and over.
+    else state.set({ ...state.get(), entries: state.get().entries.filter((entry) => entry.eventId !== eventId) });
+  };
+
+  const attempt = async (): Promise<Failure | undefined> => {
+    try {
+      return await sendOwed({ ...deps, change, entries: () => state.get().entries, isStopped: () => stopped });
+    } catch (error) {
+      // The attempt itself failed (the phone's database, say), not one entry's sending.
+      const failure = failureOf(error);
+      for (const entry of state.get().entries.filter(isOwed)) deps.log.note(entry, failure);
+      return failure;
+    }
+  };
+
+  const run = async (): Promise<void> => {
+    clearTimeout(timer);
+    if (sending) {
+      sendAgain = true;
+      return;
+    }
+    sending = true;
+    let failure: Failure | undefined;
+    do {
+      sendAgain = false;
+      failure = await attempt();
+    } while (sendAgain);
+    sending = false;
+    const { entries } = state.get();
+    state.set(failure ? { entries, failure } : { entries });
+    if (stopped || !entries.some(isOwed) || (failure && needsPairing(failure))) return;
+    pause = nextPause(pause);
+    // An app in the background is not open: `send` tries as soon as it is back.
+    timer = setTimeout(() => {
+      if (deps.isVisible()) void run();
+    }, pause);
+  };
+
+  const send = (): void => {
+    pause = 0;
+    void run();
+  };
+
+  return {
+    state,
+    send,
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+    },
+    load: async () => {
+      const cutoff = Date.now() - SENT_KEPT_MS;
+      const isOver = (entry: QueueEntry): boolean => !isOwed(entry) && Date.parse(entry.updatedAt) < cutoff;
+      const entries = await deps.database.write(["outbox"], async (transaction) => {
+        const all = await transaction.all("outbox");
+        for (const entry of all.filter(isOver)) transaction.remove("outbox", entry.eventId);
+        // One without `ops: 3` is from an app before 1.11.4, in a shape no server takes now.
+        return all.filter((entry) => !isOver(entry) && entry.ops === 3);
+      });
+      show(entries);
+    },
+    add: async (added) => {
+      const { entries } = state.get();
+      const newest = Math.max(0, ...entries.map((entry) => entry.order));
+      const written = added.map((entry, index): QueueEntry => ({
+        ...entry,
+        order: Math.max(newest + 1, Date.now() * 1000) + index,
+        status: "queued",
+        attempts: 0,
+        updatedAt: entry.createdAt,
+        hub: true,
+        hubServer: deps.hubServer,
+        ops: 3
+      }));
+      const answered = new Set(written.flatMap((entry) => isKind(entry, "card.answer") ? entry.payload.cardId : []));
+      // An answer to the same card that has not gone yet: only the later one counts.
+      const replaced = entries.filter((entry) => isOwed(entry) && isKind(entry, "card.answer") && answered.has(entry.payload.cardId))
+        .map((entry): QueueEntry => ({ ...entry, status: "superseded" }));
+      const changed = [...replaced, ...written];
+      await deps.database.write(["outbox"], (transaction) => changed.forEach((entry) => transaction.put("outbox", entry)));
+      show(changed);
+      send();
+    }
+  };
+};

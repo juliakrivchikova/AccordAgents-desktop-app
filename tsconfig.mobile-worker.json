@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.mobile.json",
+  "compilerOptions": {
+    "lib": ["WebWorker", "ES2022"],
+    "types": ["node"]
+  },
+  "include": ["src/mobile/worker/**/*.ts"],
+  "exclude": []
+}

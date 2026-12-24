@@ -1,0 +1,146 @@
+/**
+ * The new phone app put on the address of today's one, as an update puts it
+ * there: the worker takes over a page of today's app that is still open, the
+ * new page starts under the shipped headers and later without a connection,
+ * and a push tells what happened in both. Real hub, real builds, real headers.
+ *
+ * This is desktop Chrome, not the installed phone: a tap on a notification is
+ * dispatched to the worker by hand, and the window it brings forward is stood in for.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createRequire } from "node:module";
+import { rm } from "node:fs/promises";
+import { attachApp, launchChrome, member, mobileRoot, pairPage, phoneRoot, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+
+const WebSocket = createRequire(import.meta.url)("ws");
+const SITE_PORT = 8472;
+const CDP_PORT = 9622;
+const DREW = member("drew");
+const reply = (id, content) => ({ id, role: "participant", participantId: DREW.id, participantLabel: "@drew", content, status: "done", createdAt: new Date().toISOString() });
+const approval = (id, conversationId) => ({ id, conversationId, requesterParticipantId: DREW.id, requesterHandle: "drew", requesterRoleConfigId: DREW.roleConfigId,
+  toolName: "Bash", capability: "shell", status: "pending", request: { command: "ls" }, summary: "Use Bash", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+
+/** Runs code in the service worker itself. */
+async function inWorker(expression) {
+  const targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json();
+  const socket = new WebSocket(targets.find((target) => target.type === "service_worker").webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => socket.once("open", resolve).once("error", reject));
+  const answer = new Promise((resolve) => socket.on("message", (raw) => {
+    const message = JSON.parse(raw);
+    if (message.id === 1) resolve(message);
+  }));
+  socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
+  const { result, error } = await answer;
+  socket.close();
+  if (error || result.exceptionDetails) throw new Error(JSON.stringify(error || result.exceptionDetails));
+  return result.result.value;
+}
+
+/** A tap on the notification with this tag; the address of the window it opened, if it opened one. */
+const tap = (tag) => inWorker(`(async () => {
+  let opened;
+  WindowClient.prototype.focus = async function () { return this; };
+  self.clients.openWindow = async (url) => { opened = url; };
+  const [notification] = await self.registration.getNotifications({ tag: ${JSON.stringify(tag)} });
+  const work = [];
+  const event = new NotificationEvent("notificationclick", { notification });
+  event.waitUntil = (promise) => work.push(promise);
+  self.dispatchEvent(event);
+  await Promise.all(work);
+  return opened;
+})()`);
+
+test("the new worker takes over, opens the app offline and shows what a push is about", { timeout: 180_000 }, async (t) => {
+  const hub = await startMobileHub();
+  let root = mobileRoot;
+  const site = await serveMobileShell({ port: SITE_PORT, hubOrigins: [hub.base], root: () => root });
+  const profile = await tempProfile("aa-phone-worker-");
+  const chrome = launchChrome({ port: CDP_PORT, profile, url: `${site.origin}/` });
+  let app;
+  t.after(async () => {
+    app?.close();
+    chrome.kill("SIGKILL");
+    await site.close();
+    await hub.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+  const shown = () => app.evaluate(`navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((all) => all.map(({ tag, body, data }) => ({ tag, body, data })))`);
+  const clearShown = () => app.evaluate(`navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((all) => all.forEach((one) => one.close()))`);
+  let registrationId;
+  const push = () => app.send("ServiceWorker.deliverPushMessage", { origin: site.origin, registrationId, data: "sync" });
+  const until = async (what, check) => {
+    for (let tries = 0; tries < 100; tries += 1) {
+      const found = await check();
+      if (found) return found;
+      await sleep(100);
+    }
+    throw new Error(`never happened: ${what}`);
+  };
+  // The page itself hears nothing meanwhile: what it shows came from the worker.
+  const onlyNotices = (request) => request.path === "/v1/phone/notices" ? undefined : { drop: true };
+
+  for (const [id, title] of [["conv-a", "Alpha"], ["conv-b", "Beta"]]) await hub.createChat(id, { title, participants: [DREW], messages: [reply(`${id}-1`, "Hello")] });
+  app = await attachApp({ port: CDP_PORT });
+  await pairPage(app, { hub, siteOrigin: site.origin });
+  await app.evaluate("navigator.serviceWorker.ready.then(() => true)");
+  await app.send("Browser.grantPermissions", { origin: site.origin, permissions: ["notifications"] });
+  const registrations = app.waitForEvent("ServiceWorker.workerRegistrationUpdated");
+  await app.send("ServiceWorker.enable", {});
+  registrationId = (await registrations).registrations.find((entry) => !entry.isDeleted).registrationId;
+
+  await t.test("a page of today's app, still open, hears the new worker", async () => {
+    root = phoneRoot;
+    await app.evaluate("navigator.serviceWorker.ready.then((registration) => registration.update()).then(() => true)");
+    await app.waitFor(`caches.keys().then((names) => names.length === 1 && names[0].startsWith("accordagents-phone-"))`, "only the new files are kept");
+    hub.setGate(onlyNotices);
+    await hub.writeMessage("conv-b", reply("b-2", "News"));
+    await push();
+    await app.waitFor(`AccordAgentsMobile.loadUnreadConversationIds().includes("conv-b")`, "today's page marks the chat");
+    assert.deepEqual(await shown(), [{ tag: "accordagents-chat-conv-b", body: "New message in Beta", data: { action: "open", conversationId: "conv-b", messageId: "b-2" } }]);
+    hub.setGate(undefined);
+    await tap("accordagents-chat-conv-b");
+    await app.waitFor(`document.getElementById("message-list").dataset.conversationId === "conv-b"`, "today's page opens the chat of the notification");
+  });
+
+  await t.test("the new page starts under the shipped policy, and without a connection", async () => {
+    await app.send("Page.enable");
+    await app.send("Page.addScriptToEvaluateOnNewDocument", { source: `globalThis.refused = []; document.addEventListener("securitypolicyviolation", (event) => refused.push(event.blockedURI + " " + event.violatedDirective));` });
+    await app.send("Page.navigate", { url: `${site.origin}/` });
+    const script = `document.querySelector("script[type=module]")?.src`;
+    await app.waitFor(`Boolean(${script}) && import(${script}).then(() => true)`, "the page's script runs");
+    await sleep(500);
+    assert.deepEqual(await app.evaluate("refused"), []);
+    assert.equal(await app.evaluate(`fetch("/assets/of-another-build.js").then((response) => response.status)`), 404);
+    await site.close();
+    await app.send("Page.navigate", { url: `${site.origin}/?open=conv-a` });
+    await app.waitFor(`location.search === "?open=conv-a" && Boolean(${script}) && import(${script}).then(() => true)`, "the page and its script come from the phone");
+  });
+
+  await t.test("a push while the server is slow still shows something, and names the chat once it can", async () => {
+    await clearShown();
+    await hub.quiet();
+    hub.setGate((request) => request.path !== "/v1/phone/notices" ? { drop: true } : request.method === "GET" ? { delayMs: 4_500 } : undefined);
+    await hub.raiseApproval("conv-a", approval("perm-1", "conv-a"), { participantId: DREW.id });
+    await hub.writeMessage("conv-a", reply("a-2", "More"));
+    await push();
+    await until("the nameless one", async () => (await shown()).some((one) => one.tag === "accordagents-sync"));
+    const [named] = await until("the named one alone", async () => {
+      const all = await shown();
+      return all.length === 1 && all[0].tag === "accordagents-chat-conv-a" && all;
+    });
+    assert.equal(named.body, "Approval needed in Alpha", "what waits for her comes before a reply");
+    assert.ok((await app.evaluate(`new Promise((resolve) => { indexedDB.open("accordagents-mobile-control").onsuccess = (event) => {
+      event.target.result.transaction("meta").objectStore("meta").get("unreadConversations").onsuccess = (read) => resolve(read.target.result.ids); }; })`)).includes("conv-a"));
+  });
+
+  await t.test("with no page open the server hears what was shown, and a tap opens the chat at its message", async () => {
+    hub.setGate(undefined);
+    await app.send("Page.navigate", { url: "about:blank" });
+    const from = Date.now();
+    await hub.writeMessage("conv-b", reply("b-3", "Later news"));
+    await push();
+    await until("the server hears", async () => hub.requests.some((request) => request.path === "/v1/phone/seen" && request.method === "POST" && request.at > from && request.status === 200));
+    assert.equal(await tap("accordagents-chat-conv-b"), "./?open=conv-b&message=b-3");
+  });
+});

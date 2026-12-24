@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readChatList, readMessage, readNotices, readOpResults, readPage } from "./answers";
+
+const AT = "2026-12-25T10:00:00.000Z";
+const message = { id: "m1", role: "participant", content: "Done.", status: "done", createdAt: AT };
+const chat = { id: "c1", title: "Site", group: "site", snippet: "Done.", updatedAt: AT, running: false, participants: ["@drew"] };
+
+const CASES: Array<{ name: string; read: (answer: unknown) => unknown; answer: unknown; expected: unknown }> = [
+  // An older server.
+  { name: "a chat without the fields that came later", read: readChatList, answer: { chats: [chat] }, expected: [chat] },
+  { name: "a page without cards, notes and a place to go on from", read: readPage, answer: { events: [message] }, expected: { events: [message] } },
+  { name: "a page that says only that there is more", read: readPage, answer: { events: [message], page: { hasMoreBefore: true } }, expected: { events: [message], before: "m1" } },
+  { name: "a page in the place of one message", read: readMessage, answer: { events: [message] }, expected: { known: false } },
+  { name: "one message the chat no longer has", read: readMessage, answer: { message: "m1", events: [] }, expected: { known: true } },
+  // A newer one.
+  { name: "a role and a state not known here", read: readPage, answer: { events: [{ ...message, role: "observer", status: "paused" }] }, expected: { events: [message] } },
+  { name: "a step and a piece of an answer not known here", read: readPage,
+    answer: { events: [{ ...message, activity: [{ kind: "dream", text: "Dreaming" }], workedOrder: [{ words: "First" }, { hologram: 1 }] }] },
+    expected: { events: [{ ...message, activity: [{ kind: "tool", text: "Dreaming" }], workedOrder: [{ words: "First" }] }] } },
+  { name: "a field not known here", read: readChatList, answer: { chats: [{ ...chat, mood: "good" }] }, expected: [chat] },
+  { name: "a notice not known here", read: readNotices, answer: { head: 7, seen: 5, notices: [{ seq: 7, conversationId: "c1", kind: "digest", title: "Site", createdAt: AT }] },
+    expected: { head: 7, seen: 5, notices: [{ seq: 7, conversationId: "c1", kind: "reply", title: "Site", body: "", createdAt: AT }] } },
+  // Something broken beside good ones.
+  { name: "messages", read: readPage, answer: { events: [null, { ...message, id: "" }, { ...message, id: "m0", content: "  " }, message, "text"] }, expected: { events: [message] } },
+  { name: "chats", read: readChatList, answer: { chats: [{ title: "No id" }, chat, { ...chat, id: "c2", updatedAt: 5, running: "yes", participants: [1, "@drew"] }] },
+    expected: [chat, { ...chat, id: "c2", updatedAt: "" }] },
+  { name: "words about operations", read: readOpResults, answer: { results: [{ status: "accepted" }, { opId: "o1", status: "accepted", seq: 3 }, { opId: "o2", status: "later" }, { opId: "o3", status: "rejected" }] },
+    expected: [{ opId: "o1", status: "accepted", seq: 3 }, { opId: "o3", status: "rejected", reason: "No reason was given." }] },
+  // No answer at all.
+  { name: "a page of something else", read: readPage, answer: "<!doctype html>", expected: undefined }
+];
+
+for (const { name, read, answer, expected } of CASES) test(name, () => assert.deepEqual(read(answer), expected));
+
+test("a running answer without words says so, with words it does not", () => {
+  const running = { ...message, status: "pending", participantLabel: "@drew" };
+  const read = (content: string) => readPage({ events: [{ ...running, content }] })?.events[0]?.liveStatus;
+  assert.deepEqual([read("@drew is running..."), read("Running..."), read("Half an ans")], [true, true, undefined]);
+});

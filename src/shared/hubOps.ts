@@ -631,6 +631,17 @@ export function isHubTurnRunId(value: unknown): value is string {
   return isHubOpId(value) && value.startsWith("turn-");
 }
 
+/** The turn a run is on the server: a device names its own runs without the prefix. */
+export function hubTurnOfRun(runId: string): string {
+  return isHubTurnRunId(runId) ? runId : `turn-${runId}`;
+}
+
+/** The User's message a turn of this member answers, if a message asked for it (hubTurnRunId). */
+export function hubTurnMessageId(runId: string, participantId: string): string | undefined {
+  const messageId = runId.slice("turn-".length, -(participantId.length + 1));
+  return messageId && hubTurnRunId(messageId, participantId) === runId ? messageId : undefined;
+}
+
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/;
 const CHAT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;

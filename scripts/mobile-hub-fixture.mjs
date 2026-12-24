@@ -400,14 +400,16 @@ export async function startMobileHub(options = {}) {
   return hub;
 }
 
+export const phoneRoot = path.join(repoRoot, "dist/phone");
+
 /**
- * Serves the built PWA under the origin's real headers. The hub runs over
+ * Serves the built PWA (`root()` names the build, so that a test can put
+ * another version of the app on the same address) under the origin's real headers. The hub runs over
  * plain HTTP on this computer, which the shipped policy (https: only) would
  * refuse, so only for this harness the hub's own address is added to
  * connect-src; everything else is the policy the CDN applies.
  */
-export async function serveMobileShell({ port = 0, hubOrigins = [], intercept } = {}) {
-  const originHeaders = loadMobileOriginHeaders(mobileRoot);
+export async function serveMobileShell({ port = 0, hubOrigins = [], intercept, root = () => mobileRoot } = {}) {
   const types = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
     ".webmanifest": "application/manifest+json", ".json": "application/json", ".svg": "image/svg+xml"
@@ -421,14 +423,14 @@ export async function serveMobileShell({ port = 0, hubOrigins = [], intercept } 
     const url = new URL(req.url || "/", "http://127.0.0.1");
     if (intercept && await intercept(req, res, url)) return;
     const rel = url.pathname === "/" ? "/index.html" : url.pathname;
-    const file = path.join(mobileRoot, rel);
-    if (!file.startsWith(mobileRoot)) {
+    const file = path.join(root(), rel);
+    if (!file.startsWith(root())) {
       res.writeHead(403).end();
       return;
     }
     try {
       const body = await readFile(file);
-      res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream", ...widen(mobileOriginHeadersForPath(originHeaders, url.pathname)) });
+      res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream", ...widen(mobileOriginHeadersForPath(loadMobileOriginHeaders(root()), url.pathname)) });
       res.end(body);
     } catch {
       res.writeHead(404).end("not found");

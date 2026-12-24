@@ -1,0 +1,51 @@
+import type { MobileControlCard } from "../../shared/mobileControlCards";
+import type { ChatChoiceOption } from "../../shared/types";
+import { asSent, count, isRecord, list, moment, name, oneOf, or, shape, words, yes, yesOrNo } from "./read";
+
+/** A card a member waits on, or one she answered. */
+export type Card = MobileControlCard;
+
+/** A kind this app does not know has no buttons it could draw, so the card is left out: the chat still says it waits. */
+export const readCard = shape<Card>({
+  id: name,
+  kind: oneOf("permission", "choice"),
+  conversationId: name,
+  title: or(words, ""),
+  summary: or(words, ""),
+  options: or(list(shape<ChatChoiceOption>({ id: name, label: words }, { description: words })), []),
+  allowsCustomAnswer: or(yesOrNo, false),
+  allowsCancel: or(yesOrNo, false),
+  status: or(oneOf("pending", "answered"), "pending"),
+  createdAt: or(moment, "")
+}, {
+  details: words,
+  requesterLabel: name,
+  requesterParticipantId: name,
+  holdsTurn: yes,
+  machineName: name,
+  recommendedOptionId: name,
+  waiting: yesOrNo,
+  outcome: name,
+  decidedAt: moment,
+  optionAnswers: asSent(),
+  draftOverride: (value) => value ?? undefined,
+  sourceMessageId: name,
+  signInUrl: name,
+  signInReturnTo: name,
+  refusedAnswers: list(shape<{ operationId: string; reason: string }>({ operationId: name, reason: or(words, "") }, {})),
+  meter: shape<NonNullable<Card["meter"]>>({ percentage: count, label: words, name: words }, {}),
+  keeps: shape<NonNullable<Card["keeps"]>>({ label: words, text: words }, {}),
+  chatScopeLabel: name,
+  primaryOptionId: name,
+  plan: shape<NonNullable<Card["plan"]>>({
+    intro: or(words, ""),
+    text: words,
+    isPlan: or(yesOrNo, false),
+    question: or(words, ""),
+    feedbackOptionId: name,
+    feedbackPlaceholder: or(words, "")
+  }, {}),
+  questions: (value) => Array.isArray(value) && value.every((question) => isRecord(question) && Array.isArray(question.options)) ? value : undefined,
+  used: asSent(),
+  usedIcon: oneOf("question", "plan", "terminal", "card")
+});

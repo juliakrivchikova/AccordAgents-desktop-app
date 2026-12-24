@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { phoneSourceFolders } from "./phone-source.mjs";
 
 const root = process.cwd();
 const rendererRoot = path.join(root, "src", "renderer");
@@ -24,6 +25,8 @@ const runtimeCustomProperties = new Set([
   "--ui-tab-from-scale",
   "--ui-tab-from-x"
 ]);
+/** A page's `theme-color` is read before any stylesheet, so it is a plain color. */
+const themeColorMeta = /<meta name="theme-color"[^>]*>/g;
 const customPropertyDefinitions = new Set();
 const customPropertyUsages = [];
 const violations = [];
@@ -32,18 +35,18 @@ if (fs.existsSync(appViewsFile)) {
   violations.push(`${relative(appViewsFile)}: legacy app-views.css must not exist`);
 }
 
-scan(rendererRoot);
+for (const folder of [rendererRoot, ...phoneSourceFolders(root)]) scan(folder);
 validateCssVariables();
 
 if (violations.length > 0) {
-  console.error("Renderer style guardrails failed:");
+  console.error("Renderer and phone app style guardrails failed:");
   for (const violation of violations) {
     console.error(`- ${violation}`);
   }
   process.exit(1);
 }
 
-console.log("Renderer style guardrails passed.");
+console.log("Renderer and phone app style guardrails passed.");
 
 function scan(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -66,7 +69,7 @@ function inspectFile(filePath) {
   if (ignoredExtensions.has(extension) || !textExtensions.has(extension)) {
     return;
   }
-  const source = fs.readFileSync(filePath, "utf8");
+  const source = fs.readFileSync(filePath, "utf8").replace(themeColorMeta, (meta) => " ".repeat(meta.length));
   const isThemeFile = path.resolve(filePath) === path.resolve(themeFile);
   if (extension === ".css") {
     collectCustomProperties(filePath, source);
