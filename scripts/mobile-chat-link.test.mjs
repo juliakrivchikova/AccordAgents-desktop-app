@@ -1,7 +1,8 @@
 /**
  * A reference to another chat on the phone, `[title](#chat:<id>)`: a chip in
- * the text, as a member's mention, that opens the chat (the User, 2026-12-24). Driven through the real PWA in a browser against a
- * real hub that holds the chats the desktop published.
+ * the text, as a member's mention, that opens the chat (the User, 2026-12-24).
+ * Driven through the real PWA in a browser against a real hub that holds the
+ * chats the desktop published.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -15,6 +16,7 @@ const reply = (author, id, minute, content, extra = {}) => ({
 });
 
 const EARLIER = "Уже есть: [Пуши](#chat:conv-push)";
+const DOTS = `${".".repeat(90)} там же.`;
 const CHOICE = ["Готово.", "", "User choice:", "T: Где продолжить", "Q: В каком чате продолжить?", "O1: [Документы](#chat:conv-docs)", "O2: Здесь", "R: O1"].join("\n");
 
 test("a message's references to chats are chips in its text that open them", { timeout: 120_000 }, async (t) => {
@@ -35,7 +37,7 @@ test("a message's references to chats are chips in its text that open them", { t
   const push = { title: "Починить пуш-уведомления", participants: [codex], metadata: { mainSessionParticipantId: codex.id } };
   await hub.createChat("conv-push", { ...push, messages: [reply(codex, "p-1", 1, "Смотрю сертификаты.")] });
   await hub.createChat("conv-ask", { title: "Спросить", participants: [claude], metadata: { mainSessionParticipantId: claude.id }, messages: [
-    reply(claude, "a-1", 2, "Это уже делают в чате **[Пуши](#chat:conv-push)** (*[пуши](#chat:conv-push)*), а не в [удалённом](#chat:conv-gone) и не в #chat:matrix.org. Пишется так: `[x](#chat:conv-push)`. **Итог (см. [Пуши](#chat:conv-push)).**"),
+    reply(claude, "a-1", 2, "Это уже делают в чате **[Пуши](#chat:conv-push)** (*[пуши](#chat:conv-push)*), а не в [удалённом](#chat:conv-gone) и не в #chat:matrix.org. Пишется так: `[x](#chat:conv-push)`. **Итог (см. [Пуши](#chat:conv-push)).** **Там и [Пуши](#chat:conv-push)**" + DOTS),
     { id: "u-1", role: "user", content: "[Пуши](#chat:conv-push)", status: "done", createdAt: at(3) },
     // Named before its final text, and a question whose options name another chat: they are not in its text.
     reply(claude, "a-2", 4, CHOICE, { metadata: { workedMs: 9_000, processingTranscript: { content: `${EARLIER}\n\n${CHOICE}`, capturedAt: at(4) },
@@ -53,16 +55,16 @@ test("a message's references to chats are chips in its text that open them", { t
   await app.waitFor(`Boolean(document.querySelector("#message-list .chat-link button"))`, "a chat's chip in the text");
   const title = "Починить пуш-уведомления";
   await app.evaluate(`document.querySelector(".script-post .card-row").click()`);
-  assert.deepEqual(await chips(), [title, title, title, title, title, title],
+  assert.deepEqual(await chips(), [title, title, title, title, title, title, title],
     "in bold and italic, in the User's words, in the words before the final text, and in a scheduled task's opened post");
   const cut = () => app.evaluate(`[...document.querySelectorAll("#message-list .chat-link button")].filter((chip) => chip.scrollWidth > chip.clientWidth).length`);
   assert.equal(await cut(), 0, "a title that fits is whole, in the User's bubble that holds only it too");
   assert.equal(await app.evaluate(`${agentText}.textContent`),
-    `Это уже делают в чате ${title} (${title}), а не в удалённом и не в #chat:matrix.org. Пишется так: [x](#chat:conv-push). Итог (см. ${title}).`);
+    `Это уже делают в чате ${title} (${title}), а не в удалённом и не в #chat:matrix.org. Пишется так: [x](#chat:conv-push). Итог (см. ${title}). Там и ${title}${DOTS}`);
   assert.equal(await app.evaluate(`(() => { getSelection().selectAllChildren(${agentText}); const text = getSelection().toString(); getSelection().removeAllRanges(); return text; })()`),
     await app.evaluate(`${agentText}.textContent`), "copied, the words keep their line");
-  assert.deepEqual(await app.evaluate(`[...${agentText}.querySelectorAll(".chat-chip-line")].map((line) => line.textContent).filter((line) => /[(),]/.test(line))`),
-    [`(${title}),`, `${title}).`], "the marks around a chip stay on its line");
+  assert.deepEqual(await app.evaluate(`[...${agentText}.querySelectorAll(".chat-chip-line")].map((line) => line.textContent).filter((line) => /[(),.]/.test(line))`),
+    [`(${title}),`, `${title}).`, `${title}...`], "the marks around a chip stay on its line, but not a whole row of dots");
 
   // Renamed on another device: the chip says the new title, cut to the text's width when it is long.
   const renamed = "Пуши на iPhone приходят с задержкой: причина, исправление и проверка на телефоне";

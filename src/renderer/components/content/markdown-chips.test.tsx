@@ -47,6 +47,9 @@ test("a reference to a chat is a chip in the text with the chat's title as it is
   assert.deepEqual(opened, ["push"]);
   // A line may break beside a chip: what stands around it stays on its line.
   assert.deepEqual(linesOf(root).filter((line) => /[.»]/.test(line)), ["Починить пуш-уведомления.", "«Документы»,"]);
+  const bold = draw({ content: "Итог (**[доки](#chat:docs) и [Пуши](#chat:push)**), там же." });
+  assert.deepEqual(linesOf(bold), ["(Документы", "Починить пуш-уведомления),"], "at the ends of bold text too");
+  assert.match(textOf(bold), /Итог \(Документы и Починить пуш-уведомления\), там же\./);
 });
 
 test("a reference is a chip while its reply is being written and in the User's words too", () => {

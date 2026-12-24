@@ -281,9 +281,10 @@ export function chatReferencePieces(text: string): Array<{ text: string; convers
 
 /** The marks that stay on a chip's line (a member's mention, a chat): the
  *  bracket or quote right before it, and what closes or ends the words right
- *  after it. A line may break beside a chip, and would leave them behind. */
+ *  after it. A line may break beside a chip, and would leave them behind.
+ *  A few of them: a long run (a row of dots) may break as any text. */
 export function chipEdges(before: string, after: string): [opening: string, closing: string] {
-  return [/[([{«“„"']*$/.exec(before)![0], /^[)\]}»”"'.,;:!?…]*/.exec(after)![0]];
+  return [/[([{«“„"']{0,3}$/.exec(before)![0], /^[)\]}»”"'.,;:!?…]{0,3}/.exec(after)![0]];
 }
 
 /** The sticky `pattern` matched where the parse stands. */

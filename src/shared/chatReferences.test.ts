@@ -35,6 +35,7 @@ test("the marks beside a chip are the ones a line must not leave behind", () => 
   assert.deepEqual(chipEdges("в чате «", "», там же"), ["«", "»,"]);
   assert.deepEqual(chipEdges("смотри (", ")."), ["(", ")."]);
   assert.deepEqual(chipEdges("в чате ", " и дальше."), ["", ""]);
+  assert.deepEqual(chipEdges("", "........ готово"), ["", "..."], "a row of dots may break");
 });
 
 test("a preview shows a reference by its words, brackets in a title included", () => {

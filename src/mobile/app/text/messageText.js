@@ -270,6 +270,7 @@ function appendInlineMarkdown(parent, text) {
 
 function appendInlineLine(parent, source) {
   const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*([^*]+)\*|\[([^\]\n]+)\]\((?:#artifact:|artifact:\/\/)([A-Za-z0-9][\w-]*)\)|#artifact:([A-Za-z0-9][\w-]*)|\[((?:[^[\]\n]|\[[^[\]\n]*\]|\](?!\()){1,300})\]\(#chat:([A-Za-z0-9][\w-]*)\))/g;
+  const last = parent.lastChild;
   let cursor = 0;
   let match;
   while ((match = pattern.exec(source)) !== null) {
@@ -319,7 +320,7 @@ function appendInlineLine(parent, source) {
     cursor = pattern.lastIndex;
   }
   appendPlainText(parent, source.slice(cursor));
-  keepMarksWithChips(parent);
+  keepMarksWithChips(parent, last);
 }
 
 /** Bold or italic text, whose own tokens are not read, but for its references
@@ -337,31 +338,45 @@ function appendTextWithChats(parent, text) {
   keepMarksWithChips(parent);
 }
 
-/** A member's mention or a reference to a chat, bold or not. */
+/** A member's mention or a reference to a chat. */
 function isChip(node) {
-  if (!node.classList) return false;
-  return node.classList.contains("sessions-member-chip") || node.classList.contains("chat-link") ||
-    (/^(STRONG|EM)$/.test(node.tagName) && node.childNodes.length === 1 && node.firstChild.className === "chat-chip-line");
+  return Boolean(node && node.classList) && (node.classList.contains("sessions-member-chip") || node.classList.contains("chat-link"));
 }
 
-/** Each chip of a line on one line with the marks around it (the desktop's
- *  renderAroundChips). */
-function keepMarksWithChips(parent) {
-  const chips = Array.from(parent.childNodes).filter(isChip);
-  const shared = chips.length ? self.AccordMobileShared : undefined;
+/** The line of the chip at this end of a node ("firstChild", "lastChild"):
+ *  the node itself, or the one at the end of bold text. */
+function chipLineAt(node, end) {
+  const line = /^(STRONG|EM)$/.test(node.tagName) ? node[end] : node;
+  return line && line.className === "chat-chip-line" && isChip(line[end]) ? line : null;
+}
+
+/** Each chip after `last` in `parent` on one line with the marks around it
+ *  (the desktop's renderAroundChips). */
+function keepMarksWithChips(parent, last) {
+  const shared = self.AccordMobileShared;
   if (!shared || typeof shared.chipEdges !== "function") return;
   const textOf = function (node) { return node && node.nodeType === 3 ? node.data : ""; };
-  chips.forEach(function (chip) {
-    const previous = chip.previousSibling;
-    const next = chip.nextSibling;
-    const edges = shared.chipEdges(textOf(previous), textOf(next));
-    const line = document.createElement("span");
-    line.className = "chat-chip-line";
-    chip.before(line);
-    line.append(edges[0], chip, edges[1]);
-    if (edges[0]) previous.data = previous.data.slice(0, -edges[0].length);
-    if (edges[1]) next.data = next.data.slice(edges[1].length);
-  });
+  for (let node = last ? last.nextSibling : parent.firstChild; node; node = node.nextSibling) {
+    if (isChip(node)) {
+      const line = document.createElement("span");
+      line.className = "chat-chip-line";
+      node.before(line);
+      line.append(node);
+      node = line;
+    }
+    const opened = chipLineAt(node, "firstChild");
+    const opening = opened ? shared.chipEdges(textOf(node.previousSibling), "")[0] : "";
+    const closed = chipLineAt(node, "lastChild");
+    const closing = closed ? shared.chipEdges("", textOf(node.nextSibling))[1] : "";
+    if (opening) {
+      node.previousSibling.data = node.previousSibling.data.slice(0, -opening.length);
+      opened.prepend(opening);
+    }
+    if (closing) {
+      node.nextSibling.data = node.nextSibling.data.slice(closing.length);
+      closed.append(closing);
+    }
+  }
 }
 
 /** What a member's message shows. The desktop hides the control blocks it

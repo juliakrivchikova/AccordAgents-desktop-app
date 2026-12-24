@@ -21,27 +21,32 @@ export const ChatLink = ({ conversationId, label }: { conversationId: string; la
   );
 };
 
-/** A node drawn as a chip, bold or not. */
-const isChip = (node: MarkdownInlineNode, memberChips: boolean): boolean =>
-  node.type === "chatLink" || (memberChips && node.type === "mention") ||
-  (node.type === "strong" && node.children.length === 1 && isChip(node.children[0]!, memberChips));
+const isChip = (node: MarkdownInlineNode | undefined, memberChips: boolean): boolean =>
+  node?.type === "chatLink" || (memberChips && node?.type === "mention");
 
-/** A line's nodes, each chip on one line with the marks around it (chipEdges). */
+/** A chip at this end of a node: the node itself, or the last one of bold text. */
+const chipAt = (node: MarkdownInlineNode | undefined, end: 0 | -1, memberChips: boolean): boolean =>
+  node?.type === "strong" ? chipAt(node.children.at(end), end, memberChips) : isChip(node, memberChips);
+
+/** A line's nodes, each chip on one line with the marks around it (chipEdges);
+ *  bold text with a chip at its end takes the marks beside it in. */
 export function renderAroundChips(
   nodes: readonly MarkdownInlineNode[], keyPrefix: string, memberChips: boolean, render: (node: MarkdownInlineNode, key: string) => ReactNode
 ): ReactNode[] {
   const texts = nodes.map((node) => (node.type === "text" ? node.text : ""));
   const edges = nodes.map((node, index) => {
-    if (!isChip(node, memberChips)) return undefined;
-    const [before, after] = chipEdges(texts[index - 1] ?? "", texts[index + 1] ?? "");
+    const before = chipAt(node, 0, memberChips) ? chipEdges(texts[index - 1] ?? "", "")[0] : "";
+    const after = chipAt(node, -1, memberChips) ? chipEdges("", texts[index + 1] ?? "")[1] : "";
     if (before) texts[index - 1] = texts[index - 1]!.slice(0, -before.length);
     if (after) texts[index + 1] = texts[index + 1]!.slice(after.length);
     return { before, after };
   });
   return nodes.map((node, index) => {
     const key = `${keyPrefix}-${index}`;
-    const edge = edges[index];
-    if (edge) return <span key={key} className="chat-chip-line">{edge.before}{render(node, key)}{edge.after}</span>;
-    return node.type === "text" ? texts[index] : render(node, key);
+    const { before, after } = edges[index]!;
+    if (isChip(node, memberChips)) return <span key={key} className="chat-chip-line">{before}{render(node, key)}{after}</span>;
+    if (node.type === "text") return texts[index];
+    if (node.type !== "strong" || !(before || after)) return render(node, key);
+    return render({ ...node, children: [{ type: "text", text: before }, ...node.children, { type: "text", text: after }] }, key);
   });
 }
