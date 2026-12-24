@@ -88,3 +88,67 @@ test("the main session's answer to a member alone is a Replied row from its firs
   assert.deepEqual([during.status, during.foldedFor, during.foldedForOnPhone, during.inNimosSession], ["pending", "nimo", "nimo", true]);
   assert.deepEqual([after.status, after.closesRequest, after.foldedFor, after.foldedForOnPhone], ["done", true, "nimo", "nimo"]);
 });
+
+/** The main session gives nimo three tasks to take now, one after another,
+ *  while it works: one turn takes them all, compacts its own context, asks
+ *  the main session and ends. `joinedAgain`: the User writes to nimo while it
+ *  goes on with the answer. */
+for (const joinedAgain of [false, true]) {
+  const how = joinedAgain ? ", and a message of the User's joined the turn its answer resumed" : "";
+  test(`tasks delivered now that one turn took all end once their member is done, through a compaction and a question of its own${how}`, async () => {
+    const gates = [1, 2, 3].map(() => { let open = (): void => undefined; return { opened: new Promise<void>((resolve) => { open = resolve; }), open: () => open() }; });
+    const nimoPrompts = (): number => chat.prompts.filter((item) => item.participantId === "nimo").length;
+    let answering = (): void => undefined;
+    const chat = selfCompactingChat({
+      participant: { id: "nimo", handle: "nimo", kind: "claude-code", ...ASKS },
+      others: [chatParticipant({ id: "main", handle: "main", ...ASKS })],
+      turn: async ({ participantId, prompt, actor, service, call, options: { warm } }) => {
+        if (participantId === "main") {
+          if (call > 1) return /Which PR/.test(prompt) ? "#280." : "Noted.";
+          for (const [index, prompt] of ["Review it.", "Look at the tests too.", "No review request."].entries()) {
+            await service.requestParticipantsFromTool({ ...actor }, { requests: [{ target: "nimo", prompt }], deliver: "now" });
+            await waitFor(() => nimoPrompts() === index + 1, 5_000);
+          }
+          return "Asked.";
+        }
+        (warm as { onReplyStarted?: () => void } | undefined)?.onReplyStarted?.();
+        const grant = chatParts(service).appMcpGrants.lastAppMcpGrants.get(`${chat.conversation.id}:nimo`);
+        if (call < 3) {
+          await gates[call - 1]!.opened;
+          return { content: `Part ${call}.`, turnContinues: true };
+        }
+        if (call === 3) {
+          await service.requestSelfCompactionFromTool({ ...actor, ...grant, capabilities: actor.capabilities }, { instructions: "Go on." });
+          return "Compacting first.";
+        }
+        if (call === 4) {
+          await service.requestParticipantsFromTool({ ...actor, ...grant, capabilities: actor.capabilities }, { requests: [{ target: "main", prompt: "Which PR?" }] });
+          return "I asked which PR.";
+        }
+        if (call === 5 && joinedAgain) {
+          await new Promise<void>((resolve) => { answering = resolve; });
+          return { content: "On #280.", turnContinues: true };
+        }
+        return "Done with #280.";
+      }
+    });
+    chat.storage.current.metadata.mainSessionParticipantId = "main";
+    const tasks = () => (chat.storage.current.messages as ChatMessage[]).flatMap((message) => message.metadata?.participantRequest?.requesterParticipantId === "main" ? message.metadata.participantRequest.items : []);
+    const said = (id: string | undefined) => (chat.storage.current.messages as ChatMessage[]).find((message) => message.id === id)?.content;
+    await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "ask-run", content: "@main have it reviewed" });
+    await waitFor(() => nimoPrompts() === 3, 8_000);
+    gates.forEach((gate) => gate.open());
+    if (joinedAgain) {
+      await waitFor(() => nimoPrompts() === 5, 8_000);
+      await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@nimo mind the note" });
+      await waitFor(() => nimoPrompts() === 6, 8_000);
+      answering();
+    }
+    await waitFor(() => tasks().length === 3 && chat.replies().some((message) => message.content === "Done with #280.") && chat.storage.current.metadata.running === false, 8_000);
+    await waitFor(() => tasks().every((item) => item.status !== "running"), 3_000).catch(() => undefined);
+    assert.deepEqual(tasks().map((item) => [item.status, said(item.replyMessageId)]), [
+      ["answered", "I asked which PR."], ["answered", "I asked which PR."], ["answered", "Done with #280."]
+    ]);
+    assert.equal(chatParts(chat.service).requestSettling.waitingTaskCount(), 0);
+  });
+}

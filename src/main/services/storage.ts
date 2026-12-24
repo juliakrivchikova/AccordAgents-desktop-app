@@ -488,6 +488,11 @@ export class StorageService {
     return this.modules.conversationLists.conversationIdsWithUndeliveredAnswers();
   }
 
+  /** The chats holding a member request that has not ended (RequestSettling.lookAtWaitingTasks). */
+  conversationIdsWithRunningRequests(): Promise<string[]> {
+    return this.modules.conversationLists.conversationIdsWithRunningRequests();
+  }
+
   /** The chats holding a member's choice that still waits for the User
    *  (ChatService.resumeChoiceExpiry). */
   conversationIdsWithPendingChoices(): Promise<string[]> {

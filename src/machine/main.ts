@@ -831,6 +831,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     // It waits for the link itself, and runs whether or not the link starts now.
     cliMemorySync.start();
     await serverChatLink.start();
+    // The tasks that waited when the program ended (a restart does not wait for them).
+    program.whenConfirmed(() => void chatService.requestSettling.lookAtWaitingTasks().catch((error) => log("machine.waiting-tasks.look-error", { message: error instanceof Error ? error.message : String(error) })));
     // Its members' decided removals a restart left waiting (Д2: made here).
     program.whenConfirmed(() => void chatService.resumeQueuedMemberRemovals().catch((error) => log("machine.member-removal.resume-error", { message: error instanceof Error ? error.message : String(error) })));
   })().catch((error) => log("machine.server.link-error", { message: error instanceof Error ? error.message : String(error) }));
@@ -912,6 +914,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     });
     return stopRequest;
   };
+  let restartHeldBy: string | undefined;
   const restartTimer = setInterval(() => {
     // A new stop key, a server it moved to, or a release of its program
     // staged: it restarts once idle, its outbox sent (2.6).
@@ -919,7 +922,9 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       if (!stopping) scriptService.holdStarts(false);
       return;
     }
-    void host.hasWorkForIdleStop({ countKeepAwake: false, countScripts: false }).then(async (busy) => {
+    void host.workGoingOn(true).then(async (busy) => {
+      if (busy !== restartHeldBy) log("machine.restart.waits", { for: busy });
+      restartHeldBy = busy;
       // Nothing but tasks going, or nothing at all: no new task starts, so
       // frequent ones cannot put the restart off for good, nor start in its
       // way (closing review, 2026-12-20).
