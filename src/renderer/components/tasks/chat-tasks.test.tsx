@@ -150,7 +150,7 @@ test("an open task says after its assignee how it is doing: Running in purple, b
       document.body.append(host);
       const root = createRoot(host);
       domAct(() => {
-        root.render(<TooltipProvider><TaskView task={task} board={board} live={live} update={async () => undefined} reload={noop} /></TooltipProvider>);
+        root.render(<TooltipProvider><TaskView task={task} board={board} live={live} update={async () => undefined} rewrite={async () => undefined} reload={noop} /></TooltipProvider>);
       });
       const shown = host.querySelector("[data-testid=task-assignee] .task-assignee-state"), state = shown ? `${shown.textContent}${shown.querySelector(".chat-task-status.is-run") ? " (purple)" : ""}` : undefined;
       domAct(() => root.unmount());
@@ -243,7 +243,7 @@ test("background work that stopped without finishing: amber in the side panel, k
     assert.equal(host.querySelector("[data-testid=chat-task-row] [data-testid=task-session-state]")?.className, "chat-task-status is-stopped");
     assert.match(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent ?? "", /^In progressBackground stopped1h$/);
     domAct(() => {
-      root.render(<TooltipProvider><TaskView task={{ ...task, notes: "", history: [] }} board={board} live={stopped} update={async () => undefined} /></TooltipProvider>);
+      root.render(<TooltipProvider><TaskView task={{ ...task, notes: "", history: [] }} board={board} live={stopped} update={async () => undefined} rewrite={async () => undefined} /></TooltipProvider>);
     });
     const box = host.querySelector("[data-testid=task-background-stopped]");
     assert.equal(box?.querySelector(".task-stoppedbox-title")?.textContent, "Background stopped · 1h");

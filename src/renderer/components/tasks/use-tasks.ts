@@ -112,6 +112,9 @@ export type TaskChange = Omit<TaskUpdateRequest, "requestId" | "taskId">;
  *  as it is by now when someone else changed that very text. */
 export type TaskTextRefusal = { why: string } | { now: string };
 
+export const textChangedMeanwhile = (label: string): string =>
+  `The ${label.toLowerCase()} was changed while you were writing. Save again to replace it with yours.`;
+
 export interface TaskRecordState extends Loaded<TaskRecord> {
   /** Sends a change; the task as the server keeps it comes back. A refused
    *  change says why (a conflict shows the task as it is now). */

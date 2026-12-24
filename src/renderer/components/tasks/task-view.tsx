@@ -15,6 +15,7 @@ import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
 import { TaskComments, TaskSubscribers } from "./task-comments";
 import { TaskMembers, type TaskMembersProps } from "./task-members";
 import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
+import { textChangedMeanwhile, type TaskRecordState } from "./use-tasks";
 
 export interface TaskViewProps {
   task: TaskRecord;
@@ -22,6 +23,7 @@ export interface TaskViewProps {
   /** How its assignee is doing now. */
   live?: TaskLive;
   update: TaskUpdate;
+  rewrite: TaskRecordState["rewrite"];
   /** The assignee's cards waiting for the User's answer, answerable here. */
   cards?: ReactNode;
   /** Members the task can be given to (its chat's), when the chat is open. */
@@ -68,7 +70,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
   return (
     <div className="task-view" data-testid="task-view" data-task-id={task.id}>
       {editing
-        ? <TaskTextForm task={task} update={props.update} onDone={() => setEditing(false)} />
+        ? <TaskTextForm task={task} rewrite={props.rewrite} onDone={() => setEditing(false)} />
         : (
           <div className="task-title-row">
             <h2 className="task-title">{task.title}</h2>
@@ -215,23 +217,29 @@ const TaskAssignee = (props: {
   );
 };
 
-/** The title and description (its notes), changed together; a change made elsewhere in the
- *  meantime is not overwritten (the server refuses it and says so). */
-const TaskTextForm = (props: { task: TaskRecord; update: TaskUpdate; onDone: () => void }): JSX.Element => {
-  const [title, setTitle] = useState(props.task.title);
-  const [notes, setNotes] = useState(props.task.notes);
+/** The title and description (its notes), changed together. Another change of
+ *  the task does not stop them; one of the same text is not written over
+ *  before the User is told. */
+const TaskTextForm = ({ task, rewrite, onDone }: { task: TaskRecord; rewrite: TaskRecordState["rewrite"]; onDone: () => void }): JSX.Element => {
+  /** What is written over, as the User saw it. */
+  const [seen, setSeen] = useState({ title: task.title, notes: task.notes });
+  const [title, setTitle] = useState(seen.title);
+  const [notes, setNotes] = useState(seen.notes);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const save = async (): Promise<void> => {
-    if (!title.trim()) return;
+    if (!title.trim() || saving) return;
     setSaving(true);
-    const refused = await props.update({ title: title.trim(), notes, baseVersion: props.task.version });
-    setSaving(false);
-    if (refused) {
-      setError(refused);
-      return;
+    let refusal: string | undefined;
+    for (const [field, text, label] of [["title", title.trim(), "Title"], ["notes", notes, "Description"]] as const) {
+      if (refusal || text === seen[field]) continue;
+      const refused = await rewrite(field, seen[field], text);
+      if (!refused || "now" in refused) setSeen((last) => ({ ...last, [field]: refused?.now ?? text }));
+      if (refused) refusal = "now" in refused ? textChangedMeanwhile(label) : refused.why;
     }
-    props.onDone();
+    setSaving(false);
+    setError(refusal);
+    if (!refusal) onDone();
   };
   return (
     <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="task-text-form">
@@ -239,7 +247,7 @@ const TaskTextForm = (props: { task: TaskRecord; update: TaskUpdate; onDone: () 
       <Textarea aria-label="Description" value={notes} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder="Description" onChange={(event) => setNotes(event.target.value)} />
       {error && <p className="task-error" role="alert">{error}</p>}
       <div className="task-form-actions">
-        <Button type="button" size="sm" variant="ghost" onClick={props.onDone}>Cancel</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
         <Button type="submit" size="sm" disabled={!title.trim() || saving}>Save</Button>
       </div>
     </form>

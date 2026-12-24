@@ -7,7 +7,7 @@ import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskRecord } from "../
 import { MarkdownText } from "../../content/markdown-text";
 import { IconButton } from "../../primitives";
 import { TaskSectionHead } from "../task-sections";
-import type { TaskRecordState } from "../use-tasks";
+import { textChangedMeanwhile, type TaskRecordState } from "../use-tasks";
 
 export interface BoardTaskTextProps {
   task: TaskRecord;
@@ -52,7 +52,7 @@ const TextForm = ({ task, rewrite, field, label, onDone }: TextFormProps): JSX.E
       onDone(saidByKey && (document.activeElement === document.body || keyed()));
     } else if ("now" in refused) {
       setSeen(refused.now);
-      setError(`The ${label.toLowerCase()} was changed while you were writing. Save again to replace it with yours.`);
+      setError(textChangedMeanwhile(label));
     } else {
       setError(refused.why);
     }

@@ -98,6 +98,7 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
     sendChatMessage: async (request: { conversationId: string; content: string }) => { calls.push(`send ${request.conversationId} ${request.content.split("\n")[0]}`); },
     openTaskChat: async (target: { conversationId: string }) => { calls.push(`open ${target.conversationId}`); },
     openConversation: async () => undefined,
+    getSettings: async () => undefined,
     setChatArchived: async () => undefined
   };
   window.history.replaceState(null, "", "#tasks?project=%2Fwork%2Fapp");

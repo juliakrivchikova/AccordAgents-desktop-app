@@ -33,7 +33,7 @@ export interface ChatTaskPanelProps {
  *  the cards its assignee waits on, answered here as in the chat, each with
  *  "Open in chat"; its fields with no value are left out. */
 export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
-  const { value: task, error, update, reload } = useTaskRecord(props.taskId);
+  const { value: task, error, update, rewrite, reload } = useTaskRecord(props.taskId);
   const board = props.board;
   const assigneeId = task?.conversationId === props.conversation.id ? task.assignee?.participantId : undefined;
   const assignees = useMemo(() => props.participants.map((member) => ({ id: member.id, handle: member.handle })), [props.participants]);
@@ -69,6 +69,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             board={board}
             live={props.live}
             update={update}
+            rewrite={rewrite}
             reload={reload}
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
             cards={cards.length > 0 ? <ChatTaskCards cards={cards} messageContext={props.messageContext} /> : undefined}

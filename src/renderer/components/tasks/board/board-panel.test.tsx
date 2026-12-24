@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TasksUpdatedEvent } from "../../../../shared/tasks";
 import type { Conversation } from "../../../../shared/types";
+import { TaskView } from "../task-view";
+import { useTaskRecord } from "../use-tasks";
 import { TasksBoardApp } from "./tasks-board-app";
 
 /** What the User writes or starts in the task's panel is not lost on the way. */
@@ -30,7 +32,7 @@ const settle = (run: () => void = () => undefined): Promise<void> => act(async (
 });
 
 /** The board with task "a" open, over a server that compares versions as the real one does (hubTasks.ts). */
-async function openPanel() {
+async function openPanel(shown = <TasksBoardApp />) {
   const tasks = new Map(["a", "b"].map((id) => [id, record(id)]));
   const listeners: Array<(event: TasksUpdatedEvent) => void> = [];
   const change = (id: string, patch: Partial<TaskRecord>): TaskRecord => {
@@ -64,6 +66,7 @@ async function openPanel() {
       if (!chat.read) throw new Error("No connection");
       return { conversation: { ...chat.read } };
     },
+    getSettings: async () => ({ chatParticipantConfigs: [], chatRoleConfigs: [], cliProviderHosts: [] }),
     respondToChatChoice: () => new Promise((_resolve, reject) => { answers.push(reject); }),
     listConversations: async () => []
   };
@@ -73,7 +76,7 @@ async function openPanel() {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await settle(() => root.render(<TooltipProvider><TasksBoardApp /></TooltipProvider>));
+  await settle(() => root.render(<TooltipProvider>{shown}</TooltipProvider>));
   const find = <T extends HTMLElement>(selector: string): T => {
     const found = host.querySelector<T>(selector);
     assert.ok(found, selector);
@@ -136,6 +139,28 @@ test("a description being written is saved over other changes of the task, but n
   }
 });
 
+const SidePanelTask = (): JSX.Element | null => {
+  const { value, update, rewrite, reload } = useTaskRecord("a");
+  return value ? <TaskView task={value} board={board} update={update} rewrite={rewrite} reload={reload} /> : null;
+};
+
+test("in the chat's side panel too: a description changed meanwhile is not written over unseen, and the title is saved", async () => {
+  const view = await openPanel(<SidePanelTask />);
+  try {
+    await view.click("[aria-label='Edit title and description']");
+    await view.type("input[aria-label=Title]", "My title");
+    await view.type(NOTES, "Mine");
+    await view.elsewhere({ notes: "Theirs" });
+    await view.click(SAVE);
+    assert.deepEqual([view.tasks.get("a")!.title, view.tasks.get("a")!.notes], ["My title", "Theirs"]);
+    assert.ok(view.find("[data-testid=task-text-form] [role=alert]"));
+    await view.click(SAVE);
+    assert.equal(view.tasks.get("a")!.notes, "Mine");
+  } finally {
+    await view.done();
+  }
+});
+
 test("a value typed in a field is saved when another tab is clicked, and typing goes on while one is on its way", async () => {
   const view = await openPanel();
   try {
@@ -148,9 +173,10 @@ test("a value typed in a field is saved when another tab is clicked, and typing 
     const arrive = view.hold();
     await view.type("input[aria-label=Estimate]", "4 days");
     await view.press("input[aria-label=Estimate]", "Enter");
-    await view.type("input[aria-label=Estimate]", "5 da");
+    await view.type("input[aria-label=Estimate]", "4 days ");
     await arrive();
-    assert.equal(view.find<HTMLInputElement>("input[aria-label=Estimate]").value, "5 da", "what is typed since is not put back");
+    assert.equal(view.find<HTMLInputElement>("input[aria-label=Estimate]").value, "4 days ", "what is typed since is not put back, be it a space");
+    await view.type("input[aria-label=Estimate]", "5 da");
 
     const { version } = view.tasks.get("a")!;
     const both = view.hold();

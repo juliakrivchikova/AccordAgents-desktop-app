@@ -35,13 +35,13 @@ test("Save sends a field left typed in the last row, keeps values that have comm
   const view = await openSettings({ ...board, fields: [{ id: "office", name: "Office", kind: "list", values: ["Austin, TX", "Boston"], onCards: false }] }, 2);
   try {
     const values = view.dialog.querySelector<HTMLInputElement>("input[aria-label=Values]")!;
-    await act(async () => typeInto(values, `${values.value}, 5" desk, "Washington, DC" area, "Rome, Oslo`));
+    await act(async () => typeInto(values, `${values.value}, 5" desk, "Washington, DC" area, "Portland, OR"-North, "Rome, Oslo`));
     await act(async () => typeInto(view.dialog.querySelector<HTMLInputElement>("input[aria-label='New field name']")!, "Risk"));
     await act(async () => typeInto(view.dialog.querySelector<HTMLInputElement>("input[aria-label='New field values']")!, "Low, High"));
     await act(async () => view.dialog.querySelector<HTMLButtonElement>("[aria-label='Edit priorities']")!.click());
     await act(async () => typeInto(view.dialog.querySelector<HTMLInputElement>("input[aria-label='Priority name']")!, "Now"));
     const saved = await view.save();
-    assert.deepEqual(saved.fields?.map((field) => [field.name, field.values]), [["Office", ["Austin, TX", "Boston", '5" desk', "Washington, DC area", '"Rome', "Oslo"]], ["Risk", ["Low", "High"]]]);
+    assert.deepEqual(saved.fields?.map((field) => [field.name, field.values]), [["Office", ["Austin, TX", "Boston", '5" desk', "Washington, DC area", "Portland, OR-North", '"Rome', "Oslo"]], ["Risk", ["Low", "High"]]]);
     assert.deepEqual([saved.priorities?.[0]?.id, saved.priorities?.[0]?.name], [board.priorities[0]!.id, "Now"]);
   } finally {
     await view.done();

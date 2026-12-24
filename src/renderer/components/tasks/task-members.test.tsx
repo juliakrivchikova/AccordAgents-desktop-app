@@ -63,7 +63,7 @@ test("the task's Members block: a row each with its status and plan count, the r
   const record: TaskRecord = { ...splitTask(), notes: "What and why.", history: [] };
   const opened: string[] = [];
   const lives = new Map([[taylor.participantId, running]]);
-  const view = mount(<TaskView task={record} board={board} live={{ state: "running", since }} update={async () => undefined} reload={() => undefined}
+  const view = mount(<TaskView task={record} board={board} live={{ state: "running", since }} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined}
     members={{ liveOf: (id) => lives.get(id), kindOf: (id) => id === "p-taylor" ? "claude-code" : "codex-cli", onOpenMember: (id) => opened.push(id) }} />);
   const block = view.host.querySelector("[data-testid=task-members]");
   assert.match(block?.textContent ?? "", /^Members2/);
@@ -96,7 +96,7 @@ test("the task's Members block: a row each with its status and plan count, the r
   view.done();
 
   // Where its chat is not open here (the board, another device): no way to open a session.
-  const elsewhere = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined}
+  const elsewhere = mount(<TaskView task={record} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined}
     members={{ liveOf: () => undefined, kindOf: () => undefined }} />);
   assert.equal(elsewhere.host.querySelector("[data-testid=task-member-open]"), null);
   assert.equal(elsewhere.host.querySelector("[data-testid=task-member-handle]"), null);
@@ -104,13 +104,13 @@ test("the task's Members block: a row each with its status and plan count, the r
   elsewhere.done();
 
   // Its main session leads it: no assignee picker, even where the chat's members could be picked (the User, 2026-12-03).
-  const picked = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined}
+  const picked = mount(<TaskView task={record} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined}
     assignees={[{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }]}
     members={{ liveOf: () => undefined, kindOf: () => "claude-code" }} />);
   assert.equal(picked.host.querySelector("[data-testid=task-assignee] [role=combobox]"), null);
   assert.equal(picked.host.querySelector("[data-testid=task-assignee]")?.textContent, "Assigneemain");
   picked.done();
-  const plain = mount(<TaskView task={{ ...record, members: undefined }} board={board} update={async () => undefined} reload={() => undefined}
+  const plain = mount(<TaskView task={{ ...record, members: undefined }} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined}
     assignees={[{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }]} />);
   assert.ok(plain.host.querySelector("[data-testid=task-assignee] [role=combobox]"), "a task of one keeps its picker");
   plain.done();
@@ -215,7 +215,7 @@ test("in the open chat a split task's members are read each on its own, and the 
 test("the assignee's session opens from its handle or the grey arrow, as a member's; the task view has no blue links", () => {
   const record: TaskRecord = { ...splitTask({ members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" } }), notes: "What and why.", history: [] };
   let opened = 0;
-  const view = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined} onOpenSession={() => { opened += 1; }} />);
+  const view = mount(<TaskView task={record} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined} onOpenSession={() => { opened += 1; }} />);
   try {
     assert.equal(view.host.querySelector(".message-link"), null);
     const arrow = view.host.querySelector("[data-testid=task-open-session]");

@@ -138,10 +138,11 @@ const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undef
   const cancelled = useRef(false);
   const send = async (text: string, value: TaskFieldValue | null): Promise<void> => {
     sending.current = text;
+    setDraft(text);
     await props.onCommit(value);
     if (sending.current === text) sending.current = undefined;
     // Typed in again meanwhile, it keeps the newer text.
-    setDraft((now) => now?.trim() === text ? undefined : now);
+    setDraft((now) => now === text ? undefined : now);
   };
   const commit = (): void => {
     if (cancelled.current) {

@@ -51,7 +51,7 @@ async function mounted(record: TaskRecord) {
   document.body.append(host);
   const root = createRoot(host);
   const render = (next: TaskRecord) => act(async () => {
-    root.render(<TooltipProvider><TaskView task={next} board={board} update={update} reload={() => undefined} /></TooltipProvider>);
+    root.render(<TooltipProvider><TaskView task={next} board={board} update={update} rewrite={async () => undefined} reload={() => undefined} /></TooltipProvider>);
   });
   await render(record);
   const answer = (refused?: string) => act(async () => {

@@ -17,7 +17,7 @@ type PriorityDraft = Draft["priorities"][number];
 const FIELD_KIND_LABELS: Record<TaskFieldKind, string> = { list: "List of values", number: "Number", text: "Text" };
 const FIELD_KINDS = TASK_FIELD_KINDS.map((kind) => ({ value: kind, label: FIELD_KIND_LABELS[kind] }));
 
-const VALUE = /\s*(?:"((?:[^"]|"")*)"(\s[^",]*)?|([^,]*))(?:,|$)/g;
+const VALUE = /\s*(?:"((?:[^"]|"")*)"([^",\p{L}\p{N}][^",]*)?|([^,]*))(?:,|$)/gu;
 
 /** A list's values from one line, a comma between them; one with a comma of
  *  its own stands in quotes ("Austin, TX"), as in a CSV file. A quote left

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { chatViewFor, mainSessionParticipantId } from "../../../../shared/mainSession";
 import type { TaskChatTarget, TaskRecord } from "../../../../shared/tasks";
 import type {
-  ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, ChatUserQuestionAnswers, Conversation
+  AppSettings, ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, ChatUserQuestionAnswers, Conversation
 } from "../../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
@@ -18,6 +18,8 @@ const CHAT_WINDOW = 60;
 
 interface TaskChat {
   conversation?: Conversation;
+  /** What an approval's card names its members, roles and providers by. */
+  settings?: AppSettings;
   /** The last read of it failed. */
   failed?: boolean;
 }
@@ -29,8 +31,9 @@ function useTaskChat(conversationId: string): TaskChat & { reload: () => Promise
   const asked = useRef(0);
   const reload = useCallback(async (): Promise<void> => {
     const seq = ++asked.current;
-    const result = await window.consensus.openConversation(conversationId, CHAT_WINDOW).catch(() => undefined);
-    if (asked.current === seq) setChat((last) => result ? { conversation: result.conversation } : { ...last, failed: true });
+    const read = await Promise.all([window.consensus.openConversation(conversationId, CHAT_WINDOW), window.consensus.getSettings()])
+      .then(([opened, settings]): TaskChat | undefined => opened && { conversation: opened.conversation, settings }).catch(() => undefined);
+    if (asked.current === seq) setChat((last) => read ?? { ...last, failed: true });
   }, [conversationId]);
   useEffect(() => {
     void reload();
@@ -59,15 +62,15 @@ export interface BoardTaskCardsProps {
  *  same calls the chat makes; a split task waits on its members' cards. Where
  *  they cannot be shown, the way to them. */
 export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTaskCardsProps): JSX.Element | null => {
-  const { conversation, failed, reload } = useTaskChat(conversationId);
+  const { conversation, settings, failed, reload } = useTaskChat(conversationId);
   const people = task.members?.length ? task.members : task.assignee ? [task.assignee] : [];
   const cards = conversation ? taskCards(conversation, people.map((member) => member.participantId), task.id) : [];
   // Once answered here, the task goes on in a moment: there is nothing to look for in the chat.
   const answered = useRef(false);
-  if (conversation && cards.length > 0) {
+  if (conversation && settings && cards.length > 0) {
     return (
       <section className="task-waitbox tasks-board-questions" aria-label="Waits for answer" onInput={markTyped} data-testid="task-waiting">
-        <AnsweredCards title={task.title} conversation={conversation} cards={cards} onOpenInChat={onOpenInChat} reload={reload}
+        <AnsweredCards title={task.title} conversation={conversation} settings={settings} cards={cards} onOpenInChat={onOpenInChat} reload={reload}
           onAnswered={() => { answered.current = true; }} />
       </section>
     );
@@ -87,6 +90,7 @@ export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTask
 interface AnsweredCardsProps {
   title: string;
   conversation: Conversation;
+  settings: AppSettings;
   cards: TaskCard[];
   reload: () => Promise<void>;
   onAnswered: () => void;
@@ -94,7 +98,7 @@ interface AnsweredCardsProps {
 }
 
 /** A question about members it mentioned is answered in the chat. */
-const AnsweredCards = ({ title, conversation, cards, reload, onAnswered, onOpenInChat }: AnsweredCardsProps): JSX.Element => {
+const AnsweredCards = ({ title, conversation, settings, cards, reload, onAnswered, onOpenInChat }: AnsweredCardsProps): JSX.Element => {
   /** The cards answered: on their way, or taken while the chat was as this read of it had it. */
   const [answers, setAnswers] = useState<ReadonlyMap<string, "sending" | Conversation>>(new Map());
   const read = useRef(conversation);
@@ -130,8 +134,9 @@ const AnsweredCards = ({ title, conversation, cards, reload, onAnswered, onOpenI
       <TaskWaitCards
         cards={cards}
         participants={chatParticipants(conversation)}
-        savedParticipants={[]}
-        roles={[]}
+        savedParticipants={settings.chatParticipantConfigs}
+        roles={settings.chatRoleConfigs}
+        cliProviderHosts={settings.cliProviderHosts}
         submitting={submitting}
         onRespondApproval={respond}
         onRespondChoice={(messageId, choiceId, response) => void run(choiceId, () => window.consensus.respondToChatChoice({
