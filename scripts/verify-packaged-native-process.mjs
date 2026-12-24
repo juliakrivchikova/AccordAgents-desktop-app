@@ -55,7 +55,8 @@ function start(child, dir) {
 }
 
 function receipt(dir) {
-  const rows = JSON.parse(execFileSync("/usr/bin/sqlite3", ["-json", path.join(dir, "native.sqlite3"),
+  // The guardian may be writing at this moment: wait for its lock, as the app itself does.
+  const rows = JSON.parse(execFileSync("/usr/bin/sqlite3", ["-json", "-cmd", ".timeout 5000", path.join(dir, "native.sqlite3"),
     "select receipt from native_provider_processes where scope='packaged-launch-probe'"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
   return JSON.parse(rows[0].receipt);
 }
