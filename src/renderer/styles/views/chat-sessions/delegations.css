@@ -177,14 +177,17 @@
   color: var(--app-muted);
 }
 
-/* A chip with the marks around it: a full stop never starts the next line. */
+/* A chip with the marks around it, one box: a full stop never starts the next
+   line, and only the chip gives way when its title is too long. */
 .chat-chip-line:has(.chat-member-chip) {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
   white-space: nowrap;
 }
 
-.chat-chip-line > .chat-member-chip,
-.chat-chip-line > strong > .chat-chip-line > .chat-member-chip {
-  max-width: calc(100% - 2ch);
+.chat-chip-line > * {
+  min-width: 0;
 }
 
 /* The model chip in a sessions-view composer. */

@@ -28,7 +28,7 @@ const isChip = (node: MarkdownInlineNode, memberChips: boolean): boolean =>
 
 /** A line's nodes, each chip on one line with the marks around it (chipEdges). */
 export function renderAroundChips(
-  nodes: readonly MarkdownInlineNode[], memberChips: boolean, render: (node: MarkdownInlineNode, index: number) => ReactNode
+  nodes: readonly MarkdownInlineNode[], keyPrefix: string, memberChips: boolean, render: (node: MarkdownInlineNode, key: string) => ReactNode
 ): ReactNode[] {
   const texts = nodes.map((node) => (node.type === "text" ? node.text : ""));
   const edges = nodes.map((node, index) => {
@@ -39,8 +39,9 @@ export function renderAroundChips(
     return { before, after };
   });
   return nodes.map((node, index) => {
+    const key = `${keyPrefix}-${index}`;
     const edge = edges[index];
-    if (edge) return <span key={`chip-${index}`} className="chat-chip-line">{edge.before}{render(node, index)}{edge.after}</span>;
-    return node.type === "text" ? texts[index] : render(node, index);
+    if (edge) return <span key={key} className="chat-chip-line">{edge.before}{render(node, key)}{edge.after}</span>;
+    return node.type === "text" ? texts[index] : render(node, key);
   });
 }

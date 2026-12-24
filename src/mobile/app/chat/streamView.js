@@ -176,7 +176,7 @@ export function wireStreamView() {
     }
     // A card under a message is answered where it stands, and a chat's chip
     // opens that chat: a tap on it is never a tap on the row, live or not.
-    if (event.target.closest(".control-card, .chat-link")) {
+    if (event.target.closest(".control-card, .chat-link button")) {
       return;
     }
     // (f) A row that cannot be followed says why instead of opening a view

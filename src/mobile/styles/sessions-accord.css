@@ -32,13 +32,18 @@
   cursor: pointer;
 }
 
-/* A chip with the marks around it: a full stop never starts the next line. */
+/* A chip with the marks around it, one box: a full stop never starts the next
+   line, and only the chip gives way when its title is too long. */
 .chat-chip-line:has(.sessions-member-chip) {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
   white-space: nowrap;
 }
 
-.chat-chip-line .sessions-member-chip {
-  max-width: calc(100% - 2ch);
+.chat-chip-line > *,
+.chat-chip-line .chat-link {
+  min-width: 0;
 }
 
 .sessions-member-chip > svg {

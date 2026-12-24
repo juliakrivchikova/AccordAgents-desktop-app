@@ -153,7 +153,7 @@ export function renderInline(text: string, keyPrefix: string, inline: InlineOpti
 }
 
 function renderInlineNodes(nodes: readonly MarkdownInlineNode[], keyPrefix: string, inline: InlineOptions): ReactNode[] {
-  return renderAroundChips(nodes, Boolean(inline.sessionsLinks), (node, index) => renderInlineNode(node, `${keyPrefix}-${index}`, inline));
+  return renderAroundChips(nodes, keyPrefix, Boolean(inline.sessionsLinks), (node, key) => renderInlineNode(node, key, inline));
 }
 
 function renderInlineNode(node: MarkdownInlineNode, key: string, inline: InlineOptions): ReactNode {

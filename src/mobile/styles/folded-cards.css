@@ -19,6 +19,7 @@
 
 .used-card-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-top: 6px;
   padding: 12px;
@@ -61,6 +62,7 @@
 
 .used-card-plan {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   max-height: 320px;
   padding: 8px 10px;

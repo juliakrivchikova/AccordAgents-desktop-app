@@ -39,7 +39,9 @@ test("a message's references to chats are chips in its text that open them", { t
     { id: "u-1", role: "user", content: "[Пуши](#chat:conv-push)", status: "done", createdAt: at(3) },
     // Named before its final text, and a question whose options name another chat: they are not in its text.
     reply(claude, "a-2", 4, CHOICE, { metadata: { workedMs: 9_000, processingTranscript: { content: `${EARLIER}\n\n${CHOICE}`, capturedAt: at(4) },
-      activityEvents: [{ id: "s-1", sequence: 1, kind: "command", label: "Running npm test", detail: "npm test", createdAt: at(4), afterContentLength: EARLIER.length }] } })
+      activityEvents: [{ id: "s-1", sequence: 1, kind: "command", label: "Running npm test", detail: "npm test", createdAt: at(4), afterContentLength: EARLIER.length }] } }),
+    { id: "s-1", role: "script", participantLabel: "Watcher", content: "Нашёл: [пуши](#chat:conv-push).", status: "done", createdAt: at(5),
+      metadata: { scriptName: "Watcher", threadId: "s-1", deliveryTargets: [claude.id] } }
   ] });
   await hub.createChat("conv-docs", { title: "Документы", participants: [codex], metadata: { mainSessionParticipantId: codex.id }, messages: [] });
   app = await attachApp({ port: 9574 });
@@ -50,7 +52,11 @@ test("a message's references to chats are chips in its text that open them", { t
   const chips = () => app.evaluate(`[...document.querySelectorAll("#message-list .chat-link button")].map((chip) => chip.textContent)`);
   await app.waitFor(`Boolean(document.querySelector("#message-list .chat-link button"))`, "a chat's chip in the text");
   const title = "Починить пуш-уведомления";
-  assert.deepEqual(await chips(), [title, title, title, title], "in bold and italic, in the User's words, and in the words before the final text");
+  await app.evaluate(`document.querySelector(".script-post .card-row").click()`);
+  assert.deepEqual(await chips(), [title, title, title, title, title],
+    "in bold and italic, in the User's words, in the words before the final text, and in a scheduled task's opened post");
+  const cut = () => app.evaluate(`[...document.querySelectorAll("#message-list .chat-link button > span")].filter((words) => words.scrollWidth > words.clientWidth).length`);
+  assert.equal(await cut(), 0, "a title that fits is whole, in the User's bubble that holds only it too");
   assert.equal(await app.evaluate(`${agentText}.textContent`),
     `Это уже делают в чате ${title} (${title}), а не в удалённом и не в #chat:matrix.org. Пишется так: [x](#chat:conv-push).`);
   assert.deepEqual(await app.evaluate(`[...${agentText}.querySelectorAll(".chat-chip-line")].map((line) => line.textContent).filter((line) => /[(),]/.test(line))`),
@@ -61,10 +67,11 @@ test("a message's references to chats are chips in its text that open them", { t
   await hub.changeChat("conv-push", [{ type: "conversation.updated", title: renamed }]);
   await app.waitFor(`[...document.querySelectorAll("#message-list .chat-link button")].every((chip) => chip.textContent === ${JSON.stringify(renamed)})`, "the chat's new title");
   assert.deepEqual(await app.evaluate(`[...document.querySelectorAll("#message-list .chat-chip-line")].filter((line) => {
-    const words = line.closest(".message-content").getBoundingClientRect();
+    const words = line.closest(".used-card-body, .message-content").getBoundingClientRect();
     const box = line.getBoundingClientRect();
     return box.width > 0 && (box.left < words.left - 1 || box.right > words.right + 1 || words.right > innerWidth);
   }).map((line) => line.textContent)`), [], "a chip and the marks around it fit the text's width");
+  assert.ok(await cut() >= 4, "by cutting the title");
 
   // A tap opens it, and closes the title's menu as a tap elsewhere does.
   await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
