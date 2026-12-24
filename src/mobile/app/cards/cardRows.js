@@ -176,7 +176,7 @@ export function compactCardElement(card, outcome, className, label) {
   head.append(title);
   appendCardWho(head, card);
   wrap.append(head);
-  if (card.summary) {
+  if (card.summary && card.summary !== card.title) {
     const summary = document.createElement("p");
     summary.className = "control-card-summary";
     summary.textContent = cardAppText(card, card.summary, true);

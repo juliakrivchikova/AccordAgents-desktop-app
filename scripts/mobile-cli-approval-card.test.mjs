@@ -32,6 +32,7 @@ const AT = new Date(Date.UTC(2026, 11, 1, 9, 0)).toISOString();
 
 const { chatService, appliers, save } = require(dist("main/services/chat/test/cardFixtures.js"));
 const { chatParts } = require(dist("main/services/chat/test/chatParts.js"));
+const { toolPermissionActor } = require(dist("main/services/chat/test/permissionFixtures.js"));
 const { StorageService } = require(dist("main/services/storage.js"));
 const { ServerChatLink } = require(dist("main/services/serverChatLink.js"));
 const { prepareCodexApproval } = require(dist("main/services/codexApprovals.js"));
@@ -44,6 +45,7 @@ const member = (id, handle, kind) => ({
 const CODEX = member("33333333-3333-4333-8333-333333333333", "codex", "codex-cli");
 const GROK = member("44444444-4444-4444-8444-444444444444", "grok", "grok-cli");
 const AGY = member("55555555-5555-4555-8555-555555555555", "agy", "gemini-cli");
+const CLAUDE = member("66666666-6666-4666-8666-666666666666", "claude", "claude-code");
 
 /** What each CLI asks, as it sends it. */
 const codexCommand = () => ({
@@ -88,6 +90,26 @@ const ASKS = [
   { participant: AGY, ask: agyPermission }
 ];
 
+/** What Claude Code asks through its permission prompt, and what the phone's
+ *  card shows of it. */
+const CLAUDE_ASKS = [
+  {
+    tool: "Bash",
+    input: { description: "Clean the cache", command: "cd /tmp/scratch &&\n  rm -rf ./build", timeout: 120000 },
+    shown: "cd /tmp/scratch &&\n  rm -rf ./build\ndescription: Clean the cache\ntimeout: 120000"
+  },
+  {
+    tool: "Edit",
+    input: { file_path: "/tmp/scratch/a.ts", old_string: "a", new_string: "b", replace_all: true },
+    shown: "file_path: /tmp/scratch/a.ts\nold_string: a\nnew_string: b\nreplace_all: true"
+  },
+  {
+    tool: "mcp__mail__send",
+    input: { to: ["a@example.com"], body: "Hi" },
+    shown: "to: [\n  \"a@example.com\"\n]\nbody: Hi"
+  }
+];
+
 function session(participant) {
   return {
     participantId: participant.id, sessionId: `${participant.handle}-session`, roleConfigId: "software-engineer", roleConfigVersion: 1,
@@ -105,13 +127,15 @@ async function within(promise, ms, what) {
   }
 }
 
-test("each choice of a Codex, Grok and Antigravity approval answered on the phone reaches the CLI as the desktop's would", { timeout: 300_000 }, async () => {
+test("a CLI's approval on the phone shows what it asks for, and each choice reaches Codex, Grok, Antigravity and Claude Code as the desktop's would", { timeout: 300_000 }, async () => {
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: SITE_PORT, hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-cli-approval-");
   const dir = await mkdtemp(path.join(tmpdir(), "aa-cli-approval-desktop-"));
   const storage = new StorageService({ dbPath: path.join(dir, "desktop.sqlite3") });
   const turns = [];
+  // Closes Claude Code's calls still waiting, so a failed check ends the test.
+  const claudeCalls = new AbortController();
   const chat = chatService(storage, turns, "desktop");
   const desktopAppliers = appliers(storage, chat, hub.owner.originId, "desktop");
   chat.setCardAppliers(async () => desktopAppliers);
@@ -127,7 +151,7 @@ test("each choice of a Codex, Grok and Antigravity approval answered on the phon
         { id: "start", role: "system", content: "Chat started.", createdAt: AT, status: "done" },
         { id: "ask", role: "user", content: "@codex @grok @agy go", createdAt: AT, status: "done" }
       ],
-      metadata: { participants: [CODEX, GROK, AGY], participantSessions: [], running: false, warnings: [] }
+      metadata: { participants: [CODEX, GROK, AGY, CLAUDE], participantSessions: [], running: false, warnings: [] }
     });
     await link.start();
     app = await attachApp({ port: CDP_PORT });
@@ -177,6 +201,20 @@ test("each choice of a Codex, Grok and Antigravity approval answered on the phon
       const outcome = approval.request.options.find((option) => option.id === item.optionId).outcome;
       assert.equal(answered.status, outcome === "approve" ? "approved" : outcome === "cancel" ? "cancelled" : "denied", `${what}: recorded on the desktop`);
     }
+    // Claude Code's permission: its card's words name only the tool, so what
+    // it would run is on the card, whole, before it is allowed (2026-12-24).
+    for (const { tool, input, shown } of CLAUDE_ASKS) {
+      const actor = toolPermissionActor(CLAUDE, await storage.getConversation(CONVERSATION), `run-claude-${tool}`);
+      const decision = chat.requestToolPermissionFromTool(actor, { tool_name: tool, input, tool_use_id: `toolu_${tool}` }, claudeCalls.signal);
+      void decision.catch(() => undefined);
+      const card = `[...document.querySelectorAll('.control-card')].find((node) => node.querySelector(".control-card-title")?.textContent === ${JSON.stringify(`Use ${tool}`)} && node.querySelector(".control-card-option"))`;
+      await app.waitFor(`Boolean(${card})`, `${tool}: the card on the phone`, 30_000);
+      const drawn = await app.evaluate(`(() => { const card = ${card};
+        return { details: card.querySelector(".control-card-details")?.textContent ?? null, words: card.innerText.split(${JSON.stringify(`Use ${tool}`)}).length - 1 }; })()`);
+      assert.deepEqual(drawn, { details: shown, words: 1 }, `${tool}: all it asks for is shown, its tool named once`);
+      await app.evaluate(`${card}.querySelector('[data-option-id="allow"]').click()`);
+      assert.deepEqual(await within(decision, 20_000, tool), { behavior: "allow", updatedInput: input }, `${tool}: the CLI gets its own input back`);
+    }
     // A tapped notification: a CLI's approval is read with what it asks for
     // before it is answered, so the tap opens its chat on the whole card.
     {
@@ -202,6 +240,7 @@ test("each choice of a Codex, Grok and Antigravity approval answered on the phon
     assert.deepEqual(prepareCodexApproval({ id: 1, ...codexCommand() }).responseByOptionId.get("acceptForSession"), { decision: "acceptForSession" });
     assert.deepEqual(prepareCodexApproval({ id: 1, ...agyPermission() }).responseByOptionId.get("deny"), { outcome: { outcome: "selected", optionId: "deny" } });
   } finally {
+    claudeCalls.abort();
     app?.close();
     chrome.kill("SIGKILL");
     await link.stop();

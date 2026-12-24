@@ -53,18 +53,20 @@ export function controlCardElement(card) {
   appendCardWho(head, card);
   wrap.append(head);
 
-  if (card.summary) {
+  // A permission's title is often its summary: said once.
+  if (card.summary && card.summary !== card.title) {
     const summary = document.createElement("p");
     summary.className = "control-card-summary";
     summary.textContent = cardAppText(card, card.summary, true);
     wrap.append(summary);
   }
-  if (card.details) {
-    // What a CLI's approval asks for, as the desktop card lists it: read
-    // before it is allowed.
+  // What a CLI's approval asks for, as the desktop card lists it: read
+  // before it is allowed. A Claude Code permission carries it in its request.
+  const asksFor = card.details || globalThis.AccordMobileShared.toolPermissionInputText(card.draftOverride);
+  if (asksFor) {
     const details = document.createElement("pre");
     details.className = "control-card-details";
-    details.textContent = card.details;
+    details.textContent = asksFor;
     wrap.append(details);
   }
 

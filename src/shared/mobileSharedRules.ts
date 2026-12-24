@@ -28,6 +28,8 @@ export { compactCommandText } from "./compactCommand";
 // How a compaction card answered with "Don't ask again in this chat" reads
 // once folded, the desktop's words (src/shared/compactionCard.ts).
 export { compactionAnswerForChat } from "./compactionCard";
+// What a Claude Code permission asks to do, read on its card before it is allowed.
+export { toolPermissionInputText } from "./toolPermissionInput";
 // `/goal` from the phone: the same parse and objective the desktop's composer
 // makes, carried on the message.
 export { nativeGoalObjective, parseNativeGoalCommand } from "./nativeGoalCommand";
