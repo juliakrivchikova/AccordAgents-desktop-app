@@ -10,6 +10,7 @@ import { windowCrashWatch } from "./windowCrashWatch";
 import { BackgroundFailureSeries, type BackgroundFailureArea } from "./backgroundFailures";
 import { anyDatabaseVanished } from "./databaseFileGuard";
 import { withSqliteOperationFacts } from "./sqliteSession";
+import { WindowsSessionEnd } from "./windowsSessionEnd";
 import {
   SDK_REPORTED_PROCESS_EXITS,
   isReportedWindowExit,
@@ -37,10 +38,12 @@ let Sentry: typeof SentryMain | undefined;
 let rolloverTimer: ReturnType<typeof setInterval> | undefined;
 let windowCrashListening = false;
 let teamDevice = false;
-/** The computer shuts down, restarts or logs out: the system ends the
- *  windows. On Windows the app hears of it only from its windows
- *  ("session-end"), not through before-quit. */
+/** A Mac or Linux computer shuts down, restarts or logs out: the system ends
+ *  the windows. */
 let systemEnding = false;
+/** The same on Windows, which ends the helper processes too and does not go
+ *  through before-quit: nothing is reported meanwhile. */
+const windowsSessionEnd = new WindowsSessionEnd();
 
 export function crashReportEnvironment(isPackaged: boolean, version: string): string {
   if (!isPackaged) return "development";
@@ -82,7 +85,9 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
     // dropped in beforeSend.
     if (!windowCrashListening) {
       windowCrashListening = true;
+      app.on("child-process-gone", (_event, details) => windowsSessionEnd.processExited(details.exitCode));
       app.on("render-process-gone", (_event, contents, details) => {
+        windowsSessionEnd.processExited(details.exitCode);
         if (!active || !Sentry) return;
         const context = windowCrashWatch.recordCrash(contents, details);
         if (!isReportedWindowExit(details.reason)) return;
@@ -98,7 +103,8 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
         }
       });
       app.on("browser-window-created", (_event, window) => {
-        window.on("session-end", () => { systemEnding = true; });
+        window.on("query-session-end", () => windowsSessionEnd.announced());
+        window.on("session-end", () => windowsSessionEnd.announced());
       });
       void app.whenReady().then(() => {
         powerMonitor.on("shutdown", () => { systemEnding = true; });
@@ -147,10 +153,11 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
       ],
       // While a database of the app's is gone (databaseFileGuard.ts), what
       // fails is not the app's fault: nothing is sent until it is back, or
-      // until the app quits for it (vanishedDatabase.ts).
+      // until the app quits for it (vanishedDatabase.ts). Nor is what fails
+      // while Windows ends the session (windowsSessionEnd.ts).
       // A failed database operation's report also says what its process had
       // done (numbers only; sqliteSession.ts).
-      beforeSend: (event, hint) => isSdkWindowExitReport(event) || anyDatabaseVanished()
+      beforeSend: (event, hint) => isSdkWindowExitReport(event) || anyDatabaseVanished() || windowsSessionEnd.underway()
         ? null
         : scrubCrashReportEvent(withSqliteOperationFacts(event, hint.originalException), homeDir),
       // Usage signals are logs, so they never show among the errors; no
@@ -224,7 +231,10 @@ function reportBackgroundFailure(area: BackgroundFailureArea, error: unknown, fa
 
 /** Told of every attempt of the app's background loops; reports a series of
  *  failures once (nothing while reports are off). */
-export const backgroundFailures = new BackgroundFailureSeries({ report: reportBackgroundFailure });
+export const backgroundFailures = new BackgroundFailureSeries({
+  report: reportBackgroundFailure,
+  ignoring: () => windowsSessionEnd.underway()
+});
 
 export interface StopCrashReportingOptions {
   /** False keeps what earlier launches queued for the next one to send. */
