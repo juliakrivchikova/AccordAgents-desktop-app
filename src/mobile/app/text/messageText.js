@@ -350,12 +350,16 @@ function chipLineAt(node, end) {
   return line && line.className === "chat-chip-line" && isChip(line[end]) ? line : null;
 }
 
+/** The marks around a chip between these two nodes (the shared chipEdges). */
+function marksBetween(before, after) {
+  const shared = self.AccordMobileShared;
+  const textOf = function (node) { return node && node.nodeType === 3 ? node.data : ""; };
+  return shared && typeof shared.chipEdges === "function" ? shared.chipEdges(textOf(before), textOf(after)) : ["", ""];
+}
+
 /** Each chip after `last` in `parent` on one line with the marks around it
  *  (the desktop's renderAroundChips). */
 function keepMarksWithChips(parent, last) {
-  const shared = self.AccordMobileShared;
-  if (!shared || typeof shared.chipEdges !== "function") return;
-  const textOf = function (node) { return node && node.nodeType === 3 ? node.data : ""; };
   for (let node = last ? last.nextSibling : parent.firstChild; node; node = node.nextSibling) {
     if (isChip(node)) {
       const line = document.createElement("span");
@@ -365,9 +369,9 @@ function keepMarksWithChips(parent, last) {
       node = line;
     }
     const opened = chipLineAt(node, "firstChild");
-    const opening = opened ? shared.chipEdges(textOf(node.previousSibling), "")[0] : "";
+    const opening = opened ? marksBetween(node.previousSibling, null)[0] : "";
     const closed = chipLineAt(node, "lastChild");
-    const closing = closed ? shared.chipEdges("", textOf(node.nextSibling))[1] : "";
+    const closing = closed ? marksBetween(null, node.nextSibling)[1] : "";
     if (opening) {
       node.previousSibling.data = node.previousSibling.data.slice(0, -opening.length);
       opened.prepend(opening);
