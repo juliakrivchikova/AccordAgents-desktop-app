@@ -15,48 +15,45 @@
 
 /* A member mentioned in a message: a link chip with its logo and task. A
    reference to another chat is the same chip with a chat's icon
-   (chat/chatLinks.js). */
+   (chat/chatLinks.js). Inline, as high as the line, as on the desktop
+   (delegations.css): copied text keeps its line, its words stand on it. */
 .sessions-member-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: inline-block;
   max-width: 100%;
-  margin: 0 1px;
+  margin: -1px 1px;
   padding: 1px 6px 1px 2px;
+  overflow: hidden;
   border: 0;
   border-radius: 6px;
   background: var(--s2);
   color: var(--fg1);
   font: inherit;
-  vertical-align: baseline;
+  text-overflow: ellipsis;
+  vertical-align: top;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-/* A chip with the marks around it, one box: a full stop never starts the next
-   line, and only the chip gives way when its title is too long. */
-.chat-chip-line:has(.sessions-member-chip) {
+/* Centered on the capitals beside it, and no part of copied text. */
+.sessions-member-chip > :is(svg, .provider-logo) {
   display: inline-flex;
-  align-items: baseline;
-  max-width: 100%;
-  white-space: nowrap;
-}
-
-.chat-chip-line > *,
-.chat-chip-line .chat-link {
-  min-width: 0;
+  margin-right: 4px;
+  vertical-align: calc(0.36em - 7px);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .sessions-member-chip > svg {
-  flex: none;
   margin-left: 2px;
   color: var(--mut);
 }
 
-/* Its words stand on the line of the text around it, not on its icon's. */
-.sessions-member-chip > span:last-child {
-  align-self: baseline;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* A chip and the marks around it: a full stop never starts the next line. */
+.chat-chip-line:has(.sessions-member-chip) {
   white-space: nowrap;
+}
+
+/* A column takes its widest chip whole, however long the title. */
+.markdown-table .sessions-member-chip {
+  max-width: 240px;
 }

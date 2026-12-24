@@ -27,6 +27,8 @@ test("bold text on the phone is cut at its references", () => {
   assert.deepEqual(chatReferencePieces(`Чат [Пуши](#chat:${PUSH}) и [a] [Документы](#chat:${DOCS})`), [
     { text: "Чат " }, { text: "Пуши", conversationId: PUSH }, { text: " и [a] " }, { text: "Документы", conversationId: DOCS }
   ]);
+  const example = `пишется \`[title](#chat:${PUSH})\``;
+  assert.deepEqual(chatReferencePieces(example), [{ text: example }]);
 });
 
 test("the marks beside a chip are the ones a line must not leave behind", () => {

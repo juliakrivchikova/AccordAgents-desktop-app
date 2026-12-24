@@ -319,7 +319,7 @@ function appendInlineLine(parent, source) {
     cursor = pattern.lastIndex;
   }
   appendPlainText(parent, source.slice(cursor));
-  Array.from(parent.childNodes).filter(isChip).forEach(keepMarksWithChip);
+  keepMarksWithChips(parent);
 }
 
 /** Bold or italic text, whose own tokens are not read, but for its references
@@ -328,35 +328,40 @@ function appendTextWithChats(parent, text) {
   const shared = text.indexOf("](#chat:") >= 0 ? self.AccordMobileShared : undefined;
   if (!shared || typeof shared.chatReferencePieces !== "function") {
     appendPlainText(parent, text);
-    return;
+  } else {
+    shared.chatReferencePieces(text).forEach(function (piece) {
+      if (piece.conversationId) parent.append(chatLinkElement(piece.conversationId, piece.text));
+      else appendPlainText(parent, piece.text);
+    });
   }
-  shared.chatReferencePieces(text).forEach(function (piece) {
-    if (piece.conversationId) parent.append(chatLinkElement(piece.conversationId, piece.text));
-    else appendPlainText(parent, piece.text);
-  });
+  keepMarksWithChips(parent);
 }
 
 /** A member's mention or a reference to a chat, bold or not. */
 function isChip(node) {
   if (!node.classList) return false;
   return node.classList.contains("sessions-member-chip") || node.classList.contains("chat-link") ||
-    (/^(STRONG|EM)$/.test(node.tagName) && node.childNodes.length === 1 && isChip(node.firstChild));
+    (/^(STRONG|EM)$/.test(node.tagName) && node.childNodes.length === 1 && node.firstChild.className === "chat-chip-line");
 }
 
-/** A chip on one line with the marks around it (the desktop's renderAroundChips). */
-function keepMarksWithChip(chip) {
-  const shared = self.AccordMobileShared;
+/** Each chip of a line on one line with the marks around it (the desktop's
+ *  renderAroundChips). */
+function keepMarksWithChips(parent) {
+  const chips = Array.from(parent.childNodes).filter(isChip);
+  const shared = chips.length ? self.AccordMobileShared : undefined;
   if (!shared || typeof shared.chipEdges !== "function") return;
-  const previous = chip.previousSibling;
-  const next = chip.nextSibling;
   const textOf = function (node) { return node && node.nodeType === 3 ? node.data : ""; };
-  const edges = shared.chipEdges(textOf(previous), textOf(next));
-  const line = document.createElement("span");
-  line.className = "chat-chip-line";
-  chip.before(line);
-  line.append(edges[0], chip, edges[1]);
-  if (edges[0]) previous.data = previous.data.slice(0, -edges[0].length);
-  if (edges[1]) next.data = next.data.slice(edges[1].length);
+  chips.forEach(function (chip) {
+    const previous = chip.previousSibling;
+    const next = chip.nextSibling;
+    const edges = shared.chipEdges(textOf(previous), textOf(next));
+    const line = document.createElement("span");
+    line.className = "chat-chip-line";
+    chip.before(line);
+    line.append(edges[0], chip, edges[1]);
+    if (edges[0]) previous.data = previous.data.slice(0, -edges[0].length);
+    if (edges[1]) next.data = next.data.slice(edges[1].length);
+  });
 }
 
 /** What a member's message shows. The desktop hides the control blocks it

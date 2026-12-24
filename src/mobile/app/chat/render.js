@@ -508,7 +508,7 @@ export async function render(connectionStatus) {
   const wasAtBottom = isNearBottom(threadSurface());
   reconcileMessageRows(list, rows, rowSignatures);
   // A chat a message refers to renamed, or gone from the list.
-  syncChatLinks(list);
+  const chatsChanged = syncChatLinks(list);
   renderTailCards(list, tailCards);
   if (typedField && typedField.isConnected && document.activeElement === typedField) {
     const drift = typedField.getBoundingClientRect().top - typedTop;
@@ -532,7 +532,7 @@ export async function render(connectionStatus) {
       return;
     }
   }
-  if (!rowsChanged && !openedConversation) {
+  if (!rowsChanged && !chatsChanged && !openedConversation) {
     return;
   }
   if (openedConversation) {

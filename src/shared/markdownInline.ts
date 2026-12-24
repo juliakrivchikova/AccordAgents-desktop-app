@@ -34,6 +34,7 @@ const BARE_ARTIFACT_RE = new RegExp(`#artifact:(${MESSAGE_ID_RE_SOURCE})`, "y");
 const CHAT_LINK_RE_SOURCE = `\\[((?:[^\\[\\]\\n]|\\[[^\\[\\]\\n]*\\]|\\](?!\\()){1,300})\\]\\(#chat:(${MESSAGE_ID_RE_SOURCE})\\)`;
 const CHAT_LINK_RE = new RegExp(CHAT_LINK_RE_SOURCE, "y");
 const CHAT_LINKS_RE = new RegExp(CHAT_LINK_RE_SOURCE, "g");
+const CHAT_LINKS_OR_CODE_RE = new RegExp(`${CHAT_LINK_RE_SOURCE}|\`[^\`]+\``, "g");
 const MARKDOWN_EXTERNAL_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/iy;
 const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
 const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
@@ -264,13 +265,14 @@ export function withChatReferenceWords(text: string): string {
 }
 
 /** A text cut at its references to chats, for one whose other markdown is not
- *  read (the phone's bold text). */
+ *  read (the phone's bold text). What is in backticks is an example. */
 export function chatReferencePieces(text: string): Array<{ text: string; conversationId?: string }> {
   const pieces: Array<{ text: string; conversationId?: string }> = [];
   let from = 0;
-  for (const match of text.matchAll(CHAT_LINKS_RE)) {
+  for (const match of text.matchAll(CHAT_LINKS_OR_CODE_RE)) {
+    if (match[2] === undefined) continue;
     if (match.index > from) pieces.push({ text: text.slice(from, match.index) });
-    pieces.push({ text: match[1]!, conversationId: match[2]! });
+    pieces.push({ text: match[1]!, conversationId: match[2] });
     from = match.index + match[0].length;
   }
   if (from < text.length) pieces.push({ text: text.slice(from) });

@@ -35,7 +35,7 @@ test("a message's references to chats are chips in its text that open them", { t
   const push = { title: "Починить пуш-уведомления", participants: [codex], metadata: { mainSessionParticipantId: codex.id } };
   await hub.createChat("conv-push", { ...push, messages: [reply(codex, "p-1", 1, "Смотрю сертификаты.")] });
   await hub.createChat("conv-ask", { title: "Спросить", participants: [claude], metadata: { mainSessionParticipantId: claude.id }, messages: [
-    reply(claude, "a-1", 2, "Это уже делают в чате **[Пуши](#chat:conv-push)** (*[пуши](#chat:conv-push)*), а не в [удалённом](#chat:conv-gone) и не в #chat:matrix.org. Пишется так: `[x](#chat:conv-push)`."),
+    reply(claude, "a-1", 2, "Это уже делают в чате **[Пуши](#chat:conv-push)** (*[пуши](#chat:conv-push)*), а не в [удалённом](#chat:conv-gone) и не в #chat:matrix.org. Пишется так: `[x](#chat:conv-push)`. **Итог (см. [Пуши](#chat:conv-push)).**"),
     { id: "u-1", role: "user", content: "[Пуши](#chat:conv-push)", status: "done", createdAt: at(3) },
     // Named before its final text, and a question whose options name another chat: they are not in its text.
     reply(claude, "a-2", 4, CHOICE, { metadata: { workedMs: 9_000, processingTranscript: { content: `${EARLIER}\n\n${CHOICE}`, capturedAt: at(4) },
@@ -53,25 +53,28 @@ test("a message's references to chats are chips in its text that open them", { t
   await app.waitFor(`Boolean(document.querySelector("#message-list .chat-link button"))`, "a chat's chip in the text");
   const title = "Починить пуш-уведомления";
   await app.evaluate(`document.querySelector(".script-post .card-row").click()`);
-  assert.deepEqual(await chips(), [title, title, title, title, title],
+  assert.deepEqual(await chips(), [title, title, title, title, title, title],
     "in bold and italic, in the User's words, in the words before the final text, and in a scheduled task's opened post");
-  const cut = () => app.evaluate(`[...document.querySelectorAll("#message-list .chat-link button > span")].filter((words) => words.scrollWidth > words.clientWidth).length`);
+  const cut = () => app.evaluate(`[...document.querySelectorAll("#message-list .chat-link button")].filter((chip) => chip.scrollWidth > chip.clientWidth).length`);
   assert.equal(await cut(), 0, "a title that fits is whole, in the User's bubble that holds only it too");
   assert.equal(await app.evaluate(`${agentText}.textContent`),
-    `Это уже делают в чате ${title} (${title}), а не в удалённом и не в #chat:matrix.org. Пишется так: [x](#chat:conv-push).`);
+    `Это уже делают в чате ${title} (${title}), а не в удалённом и не в #chat:matrix.org. Пишется так: [x](#chat:conv-push). Итог (см. ${title}).`);
+  assert.equal(await app.evaluate(`(() => { getSelection().selectAllChildren(${agentText}); const text = getSelection().toString(); getSelection().removeAllRanges(); return text; })()`),
+    await app.evaluate(`${agentText}.textContent`), "copied, the words keep their line");
   assert.deepEqual(await app.evaluate(`[...${agentText}.querySelectorAll(".chat-chip-line")].map((line) => line.textContent).filter((line) => /[(),]/.test(line))`),
-    [`(${title}),`], "the marks around a chip stay on its line");
+    [`(${title}),`, `${title}).`], "the marks around a chip stay on its line");
 
   // Renamed on another device: the chip says the new title, cut to the text's width when it is long.
   const renamed = "Пуши на iPhone приходят с задержкой: причина, исправление и проверка на телефоне";
   await hub.changeChat("conv-push", [{ type: "conversation.updated", title: renamed }]);
   await app.waitFor(`[...document.querySelectorAll("#message-list .chat-link button")].every((chip) => chip.textContent === ${JSON.stringify(renamed)})`, "the chat's new title");
-  assert.deepEqual(await app.evaluate(`[...document.querySelectorAll("#message-list .chat-chip-line")].filter((line) => {
+  assert.deepEqual(await app.evaluate(`[...document.querySelectorAll("#message-list .chat-link button")].filter((line) => {
     const words = line.closest(".used-card-body, .message-content").getBoundingClientRect();
     const box = line.getBoundingClientRect();
-    return box.width > 0 && (box.left < words.left - 1 || box.right > words.right + 1 || words.right > innerWidth);
-  }).map((line) => line.textContent)`), [], "a chip and the marks around it fit the text's width");
+    return box.width > 0 && (box.left < words.left - 1 || box.right > words.right + 8 || words.right > innerWidth);
+  }).map((line) => line.textContent)`), [], "a chip fits the text's width, but for a bracket before it");
   assert.ok(await cut() >= 4, "by cutting the title");
+  assert.equal(await app.evaluate(`(() => { const surface = document.querySelector("#timeline-screen .thread-surface"); return surface.scrollWidth <= surface.clientWidth; })()`), true, "nothing scrolls sideways");
 
   // A tap opens it, and closes the title's menu as a tap elsewhere does.
   await app.evaluate(`document.getElementById("chat-members-toggle").click()`);

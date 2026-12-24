@@ -19,16 +19,18 @@ export function chatLinkElement(conversationId, words) {
  *  desktop's ChatLink): a chip in the form of a member's mention, with the
  *  chat's title, that opens it (the User, 2026-12-24). Only its words where
  *  there is nothing to open: the chat on screen, or one that is not on this
- *  phone's list (archived, deleted). */
+ *  phone's list (archived, deleted). True when any of them changed. */
 export function syncChatLinks(root) {
   const links = root.querySelectorAll("[data-chat-link]");
-  if (!links.length) return;
+  if (!links.length) return false;
+  let changed = false;
   const here = selectedConversationId();
   const chats = new Map(loadChats().filter(function (chat) { return chat.unlisted !== true; }).map(function (chat) { return [chat.id, chat.title]; }));
   links.forEach(function (link) {
     const id = link.dataset.chatLink;
     const title = id === here ? undefined : chats.get(id);
     if (link.dataset.title === title) return;
+    changed = true;
     if (title === undefined) {
       delete link.dataset.title;
       link.textContent = link.dataset.words;
@@ -37,6 +39,7 @@ export function syncChatLinks(root) {
     link.dataset.title = title;
     link.replaceChildren(chatChip(id, title));
   });
+  return changed;
 }
 
 function chatChip(id, title) {
