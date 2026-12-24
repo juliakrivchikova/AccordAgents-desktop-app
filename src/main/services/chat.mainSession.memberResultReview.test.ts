@@ -262,6 +262,7 @@ test("a task that ends only now by an answer days old wakes nobody, unless anoth
     (storage as any).conversationIdsWithRunningRequests = async () => [storage.current.id];
     await chatParts(service).requestSettling.lookAtWaitingTasks();
     await waitFor(() => batchOf(storage.current, "second")!.status !== "running", 3000);
+    if (recentSibling) await waitFor(() => resumesOf(runs, "main-id").length > 0, 5000);
     await settle();
     assert.equal(chatParts(service).requestSettling.waitingTaskCount(), 0);
     return resumesOf(runs, "main-id").length;
