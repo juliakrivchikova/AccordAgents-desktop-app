@@ -8,6 +8,7 @@ import { stripChatControlBlocks } from "./chatControlBlocks";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import { sessionsViewLane, type SessionsViewIndex } from "./mainSession";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
+import { withChatReferenceWords } from "./markdownInline";
 import { remoteRunStreamingStartedAt } from "./remoteRunStreaming";
 import { overRunningReplies } from "./timelineBottom";
 import {
@@ -234,7 +235,7 @@ function startedNoLater(candidate: ChatMessage, current: ChatMessage): boolean {
 export function firstTextLine(text: string | undefined, maxLength = 160): string {
   const lines = stripChatControlBlocks(text ?? "").split("\n");
   for (const raw of lines) {
-    const line = raw
+    const line = withChatReferenceWords(raw)
       // Every quote mark, then a heading's or an item's ("> ## Review" reads "Review").
       .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?/, "")
       // A markdown link or image shows its text only ("[the resolution](#artifact:…)").

@@ -5,6 +5,7 @@ import {
   chatMessageVisualThreadRootId,
   chatParticipantRequestReplyRootMap
 } from "./chatParticipantRequestThreads";
+import { withChatReferenceWords } from "./markdownInline";
 import { TURN_FINISHED_NOTE_SOURCE, turnFinishedNoteOf } from "./turnFinishedNoteSource";
 import type { ChatMessage, Conversation } from "./types";
 import { urgentAlertOfMessage } from "./urgentAlerts";
@@ -124,7 +125,7 @@ export function turnFinishedNotePreview(content: string): string {
     if (!line || /^(```|~~~)/.test(line) || /^[-*_]{3,}$/.test(line)) {
       continue;
     }
-    const text = line
+    const text = withChatReferenceWords(line)
       .replace(/^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, "")
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/(\*\*|__|~~|`)/g, "")

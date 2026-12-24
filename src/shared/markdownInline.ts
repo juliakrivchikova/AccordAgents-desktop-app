@@ -6,6 +6,7 @@ export type MarkdownInlineNode =
   | { type: "mention"; handle: string }
   | { type: "messageLink"; messageId: string; label?: string }
   | { type: "artifactLink"; artifactId: string; label?: string }
+  | { type: "chatLink"; conversationId: string; label: string }
   | { type: "fileLink"; path: string; label: string; line?: number; column?: number }
   | { type: "externalLink"; url: string; label: string };
 
@@ -26,6 +27,15 @@ const BARE_MESSAGE_RE = new RegExp(`#msg:(${MESSAGE_ID_RE_SOURCE})`, "y");
 const ARTIFACT_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(#artifact:(${MESSAGE_ID_RE_SOURCE})\\)`, "y");
 const ARTIFACT_URI_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(artifact:\\/\\/(${MESSAGE_ID_RE_SOURCE})\\)`, "iy");
 const BARE_ARTIFACT_RE = new RegExp(`#artifact:(${MESSAGE_ID_RE_SOURCE})`, "y");
+// Another chat: `[label](#chat:<conversationId>)`, never a bare id: "#chat:x"
+// alone may be anything (a Matrix room, a part of an address). The text keeps
+// the words; the chat is opened from the card under the reply
+// (chatReferencesOf). A label is often a chat's title, which may hold brackets
+// of its own, or only a closing one. (Bounded, so a long line of brackets is
+// not read to its end from each of them.)
+const CHAT_LINK_RE_SOURCE = `\\[((?:[^\\[\\]\\n]|\\[[^\\[\\]\\n]*\\]|\\](?!\\()){1,300})\\]\\(#chat:(${MESSAGE_ID_RE_SOURCE})\\)`;
+const CHAT_LINK_RE = new RegExp(CHAT_LINK_RE_SOURCE, "y");
+const CHAT_LINKS_RE = new RegExp(CHAT_LINK_RE_SOURCE, "g");
 const MARKDOWN_EXTERNAL_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/iy;
 const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
 const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
@@ -153,6 +163,12 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
         index += artifactUriLink[0].length;
         continue;
       }
+      const chatLink = matchAt(CHAT_LINK_RE, text, index);
+      if (chatLink) {
+        nodes.push({ type: "chatLink", conversationId: chatLink[2], label: chatLink[1] });
+        index += chatLink[0].length;
+        continue;
+      }
       const fileLink = matchAt(MARKDOWN_FILE_LINK_RE, text, index);
       if (fileLink) {
         const target = parseFileLinkTarget(fileLink[2]);
@@ -236,6 +252,7 @@ function inlineNodeText(node: MarkdownInlineNode): string {
       return node.label ?? "↳ message";
     case "artifactLink":
       return node.label ?? "artifact";
+    case "chatLink":
     case "fileLink":
     case "externalLink":
       return node.label;
@@ -243,6 +260,13 @@ function inlineNodeText(node: MarkdownInlineNode): string {
 }
 
 /** The sticky `pattern` matched where the parse stands. */
+/** A text with its references to chats as their words, where its markdown is
+ *  not drawn (a preview's line, the phone's bold text): a chat's id says
+ *  nothing there. */
+export function withChatReferenceWords(text: string): string {
+  return text.includes("](#chat:") ? text.replace(CHAT_LINKS_RE, "$1") : text;
+}
+
 function matchAt(pattern: RegExp, text: string, index: number): RegExpExecArray | null {
   pattern.lastIndex = index;
   return pattern.exec(text);

@@ -1,6 +1,6 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { parseInlineCodeFileLinkTarget, parseMarkdownInline, type MarkdownInlineNode } from "../../../shared/markdownInline";
-import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "./markdown-blocks";
+import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "../../../shared/markdownBlocks";
 import { FileLink } from "./local-file-link";
 import { useChatSessionsLinks, type ChatSessionsLinks } from "../chat/chat-sessions-links";
 import { CopyButton } from "../primitives";
@@ -186,6 +186,10 @@ function renderInlineNode(node: MarkdownInlineNode, key: string): ReactNode {
   }
   if (node.type === "artifactLink") {
     return <ArtifactLink key={key} artifactId={node.artifactId} label={node.label} />;
+  }
+  if (node.type === "chatLink") {
+    // Plain words: the card under the reply opens the chat (chat-link-cards.tsx).
+    return node.label;
   }
   if (node.type === "fileLink") {
     return <FileLink key={key} path={node.path} label={node.label} line={node.line} column={node.column} />;

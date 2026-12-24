@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { markdownBlocks, type MarkdownBlock } from "./markdown-blocks";
+import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
 
 // Each of these lines once made markdownBlocks add empty paragraphs forever, so
 // the window hung and its renderer ran out of memory (Sentry

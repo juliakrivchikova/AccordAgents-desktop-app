@@ -1,4 +1,4 @@
-# Messages between chats, and chats an agent starts
+# Messages between chats, chats an agent starts, and references to a chat
 
 Two tools of members (approved by the User on 2026-12-23): one writes to a
 member of another chat of the same project, the other starts a new chat. The
@@ -74,3 +74,26 @@ silence.
 - 60 messages an hour from one member to one member of another chat.
 - 20 new chats an hour from one main session, and 3 chats in a row that
   started one another without the User or a scheduled task in between.
+
+## A reference to another chat in a message
+
+Approved by the User on 2026-12-24. An agent that mentions another chat writes
+`[title](#chat:<conversationId>)`; the User reads the title as plain words and
+gets, under the reply, a card that opens that chat.
+
+- Agents are told only that the reference exists and how it is written
+  (`CHAT_REFERENCE_SYNTAX`, at the end of the descriptions of `app_chat_search`
+  and `app_chat_create`, the tools that hand out a chat's id). No instruction
+  tells them when to refer to a chat, to look for one, or to send the User
+  there: the User asked for none.
+- The card has the form of an artifact's note: the provider of the chat's main
+  session, the chat's title as it is now, "Chat", and Open chat. One card per
+  chat, in the order the reply names them, whether in its final text, in a post
+  or in the words its turn wrote earlier; what is in code is no reference
+  (`chatReferencesOf`). An id without a title (`#chat:<id>`) stays as written.
+- No card, only the words, for the chat on screen, a chat this device does not
+  have (deleted, or never there), a reply still being written, and what is not
+  a member's reply: the User's own messages, a message from another chat or
+  the first one of a chat an agent started, a scheduled task's post.
+- The desktop lists archived chats too and opens them. The phone's list has no
+  archived chats, so a reference to one is only words there.

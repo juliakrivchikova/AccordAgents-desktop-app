@@ -4,7 +4,7 @@ import { artifactLinkElement } from "../chat/artifactView.js";
 
 // One test per kind of list item, used both to start a list and to end a
 // paragraph: a line that ends a paragraph always starts another block, so the
-// parse always moves on (as the desktop's markdown-blocks.ts). `s` lets an
+// parse always moves on (as the desktop's markdownBlocks.ts). `s` lets an
 // item hold a line separator.
 const UNORDERED_ITEM_RE = /^\s*[-*]\s+(.+)$/s;
 const ORDERED_ITEM_RE = /^\s*\d+[.)]\s+(.+)$/s;
@@ -268,7 +268,7 @@ function appendInlineMarkdown(parent, text) {
 }
 
 function appendInlineLine(parent, source) {
-  const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*([^*]+)\*|\[([^\]\n]+)\]\((?:#artifact:|artifact:\/\/)([A-Za-z0-9][\w-]*)\)|#artifact:([A-Za-z0-9][\w-]*))/g;
+  const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*([^*]+)\*|\[([^\]\n]+)\]\((?:#artifact:|artifact:\/\/)([A-Za-z0-9][\w-]*)\)|#artifact:([A-Za-z0-9][\w-]*)|\[((?:[^[\]\n]|\[[^[\]\n]*\]|\](?!\()){1,300})\]\(#chat:[A-Za-z0-9][\w-]*\))/g;
   let cursor = 0;
   let match;
   while ((match = pattern.exec(source)) !== null) {
@@ -297,7 +297,7 @@ function appendInlineLine(parent, source) {
       }
     } else if (match[3] !== undefined) {
       const strong = document.createElement("strong");
-      appendPlainText(strong, match[3]);
+      appendPlainText(strong, withChatLinkWords(match[3]));
       parent.append(strong);
     } else if (match[4] !== undefined && match[5] !== undefined) {
       const anchor = document.createElement("a");
@@ -308,14 +308,25 @@ function appendInlineLine(parent, source) {
       parent.append(anchor);
     } else if (match[6] !== undefined) {
       const em = document.createElement("em");
-      appendPlainText(em, match[6]);
+      appendPlainText(em, withChatLinkWords(match[6]));
       parent.append(em);
+    } else if (match[10] !== undefined) {
+      // Another chat: plain words, the card under the reply opens it
+      // (chatLinkCards.js).
+      appendPlainText(parent, match[10]);
     } else {
       parent.append(artifactLinkElement(match[8] || match[9], match[7]));
     }
     cursor = pattern.lastIndex;
   }
   appendPlainText(parent, source.slice(cursor));
+}
+
+/** Bold or italic text, whose own tokens are not read, with a reference to
+ *  another chat as its words. */
+function withChatLinkWords(text) {
+  const shared = self.AccordMobileShared;
+  return shared && typeof shared.withChatReferenceWords === "function" ? shared.withChatReferenceWords(text) : text;
 }
 
 /** What a member's message shows. The desktop hides the control blocks it

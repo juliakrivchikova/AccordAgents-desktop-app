@@ -3,7 +3,7 @@ import test from "node:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import type { ReviewProgress } from "../../../shared/types";
-import { markdownBlocks } from "../content/markdown-blocks";
+import { markdownBlocks } from "../../../shared/markdownBlocks";
 import { chatThinkingRows, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-progress";
 import {
   useStableChatMessageActions,

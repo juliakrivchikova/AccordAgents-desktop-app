@@ -3,6 +3,7 @@ import { accordClosedLaunchOf, accordLineElement, accordLineSignatureOf } from "
 import { nowIso } from "../base/bytes.js";
 import { cardsForMessage, noteProgressOf, syncAnsweredCards, turnCardsOf } from "../cards/cardRows.js";
 import { artifactNoteCardElement, artifactNoteCardForEntry } from "./artifactNotes.js";
+import { chatLinksSignature, syncChatLinkCards } from "./chatLinkCards.js";
 import { setOpenThreadRootId } from "./chatScroll.js";
 import { finishedNoteCardElement, finishedNoteOfEntry } from "./finishedNoteCard.js";
 import { classicLineOnly, classicThinking, liveOrderOf, syncLiveSteps } from "./liveSteps.js";
@@ -74,6 +75,8 @@ export function messageRowSignature(entry) {
     scaffolding: entry.scaffolding,
     content: entry.content,
     interimPosts: interimPostsSignature(entry) || undefined,
+    // A chat it refers to renamed, or gone from the list.
+    chatLinks: chatLinksSignature(entry) || undefined,
     // The sessions view draws a mention as its member's chip (logo and
     // task title): a row that mentions someone is drawn again when who
     // they are changes, or its chip keeps an old title.
@@ -515,6 +518,7 @@ function createMessageRow(entry) {
     syncInterimPosts(copy, content, order ? NO_POSTS : entry);
     syncSessionsWorking(copy, meta, entry, sessionsHeldForUser(entry));
     syncLiveSteps(copy, meta, entry);
+    syncChatLinkCards(copy, content, entry);
     renderAttachmentsInto(attachmentsNodeFor(copy), entry);
     syncAnsweredCards(copy, entry);
     item.append(avatar, copy);
@@ -686,6 +690,7 @@ export function updateMessageRow(item, entry) {
     // Its "Worked for …" (and the tasks its turn gave): a reply that
     // finished on screen gets it as a new row has it.
     if (content.parentElement) syncSessionsWorked(content.parentElement, meta, content, entry);
+    if (content.parentElement) syncChatLinkCards(content.parentElement, content, entry);
     renderAttachmentsInto(attachmentsNodeFor(content.parentElement || item), entry);
     // A question answered while its row is on screen keeps its card there.
     syncAnsweredCards(content.parentElement || item, entry);
