@@ -35,5 +35,5 @@ export function markStoppedByQuit(message: ChatMessage, recovery: boolean, writt
     // screen when interrupted; only a reply with nothing in it says so.
     message.content = written?.trim() ? written : INTERRUPTED_REPLY_TEXT;
   }
-  message.metadata = { ...message.metadata, terminalReason: "user-stopped" };
+  message.metadata = { ...message.metadata, terminalReason: "user-stopped", endedByQuit: true };
 }

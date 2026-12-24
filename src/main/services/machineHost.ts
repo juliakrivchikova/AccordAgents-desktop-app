@@ -420,28 +420,29 @@ export class MachineHostService {
     return Boolean(this.desktopDeviceId);
   }
 
-  /** All work of this runtime: members running, scripts that keep it awake,
-   *  and anything it wrote that the server has not taken yet. */
-  async hasWorkForIdleStop(options: { countKeepAwake?: boolean; countScripts?: boolean } = {}): Promise<boolean> {
-    // An enabled scheduled script must find the machine awake at its next
-    // due time. This vetoes idle stop only; it is not a run, so the desktop's
-    // update gate (hello run ids) does not wait for it, nor does a restart.
-    if ((options.countKeepAwake !== false && this.options.scripts?.keepsHostAwake()) || this.options.maintenance?.busy()) return true;
-    // A task running now is work, whatever its schedule: a restart for an
-    // update does not cut it off (it asks without, to hold new runs).
-    if (options.countScripts !== false && this.options.scripts?.running?.()) return true;
+  async hasWorkForIdleStop(): Promise<boolean> { return Boolean(await this.workGoingOn()); }
+
+  /** What work of this runtime goes on, if any: members running, scripts that
+   *  keep it awake, and anything it wrote that the server has not taken yet.
+   *  A restart does not wait for what the next start takes up as it stands: its
+   *  scripts (it holds new runs itself), and a task whose member waits, its
+   *  turn over, on its own requests. */
+  async workGoingOn(forRestart = false): Promise<string | undefined> {
+    if (this.options.maintenance?.busy()) return "maintenance";
+    // An enabled scheduled script must find the machine awake at its next due time.
+    if (!forRestart && (this.options.scripts?.keepsHostAwake() || this.options.scripts?.running?.())) return "scripts";
     // A desktop's hold (an update about to run) keeps it on, as the update's
     // own maintenance does: a turn it turned down meanwhile is taken when the
     // hold ends, and other programs on the instance see it busy.
-    if (this.closed || this.draining || this.held() || this.declinedWhileFenced || this.approvalExecutor.hasActiveWork() || this.choiceExecutor.hasActiveWork() ||
-        this.mentionExecutor.hasActiveWork() || (this.chat.activeParticipantRuns?.().length ?? 0) > 0 || (this.chat.liveRunIds?.().length ?? 0) > 0 ||
-        // A turn taken from the server that has not become a run yet.
-        (this.chat.serverTurnsStarting?.() ?? 0) > 0 ||
-        // A task this machine wrote whose member waits on its own requests:
-        // its answer ends it here (RequestSettling), as a runner would.
-        (this.chat.requestSettling?.waitingTaskCount() ?? 0) > 0) return true;
+    if (this.closed || this.draining || this.held() || this.declinedWhileFenced) return "held";
+    if (this.approvalExecutor.hasActiveWork() || this.choiceExecutor.hasActiveWork() || this.mentionExecutor.hasActiveWork()) return "answers";
+    if (this.chat.activeParticipantRuns?.().length || this.chat.liveRunIds?.().length) return "runs";
+    // A turn taken from the server that has not become a run yet.
+    if (this.chat.serverTurnsStarting?.()) return "turns starting";
+    // Its answer ends a waiting task here (RequestSettling), as a runner would.
+    if (!forRestart && this.chat.requestSettling?.waitingTaskCount()) return "waiting tasks";
     const unsent = await this.options.unsentServerWrites?.().catch(() => ({ queued: 1 }));
-    return (unsent?.queued ?? 0) > 0;
+    return unsent?.queued ? "unsent writes" : undefined;
   }
 
   /** Fences new work, then lets the idle stop commit only if nothing came in
