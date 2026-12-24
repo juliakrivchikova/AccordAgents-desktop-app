@@ -327,12 +327,6 @@
   font-size: 13px;
 }
 
-.task-start {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-}
-
 /* Its cards inside the one amber box: no frame or background of their own,
    a hairline between two (mockup v5, 02; the User, 2026-12-02). */
 .task-cards {

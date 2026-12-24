@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { checklistOrderNotKept } from "../../../shared/taskChecklist";
 import type {
-  HubTasksRequest, TaskListQuery, TaskListValue, TaskRecord, TaskResult, TaskUpdateRequest, TasksUpdatedEvent
+  HubTasksRequest, TaskBoard, TaskListQuery, TaskListValue, TaskRecord, TaskResult, TaskUpdateRequest, TasksUpdatedEvent
 } from "../../../shared/tasks";
 
 /** Windows of this app showing tasks: the computer asks the server for
@@ -61,12 +61,13 @@ function olderThanShown<T>(shown: { key?: string; value?: T }, asked: string, ne
 /** One read kept current: answers to an older read (another chat, another
  *  task) are dropped, and the last value stays on screen while the next is
  *  read (no flicker). `key` undefined reads nothing. With `newer`, a value
- *  older than the one shown (an answer that came late) is dropped too. */
+ *  older than the one shown (an answer that came late) is dropped too.
+ *  `set` shows a value got another way, unless another key is read by now. */
 export function useTasksRead<T>(
   key: string | undefined,
   read: () => Promise<TaskResult<T>>,
   newer?: (next: T, shown: T) => boolean
-): Loaded<T> & { set: (value: T) => void } {
+): Loaded<T> & { set: (key: string, value: T) => void } {
   const [state, setState] = useState<{ key?: string; value?: T; error?: string }>({});
   const readRef = useRef(read);
   readRef.current = read;
@@ -89,9 +90,8 @@ export function useTasksRead<T>(
     reload();
   }, [key, reload]);
   useTasksUpdates(key !== undefined, reload);
-  const set = useCallback((value: T) => {
-    const asked = current.current.key;
-    if (asked !== undefined) setState((before) => (olderThanShown(before, asked, value, newerRef.current) ? before : { key: asked, value }));
+  const set = useCallback((asked: string, value: T) => {
+    if (current.current.key === asked) setState((before) => (olderThanShown(before, asked, value, newerRef.current) ? before : { key: asked, value }));
   }, []);
   // A value read for another key is never shown for this one.
   const mine = state.key === key;
@@ -108,10 +108,17 @@ export function useTaskList(query: (TaskListQuery & { project: string }) | undef
 /** What a change of the User's to a task sets (TaskUpdateRequest less its ids). */
 export type TaskChange = Omit<TaskUpdateRequest, "requestId" | "taskId">;
 
+/** A text of a task the User writes over: refused with why, or with the text
+ *  as it is by now when someone else changed that very text. */
+export type TaskTextRefusal = { why: string } | { now: string };
+
 export interface TaskRecordState extends Loaded<TaskRecord> {
   /** Sends a change; the task as the server keeps it comes back. A refused
    *  change says why (a conflict shows the task as it is now). */
   update: (change: TaskChange) => Promise<string | undefined>;
+  /** Writes `text` over the text the User saw. Another change of the task
+   *  does not stop it; one of this text does, and is not written over. */
+  rewrite: (field: "title" | "notes", seen: string, text: string) => Promise<TaskTextRefusal | undefined>;
 }
 
 /** One task in full (notes, plan, history), as the User reads and changes it. */
@@ -119,19 +126,37 @@ export function useTaskRecord(taskId: string | undefined): TaskRecordState {
   // Answers to quick changes can come in any order: one older than the task
   // shown is not shown over it (live state changes keep its version).
   const loaded = useTasksRead<TaskRecord>(taskId, () => tasksRequest<TaskRecord>({ action: "read", taskId: taskId! }),
-    (next, shown) => next.id !== shown.id || next.version >= shown.version);
+    (next, shown) => next.version >= shown.version);
   const { set } = loaded;
+  const send = useCallback(async (id: string, change: TaskChange): Promise<TaskResult<TaskRecord>> => {
+    const result = await tasksRequest<TaskRecord>({ action: "update", requestId: crypto.randomUUID(), taskId: id, ...change });
+    const now = result.ok ? result.value : taskOf(id, result.error.current);
+    if (now) set(id, now);
+    return result;
+  }, [set]);
   const update = useCallback(async (change: TaskChange): Promise<string | undefined> => {
     if (!taskId) return "No task is open.";
-    const result = await tasksRequest<TaskRecord>({ action: "update", requestId: crypto.randomUUID(), taskId, ...change });
-    if (result.ok) {
-      set(result.value);
-      // A server from before places for items took the change and left them out.
-      return checklistOrderNotKept(change.checklist, result.value.checklist) ? "Your server is older than moving checklist items; it keeps them once it updates." : undefined;
+    const result = await send(taskId, change);
+    if (!result.ok) return result.error.message;
+    // A server from before places for items took the change and left them out.
+    return checklistOrderNotKept(change.checklist, result.value.checklist) ? "Your server is older than moving checklist items; it keeps them once it updates." : undefined;
+  }, [send, taskId]);
+  const rewrite: TaskRecordState["rewrite"] = async (field, seen, text) => {
+    if (!loaded.value) return { why: "No task is open." };
+    let task: TaskRecord = loaded.value;
+    while (task[field] === seen) {
+      const result: TaskResult<TaskRecord> = await send(task.id, { [field]: text, baseVersion: task.version });
+      if (result.ok) return undefined;
+      const now: TaskRecord | undefined = result.error.code === "conflict" ? taskOf(task.id, result.error.current) : undefined;
+      if (!now || now.version <= task.version) return { why: result.error.message };
+      task = now;
     }
-    const current = result.error.current;
-    if (current && "id" in current && current.id === taskId) set(current);
-    return result.error.message;
-  }, [set, taskId]);
-  return { value: loaded.value, error: loaded.error, reload: loaded.reload, update };
+    return { now: task[field] };
+  };
+  return { value: loaded.value, error: loaded.error, reload: loaded.reload, update, rewrite };
+}
+
+/** The task a refusal gives as it is now, when it is this one. */
+function taskOf(id: string, current: TaskRecord | TaskBoard | undefined): TaskRecord | undefined {
+  return current && "id" in current && current.id === id ? current : undefined;
 }

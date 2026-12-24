@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 
 export type PanelMotion = "opening" | "closing";
 
-/** The slides' lengths: --ui-duration-slow and --ui-duration-base (app-theme.css). */
-const PANEL_MOTION_MS: Record<PanelMotion, number> = { opening: 200, closing: 160 };
+/** The slides' lengths: --ui-duration-slow and --ui-duration-base (app-theme.css).
+ *  Kept here as well: a built app's CSS says them in seconds (".2s"). */
+export const PANEL_MOTION_MS: Record<PanelMotion, number> = { opening: 200, closing: 160 };
 
-const prefersReducedMotion = (): boolean =>
+export const prefersReducedMotion = (): boolean =>
   typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**

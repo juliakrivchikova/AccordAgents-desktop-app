@@ -148,8 +148,9 @@ export function taskStatus(
   }
   if (session) return { tone: session.tone, label: session.label, ...withDetail(session.detail) };
   if (kind === "backlog") return { tone: "quiet", label: "Not started" };
-  if (!task.assignee) return { tone: "quiet", label: "No assignee" };
+  // Also why it has no assignee ("Chat archived").
   if (task.columnNote) return { tone: "quiet", label: task.columnNote, ...withDetail(elapsed(task.columnAt, nowMs)) };
+  if (!task.assignee) return { tone: "quiet", label: "No assignee" };
   // Paused: how long it has waited there (mockup v5, "Paused 6d").
   if (kind === "paused") {
     const paused = elapsed(task.columnAt, nowMs);
@@ -208,7 +209,7 @@ function withDetail(detail: string | undefined): { detail?: string } {
 }
 
 /** What needs her first: a wait for her answer, background work that stopped. */
-const TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, stopped: 0, run: 1, background: 2, quiet: 3 };
+export const TASK_TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, stopped: 0, run: 1, background: 2, quiet: 3 };
 
 /** A chat's tasks as its side panel lists them: the open ones (waiting for
  *  her first, then those at work, then by the board's column order, the
@@ -221,7 +222,7 @@ export function chatTaskGroups<T extends Pick<TaskSummary, "id" | "column" | "up
   const place = new Map(board.columns.map((column, index) => [column.id, index]));
   const open = tasks.filter((task) => task.labels.columnKind !== "done");
   const closed = tasks.filter((task) => task.labels.columnKind === "done");
-  const tones = new Map(open.map((task) => [task.id, TONE_ORDER[tone(task)]]));
+  const tones = new Map(open.map((task) => [task.id, TASK_TONE_ORDER[tone(task)]]));
   open.sort((left, right) =>
     (tones.get(left.id) ?? 3) - (tones.get(right.id) ?? 3)
     || (place.get(left.column) ?? 99) - (place.get(right.column) ?? 99)

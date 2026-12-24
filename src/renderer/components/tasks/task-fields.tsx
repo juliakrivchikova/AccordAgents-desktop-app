@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import { Input } from "@/components/ui/input";
-import { movesIntoDone, openChecklistCount, openChecklistLabel } from "../../../shared/taskChecklist";
-import type { TaskBoard, TaskField, TaskFieldValue, TaskRecord } from "../../../shared/tasks";
+import { checklistHold } from "../../../shared/taskChecklist";
+import type { TaskBoard, TaskColumn, TaskField, TaskFieldValue, TaskRecord, TaskSummary } from "../../../shared/tasks";
 import { AppSelect, type AppSelectOption } from "../primitives";
 import type { TaskChange } from "./use-tasks";
 
@@ -11,7 +12,7 @@ export type TaskUpdate = (change: TaskChange) => Promise<string | undefined>;
 
 /** A select that shows the new value at once (the press shows through the
  *  control itself) until the server answers; a refusal puts the old one back. */
-const TaskSelect = (props: {
+export const TaskSelect = (props: {
   value: string;
   options: AppSelectOption[];
   placeholder: string;
@@ -22,9 +23,10 @@ const TaskSelect = (props: {
 }): JSX.Element => {
   const [shown, setShown] = useState<string>();
   const pick = (value: string): void => {
-    if (value === props.value) return;
+    if (value === (shown ?? props.value)) return;
     setShown(value);
-    void props.onChange(value).finally(() => setShown(undefined));
+    // Another picked meanwhile stays shown until its own answer.
+    void props.onChange(value).finally(() => setShown((now) => now === value ? undefined : now));
   };
   return (
     <AppSelect
@@ -41,35 +43,39 @@ const TaskSelect = (props: {
   );
 };
 
-/** The task's type and column, as pickers under its title. A done column
- *  cannot be picked while its checklist has items open (the User,
- *  2026-12-03; the server refuses it too): it says how many. */
-export const TaskPickers = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => {
-  const open = openChecklistCount(props.task.checklistProgress);
-  const from = props.board.columns.find((column) => column.id === props.task.column)?.kind;
-  const held = (kind: string): Partial<AppSelectOption> => open && movesIntoDone(from, kind) ? { disabled: true, hint: openChecklistLabel(open) } : {};
-  return (
-    <div className="task-pickers">
-      <TaskSelect
-        value={props.task.type ?? ""}
-        // Every task has a type; one made before that shows the picker empty.
-        options={props.board.types.map((type) => ({ value: type.id, label: type.name }))}
-        placeholder="Type"
-        ariaLabel="Type"
-        testId="task-type"
-        onChange={(value) => props.update({ type: value })}
-      />
-      <TaskSelect
-        value={props.task.column}
-        options={props.board.columns.map((column) => ({ value: column.id, label: column.name, ...held(column.kind) }))}
-        placeholder="Column"
-        ariaLabel="Column"
-        testId="task-column"
-        onChange={(value) => props.update({ column: value })}
-      />
-    </div>
-  );
-};
+/** The board's columns to pick for a task. A done column cannot be picked
+ *  while its checklist has items open (the User, 2026-12-03; the server
+ *  refuses it too): it says how many. */
+export function taskColumnOptions(task: TaskSummary, board: TaskBoard, iconOf?: (column: TaskColumn) => ReactNode): AppSelectOption[] {
+  const from = board.columns.find((column) => column.id === task.column)?.kind;
+  return board.columns.map((column) => {
+    const hint = checklistHold(task.checklistProgress, from, column.kind);
+    return { value: column.id, label: column.name, ...(iconOf ? { icon: iconOf(column) } : {}), ...(hint ? { disabled: true, hint } : {}) };
+  });
+}
+
+/** The task's type and column, as pickers under its title. */
+export const TaskPickers = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => (
+  <div className="task-pickers">
+    <TaskSelect
+      value={props.task.type ?? ""}
+      // Every task has a type; one made before that shows the picker empty.
+      options={props.board.types.map((type) => ({ value: type.id, label: type.name }))}
+      placeholder="Type"
+      ariaLabel="Type"
+      testId="task-type"
+      onChange={(value) => props.update({ type: value })}
+    />
+    <TaskSelect
+      value={props.task.column}
+      options={taskColumnOptions(props.task, props.board)}
+      placeholder="Column"
+      ariaLabel="Column"
+      testId="task-column"
+      onChange={(value) => props.update({ column: value })}
+    />
+  </div>
+);
 
 /** Priority, then the board's own fields, one row each. */
 export const TaskFieldGrid = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => {
@@ -95,7 +101,7 @@ export const TaskFieldGrid = (props: { task: TaskRecord; board: TaskBoard; updat
   );
 };
 
-const TaskFieldRow = (props: { field: TaskField; value: TaskFieldValue | undefined; update: TaskUpdate }): JSX.Element => {
+export const TaskFieldRow = (props: { field: TaskField; value: TaskFieldValue | undefined; update: TaskUpdate }): JSX.Element => {
   const { field } = props;
   const set = (value: TaskFieldValue | null): Promise<string | undefined> => props.update({ fields: { [field.id]: value } });
   return (
@@ -118,35 +124,53 @@ const TaskFieldRow = (props: { field: TaskField; value: TaskFieldValue | undefin
   );
 };
 
-/** A number or text field: written when it loses focus or on Enter. */
-const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undefined; onCommit: (value: TaskFieldValue | null) => Promise<unknown> }): JSX.Element => {
+type TaskFieldCommit = (value: TaskFieldValue | null) => Promise<string | undefined>;
+
+/** A number or text field: written when it loses focus or on Enter; one
+ *  refused shows the value kept again. */
+const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undefined; onCommit: TaskFieldCommit }): JSX.Element => {
   const saved = props.value === undefined ? "" : String(props.value);
-  const [draft, setDraft] = useState(saved);
+  /** What is typed, until the server has answered it. */
+  const [draft, setDraft] = useState<string>();
+  /** The text on its way to the server, over the one saved. */
+  const sending = useRef<string>();
   // Escape leaves the field as it was: the blur that follows writes nothing.
   const cancelled = useRef(false);
-  useEffect(() => setDraft(saved), [saved]);
+  const send = async (text: string, value: TaskFieldValue | null): Promise<void> => {
+    sending.current = text;
+    await props.onCommit(value);
+    if (sending.current === text) sending.current = undefined;
+    // Typed in again meanwhile, it keeps the newer text.
+    setDraft((now) => now?.trim() === text ? undefined : now);
+  };
   const commit = (): void => {
     if (cancelled.current) {
       cancelled.current = false;
-      setDraft(saved);
+      setDraft(undefined);
       return;
     }
+    if (draft === undefined) return;
     const text = draft.trim();
-    if (text === saved) return;
+    if (text === sending.current) return;
+    if (text === saved && sending.current === undefined) {
+      setDraft(undefined);
+      return;
+    }
     if (!text) {
-      void props.onCommit(null);
+      void send(text, null);
       return;
     }
     if (props.field.kind === "number") {
       const number = Number(text);
       if (!Number.isFinite(number)) {
-        setDraft(saved);
+        toast.error(`"${text}" is not a number.`);
+        setDraft(undefined);
         return;
       }
-      void props.onCommit(number);
+      void send(text, number);
       return;
     }
-    void props.onCommit(text);
+    void send(text, text);
   };
   return (
     <Input
@@ -154,7 +178,7 @@ const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undef
       className="task-field-input h-6.5 max-w-55 border-transparent bg-transparent px-1.5 hover:bg-ui-row-hover focus-visible:border-ui-border focus-visible:bg-ui-bg"
       inputMode={props.field.kind === "number" ? "decimal" : undefined}
       aria-label={props.field.name}
-      value={draft}
+      value={draft ?? saved}
       placeholder="—"
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}

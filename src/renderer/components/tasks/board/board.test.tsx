@@ -7,11 +7,17 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
 import { BoardColumns } from "./board-columns";
+import { boardLanes } from "./board-lanes";
+import { joinProjectLists } from "./board-projects";
+import { DEFAULT_VIEW } from "./board-view";
 import { taskStartMessage } from "./start-task";
 import { TasksBoardApp } from "./tasks-board-app";
 import { boardTargetFromHash, boardTaskLive, isTasksBoardPage } from "./use-board";
 
 const noop = (): void => undefined;
+// The kit's tabs animate with it.
+globalThis.requestAnimationFrame ??= (callback: FrameRequestCallback): number => setTimeout(() => callback(Date.now()), 0) as unknown as number;
+globalThis.cancelAnimationFrame ??= (handle: number): void => clearTimeout(handle);
 const board = { ...defaultTaskBoard("/work/app"), fields: [
   { id: "size", name: "Size", kind: "list" as const, values: ["S", "M"], onCards: true },
   { id: "points", name: "Story points", kind: "list" as const, values: ["1", "8"], onCards: true }
@@ -65,16 +71,18 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
   const tasks: TaskSummary[] = [
     summary("backlog-1", { title: "Board on the phone", type: "feature", priority: "minor", fields: { size: "M", points: "8" }, labels: { column: "Backlog", columnKind: "backlog", type: "Feature", priority: "Minor", fields: { Size: "M", "Story points": "8" } } }),
     summary("waiting-1", { column: "blocked", conversationId: "chat-1", assignee: { participantId: "p-nora", handle: "nora" },
-      live: { state: "waiting", since: "2026-12-02T09:30:00.000Z" }, progress: { done: 3, total: 7 },
+      live: { state: "waiting", since: "2026-12-02T09:30:00.000Z" }, progress: { done: 3, total: 7 }, checklistProgress: { done: 1, total: 2 }, columnNote: "Needs the API key",
       labels: { column: "Blocked", columnKind: "blocked", type: "Bug", priority: "Critical", priorityRed: true } }),
     summary("done-1", { column: "done", labels: { column: "Done", columnKind: "done", type: "Bug" } })
   ];
   const calls: string[] = [];
+  const limits: number[] = [];
   const record = (id: string): TaskRecord => ({ ...tasks.find((task) => task.id === id)!, notes: "", history: [] });
   (window as unknown as { consensus: unknown }).consensus = {
     tasksRequest: async (request: HubTasksRequest) => {
       calls.push(request.action === "update" ? `update ${String((request as { chat?: string }).chat)} ${String((request as { startOpen?: boolean }).startOpen)}` : request.action);
       if (request.action === "projects") return { ok: true, value: { projects: [{ project: "/work/app", open: 2, waiting: 1 }] } };
+      if (request.action === "list") limits.push(request.doneLimit ?? 0);
       if (request.action === "list") return { ok: true, value: { board, tasks, doneTotals: { done: 9 } } satisfies TaskListValue };
       if (request.action === "read") return { ok: true, value: record(request.taskId) };
       return { ok: true, value: record("backlog-1") };
@@ -105,12 +113,22 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
     assert.deepEqual(columns.map((column) => column.dataset.columnId), board.columns.map((column) => column.id));
     const blocked = columns.find((column) => column.dataset.columnId === "blocked")!;
     const waiting = blocked.querySelector<HTMLElement>("[data-testid=tasks-board-card]")!;
-    assert.ok(waiting.classList.contains("is-waiting"), "a yellow edge");
-    assert.match(waiting.textContent ?? "", /BugCriticalWaits for answer.*Задачи и доска3\/7/);
-    assert.match(host.querySelector("[data-column-id=backlog]")?.textContent ?? "", /Board on the phoneFeatureMinorM8 ptsNot started/, "story points with their unit");
+    // What a card's marks and short values say in full.
+    const said = (card: Element) => [...card.querySelectorAll("[aria-label]")].map((mark) => mark.getAttribute("aria-label"));
+    assert.equal(waiting.dataset.tone, "wait", "marked as waiting for the User");
+    for (const mark of ["Critical", "Plan: 3 of 7 steps done", "Checklist: 1 of 2 items done"]) assert.ok(said(waiting).includes(mark), mark);
+    for (const words of ["nora", "Bug", "3/7", "1/2"]) assert.ok(waiting.textContent?.includes(words), words);
+    assert.match(waiting.querySelector("[data-tone=wait]")?.textContent ?? "", /^Waits for answer.*Needs the API key$/, "how its agent is doing, and why it stands there");
+    const phone = host.querySelector<HTMLElement>("[data-task-id=backlog-1]")!;
+    for (const mark of ["Minor", "No assignee", "Size: M", "Story points: 8 pts"]) assert.ok(said(phone).includes(mark), mark);
+    for (const words of ["Board on the phone", "Feature", "8 pts"]) assert.ok(phone.textContent?.includes(words), words);
+    assert.equal(phone.querySelector("[data-tone]"), null, "nobody on it yet: nothing to say of an agent");
     const done = host.querySelector<HTMLElement>("[data-column-id=done]")!;
     assert.match(done.textContent ?? "", /Done9/);
-    assert.equal(done.querySelector("[data-testid=tasks-board-show-more]")?.textContent, "Show 8 more");
+    const more = done.querySelector<HTMLButtonElement>("[data-testid=tasks-board-show-more]")!;
+    assert.match(more.textContent ?? "", /\b8\b/, "as many as are not listed");
+    await act(async () => more.click());
+    assert.ok(limits.at(-1)! > limits[0]!, "asks for more of them");
     await act(async () => {
       host.querySelector<HTMLButtonElement>("[data-task-id=backlog-1]")!.click();
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -134,14 +152,15 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
 
 test("a task opened in the drawer comes into sight on the board, and stays there as the board narrows, never against the User's scrolling", async () => {
   assert.equal((globalThis as { ACCORD_RENDERER_JSDOM?: boolean }).ACCORD_RENDERER_JSDOM, true, "run with scripts/renderer-jsdom-setup.mjs");
-  let resized = noop;
+  const observers: Array<() => void> = [];
+  const resized = (): void => observers.forEach((callback) => callback());
   let width = 600;
   const KeptObserver = globalThis.ResizeObserver;
   const keptScroll = HTMLElement.prototype.scrollIntoView;
   const keptWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true,
     get(this: HTMLElement) { return this.dataset.testid === "tasks-board-columns" ? width : 0; } });
-  globalThis.ResizeObserver = class { constructor(callback: () => void) { resized = callback; } observe = noop; unobserve = noop; disconnect = noop; } as unknown as typeof ResizeObserver;
+  globalThis.ResizeObserver = class { constructor(callback: () => void) { observers.push(callback); } observe = noop; unobserve = noop; disconnect = noop; } as unknown as typeof ResizeObserver;
   const revealed: string[] = [];
   HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { revealed.push(`${this.closest<HTMLElement>("[data-column-id]")?.dataset.columnId}:${this.dataset.taskId}`); };
   const task = (column: string) => summary("t", { column, labels: { column, columnKind: column === "done" ? "done" : "backlog" } });
@@ -149,8 +168,9 @@ test("a task opened in the drawer comes into sight on the board, and stays there
   document.body.append(host);
   const root = createRoot(host);
   const render = (openTaskId: string | undefined, tasks: TaskSummary[], columns = board.columns) => act(async () => {
-    root.render(<BoardColumns board={{ ...board, columns }} tasks={tasks} doneTotals={{}} live={() => undefined} chatTitle={() => undefined}
-      openTaskId={openTaskId} onOpenTask={noop} onShowMore={noop} />);
+    const joined = joinProjectLists([{ project: board.project, value: { board, tasks, doneTotals: {} } }]);
+    root.render(<BoardColumns lanes={boardLanes({ joined, tasks, columns, summaries: new Map(), view: DEFAULT_VIEW, doneLimit: 9, now: Date.now() })}
+      view={DEFAULT_VIEW} openTaskId={openTaskId} onOpenTask={noop} onShowMore={noop} moveTo={() => ({})} onMove={noop} />);
   });
   try {
     await render(undefined, [task("done")]);

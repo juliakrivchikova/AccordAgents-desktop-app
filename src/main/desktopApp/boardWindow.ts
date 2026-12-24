@@ -6,7 +6,7 @@ import { MAIN_DIRECTORY } from "../mainDirectory";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
 import { bringWindowForward, showNewWindow, showOnCreate } from "../services/backgroundTestCopy";
 import type { DesktopApp } from "./desktopApp";
-import { openExternalUrl, createWindow } from "./windows";
+import { createWindow, openExternalUrl, tellFullScreen } from "./windows";
 import { sendToMainWindow } from "./windowState";
 
 /** How the board's page is asked for: its hash names the window and where it opens. */
@@ -63,6 +63,7 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
   showNewWindow(window);
   desktopApp.boardWindow = window;
   void desktopApp.debugLogService.write("tasks.board-window.opened", { windowId: window.id });
+  tellFullScreen(window);
   // Its own page only: a link out goes to the browser.
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void openExternalUrl(url).catch(() => undefined);

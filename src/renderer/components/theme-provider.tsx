@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useLayoutEffe
 import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE_SETTINGS,
+  DEFAULT_FONT_SIZE,
   DEFAULT_PRESET_ID,
   LEGACY_THEME_STORAGE_KEY,
   parseStoredAppearance,
@@ -211,6 +212,10 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }): JSX.
 
   return <ThemeProviderContext.Provider value={value}>{children}</ThemeProviderContext.Provider>;
 };
+
+/** For a width that has to grow with the text; the usual size where nothing provides a theme. */
+export const useAppearanceFontSize = (): AppearanceFontSize =>
+  useContext(ThemeProviderContext)?.appearance.fontSize ?? DEFAULT_FONT_SIZE;
 
 export function useTheme(): ThemeProviderValue {
   const value = useContext(ThemeProviderContext);

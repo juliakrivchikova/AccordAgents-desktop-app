@@ -1,184 +1,100 @@
-import { type RefObject, useLayoutEffect, useRef } from "react";
-import { CheckIcon } from "@phosphor-icons/react";
+import { useRef } from "react";
+import { createPortal } from "react-dom";
+import { ArrowDownIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
 
-import { taskDayLabel, taskFieldChipText, taskMembersLabel, taskStatus } from "../../../../shared/taskView";
-import type { TaskBoard, TaskColumn, TaskLive, TaskSummary } from "../../../../shared/tasks";
+import { Button } from "@/components/ui/button";
+import { DeferredPopups } from "@/components/ui/deferred-popups";
+import { useDelayedFlag } from "@/components/ui/delayed";
+import type { TaskColumn, TaskSummary } from "../../../../shared/tasks";
+import { BoardCard } from "./board-card";
+import { BoardColumnStrip } from "./board-column-strip";
+import { ColumnIcon } from "./board-icons";
+import type { BoardLane, BoardMove } from "./board-lanes";
+import type { BoardView } from "./board-view";
+import { useCardGlide, useOpenTaskInSight } from "./card-motion";
+import { useHeldValue } from "./use-board";
+import { useCardDrag } from "./use-card-drag";
 
 export interface BoardColumnsProps {
-  board: TaskBoard;
-  tasks: readonly TaskSummary[];
-  /** Closed tasks per closed column, all of them. */
-  doneTotals: Record<string, number>;
-  live: (task: TaskSummary) => TaskLive | undefined;
-  /** A task's chat as the chat list names it. */
-  chatTitle: (task: TaskSummary) => string | undefined;
-  /** A task's project, while the board shows several. */
-  projectName?: (task: TaskSummary) => string;
+  /** The columns shown, each with its cards in order. */
+  lanes: readonly BoardLane[];
+  view: BoardView;
   openTaskId?: string;
   onOpenTask: (taskId: string) => void;
   /** More closed tasks of a closed column. */
   onShowMore: () => void;
+  /** Where a task dropped on a column goes, or why it cannot. */
+  moveTo: (task: TaskSummary, columnId: string) => BoardMove;
+  onMove: (task: TaskSummary, columnId: string, target: TaskColumn) => void;
+  /** Another answer is on its way (other filters or words). */
+  reading?: boolean;
+  /** Takes the filters and the search off, while they leave nothing to show. */
+  onClearFilters?: () => void;
 }
 
-/** The board's columns in the board's order (mockup v5, 03): cards with
- *  the type in an outline, the priority, the fields shown on cards, the
- *  status in words, the chat and the plan's progress; a card waiting for
- *  the User has a yellow edge. A closed column lists its newest few. */
+/** The board's columns in the board's order, their cards by the order
+ *  chosen (the User, 2026-12-24: by priority), a closed column's newest few;
+ *  a card is opened with a click and moved by dragging it to a column. */
 export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
-  const now = Date.now();
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const open = props.openTaskId === undefined ? undefined : props.tasks.find((task) => task.id === props.openTaskId);
-  // Its card's column, while the board shows its card (the filters and a search may hide it).
-  const openColumn = open && props.board.columns.some((column) => column.id === open.column) ? open.column : undefined;
-  useOpenTaskInSight(scrollerRef, openColumn === undefined ? undefined : props.openTaskId, openColumn);
+  const { lanes, view, openTaskId, moveTo } = props;
+  const scroller = useRef<HTMLDivElement>(null);
+  const cards = lanes.flatMap((lane) => lane.cards);
+  const open = openTaskId === undefined ? undefined : cards.find((card) => card.task.id === openTaskId);
+  // Before the glide, which measures where the cards stand.
+  useOpenTaskInSight(scroller, open?.task.id, JSON.stringify([open?.task.column, open?.priorityRank, view.order, view.compact]));
+  const land = useCardGlide(scroller);
+  const { drag, held, areaProps } = useCardDrag(scroller, (taskId, columnId, from) => {
+    const task = cards.find((card) => card.task.id === taskId)?.task;
+    land(taskId, from);
+    if (!task || !columnId || columnId === task.column) return;
+    const { target, refusal } = moveTo(task, columnId);
+    if (refusal) toast.error(refusal);
+    else if (target) props.onMove(task, columnId, target);
+  });
+  const dimmed = useDelayedFlag(props.reading === true);
+  // Known once the answer to these very filters and words is here; until then, as the last one was.
+  const nothing = useHeldValue(props.reading ? undefined
+    : cards.length > 0 ? "" : props.onClearFilters ? "No matching tasks" : lanes.length === 0 ? "No tasks yet" : "", "answer");
+
+  const heldCard = drag && cards.find((card) => card.task.id === drag.taskId);
+  const move = heldCard && drag.over && drag.over !== heldCard.task.column ? moveTo(heldCard.task, drag.over) : undefined;
+  const dropOn = (columnId: string): string | undefined => move && drag?.over === columnId ? (move.refusal ? "refused" : "ready") : undefined;
   return (
-    <div ref={scrollerRef} className="tasks-board-columns" data-testid="tasks-board-columns">
-      {props.board.columns.map((column) => {
-        const cards = props.tasks.filter((task) => task.column === column.id);
-        const count = column.kind === "done" ? props.doneTotals[column.id] ?? cards.length : cards.length;
-        return (
-          <section key={column.id} className="tasks-board-column" data-testid="tasks-board-column" data-column-id={column.id}>
-            <h2 className="tasks-board-column-head">
-              <span>{column.name}</span>
-              <span className={`tasks-board-column-count${column.kind === "blocked" && count > 0 ? " is-blocked" : ""}`}>{count}</span>
-            </h2>
-            <div className="tasks-board-column-body">
-              {count === 0 && <p className="tasks-board-column-empty" aria-label="No tasks">—</p>}
-              {column.kind === "done"
-                ? <DoneRows column={column} tasks={cards} total={count} now={now} openTaskId={props.openTaskId} onOpenTask={props.onOpenTask} onShowMore={props.onShowMore} />
-                : cards.map((task) => (
-                  <BoardCard key={task.id} task={task} board={props.board} live={props.live(task)} chatTitle={props.chatTitle(task)}
-                    projectName={props.projectName?.(task)} now={now}
-                    selected={task.id === props.openTaskId} onOpen={() => props.onOpenTask(task.id)} />
-                ))}
-            </div>
+    <div className="tasks-board-work" data-compact={view.compact || undefined} data-dragging={drag ? "" : undefined} data-board-steps {...areaProps}>
+      <div ref={scroller} className="tasks-board-columns" aria-busy={dimmed || undefined} data-testid="tasks-board-columns">
+        {lanes.map(({ column, cards: shown, count }) => (
+          <section key={column.id} className="tasks-board-column" aria-label={column.name} data-testid="tasks-board-column" data-column-id={column.id} data-drop={dropOn(column.id)}>
+            <h2 className="tasks-board-column-head"><ColumnIcon kind={column.kind} /><span>{column.name}</span><span className="tasks-board-count">{count}</span></h2>
+            {count === 0 && <p className="tasks-board-column-empty">No tasks</p>}
+            {shown.map((card) => (
+              <DeferredPopups key={card.task.id}>
+                <BoardCard card={card} show={view.show} aria-pressed={card.task.id === openTaskId} data-held={card.task.id === drag?.taskId || undefined}
+                  onClick={() => props.onOpenTask(card.task.id)} />
+              </DeferredPopups>
+            ))}
+            {count > shown.length && (
+              <Button variant="ghost" size="sm" className="text-ui-text-2" onClick={props.onShowMore} data-testid="tasks-board-show-more">
+                <ArrowDownIcon aria-hidden="true" />Show more ({count - shown.length})
+              </Button>
+            )}
           </section>
-        );
-      })}
+        ))}
+      </div>
+      {nothing && (
+        <div className="tasks-board-nothing">
+          <p>{nothing}</p>
+          {props.onClearFilters && <Button size="sm" variant="outline" onClick={props.onClearFilters}>Clear filters</Button>}
+        </div>
+      )}
+      <BoardColumnStrip lanes={lanes} scroller={scroller} dropOn={dropOn} />
+      <p className="tasks-board-drop-hint" role="status" data-drop={move ? (move.refusal ? "refused" : "ready") : undefined}>
+        {move && (move.refusal ?? `Move to ${move.target?.name}`)}
+      </p>
+      {heldCard && createPortal(
+        <div ref={held} className="tasks-board-held" data-compact={view.compact || undefined} style={{ width: drag.width }} {...{ inert: "" }}>
+          <BoardCard card={heldCard} show={view.show} tabIndex={-1} />
+        </div>, document.body)}
     </div>
   );
 };
-
-const BoardCard = (props: {
-  task: TaskSummary;
-  board: TaskBoard;
-  live?: TaskLive;
-  chatTitle?: string;
-  projectName?: string;
-  now: number;
-  selected: boolean;
-  onOpen: () => void;
-}): JSX.Element => {
-  const { task } = props;
-  const status = taskStatus(task, props.live, props.now, "board");
-  const shownFields = props.board.fields.filter((field) => field.onCards && task.fields[field.id] !== undefined);
-  return (
-    <button
-      type="button"
-      className={`tasks-board-card${status.tone === "wait" ? " is-waiting" : ""}`}
-      aria-pressed={props.selected}
-      onClick={props.onOpen}
-      data-testid="tasks-board-card"
-      data-task-id={task.id}
-    >
-      <span className="tasks-board-card-title">{task.title}</span>
-      {(task.labels.type || task.labels.priority || shownFields.length > 0 || props.projectName) && (
-        <span className="tasks-board-chips">
-          {task.labels.type && <span className="tasks-board-chip is-type">{task.labels.type}</span>}
-          {task.labels.priority && <span className={`tasks-board-chip${task.labels.priorityRed ? " is-red" : ""}`}>{task.labels.priority}</span>}
-          {shownFields.map((field) => <span key={field.id} className="tasks-board-chip">{taskFieldChipText(field, task.fields[field.id]!)}</span>)}
-          {props.projectName && <span className="tasks-board-chip" data-testid="tasks-board-card-project">{props.projectName}</span>}
-        </span>
-      )}
-      {status.label && (
-        <span className="tasks-board-card-status">
-          <span className={`chat-task-status is-${status.tone}`}>{status.label}</span>
-          {status.detail && <span className="chat-task-detail">{status.detail}</span>}
-        </span>
-      )}
-      {(props.chatTitle || task.progress || task.members?.length || task.checklistProgress) && (
-        <span className="tasks-board-card-foot">
-          <span className="tasks-board-card-chat">{props.chatTitle ?? ""}</span>
-          {/* Split among members: how many, their plans are in the task; no comment count on a card (mockup v7, 13; the User, 2026-12-03). */}
-          {task.members?.length
-            ? <span className="tabular-nums" data-testid="tasks-board-card-members">{taskMembersLabel(task.members.length)}</span>
-            : task.progress && <span className="tabular-nums">{task.progress.done}/{task.progress.total}</span>}
-          {/* Its checklist after the plan's count (mockup v7, 10). */}
-          {task.checklistProgress && (
-            <span className="tasks-board-card-checklist" data-testid="tasks-board-card-checklist">
-              <CheckIcon size={10} weight="bold" aria-hidden="true" />{task.checklistProgress.done}/{task.checklistProgress.total}
-            </span>
-          )}
-        </span>
-      )}
-    </button>
-  );
-};
-
-const DoneRows = (props: {
-  column: TaskColumn;
-  tasks: readonly TaskSummary[];
-  total: number;
-  now: number;
-  openTaskId?: string;
-  onOpenTask: (taskId: string) => void;
-  onShowMore: () => void;
-}): JSX.Element => {
-  const sorted = [...props.tasks].sort((left, right) => right.columnAt.localeCompare(left.columnAt));
-  const more = props.total - sorted.length;
-  return (
-    <>
-      {sorted.map((task) => (
-        <button key={task.id} type="button" className="tasks-board-done-row" aria-pressed={task.id === props.openTaskId}
-          onClick={() => props.onOpenTask(task.id)} data-testid="tasks-board-done-row" data-task-id={task.id}>
-          {task.labels.type && <span className="tasks-board-done-type">{task.labels.type}</span>}
-          <span className="tasks-board-done-title">{task.title}</span>
-          <span className="tasks-board-done-at">{taskDayLabel(task.columnAt, props.now)}</span>
-        </button>
-      ))}
-      {more > 0 && (
-        <button type="button" className="tasks-board-more" onClick={props.onShowMore} data-testid="tasks-board-show-more">Show {more} more</button>
-      )}
-    </>
-  );
-};
-
-/** Keeps the task open in the drawer in sight on the board (the User,
- *  2026-12-05): the drawer narrows the board, which would otherwise leave a
- *  task of a right-hand column (Done) under it. Brought into sight whenever
- *  its card shows on the board (opened; read after a chat opened it; shown
- *  again once a filter or a search no longer hides it) or moves to another
- *  column, and whenever the board's outer width changes (the drawer opened
- *  or dragged, the window made narrower or wider). The User's own
- *  scrolling is left alone otherwise: a re-read, a scrollbar showing or a
- *  height change do not scroll. */
-function useOpenTaskInSight(scrollerRef: RefObject<HTMLElement>,
-  /** The open task while its card is on the board. */ taskId: string | undefined, column: string | undefined): void {
-  const taskIdRef = useRef(taskId);
-  useLayoutEffect(() => {
-    taskIdRef.current = taskId;
-    if (taskId !== undefined && scrollerRef.current) revealTask(scrollerRef.current, taskId);
-  }, [scrollerRef, taskId, column]);
-  useLayoutEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller || typeof ResizeObserver === "undefined") return undefined;
-    // Its outer width: a scrollbar showing (a task added) or a height change
-    // is not the board narrowing.
-    let width = scroller.offsetWidth;
-    // Called after layout and before paint: the board never shows the card hidden.
-    const observer = new ResizeObserver(() => {
-      if (scroller.offsetWidth === width) return;
-      width = scroller.offsetWidth;
-      if (taskIdRef.current !== undefined) revealTask(scroller, taskIdRef.current);
-    });
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [scrollerRef]);
-}
-
-/** The least scroll that shows the card whole; the board's scroll-padding
- *  keeps its margin. */
-function revealTask(scroller: HTMLElement, taskId: string): void {
-  [...scroller.querySelectorAll<HTMLElement>("[data-task-id]")].find((element) => element.dataset.taskId === taskId)
-    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-}

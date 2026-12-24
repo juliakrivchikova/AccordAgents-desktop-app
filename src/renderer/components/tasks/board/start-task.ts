@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { toast } from "sonner";
+
 import type { TaskRecord } from "../../../../shared/tasks";
 import type { ChatParticipant } from "../../../../shared/types";
 import { tasksRequest } from "../use-tasks";
@@ -21,16 +24,22 @@ export function taskStartMessage(task: Pick<TaskRecord, "id" | "title" | "notes"
   return lines.join("\n");
 }
 
+interface StartFailure {
+  why: string;
+  /** The task's chat by then. */
+  chat: string | undefined;
+}
+
 /**
  * Start (the User's concept, decided 2026-12-01): a new chat in the task's
  * project with her default main session, as New chat makes one; the task
  * gets that chat, its main session as assignee and the first open column;
  * the task is the chat's first message; the main window shows the chat.
- * Resolves with why it failed, if it did.
  */
-export async function startTask(task: TaskRecord): Promise<string | undefined> {
+async function startTask(task: TaskRecord): Promise<StartFailure | undefined> {
   const runId = crypto.randomUUID();
   let conversationId: string | undefined;
+  let chat = task.conversationId;
   try {
     const created = await window.consensus.createChatConversation({
       runId, title: task.title, repoPath: task.project || undefined, skipDefaultParticipants: true, participants: []
@@ -39,7 +48,7 @@ export async function startTask(task: TaskRecord): Promise<string | undefined> {
     const mainId = created.conversation.metadata.mainSessionParticipantId;
     const participants = Array.isArray(created.conversation.metadata.participants) ? created.conversation.metadata.participants as ChatParticipant[] : [];
     const main = participants.find((member) => member.id === mainId);
-    const linked = await tasksRequest({
+    const linked = await tasksRequest<TaskRecord>({
       action: "update", requestId: crypto.randomUUID(), taskId: task.id, chat: conversationId, startOpen: true,
       ...(main ? { assignee: { participantId: main.id, handle: main.handle } } : {})
     });
@@ -47,15 +56,53 @@ export async function startTask(task: TaskRecord): Promise<string | undefined> {
       // Nothing was said in it yet: the chat goes to the archive, as a New
       // chat whose first message failed does.
       await window.consensus.setChatArchived({ conversationId, archived: true, onlyIfEmpty: true }).catch(() => undefined);
-      return linked.error.message;
+      return { why: linked.error.message, chat };
     }
-    await window.consensus.sendChatMessage({ conversationId, runId, content: taskStartMessage(task) });
+    chat = conversationId;
+    // As the server has it now: what was written just before Start is in it.
+    await window.consensus.sendChatMessage({ conversationId, runId, content: taskStartMessage(linked.value) });
     await window.consensus.openTaskChat({ conversationId });
     return undefined;
   } catch (caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
     // The chat was made but its message never went: it leaves with nothing in it.
     if (conversationId) await window.consensus.setChatArchived({ conversationId, archived: true, onlyIfEmpty: true }).catch(() => undefined);
-    return message;
+    return { why: caught instanceof Error ? caught.message : String(caught), chat };
   }
+}
+
+/** Start as pressed on a task, until its chat changes. */
+interface PressedStart {
+  /** The task's chat when it was pressed; once it failed, the one the task was left with. */
+  chat: string | undefined;
+  failed?: string;
+}
+
+export interface TaskStart {
+  running: boolean;
+  /** Why the last press failed. */
+  failed?: string;
+}
+
+/** Start pressed on the board's tasks. The board holds it, not the task's
+ *  panel: a task closed and opened again must not offer a second chat while
+ *  its first is being made, nor before the task shows it. A failure of a
+ *  task no longer open is said aside. */
+export function useTaskStarts(isOpen: (taskId: string) => boolean, reload: () => void) {
+  const [pressed, setPressed] = useState<ReadonlyMap<string, PressedStart>>(new Map());
+  const start = async (task: TaskRecord): Promise<void> => {
+    const now = (state: PressedStart): void => setPressed((current) => new Map(current).set(task.id, state));
+    now({ chat: task.conversationId });
+    const failure = await startTask(task);
+    if (failure) {
+      now({ chat: failure.chat, failed: failure.why });
+      if (!isOpen(task.id)) toast.error(`Could not start "${task.title}": ${failure.why}`);
+    }
+    reload();
+  };
+  const startOf = (task: TaskRecord): TaskStart => {
+    const last = pressed.get(task.id);
+    if (!last || last.chat !== task.conversationId) return { running: false };
+    return last.failed === undefined ? { running: true } : { running: false, failed: last.failed };
+  };
+  return { startOf, start };
 }

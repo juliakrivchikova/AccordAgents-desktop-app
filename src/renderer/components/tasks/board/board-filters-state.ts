@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { TASK_NOT_ASSIGNED, type TaskBoard, type TaskSummary } from "../../../../shared/tasks";
 
@@ -63,7 +63,7 @@ function readAll(): Record<string, unknown> {
 /** The shown project's filters, kept on this computer per project. */
 export function useRememberedBoardFilters(project: string | undefined): [BoardFilterValues, (next: BoardFilterValues) => void] {
   const [all, setAll] = useState(readAll);
-  const filters = project === undefined ? NO_FILTERS : keptFilters(all[project]);
+  const filters = useMemo(() => project === undefined ? NO_FILTERS : keptFilters(all[project]), [all, project]);
   const set = useCallback((next: BoardFilterValues) => {
     if (project === undefined) return;
     const kept = readAll();

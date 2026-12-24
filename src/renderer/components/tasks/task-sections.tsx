@@ -113,8 +113,8 @@ const TaskLinkForm = (props: { onAdd: (link: TaskLink) => Promise<string | undef
   };
   return (
     <form className="task-link-form" onSubmit={(event) => void submit(event)} data-testid="task-link-form">
-      <Input autoFocus aria-label="Link label" placeholder="Label" value={label} onChange={(event) => setLabel(event.target.value)} />
-      <Input aria-label="Link address" placeholder="https://" value={url} onChange={(event) => { setUrl(event.target.value); setError(undefined); }} />
+      <Input autoFocus aria-label="Link label" placeholder="Label" value={label} data-unsaved={Boolean(label.trim()) || undefined} onChange={(event) => setLabel(event.target.value)} />
+      <Input aria-label="Link address" placeholder="https://" value={url} data-unsaved={Boolean(url.trim()) || undefined} onChange={(event) => { setUrl(event.target.value); setError(undefined); }} />
       {error && <p className="task-error" role="alert">{error}</p>}
       <div className="task-form-actions">
         <Button type="button" size="sm" variant="ghost" onClick={props.onDone}>Cancel</Button>
@@ -128,7 +128,6 @@ const TaskLinkForm = (props: { onAdd: (link: TaskLink) => Promise<string | undef
 export const TaskHistory = (props: { history: readonly TaskHistoryEntry[] }): JSX.Element | null => {
   const [open, setOpen] = useState(false);
   if (props.history.length === 0) return null;
-  const now = Date.now();
   return (
     <section className="task-section" data-testid="task-history">
       <button type="button" className="chat-tasks-fold" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
@@ -136,19 +135,23 @@ export const TaskHistory = (props: { history: readonly TaskHistoryEntry[] }): JS
         <span>History</span>
         <span className="chat-tasks-fold-count">{props.history.length}</span>
       </button>
-      <Fold open={open} className="task-history-body">
-        {() => (
-          <ol className="task-history">
-            {[...props.history].reverse().map((entry, index) => (
-              <li key={`${index}:${entry.at}`}>
-                <span className="task-history-text"><b>{entry.by}</b> {entry.text}</span>
-                <time dateTime={entry.at} className="task-history-at">{historyTime(entry.at, now)}</time>
-              </li>
-            ))}
-          </ol>
-        )}
-      </Fold>
+      <Fold open={open} className="task-history-body">{() => <TaskHistoryList history={props.history} />}</Fold>
     </section>
+  );
+};
+
+/** The history's entries, newest first. */
+export const TaskHistoryList = (props: { history: readonly TaskHistoryEntry[] }): JSX.Element => {
+  const now = Date.now();
+  return (
+    <ol className="task-history">
+      {[...props.history].reverse().map((entry, index) => (
+        <li key={`${index}:${entry.at}`}>
+          <span className="task-history-text"><b>{entry.by}</b> {entry.text}</span>
+          <time dateTime={entry.at} className="task-history-at">{historyTime(entry.at, now)}</time>
+        </li>
+      ))}
+    </ol>
   );
 };
 

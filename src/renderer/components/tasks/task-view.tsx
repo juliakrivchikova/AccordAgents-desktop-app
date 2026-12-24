@@ -31,18 +31,12 @@ export interface TaskViewProps {
   /** A task split among members: how each is doing, its provider, and
    *  opening its session. */
   members?: Pick<TaskMembersProps, "liveOf" | "kindOf" | "onOpenMember">;
-  /** What starts a task nobody works on yet (the board's Start), under its notes. */
-  start?: ReactNode;
   /** Reads the task again (after a comment or a subscriber changed). */
   reload: () => void;
-  /** The board's own fields with no value are left out (the chat's side
-   *  panel, mockup v5, 02), Priority stays; the board's drawer shows them
-   *  all, to fill. */
-  hideEmptyFields?: boolean;
 }
 
-/** One task, as the chat's side panel and the board's drawer show it
- *  (mockup v5): its title, type and column, priority and the board's
+/** One task, as the chat's side panel shows it (mockup v5; the board has
+ *  its own panel, board/board-panel.tsx): its title, type and column, priority and the board's
  *  fields, the cards it waits on, its assignee, its members when its work
  *  is split, its assignee's plan, its description, links, who follows it and its
  *  comments, and its history. Every field is changed here or by asking an
@@ -83,7 +77,8 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         )}
       <TaskPickers task={task} board={board} update={update} />
       {error && <p className="task-error" role="alert" data-testid="task-error">{error}</p>}
-      <TaskFieldGrid task={task} board={props.hideEmptyFields ? { ...board, fields: board.fields.filter((field) => hasValue(task.fields[field.id])) } : board} update={update} />
+      {/* The fields with no value are left out (mockup v5, 02). */}
+      <TaskFieldGrid task={task} board={{ ...board, fields: board.fields.filter((field) => hasValue(task.fields[field.id])) }} update={update} />
       {/* Her answer it waits for, in one amber box with how long (mockup v5, 02). */}
       {props.cards && (
         <section className="task-waitbox" data-testid="task-waiting">
@@ -118,8 +113,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
             {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">No description yet.</p>}
           </section>
         ))}
-      {props.start}
-      {/* Nobody on it yet: who will be, under its Start (mockup v5, 06). */}
+      {/* Nobody on it yet: who will be, under what it is (mockup v5, 06). */}
       {notStarted && assignee}
       {notStarted && checklist}
       <TaskLinks

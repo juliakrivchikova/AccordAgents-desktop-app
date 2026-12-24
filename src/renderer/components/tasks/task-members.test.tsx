@@ -6,7 +6,11 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { memberLiveKey } from "../../../shared/taskLive";
 import { defaultTaskBoard, type TaskChatTarget, type TaskLive, type TaskMember, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
+import type { ConversationSummary } from "../../../shared/types";
 import { BoardColumns } from "./board/board-columns";
+import { boardLanes } from "./board/board-lanes";
+import { joinProjectLists } from "./board/board-projects";
+import { DEFAULT_VIEW } from "./board/board-view";
 import { ChatTasksSection, type ChatTasksSectionProps } from "./chat-tasks-section";
 import { TaskView } from "./task-view";
 import { useChatTaskLives, type ChatTaskLiveInputs } from "./use-chat-task-lives";
@@ -113,16 +117,24 @@ test("the task's Members block: a row each with its status and plan count, the r
 });
 
 test("the board card of a split task says how many members and not a plan count; a task of one keeps its count; no card counts comments", () => {
-  const view = mount(<BoardColumns board={board} tasks={[splitTask({ commentCount: 3 }), splitTask({ id: "task-one", members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" }, commentCount: 1 })]}
-    doneTotals={{}} live={() => running} chatTitle={() => "Chat"} onOpenTask={() => undefined} onShowMore={() => undefined} />);
-  const [split, one] = [...view.host.querySelectorAll("[data-testid=tasks-board-card]")];
-  assert.equal(split!.querySelector("[data-testid=tasks-board-card-members]")?.textContent, "2 members");
-  assert.doesNotMatch(split!.querySelector(".tasks-board-card-foot")?.textContent ?? "", /1\/3/);
-  assert.equal(split!.querySelector(".chat-task-status")?.textContent, "Running");
+  const tasks = [splitTask({ commentCount: 3, live: running }),
+    splitTask({ id: "task-one", members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" }, commentCount: 1, live: running })];
+  const joined = joinProjectLists([{ project: board.project, value: { board, tasks, doneTotals: {} } }]);
+  const summaries = new Map([["chat-1", { id: "chat-1", title: "Chat", running: true } as ConversationSummary]]);
+  // The chat's name is shown once the View menu asks for it.
+  const shown = { ...DEFAULT_VIEW, show: { ...DEFAULT_VIEW.show, chat: true } };
+  const view = mount(<BoardColumns lanes={boardLanes({ joined, tasks, columns: board.columns, summaries, view: shown, doneLimit: 9, now: Date.now() })} view={shown}
+    onOpenTask={() => undefined} onShowMore={() => undefined} moveTo={() => ({})} onMove={() => undefined} />);
+  const [split, one] = ["task-s", "task-one"].map((id) => view.host.querySelector(`[data-testid=tasks-board-card][data-task-id=${id}]`));
+  const members = split!.querySelector("[data-testid=tasks-board-card-members]");
+  assert.deepEqual([members?.textContent, members?.getAttribute("aria-label")], ["2", "2 members: @taylor, @drew"]);
+  assert.equal(split!.querySelector("[aria-label^=Plan]"), null);
+  assert.doesNotMatch(split!.textContent ?? "", /1\/3/);
+  assert.match(split!.querySelector("[data-tone=run]")?.textContent ?? "", /^Running/);
   assert.equal(one!.querySelector("[data-testid=tasks-board-card-members]"), null);
-  assert.match(one!.querySelector(".tasks-board-card-foot")?.textContent ?? "", /1\/3/);
-  // Comments are counted only in the task, so the chat's name keeps the footer (the User, 2026-12-03).
-  for (const card of [split!, one!]) assert.doesNotMatch(card.textContent ?? "", /comment/);
+  assert.equal(one!.querySelector("[aria-label='Plan: 1 of 3 steps done']")?.textContent, "1/3");
+  // Comments are counted only in the task (the User, 2026-12-03): neither in words nor in a mark's label.
+  for (const card of [split!, one!]) assert.doesNotMatch(card.outerHTML, /comment/i);
   assert.equal(split!.querySelector(".tasks-board-card-chat")?.textContent, "Chat");
   view.done();
 });

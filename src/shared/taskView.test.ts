@@ -55,6 +55,9 @@ test("a task's status: purple only while its agent's turn works, yellow while it
   assert.deepEqual(taskStatus(task({ labels: blocked, columnNote: "CLI error" }), live("idle"), NOW, "panel"), { tone: "quiet", label: "Blocked", detail: "CLI error" });
   assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "Paused", columnKind: "paused" }, columnNote: "Stopped by you", columnAt: at(3) }), live("idle"), NOW, "board"),
     { tone: "quiet", label: "Stopped by you", detail: "3h" });
+  // Its assignee gone with the chat: why, not only that it has none.
+  assert.deepEqual(taskStatus(task({ labels: blocked, assignee: undefined, columnNote: "Chat archived", columnAt: at(2) }), undefined, NOW, "board"),
+    { tone: "quiet", label: "Chat archived", detail: "2h" });
   // Paused: how long it waits there.
   assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "Paused", columnKind: "paused" }, progress: { done: 5, total: 9 } }), live("idle"), NOW, "board"),
     { tone: "quiet", label: "Paused 1d" });

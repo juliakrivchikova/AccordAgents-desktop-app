@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { isMacPlatform } from "../lib/platform";
+import { pressesLetter } from "../lib/pressed-letter";
 
 export type ShortcutKeyEvent = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
@@ -13,16 +14,11 @@ export function chatSearchShortcutAria(mac = isMacPlatform()): string {
   return mac ? "Meta+K" : "Control+K";
 }
 
-// Falls back to the physical K key only when the layout types a non-Latin
-// letter there (Cyrillic, Greek, ...); on Dvorak or Colemak that key is
-// another Latin letter and must not open search.
 export function isChatSearchShortcut(event: ShortcutKeyEvent, mac = isMacPlatform()): boolean {
   if (event.altKey || event.shiftKey) {
     return false;
   }
-  const key = (event.key ?? "").toLowerCase();
-  const physicalK = event.code === "KeyK" && !/^[a-z]$/.test(key);
-  if (key !== "k" && !physicalK) {
+  if (!pressesLetter(event, "k")) {
     return false;
   }
   return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;

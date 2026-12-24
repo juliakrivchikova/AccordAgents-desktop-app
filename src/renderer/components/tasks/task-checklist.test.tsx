@@ -7,6 +7,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { TaskChecklistItem } from "../../../shared/taskChecklist";
 import { defaultTaskBoard, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
 import { BoardColumns } from "./board/board-columns";
+import { boardLanes } from "./board/board-lanes";
+import { joinProjectLists } from "./board/board-projects";
+import { DEFAULT_VIEW } from "./board/board-view";
 import { useTaskRecord, type TaskChange, type TaskRecordState } from "./use-tasks";
 import { TaskView } from "./task-view";
 
@@ -272,18 +275,21 @@ test("a server from before checklists shows no checklist; the board's card shows
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const summary: TaskSummary = { ...task() };
-  await act(async () => root.render(<BoardColumns board={board} tasks={[summary]} doneTotals={{}} live={() => undefined} chatTitle={() => "Задачи и доска"}
-    onOpenTask={() => undefined} onShowMore={() => undefined} />));
+  /** What the task's card counts, in the card's order. */
+  const counts = async (tasks: TaskSummary[]) => {
+    const joined = joinProjectLists([{ project: board.project, value: { board, tasks, doneTotals: {} } }]);
+    const lanes = boardLanes({ joined, tasks, columns: board.columns, summaries: new Map(), view: DEFAULT_VIEW, doneLimit: 9, now: Date.now() });
+    await act(async () => root.render(<BoardColumns lanes={lanes} view={DEFAULT_VIEW} onOpenTask={() => undefined} onShowMore={() => undefined}
+      moveTo={() => ({})} onMove={() => undefined} />));
+    return [...host.querySelectorAll("[data-testid=tasks-board-card] [aria-label]")].map((mark) => [mark.getAttribute("aria-label"), mark.textContent]);
+  };
+  const checklist = ["Checklist: 1 of 3 items done", "1/3"];
   try {
-    const foot = host.querySelector("[data-testid=tasks-board-card] .tasks-board-card-foot")!;
-    assert.equal(foot.lastElementChild?.getAttribute("data-testid"), "tasks-board-card-checklist");
-    assert.equal(foot.textContent, "Задачи и доска1/41/3");
+    assert.deepEqual(await counts([task()]), [["Plan: 1 of 4 steps done", "1/4"], checklist]);
+    assert.ok(host.querySelector("[data-testid=tasks-board-card-checklist]"));
     // Split among members: how many in place of the plan's count, then the checklist's (mockup v7, 13).
     const parts = [{ participantId: "p-1", handle: "taylor", column: "in-progress" }, { participantId: "p-2", handle: "drew", column: "backlog" }];
-    await act(async () => root.render(<BoardColumns board={board} tasks={[{ ...summary, members: parts }]} doneTotals={{}} live={() => undefined}
-      chatTitle={() => "Задачи и доска"} onOpenTask={() => undefined} onShowMore={() => undefined} />));
-    assert.equal(host.querySelector("[data-testid=tasks-board-card] .tasks-board-card-foot")?.textContent, "Задачи и доска2 members1/3");
+    assert.deepEqual(await counts([task({ members: parts })]), [["2 members: @taylor, @drew", "2"], checklist]);
   } finally {
     await act(async () => root.unmount());
     host.remove();

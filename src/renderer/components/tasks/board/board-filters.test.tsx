@@ -128,9 +128,9 @@ test("a board opened from a chat shows that chat in a chip; its × shows every c
     assert.deepEqual(cards(view.host), ["nobody", "bug-drew", "split"]);
     assert.ok(view.host.querySelector("[data-testid=tasks-board-filters-reset]"), "Reset is offered");
     await click(view.host.querySelector("[data-testid=tasks-board-chat-clear]"));
-    assert.equal(view.host.querySelector("[data-testid=tasks-board-chat]")?.textContent, "Chat:All");
+    assert.equal(view.host.querySelector("[data-testid=tasks-board-chat]"), null, "only the filters in force have a chip");
     assert.equal(lists.at(-1), undefined, "the list asks for every chat");
-    assert.deepEqual(cards(view.host), ["nobody", "bug-drew", "feature-nora", "split"]);
+    assert.deepEqual(cards(view.host), ["nobody", "bug-drew", "split", "feature-nora"]);
     assert.equal(view.host.querySelector("[data-testid=tasks-board-filters-reset]"), null, "nothing to reset");
     assert.equal(localStorage.getItem(KEY), null, "the chat is not kept");
   } finally {
@@ -144,18 +144,18 @@ test("the project's filters are remembered on this computer and come back with t
   let view = await openBoard("#tasks?project=%2Fwork%2Fapp", tasks, lists);
   try {
     assert.equal(view.host.querySelector("[data-testid=tasks-board-type]")?.textContent, "Type:Feature");
-    assert.deepEqual(cards(view.host), ["feature-nora", "split"]);
+    assert.deepEqual(cards(view.host), ["split", "feature-nora"]);
     // Only the columns chosen.
     assert.deepEqual([...view.host.querySelectorAll("[data-testid=tasks-board-column]")].map((column) => column.getAttribute("data-column-id")), ["backlog", "in-progress"]);
     await click(view.host.querySelector("[data-testid=tasks-board-type-clear]"));
-    assert.deepEqual(cards(view.host), ["nobody", "bug-drew", "feature-nora", "split"]);
+    assert.deepEqual(cards(view.host), ["nobody", "bug-drew", "split", "feature-nora"]);
     assert.deepEqual(JSON.parse(localStorage.getItem(KEY)!)["/work/app"].types, [], "kept without the type");
   } finally {
     await view.done();
   }
   view = await openBoard("#tasks?project=%2Fwork%2Fapp", tasks, lists);
   try {
-    assert.equal(view.host.querySelector("[data-testid=tasks-board-type]")?.textContent, "Type:All");
+    assert.equal(view.host.querySelector("[data-testid=tasks-board-type]"), null, "the type stays off");
     assert.equal(view.host.querySelector("[data-testid=tasks-board-column]")?.getAttribute("data-column-id"), "backlog", "the columns still chosen");
     await click(view.host.querySelector("[data-testid=tasks-board-filters-reset]"));
     assert.equal(view.host.querySelectorAll("[data-testid=tasks-board-column]").length, board.columns.length);
@@ -184,17 +184,25 @@ test("a filter's list takes several values and stays open while they are picked;
     assert.equal(view.host.querySelector("[data-testid=tasks-board-chat]")?.textContent, "Chat:Задачи и доска, Другой чат");
     assert.equal(lists.at(-1), undefined, "several chats: every chat asked, filtered here");
     assert.ok(document.querySelector("[data-slot=dropdown-menu-content]"), "the list stays open");
-    await act(async () => {
+    const escape = (): Promise<void> => act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    const typeItems = await open("tasks-board-type");
-    await click(typeItems.find((item) => item.textContent === "Feature")!);
-    await click([...document.querySelectorAll<HTMLElement>("[data-slot=dropdown-menu-checkbox-item]")].find((item) => item.textContent === "Bug")!);
+    await escape();
+    // One with no value yet is chosen in the Filter menu.
+    await click(view.host.querySelector("[data-testid=tasks-board-filter]"));
+    const inMenu = (selector: string, text: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>(`[role=dialog][aria-label=Filter] ${selector}`)].find((item) => item.textContent === text);
+    await act(async () => { inMenu("[role=tab]", "Type")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+    await click(inMenu("label", "Feature")!);
+    await click(inMenu("label", "Bug")!);
     assert.equal(view.host.querySelector("[data-testid=tasks-board-type]")?.textContent, "Type:Bug, Feature", "in the board's order");
     assert.deepEqual(JSON.parse(localStorage.getItem(KEY)!)["/work/app"].types, ["bug", "feature"]);
-    await click([...document.querySelectorAll<HTMLElement>("[data-slot=dropdown-menu-checkbox-item]")].find((item) => item.textContent === "All")!);
-    assert.equal(view.host.querySelector("[data-testid=tasks-board-type]")?.textContent, "Type:All");
+    await escape();
+    await click((await open("tasks-board-type")).find((item) => item.textContent === "All")!);
+    await escape();
+    assert.equal(view.host.querySelector("[data-testid=tasks-board-type]"), null, "All: no longer a filter in force");
+    assert.deepEqual(JSON.parse(localStorage.getItem(KEY)!), {}, "and not kept");
   } finally {
     await view.done();
   }

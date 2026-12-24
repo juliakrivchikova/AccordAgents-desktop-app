@@ -1,0 +1,210 @@
+/* A task's card on the board (components/tasks/board/board-card.tsx). */
+
+.tasks-board-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-elevated);
+  box-shadow: var(--ui-shadow-sm);
+  color: var(--ui-text-3);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  line-height: var(--ui-lh-12);
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), border-color var(--ui-duration-fast) var(--ui-ease-out),
+    opacity var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.tasks-board-card:hover {
+  border-color: var(--ui-card-hover-border);
+  background: var(--ui-card-hover-bg);
+}
+
+/* Waiting for the User. */
+.tasks-board-card[data-tone="wait"] {
+  border-color: color-mix(in srgb, var(--ui-warning-dot) 60%, var(--ui-border));
+}
+
+/* The open task: neutral, as every selection here (purple is only for an
+   agent at work). */
+.tasks-board-card[aria-pressed="true"] {
+  box-shadow: 0 0 0 1px var(--ui-text-2);
+}
+
+/* One waiting for the User keeps its colour. */
+.tasks-board-card[aria-pressed="true"]:not([data-tone="wait"]) {
+  border-color: var(--ui-text-2);
+}
+
+.tasks-board-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.tasks-board-line,
+.tasks-board-meta,
+.tasks-board-counts,
+.tasks-board-owner,
+.tasks-board-type,
+.tasks-board-hint,
+.tasks-board-state,
+.tasks-board-state-row,
+.tasks-board-card-chat {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.tasks-board-line {
+  gap: 6px;
+}
+
+/* A mark keeps its size, whatever stands beside it. */
+:is(.tasks-board-card, .tasks-board-agent) svg,
+.tasks-board-line > .tasks-board-hint {
+  flex: none;
+}
+
+.tasks-board-owner {
+  margin-left: auto;
+  color: var(--ui-text-2);
+  font-weight: 500;
+}
+
+/* Beside the project's name, both are cut short. */
+.tasks-board-line > .truncate + .tasks-board-owner {
+  flex: none;
+  max-width: 60%;
+}
+
+.tasks-board-owner > .tasks-board-hint {
+  flex: none;
+  color: var(--ui-text-3);
+  font-weight: 400;
+}
+
+.tasks-board-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ui-text);
+  font-size: var(--ui-fs-13);
+  font-weight: 500;
+  line-height: var(--ui-lh-13);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.tasks-board-meta {
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+
+.tasks-board-field {
+  max-width: 100%;
+}
+
+.tasks-board-counts {
+  flex: none;
+  gap: var(--space-2);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.tasks-board-counts > .tasks-board-hint {
+  gap: 3px;
+}
+
+/* The last line: how its agent is doing. */
+.tasks-board-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tasks-board-card > .tasks-board-status {
+  padding-top: 6px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.tasks-board-state-row {
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+
+.tasks-board-state {
+  font-weight: 500;
+}
+
+.tasks-board-status[data-tone="quiet"] .tasks-board-state {
+  font-weight: 400;
+}
+
+.tasks-board-status[data-tone="run"] .tasks-board-state {
+  color: var(--ui-link);
+}
+
+.tasks-board-status[data-tone="wait"] .tasks-board-state {
+  color: var(--ui-warning);
+}
+
+.tasks-board-status[data-tone="stopped"] .tasks-board-state {
+  color: var(--ui-warning);
+}
+
+.tasks-board-status[data-tone="background"] .tasks-board-state {
+  color: var(--ui-text-2);
+}
+
+.tasks-board-step {
+  color: var(--ui-text-2);
+}
+
+.tasks-board-card .tasks-board-step {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-board-card[data-closed] .tasks-board-card-title {
+  color: var(--ui-text-2);
+  -webkit-line-clamp: 2;
+}
+
+[data-compact] .tasks-board-card {
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+
+[data-compact] .tasks-board-card-title {
+  -webkit-line-clamp: 2;
+}
+
+/* Where a card held came from. */
+.tasks-board-card[data-held] {
+  opacity: 0.3;
+}
+
+/* A card held, under the pointer: drawn over everything, moved by its transform alone. */
+.tasks-board-held {
+  position: fixed;
+  z-index: 20;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.tasks-board-held > .tasks-board-card {
+  box-shadow: var(--ui-shadow-lg);
+}

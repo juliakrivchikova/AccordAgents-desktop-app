@@ -1,54 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { defaultTaskBoard, type HubTasksRequest } from "../../../../shared/tasks";
+import type { HubTasksRequest } from "../../../../shared/tasks";
 import { BoardSettingsDialog } from "./board-settings";
+import { asked, board, mounted, noop, typeInto } from "./board-settings-harness.test";
 import { removedTypes, sentReplacements } from "./board-settings-types";
 import { NewTaskDialog } from "./new-task-dialog";
 import { TasksBoardApp } from "./tasks-board-app";
-
-const noop = (): void => undefined;
-// The kit's tabs and switches animate with it.
-globalThis.requestAnimationFrame ??= (callback: FrameRequestCallback): number => setTimeout(() => callback(Date.now()), 0) as unknown as number;
-globalThis.cancelAnimationFrame ??= (handle: number): void => clearTimeout(handle);
-const board = { ...defaultTaskBoard("/work/app"), fields: [{ id: "size", name: "Size", kind: "list" as const, values: ["S", "M"], onCards: true }] };
-
-async function mounted(node: JSX.Element): Promise<{ host: HTMLDivElement; root: Root; done: () => Promise<void> }> {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  await act(async () => {
-    root.render(<TooltipProvider>{node}</TooltipProvider>);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
-  return { host, root, done: async () => { await act(async () => { root.unmount(); }); host.remove(); } };
-}
-
-function typeInto(input: HTMLInputElement, value: string): void {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-function asked(): { requests: HubTasksRequest[] } {
-  const requests: HubTasksRequest[] = [];
-  (window as unknown as { consensus: unknown }).consensus = {
-    tasksRequest: async (request: HubTasksRequest) => {
-      requests.push(request);
-      return { ok: true, value: { ...board, id: "t-1", title: "x", labels: {} } };
-    }
-  };
-  return { requests };
-}
 
 test("board settings: the fields as a table with Priority built in; New field adds one, saved with the rest", async () => {
   const { requests } = asked();
   const view = await mounted(<BoardSettingsDialog boards={[board]} onClose={noop} onSaved={noop} />);
   try {
     const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-board-settings]")!;
-    assert.match(dialog.textContent ?? "", /Board settings · app/);
+    assert.equal(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent, "Board settings");
+    assert.equal(dialog.querySelector(".tasks-settings-project")?.textContent, "app", "whose board");
     const tabs = [...dialog.querySelectorAll<HTMLElement>("[role=tab]")].map((tab) => tab.textContent);
     assert.deepEqual(tabs, ["Columns", "Types", "Fields"], "Priority is a field, not a tab of its own (mockup v5, 07)");
     await act(async () => {
@@ -56,8 +23,11 @@ test("board settings: the fields as a table with Priority built in; New field ad
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     const priority = dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-priority-row]")!;
-    assert.match(priority.textContent ?? "", /PriorityList · Blocker, Critical, Major, Minor, Trivial.*built in/);
-    assert.match(dialog.querySelector("[data-testid=tasks-settings-field-row]")?.textContent ?? "", /SizeList · S, M/);
+    assert.match(priority.textContent ?? "", /^PriorityList of values.*Built in$/);
+    assert.equal(priority.querySelector("[aria-label='Edit priorities']")?.textContent, "Blocker, Critical, Major, Minor, Trivial");
+    const size = dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-field-row]")!;
+    assert.deepEqual([...size.querySelectorAll<HTMLInputElement>("input[aria-label='Field name'], input[aria-label=Values]")].map((input) => input.value), ["Size", "S, M"]);
+    assert.equal(size.querySelector("[aria-label='Field kind']")?.textContent, "List of values");
     const form = dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-new-field]")!;
     await act(async () => {
       typeInto(form.querySelector<HTMLInputElement>("input[aria-label='New field name']")!, "Risk");
@@ -87,6 +57,26 @@ async function choose(trigger: HTMLElement, label: string): Promise<void> {
   await act(async () => { option.focus(); option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
 }
+
+test("a field's values are the draft's as they are typed: the first press of Save sends them, and typing keeps its place", async () => {
+  const { requests } = asked();
+  const view = await mounted(<BoardSettingsDialog boards={[board]} onClose={noop} onSaved={noop} />);
+  try {
+    const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-board-settings]")!;
+    await act(async () => { dialog.querySelectorAll<HTMLElement>("[role=tab]")[2]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+    const values = dialog.querySelector<HTMLInputElement>("input[aria-label=Values]")!;
+    for (const text of ["S, M,", "S, M, L"]) {
+      await act(async () => typeInto(values, text));
+      assert.equal(dialog.querySelector("input[aria-label=Values]"), values, "the same input");
+      assert.equal(values.value, text);
+    }
+    await act(async () => { dialog.querySelector<HTMLButtonElement>("[data-testid=tasks-settings-save]")!.click(); });
+    const saved = requests.find((request) => request.action === "board-update") as Extract<HubTasksRequest, { action: "board-update" }>;
+    assert.deepEqual(saved.fields?.[0]?.values, ["S", "M", "L"]);
+  } finally {
+    await view.done();
+  }
+});
 
 test("a board keeps its Backlog, Working and Done columns: removing the only Done one is refused, saying why; another column goes", async () => {
   const { requests } = asked();
@@ -240,6 +230,34 @@ test("a type removed and its name kept: renamed onto by a kept type it still goe
     assert.equal(again.dialog.querySelector("[data-testid=tasks-settings-type-move]")?.textContent, "1 task of Feature moves to Analysis on Save.");
   } finally {
     await again.view.done();
+  }
+});
+
+test("a type added again by its name has its tasks: removed once more it asks again where they go, and others can move to it", async () => {
+  const tab = await typesTab(() => ({ bug: 3, feature: 1 }));
+  try {
+    await tab.removeAt(0, "Feature");
+    await tab.add("Bug");
+    await tab.removeAt(tab.types().length - 1, "Analysis");
+    assert.equal(tab.dialog.querySelector("[data-testid=tasks-settings-type-move]")?.textContent, "3 tasks of Bug move to Analysis on Save.");
+    await tab.add("Bug");
+    await tab.removeAt(0, "Bug");
+    assert.deepEqual((await tab.save()).at(-1)?.typeReplacements, { feature: "bug" });
+  } finally {
+    await tab.view.done();
+  }
+  // Renamed since, it is a new type: what was to move to it asks again.
+  const renamed = await typesTab(() => ({ bug: 3, feature: 1 }));
+  try {
+    await renamed.removeAt(renamed.types().indexOf("Analysis"));
+    await renamed.add("Analysis");
+    await renamed.removeAt(0, "Analysis");
+    await renamed.rename(renamed.types().length - 1, "Research");
+    assert.equal(renamed.dialog.querySelector("[data-testid=tasks-settings-type-move]"), null);
+    await choose(renamed.dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-type-unplaced-target]")!, "Feature");
+    assert.deepEqual((await renamed.save()).at(-1)?.typeReplacements, { bug: "feature" });
+  } finally {
+    await renamed.view.done();
   }
 });
 

@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { backlogColumn, defaultTaskPriority, TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, taskProjectName, type TaskBoard, type TaskRecord } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
+import { priorityOptions, typeOptions } from "./board-icons";
 
 /** New task (the User's concept, 2026-12-01): into the board's backlog with
  *  no chat and no assignee; Start gives it a chat later. With several
@@ -47,7 +48,7 @@ export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: ()
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
-      <DialogContent className="sm:max-w-[520px]" data-testid="tasks-new-task">
+      <DialogContent className="sm:max-w-[520px]" aria-describedby={undefined} data-testid="tasks-new-task">
         <DialogHeader>
           <DialogTitle>{props.boards.length > 1 ? "New task" : `New task in ${taskProjectName(board.project)}`}</DialogTitle>
         </DialogHeader>
@@ -59,12 +60,12 @@ export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: ()
                 options={props.boards.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }))} />
             )}
             <AppSelect size="sm" value={type} placeholder="Type" ariaLabel="Type"
-              options={board.types.map((entry) => ({ value: entry.id, label: entry.name }))} onValueChange={setType} testId="tasks-new-task-type" />
+              options={typeOptions(board)} onValueChange={setType} testId="tasks-new-task-type" />
             <AppSelect size="sm" value={priority} placeholder="Priority" ariaLabel="Priority"
-              options={[...board.priorities.map((entry) => ({ value: entry.id, label: entry.name })), { value: "", label: "No priority" }]} onValueChange={setPriority}
+              options={[...priorityOptions(board), { value: "", label: "No priority" }]} onValueChange={setPriority}
               testId="tasks-new-task-priority" />
           </div>
-          <Textarea aria-label="Notes" placeholder="Notes" rows={6} maxLength={TASK_NOTES_MAX_CHARS} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          <Textarea aria-label="Description" placeholder="Description" rows={6} maxLength={TASK_NOTES_MAX_CHARS} value={notes} onChange={(event) => setNotes(event.target.value)} />
           <p className="task-muted">It lands in {backlogColumn(board).name}. Start it from there to give it a chat.</p>
           {error && <p className="task-error" role="alert">{error}</p>}
           <DialogFooter>

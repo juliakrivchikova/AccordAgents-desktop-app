@@ -37,8 +37,9 @@ export interface JoinedBoard {
   boards: ReadonlyMap<string, TaskBoard>;
 }
 
-function nameId(name: string): string {
-  return `name:${name.trim().toLocaleLowerCase()}`;
+/** An entry of a board by its name: its id is another in each project. */
+export function nameKey(entry: { name: string }): string {
+  return entry.name.trim().toLocaleLowerCase();
 }
 
 /** The entries of every board joined by name (one board: as it is). A
@@ -51,7 +52,7 @@ function joinEntries<T extends Entry>(
 ): { entries: T[]; ids: Map<string, Map<string, string>> } {
   const joined: T[] = [];
   const ids = new Map<string, Map<string, string>>();
-  const idOf = (entry: T): string => boards.length === 1 ? entry.id : nameId(entry.name);
+  const idOf = (entry: T): string => boards.length === 1 ? entry.id : `name:${nameKey(entry)}`;
   const indexOf = (id: string): number => joined.findIndex((kept) => kept.id === id);
   for (const board of boards) {
     const own = ids.get(board.project) ?? new Map<string, string>();

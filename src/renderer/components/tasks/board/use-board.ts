@@ -20,18 +20,19 @@ export function isTasksBoardPage(hash: string): boolean {
   return hash === "#tasks" || hash.startsWith("#tasks?");
 }
 
-/** Where the board is asked to go: the window's first place, then each time
- *  it is opened again (Open board, Open on the board). */
-export function useBoardTarget(): TasksBoardTarget & { nonce: number } {
-  const [target, setTarget] = useState(() => ({ ...boardTargetFromHash(window.location.hash), nonce: 0 }));
-  useEffect(() => window.consensus?.onTasksBoardTarget?.((next) => setTarget((current) => ({ ...next, nonce: current.nonce + 1 }))), []);
-  return target;
+/** Where the window opened, and `onAgain` each time the board is asked for
+ *  again (Open board, Open on the board). */
+export function useBoardTarget(onAgain: (target: TasksBoardTarget) => void): TasksBoardTarget {
+  const [first] = useState(() => boardTargetFromHash(window.location.hash));
+  const latest = useRef(onAgain);
+  latest.current = onAgain;
+  useEffect(() => window.consensus?.onTasksBoardTarget?.((next) => latest.current(next)), []);
+  return first;
 }
 
 /** Every project with a chat or a board, and how many of its tasks are open and wait. */
-export function useTaskProjects(): TaskProjectsValue["projects"] {
-  const { value } = useTasksRead<TaskProjectsValue>("projects", () => tasksRequest<TaskProjectsValue>({ action: "projects" }));
-  return value?.projects ?? [];
+export function useTaskProjects(): Loaded<TaskProjectsValue> {
+  return useTasksRead<TaskProjectsValue>("projects", () => tasksRequest<TaskProjectsValue>({ action: "projects" }));
 }
 
 /** What the board asks of the projects it shows. */

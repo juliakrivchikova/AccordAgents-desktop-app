@@ -28,7 +28,8 @@ export function useSidePanelWidth(
   root: () => HTMLElement | null,
   shown: boolean,
   defaultWidth = CHAT_THREAD_DEFAULT_WIDTH,
-  storageKey?: string
+  storageKey?: string,
+  minWidth = CHAT_SIDE_PANEL_MIN_WIDTH
 ): SharedSidePanelResize {
   const [width, setWidth] = useState(() => readStoredSidePanelWidth(storageKey, defaultWidth));
   // The width the User dragged to; shown clamped, so it returns with the room.
@@ -44,7 +45,7 @@ export function useSidePanelWidth(
     const containerWidth = view?.getBoundingClientRect().width ?? window.innerWidth;
     return chatSidePanelWidthLimits(containerWidth, {
       reserveWidth: 1,
-      minWidth: CHAT_SIDE_PANEL_MIN_WIDTH,
+      minWidth,
       mainMinWidth: chatMainMinWidth(view)
     });
   }
@@ -126,7 +127,7 @@ export function useSidePanelWidth(
     const clampCurrentWidth = (): void => {
       const nextLimits = chatSidePanelWidthLimits(view.getBoundingClientRect().width, {
         reserveWidth: 1,
-        minWidth: CHAT_SIDE_PANEL_MIN_WIDTH,
+        minWidth,
         mainMinWidth: chatMainMinWidth(view)
       });
       setLimits((current) => (current.min === nextLimits.min && current.max === nextLimits.max ? current : nextLimits));
@@ -140,17 +141,25 @@ export function useSidePanelWidth(
       resizeObserver.disconnect();
       window.removeEventListener("resize", clampCurrentWidth);
     };
-  }, [root, shown]);
+  }, [root, shown, minWidth]);
 
   return { width, isResizing, limits, startResize, resizeWithKeyboard, resetWidth };
 }
 
 interface SidePanelResizerProps {
   onStartResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  /** Says what it resizes and lets the focus on it: the arrow keys, Home and
+   *  End move it, a double click puts the first width back. */
+  controls?: { label: string; resize: Omit<SharedSidePanelResize, "startResize" | "isResizing"> };
 }
 
 /** The right side panel's edge the User drags to resize it (useSidePanelWidth):
  *  placed before the panel in its view, styled in chat-conversation/layout.css. */
-export const SidePanelResizer = (props: SidePanelResizerProps): JSX.Element => (
-  <div className="thread-resizer" role="separator" aria-orientation="vertical" onPointerDown={props.onStartResize} />
+export const SidePanelResizer = ({ onStartResize, controls }: SidePanelResizerProps): JSX.Element => (
+  <div className="thread-resizer" role="separator" aria-orientation="vertical" onPointerDown={onStartResize}
+    {...(controls ? {
+      tabIndex: 0, "aria-label": controls.label,
+      "aria-valuenow": controls.resize.width, "aria-valuemin": controls.resize.limits.min, "aria-valuemax": controls.resize.limits.max,
+      onKeyDown: controls.resize.resizeWithKeyboard, onDoubleClick: controls.resize.resetWidth
+    } : {})} />
 );

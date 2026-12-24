@@ -1,26 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { KanbanIcon, ListChecksIcon, TagIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  TASK_COLUMN_KINDS, TASK_COLUMN_KIND_NAMES, lostColumnKind, taskProjectName, type TaskBoard, type TaskBoardChange, type TaskColumnKind
-} from "../../../../shared/tasks";
+import { taskProjectName, type TaskBoard, type TaskBoardChange } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
-import { Entries } from "./board-settings-entries";
-import { BoardFieldsTab } from "./board-settings-fields";
+import { BoardColumnsTab } from "./board-settings-columns";
+import { addedField, BoardFieldsTab, NEW_FIELD, type NewFieldDraft } from "./board-settings-fields";
 import { BoardTypesTab, removedTypes, sentReplacements, unplacedTypes, type TypeUse } from "./board-settings-types";
 
 type Draft = Required<TaskBoardChange>;
-type Column = Draft["columns"][number];
-
-/** Why a change of the columns is refused here: it takes away the board's
- *  last column of a kind it keeps (its only Done column, say). */
-function lostKind(before: readonly Column[], after: readonly Column[]): string | undefined {
-  return lostColumnKind(before.map((column) => column.kind), after.map((column) => column.kind));
-}
 
 function draftOf(board: TaskBoard): Draft {
   return {
@@ -29,6 +20,18 @@ function draftOf(board: TaskBoard): Draft {
     priorities: board.priorities.map((priority) => ({ ...priority })),
     fields: board.fields.map((field) => ({ ...field, ...(field.values ? { values: [...field.values] } : {}) })),
     typeReplacements: {}
+  };
+}
+
+/** The board as a save sends it: the names trimmed, the field typed in the last row with the rest. */
+function sentChange(draft: Draft, adding: NewFieldDraft, savedTypes: TaskBoard["types"]): Draft {
+  const added = addedField(adding);
+  return {
+    columns: draft.columns.map((column) => ({ ...column, name: column.name.trim() })),
+    types: draft.types.map((type) => ({ ...type, name: type.name.trim() })),
+    priorities: draft.priorities.map((priority) => ({ ...priority, name: priority.name.trim(), red: priority.red === true })),
+    fields: [...draft.fields, ...(added ? [added] : [])].map((field) => ({ ...field, name: field.name.trim(), onCards: field.onCards === true })),
+    typeReplacements: sentReplacements(draft.types, draft.typeReplacements, savedTypes)
   };
 }
 
@@ -46,32 +49,57 @@ async function readTypeUse(project: string): Promise<TypeUse> {
  *  whose board (the User, 2026-12-19). */
 export const BoardSettingsDialog = (props: { boards: readonly TaskBoard[]; onClose: () => void; onSaved: () => void }): JSX.Element => {
   const [project, setProject] = useState(props.boards[0]!.project);
+  // What is being saved stays as it is until the server answers.
+  const [saving, setSaving] = useState(false);
   const board = props.boards.find((entry) => entry.project === project) ?? props.boards[0]!;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
-      <DialogContent className="tasks-settings sm:max-w-[760px]" data-testid="tasks-board-settings">
-        <DialogHeader>
-          {props.boards.length > 1
-            ? (
-              <div className="flex items-center gap-2">
-                <DialogTitle>Board settings</DialogTitle>
-                <AppSelect size="sm" value={board.project} placeholder="Project" ariaLabel="Project" onValueChange={setProject} testId="tasks-settings-project"
+      <DialogContent className="tasks-settings gap-0 overflow-hidden p-0 sm:max-w-[880px]" aria-describedby={undefined} data-testid="tasks-board-settings">
+        <Tabs defaultValue="columns" orientation="vertical" className="tasks-settings-panes gap-0">
+          <div className="tasks-settings-nav">
+            <DialogTitle>Board settings</DialogTitle>
+            {props.boards.length > 1
+              ? <AppSelect size="sm" className="w-auto" disabled={saving} value={board.project} placeholder="Project" ariaLabel="Project" onValueChange={setProject} testId="tasks-settings-project"
                   options={props.boards.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }))} />
-              </div>
-            )
-            : <DialogTitle>Board settings · {taskProjectName(board.project)}</DialogTitle>}
-        </DialogHeader>
-        {/* Another project's board: its own draft. */}
-        <BoardSettingsBody key={board.project} board={board} onClose={props.onClose} onSaved={props.onSaved} />
+              : <span className="tasks-settings-project">{taskProjectName(board.project)}</span>}
+            <TabsList variant="nav" aria-label="Board settings">
+              <TabsTrigger value="columns"><KanbanIcon aria-hidden="true" />Columns</TabsTrigger>
+              <TabsTrigger value="types"><TagIcon aria-hidden="true" />Types</TabsTrigger>
+              <TabsTrigger value="fields"><ListChecksIcon aria-hidden="true" />Fields</TabsTrigger>
+            </TabsList>
+          </div>
+          {/* Another project's board: its own draft. */}
+          <BoardSettingsBody key={board.project} board={board} saving={saving} onSaving={setSaving} onClose={props.onClose} onSaved={props.onSaved} />
+        </Tabs>
       </DialogContent>
     </Dialog>
   );
 };
 
-const BoardSettingsBody = (props: { board: TaskBoard; onClose: () => void; onSaved: () => void }): JSX.Element => {
-  const [draft, setDraft] = useState<Draft>(() => draftOf(props.board));
+/** One of the settings' sections: what it is for, then its list, which scrolls under it. */
+const Section = (props: { value: string; title: string; about: string; children: ReactNode }): JSX.Element => (
+  <TabsContent value={props.value} className="tasks-settings-section">
+    <h3>{props.title}</h3>
+    <p className="tasks-settings-about">{props.about}</p>
+    <div className="tasks-settings-scroll">{props.children}</div>
+  </TabsContent>
+);
+
+interface BoardSettingsBodyProps {
+  board: TaskBoard;
+  saving: boolean;
+  onSaving: (saving: boolean) => void;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+const BoardSettingsBody = ({ saving, onSaving: setSaving, ...props }: BoardSettingsBodyProps): JSX.Element => {
+  const [saved] = useState<Draft>(() => draftOf(props.board));
+  const [draft, setDraft] = useState(saved);
+  const [adding, setAdding] = useState(NEW_FIELD);
   const [error, setError] = useState<string>();
-  const [saving, setSaving] = useState(false);
+  /** A column that has to stay, just now taken off or given another kind. */
+  const [refusal, setRefusal] = useState<string>();
   // How many tasks have each type, read fresh: removing a used one asks where they go.
   const [typeUse, setTypeUse] = useState<TypeUse>();
   useEffect(() => {
@@ -79,15 +107,15 @@ const BoardSettingsBody = (props: { board: TaskBoard; onClose: () => void; onSav
     void readTypeUse(props.board.project).then((use) => { if (live) setTypeUse(use); });
     return () => { live = false; };
   }, [props.board.project]);
-  // The draft as it is now: a save sends the edits made while it read the counts.
-  const latest = useRef(draft);
-  latest.current = draft;
+  const change = sentChange(draft, adding, props.board.types);
   const set = <K extends keyof Draft>(key: K) => (items: Draft[K]): void => setDraft((current) => ({ ...current, [key]: items }));
   const unplacedIn = (now: Draft, use: TypeUse): boolean => Boolean(use) && unplacedTypes(now.types, now.typeReplacements, props.board.types, use!).length > 0;
   const save = async (): Promise<void> => {
     setSaving(true);
     setError(undefined);
-    if (removedTypes(latest.current.types, props.board.types).length) {
+    setRefusal(undefined);
+    const removes = removedTypes(draft.types, props.board.types).length > 0;
+    if (removes) {
       // The counts again: a type removed while it had no tasks may have some now.
       // A read that fails falls back on the last one; with none, nothing is sent.
       const fresh = await readTypeUse(props.board.project);
@@ -97,27 +125,21 @@ const BoardSettingsBody = (props: { board: TaskBoard; onClose: () => void; onSav
         ? "Could not check which types have tasks. Try Save again."
         : use === null
           ? "Your server has not updated yet: removing a type now would leave its tasks without a type. Remove it once the server updates."
-          : unplacedIn(latest.current, use) ? UNPLACED : undefined;
+          : unplacedIn(draft, use) ? UNPLACED : undefined;
       if (stop) {
         setError(stop);
         setSaving(false);
         return;
       }
     }
-    const now = latest.current;
     const result = await tasksRequest<TaskBoard>({
-      action: "board-update", requestId: crypto.randomUUID(), project: props.board.project, baseVersion: props.board.version,
-      columns: now.columns.map((column) => ({ ...column, name: column.name.trim() })),
-      types: now.types.map((type) => ({ ...type, name: type.name.trim() })),
-      priorities: now.priorities.map((priority) => ({ ...priority, name: priority.name.trim() })),
-      fields: now.fields.map((field) => ({ ...field, name: field.name.trim() })),
-      typeReplacements: sentReplacements(now.types, now.typeReplacements, props.board.types)
+      action: "board-update", requestId: crypto.randomUUID(), project: props.board.project, baseVersion: props.board.version, ...change
     });
     if (!result.ok) {
       // Refused for a type that got tasks after the count: ask where they go, in her words.
-      const fresh = removedTypes(now.types, props.board.types).length ? await readTypeUse(props.board.project) : undefined;
+      const fresh = removes ? await readTypeUse(props.board.project) : undefined;
       if (fresh !== undefined) setTypeUse(fresh);
-      setError(unplacedIn(now, fresh) ? UNPLACED : result.error.message);
+      setError(unplacedIn(draft, fresh) ? UNPLACED : result.error.message);
       setSaving(false);
       return;
     }
@@ -125,51 +147,33 @@ const BoardSettingsBody = (props: { board: TaskBoard; onClose: () => void; onSav
     props.onSaved();
     props.onClose();
   };
+  // Edited back to what it was, there is nothing to save.
+  const changed = JSON.stringify(change) !== JSON.stringify(sentChange(saved, NEW_FIELD, props.board.types));
+  const alert = refusal ?? error;
   return (
-    <>
-    <Tabs defaultValue="columns">
-      <TabsList variant="line">
-        <TabsTrigger value="columns">Columns</TabsTrigger>
-        <TabsTrigger value="types">Types</TabsTrigger>
-        <TabsTrigger value="fields">Fields</TabsTrigger>
-      </TabsList>
-      <TabsContent value="columns">
-        <Entries<Column> items={draft.columns} testId="tasks-settings-columns" addLabel="Add column"
-          onChange={(columns) => {
-            // The board's last Backlog, Working or Done column stays (its only Done one, say).
-            const lost = lostKind(draft.columns, columns);
-            if (lost) return setError(lost);
-            if (error?.startsWith("A board keeps a ")) setError(undefined);
-            set("columns")(columns);
-          }}
-          make={() => ({ name: "", kind: "other" })}
-          row={(column, change) => (
-            <>
-              <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
-              <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind" className="tasks-settings-kind"
-                options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: TASK_COLUMN_KIND_NAMES[kind] }))}
-                onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
-            </>
-          )} />
-        <p className="task-muted">A kind says what a column means to agents and the app: tasks wait in Backlog, an agent works on one in Working and puts it aside in Paused; the app moves a task out of Working when its agent cannot (to Paused, Blocked or Backlog); Other columns mean what the project's own rules say. One Backlog and one Working column, at most one Paused, and at least one Done.</p>
-      </TabsContent>
-      <TabsContent value="types">
-        <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
-          onChange={(types, typeReplacements) => {
-            setDraft((current) => ({ ...current, types, typeReplacements }));
-            // The ask goes once every removed type with tasks has its move.
-            if (error === UNPLACED && !unplacedIn({ ...draft, types, typeReplacements }, typeUse)) setError(undefined);
-          }} />
-      </TabsContent>
-      <TabsContent value="fields">
-        <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
-      </TabsContent>
-    </Tabs>
-    {error && <p className="task-error" role="alert">{error}</p>}
-    <DialogFooter>
-      <Button variant="ghost" onClick={props.onClose}>Cancel</Button>
-      <Button onClick={() => void save()} disabled={saving} data-testid="tasks-settings-save">Save</Button>
-    </DialogFooter>
-    </>
+    <div className="tasks-settings-pane">
+      <div className="tasks-settings-sections" {...(saving ? { inert: "" } : {})}>
+        <Section value="columns" title="Columns" about="The board from left to right. A column's kind tells agents and the app what the column is for.">
+          <BoardColumnsTab columns={draft.columns} onChange={set("columns")} onRefused={setRefusal} />
+        </Section>
+        <Section value="types" title="Types" about="Every task has a type. When you remove one that tasks have, you choose the type they move to.">
+          <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
+            onChange={(types, typeReplacements) => {
+              setDraft((current) => ({ ...current, types, typeReplacements }));
+              // The ask goes once every removed type with tasks has its move.
+              if (error === UNPLACED && !unplacedIn({ ...draft, types, typeReplacements }, typeUse)) setError(undefined);
+            }} />
+        </Section>
+        <Section value="fields" title="Fields" about="What a task records besides its type. An agent can add one too: “add a Size field with S, M, L and show it on cards”.">
+          <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")}
+            adding={adding} onAdding={setAdding} />
+        </Section>
+      </div>
+      <DialogFooter className="tasks-settings-foot mx-0 mb-0 rounded-bl-none">
+        {alert && <p className="task-error" role="alert">{alert}</p>}
+        <Button variant="ghost" onClick={props.onClose}>Cancel</Button>
+        <Button onClick={() => void save()} disabled={saving || !changed} data-testid="tasks-settings-save">Save</Button>
+      </DialogFooter>
+    </div>
   );
 };

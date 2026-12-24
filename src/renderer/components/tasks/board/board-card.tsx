@@ -1,0 +1,141 @@
+import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import {
+  ChatCircleDotsIcon, ChatCircleIcon, CheckSquareIcon, CircleIcon, ListBulletsIcon, StackIcon, UserCircleDashedIcon, UsersIcon, WarningIcon
+} from "@phosphor-icons/react";
+
+import { usePopupsDeferred } from "@/components/ui/deferred-popups";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { taskBackgroundLabel, taskFieldChipText, taskMembersLabel, type TaskStatusView } from "../../../../shared/taskView";
+import type { TaskLive, TaskSummary } from "../../../../shared/tasks";
+import type { ConversationSummary } from "../../../../shared/types";
+import { ChatProviderMark } from "../../chat/chat-member-mark";
+import { PriorityIcon, TypeIcon } from "./board-icons";
+import type { BoardCardData } from "./board-lanes";
+import type { BoardView } from "./board-view";
+
+/** A chat's member by its handle, which tasks keep in lowercase; none for one the chat no longer has. */
+export function chatMember(chat: ConversationSummary | undefined, handle: string) {
+  return chat?.chatParticipants?.find((member) => member.handle.toLowerCase() === handle.toLowerCase());
+}
+
+interface HintProps {
+  label: string;
+  className?: string;
+  testId?: string;
+  children: ReactNode;
+}
+
+/** A mark or a short value of a card, said in full in its tooltip. */
+const Hint = ({ label, className, testId, children }: HintProps): JSX.Element => {
+  const deferred = usePopupsDeferred();
+  const mark = <span className={`tasks-board-hint${className ? ` ${className}` : ""}`} aria-label={label} data-testid={testId}>{children}</span>;
+  if (deferred) return mark;
+  return <Tooltip><TooltipTrigger asChild>{mark}</TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
+};
+
+const CardOwner = ({ task, chat }: { task: TaskSummary; chat?: ConversationSummary }): JSX.Element => {
+  const { assignee } = task;
+  const member = assignee && chatMember(chat, assignee.handle);
+  return (
+    <span className="tasks-board-owner">
+      {member && <ChatProviderMark member={{ kind: member.kind }} />}
+      {assignee ? <span className="truncate">{member?.handle ?? assignee.handle}</span>
+        : <Hint label="No assignee"><UserCircleDashedIcon size={16} aria-hidden="true" /></Hint>}
+      {task.members && task.members.length > 0 && (
+        <Hint label={`${taskMembersLabel(task.members.length)}: ${task.members.map((member) => `@${member.handle}`).join(", ")}`} testId="tasks-board-card-members">
+          <UsersIcon size={14} aria-hidden="true" />{task.members.length}
+        </Hint>
+      )}
+    </span>
+  );
+};
+
+const STATUS_MARKS: Record<TaskStatusView["tone"], ReactNode> = {
+  run: <CircleIcon size={8} weight="fill" aria-hidden="true" />,
+  wait: <ChatCircleDotsIcon size={14} weight="fill" aria-hidden="true" />,
+  stopped: <WarningIcon size={14} aria-hidden="true" />,
+  background: <StackIcon size={14} aria-hidden="true" />,
+  quiet: null
+};
+
+/** How the task's agent is doing (a card's last line, the panel's agent
+ *  box): the state in its colour, its step under it, why it stands there. */
+export const BoardTaskStatus = ({ status, live, task }: { status: TaskStatusView; live?: TaskLive; task: TaskSummary }): JSX.Element => {
+  const { tone, label, detail } = status;
+  const running = tone === "run";
+  const step = running ? live?.step ?? task.progress?.current : undefined;
+  const background = running ? live?.backgroundTasks : undefined;
+  const note = task.columnNote && task.columnNote !== label && task.columnNote !== detail ? task.columnNote : undefined;
+  return (
+    <span className="tasks-board-status" data-tone={tone}>
+      <span className="tasks-board-state-row">
+        <span className="tasks-board-state">{STATUS_MARKS[tone]}{label}</span>
+        {background ? (
+          <Hint label={live?.backgroundLabels?.join(", ") || taskBackgroundLabel(background)}>
+            <StackIcon size={14} aria-hidden="true" />{taskBackgroundLabel(background)}
+          </Hint>
+        ) : null}
+        {!running && detail && <span>{detail}</span>}
+      </span>
+      {step && <span className="tasks-board-step">{step}</span>}
+      {note && <span>{note}</span>}
+    </span>
+  );
+};
+
+/** A card says how its agent is doing only when there is something to say:
+ *  it works, waits, stopped, is held by something, or left the chat. */
+function saysStatus({ task, status, live }: BoardCardData): boolean {
+  return status.tone !== "quiet" || Boolean(task.columnNote) || live?.state === "archived" || live?.state === "removed" || Boolean(live?.waitsFor?.length);
+}
+
+export interface BoardCardProps extends Omit<ComponentPropsWithoutRef<"button">, "children"> {
+  card: BoardCardData;
+  show: BoardView["show"];
+}
+
+/** A task's card: its priority and project against who does it, its title,
+ *  its type and fields against its counts, then how its agent is doing. No
+ *  comment count (the User, 2026-12-03). */
+export const BoardCard = forwardRef<HTMLButtonElement, BoardCardProps>(function BoardCard({ card, show, ...rest }, ref) {
+  const { task, status, live, chat, priorityRank, fields, projectName } = card;
+  const { labels } = task;
+  const done = labels.columnKind === "done";
+  const type = show.type ? labels.type : undefined;
+  const shownFields = fields.filter((field) => task.fields[field.id] !== undefined);
+  // Split among members: each one's plan is in the task.
+  const plan = show.plan && !done && !task.members?.length ? task.progress : undefined;
+  const checklist = show.checklist && !done ? task.checklistProgress : undefined;
+  const chatTitle = show.chat ? chat?.title || task.chatTitle : undefined;
+  return (
+    <button ref={ref} type="button" className="tasks-board-card" data-testid="tasks-board-card" data-task-id={task.id}
+      data-tone={status.tone} data-closed={done || undefined} {...rest}>
+      <span className="tasks-board-line">
+        {show.priority && labels.priority && <Hint label={labels.priority}><PriorityIcon rank={priorityRank} red={labels.priorityRed} /></Hint>}
+        {show.project && projectName && <span className="truncate" data-testid="tasks-board-card-project">{projectName}</span>}
+        <CardOwner task={task} chat={chat} />
+      </span>
+      <span className="tasks-board-card-title">{task.title}</span>
+      {(type || shownFields.length > 0 || plan || checklist || done) && (
+        <span className="tasks-board-meta">
+          {type && <span className="tasks-board-type"><TypeIcon name={type} /><span className="truncate">{type}</span></span>}
+          {shownFields.map((field) => {
+            const text = taskFieldChipText(field, task.fields[field.id]!);
+            return <Hint key={field.id} label={`${field.name}: ${text}`} className="tasks-board-field"><span className="truncate">{text}</span></Hint>;
+          })}
+          <span className="tasks-board-counts">
+            {plan && <Hint label={`Plan: ${plan.done} of ${plan.total} steps done`}><ListBulletsIcon size={14} aria-hidden="true" />{plan.done}/{plan.total}</Hint>}
+            {checklist && (
+              <Hint label={`Checklist: ${checklist.done} of ${checklist.total} items done`} testId="tasks-board-card-checklist">
+                <CheckSquareIcon size={14} aria-hidden="true" />{checklist.done}/{checklist.total}
+              </Hint>
+            )}
+            {done && status.detail}
+          </span>
+        </span>
+      )}
+      {!done && saysStatus(card) && <BoardTaskStatus status={status} live={live} task={task} />}
+      {chatTitle && <span className="tasks-board-card-chat"><ChatCircleIcon size={14} aria-hidden="true" /><span className="truncate">{chatTitle}</span></span>}
+    </button>
+  );
+});

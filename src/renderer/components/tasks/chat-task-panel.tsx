@@ -70,7 +70,6 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             live={props.live}
             update={update}
             reload={reload}
-            hideEmptyFields
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
             cards={cards.length > 0 ? <ChatTaskCards cards={cards} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere && assigneeId !== mainId ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}

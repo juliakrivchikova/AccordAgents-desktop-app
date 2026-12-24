@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TASK_BOARD_NAME_MAX_CHARS, type TaskBoardChange, type TaskType } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
+import { TypeIcon } from "./board-icons";
 import { Entries } from "./board-settings-entries";
 
 type Draft = Required<TaskBoardChange>;
@@ -49,10 +50,12 @@ export function unplacedTypes(types: readonly TypeDraft[], replacements: Replace
 }
 
 /** The replacements a save sends: only for the types it removes (one added
- *  again under its name keeps its tasks, as the server keeps its id). */
+ *  again under its name keeps its tasks, as the server keeps its id), and to
+ *  the types it keeps (one added again and renamed since is a new type). */
 export function sentReplacements(types: readonly TypeDraft[], replacements: Replacements, saved: readonly TaskType[]): Replacements {
   const removed = new Set(removedTypes(types, saved).map((type) => type.id));
-  return Object.fromEntries(Object.entries(replacements).filter(([from]) => removed.has(from)));
+  const kept = new Set(saved.map((type) => type.id).filter((id) => !removed.has(id)));
+  return Object.fromEntries(Object.entries(replacements).filter(([from, to]) => removed.has(from) && kept.has(to)));
 }
 
 /** The board's types. Every task keeps a type (the User, 2026-12-02), so
@@ -71,8 +74,18 @@ export const BoardTypesTab = (props: {
   const without = (index: number, replacements: Replacements): void => props.onChange(props.types.filter((_, at) => at !== index), replacements);
   // The moves a save makes: a type added again by name keeps its tasks.
   const active = sentReplacements(props.types, props.replacements, props.saved);
+  // One added under the name of a type taken off is that type, with its tasks.
+  const savedId = (type: TypeDraft): string | undefined => type.id
+    ?? props.saved.find((entry) => boardName(entry.name) === boardName(type.name) && !props.types.some((kept) => kept.id === entry.id))?.id;
+  /** The types tasks can move to: those the board has already. */
+  const targetsBut = (removed?: string) => props.types.flatMap((type) => {
+    const id = savedId(type);
+    return id === undefined || id === removed ? [] : [{ value: id, label: type.name.trim() || name(id) }];
+  });
+  // The type chosen for the tasks of the one being removed, while it is there itself.
+  const target = targetsBut(removing?.id).find((type) => type.value === removing?.to)?.value;
   const remove = (index: number): void => {
-    const id = props.types[index]?.id;
+    const id = savedId(props.types[index]!);
     const count = id ? tasksOf(id, props.use, active) : 0;
     if (!id || count === 0) {
       // Nothing moves into a type without tasks.
@@ -82,20 +95,19 @@ export const BoardTypesTab = (props: {
     setRemoving({ id });
   };
   const confirm = (): void => {
-    if (!removing?.to) return;
-    const { id, to } = removing;
+    if (!removing || !target) return;
+    const { id } = removing;
     // Tasks already moving into this type move on to the new one.
-    const replacements = Object.fromEntries(Object.entries(props.replacements).map(([from, target]) => [from, target === id ? to : target]));
-    replacements[id] = to;
-    without(props.types.findIndex((type) => type.id === id), replacements);
+    const replacements = Object.fromEntries(Object.entries(props.replacements).map(([from, to]) => [from, to === id ? target : to]));
+    replacements[id] = target;
+    without(props.types.findIndex((type) => savedId(type) === id), replacements);
     setRemoving(undefined);
   };
   const prompt = (type: TypeDraft): JSX.Element | undefined => {
-    if (!removing || type.id !== removing.id) return undefined;
+    if (!removing || savedId(type) !== removing.id) return undefined;
     const count = tasksOf(removing.id, props.use, active);
     // A server not updated yet would clear the type on its tasks: no Remove until it updates.
-    const targets = props.use === null ? [] : props.types.filter((entry) => entry.id && entry.id !== removing.id)
-      .map((entry) => ({ value: entry.id!, label: entry.name.trim() || name(entry.id!) }));
+    const targets = props.use === null ? [] : targetsBut(removing.id);
     const label = `“${type.name.trim() || name(removing.id)}”`;
     return (
       <div className="tasks-settings-row tasks-settings-remove" data-testid="tasks-settings-type-remove">
@@ -107,24 +119,36 @@ export const BoardTypesTab = (props: {
               : count === undefined ? `Tasks of type ${label} move to` : `${label} is the type of ${tasks(count)}. Move ${count === 1 ? "it" : "them"} to`}
         </span>
         {targets.length > 0 && (
-          <AppSelect size="sm" value={removing.to ?? ""} ariaLabel="Move its tasks to" placeholder="Type" testId="tasks-settings-type-target"
+          <AppSelect size="sm" value={target ?? ""} ariaLabel="Move its tasks to" placeholder="Type" testId="tasks-settings-type-target"
             options={targets} onValueChange={(to) => setRemoving({ ...removing, to })} />
         )}
         <Button size="sm" variant="ghost" onClick={() => setRemoving(undefined)}>Cancel</Button>
         {targets.length > 0 && (
-          <Button size="sm" variant="destructive" disabled={!removing.to} onClick={confirm} data-testid="tasks-settings-type-remove-confirm">Remove</Button>
+          <Button size="sm" variant="destructive" disabled={!target} onClick={confirm} data-testid="tasks-settings-type-remove-confirm">Remove</Button>
         )}
       </div>
     );
   };
   // Types removed while they had no tasks that have some by Save's count.
   const unplaced = props.use ? unplacedTypes(props.types, props.replacements, props.saved, props.use) : [];
-  const savedTargets = props.types.filter((entry) => entry.id).map((entry) => ({ value: entry.id!, label: entry.name.trim() || name(entry.id!) }));
+  const savedTargets = targetsBut();
   return (
     <>
-      <Entries items={props.types} onChange={(types) => props.onChange(types, props.replacements)} addLabel="Add type" testId="tasks-settings-types"
-        make={() => ({ name: "" })} instead={prompt} onRemove={remove}
-        row={(type, change) => <Input aria-label="Type name" value={type.name} onChange={(event) => change({ ...type, name: event.target.value })} />} />
+      <Entries<TypeDraft> items={props.types} onChange={(types) => props.onChange(types, props.replacements)} testId="tasks-settings-types"
+        add={{ label: "Add type", item: { name: "" } }}
+        instead={prompt} onRemove={remove}
+        row={(type, change) => {
+          const id = savedId(type);
+          const count = id ? tasksOf(id, props.use, active) : 0;
+          return (
+            <>
+              <span className="tasks-settings-mark"><TypeIcon name={type.name} /></span>
+              <Input variant="ghost" aria-label="Type name" placeholder="Type name" value={type.name}
+                onChange={(event) => change({ ...type, name: event.target.value })} />
+              {count ? <span className="tasks-settings-note">{tasks(count)}</span> : null}
+            </>
+          );
+        }} />
       {unplaced.map((type) => {
         const count = own(props.use ?? {}, type.id) ?? 0;
         return (

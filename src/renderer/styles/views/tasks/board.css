@@ -1,562 +1,399 @@
-/* The task board window (components/tasks/board, mockups v5). */
+/* The task board window (components/tasks/board): its title row, its columns
+   and the strip under them. Cards are in board-card.css, menus in
+   board-menus.css, the task beside the board in board-panel.css. */
+
+/* Purple says only that an agent works (the User, 2026-12-02): the window's
+   main buttons, checks and switches are black on light and white on dark,
+   and what is chosen or under the pointer is grey, in its menus and dialogs
+   too. */
+body:has(.tasks-board-root) {
+  --ui-primary: var(--ui-text);
+  --ui-primary-hover: var(--ui-text-2);
+  --ui-primary-fg: var(--ui-bg);
+  --ui-row-hover: color-mix(in srgb, var(--ui-text) 5%, transparent);
+  --ui-row-active: var(--ui-bg-muted);
+  --ui-select-fg: var(--ui-text);
+  --ui-card-hover-bg: color-mix(in srgb, var(--ui-text) 2%, var(--ui-bg-elevated));
+  --ui-card-hover-border: var(--ui-border-strong);
+}
+
+body:has(.tasks-board-root) .toggle input:checked + span::before {
+  background: var(--ui-primary-fg);
+}
 
 /* app-shell-root gives it the title bar's drag and insets; its sidebar
    track is not the board's. A column: the notice line comes and goes. */
 .tasks-board-root {
+  --tasks-board-gutter: var(--space-4);
+  --tasks-board-canvas: var(--ui-bg-sidebar);
   display: flex;
   flex-direction: column;
   height: 100vh;
   background: var(--ui-bg);
   color: var(--ui-text);
+  font-size: var(--ui-fs-13);
+  line-height: var(--ui-lh-13);
 }
 
-.tasks-board-head {
+.tasks-board-head,
+.tasks-board-filters {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
+  padding: 0 var(--tasks-board-gutter);
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.tasks-board-head {
   height: var(--app-window-header-height);
-  padding: 0 12px;
-  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .tasks-board-root[data-platform="mac"] .tasks-board-head {
-  padding-left: 88px;
+  padding-left: calc(var(--app-traffic-light-inset) + var(--space-2));
 }
 
-.tasks-board-head .grow,
-.tasks-board-drawer-head .grow {
+.tasks-board-head > .grow,
+.tasks-board-drawer-head > .grow {
   flex: 1;
 }
 
 .tasks-board-title {
-  margin: 0 6px 0 0;
-  font-size: 16px;
+  margin: 0;
+  font-size: var(--ui-fs-16);
   font-weight: 600;
+  line-height: var(--ui-lh-16);
 }
 
-/* The filters, in a row under the title bar (the User, 2026-12-03): a
-   filter in force is a chip (AppMultiSelect), Reset at the row's end. */
-.tasks-board-filters {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
+.tasks-board-project {
+  display: inline-flex;
   align-items: center;
-  gap: 4px 6px;
-  min-height: 40px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--ui-border-subtle);
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 24%;
+  margin-left: var(--space-2);
+}
+
+.tasks-board-project::before {
+  content: "";
+  flex: none;
+  width: 1px;
+  height: var(--space-4);
+  background: var(--ui-border);
 }
 
 .tasks-board-search {
-  width: 200px;
+  position: relative;
+  width: 220px;
+  min-width: 120px;
+}
+
+.tasks-board-search .aa-icon-button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+
+/* The filters in force, a chip each (the User, 2026-12-03). */
+.tasks-board-filters {
+  flex-wrap: wrap;
+  padding-block: 6px;
 }
 
 .tasks-board-notice {
   flex: none;
   margin: 0;
-  padding: 8px 16px;
+  padding: var(--space-2) var(--tasks-board-gutter);
+  border-bottom: 1px solid var(--ui-border);
   color: var(--ui-danger);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
 }
 
 .tasks-board-empty {
   margin: 0;
-  padding: 24px 16px;
+  padding: var(--space-6) var(--tasks-board-gutter);
   color: var(--ui-text-3);
-  font-size: 13px;
+}
+
+.tasks-board-count {
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .tasks-board-main {
   position: relative;
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
+  overflow: clip;
+  background: var(--tasks-board-canvas);
 }
 
-/* Seven narrow columns on one screen (mockup v5, 03: 214 px each); a
-   narrower window narrows them down to 150 px before it scrolls. */
-.tasks-board-columns {
-  display: flex;
+.tasks-board-work {
+  --tasks-board-gap: var(--space-3);
+  --tasks-board-head-height: 44px;
+  --tasks-board-in-sight: 5;
+  position: relative;
+  display: grid;
   flex: 1;
-  align-items: flex-start;
-  gap: 10px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  padding: 14px 16px 16px;
+  container-type: inline-size;
+}
+
+.tasks-board-work[data-compact] {
+  --tasks-board-gap: var(--space-2);
+  --tasks-board-in-sight: 7;
+}
+
+@media (min-width: 1540px) {
+  .tasks-board-work:not([data-compact]) {
+    --tasks-board-in-sight: 6;
+  }
+}
+
+@media (min-width: 1800px) {
+  .tasks-board-work:not([data-compact]) {
+    --tasks-board-in-sight: 7;
+  }
+}
+
+@media (max-width: 1179px) {
+  .tasks-board-work:not([data-compact]) {
+    --tasks-board-in-sight: 4;
+  }
+}
+
+@media (max-width: 959px) {
+  .tasks-board-work:not([data-compact]) {
+    --tasks-board-in-sight: 3;
+  }
+}
+
+/* As many whole columns as the window has room for: their width follows the
+   window, not the room left beside an open task, so opening one, or dragging
+   its edge, moves no card to another line. */
+.tasks-board-columns {
+  --tasks-board-column-width: calc((100vw - 2 * var(--tasks-board-gutter) + var(--tasks-board-gap)) / var(--tasks-board-in-sight) - var(--tasks-board-gap));
+  position: relative;
+  display: grid;
+  grid-auto-columns: max(180px, var(--tasks-board-column-width));
+  grid-auto-flow: column;
+  /* A column reaches the bottom: a card can be dropped anywhere along it. */
+  grid-template-rows: minmax(max-content, 1fr);
+  gap: var(--tasks-board-gap);
+  min-width: 0;
+  /* Above and below, the room of a column's drop outline. */
+  padding: 2px var(--tasks-board-gutter);
   overflow: auto;
-  /* The task open in the drawer is scrolled into sight with this margin. */
-  scroll-padding: 14px 16px 16px;
+  overscroll-behavior: contain;
+  /* The task open in the panel, or reached with the arrow keys, is scrolled into sight with this margin. */
+  scroll-padding: calc(var(--tasks-board-head-height) + var(--space-1)) var(--tasks-board-gutter) var(--space-4);
+  transition: opacity var(--ui-duration-base) var(--ui-ease-out);
+}
+
+.tasks-board-columns[aria-busy="true"] {
+  opacity: 0.6;
 }
 
 .tasks-board-column {
-  display: grid;
-  flex: 0 1 214px;
-  gap: 8px;
-  min-width: 150px;
-}
-
-/* A task open in the drawer: the columns keep their width, the board
-   scrolls under it (mockup v5, 04 and 06). */
-.tasks-board-main:has(.tasks-board-drawer):not([data-side-panel-motion="closing"]) .tasks-board-column {
-  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-bottom: var(--space-5);
+  border-radius: var(--ui-radius-8);
 }
 
 .tasks-board-column-head {
+  position: sticky;
+  z-index: 1;
+  /* Over the board's own padding: no card shows above it. */
+  top: -2px;
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
-  height: 28px;
+  gap: var(--space-2);
+  height: var(--tasks-board-head-height);
+  /* Short of the first card: its outline is not under the heading. */
+  margin: 0 0 calc(var(--space-1) - var(--space-2));
+  border-radius: var(--ui-radius-8) var(--ui-radius-8) 0 0;
+  background: var(--tasks-board-canvas);
+  font-size: var(--ui-fs-13);
+  font-weight: 600;
+  line-height: var(--ui-lh-13);
+}
+
+.tasks-board-column-head > span:not(.tasks-board-count) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-board-column-empty {
   margin: 0;
-  padding: 0 4px;
-  color: var(--ui-text-2);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.tasks-board-column-count {
+  padding: var(--space-4);
+  border: 1px dashed var(--ui-border-strong);
+  border-radius: var(--ui-radius-8);
   color: var(--ui-text-3);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-fs-12);
+  text-align: center;
 }
 
-.tasks-board-column-count.is-blocked {
-  color: var(--ui-warning);
-}
-
-.tasks-board-column-body {
+.tasks-board-nothing {
+  position: absolute;
+  inset: 40% 0 auto;
   display: grid;
-  gap: 8px;
+  justify-items: center;
+  gap: var(--space-3);
+  color: var(--ui-text-2);
 }
 
-.tasks-board-card {
-  display: grid;
-  gap: 7px;
-  width: 100%;
-  min-width: 0;
-  padding: 10px 11px;
-  border: 1px solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-12);
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), border-color var(--ui-duration-fast) var(--ui-ease-out);
+.tasks-board-nothing p {
+  margin: 0;
 }
 
-.tasks-board-card:hover {
-  border-color: var(--ui-card-hover-border);
-  background: var(--ui-card-hover-bg);
-}
-
-/* The open task: neutral, as every selection here (purple is only for
-   an agent at work). */
-.tasks-board-card[aria-pressed="true"] {
-  border-color: var(--ui-border-strong);
-  background: var(--ui-bg-muted);
-}
-
-/* Waiting for the User: a yellow edge on the left. */
-.tasks-board-card.is-waiting {
-  box-shadow: inset 2px 0 0 var(--ui-warning-dot);
-}
-
-.tasks-board-card:focus-visible,
-.tasks-board-done-row:focus-visible,
-.tasks-board-more:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.tasks-board-card-title {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.tasks-board-chips {
+/* The columns in one row, while they do not all fit. */
+.tasks-board-strip {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.tasks-board-chip {
-  display: inline-flex;
   align-items: center;
-  box-sizing: border-box;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--ui-radius-4);
-  background: var(--ui-bg-muted);
-  color: var(--ui-text-2);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-bg);
 }
 
-.tasks-board-card[aria-pressed="true"] .tasks-board-chip:not(.is-type) {
-  background: var(--ui-bg-elevated);
-}
-
-.tasks-board-chip.is-type {
-  border: 1px solid var(--ui-border-strong);
-  background: transparent;
-  color: var(--ui-text);
-}
-
-.tasks-board-chip.is-red {
-  background: color-mix(in srgb, var(--ui-danger) 14%, transparent);
-  color: var(--ui-danger);
-  font-weight: 500;
-}
-
-.tasks-board-card-status {
+.tasks-board-strip-columns {
   display: flex;
-  gap: 4px;
+  flex: 1;
+  gap: var(--space-1);
   min-width: 0;
-  overflow: hidden;
-  color: var(--ui-text-3);
-  font-size: 12px;
-  white-space: nowrap;
+  overflow-x: auto;
 }
 
-.tasks-board-card-status .chat-task-status {
-  flex: none;
-  font-weight: 500;
-}
-
-.tasks-board-card-status .chat-task-status.is-quiet {
-  font-weight: 400;
-}
-
-/* "Not running · 2h", "Running · Code review" (mockup v5). */
-.tasks-board-card-status .chat-task-detail::before {
-  content: "· ";
-}
-
-.tasks-board-card-status .chat-task-detail {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tasks-board-card-foot {
+.tasks-board-strip-column {
   display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-  color: var(--ui-text-3);
-  font-size: 12px;
-}
-
-/* The chat's name on the left, the counts together on the right. */
-.tasks-board-card-chat {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Its counts (comments, members or steps) on one line at the right; the
-   chat's name gives way to them. */
-.tasks-board-card-foot > .tabular-nums {
-  flex: none;
-  white-space: nowrap;
-}
-
-/* A closed column: one line a task, its type, title and day. */
-.tasks-board-done-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 7px;
-  width: 100%;
-  padding: 6px 8px;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 48px;
+  height: var(--ui-control-sm);
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--ui-radius-8);
   background: transparent;
-  color: var(--ui-text-2);
+  color: var(--ui-text-3);
   font: inherit;
-  font-size: 12px;
-  text-align: left;
+  font-size: var(--ui-fs-12);
   cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
-.tasks-board-done-row:hover {
+.tasks-board-strip-column[data-in-sight] {
+  background: var(--ui-bg-subtle);
+  color: var(--ui-text);
+}
+
+.tasks-board-strip-column:hover {
   background: var(--ui-row-hover);
 }
 
-/* The open one: neutral, as the open card above. */
-.tasks-board-done-row[aria-pressed="true"] {
-  background: var(--ui-bg-muted);
+.tasks-board-strip-column:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ui-focus-ring);
 }
 
-.tasks-board-done-type,
-.tasks-board-done-at {
-  color: var(--ui-text-3);
+@container (max-width: 600px) {
+  .tasks-board-strip-column {
+    gap: var(--space-1);
+    min-width: 44px;
+    padding: 0 var(--space-1);
+  }
+
+  .tasks-board-strip-column > .truncate {
+    display: none;
+  }
 }
 
-.tasks-board-done-type {
-  font-size: 11px;
+.tasks-board-shortcuts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
 }
 
-.tasks-board-done-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tasks-board-shortcuts > div {
+  display: flex;
+  justify-content: space-between;
 }
 
-.tasks-board-more {
-  justify-self: start;
-  height: 30px;
-  padding: 0 6px;
-  border: 0;
-  background: transparent;
+.tasks-board-shortcuts dd {
+  margin: 0;
+}
+
+.tasks-board-shortcuts kbd {
   color: var(--ui-text-3);
   font: inherit;
-  font-size: 12px;
-  cursor: pointer;
 }
 
-.tasks-board-more:hover {
-  color: var(--ui-text);
+/* A card held over a column, or over its button in the strip. */
+.tasks-board-work[data-dragging],
+.tasks-board-work[data-dragging] * {
+  cursor: grabbing;
 }
 
-/* A column with nothing in it. */
-.tasks-board-column-empty {
-  margin: 0;
-  padding: 4px 6px;
-  color: var(--ui-text-3);
-  font-size: 12px;
+:is(.tasks-board-column, .tasks-board-strip-column)[data-drop] {
+  --tasks-board-drop: var(--ui-text-2);
+  background: color-mix(in srgb, var(--tasks-board-drop) 6%, var(--tasks-board-canvas));
+  box-shadow: 0 0 0 2px var(--tasks-board-drop);
 }
 
-/* The drawer is the app's right side panel: its width and the handle on its
-   edge are the chat's (useSidePanelWidth, SidePanelResizer). The handle takes
-   1px, its line; its 10px target lies over the drawer, so the columns keep
-   their whole scrollbar. The line stays the board's own hairline (mockup v5). */
-.tasks-board-main > .thread-resizer {
-  flex: 0 0 10px;
-  margin-right: -9px;
+:is(.tasks-board-column, .tasks-board-strip-column)[data-drop="refused"] {
+  --tasks-board-drop: var(--ui-danger);
 }
 
-.tasks-board-main > .thread-resizer::before {
-  left: 0;
-  background: var(--ui-border-subtle);
-  transform: none;
+.tasks-board-strip-column[data-drop] {
+  box-shadow: inset 0 0 0 2px var(--tasks-board-drop);
 }
 
-.tasks-board-drawer {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  flex: 0 1 var(--tasks-board-drawer-width);
-  min-width: 0;
-  min-height: 0;
-  background: var(--ui-bg-panel);
+.tasks-board-column[data-drop] > .tasks-board-column-head {
+  background: inherit;
 }
 
-/* Opened and closed as the chat's right side (layout.css). */
-.tasks-board-main[data-side-panel-motion] {
-  overflow: clip;
-}
-
-.tasks-board-main[data-side-panel-motion="opening"] > .tasks-board-drawer {
-  --ui-motion-x: 24px;
-  animation: ui-enter var(--ui-duration-slow) var(--ui-ease-out);
-}
-
-.tasks-board-main[data-side-panel-motion="closing"] > .tasks-board-drawer {
+.tasks-board-drop-hint {
   position: absolute;
-  z-index: 1;
-  inset: 0 0 0 auto;
-  width: var(--tasks-board-drawer-width);
-  border-left: 1px solid var(--ui-border-subtle);
-  pointer-events: none;
-  --ui-motion-x: 24px;
-  animation: ui-exit var(--ui-duration-base) var(--ui-ease-out) forwards;
-}
-
-.tasks-board-drawer-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 8px 0 16px;
-}
-
-/* Its chat on the values' line of the fields below (task-fields). */
-.tasks-board-drawer-head > .task-label {
-  flex: 0 0 96px;
-}
-
-.tasks-board-drawer-head > .tasks-board-chat-link {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tasks-board-drawer-body {
-  min-height: 0;
-  padding: 8px 16px 16px;
-  overflow: auto;
-}
-
-.tasks-settings-list {
-  display: grid;
-  gap: 6px;
-  padding-top: 12px;
-}
-
-.tasks-settings-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tasks-settings-row > input {
-  flex: 1 1 160px;
-}
-
-.tasks-settings-row .grow {
-  flex: 1;
-}
-
-/* Every column's kind the same width: the names line up. */
-.tasks-settings-row .tasks-settings-kind {
-  flex: 0 0 112px;
-}
-
-/* Removing a type tasks have: where they move to, in place of its row. */
-.tasks-settings-remove {
-  flex-wrap: wrap;
-  padding: 6px 8px;
-  border: 1px solid var(--ui-border-subtle);
+  /* Over the card held (board-card.css). */
+  z-index: 21;
+  bottom: 52px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-4));
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--ui-radius-8);
-  color: var(--ui-text-2);
-  font-size: 13px;
+  background: var(--ui-bg-elevated);
+  box-shadow: var(--ui-shadow-md);
+  font-weight: 500;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
 }
 
-.tasks-settings-switch {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  color: var(--ui-text-2);
-  font-size: 12px;
+.tasks-board-drop-hint[data-drop] {
+  opacity: 1;
+}
+
+.tasks-board-drop-hint[data-drop="refused"] {
+  color: var(--ui-danger);
 }
 
 .tasks-new-task-pickers {
   display: flex;
-  gap: 8px;
-}
-
-/* Board settings, Fields: a table (mockup v5, 07). */
-.tasks-fields {
-  display: grid;
-  padding-top: 12px;
-}
-
-.tasks-fields-row {
-  display: grid;
-  grid-template-columns: 150px minmax(0, 1fr) 80px 112px;
-  align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  padding: 0 6px;
-  border-top: 1px solid var(--ui-border-subtle);
-}
-
-.tasks-fields-head {
-  min-height: 26px;
-  border-top: 0;
-  color: var(--ui-text-3);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.tasks-fields-name {
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tasks-fields-values {
-  overflow: hidden;
-  color: var(--ui-text-2);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tasks-fields-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 2px;
-}
-
-.tasks-fields-note {
-  margin-right: auto;
-  color: var(--ui-text-3);
-  font-size: 11px;
-}
-
-/* A row's buttons show on hover, as the rest of the table stays quiet. */
-.tasks-fields-tools {
-  display: inline-flex;
-  gap: 2px;
-  opacity: 0;
-}
-
-.tasks-fields-row:hover .tasks-fields-tools,
-.tasks-fields-row:focus-within .tasks-fields-tools {
-  opacity: 1;
-}
-
-.tasks-fields-editor {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px 12px;
-}
-
-.tasks-fields-editor.is-list {
-  display: grid;
-  gap: 6px;
-}
-
-.tasks-fields-new {
-  display: grid;
-  gap: 8px;
-  padding-top: 16px;
-}
-
-.tasks-fields-new-title {
-  color: var(--ui-text-3);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.tasks-fields-new-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.tasks-fields-new-form > input:first-child {
-  flex: 0 0 150px;
-}
-
-.tasks-fields-new-form .grow {
-  flex: 1;
+  gap: var(--space-2);
 }
