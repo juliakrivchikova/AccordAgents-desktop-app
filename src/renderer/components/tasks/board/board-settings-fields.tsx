@@ -17,13 +17,14 @@ type PriorityDraft = Draft["priorities"][number];
 const FIELD_KIND_LABELS: Record<TaskFieldKind, string> = { list: "List of values", number: "Number", text: "Text" };
 const FIELD_KINDS = TASK_FIELD_KINDS.map((kind) => ({ value: kind, label: FIELD_KIND_LABELS[kind] }));
 
-const VALUE = /\s*(?:"((?:[^"]|"")*)"([^",\p{L}\p{N}][^",]*)?|([^,]*))(?:,|$)/gu;
+// A quote after a comma and a space opens the next value: it does not close this one.
+const VALUE = /\s*(?:"((?:[^"]|"")*)(?<!,\s+)"([^",]*)|([^,]*))(?:,|$)/g;
 
 /** A list's values from one line, a comma between them; one with a comma of
  *  its own stands in quotes ("Austin, TX"), as in a CSV file. A quote left
  *  open is a character as any other: it does not take the values after it. */
 function splitValues(text: string): string[] {
-  const values = [...text.matchAll(VALUE)].map(([, quoted, after = "", plain]) => quoted === undefined ? plain : quoted.replace(/""/g, '"') + after);
+  const values = [...text.matchAll(VALUE)].map(([, quoted, after, plain]) => quoted === undefined ? plain : quoted.replace(/""/g, '"') + after);
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 

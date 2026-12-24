@@ -44,6 +44,7 @@ async function openPanel(shown = <TasksBoardApp />) {
   const answers: Array<(error: Error) => void> = [];
   const chat: { read?: Partial<Conversation> } = {};
   const creates: Array<() => void> = [];
+  let updates = 0;
   (window as unknown as { consensus: unknown }).consensus = {
     tasksRequest: async (request: HubTasksRequest) => {
       if (request.action === "projects") return { ok: true, value: { projects: [{ project: "/work/app", open: 2, waiting: 0 }] } };
@@ -52,6 +53,7 @@ async function openPanel(shown = <TasksBoardApp />) {
       if (request.action === "create") await new Promise<void>((resolve) => { creates.push(resolve); });
       if (request.action === "create") return { ok: true, value: change("b", { title: request.title }) };
       if (request.action !== "update") return { ok: true, value: {} };
+      updates += 1;
       await held;
       const { action: _action, requestId: _request, taskId, baseVersion, ...patch } = request;
       const current = tasks.get(taskId)!;
@@ -84,6 +86,7 @@ async function openPanel(shown = <TasksBoardApp />) {
   };
   return {
     tasks, chats, creates, answers, chat, find,
+    updates: () => updates,
     /** Changes sent from now on arrive when the function given back is called. */
     hold: (): (() => Promise<void>) => {
       let release = (): void => undefined;
@@ -154,8 +157,19 @@ test("in the chat's side panel too: a description changed meanwhile is not writt
     await view.click(SAVE);
     assert.deepEqual([view.tasks.get("a")!.title, view.tasks.get("a")!.notes], ["My title", "Theirs"]);
     assert.ok(view.find("[data-testid=task-text-form] [role=alert]"));
+    const arrive = view.hold();
     await view.click(SAVE);
+    assert.ok(view.find<HTMLTextAreaElement>(NOTES).readOnly, "nothing typed on the way is lost");
+    await arrive();
     assert.equal(view.tasks.get("a")!.notes, "Mine");
+
+    await view.click("[aria-label='Edit title and description']");
+    await view.type("input[aria-label=Title]", "Both");
+    await view.type(NOTES, "At once");
+    const sent = view.updates();
+    await view.click(SAVE);
+    assert.equal(view.tasks.get("a")!.notes, "At once");
+    assert.equal(view.updates() - sent, 2, "one request for each, none refused");
   } finally {
     await view.done();
   }
@@ -176,6 +190,7 @@ test("a value typed in a field is saved when another tab is clicked, and typing 
     await view.type("input[aria-label=Estimate]", "4 days ");
     await arrive();
     assert.equal(view.find<HTMLInputElement>("input[aria-label=Estimate]").value, "4 days ", "what is typed since is not put back, be it a space");
+    await view.press("input[aria-label=Estimate]", "Enter");
     await view.type("input[aria-label=Estimate]", "5 da");
 
     const { version } = view.tasks.get("a")!;

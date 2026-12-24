@@ -243,11 +243,11 @@ const TaskTextForm = ({ task, rewrite, onDone }: { task: TaskRecord; rewrite: Ta
   };
   return (
     <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="task-text-form">
-      <Input autoFocus aria-label="Title" value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
-      <Textarea aria-label="Description" value={notes} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder="Description" onChange={(event) => setNotes(event.target.value)} />
+      <Input autoFocus aria-label="Title" value={title} readOnly={saving} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
+      <Textarea aria-label="Description" value={notes} readOnly={saving} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder="Description" onChange={(event) => setNotes(event.target.value)} />
       {error && <p className="task-error" role="alert">{error}</p>}
       <div className="task-form-actions">
-        <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDone}>Cancel</Button>
         <Button type="submit" size="sm" disabled={!title.trim() || saving}>Save</Button>
       </div>
     </form>

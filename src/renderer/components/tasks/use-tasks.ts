@@ -131,10 +131,15 @@ export function useTaskRecord(taskId: string | undefined): TaskRecordState {
   const loaded = useTasksRead<TaskRecord>(taskId, () => tasksRequest<TaskRecord>({ action: "read", taskId: taskId! }),
     (next, shown) => next.version >= shown.version);
   const { set } = loaded;
+  /** The task as last answered: a second text saved at once starts from it, not from the one rendered. */
+  const answered = useRef<TaskRecord>();
   const send = useCallback(async (id: string, change: TaskChange): Promise<TaskResult<TaskRecord>> => {
     const result = await tasksRequest<TaskRecord>({ action: "update", requestId: crypto.randomUUID(), taskId: id, ...change });
     const now = result.ok ? result.value : taskOf(id, result.error.current);
-    if (now) set(id, now);
+    if (now) {
+      answered.current = now;
+      set(id, now);
+    }
     return result;
   }, [set]);
   const update = useCallback(async (change: TaskChange): Promise<string | undefined> => {
@@ -146,7 +151,8 @@ export function useTaskRecord(taskId: string | undefined): TaskRecordState {
   }, [send, taskId]);
   const rewrite: TaskRecordState["rewrite"] = async (field, seen, text) => {
     if (!loaded.value) return { why: "No task is open." };
-    let task: TaskRecord = loaded.value;
+    const last = taskOf(loaded.value.id, answered.current);
+    let task: TaskRecord = last && last.version > loaded.value.version ? last : loaded.value;
     while (task[field] === seen) {
       const result: TaskResult<TaskRecord> = await send(task.id, { [field]: text, baseVersion: task.version });
       if (result.ok) return undefined;

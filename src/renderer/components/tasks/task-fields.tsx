@@ -152,7 +152,10 @@ const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undef
     }
     if (draft === undefined) return;
     const text = draft.trim();
-    if (text === sending.current) return;
+    if (text === sending.current) {
+      setDraft(text);
+      return;
+    }
     if (text === saved && sending.current === undefined) {
       setDraft(undefined);
       return;
