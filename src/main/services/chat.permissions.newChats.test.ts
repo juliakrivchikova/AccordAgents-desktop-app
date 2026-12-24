@@ -170,11 +170,11 @@ test("a new chat gets a main session instead of the Chat Assistant: an ordinary 
   assert.equal(classicChat.conversation.metadata.chatView, "sessions", "every new chat opens in the sessions view");
 });
 
-test("Settings → General → New chats: a new chat's main session compacts without asking unless turned off, made on the computer or offered to the phone", { timeout: 10_000 }, async () => {
+test("Settings → General → New chats: a new chat's main session compacts without asking only when turned on, made on the computer or offered to the phone", { timeout: 10_000 }, async () => {
   const agents = installedChatAgents();
   const row = { handle: "main", roleConfigId: MAIN_SESSION_ROLE_ID, kind: "claude-code" as const, permissions: { ...defaultChatAgentPermissions(), requestCompaction: "ask" as const } };
   for (const [label, newChatDefaults, right] of [
-    ["unset", undefined, "allow"],
+    ["unset", undefined, "ask"],
     ["on", { compactWithoutAsking: true }, "allow"],
     ["off", { compactWithoutAsking: false }, "ask"]
   ] as const) {

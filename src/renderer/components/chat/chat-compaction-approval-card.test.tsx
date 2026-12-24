@@ -206,7 +206,7 @@ test("a member's compaction right: As in Settings or Deny, and her answer on its
   const herAnswer = { ...approval({ status: "approved", approvalScope: "chat" }), requesterParticipantId: DREW.id };
   const drew = { ...DREW, permissions: { ...DREW.permissions, requestCompaction: "allow" as const } };
   const off = chatCompactionRight({ compactWithoutAsking: false }, [herAnswer], [drew]);
-  const on = chatCompactionRight({}, [herAnswer], [drew]);
+  const on = chatCompactionRight({ compactWithoutAsking: true }, [herAnswer], [drew]);
   assert.equal(compactionRightLabel("allow", DREW.id, off), "Compacts without asking: your answer on its card");
   assert.equal(compactionRightLabel("ask", "other", off), "As in Settings: asks you on a card");
   assert.equal(compactionRightLabel("ask", DREW.id, on), "As in Settings: compacts without asking");

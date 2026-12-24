@@ -143,6 +143,7 @@ function testService(conversation: Conversation, run?: (participant: Participant
     }
   };
   const publicSettings = (): AppSettings => ({
+    newChatDefaults: { compactWithoutAsking: true },
     chatCustomAvatars: [],
     roundLimitDefault: 1,
     betaUpdates: false,
@@ -211,7 +212,7 @@ function markTold(service: ChatService, storage: { current: Conversation }, comp
   const participants = storage.current.metadata.participants as ChatParticipant[];
   const sessions = (storage.current.metadata.participantSessions as ChatParticipantSession[]).map((session) => {
     const participant = participants.find((item) => item.id === session.participantId)!;
-    // Its compaction right as its turns have it (the User's switch, on unless set).
+    // Its compaction right as its turns have it (the User's switch, turned on in these settings).
     const granted = chatParts(internals).permissionRequests.participantPermissionsForRun(storage.current, participant, [], []);
     const permissions = { ...granted, requestCompaction: memberCompactionRightNow(storage.current, participant, compactWithoutAsking) };
     const access = { agentMode: agentModeForSession(session, participant), permissions };

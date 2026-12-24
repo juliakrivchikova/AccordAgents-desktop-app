@@ -3,6 +3,8 @@ import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 
 import type { MemoryNoteSummary, MemoryScope, MemorySettingsListRequest, MemorySettingsListResult, MemoryWrittenKind } from "../../../shared/memory";
 import { errorText } from "../../app/conversation-helpers";
+import { useLinkedMemoryFolders } from "../../app/use-linked-memory-folders";
+import { MemoryLinkedFolders } from "./memory-linked-folders";
 import { MemoryNoteCard } from "./memory-settings-item";
 import { MemoryNoteDialog } from "./memory-note-dialog";
 import { SettingsFilterTabs } from "./settings-filter-tabs";
@@ -37,7 +39,7 @@ export function MemorySettingsSection(): JSX.Element {
   const [kind, setKind] = useState<KindFilter>("all");
   const [scope, setScope] = useState<ScopeFilter>("all");
   const [archived, setArchived] = useState(false);
-  const [result, setResult] = useState<MemorySettingsListResult | undefined>();
+  const [listed, setListed] = useState<MemorySettingsListResult | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [reload, setReload] = useState(0);
   const [open, setOpen] = useState<MemoryNoteSummary | undefined>();
@@ -54,13 +56,13 @@ export function MemorySettingsSection(): JSX.Element {
       void window.consensus.listMemoryNotes(request)
         .then((value) => {
           if (cancelled) return;
-          setResult(value);
+          setListed(value);
           setError(undefined);
         })
         .catch((caught: unknown) => {
           if (cancelled) return;
           // Never the last list under other filters: it would read as theirs.
-          setResult(undefined);
+          setListed(undefined);
           setError(errorText(caught));
         });
     }, SEARCH_DEBOUNCE_MS);
@@ -70,6 +72,9 @@ export function MemorySettingsSection(): JSX.Element {
     };
   }, [query, kind, scope, archived, reload]);
 
+  const linked = useLinkedMemoryFolders(() => setReload((value) => value + 1));
+  // The notes wait a moment for the linked folders above them, so they do not jump down.
+  const result = linked.waiting ? undefined : listed;
   const notes = result?.notes ?? [];
   const filtered = Boolean(query.trim() || kind !== "all" || scope !== "all" || archived);
   const count = result ? `${notes.length}${result.truncated ? "+" : ""} ${notes.length === 1 ? "note" : "notes"}` : error ? "" : <Delayed>Loading</Delayed>;
@@ -101,6 +106,7 @@ export function MemorySettingsSection(): JSX.Element {
           testId="memory-settings-state"
         />
       </div>
+      <MemoryLinkedFolders linked={linked} />
       {error && <div className="inline-error memory-settings-error">{error}</div>}
       {result?.status === "unavailable" ? (
         <div className="roles-empty-state" data-testid="memory-settings-unavailable">

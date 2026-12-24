@@ -3,7 +3,7 @@ import { ArtifactStore } from "../../main/services/artifactStore";
 import type { StorageService } from "../../main/services/storage";
 import { artifactMembersForConversation } from "../../shared/artifacts";
 import { CHAT_ARTIFACT_TEXT_MAX, type ChatArtifactsRequest, type MemoryResult } from "../../shared/memory";
-import type { ArtifactReadResult, ArtifactResult, Conversation } from "../../shared/types";
+import type { ArtifactDiffResult, ArtifactReadResult, ArtifactResult, Conversation } from "../../shared/types";
 import { projectChatNotFound, projectChatOf } from "./projectChatScope";
 
 export interface ProjectChatArtifactsDeps {
@@ -78,31 +78,34 @@ export async function readProjectChatArtifacts(
   if (request.op === "list") return asResult(await rules.list(PROJECT_READER, chatId));
   if (request.op === "diff") {
     const diff = await rules.diff(PROJECT_READER, { ...ref, fromVersion: Number(request.fromVersion), toVersion: Number(request.toVersion) });
-    return asResult(diff.ok && Buffer.byteLength(diff.value.diff) > CHAT_ARTIFACT_TEXT_MAX
-      ? { ok: true as const, value: { ...diff.value, diff: cutToBytes(diff.value.diff, CHAT_ARTIFACT_TEXT_MAX), truncated: { bytes: Buffer.byteLength(diff.value.diff), kept: CHAT_ARTIFACT_TEXT_MAX } } }
-      : diff);
+    return asResult(diff.ok ? { ok: true as const, value: boundedDiff(diff.value) } : diff);
   }
   const read = await rules.read(PROJECT_READER, {
     ...ref, version: typeof request.version === "number" ? request.version : undefined, includeHistory: request.includeHistory === true
   });
-  return asResult(read.ok ? { ok: true as const, value: boundedText(read.value) } : read);
+  return asResult(read.ok ? { ok: true as const, value: boundedRead(read.value) } : read);
 }
 
-/** A version's text, then its rationale, cut to what one answer holds (in
- *  bytes, as a read of messages is), saying so. */
-function boundedText(read: ArtifactReadResult): ArtifactReadResult {
+/** A version's text or a diff, then the rationale, cut to what one answer
+ *  holds (in bytes, as a read of messages is), saying so. */
+function bounded(text: string, rationale = ""): { text: string; rationale?: string; truncated?: { bytes: number; kept: number } } {
+  const bytes = Buffer.byteLength(text) + Buffer.byteLength(rationale);
+  if (bytes <= CHAT_ARTIFACT_TEXT_MAX) return { text, ...(rationale ? { rationale } : {}) };
+  const kept = cutToBytes(text, CHAT_ARTIFACT_TEXT_MAX);
+  const keptRationale = cutToBytes(rationale, CHAT_ARTIFACT_TEXT_MAX - Buffer.byteLength(kept));
+  return { text: kept, ...(keptRationale ? { rationale: keptRationale } : {}), truncated: { bytes, kept: CHAT_ARTIFACT_TEXT_MAX } };
+}
+
+function boundedRead(read: ArtifactReadResult): ArtifactReadResult {
   if (read.lifecycle !== "published") return read;
-  const bytes = Buffer.byteLength(read.version.content) + Buffer.byteLength(read.rationale ?? "");
-  if (bytes <= CHAT_ARTIFACT_TEXT_MAX) return read;
   const { rationale, ...rest } = read;
-  const content = cutToBytes(read.version.content, CHAT_ARTIFACT_TEXT_MAX);
-  const keptRationale = rationale ? cutToBytes(rationale, CHAT_ARTIFACT_TEXT_MAX - Buffer.byteLength(content)) : "";
-  return {
-    ...rest,
-    version: { ...read.version, content },
-    ...(keptRationale ? { rationale: keptRationale } : {}),
-    truncated: { bytes, kept: CHAT_ARTIFACT_TEXT_MAX }
-  } as ArtifactReadResult;
+  const { text: content, ...kept } = bounded(read.version.content, rationale);
+  return { ...rest, version: { ...read.version, content }, ...kept };
+}
+
+function boundedDiff({ rationale, ...rest }: ArtifactDiffResult): ArtifactDiffResult {
+  const { text: diff, ...kept } = bounded(rest.diff, rationale);
+  return { ...rest, diff, ...kept };
 }
 
 /** The start of a text within `max` bytes, never ending in half a character. */

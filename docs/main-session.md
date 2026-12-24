@@ -21,7 +21,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   one change, tests, review, a demo) run in the main session or in its CLI's own
   subagents. Who decides:
   - the User asked in words for a member, a provider or model, a review by
-    another member, or to start that piece now: it starts at once;
+    another member, or to start that piece now: it starts at once; a review by
+    other members that her own standing instructions (her CLAUDE.md, AGENTS.md,
+    preference notes) or the project's rules require counts as asked for
+    (2026-12-24: the main session read such a rule and could not follow it);
   - after a task of its own was finished, she named a new one that does not
     continue it: a question card asks "a new member, or do it here"
     (Desktop's "offer"); her first task in the chat, a correction, a
@@ -65,11 +68,15 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   included. An agreement about
   another chat is not a rule in this one, while her general preferences
   (project and global notes) hold in every chat unless this chat's agreement
-  says otherwise. Nothing new carries them: they are in the members' list of
-  notes like any note, and a member opens one with `app_memory_read`; runbook
-  bodies are never added to a prompt automatically (the User, 2026-12-03).
+  says otherwise. The main session marks each one to load in full
+  (`loadFullContent`, docs/member-memory.md), so every session of the chat
+  has it whole, and archives it in the same turn she drops it (2026-12-24: a
+  dropped one went on ruling its chat). One without the mark is
+  a skill of the members (a runbook with a description) or a line of their
+  list of notes, and a member opens it.
 - **It creates members itself, without a card** (once the User asked for a
-  member or agreed to one in that chat, or for the hand-off when she changes
+  member or agreed to one in that chat, for a review her standing
+  instructions or the project's rules require, or for the hand-off when she changes
   the subject mid-task; another place, or her Manage members "ask", is her
   card's, below), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
@@ -154,7 +161,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   `src/hub/hubMachineScope/memberChanges.ts`); one elsewhere needs her
   approval of that very addition, at the place she approved.
 - Work with another provider goes through AccordAgents. The main session
-  delegates one task to each reviewer the User asked for so the User can follow each
+  delegates one task to each reviewer the User asked for (or her standing
+  instructions or the project's rules require) so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.
   The provider runs as a chat member, including when the skill describes a
   standalone CLI invocation. An unavailable reviewer is reported in the chat.
@@ -451,7 +459,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   - It is woken, once per card, when a member doing its task (asked by it, or
     by a member doing one of its tasks) waits on such a card: a line in the
     task's thread with the card's choices (`MainApprovals.chatSaved`, on the
-    main session's own device). `app_chat_get_participant_activity` lists
+    main session's own device). A turn that goes on with the task counts too:
+    resumed by another member's answer, or started by the member's CLI after
+    its background work (`requestWorkedFor`). `app_chat_get_participant_activity` lists
     every waiting card with its id and choices.
   - `app_chat_stop_participant` stops a member as the User's Stop does and
     more: its turns, the tasks it waits in and its background work (its CLI
@@ -680,8 +690,7 @@ of its own, posted into her thread (`threadId` and `parentMessageId`: her
 latest message's id), which the main timeline shows as the member's message
 (the User, 2026-12-13, checked live in her chat: «нахера в ответ участнику
 писать что-то для меня?»). Every member's instructions say so (the response
-rules in `memberSessions.ts`, the `app_chat_send_message` description and the
-`app-chat-reply` skill).
+rules in `memberSessions.ts` and the `app_chat_send_message` description).
 
 - The tool returns the reply's `messageId` with the post's own `postId`
   (`postedInto: "running-reply"`) and says that `app_chat_react` with that
@@ -1485,9 +1494,11 @@ name no main session.
   as Cloud run on that instance (its first turn makes it ready and copies
   the project), another machine as its own; the phone puts the main session
   on the machine, as its Runs on does.
-- **Compact without asking**, a switch, on by default: in every chat, old
-  and new, at once (the User, 2026-12-03; until then it only seeded a new
-  main session's `requestCompaction`), every member's right to compact its
+- **Compact without asking**, a switch, off by default (2026-12-24;
+  on by default from 2026-12-03 until then, which had members compact after
+  every stage and after finished work; settings saved before keep their value): in every
+  chat, old and new, at once (the User, 2026-12-03; until then it only seeded
+  a new main session's `requestCompaction`), every member's right to compact its
   own context without a card (`CompactionRight`, `compactionRightNow`:
   on, `allow`; off, `ask`). Two of her answers about one member in one chat
   stand over it, as a CLI's allow and deny rules stand over its permission
@@ -1499,8 +1510,8 @@ name no main session.
   read it again when called; a machine reads it as the computer published
   it, and the server gets it with her member rules (`compactWithoutAsking`).
   With the right a member is told when to compact on its own (before a new
-  task, before the next stage of a big one); after its compaction the app
-  calls it again (docs/chat-roles-and-participants.md). Asked on a card, it
+  task, before the next stage of a big one, never when nothing is left of its
+  task); after its compaction the app calls it again (docs/chat-roles-and-participants.md). Asked on a card, it
   is told nothing about compacting: no section, no per-request line; the
   tool stays, and a call shows her card. The main session also compacts
   other members (`app_chat_compact_participant`, the User, 2026-11-26):
@@ -1694,9 +1705,10 @@ chat as that chat's main session, with everything it knew
   titled "<chat> (fork)" until its first reply names it, in the member's
   project, in the sessions view, with one member: its main session on
   the member's provider, model, effort, access (its CLI's mode and what it
-  may read, edit, run and reach, and whether it compacts without asking, as
-  it runs now; never Settings → General → New chats: the User, 2026-11-22, a fork
-  of a member allowed to compact is not asked) and place (this computer or
+  may read, edit, run and reach, as it runs now; never Settings → General →
+  New chats: the User, 2026-11-22; a denied compaction stays denied, while
+  whether it asks is Compact without asking's to say, as in every chat since
+  2026-12-03: her answer on the member's own card is that chat's) and place (this computer or
   the same machine: a fork never crosses devices), with the main session's
   role and its say over members, marked `ChatParticipant.forkOrigin`
   (written only by the computer; her server keeps a machine from writing

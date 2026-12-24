@@ -7,6 +7,8 @@ import type {
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest,
   CheckChatProviderSwitchRequest, SwitchChatParticipantProviderRequest
 } from "../../../shared/types";
+import type { LinkedMemoryFolderRequest } from "../../../shared/cliMemory";
+import { assertAppPage } from "../windows";
 import {
   isUnknownMemoryAction,
   type MemoryFullContentRequest,
@@ -237,6 +239,18 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     return isUnknownMemoryAction(result)
       ? { ok: false, error: { code: "invalid_request", message: "Your server is older than this app; it loads notes in full once it updates." } }
       : result;
+  });
+
+  // The User's consent to read a folder: only her click on the app's page gives it.
+  ipcMain.handle("memory:linked-folders", (event) => {
+    assertAppPage(desktopApp, event, "Linked memory", "linked-memory.refused-sender");
+    return desktopApp.cliMemorySync.linkedFolders();
+  });
+  ipcMain.handle("memory:allow-linked-folder", (event, request: LinkedMemoryFolderRequest) => {
+    assertAppPage(desktopApp, event, "Linked memory", "linked-memory.refused-sender");
+    return desktopApp.cliMemorySync.setLinkedFolderAllowed({
+      link: String(request?.link ?? ""), target: String(request?.target ?? ""), allowed: request?.allowed === true
+    });
   });
 
   // Search by meaning: the key goes to the User's server and stays there;

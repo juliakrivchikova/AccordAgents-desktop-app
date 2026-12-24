@@ -5,12 +5,12 @@ description: >
   Keeps members' long-term memory as runbooks that work like skills and one
   note per subject: writes a new runbook, fixes the one just followed, moves
   the User's rules about a task into that task's runbook, folds scattered
-  notes, preferences and copies of a CLI's own memory into the note they
+  notes, preferences and copies of Codex's own memory into the note they
   belong to, fills in a missing description. Use whenever work took several
   attempts or a dead end before it worked, the User corrected how a task is
   done or set a rule, a runbook step turned out wrong or missing, any memory
   note (runbook, article or preference) is about to be written, or a runbook
-  without a description or a copy of a CLI's memory shows up, even if nobody
+  without a description or a copy of Codex's memory shows up, even if nobody
   mentions memory.
 ---
 
@@ -36,8 +36,8 @@ Not memory at all: where work stands (it goes on its board task), one-off state,
 ## Change the note that exists before writing a new one
 
 1. Search first, every kind: `app_memory_search` with several words at once (synonyms, translations) and no `kind` filter. The note on this subject may be a runbook or an article, a preference included. A runbook in your skill list names its note id at the top.
-2. If a note covers this subject, change it: `app_memory_read` for its version, then `app_memory_write` with `noteId` and `baseVersion`. Add only what is missing and fix what is wrong where it stands. Do not rewrite the whole body: a full rewrite loses details other members put there. Nothing new to add? Write nothing.
-3. Create a new note only when the search found none on this subject.
+2. If a note covers this subject (a copy tagged `claude-code` that no member has changed is no such note: it is only read, see below), change it: `app_memory_read` for its version, then `app_memory_write` with `noteId` and `baseVersion`. The tool replaces the whole body, so send the body you just read back whole, with only your change in it: add what is missing, fix what is wrong where it stands, and keep every other line as it is, for other members put those details there. Nothing new to add? Write nothing.
+3. Create a new note only when the search found none on this subject, or only such a copy, or, for an agreement about one chat, only notes that hold in other chats too.
 4. Keep each note to one thing: a runbook to one task ("deploy the site"), an article to one subject. When, while doing one task, you learn something about another (say, about releases while deploying the site), add it to the note on releases, not to the deploy runbook.
 5. Change a runbook only through `app_memory_write`. The skill file your CLI reads is a copy the app writes from memory; an edit there is lost.
 
@@ -47,10 +47,11 @@ The most common scatter is a new `preference` article for each thing the User sa
 
 - **A rule about how to do one recurring task** (releasing, reviewing, testing, deploying, moving a task across the board): it goes into that task's runbook, in its `## The User's rules` section, in the User's own words with the date; then make the steps follow it. No runbook for that task yet: create one, with its description, the rule and the steps you know. A separate article would sit in the notes list and be missed when the task comes up.
 - **A rule that holds in all work** (how to answer, what never to do): a `preference` article, one per subject.
+- **An agreement about how one chat works** (who does its work, when members come in, how to report there): a runbook with scope `chat` and `loadFullContent: true`, so every session of that chat has it whole. It is a note of its own: a project's or global note on the same subject stays as it is, for the other chats, and the agreement goes before it in this one. Never merge the two, in either direction. Archive it in the same turn the User drops it.
 - A rule that changes an earlier one replaces it in the same place. Dates stay with the User's rules: they show which one is newer.
 - When two rules in the User's own words disagree, ask the User which one holds. A note you inferred never replaces a rule the User set in their own words.
 
-Preference articles already written:
+Preference articles already written (never a `claude-code` copy that is only read):
 
 - one about a single task: move its rules into that task's runbook (create the runbook if there is none) and archive the article;
 - several on one subject: merge them into one article and archive the rest.
@@ -73,9 +74,13 @@ Preference articles already written:
 - Write the story: when it happened, who ran into it, how it went.
 - Example: "On 2026-03-14 @alex's staging deploy failed again: the seed script ran before the migrations and crashed on a missing column. Ran it by hand after migrating and it worked."
 
-## Copies of a CLI's own memory: check them first
+## Copies of a CLI's own memory
 
-The app copies what each CLI remembers on its own into members' memory, tagged `cli-memory`: a Codex task group becomes a runbook without a description, a Claude Code memory an article. Most copies, Codex task groups above all, record one past task: who asked what, which files were touched, how it went. They are noise for every other member. When you meet one, before other notes without a description, check it once:
+The app copies what each CLI remembers on its own into members' memory, tagged `cli-memory`: a Codex task group becomes a runbook without a description, a Claude Code memory an article.
+
+A copy of Claude Code's memory (tag `claude-code`) that no member has changed you only read: never move, change or archive it. Its file is still kept up, and the app brings each change into the copy until a member changes or archives it; after that the copy goes stale without a word. What you have to add goes into a note of its own. A copy a member has changed already (`app_memory_read` names the member who changed it last) is a member's note now, changed like any other.
+
+Copies of Codex's memory (tag `codex`) mostly record one past task: who asked what, which files were touched, how it went. They are noise for every other member. When you meet one, before other notes without a description, check it once:
 
 1. What still holds and will help again: add it to the note of its subject (the steps or pitfalls of a runbook, the User's rules, an article), as in "Change the note that exists". No note on it yet: create one in the right shape.
 2. Archive the copy (`app_memory_archive`). Only the copy in members' memory goes; the CLI's own memory files are never touched, and the copy is not made again.
@@ -85,7 +90,7 @@ The app copies what each CLI remembers on its own into members' memory, tagged `
 
 Runbooks written before descriptions existed have none, and they are in no one's skill list. When you meet one (in the notes list, a search or a read), put it in shape once:
 
-1. Read it and sort what it holds. About this repository's code or how it is worked on: move it into the repository as part of a change you are making there now; with no such change under way, mark the note `awaitingRepository: true` and leave that part for the next change. Several unrelated tasks: split it, each part into the runbook of its task (an existing one, or a new one). The same task as another runbook: merge the two into one.
+1. Read it and sort what it holds. About this repository's code or how it is worked on: move it into the repository as part of a change you are making there now; with no such change under way, mark the note `awaitingRepository: true` and leave that part for the next change. Several unrelated tasks: split it, each part into the runbook of its task (an existing one, or a new one). The same task as another runbook: merge the two into one, unless one of them is an agreement about one chat.
 2. Rewrite its findings as steps and pitfall rules, and add the description.
 3. Archive each note merged into another (`app_memory_archive`): an archived note can still be read, so nothing is lost.
 

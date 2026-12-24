@@ -9,8 +9,8 @@ export const CHAT_APP_TOOL_CAPABILITIES: ChatAppToolCapability[] = [
   // without a card, and start an Accord.
   "participants.delegate",
   "accord.start",
-  // The main session's own, only while it compacts without asking: compact
-  // another member's context (docs/main-session.md).
+  // The main session's own, unless its compaction is denied (on a card while
+  // it asks): compact another member's context (docs/main-session.md).
   "participants.compact",
   // The main session's own: answer members' approval cards and stop a
   // member (the User, 2026-11-30; docs/main-session.md).

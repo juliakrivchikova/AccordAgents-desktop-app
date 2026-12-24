@@ -407,6 +407,10 @@ export interface AppBridge {
   setMemoryNoteScope(request: import("../memory").MemorySetScopeRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   deleteMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<{ deleted: boolean }>>;
   setMemoryNoteFullContent(request: import("../memory").MemoryFullContentRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
+  /** Claude Code's memory folders on this computer that are links, and the
+   *  User's switch for reading one. */
+  listLinkedMemoryFolders(): Promise<import("../cliMemory").LinkedMemoryFolder[]>;
+  setLinkedMemoryFolderAllowed(request: import("../cliMemory").LinkedMemoryFolderRequest): Promise<import("../cliMemory").LinkedMemoryFolder[]>;
   // Tasks and boards on the User's server (shared/tasks.ts), as the User.
   tasksRequest<T>(request: import("../tasks").HubTasksRequest): Promise<import("../tasks").TaskResult<T>>;
   getTasksState(): Promise<import("../tasks").TasksUpdatedEvent>;

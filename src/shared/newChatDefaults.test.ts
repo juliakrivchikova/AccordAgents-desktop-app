@@ -15,39 +15,39 @@ import { defaultChatAgentPermissions } from "./agentPermissions";
 import { newChatLeadStart, newChatMainSessionFor } from "./newChat";
 import type { ChatParticipant } from "./types";
 
-test("what Settings stores is read as the CLI's own when missing or invalid, with compaction without asking unless turned off", () => {
-  assert.deepEqual(normalizeNewChatDefaults(undefined), { compactWithoutAsking: true });
-  assert.deepEqual(normalizeNewChatDefaults("junk"), { compactWithoutAsking: true });
-  assert.deepEqual(normalizeNewChatDefaults({ compactWithoutAsking: false }), { compactWithoutAsking: false });
-  assert.deepEqual(normalizeNewChatDefaults({ compactWithoutAsking: "no" }), { compactWithoutAsking: true });
+test("what Settings stores is read as the CLI's own when missing or invalid, with compaction without asking only when turned on", () => {
+  assert.deepEqual(normalizeNewChatDefaults(undefined), { compactWithoutAsking: false });
+  assert.deepEqual(normalizeNewChatDefaults("junk"), { compactWithoutAsking: false });
+  assert.deepEqual(normalizeNewChatDefaults({ compactWithoutAsking: true }), { compactWithoutAsking: true });
+  assert.deepEqual(normalizeNewChatDefaults({ compactWithoutAsking: "yes" }), { compactWithoutAsking: false });
   // Model, effort and mode need the CLI they were chosen for.
-  assert.deepEqual(normalizeNewChatDefaults({ model: "opus", reasoningEffort: "high", access: "auto" }), { compactWithoutAsking: true });
+  assert.deepEqual(normalizeNewChatDefaults({ model: "opus", reasoningEffort: "high", access: "auto" }), { compactWithoutAsking: false });
   assert.deepEqual(normalizeNewChatDefaults({ kind: "claude-code", model: " opus ", reasoningEffort: "HIGH", access: "default" }),
-    { kind: "claude-code", model: "opus", reasoningEffort: "high", access: "manual", compactWithoutAsking: true }, "Claude Code's Default is called Manual now");
-  assert.deepEqual(normalizeNewChatDefaults({ kind: "codex-cli", access: "acceptEdits", reasoningEffort: "loud" }), { compactWithoutAsking: true },
+    { kind: "claude-code", model: "opus", reasoningEffort: "high", access: "manual", compactWithoutAsking: false }, "Claude Code's Default is called Manual now");
+  assert.deepEqual(normalizeNewChatDefaults({ kind: "codex-cli", access: "acceptEdits", reasoningEffort: "loud" }), { compactWithoutAsking: false },
     "a mode Codex does not have, an effort nobody has");
-  assert.deepEqual(normalizeNewChatDefaults({ kind: "codex-cli", access: "read-only" }), { kind: "codex-cli", access: "read-only", compactWithoutAsking: true },
+  assert.deepEqual(normalizeNewChatDefaults({ kind: "codex-cli", access: "read-only" }), { kind: "codex-cli", access: "read-only", compactWithoutAsking: false },
     "Codex's Read Only is one of its presets, though its picker lists it only while it is the mode");
-  assert.deepEqual(normalizeNewChatDefaults({ kind: "nope", model: "x", homeMachineId: "x".repeat(300) }), { compactWithoutAsking: true });
+  assert.deepEqual(normalizeNewChatDefaults({ kind: "nope", model: "x", homeMachineId: "x".repeat(300) }), { compactWithoutAsking: false });
 });
 
 test("a change keeps what it does not touch; model, effort and mode for another CLI start from that CLI's own", () => {
   const claude = applyNewChatDefaultsUpdate(undefined, { kind: "claude-code", model: "opus", reasoningEffort: "high" });
-  assert.deepEqual(claude, { kind: "claude-code", model: "opus", reasoningEffort: "high", compactWithoutAsking: true });
-  assert.deepEqual(applyNewChatDefaultsUpdate(claude, { homeMachineId: "m-1", compactWithoutAsking: false }),
-    { ...claude, homeMachineId: "m-1", compactWithoutAsking: false });
-  assert.deepEqual(applyNewChatDefaultsUpdate(claude, { kind: "claude-code", model: null }), { kind: "claude-code", reasoningEffort: "high", compactWithoutAsking: true });
+  assert.deepEqual(claude, { kind: "claude-code", model: "opus", reasoningEffort: "high", compactWithoutAsking: false });
+  assert.deepEqual(applyNewChatDefaultsUpdate(claude, { homeMachineId: "m-1", compactWithoutAsking: true }),
+    { ...claude, homeMachineId: "m-1", compactWithoutAsking: true });
+  assert.deepEqual(applyNewChatDefaultsUpdate(claude, { kind: "claude-code", model: null }), { kind: "claude-code", reasoningEffort: "high", compactWithoutAsking: false });
   assert.deepEqual(applyNewChatDefaultsUpdate({ ...claude, homeMachineId: "m-1" }, { kind: "codex-cli", access: "auto-review" }),
-    { kind: "codex-cli", access: "auto-review", homeMachineId: "m-1", compactWithoutAsking: true });
+    { kind: "codex-cli", access: "auto-review", homeMachineId: "m-1", compactWithoutAsking: false });
   // A kind alone never relabels another CLI's choices.
-  assert.deepEqual(applyNewChatDefaultsUpdate(claude, { kind: "codex-cli", compactWithoutAsking: false }), { ...claude, compactWithoutAsking: false });
-  assert.deepEqual(newChatDefaultsForProvider({ ...claude, homeMachineId: "m-1", compactWithoutAsking: false }), { homeMachineId: "m-1", compactWithoutAsking: false });
+  assert.deepEqual(applyNewChatDefaultsUpdate(claude, { kind: "codex-cli", compactWithoutAsking: true }), { ...claude, compactWithoutAsking: true });
+  assert.deepEqual(newChatDefaultsForProvider({ ...claude, homeMachineId: "m-1", compactWithoutAsking: true }), { homeMachineId: "m-1", compactWithoutAsking: true });
 });
 
 test("scheduled tasks without asking: off unless turned on, kept through other changes, and only as Settings says", () => {
   assert.equal(normalizeNewChatDefaults({ scheduleWithoutAsking: "yes" }).scheduleWithoutAsking, undefined);
   const on = applyNewChatDefaultsUpdate(undefined, { scheduleWithoutAsking: true });
-  assert.deepEqual(on, { compactWithoutAsking: true, scheduleWithoutAsking: true });
+  assert.deepEqual(on, { compactWithoutAsking: false, scheduleWithoutAsking: true });
   assert.equal(applyNewChatDefaultsUpdate(on, { kind: "claude-code", model: "opus" }).scheduleWithoutAsking, true);
   assert.equal(newChatDefaultsForProvider(on).scheduleWithoutAsking, true, "another provider keeps it");
   assert.equal(applyNewChatDefaultsUpdate(on, { scheduleWithoutAsking: false }).scheduleWithoutAsking, undefined);
@@ -62,7 +62,7 @@ test("Environment saves without asking: off unless turned on, kept through other
   assert.equal(normalizeNewChatDefaults({ saveEnvironmentWithoutAsking: "yes" }).saveEnvironmentWithoutAsking, undefined);
   assert.equal(saveEnvironmentWithoutAskingOn(undefined), false, "off by default");
   const on = applyNewChatDefaultsUpdate(undefined, { saveEnvironmentWithoutAsking: true });
-  assert.deepEqual(on, { compactWithoutAsking: true, saveEnvironmentWithoutAsking: true });
+  assert.deepEqual(on, { compactWithoutAsking: false, saveEnvironmentWithoutAsking: true });
   assert.equal(saveEnvironmentWithoutAskingOn(on), true);
   assert.equal(applyNewChatDefaultsUpdate(on, { kind: "claude-code", model: "opus" }).saveEnvironmentWithoutAsking, true);
   assert.equal(applyNewChatDefaultsUpdate(on, { scheduleWithoutAsking: true }).saveEnvironmentWithoutAsking, true, "another switch keeps it");
@@ -74,7 +74,7 @@ test("Accords from any member: off unless turned on, kept through other changes 
   assert.equal(normalizeNewChatDefaults({ accordFromAnySession: "yes" }).accordFromAnySession, undefined);
   assert.equal(accordFromAnySessionOn(undefined), false, "off by default");
   const on = applyNewChatDefaultsUpdate(undefined, { accordFromAnySession: true });
-  assert.deepEqual(on, { compactWithoutAsking: true, accordFromAnySession: true });
+  assert.deepEqual(on, { compactWithoutAsking: false, accordFromAnySession: true });
   assert.equal(accordFromAnySessionOn(on), true);
   assert.equal(applyNewChatDefaultsUpdate(on, { kind: "claude-code", model: "opus" }).accordFromAnySession, true);
   assert.equal(applyNewChatDefaultsUpdate(on, { scheduleWithoutAsking: true }).accordFromAnySession, true);
@@ -92,9 +92,9 @@ test("a new chat's main session starts with the choices for its own CLI, on a ma
     "an added provider: its own, on this computer (its key is this computer's)");
   assert.deepEqual(newChatMainSessionStart(defaults, { kind: "claude-code" }, []).homeMachineId, undefined, "a machine no longer set up: this computer");
   assert.equal(newChatMainSessionStart(defaults, { kind: "claude-code" }).homeMachineId, "m-1", "machines not known: as stored");
-  assert.equal(newChatMainSessionStart(undefined, { kind: "claude-code" }).requestCompaction, "allow");
+  assert.equal(newChatMainSessionStart(undefined, { kind: "claude-code" }).requestCompaction, "ask");
   assert.equal(newChatCompactionPermission({ compactWithoutAsking: true }), "allow");
-  assert.equal(newChatCompactionPermission(undefined), "allow");
+  assert.equal(newChatCompactionPermission(undefined), "ask");
 });
 
 test("per-CLI defaults supply model, effort and mode for any CLI chosen on New chat, and override legacy single-provider defaults", () => {

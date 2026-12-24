@@ -223,7 +223,7 @@ test("a new chat is made with its main session alone (ordinary member rights, it
   assert.equal(main?.participantConfigId, undefined, "no saved member is behind it");
   assert.equal(main?.permissions?.requestParticipants, "allow", "its role's rights, not the Assistant's");
   assert.equal(main?.permissions?.manageRolesParticipants, "allow");
-  assert.equal(main?.permissions?.requestCompaction, "allow", "Settings → General → New chats: compaction without asking unless turned off");
+  assert.equal(main?.permissions?.requestCompaction, "ask", "Settings → General → New chats: compaction asks first unless turned on");
   // An ordinary member's rights for a chat without a project: no repo read.
   assert.equal(main?.permissions?.shell.enabled, newChatMemberPermissions(false).shell.enabled);
   assert.equal(main?.permissions?.repoRead, newChatMemberPermissions(false).repoRead);

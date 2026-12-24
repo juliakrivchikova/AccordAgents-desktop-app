@@ -82,7 +82,7 @@ test("the main session does User's work itself, starts members the way Claude De
     // The member takes the work as it stands, with what was found so far: nothing is committed that User did not ask for.
     assert.match(role.instructions, /what is left and where the work stands: its files, worktree and branch; touch them no more\)/);
     assert.doesNotMatch(role.instructions, /commit first/);
-    assert.match(role.instructions, /In this chat such an agreement takes priority over any other instructions, these included, and over other notes\. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them\. One written after your list came[^\n]*search this chat's runbooks \(`app_memory_search` with scope `chat`\)\./);
+    assert.match(role.instructions, /In this chat such an agreement takes priority over any other instructions, these included, and over other notes\. Those marked to load in full stand whole at the start of your notes; any other is one of your skills \(a runbook of this chat, with a description\) or a line of your list of notes with scope this chat: open it and follow it\. One written after your notes came[^\n]*search this chat's runbooks \(`app_memory_search` with scope `chat`\)\./);
     assert.match(role.instructions, /An agreement made in another chat is not a rule here/);
     // An instruction for the moment is no agreement and is not saved (the User, 2026-12-06).
     assert.match(role.instructions, /An agreement is a rule she sets for this chat from now on; an instruction for the moment \(do this now, stop, not now\) is no agreement: carry it out and save nothing\./);
@@ -100,44 +100,44 @@ test("the main session does User's work itself, starts members the way Claude De
   });
 });
 
-test("Settings → General → New chats: compaction without asking by default, the CLI's own model, effort and mode, kept across launches", async () => {
+test("Settings → General → New chats: compaction asks first by default, the CLI's own model, effort and mode, kept across launches", async () => {
   await withSettings(async (make, file) => {
-    assert.deepEqual((await make().getPublicSettings()).newChatDefaults, { compactWithoutAsking: true }, "unset: the CLI's own, compaction without asking");
+    assert.deepEqual((await make().getPublicSettings()).newChatDefaults, { compactWithoutAsking: false }, "unset: the CLI's own, compaction asks first");
 
     await make().setAssistantProviderKind("claude-code");
     const chosen = await make().setNewChatDefaults({ kind: "claude-code", model: "claude-opus-5-5", reasoningEffort: "high", access: "auto" });
-    assert.deepEqual(chosen.newChatDefaults, { kind: "claude-code", model: "claude-opus-5-5", reasoningEffort: "high", access: "auto", compactWithoutAsking: true });
-    const off = await make().setNewChatDefaults({ compactWithoutAsking: false, homeMachineId: "machine-1" });
-    assert.deepEqual(off.newChatDefaults, { kind: "claude-code", model: "claude-opus-5-5", reasoningEffort: "high", access: "auto", homeMachineId: "machine-1", compactWithoutAsking: false });
-    assert.deepEqual((await make().getPublicSettings()).newChatDefaults, off.newChatDefaults, "kept across launches");
+    assert.deepEqual(chosen.newChatDefaults, { kind: "claude-code", model: "claude-opus-5-5", reasoningEffort: "high", access: "auto", compactWithoutAsking: false });
+    const on = await make().setNewChatDefaults({ compactWithoutAsking: true, homeMachineId: "machine-1" });
+    assert.deepEqual(on.newChatDefaults, { kind: "claude-code", model: "claude-opus-5-5", reasoningEffort: "high", access: "auto", homeMachineId: "machine-1", compactWithoutAsking: true });
+    assert.deepEqual((await make().getPublicSettings()).newChatDefaults, on.newChatDefaults, "kept across launches");
 
     // Back to the CLI's own model; this computer again.
     const reset = await make().setNewChatDefaults({ kind: "claude-code", model: null, homeMachineId: null });
-    assert.deepEqual(reset.newChatDefaults, { kind: "claude-code", reasoningEffort: "high", access: "auto", compactWithoutAsking: false });
+    assert.deepEqual(reset.newChatDefaults, { kind: "claude-code", reasoningEffort: "high", access: "auto", compactWithoutAsking: true });
 
     // Another provider: its model, effort and mode go back to its own; where
     // it runs and compaction stay.
     await make().setNewChatDefaults({ homeMachineId: "machine-2" });
     const codex = await make().setAssistantProviderKind("codex-cli");
     assert.equal(codex.assistantProviderKind, "codex-cli");
-    assert.deepEqual(codex.newChatDefaults, { homeMachineId: "machine-2", compactWithoutAsking: false });
+    assert.deepEqual(codex.newChatDefaults, { homeMachineId: "machine-2", compactWithoutAsking: true });
 
     // A mode the CLI does not have, an unknown provider: refused or dropped.
     const wrongMode = await make().setNewChatDefaults({ kind: "codex-cli", access: "acceptEdits" });
-    assert.deepEqual(wrongMode.newChatDefaults, { homeMachineId: "machine-2", compactWithoutAsking: false }, "Claude Code's mode is not Codex's");
+    assert.deepEqual(wrongMode.newChatDefaults, { homeMachineId: "machine-2", compactWithoutAsking: true }, "Claude Code's mode is not Codex's");
     await assert.rejects(make().setNewChatDefaults({ kind: "grid" as never, model: "x" }), /Unknown provider/);
 
     // Whatever a file holds is read as the CLI's own; a view from before is dropped.
     await writeFile(file, JSON.stringify({
       ...JSON.parse(await readFile(file, "utf8")),
       defaultChatView: "classic",
-      newChatDefaults: { kind: "codex-cli", model: 42, reasoningEffort: "loud", access: "full-access", compactWithoutAsking: "no" }
+      newChatDefaults: { kind: "codex-cli", model: 42, reasoningEffort: "loud", access: "full-access", compactWithoutAsking: "yes" }
     }));
     const reread = await make().getPublicSettings();
-    assert.deepEqual(reread.newChatDefaults, { kind: "codex-cli", access: "full-access", compactWithoutAsking: true });
+    assert.deepEqual(reread.newChatDefaults, { kind: "codex-cli", access: "full-access", compactWithoutAsking: false });
     assert.equal((reread as unknown as { defaultChatView?: unknown }).defaultChatView, undefined, "not read: every new chat opens in the sessions view");
     // Yet kept in the file through a save, so a downgrade keeps her choice.
-    await make().setNewChatDefaults({ compactWithoutAsking: false });
+    await make().setNewChatDefaults({ compactWithoutAsking: true });
     assert.equal(JSON.parse(await readFile(file, "utf8")).defaultChatView, "classic");
   });
 });

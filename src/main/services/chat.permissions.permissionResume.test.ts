@@ -6,7 +6,7 @@ import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation, ParticipantConfig } from "../../shared/types";
 import {
   chatConversation, chatParticipant, completeParticipantRequest, inferredRequestMessages, NOW, participantReplyMessage,
-  participantRequestActor, permissionApproval, testService, waitFor
+  participantRequestActor, permissionApproval, ROLE, testService, waitFor
 } from "./chat/test/permissionFixtures";
 
 test("one-time permission overlay is consumed after one run projection", () => {
@@ -118,6 +118,7 @@ test("permission resume attaches resumed participant-request reply to the origin
   conversation.messages.push(trigger);
   const progressEvents: Array<{ runId: string; phase: string; message: string; agentProgress?: { state: string } }> = [];
   const { service, storage, tempRoot } = testService({
+    settings: { chatRoleConfigs: [ROLE], newChatDefaults: { compactWithoutAsking: true } },
     conversation,
     run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options) => {
       runs.push({ participant: runParticipant, prompt, options });

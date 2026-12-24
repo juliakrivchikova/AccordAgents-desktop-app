@@ -6,7 +6,7 @@ import { CLAUDE_REJECT_STOP } from "../../shared/claudePlanApproval";
 import { isChatMessageHiddenFromTimeline } from "../../shared/chatTimelineVisibility";
 import type { HubOp } from "../../shared/hubOps";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
-import type { ChatAppToolApproval, ChatMessage, ChatParticipant } from "../../shared/types";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatRequestAnswer } from "../../shared/types";
 import { HubClient } from "./hubClient";
 import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import { approvalOf, at, callWaitsOn, chat, desk, linkedDesktop, toolApproval, until } from "./chat/test/cardFixtures";
@@ -172,6 +172,46 @@ test("a Codex member's card, which names only its turn's trigger, wakes the main
     (conversation) => Boolean(conversation?.messages.some((message) => message.metadata?.approvalWake?.approvalId === approvalId)));
   const line = woken!.messages.find((message) => message.metadata?.approvalWake?.approvalId === approvalId)!;
   assert.match(line.content, /accept = "Allow once"; cancel = "Cancel"/);
+});
+
+test("a card of a turn that goes on with the main session's task wakes it, whether the member's CLI started the turn after background work, another member's answer resumed it or that member raised the card; one of a turn nobody asked for or of a late follow-up does not", async (t) => {
+  const approvalId = randomUUID();
+  const request: ChatMessage = {
+    id: "main-h-request", role: "participant", participantId: main.id, content: "", createdAt: at, status: "done",
+    metadata: { participantRequest: {
+      id: "batch-h", requesterParticipantId: main.id, requesterHandle: "main", source: "mcp", resumeRequester: true, status: "completed", depth: 1,
+      createdAt: at, updatedAt: at,
+      items: [{ targetParticipantId: desk.id, targetHandle: "taylor", prompt: "Train it", status: "answered", createdAt: at, updatedAt: at, replyMessageId: "main-h-reply" }]
+    } }
+  } as ChatMessage;
+  const reply = (id: string, requestAnswer?: ChatRequestAnswer): ChatMessage => ({
+    id, role: "participant", participantId: desk.id, content: "It runs in the background.", createdAt: at, status: "done", metadata: requestAnswer ? { requestAnswer } : {}
+  });
+  // The turn's trigger is the member's own reply that started the work.
+  const sam: ChatParticipant = { ...desk, id: randomUUID(), handle: "sam" };
+  const cardAfter = (id: string, triggerMessageId: string, participantRequestBatchId?: string, requester = desk) =>
+    ({ ...toolApproval(id, requester, "main-h"), resumeContext: { runId: `run-${id}`, triggerMessageId, participantRequestBatchId } }) as ChatAppToolApproval;
+  const resumedId = randomUUID();
+  const [helperId, lateId] = [randomUUID(), randomUUID()];
+  // In the turn its CLI started it asked another member (such a request names
+  // none it serves), and that answer's line resumes it.
+  const asked = { ...request, id: "main-h-asked", participantId: desk.id, metadata: { sourceMessageId: "main-h-reply", participantRequest: {
+    ...request.metadata!.participantRequest!, id: "batch-h2", requesterParticipantId: desk.id, requesterHandle: "taylor",
+    items: [{ targetParticipantId: sam.id, targetHandle: "sam", prompt: "Check it", status: "answered", createdAt: at, updatedAt: at }]
+  } } } as ChatMessage;
+  const line = (id: string, metadata: ChatMessage["metadata"]) => ({ id, role: "system", content: "", createdAt: at, status: "done", metadata: { sourceMessageId: asked.id, ...metadata } }) as ChatMessage;
+  const unasked = randomUUID();
+  const h = await linkedDesktop(t, chat("main-h", withMain([cardAfter(approvalId, "main-h-reply"), cardAfter(resumedId, "main-h-resumed", "batch-h2"), cardAfter(helperId, asked.id, "batch-h2", sam),
+    cardAfter(unasked, "main-h-own"), cardAfter(lateId, "main-h-late", "batch-h")
+  ], { participants: [main, desk, sam] }), [
+    request, reply("main-h-reply", { requestMessageId: request.id, state: "final" }), reply("main-h-own"), asked,
+    line("main-h-resumed", {}), line("main-h-late", { followUpWake: { requestMessageId: asked.id, replyMessageId: "main-h-own" } })
+  ]), (setup) => callWaitsOn(setup.desktopChat, approvalId));
+  const wakes = (conversation: Awaited<ReturnType<typeof h.desktopStorage.getConversation>>) =>
+    (conversation?.messages ?? []).filter((message) => message.metadata?.approvalWake);
+  const woken = await until(() => h.desktopStorage.getConversation("main-h"), (conversation) => wakes(conversation).length > 2);
+  assert.deepEqual(new Map(wakes(woken).map((message) => [message.metadata?.approvalWake?.approvalId, message.metadata?.chatThreadRootId])),
+    new Map([[approvalId, request.id], [resumedId, request.id], [helperId, request.id]]));
 });
 
 test("the main session stops a member: its runs end, the chat shows it on every device; with force its own processes are killed", async (t) => {

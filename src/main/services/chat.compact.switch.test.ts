@@ -54,8 +54,8 @@ test("the rule: the switch decides ask or allow; her deny always refuses; her Co
   for (const [stored, switchOn, herAnswer, expected] of cases) {
     assert.equal(compactionRightNow(stored, switchOn, herAnswer), expected, `${stored} switch ${switchOn ? "on" : "off"}${herAnswer ? " her answer" : ""}`);
   }
-  assert.equal(compactWithoutAskingOn(undefined), true, "on unless turned off");
-  assert.equal(compactWithoutAskingOn({ compactWithoutAsking: false }), false);
+  assert.equal(compactWithoutAskingOn(undefined), false, "off unless turned on");
+  assert.equal(compactWithoutAskingOn({ compactWithoutAsking: true }), true);
 
   const member = chatParticipant({ permissions: rights("allow") });
   const conversation = chatConversation([member], []);
@@ -200,8 +200,8 @@ test("the User's server holds a machine's main session to her switch as her comp
 
   // Her computer publishes it, and the server keeps it.
   const settings = { chatRoleConfigs: [], chatParticipantConfigs: [] };
-  assert.equal(memberRulesFrom({ ...settings, newChatDefaults: { compactWithoutAsking: false } }).compactWithoutAsking, false);
-  assert.equal(memberRulesFrom(settings).compactWithoutAsking, true);
+  assert.equal(memberRulesFrom({ ...settings, newChatDefaults: { compactWithoutAsking: true } }).compactWithoutAsking, true);
+  assert.equal(memberRulesFrom(settings).compactWithoutAsking, false);
   assert.equal(validMemberRules({ version: 1, roles: {}, presets: {}, compactWithoutAsking: false }).compactWithoutAsking, false);
   assert.equal(validMemberRules({ version: 1, roles: {}, presets: {} }).compactWithoutAsking, undefined);
   assert.equal(validMemberRules({ version: 1, roles: {}, presets: {}, compactWithoutAsking: "no" }).compactWithoutAsking, undefined);

@@ -13,7 +13,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
     capability: "participants.request",
     desktop: {
       "title": "Request Chat Members",
-      "description": "Ask one or more current chat members to respond to a concrete prompt. The app validates policy, may request User approval, runs approved members, and either auto-resumes the requester or returns inline replies when requested.",
+      "description": "Ask one or more current chat members to respond to a concrete prompt. When you ask for a review, ask for blockers, wrong assumptions and missing cases, not for a confirmation. The app validates policy, may request User approval, runs approved members, and either auto-resumes the requester or returns inline replies when requested.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -199,7 +199,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
           },
           "workDone": {
             "type": "boolean",
-            "description": "true only when nothing is left of your task: you are not called again after the compaction, and requests waiting for you run next. Leave it out otherwise: the app calls you again to go on."
+            "description": "true only when User asked you to compact and nothing is left of your task: you are not called again after the compaction, and requests waiting for you run next. Leave it out otherwise: the app calls you again to go on."
           }
         }
       },

@@ -271,6 +271,7 @@ test("the rationale is the document's own field: changing it keeps the signature
     const revised = expectPublished(expectOk(await h.service.revise("gera", { conversationId: CONVERSATION_ID, artifactId: id, baseVersion: 1, content: "Yes." })));
     assert.equal(revised.summary.approval.state, "unsigned", "a content change resets the signatures");
     assert.equal(revised.rationale, "Evidence: Y.", "the rationale stays with the document");
+    assert.equal(expectOk(await h.service.diff("drew", { conversationId: CONVERSATION_ID, artifactId: id, fromVersion: 1, toVersion: 2 })).rationale, "Evidence: Y.", "a signer reads what changed and why");
     const cleared = expectPublished(expectOk(await h.service.setRationale("user", { conversationId: CONVERSATION_ID, artifactId: id, rationale: " " })));
     assert.equal(cleared.rationale, undefined, "an empty rationale clears it");
 

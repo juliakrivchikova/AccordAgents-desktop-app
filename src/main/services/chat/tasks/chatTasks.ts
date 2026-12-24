@@ -391,7 +391,7 @@ export class ChatTasks {
 export function leftInWorkNote(tasks: ReadonlyArray<Pick<TaskSummary, "id" | "title">>, column: string): string {
   const named = tasks.map((task) => `${task.id} "${task.title}"`).join(", ");
   const one = tasks.length === 1;
-  return `${one ? "Your task" : "Your tasks"} ${named} ${one ? "is" : "are"} still in ${column} on the board, though your turn on ${one ? "it" : "them"} ended. ${column} means you are working on it right now: unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update to where the work stands (In review when you handed it back, Blocked while you wait for someone, Paused when you switched to other work, Done when nothing is left).`;
+  return `${one ? "Your task" : "Your tasks"} ${named} ${one ? "is" : "are"} still in ${column} on the board, though your turn on ${one ? "it" : "them"} ended. ${column} means you are working on it right now: unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update to where the work stands (Done when nothing is left, a reported review or analysis included, In review when you handed back work somebody still has to check, Blocked while you wait for someone, Paused when you switched to other work).`;
 }
 
 /** The app's note to a member whose parts of tasks others lead still stand
@@ -399,7 +399,7 @@ export function leftInWorkNote(tasks: ReadonlyArray<Pick<TaskSummary, "id" | "ti
 export function partsLeftInWorkNote(tasks: ReadonlyArray<Pick<TaskSummary, "id" | "title">>, column: string): string {
   const named = tasks.map((task) => `${task.id} "${task.title}"`).join(", ");
   const one = tasks.length === 1;
-  return `Your ${one ? "part" : "parts"} of ${one ? "task" : "tasks"} ${named} ${one ? "is" : "are"} still in ${column}, though your turn on ${one ? "it" : "them"} ended. Unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update (column moves your part, not the task) to where your part stands: Done when nothing is left of it, Blocked while you wait for someone, Paused when you switched to other work.`;
+  return `Your ${one ? "part" : "parts"} of ${one ? "task" : "tasks"} ${named} ${one ? "is" : "are"} still in ${column}, though your turn on ${one ? "it" : "them"} ended. Unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update (column moves your part, not the task) to where your part stands: Done when nothing is left of it, a reported review or analysis included, In review when you handed back work somebody still has to check, Blocked while you wait for someone, Paused when you switched to other work.`;
 }
 
 /** What the main session reads when a task got to a blocked or done column. */

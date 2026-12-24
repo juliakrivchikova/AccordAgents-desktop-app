@@ -24,11 +24,18 @@ export async function saveMemberEnvironment(
     return await memberEnvironmentState(desktopApp, name);
   }
   const result = await desktopApp.settingsService.saveMemberAgentEnvironmentVariable(name, value, replace);
-  if (result === "saved" || result === "replaced") {
-    await desktopApp.cliAgentRunner.environmentChanged();
-    desktopApp.cliAgentRunner.invalidateAgentReadiness();
-  }
+  if (result === "saved" || result === "replaced") await agentEnvironmentSaved(desktopApp);
   return result;
+}
+
+/** After a change in Settings → Environment, the User's or a member's: work
+ *  in progress keeps running with the values it started with; each member's
+ *  process is replaced as soon as it holds no work. */
+export async function agentEnvironmentSaved(desktopApp: DesktopApp): Promise<void> {
+  await desktopApp.cliAgentRunner.environmentChanged();
+  // CLAUDE_CONFIG_DIR and CODEX_HOME say where the CLIs keep their memory.
+  desktopApp.cliMemorySync.projectsChanged();
+  desktopApp.cliAgentRunner.invalidateAgentReadiness();
 }
 
 /** Where a name stands in Settings → Environment, for a member's card. */

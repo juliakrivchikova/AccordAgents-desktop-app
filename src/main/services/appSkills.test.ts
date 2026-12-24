@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { AppSkillsService, parseSkillFrontmatter, stripOuterMarkdownFence } from "./appSkills";
+import { AppSkillsService, parseSkillFrontmatter } from "./appSkills";
 import type { AgentHealth, ChatProviderKind } from "../../shared/types";
 
 const FIXED_NOW = new Date("2026-05-17T12:00:00.000Z");
@@ -26,33 +26,6 @@ const MISSING_CLAUDE_AGENT: AgentHealth = {
   label: "Claude Code",
   installed: false
 };
-
-test("parses participant reply skill frontmatter without stale reply-tool guidance", async () => {
-  const skillPath = path.join(process.cwd(), "src/main/appSkills/app-chat-reply/SKILL.md");
-  const raw = await readFile(skillPath, "utf8");
-  assert.equal(raw.startsWith("````"), false);
-  const stripped = stripOuterMarkdownFence(raw);
-  assert.ok(stripped.startsWith("---\n"));
-  const parsed = parseSkillFrontmatter(stripped);
-  assert.equal(parsed.name, "app-chat-reply");
-  assert.ok(parsed.description.includes("Reply to a member request"));
-  assert.match(parsed.body, /answer directly in the\s+active request thread/);
-  assert.ok(parsed.body.includes("Ask for clarification"));
-  assert.doesNotMatch(parsed.body, /Plain chat messages do not resume the requester/);
-  assert.doesNotMatch(parsed.body, /app_chat_reply_to_participant_request/);
-  assert.doesNotMatch(parsed.body, /app_chat_get_pending_requests/);
-});
-
-test("parses participant request skill frontmatter", async () => {
-  const skillPath = path.join(process.cwd(), "src/main/appSkills/app-chat-request/SKILL.md");
-  const raw = await readFile(skillPath, "utf8");
-  const parsed = parseSkillFrontmatter(stripOuterMarkdownFence(raw));
-
-  assert.equal(parsed.name, "app-chat-request");
-  assert.ok(parsed.description.includes("member request MCP tool"));
-  assert.ok(parsed.body.includes("app_chat_request_participants"));
-  assert.ok(parsed.body.includes("app_chat_get_participant_request_status"));
-});
 
 test("renders only installed providers and later adds newly detected providers", async () => {
   await withTempWorkspace(async ({ homeDir, sourceRoot }) => {

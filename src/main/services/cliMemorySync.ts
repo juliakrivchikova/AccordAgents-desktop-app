@@ -9,11 +9,14 @@ import {
   CLI_MEMORY_SYNC_PAGE,
   type CliMemoryEntry,
   type CliMemoryProvider,
-  type CliMemorySyncValue
+  type CliMemorySyncValue,
+  type LinkedMemoryFolder,
+  type LinkedMemoryFolderRequest
 } from "../../shared/cliMemory";
 import { MEMORY_IMPORT_PAGE_BYTES, isUnknownMemoryAction } from "../../shared/memory";
 import { lineHoldsSecret } from "../../shared/secretPatterns";
 import { displayPath, noteBody, noteTitle } from "./cliMemorySync/entryText";
+import { AllowedMemoryLinks, linkedFolderTarget } from "./cliMemorySync/linkedFolders";
 import { ProjectFolders, gitRepositoryRoot, type ClaudeFolderWithin, type DeviceProject } from "./cliMemorySync/projects";
 import { claudeIndex, claudeLoadedIndex, claudeMemoryEntry, type ClaudeIndexLine, codexSummaryEntry, codexTaskGroups, type ReadEntry } from "./cliMemorySync/stores";
 import { claudeProjectFolderName, claudeProjectsDir } from "./memberSessionFiles";
@@ -36,7 +39,7 @@ const ENTRY_FILE_MAX_BYTES = 1024 * 1024;
 /** Codex keeps every task group in one handbook. */
 const HANDBOOK_MAX_BYTES = 8 * 1024 * 1024;
 
-interface Database {
+export interface Database {
   queryJson<T>(sql: string): Promise<T[]>;
   runSql(sql: string): Promise<void>;
 }
@@ -108,6 +111,7 @@ export class CliMemorySync {
   private started = false;
   private ready?: Promise<void>;
   private readonly folders: ProjectFolders;
+  private readonly allowedLinks: AllowedMemoryLinks;
   /** What this device sent to the server it is linked to: entry → hash. */
   private sent?: { hubId: string; hashes: Map<string, string>; earlier: Map<string, string> };
   /** Entries the server refused in this run: offered again once they change,
@@ -138,13 +142,14 @@ export class CliMemorySync {
 
   constructor(private readonly options: CliMemorySyncOptions) {
     this.folders = options.folders ?? new ProjectFolders();
+    this.allowedLinks = new AllowedMemoryLinks(options.database);
   }
 
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
     this.started = true;
-    const tick = () => { void this.syncNow().catch((error: unknown) => this.options.log("cli-memory.error", { message: error instanceof Error ? error.message : String(error) })); };
+    const tick = () => { void this.look(); };
     this.firstLook = setTimeout(tick, this.options.firstLookMs ?? FIRST_LOOK_MS);
     this.firstLook.unref?.();
     this.timer = setInterval(tick, this.options.intervalMs ?? LOOK_INTERVAL_MS);
@@ -193,7 +198,9 @@ export class CliMemorySync {
     const folder = claudeProjectFolderName(root ?? dir);
     if (!folder) return [];
     const memory = path.join(claudeDir, folder, "memory");
-    const [index, names] = await Promise.all([readRegularFile(path.join(memory, "MEMORY.md"), HANDBOOK_MAX_BYTES), readdir(memory).catch(() => [] as string[])]);
+    const source = await this.claudeMemorySource(path.dirname(memory));
+    if (source === undefined) return [];
+    const [index, names] = await Promise.all([readRegularFile(path.join(source, "MEMORY.md"), HANDBOOK_MAX_BYTES), readdir(source).catch(() => [] as string[])]);
     const present = new Set(names);
     return [...claudeIndex(claudeLoadedIndex(index ?? "")).keys()].filter((name) => present.has(name)).map((name) => displayPath(path.join(memory, name), home));
   }
@@ -203,6 +210,50 @@ export class CliMemorySync {
   projectsChanged(): void {
     this.projectsCache = undefined;
     this.storesCache = undefined;
+  }
+
+  /** Claude Code's `memory` folders here that are links to another folder,
+   *  for Settings → Memory (no note is read for it). */
+  async linkedFolders(): Promise<LinkedMemoryFolder[]> {
+    const { claudeDir } = await this.storesNow();
+    const linked: LinkedMemoryFolder[] = [];
+    for (const folder of (await readdir(claudeDir).catch(() => [] as string[])).sort()) {
+      const link = path.join(claudeDir, folder, "memory");
+      if (await directoryKind(path.dirname(link)) !== "dir" || await directoryKind(link) !== "symlink") continue;
+      const target = await linkedFolderTarget(link);
+      if (target === undefined) continue;
+      // Its files are not listed for this: the User may not have allowed it.
+      const place = await this.claudePlace(folder, undefined, await this.projectsNow());
+      const projectPath = place === "unknown" ? undefined : place?.projectPath;
+      linked.push({ link, target, folder, ...(projectPath ? { projectPath } : {}), allowed: await this.allowedLinks.targetOf(link) === target });
+    }
+    return linked;
+  }
+
+  /** The User's switch for a linked folder: only one that is there now and
+   *  leads where she saw it lead can be allowed. Answers once its notes were
+   *  looked for, so she sees them; switched off, what was sent stays. */
+  async setLinkedFolderAllowed({ link, target, allowed }: LinkedMemoryFolderRequest): Promise<LinkedMemoryFolder[]> {
+    if (allowed && !(await this.linkedFolders()).some((folder) => folder.link === link && folder.target === target)) {
+      throw new Error("This linked folder has changed. Check where it leads now before you allow it.");
+    }
+    await this.allowedLinks.set(link, allowed ? target : undefined);
+    if (allowed) {
+      // A look under way may be past this folder already: another one follows it.
+      await this.running?.catch(() => undefined);
+      // She asks for it now: a pause after an earlier failure does not hold it.
+      this.paused = undefined;
+      await this.look();
+    }
+    return this.linkedFolders();
+  }
+
+  private async look(): Promise<void> {
+    try {
+      await this.syncNow();
+    } catch (error) {
+      this.options.log("cli-memory.error", { message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   /** One look at the stores, and what is new or changed sent (one at a time). */
@@ -377,28 +428,23 @@ export class CliMemorySync {
     for (const folder of folders) {
       const folderDir = path.join(projectsDir, folder);
       const dir = path.join(folderDir, "memory");
-      // A link out of the store is never followed (an agent could point one
-      // at files it may not read itself), but skipping it is logged once.
-      const folderStatus = await directoryKind(folderDir);
-      const memoryStatus = folderStatus === "dir" ? await directoryKind(dir) : "other";
-      if (folderStatus === "symlink") this.logSkippedSymlink(folderDir);
-      if (memoryStatus === "symlink") this.logSkippedSymlink(dir);
-      if (folderStatus !== "dir" || memoryStatus !== "dir") {
+      const source = await this.claudeMemorySource(folderDir);
+      if (source === undefined) {
         this.read.delete(dir);
         continue;
       }
-      const place = await this.claudePlace(folder, dir, projects);
+      const place = await this.claudePlace(folder, source, projects);
       // Its project could not be looked for: nothing sent for it this time
       // (never as of no project because a disk did not answer).
       if (place === "unknown") continue;
       const projectPath = place?.projectPath;
       const unmatchedFolder = projectPath ? undefined : folder;
-      entries.push(...await this.readFolder(dir, `claude:${projectPath ?? ""}:${place?.within ?? ""}:${unmatchedFolder ?? ""}`, async (files) => {
-        const index = files.has("MEMORY.md") ? claudeIndex(await readRegularFile(path.join(dir, "MEMORY.md")) ?? "") : new Map<string, ClaudeIndexLine>();
+      entries.push(...await this.readFolder(dir, source, `claude:${projectPath ?? ""}:${place?.within ?? ""}:${unmatchedFolder ?? ""}`, async (files) => {
+        const index = files.has("MEMORY.md") ? claudeIndex(await readRegularFile(path.join(source, "MEMORY.md")) ?? "") : new Map<string, ClaudeIndexLine>();
         const read: LocalEntry[] = [];
         for (const name of [...files.keys()].sort()) {
           if (name === "MEMORY.md") continue;
-          const text = await readRegularFile(path.join(dir, name));
+          const text = await readRegularFile(path.join(source, name));
           const entry = text === undefined ? undefined : claudeMemoryEntry(name, text, index.get(name));
           if (!entry) continue;
           const file = displayPath(path.join(dir, name), home);
@@ -415,11 +461,32 @@ export class CliMemorySync {
     return entries;
   }
 
+  /** Where the memory of a Claude Code project folder is read from: its
+   *  `memory` folder itself, or, for a link the User allowed, the real folder
+   *  she allowed it with (never through the link, which could be pointed
+   *  elsewhere meanwhile). Any other link out of the store is not followed (an
+   *  agent could point one at files it may not read itself); skipping it is
+   *  logged once. */
+  private async claudeMemorySource(folderDir: string): Promise<string | undefined> {
+    const folderKind = await directoryKind(folderDir);
+    if (folderKind === "symlink") this.logSkippedSymlink(folderDir);
+    if (folderKind !== "dir") return undefined;
+    const dir = path.join(folderDir, "memory");
+    const kind = await directoryKind(dir);
+    if (kind !== "symlink") return kind === "dir" ? dir : undefined;
+    // Where a link that was never allowed leads is not even looked at (it can
+    // be a disk that does not answer, and this runs at every look).
+    const allowed = await this.allowedLinks.targetOf(dir);
+    if (allowed !== undefined && await linkedFolderTarget(dir) === allowed) return allowed;
+    this.logSkippedSymlink(dir);
+    return undefined;
+  }
+
   /** The project a Claude Code memory folder belongs to: the one that gives
    *  it its name (or whose repository does), else the deepest one holding it
    *  on disk (looked for once per reading of the projects, and only for a
-   *  folder with memory files in it). */
-  private async claudePlace(folder: string, dir: string, projects: Projects): Promise<{ projectPath: string; within?: string } | "unknown" | undefined> {
+   *  folder with memory files in it; without `dir` they are not looked at). */
+  private async claudePlace(folder: string, dir: string | undefined, projects: Projects): Promise<{ projectPath: string; within?: string } | "unknown" | undefined> {
     const exact = projects.claude.get(folder);
     if (exact) return { projectPath: exact };
     const known = projects.within.get(folder);
@@ -427,7 +494,7 @@ export class CliMemorySync {
     const last = this.lastWithin.get(folder);
     const lastKnown = last && projects.list.some((project) => project.projectPath === last.projectPath) ? last : undefined;
     if (projects.failed.has(folder)) return lastKnown ?? "unknown";
-    if (!(await readdir(dir).catch(() => [] as string[])).some((name) => /\.md$/i.test(name) && name !== "MEMORY.md")) return undefined;
+    if (dir !== undefined && !(await readdir(dir).catch(() => [] as string[])).some((name) => /\.md$/i.test(name) && name !== "MEMORY.md")) return undefined;
     let found: ClaudeFolderWithin | undefined;
     let failed = false;
     try {
@@ -478,7 +545,7 @@ export class CliMemorySync {
     const chosen = await this.activeCodexDir(dirs);
     for (const dir of dirs) if (dir !== chosen) this.read.delete(dir);
     if (!chosen) return [];
-    return this.readFolder(chosen, `codex:${projects.signature}`, async (files) => {
+    return this.readFolder(chosen, chosen, `codex:${projects.signature}`, async (files) => {
       const read: LocalEntry[] = [];
       if (files.has("MEMORY.md")) {
         const text = await readRegularFile(path.join(chosen, "MEMORY.md"), HANDBOOK_MAX_BYTES) ?? "";
@@ -506,15 +573,17 @@ export class CliMemorySync {
   }
 
   /** A store folder's entries: read again only when its files (or what
-   *  decides their project) changed since the last look. */
+   *  decides their project) changed since the last look. `source` is where
+   *  its files are: the folder itself unless it is an allowed link. */
   private async readFolder(
     dir: string,
+    source: string,
     context: string,
     readEntries: (files: Map<string, string>) => Promise<LocalEntry[]>,
     wanted: (name: string) => boolean = (name) => /\.md$/i.test(name),
     maxBytes: (name: string) => number = () => ENTRY_FILE_MAX_BYTES
   ): Promise<LocalEntry[]> {
-    const names = (await readdir(dir).catch(() => [] as string[])).filter(wanted);
+    const names = (await readdir(source).catch(() => [] as string[])).filter(wanted);
     if (!names.length) {
       this.read.delete(dir);
       return [];
@@ -522,7 +591,7 @@ export class CliMemorySync {
     const files = new Map<string, string>();
     for (const name of names) {
       // Regular files only: a link is not followed (logged once).
-      const fullPath = path.join(dir, name);
+      const fullPath = path.join(source, name);
       const info = await lstat(fullPath).catch(() => undefined);
       if (info?.isSymbolicLink()) {
         this.logSkippedSymlink(fullPath);
@@ -536,7 +605,7 @@ export class CliMemorySync {
       }
       files.set(name, `${info.mtimeMs}:${info.size}`);
     }
-    const signature = `${context}|${[...files].map(([name, mark]) => `${name}:${mark}`).sort().join("|")}`;
+    const signature = `${source}|${context}|${[...files].map(([name, mark]) => `${name}:${mark}`).sort().join("|")}`;
     const known = this.read.get(dir);
     if (known?.signature === signature) return known.entries;
     const entries = await readEntries(files);

@@ -98,3 +98,21 @@ export interface CliMemorySyncValue {
    *  them as global (2026-12-04). */
   unmatchedSupported?: boolean;
 }
+
+/** A Claude Code `memory` folder on this computer that is a link to another
+ *  folder (Settings → Memory): members get its notes only once the User
+ *  allowed this very link with this very target. */
+export interface LinkedMemoryFolder {
+  /** The link itself (`~/.claude/projects/<folder>/memory`), in full. */
+  link: string;
+  /** The real folder it leads to now. */
+  target: string;
+  /** The name Claude Code gave the project's folder. */
+  folder: string;
+  /** The User's project it belongs to, when the app knows it. */
+  projectPath?: string;
+  allowed: boolean;
+}
+
+/** The User's switch for one linked folder, as she saw it. */
+export type LinkedMemoryFolderRequest = Pick<LinkedMemoryFolder, "link" | "target" | "allowed">;

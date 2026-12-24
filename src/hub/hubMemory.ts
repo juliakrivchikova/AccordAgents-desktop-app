@@ -44,8 +44,9 @@ import {
 } from "../shared/memory";
 import { isMainSessionChat } from "../shared/mainSession";
 import { momentAsked } from "../shared/searchMoment";
+import { CLI_MEMORY_AUTHORS } from "../shared/cliMemory";
 import { homeDeviceId } from "./hubOps";
-import { HubCliMemory, legacyUnmatchedFolder } from "./hubCliMemory";
+import { HubCliMemory, legacyUnmatchedFolder, onlySyncWrote } from "./hubCliMemory";
 import { nearFirst, pickedNearFirst, placedScore } from "./memoryRanking";
 import { BUMP_SQL, SEQ_SQL, SUMMARY_COLUMNS, noteOf, parseTags, quote, searchText, summaryOf, type Row } from "./memoryRows";
 import { fullNotesOf, isNear, listGroup, skillRows, skillsOf } from "./memorySessionNotes";
@@ -864,6 +865,14 @@ export class HubMemory {
         message: `A ${row.kind} titled "${row.title}" already exists in the project ${fields.scopeKey}, whose notes this chat does not see. Give this note a more specific title, or leave the change to a chat of that project.`
       };
     }
+    // Changed by a member, the copy would no longer follow its file (one changed already is a member's note).
+    if (row.author === CLI_MEMORY_AUTHORS["claude-code"] && onlySyncWrote(row)) {
+      return {
+        code: "duplicate",
+        message: `A ${row.kind} titled "${row.title}" already exists here (id ${row.id}): a copy of Claude Code's memory, which is only read. Give your note a more specific title.`,
+        current: summaryOf(row)
+      };
+    }
     return {
       code: "duplicate",
       message: `A ${row.kind} titled "${row.title}" already exists here (id ${row.id}, version ${row.version}). Update that note instead of adding another.`,
@@ -946,7 +955,7 @@ export class HubMemory {
         ${quote(note.body)}, ${quote(searchText(note))});`);
       // A deferred unmatched import may arrive after a cli-sync already marked
       // this note as deleted before the move: the mark tracks it again.
-      await this.cliMemory.restoreDeletedMark(note.id, note.version, note.updatedBy === note.author || note.updatedBy === "server");
+      await this.cliMemory.restoreDeletedMark(note.id, note.version, onlySyncWrote(note));
       if (!note.archivedAt && effectiveScope !== "unmatched") this.semantic?.noteChanged({ id: note.id, title: note.title, tags: note.tags, body: note.body });
       imported += 1;
     }

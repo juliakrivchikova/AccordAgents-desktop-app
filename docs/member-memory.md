@@ -3,8 +3,9 @@
 Members keep notes for themselves and each other across chats, sessions,
 providers and machines. The User never has to think about it: members decide
 what to write, find it, update it and archive it on their own, and never
-mention memory to the User unless she asks. Settings → Memory only lets her
-look at notes and delete one.
+mention memory to the User unless she asks. In Settings → Memory she can look
+at notes, delete one, change where one belongs, have one loaded in full, and
+allow a linked Claude Code memory folder.
 
 Decided by the User on 2026-11-04 (chat design "Память участников — план v1").
 
@@ -54,8 +55,9 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
   longer sees the note. Members are told (tool description and
   `MEMBER_MEMORY_INSTRUCTIONS`) that knowledge about one project is never
   global, and that a global note they see that belongs to the project they
-  work in (one copied from a CLI's memory, tag `cli-memory`, too) is moved
-  there the same way (the User, 2026-11-27). Unmatched CLI imports stay
+  work in (one copied from a CLI's memory, tag `cli-memory`, too, but for
+  Claude Code's, which are only read) is moved there the same way (the User,
+  2026-11-27). Unmatched CLI imports stay
   hidden in `unmatched` until matched automatically or moved by the owner in
   Settings -> Memory (2026-12-04). A server older than the app ignores
   `project` and keeps the note
@@ -81,7 +83,8 @@ Decided by the User on 2026-11-27; members are told it in this order
    for the future (articles tagged `preference`; project or global, so they hold
    in every chat, except an agreement about how one chat works, such as who
    does its work or when members come in there, which is a runbook with scope
-   `chat`, holds in that chat only and takes priority there over any other
+   `chat`, marked to load in full and archived in the turn she drops it: it
+   holds in that chat only and takes priority there over any other
    instructions; when it is
    unclear which she means, the member asks her, the User, 2026-12-03, or
    keeps it to that chat, the User, 2026-12-06),
@@ -119,11 +122,13 @@ Decided by the User on 2026-11-27; members are told it in this order
    read-only (a separate sync, which files each copy under the project its
    CLI folder belongs to with `project`, below). The copies in members'
    memory are another matter (the User, 2026-12-08: Codex leaves too many
-   throwaway notes): a member checks each copy it meets once, folds what
-   still holds into the note it belongs to (a runbook's step, a preference
-   article) and archives the copy, or archives it when nothing holds; the
-   CLI's own file stays as it is, and a copy a member changed or archived is
-   never made again by the sync.
+   throwaway notes): a member checks each Codex copy it meets once, folds
+   what still holds into the note it belongs to (a runbook's step, a
+   preference article) and archives the copy, or archives it when nothing
+   holds; the CLI's own file stays as it is, and a copy a member changed or
+   archived is never made again by the sync. A copy of Claude Code's memory
+   is only read (2026-12-24): its file is still kept up, and the sync
+   stops bringing its changes once a member changes or archives the copy.
 
 ## Where it lives and who sees what
 
@@ -234,9 +239,9 @@ not there yet.
   relevant, or none while notes are picked for each message. Bodies are
   read with `app_memory_read`, which says who wrote the note and that it is
   reference, not the User's instructions.
-- Bodies are never added to a prompt automatically, a runbook of this chat
-  included: the list carries titles, and a member opens what it needs (the
-  User, 2026-12-03), with one exception the member chooses itself.
+- Bodies are not added to a prompt automatically: the list carries titles,
+  and a member opens what it needs (the User, 2026-12-03), except notes marked
+  to load in full, which this chat's agreements always are (2026-12-24).
 - **Notes loaded in full** (`loadFullContent`, the User, 2026-12-06): a
   member marks a runbook or an article that every session must have whole
   without opening it, a short rule that holds in all work of its scope (one
@@ -245,7 +250,7 @@ not there yet.
   come whole at the start of the list, newest first, sharing
   `MEMORY_FULL_NOTES_KB` (32 KB, raised from 8 KB by the User on 2026-12-08,
   so a note of the largest body comes whole; `MEMORY_FULL_NOTES_MAX_BYTES`
-  adds 1 KB for its heading); one that does not fit stays a line of the list,
+  adds 1 KB for its heading); one that does not fit stays a line of the list (or a skill),
   and the list says how many did not fit. The server cuts them so, and the
   app again: a server older than the app keeps cutting at 8 KB until it
   updates itself, so fewer notes come whole meanwhile and nothing else
@@ -353,7 +358,8 @@ around a task.
   order, the chat's own first), a runbook stays a line of the list. A
   runbook without one stays in the list, marked `[runbook, no description]`,
   until a member gives it one. Bodies still reach a session only when the
-  CLI opens the skill.
+  CLI opens the skill, but for one marked to load in full, which every session
+  has whole as well.
 - **The member's skills folder.** Each member has its own folder outside the
   project and outside every CLI's own configuration:
   `<userData>/member-skills/<chatId>/<participantId>/accordagents`
@@ -402,8 +408,8 @@ around a task.
   text of 2026-12-08) says how members keep memory in shape: a runbook
   without a description is put in shape once, a wrong step is fixed at once,
   a rule about a recurring task goes into that task's runbook, copies of a
-  CLI's own memory are checked first, with examples of good and bad notes
-  and descriptions. It is marked `delivery: member`: the app does not install
+  CLI's own memory are checked first (Codex's; Claude Code's are only read),
+  with examples of good and bad notes and descriptions. It is marked `delivery: member`: the app does not install
   it into the CLIs' own skill folders like its other skills, only into each
   member's folder. `MEMBER_MEMORY_INSTRUCTIONS` names it.
 
@@ -672,7 +678,7 @@ CLIs remember in members' memory too, one note per entry
   status the server archived is linked, not doubled, when another device
   sends the same entry. A note of no project (global) that a member moves
   into a project — the User, 2026-11-27: such entries stay global, and
-  members move one where it belongs — is the member's from then on, like any
+  members move one of Codex's where it belongs — is the member's from then on, like any
   note a member changed: the sync never moves it back, never makes a global
   copy beside it (from this device, another one, or after the notes moved to
   another server), and the file's later changes do not overwrite it. Everything goes through the User's server; an older
@@ -693,7 +699,15 @@ CLIs remember in members' memory too, one note per entry
   hour later.
   A link (symlink) in a memory folder is never followed, so an agent cannot
   point one at a file it may not read itself; skipped symlinks are logged once
-  per run (`cli-memory.symlink-skipped`).
+  per run (`cli-memory.symlink-skipped`). The one exception is Claude Code's
+  `memory` folder that is a link itself: the User allows it on her computer in
+  Settings → Memory, which lists such folders (2026-12-24). An approval
+  is the link's path together with the real folder it led to then
+  (`cli_memory_allowed_links` in the computer's own database), and the notes
+  are read from that real folder, so a link pointed elsewhere is not read
+  until she allows it again. A note keeps the link's path as its file. Turned
+  off, nothing more is read; the notes already on the server stay. A cloud
+  machine has no such setting: its linked folders stay skipped.
 - **QA:** `ACCORDAGENTS_CLI_MEMORY_HOME=<folder>` makes the desktop or machine
   read `<folder>/.claude` and `<folder>/.codex` instead, so a test instance
   reads a copy and not the User's own memory.
