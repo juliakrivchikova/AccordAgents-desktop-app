@@ -67,7 +67,11 @@ test("a reply's references to chats are cards that open them", { timeout: 120_00
   await hub.changeChat("conv-push", [{ type: "conversation.updated", title: "Пуши на iPhone" }]);
   await app.waitFor(`document.querySelector("#message-list .chat-link-card .artifact-note-title")?.textContent === "Пуши на iPhone"`, "the chat's new title");
 
-  await app.evaluate(`document.querySelector("#message-list .chat-link-card button").click()`);
+  // A tap anywhere on the card opens it, and closes the title's menu as a tap elsewhere does.
+  await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
+  await app.waitFor(`document.getElementById("chat-title-menu")?.hidden === false`, "the title's menu is open");
+  await app.evaluate(`document.querySelector("#message-list .chat-link-card .artifact-note-title").click()`);
   await app.waitFor(`document.getElementById("chat-title").textContent === "Пуши на iPhone" &&
     document.getElementById("message-list").textContent.includes("Смотрю сертификаты.")`, "the chat it refers to is open");
+  assert.equal(await app.evaluate(`document.getElementById("chat-title-menu").hidden`), true, "the title's menu is closed there");
 });

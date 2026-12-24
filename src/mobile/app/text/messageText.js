@@ -325,6 +325,7 @@ function appendInlineLine(parent, source) {
 /** Bold or italic text, whose own tokens are not read, with a reference to
  *  another chat as its words. */
 function withChatLinkWords(text) {
+  if (text.indexOf("](#chat:") < 0) return text;
   const shared = self.AccordMobileShared;
   return shared && typeof shared.withChatReferenceWords === "function" ? shared.withChatReferenceWords(text) : text;
 }

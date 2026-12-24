@@ -60,9 +60,8 @@ function chatLinkCardElement(chat) {
   open.type = "button";
   open.setAttribute("aria-label", "Open chat " + chat.title);
   card.append(icon, text, open);
-  card.addEventListener("click", function (event) {
-    // Not a tap on the message, which opens its thread in the classic view.
-    event.stopPropagation();
+  // The row leaves a tap on it alone (streamView.js).
+  card.addEventListener("click", function () {
     void openConversation(chat.id);
   });
   return card;
