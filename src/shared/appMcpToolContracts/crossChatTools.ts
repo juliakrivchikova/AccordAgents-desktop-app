@@ -1,3 +1,4 @@
+import { CHAT_REFERENCE_SYNTAX } from "../chatReferences";
 import { CROSS_CHAT_TEXT_MAX_CHARS } from "../crossChat";
 import { APP_CHAT_CREATE_TOOL, APP_CHAT_MESSAGE_MEMBER_TOOL } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
@@ -37,7 +38,7 @@ export const CROSS_CHAT_TOOLS: readonly AppMcpToolContract[] = [
     capability: "participants.delegate",
     desktop: {
       "title": "Start a New Chat",
-      "description": "Start a new chat in this project: its main session gets your message and works on it at once. For a topic of its own that User or you will go on with there (a part of your own work goes to a member with app_chat_delegate_task instead). The answer carries chatId: write there later with app_chat_message_member. The new chat's main session runs where you run, with your provider, model and mode unless you name others, and never with broader permissions than yours. Another place (place: \"computer\" or one of User's machines by name) only for a weighty reason: it always waits for User's approval on a card, as every new chat does while your Manage members setting is ask. The call then returns status pending_user_approval at once: once she approves, the chat is started and you are told its chatId; declined, nothing is started and you are not woken.",
+      "description": `Start a new chat in this project: its main session gets your message and works on it at once. For a topic of its own that User or you will go on with there (a part of your own work goes to a member with app_chat_delegate_task instead). The answer carries chatId: write there later with app_chat_message_member. The new chat's main session runs where you run, with your provider, model and mode unless you name others, and never with broader permissions than yours. Another place (place: "computer" or one of User's machines by name) only for a weighty reason: it always waits for User's approval on a card, as every new chat does while your Manage members setting is ask. The call then returns status pending_user_approval at once: once she approves, the chat is started and you are told its chatId; declined, nothing is started and you are not woken. ${CHAT_REFERENCE_SYNTAX}`,
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

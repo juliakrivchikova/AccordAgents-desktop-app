@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act, create } from "react-test-renderer";
 
-import { markdownBlocks } from "./markdown-blocks";
+import { markdownBlocks } from "../../../shared/markdownBlocks";
 import { MarkdownText } from "./markdown-text";
 import { CopyButton, IconButton } from "../primitives";
 

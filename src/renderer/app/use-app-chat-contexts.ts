@@ -35,5 +35,9 @@ export function useAppChatContexts(state: AppState, chatActions: ChatActions, na
     openAlertSettings: () => openSettingsSection("alerts"),
     openServerSettings: () => openSettingsSection("machines")
   }), [openSettingsSection]);
-  return { forkToNewChat, openChat, subagentActions, urgentAlertActions };
+  const listedChats = React.useMemo(
+    () => new Map(state.summaries.filter((summary) => summary.kind === "chat").map((summary) => [summary.id, summary])),
+    [state.summaries]
+  );
+  return { forkToNewChat, openChat, listedChats, subagentActions, urgentAlertActions };
 }

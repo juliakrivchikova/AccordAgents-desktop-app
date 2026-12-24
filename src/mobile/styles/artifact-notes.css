@@ -101,6 +101,42 @@
   overflow-wrap: anywhere;
 }
 
+/* The chats a reply refers to: a card each under it, in the note's form,
+   its agent's logo on a neutral tile (chat/chatLinkCards.js). */
+.chat-link-cards {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.chat-link-card {
+  align-items: center;
+  margin-left: 0;
+  cursor: pointer;
+}
+
+.chat-link-card .artifact-note-icon {
+  border: 1px solid var(--bd);
+  background: var(--surface);
+}
+
+.chat-link-card .provider-logo.is-bare {
+  width: 20px;
+  height: 20px;
+}
+
+.chat-link-open {
+  flex: none;
+  margin-left: auto;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--acc);
+  color: var(--surface-fg);
+  font: 600 14px var(--sans);
+  white-space: nowrap;
+}
+
 /* The message that starts an Accord: the artifact note's card with the
    Start Accord glyph, whose three branches keep their own colors on a
    neutral tile. */

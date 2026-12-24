@@ -78,7 +78,7 @@ test("quotes nested past the limit stay as written instead of running out of sta
   assert.equal(node.tagName, "P");
 });
 
-// Headings and tables, as the desktop draws them (markdown-blocks.ts,
+// Headings and tables, as the desktop draws them (markdownBlocks.ts,
 // markdown-text.tsx): before this the phone showed "## Title" and a table's
 // "|" rows as raw text (2026-12-14).
 test("a heading is an h4 with its level, and ends the paragraph before it", () => {
