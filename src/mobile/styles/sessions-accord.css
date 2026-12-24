@@ -13,7 +13,9 @@
   display: none;
 }
 
-/* A member mentioned in a message: a link chip with its logo and task. */
+/* A member mentioned in a message: a link chip with its logo and task. A
+   reference to another chat is the same chip with a chat's icon
+   (chat/chatLinks.js). */
 .sessions-member-chip {
   display: inline-flex;
   align-items: center;
@@ -30,7 +32,24 @@
   cursor: pointer;
 }
 
+/* A chip with the marks around it: a full stop never starts the next line. */
+.chat-chip-line:has(.sessions-member-chip) {
+  white-space: nowrap;
+}
+
+.chat-chip-line .sessions-member-chip {
+  max-width: calc(100% - 2ch);
+}
+
+.sessions-member-chip > svg {
+  flex: none;
+  margin-left: 2px;
+  color: var(--mut);
+}
+
+/* Its words stand on the line of the text around it, not on its icon's. */
 .sessions-member-chip > span:last-child {
+  align-self: baseline;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -9,6 +9,7 @@ import {
   chatScrollState, groupRowsIntoThreads, isNearBottom, openThreadRootId, renderThreadHeader, renderThreadReplyAction,
   scrollToLatestWhenSettled, setJumpToLatestVisible, setOpenStreamRunId, setOpenThreadRootId, threadSurface
 } from "./chatScroll.js";
+import { syncChatLinks } from "./chatLinks.js";
 import { renderLoadEarlier } from "./loadEarlier.js";
 import { messageRowSignature, reconcileMessageRows, routedRows } from "./messageRows.js";
 import { renderStreamView } from "./streamView.js";
@@ -506,6 +507,8 @@ export async function render(connectionStatus) {
   const typedTop = typedField ? typedField.getBoundingClientRect().top : 0;
   const wasAtBottom = isNearBottom(threadSurface());
   reconcileMessageRows(list, rows, rowSignatures);
+  // A chat a message refers to renamed, or gone from the list.
+  syncChatLinks(list);
   renderTailCards(list, tailCards);
   if (typedField && typedField.isConnected && document.activeElement === typedField) {
     const drift = typedField.getBoundingClientRect().top - typedTop;

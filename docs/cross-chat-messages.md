@@ -77,23 +77,24 @@ silence.
 
 ## A reference to another chat in a message
 
-Approved by the User on 2026-12-24. An agent that mentions another chat writes
-`[title](#chat:<conversationId>)`; the User reads the title as plain words and
-gets, under the reply, a card that opens that chat.
+An agent that mentions another chat writes `[title](#chat:<conversationId>)`;
+the User sees it in the text as a chip, as a member's mention is, and a click
+opens that chat. (The User, 2026-12-24: first a card under the reply, which took
+too much room, then this chip, her choice of three.)
 
 - Agents are told only that the reference exists and how it is written
   (`CHAT_REFERENCE_SYNTAX`, at the end of the descriptions of `app_chat_search`
   and `app_chat_create`, the tools that hand out a chat's id). No instruction
   tells them when to refer to a chat, to look for one, or to send the User
   there: the User asked for none.
-- The card has the form of an artifact's note: the provider of the chat's main
-  session, the chat's title as it is now, "Chat", and Open chat. One card per
-  chat, in the order the reply names them, whether in its final text, in a post
-  or in the words its turn wrote earlier; what is in code is no reference
-  (`chatReferencesOf`). An id without a title (`#chat:<id>`) stays as written.
-- No card, only the words, for the chat on screen, a chat this device does not
-  have (deleted, or never there), a reply still being written, and what is not
-  a member's reply: the User's own messages, a message from another chat or
-  the first one of a chat an agent started, a scheduled task's post.
+- The chip has a chat's icon and the chat's title as it is now, whatever words
+  the message has for it (`ChatLink` on the desktop, `chat/chatLinks.js` on the
+  phone). It is drawn wherever a message's text is, also while a reply is still
+  being written; a document or a task's notes keep the words.
+- Only the words, for the chat on screen and for a chat this device does not
+  have (deleted, or never there). What is in code is an example, and an id
+  without a title (`#chat:<id>`) stays as written.
 - The desktop lists archived chats too and opens them. The phone's list has no
   archived chats, so a reference to one is only words there.
+- A line may break beside a chip, so the bracket, quote or full stop next to it
+  is kept on its line (`chipEdges`), a member's mention included.

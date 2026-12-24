@@ -174,9 +174,9 @@ export function wireStreamView() {
       openFinishedNoteTarget(noteTarget.dataset.finishedNoteTarget);
       return;
     }
-    // A card under a message is answered where it stands: a tap on it is
-    // never a tap on the row, live or not.
-    if (event.target.closest(".control-card, .chat-link-card")) {
+    // A card under a message is answered where it stands, and a chat's chip
+    // opens that chat: a tap on it is never a tap on the row, live or not.
+    if (event.target.closest(".control-card, .chat-link")) {
       return;
     }
     // (f) A row that cannot be followed says why instead of opening a view

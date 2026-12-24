@@ -1,6 +1,7 @@
 import { appendSessionsMentions, sessionsMemberChip, sessionsMentionPiecesOf } from "../sessions/sessionsCards.js";
 import { sessionsStateState } from "../sessions/sessionsState.js";
 import { artifactLinkElement } from "../chat/artifactView.js";
+import { chatLinkElement, syncChatLinks } from "../chat/chatLinks.js";
 
 // One test per kind of list item, used both to start a list and to end a
 // paragraph: a line that ends a paragraph always starts another block, so the
@@ -268,7 +269,7 @@ function appendInlineMarkdown(parent, text) {
 }
 
 function appendInlineLine(parent, source) {
-  const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*([^*]+)\*|\[([^\]\n]+)\]\((?:#artifact:|artifact:\/\/)([A-Za-z0-9][\w-]*)\)|#artifact:([A-Za-z0-9][\w-]*)|\[((?:[^[\]\n]|\[[^[\]\n]*\]|\](?!\()){1,300})\]\(#chat:[A-Za-z0-9][\w-]*\))/g;
+  const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*([^*]+)\*|\[([^\]\n]+)\]\((?:#artifact:|artifact:\/\/)([A-Za-z0-9][\w-]*)\)|#artifact:([A-Za-z0-9][\w-]*)|\[((?:[^[\]\n]|\[[^[\]\n]*\]|\](?!\()){1,300})\]\(#chat:([A-Za-z0-9][\w-]*)\))/g;
   let cursor = 0;
   let match;
   while ((match = pattern.exec(source)) !== null) {
@@ -297,7 +298,7 @@ function appendInlineLine(parent, source) {
       }
     } else if (match[3] !== undefined) {
       const strong = document.createElement("strong");
-      appendPlainText(strong, withChatLinkWords(match[3]));
+      appendTextWithChats(strong, match[3]);
       parent.append(strong);
     } else if (match[4] !== undefined && match[5] !== undefined) {
       const anchor = document.createElement("a");
@@ -308,26 +309,54 @@ function appendInlineLine(parent, source) {
       parent.append(anchor);
     } else if (match[6] !== undefined) {
       const em = document.createElement("em");
-      appendPlainText(em, withChatLinkWords(match[6]));
+      appendTextWithChats(em, match[6]);
       parent.append(em);
     } else if (match[10] !== undefined) {
-      // Another chat: plain words, the card under the reply opens it
-      // (chatLinkCards.js).
-      appendPlainText(parent, match[10]);
+      parent.append(chatLinkElement(match[11], match[10]));
     } else {
       parent.append(artifactLinkElement(match[8] || match[9], match[7]));
     }
     cursor = pattern.lastIndex;
   }
   appendPlainText(parent, source.slice(cursor));
+  Array.from(parent.childNodes).filter(isChip).forEach(keepMarksWithChip);
 }
 
-/** Bold or italic text, whose own tokens are not read, with a reference to
- *  another chat as its words. */
-function withChatLinkWords(text) {
-  if (text.indexOf("](#chat:") < 0) return text;
+/** Bold or italic text, whose own tokens are not read, but for its references
+ *  to other chats. */
+function appendTextWithChats(parent, text) {
+  const shared = text.indexOf("](#chat:") >= 0 ? self.AccordMobileShared : undefined;
+  if (!shared || typeof shared.chatReferencePieces !== "function") {
+    appendPlainText(parent, text);
+    return;
+  }
+  shared.chatReferencePieces(text).forEach(function (piece) {
+    if (piece.conversationId) parent.append(chatLinkElement(piece.conversationId, piece.text));
+    else appendPlainText(parent, piece.text);
+  });
+}
+
+/** A member's mention or a reference to a chat, bold or not. */
+function isChip(node) {
+  if (!node.classList) return false;
+  return node.classList.contains("sessions-member-chip") || node.classList.contains("chat-link") ||
+    (/^(STRONG|EM)$/.test(node.tagName) && node.childNodes.length === 1 && isChip(node.firstChild));
+}
+
+/** A chip on one line with the marks around it (the desktop's renderAroundChips). */
+function keepMarksWithChip(chip) {
   const shared = self.AccordMobileShared;
-  return shared && typeof shared.withChatReferenceWords === "function" ? shared.withChatReferenceWords(text) : text;
+  if (!shared || typeof shared.chipEdges !== "function") return;
+  const previous = chip.previousSibling;
+  const next = chip.nextSibling;
+  const textOf = function (node) { return node && node.nodeType === 3 ? node.data : ""; };
+  const edges = shared.chipEdges(textOf(previous), textOf(next));
+  const line = document.createElement("span");
+  line.className = "chat-chip-line";
+  chip.before(line);
+  line.append(edges[0], chip, edges[1]);
+  if (edges[0]) previous.data = previous.data.slice(0, -edges[0].length);
+  if (edges[1]) next.data = next.data.slice(edges[1].length);
 }
 
 /** What a member's message shows. The desktop hides the control blocks it
@@ -374,6 +403,7 @@ export function renderMessageContentIfChanged(container, markdown, author) {
     return;
   }
   renderMessageContent(container, source);
+  syncChatLinks(container);
   container.dataset.markdownSource = sourceKey;
 }
 

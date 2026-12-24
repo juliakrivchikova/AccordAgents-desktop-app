@@ -23,7 +23,7 @@ await build({
     "renderer/components/cloud-provider-auth.test.tsx",
     "renderer/components/avatar/avatar-studio-dialog.test.tsx",
     "renderer/components/chat/chat-artifact-note-card.test.tsx",
-    "renderer/components/chat/chat-link-cards.test.tsx",
+    "renderer/components/content/markdown-chips.test.tsx",
     "renderer/components/chat/plan-usage/use-plan-usage.test.tsx",
     "renderer/components/chat/plan-usage/top-bar-plan-usage.test.tsx",
     "renderer/components/chat/chat-accord-launch-card.test.tsx",

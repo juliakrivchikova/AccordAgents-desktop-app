@@ -1,3 +1,4 @@
+import { syncChatLinks } from "../chat/chatLinks.js";
 import { renderMessageContent } from "../text/messageText.js";
 import { formatClockTime } from "../chat/messageRows.js";
 import { cardAppText } from "./cardText.js";
@@ -93,6 +94,7 @@ function planElement(plan) {
   if (plan.text) {
     const content = document.createElement("div");
     renderMessageContent(content, plan.text);
+    syncChatLinks(content);
     box.append(content);
   } else {
     box.append(textLine("used-card-muted", "The plan was not kept with this card."));

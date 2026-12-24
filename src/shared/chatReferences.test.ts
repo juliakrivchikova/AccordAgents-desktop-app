@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { chatReferencesOf } from "./chatReferences";
 import { firstTextLine } from "./mainSessionView";
-import { markdownInlinePlainText, parseMarkdownInline } from "./markdownInline";
+import { chatReferencePieces, chipEdges, markdownInlinePlainText, parseMarkdownInline } from "./markdownInline";
 import { mobileSnippet } from "./mobileChatRow";
 import { turnFinishedNotePreview } from "./turnFinishedNote";
 
@@ -24,30 +23,16 @@ test("a reference to a chat is read whole, with a chat's title as its words", ()
   assert.deepEqual(parseMarkdownInline("Room #chat:matrix.org"), [{ type: "text", text: "Room #chat:matrix.org" }]);
 });
 
-test("a message's chats: each once, in its order, wherever its text names them", () => {
-  assert.deepEqual(chatReferencesOf([[
-    `**Сейчас:** [Документы](#chat:${DOCS})`,
-    `- **[Починить пуш](#chat:${PUSH})**`,
-    `> и ещё раз [документы](#chat:${DOCS})`
-  ].join("\n")]), [DOCS, PUSH]);
+test("bold text on the phone is cut at its references", () => {
+  assert.deepEqual(chatReferencePieces(`Чат [Пуши](#chat:${PUSH}) и [a] [Документы](#chat:${DOCS})`), [
+    { text: "Чат " }, { text: "Пуши", conversationId: PUSH }, { text: " и [a] " }, { text: "Документы", conversationId: DOCS }
+  ]);
 });
 
-test("a reference shown as code is an example, not a chat to open", () => {
-  assert.deepEqual(chatReferencesOf([[
-    `Пишется так: \`[title](#chat:${PUSH})\``,
-    "```md", `[title](#chat:${PUSH})`, "```",
-    "> ```", `> [title](#chat:${PUSH})`, "> ```",
-    `А это ссылка: [Документы](#chat:${DOCS})`
-  ].join("\n")]), [DOCS]);
-});
-
-test("a table's cells are read one by one, as they are drawn", () => {
-  assert.deepEqual(chatReferencesOf([`| Клавиша | Чат | Знак |\n|---|---|---|\n| the \` key | [Пуши](#chat:${PUSH}) | the \` sign |`]), [PUSH]);
-});
-
-test("a code block left open ends with its quote and with its text, as it is drawn", () => {
-  assert.deepEqual(chatReferencesOf([`> \`\`\`\n> [title](#chat:${PUSH})\n\n[Документы](#chat:${DOCS})`]), [DOCS]);
-  assert.deepEqual(chatReferencesOf(["Лог:\n```\nnpm test", `[Документы](#chat:${DOCS})\n\`\`\`\n[title](#chat:${PUSH})\n\`\`\``]), [DOCS]);
+test("the marks beside a chip are the ones a line must not leave behind", () => {
+  assert.deepEqual(chipEdges("в чате «", "», там же"), ["«", "»,"]);
+  assert.deepEqual(chipEdges("смотри (", ")."), ["(", ")."]);
+  assert.deepEqual(chipEdges("в чате ", " и дальше."), ["", ""]);
 });
 
 test("a preview shows a reference by its words, brackets in a title included", () => {

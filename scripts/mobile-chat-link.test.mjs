@@ -1,7 +1,6 @@
 /**
- * A member's reference to another chat on the phone, `[title](#chat:<id>)`:
- * plain words in the text and a card under the reply that opens the chat
- * (the User, 2026-12-24). Driven through the real PWA in a browser against a
+ * A reference to another chat on the phone, `[title](#chat:<id>)`: a chip in
+ * the text, as a member's mention, that opens the chat (the User, 2026-12-24). Driven through the real PWA in a browser against a
  * real hub that holds the chats the desktop published.
  */
 import assert from "node:assert/strict";
@@ -18,7 +17,7 @@ const reply = (author, id, minute, content, extra = {}) => ({
 const EARLIER = "Уже есть: [Пуши](#chat:conv-push)";
 const CHOICE = ["Готово.", "", "User choice:", "T: Где продолжить", "Q: В каком чате продолжить?", "O1: [Документы](#chat:conv-docs)", "O2: Здесь", "R: O1"].join("\n");
 
-test("a reply's references to chats are cards that open them", { timeout: 120_000 }, async (t) => {
+test("a message's references to chats are chips in its text that open them", { timeout: 120_000 }, async (t) => {
   const hub = await startMobileHub();
   const site = await serveMobileShell({ hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-chat-link-");
@@ -47,31 +46,31 @@ test("a reply's references to chats are cards that open them", { timeout: 120_00
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   await openChat(app, "conv-ask");
 
-  const cards = () => app.evaluate(`[...document.querySelectorAll("#message-list .chat-link-card")].map((card) => ({
-    title: card.querySelector(".artifact-note-title").textContent, meta: card.querySelector(".artifact-note-meta").textContent,
-    logo: card.querySelector(".provider-logo")?.dataset.providerKind, button: card.querySelector("button").textContent
-  }))`);
-  await app.waitFor(`Boolean(document.querySelector("#message-list .chat-link-card"))`, "the reply's card");
-  const pushCard = { title: "Починить пуш-уведомления", meta: "Chat", logo: "codex-cli", button: "Open chat" };
-  assert.deepEqual(await cards(), [pushCard, pushCard], "one under each reply");
-  const text = await app.evaluate(`document.querySelector('#message-list .message-row[data-author="agent"] .message-content').textContent`);
-  assert.equal(text, "Это уже делают в чате Пуши (пуши), а не в удалённом и не в #chat:matrix.org. Пишется так: [x](#chat:conv-push).");
-  const box = await app.evaluate(`(() => {
-    const card = document.querySelector("#message-list .chat-link-card").getBoundingClientRect();
-    const words = document.querySelector('#message-list .message-row[data-author="agent"] .message-content').getBoundingClientRect();
-    return { left: card.left - words.left, right: card.right - words.right, below: card.top - words.bottom };
-  })()`);
-  assert.ok(Math.abs(box.left) <= 1 && Math.abs(box.right) <= 1 && box.below >= 0, `the card stands under the words at their width: ${JSON.stringify(box)}`);
+  const agentText = `document.querySelector('#message-list .message-row[data-author="agent"] .message-content')`;
+  const chips = () => app.evaluate(`[...document.querySelectorAll("#message-list .chat-link button")].map((chip) => chip.textContent)`);
+  await app.waitFor(`Boolean(document.querySelector("#message-list .chat-link button"))`, "a chat's chip in the text");
+  const title = "Починить пуш-уведомления";
+  assert.deepEqual(await chips(), [title, title, title, title], "in bold and italic, in the User's words, and in the words before the final text");
+  assert.equal(await app.evaluate(`${agentText}.textContent`),
+    `Это уже делают в чате ${title} (${title}), а не в удалённом и не в #chat:matrix.org. Пишется так: [x](#chat:conv-push).`);
+  assert.deepEqual(await app.evaluate(`[...${agentText}.querySelectorAll(".chat-chip-line")].map((line) => line.textContent).filter((line) => /[(),]/.test(line))`),
+    [`(${title}),`], "the marks around a chip stay on its line");
 
-  // Renamed on another device: the card says the new title.
-  await hub.changeChat("conv-push", [{ type: "conversation.updated", title: "Пуши на iPhone" }]);
-  await app.waitFor(`document.querySelector("#message-list .chat-link-card .artifact-note-title")?.textContent === "Пуши на iPhone"`, "the chat's new title");
+  // Renamed on another device: the chip says the new title, cut to the text's width when it is long.
+  const renamed = "Пуши на iPhone приходят с задержкой: причина, исправление и проверка на телефоне";
+  await hub.changeChat("conv-push", [{ type: "conversation.updated", title: renamed }]);
+  await app.waitFor(`[...document.querySelectorAll("#message-list .chat-link button")].every((chip) => chip.textContent === ${JSON.stringify(renamed)})`, "the chat's new title");
+  assert.deepEqual(await app.evaluate(`[...document.querySelectorAll("#message-list .chat-chip-line")].filter((line) => {
+    const words = line.closest(".message-content").getBoundingClientRect();
+    const box = line.getBoundingClientRect();
+    return box.width > 0 && (box.left < words.left - 1 || box.right > words.right + 1 || words.right > innerWidth);
+  }).map((line) => line.textContent)`), [], "a chip and the marks around it fit the text's width");
 
-  // A tap anywhere on the card opens it, and closes the title's menu as a tap elsewhere does.
+  // A tap opens it, and closes the title's menu as a tap elsewhere does.
   await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
   await app.waitFor(`document.getElementById("chat-title-menu")?.hidden === false`, "the title's menu is open");
-  await app.evaluate(`document.querySelector("#message-list .chat-link-card .artifact-note-title").click()`);
-  await app.waitFor(`document.getElementById("chat-title").textContent === "Пуши на iPhone" &&
+  await app.evaluate(`document.querySelector("#message-list .chat-link button").click()`);
+  await app.waitFor(`document.getElementById("chat-title").textContent === ${JSON.stringify(renamed)} &&
     document.getElementById("message-list").textContent.includes("Смотрю сертификаты.")`, "the chat it refers to is open");
   assert.equal(await app.evaluate(`document.getElementById("chat-title-menu").hidden`), true, "the title's menu is closed there");
 });

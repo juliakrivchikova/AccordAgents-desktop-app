@@ -146,7 +146,8 @@
   margin: 0 0 8px;
 }
 
-/* A member's mention: its logo and its task, opening its session. */
+/* A member's mention: its logo and its task, opening its session; a reference
+   to another chat, with a chat's icon, opens that chat (markdown-chips.tsx). */
 .chat-member-chip {
   display: inline-flex;
   align-items: center;
@@ -162,10 +163,28 @@
   cursor: pointer;
 }
 
+/* Its words stand on the line of the text around it, not on its icon's. */
 .chat-member-chip > span:last-child {
+  align-self: baseline;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-member-chip > svg {
+  flex: none;
+  margin-left: 2px;
+  color: var(--app-muted);
+}
+
+/* A chip with the marks around it: a full stop never starts the next line. */
+.chat-chip-line:has(.chat-member-chip) {
+  white-space: nowrap;
+}
+
+.chat-chip-line > .chat-member-chip,
+.chat-chip-line > strong > .chat-chip-line > .chat-member-chip {
+  max-width: calc(100% - 2ch);
 }
 
 /* The model chip in a sessions-view composer. */

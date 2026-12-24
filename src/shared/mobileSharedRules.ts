@@ -54,9 +54,8 @@ export { artifactNoteProgressById } from "./artifactNoteProgress";
 export { artifactReading } from "./artifactReading";
 // A subject's document references shown as links, by the desktop's rule.
 export { artifactTextPieces } from "./artifacts";
-// The chats a message refers to, a card each under it: the desktop's rule.
-export { chatReferencesOf } from "./chatReferences";
-export { withChatReferenceWords } from "./markdownInline";
+// A reference to another chat in bold text, and the marks that stay beside a chip.
+export { chatReferencePieces, chipEdges } from "./markdownInline";
 export { HUB_ARTIFACT_PATH } from "./hubOps";
 // The message that starts an Accord becomes a card on the timeline: the same
 // reading of the launch prompt on the desktop and the phone.
