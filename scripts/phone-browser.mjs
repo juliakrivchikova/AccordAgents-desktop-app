@@ -66,12 +66,16 @@ const EYES = {
       const hit = document.elementFromPoint(x, y);
       return node.contains(hit) ? undefined : `${hit ? `<${hit.tagName.toLowerCase()} class="${hit.className}">` : "nothing"} is there`;
     };
-    // A person scrolls to what is out of sight; under a bar, a little further.
+    let hadToScroll = false;
+    // A person scrolls to what is out of sight; under a bar, a little further. The app is told of it as of a finger or a wheel:
+    // until it hears one it keeps her at the message she came for.
     for (const block of ["nearest", "center"]) {
       if (!onTop(place())) break;
+      hadToScroll = true;
+      node.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
       node.scrollIntoView({ block });
     }
-    const at = place();
+    const at = { ...place(), hadToScroll };
     const why = onTop(at);
     return why ? { why } : at;
   }
@@ -103,7 +107,8 @@ function handsOn(browser) {
       let before;
       return eventually(async () => {
         const at = await cdp.evaluate(inPage({ ...taught, target: find }, (see, ...given) => see.spot(see.target(...given)), args));
-        const settled = before && !at.why && at.x === before.x && at.y === before.y;
+        // Scrolled to anew, it had gone since the look before, though it is found at the same point again.
+        const settled = before && !at.why && !at.hadToScroll && at.x === before.x && at.y === before.y;
         before = at.why ? undefined : at;
         if (!settled) throw new Error(`no finger could reach this: ${at.why || "it kept moving"}. ${JSON.stringify(args)} by ${find}`);
         return at;

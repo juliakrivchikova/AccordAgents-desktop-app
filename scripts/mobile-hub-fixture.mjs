@@ -108,7 +108,8 @@ export async function startMobileHub(options = {}) {
   let gate;
   const requests = [];
   /** Every request of operations the phone made and what the hub answered
-   *  (a request a gate answered or dropped never reached the hub). */
+   *  (a request a gate answered or dropped never reached the hub). Whether
+   *  the phone was still there for the answer: `isAnswered` in `requests`. */
   const opsRequests = [];
   // Requests the phone has open now, but for its long wait for news.
   let inFlight = 0;
@@ -149,6 +150,8 @@ export async function startMobileHub(options = {}) {
       req.socket.destroy();
       return;
     }
+    seen.isAnswered = false;
+    res.once("close", () => { seen.isAnswered = res.writableFinished; });
     const upstream = httpRequest({ host: "127.0.0.1", port: innerPort, method: req.method, path: req.url, headers: req.headers }, (answer) => {
       seen.status = answer.statusCode;
       res.writeHead(answer.statusCode || 502, answer.headers);
@@ -159,15 +162,18 @@ export async function startMobileHub(options = {}) {
           let results = [];
           try { results = JSON.parse(Buffer.concat(answered).toString("utf8")).results || []; } catch { results = []; }
           opsRequests.push({ at: Date.now(), status: answer.statusCode, ops: seen.ops || [], results });
+          res.end(Buffer.concat(answered));
         });
+      } else {
+        answer.pipe(res);
       }
-      answer.pipe(res);
     });
     upstream.on("error", () => {
       if (!res.headersSent) res.writeHead(502);
       res.end();
     });
-    res.on("close", () => upstream.destroy());
+    // The hub takes what a phone sent also when that phone goes away before it is answered.
+    if (!opsRequest) res.on("close", () => upstream.destroy());
     if (sent) upstream.end(sent);
     else req.pipe(upstream);
   });

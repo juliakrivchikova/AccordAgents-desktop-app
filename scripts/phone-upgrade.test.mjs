@@ -60,7 +60,9 @@ for (const engine of [chromium, webkit]) {
     const owed = async (hands) => (await hands.entries()).filter((entry) => entry.status === "queued").map((entry) => entry.eventId);
     /** What reached the server, and what it answered. */
     const arrived = () => hub.opsRequests.flatMap(({ ops, results }) => ops.map(({ opId }) => [opId, results.find((result) => result.opId === opId)?.status]));
-    const takenOnce = (ids) => assert.deepEqual(arrived().filter(([id]) => ids.includes(id)).sort(), [...ids].sort().map((id) => [id, "accepted"]));
+    /** A page that went away before it was answered: the next one sends the same again, and the server says that it has it. */
+    const isUnheard = (id) => hub.requests.some(({ ops, isAnswered }) => isAnswered === false && ops?.some(({ opId }) => opId === id));
+    const takenOnce = (ids) => assert.deepEqual(arrived().filter(([id, said]) => ids.includes(id) && !(said === "duplicate" && isUnheard(id))).sort(), [...ids].sort().map((id) => [id, "accepted"]));
     const sent = [];
     /** All of it reached the server and was taken, each once. */
     const arrivesOnce = async (ids) => {
