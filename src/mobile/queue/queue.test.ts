@@ -5,7 +5,7 @@ import type { HubOp, HubOpResult } from "../../shared/hubOps";
 import { LostKeyError } from "../protocol/failures";
 import { memoryDatabase, settled } from "../storage/memory.test-helpers";
 import type { Card } from "../protocol/cards";
-import { answerCard, pinChat } from "./operations";
+import { answerCard, pinChat, sendMessage, stopTurn } from "./operations";
 import { createQueue } from "./queue";
 
 const taken = (ops: HubOp[]): HubOpResult[] => ops.map((op) => ({ opId: op.opId, status: "accepted", seq: 1 }));
@@ -77,6 +77,20 @@ test("a stopped queue sends nothing more", async () => {
   queue.send();
   await settled();
   assert.deepEqual([requests.length, queue.state.get().entries.length], [0, 1]);
+});
+
+test("a message taken back from everyone it is for does not go, nor does what belongs to it", async () => {
+  const { queue } = open(() => new Promise(() => undefined));
+  const members = ["a", "b"].map((id) => ({ id, handle: id, mentionHandle: id, displayName: id, roleLabel: "", kind: "claude-code" as const }));
+  const [message, line] = sendMessage({ id: "chat", members }, [], { content: "@a @b @nobody Go on" });
+  await queue.add([message!, line!]);
+  const statuses = () => queue.state.get().entries.map(({ kind, status }) => `${kind} ${status}`).sort();
+  const stop = (participantId: string) => queue.add(stopTurn("chat", { runId: `turn-${participantId}`, messageId: message!.eventId, participantId }));
+  await stop("a");
+  assert.deepEqual(statuses(), ["message.created queued", "message.system queued", "turn.stop queued"]);
+  await stop("b");
+  assert.deepEqual(statuses(), ["message.created superseded", "message.system superseded", "turn.stop queued", "turn.stop queued"]);
+  queue.stop();
 });
 
 for (const { name, error, tries } of [

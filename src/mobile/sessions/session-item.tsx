@@ -3,8 +3,10 @@ import { memo, type ReactNode } from "react";
 import { sessionsDelegationSummary, SESSIONS_REPLIED_SUMMARY } from "../../shared/mainSessionView";
 import { usePhone } from "../app/nav";
 import { CardRow } from "../cards/card-row";
-import { ChatRow } from "../chat/chat-row";
+import { useNote } from "../chat/chat-notes";
+import { ChatRow, isSameInRows } from "../chat/chat-row";
 import { Message } from "../chat/message";
+import { UnderRow } from "../chat/row-notes";
 import { useStore } from "../data/store";
 import { Disclosure } from "../kit/disclosure";
 import { ProviderMark } from "../kit/marks";
@@ -69,6 +71,14 @@ const Folded = ({ item: { id, row, preview }, chat, icon, detail }: FoldedProps)
   return <Disclosure still label={label} {...fold}><div className="border-s-2 border-ui-border ps-3"><Message row={row} chat={chat} /></div></Disclosure>;
 };
 
+/** What a scheduled script wrote, and what can be done while nobody has taken it. */
+const Script = ({ item, chat }: { item: ItemOf<"script">; chat: Chat }): JSX.Element => (
+  <div className="flex flex-col">
+    <Folded item={item} chat={chat} icon={<CalendarBlankIcon size={16} aria-hidden className="shrink-0" />} detail={[item.name, clockOf(item.row.createdAt)].filter(Boolean).join(", ")} />
+    <UnderRow row={item.row} chat={chat} note={useNote(item.id)} />
+  </div>
+);
+
 /** One item of a chat with a main session or of a member's session. */
 export const Item = memo(({ item, chat }: { item: SessionItem; chat: Chat }): JSX.Element => {
   switch (item.is) {
@@ -79,7 +89,7 @@ export const Item = memo(({ item, chat }: { item: SessionItem; chat: Chat }): JS
     case "asked":
       return <CardRow row={item.row} chat={chat} cardId={item.cardId} />;
     case "script":
-      return <Folded item={item} chat={chat} icon={<CalendarBlankIcon size={16} aria-hidden className="shrink-0" />} detail={[item.name, clockOf(item.row.createdAt)].filter(Boolean).join(", ")} />;
+      return <Script item={item} chat={chat} />;
     case "assignment":
       return <Folded item={item} chat={chat} detail={item.from ? `Task from ${item.from}` : "Task"} />;
     case "compaction":
@@ -87,5 +97,5 @@ export const Item = memo(({ item, chat }: { item: SessionItem; chat: Chat }): JS
     case "row":
       return <ChatRow row={item.row} chat={chat} />;
   }
-});
+}, (last, next) => last.item === next.item && isSameInRows(last.chat, next.chat));
 Item.displayName = "Item";

@@ -1,6 +1,6 @@
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
-import type { Failure } from "../protocol/failures";
+import { failureOf, type Failure } from "../protocol/failures";
 import { createServer, type Server } from "../protocol/server";
 import { isOwed, startOf } from "../queue/entry";
 import { createQueue, type Queue } from "../queue/queue";
@@ -12,6 +12,7 @@ import { withClosedAlerts } from "../view/alerts";
 import { cardsOf, isDone, openCards, recordsOf, type CardRecords, type HeardCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { documentsOf, type ChatDocuments } from "../view/documents";
+import { releaseOf, type QueueEdit } from "../view/queue-edit";
 import { rowsOf, type Row } from "../view/rows";
 import { sessionsOf, type Sessions } from "../view/sessions";
 import { createAlerts, type Alerts } from "./alerts";
@@ -24,7 +25,7 @@ import { createMachineStarts, type MachineStarts } from "./machine-starts";
 import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
 import { createPictures, type Pictures } from "./pictures";
 import { createServerData, type ServerData } from "./server";
-import { derive, type ReadableStore } from "./store";
+import { createStore, derive, type ReadableStore, type Store } from "./store";
 import { createSync, type Sync } from "./sync";
 import { createUnread, type Unread } from "./unread";
 import { keepWayBack } from "./way-back";
@@ -60,6 +61,8 @@ export interface Phone {
   avatars: Avatars;
   pictures: Pictures;
   queue: Queue;
+  /** Her edit of a message in her queue, one in the whole app. Leaving the chat ends it: the members wait for her until then. */
+  queueEdit: Store<QueueEdit | undefined>;
   sendLog: SendLog;
   /** The pushes of new messages to this phone. */
   messageAlerts: MessageAlerts;
@@ -136,6 +139,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
   const messageAlerts = createMessageAlerts(server);
+  const queueEdit = createStore<QueueEdit | undefined>(undefined);
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
   const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), data.stop, queue.stop];
@@ -174,11 +178,17 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     avatars: createAvatars(server, sync.connected),
     pictures: createPictures(server, sync.connected),
     queue,
+    queueEdit,
     sendLog,
     messageAlerts,
     openChat: (conversationId, isInFront = true) => {
       isOpenInFront = isInFront;
-      if (conversationId !== data.openId.get()) data.open(conversationId);
+      if (conversationId !== data.openId.get()) {
+        data.open(conversationId);
+        const release = releaseOf(queueEdit.get());
+        queueEdit.set(undefined);
+        if (release.length > 0) queue.add(release).catch((error: unknown) => release.forEach((entry) => sendLog.note(entry, failureOf(error))));
+      }
       unread.markRead();
     },
     stop: () => stops.forEach((stop) => stop())

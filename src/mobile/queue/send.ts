@@ -41,7 +41,7 @@ export const sendOwed = async (deps: SendDeps): Promise<Failure | undefined> => 
     failure = why;
     const attempt = entry.attempts + 1;
     await deps.change(entry.eventId, (kept) => ({ ...kept, attempts: attempt, lastError: why.reason, failedAt: new Date().toISOString() }));
-    deps.log.note(entry, { cause: why.cause, reason: why.reason, attempt });
+    deps.log.note(entry, { cause: why.cause, reason: why.detail ?? why.reason, attempt });
   };
 
   /** The next request: as many ready operations as fit in it. Empty when nothing can go. */
@@ -77,6 +77,8 @@ export const sendOwed = async (deps: SendDeps): Promise<Failure | undefined> => 
         if (why.cause === "phone") continue;
         return [];
       }
+      // Taken back while its files went up.
+      if (!deps.entries().some((item) => item.eventId === entry.eventId && isOwed(item))) continue;
       if (forOlderServer.has(entry.eventId)) op = asOlderSendNow(op);
       const bytes = bytesOf(op);
       const excess = tooLarge(bytes);
