@@ -4,7 +4,7 @@ import { FinishedNote } from "../alerts/finished-note";
 import { useNav, usePhone } from "../app/nav";
 import { CardRow } from "../cards/card-row";
 import { useStore } from "../data/store";
-import { AccordRow } from "../documents/accord-line";
+import { ClosedAccord } from "../documents/accord-row";
 import { DocumentNote } from "../documents/document-note";
 import type { Chat } from "../protocol/chats";
 import { kindOf } from "../view/kind";
@@ -52,9 +52,9 @@ export const ChatRow = memo(({ row, chat, inThread }: ChatRowProps): JSX.Element
     case "document":
       return <DocumentNote row={row} chat={chat} />;
     case "accord":
-      return <AccordRow row={row} chat={chat} />;
+      return <ClosedAccord row={row} chat={chat} />;
     case "alert":
-      return <AlertRow row={row} chat={chat} />;
+      return <AlertRow row={row} />;
     case "finished":
       return <FinishedNote row={row} chat={chat} />;
   }

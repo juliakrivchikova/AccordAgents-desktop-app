@@ -11,7 +11,7 @@ import type { Chat } from "../protocol/chats";
 import { answerLabel, askerOf, cardLabel } from "../view/cards";
 import { clockOf, dayAndClockOf } from "../view/time";
 import { Quote } from "./quote";
-import { useNames } from "./use-names";
+import { useNames } from "../app/use-names";
 
 const ICONS: Record<NonNullable<Card["usedIcon"]>, Icon> = { question: ChatCircleDotsIcon, plan: ClipboardTextIcon, terminal: TerminalWindowIcon, card: CardsIcon };
 

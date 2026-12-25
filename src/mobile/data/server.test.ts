@@ -51,6 +51,36 @@ test("an answer above the newest page ends, whichever of the page and the list c
   assert.deepEqual(data.opened.get().c?.page?.events.map((event) => event.status), ["done", "done", "done"]);
 });
 
+const alert = (id: string, minute: number, state: "waiting" | "acknowledged" = "waiting"): TimelineEvent =>
+  ({ ...answer(id, minute), urgentAlert: { id, state, createdAt: at(minute), calls: [], phone: true, callMode: "keypad", ...(state === "waiting" ? {} : { closedAt: at(minute) }) } });
+
+test("an alert stays with its chat in the list, though its member has written since, until it is over", async () => {
+  const { data, reply, open: waiting } = open(memoryLocal({ chatList: [chat("c", { activity: [alert("a", 1)] })] }));
+  const listed = () => data.list.get().chats?.[0]?.activity?.map((event) => event.id);
+  data.readList();
+  await reply("list", [chat("c", { activity: [answer("m2", 2)] })]);
+  assert.deepEqual([listed(), waiting()], [["a", "m2"], ["message a"]]);
+  await reply("message a", { known: true, event: alert("a", 1) });
+  assert.deepEqual(listed(), ["a", "m2"]);
+  data.readList();
+  await reply("list", [chat("c", { activity: [answer("m2", 2)] })]);
+  await reply("message a", { known: true, event: alert("a", 1, "acknowledged") });
+  data.readList();
+  await reply("list", [chat("c", { activity: [answer("m2", 2)] })]);
+  assert.deepEqual([listed(), waiting()], [["m2"], []]);
+});
+
+test("an alert above the newest page is over there and in the list, wherever she answered it", async () => {
+  const { data, reply } = open(memoryLocal({ chatList: [chat("c")] }));
+  data.open("c");
+  await reply("c", { events: [alert("a", 1), answer("m2", 2)] } satisfies PageAnswer);
+  assert.equal(data.list.get().chats?.[0]?.activity?.[0]?.id, "a", "the list did not name it");
+  data.readNewest("c");
+  await reply("c", { events: [answer("m2", 2), answer("m3", 3)] } satisfies PageAnswer);
+  await reply("message a", { known: true, event: alert("a", 1, "acknowledged") });
+  assert.deepEqual([data.opened.get().c?.page?.events[0]?.urgentAlert?.state, data.list.get().chats?.[0]?.activity?.[0]?.urgentAlert?.state], ["acknowledged", "acknowledged"]);
+});
+
 test("a read that failed is repeated after a pause, and only the latest says where it stands", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { data, reply, open: waiting } = open();

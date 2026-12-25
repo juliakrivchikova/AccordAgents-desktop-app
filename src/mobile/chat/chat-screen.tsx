@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { Spinner } from "@/components/ui/spinner";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { ScreenContext, useNav } from "../app/nav";
-import { Body, Header } from "../app/screen";
+import { Body, Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { Composer } from "../composer/composer";
 import { AccordLine } from "../documents/accord-line";
@@ -45,9 +45,11 @@ export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; mes
             : <ClassicList open={open} chat={chat} landOn={target} list={list} />}
         </Checking>
       )}
-      <UrgentAlerts chatId={chat.id} />
-      <AccordLine chat={chat} />
-      <WaitingRequests chat={chat} />
+      <Dock>
+        <UrgentAlerts chatId={chat.id} />
+        <WaitingRequests chat={chat} />
+        <AccordLine chat={chat} />
+      </Dock>
       <Composer chat={chat} to={{}} autoFocus={compose} onSent={() => list.current?.toEnd()} />
       <ChatMenu chat={chat} anchor={title} />
     </ChatNotes>

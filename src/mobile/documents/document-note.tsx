@@ -2,21 +2,24 @@ import { CheckCircleIcon, CircleDashedIcon, FileTextIcon } from "@phosphor-icons
 import { cn } from "@/lib/utils";
 import { artifactNoteActorLabel, artifactNoteVerb } from "../../shared/artifactNoteCard";
 import type { ArtifactNoteProgress } from "../../shared/artifactNoteProgress";
+import { sessionsMentionText } from "../../shared/sessionsViewText";
 import { useNav, usePhone } from "../app/nav";
+import { useNames } from "../app/use-names";
 import { useStore } from "../data/store";
 import { Row as Line, Rows } from "../kit/row";
 import type { Chat } from "../protocol/chats";
 import { noteOf } from "../view/documents";
-import { actorIn, saidIn } from "../view/names";
+import { actorIn } from "../view/names";
 import type { Row } from "../view/rows";
 import { clockOf } from "../view/time";
 
 /** The line of a document written or changed in this chat; it opens the document. */
 export const DocumentNote = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
   const nav = useNav();
+  const names = useNames();
   const marks = useStore(usePhone().documents, (documents) => documents.marks[row.id]);
   const { actor, action, artifactId, label, details, note } = noteOf(row)!;
-  const who = actorIn(chat, artifactNoteActorLabel(actor));
+  const who = actorIn(names, artifactNoteActorLabel(actor));
   // "signed v2, 1/2 signed", but "renamed, was ...".
   const did = [artifactNoteVerb(action), ...details].join(", ").replace(/^(\w+), (?=v\d)/, "$1 ");
   return (
@@ -29,7 +32,7 @@ export const DocumentNote = ({ row, chat }: { row: Row; chat: Chat }): JSX.Eleme
         note={(marks || note) && (
           <>
             {marks && <Marks progress={marks} />}
-            {note && <span dir="auto" className="block whitespace-pre-wrap wrap-anywhere">{saidIn(chat, note)}</span>}
+            {note && <span dir="auto" className="block whitespace-pre-wrap wrap-anywhere">{sessionsMentionText(note, names)}</span>}
           </>
         )}
         onClick={() => nav.go({ kind: "document", chatId: chat.id, documentId: artifactId })}

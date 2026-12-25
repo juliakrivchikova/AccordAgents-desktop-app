@@ -15,7 +15,7 @@ import { answerLabel, askerOf, cardLabel, requesterOf, type Standing } from "../
 import { MachineSheet } from "./machine-sheet";
 import { PlanWordsSheet } from "./plan-words-sheet";
 import { ClosedSheet, RequestSheet } from "./request-sheet";
-import { useNames } from "./use-names";
+import { useNames } from "../app/use-names";
 import { useRequests, type Requests } from "./use-requests";
 
 interface WaitingRequestsProps {

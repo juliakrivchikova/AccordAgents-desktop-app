@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef } from "react";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { ScreenContext, useNav } from "../app/nav";
-import { Body, Header } from "../app/screen";
+import { Body, Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { Composer } from "../composer/composer";
 import { Button } from "../kit/button";
@@ -50,8 +50,10 @@ export const ThreadScreen = ({ chatId, rootId, messageId }: { chatId: string; ro
           <Button onClick={() => composer.current?.querySelector("textarea")?.focus()}>Reply in thread</Button>
         </div>
       )}
-      <UrgentAlerts chatId={chat.id} />
-      <WaitingRequests chat={chat} />
+      <Dock>
+        <UrgentAlerts chatId={chat.id} />
+        <WaitingRequests chat={chat} />
+      </Dock>
       <div ref={composer}><Composer chat={chat} to={{ threadRootId: rootId }} onSent={() => list.current?.toEnd()} /></div>
     </ChatNotes>
   );

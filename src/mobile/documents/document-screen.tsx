@@ -2,6 +2,7 @@ import { FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useNav, usePhone } from "../app/nav";
 import { Body, Header } from "../app/screen";
+import { useNames } from "../app/use-names";
 import { useStore } from "../data/store";
 import { useRead } from "../data/use-read";
 import { Button } from "../kit/button";
@@ -20,6 +21,7 @@ import { readDocument, type FoundDocument } from "./read-document";
 export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documentId: string }): JSX.Element => {
   const nav = useNav();
   const phone = usePhone();
+  const names = useNames();
   const chat = useStore(phone.chat);
   const known = useStore(phone.documents, ({ names }) => names[documentId]);
   // A new rationale leaves no note, but it changes the chat on the server as a noted change does.
@@ -30,7 +32,7 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
       <>
         <Header title={known ?? "Document"} />
         <Body>
-          {found === "gone" ? <Empty icon={FileXIcon} title="This document is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back to chat</Button>} />
+          {found === "gone" ? <Empty icon={FileXIcon} title="This document is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back</Button>} />
             : load.state === "failed" ? <Empty title="Could not open it" note={load.failure.reason} action={<Button onClick={read}>Try again</Button>} />
               : <Loading label="Loading document" />}
         </Body>
@@ -38,11 +40,11 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
     );
   }
   const { reading, content, state } = found;
-  const versions = versionsOf(state, chat);
+  const versions = versionsOf(state, names);
   const failure = load.state === "failed" && !isUnreached(load.failure) ? { text: "Could not refresh", onRetry: read } : undefined;
   return (
     <>
-      <Header title={reading.name} detail={wordsIn(chat, reading.status)} failure={failure} refreshing={isRefreshing}
+      <Header title={reading.name} detail={wordsIn(names, reading.status)} failure={failure} refreshing={isRefreshing}
         tools={versions.length > 1 && <Button variant="text" aria-label={`Version ${versions[0]!.number}, all versions`} onClick={() => nav.show({ name: "document-versions" })}>v{versions[0]!.number}</Button>} />
       <Body onRefresh={read} refreshing={isRefreshing}>
         <div className="flex flex-col gap-4 px-4 py-3">

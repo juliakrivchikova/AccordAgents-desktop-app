@@ -4,7 +4,7 @@ import type {
 import type { PhoneLiveOrder, PhoneLivePiece, PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import type { PhoneActivityRow } from "../../shared/sessionsActivity";
 import type { ChatTurnFinishedNoteMetadata } from "../../shared/types";
-import type { UrgentAlertView } from "../../shared/urgentAlerts";
+import type { UrgentAlertCall, UrgentAlertView } from "../../shared/urgentAlerts";
 import { asSent, count, isRecord, list, moment, name, oneOf, or, shape, words, yes, yesOrNo, type Reader } from "./read";
 
 /** One message of a chat. `liveStatus`: a running answer that has no words yet, its content only says where it stands. */
@@ -75,7 +75,22 @@ const readTask = shape<MobileTaskItem>({
   followUpReplyMessageIds: list(name)
 });
 
-export const readUrgentAlert: Reader<UrgentAlertView> = (value) => isRecord(value) && name(value.id) && Array.isArray(value.calls) ? asSent<UrgentAlertView>()(value) : undefined;
+/** A state of an alert, or of its call, that only a newer server knows passes: the card then says that this app cannot show it. */
+export const readUrgentAlert: Reader<UrgentAlertView> = shape<UrgentAlertView>({
+  id: name,
+  state: name as Reader<UrgentAlertView["state"]>,
+  createdAt: or(moment, ""),
+  calls: or(list(shape<UrgentAlertCall>({ attempt: or(count, 1), startedAt: or(moment, ""), status: name as Reader<UrgentAlertCall["status"]> }, { endedAt: moment, error: name })), []),
+  phone: or(yesOrNo, false),
+  callMode: or(oneOf("keypad", "answer"), "answer")
+}, {
+  telegram: shape<NonNullable<UrgentAlertView["telegram"]>>({}, { sentAt: moment, error: name }),
+  callAt: moment,
+  ackedAt: moment,
+  ackSource: oneOf("telegram", "call", "app"),
+  closedAt: moment,
+  unsent: shape<NonNullable<UrgentAlertView["unsent"]>>({ reason: or(oneOf("unreachable", "outdated", "refused"), "unreachable"), retrying: or(yesOrNo, false) }, { message: name })
+});
 
 const readEventFields = shape<TimelineEvent>({
   id: name,

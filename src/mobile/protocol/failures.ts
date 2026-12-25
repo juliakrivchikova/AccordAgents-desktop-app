@@ -26,7 +26,7 @@ export const failureOf = (error: unknown): Failure => {
   if (error instanceof HubUnreachableError) {
     return error.timedOut
       ? { cause: "timeout", reason: "Your server did not answer in time." }
-      : { cause: "network", reason: "Could not reach your server. Check the phone's connection.", detail: `Could not reach your server (${error.message.replace(/^The server could not be reached: /, "")}).` };
+      : { cause: "network", reason: "Could not reach your server.", detail: `Could not reach your server (${error.message.replace(/^The server could not be reached: /, "")}).` };
   }
   if (error instanceof HubAnswerError) return refusalOf(error);
   if (error instanceof AnswerError) return { cause: "http", reason: error.message };

@@ -39,6 +39,13 @@
   }
 }
 
+/* In letters too: high enough for a head or a foot that stays while the rest of its card scrolls. */
+@custom-variant tall {
+  @container usable (height >= 18em) {
+    @slot;
+  }
+}
+
 @custom-variant keyboard (&:is([data-keyboard] *));
 
 @theme inline {

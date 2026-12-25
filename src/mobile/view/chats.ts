@@ -161,8 +161,11 @@ export const previewOf = (chat: Chat): { who?: string; text: string } => {
   const who = chat.who?.replace(/:$/, "");
   const names = namesIn(chat);
   if (who === "you") return { who: "You", text: chat.snippet };
-  // The desktop parts the facts of such a line with middle dots, the phone with commas.
-  if (who === "system") return { text: sessionsViewText(chat.snippet.replaceAll(" · ", ", "), names) };
+  if (who === "system") {
+    // The desktop parts the facts of such a line with middle dots, the phone with commas. The server's cut can end inside the link to a document.
+    const line = chat.snippet.replaceAll(" · ", ", ").replace(/\[([^\]]*)(?:$|\]\([^)]*(?:\)|$))/g, "$1");
+    return { text: sessionsViewText(line, names) };
+  }
   // The server's cut has the lines of a question on one line with the words before it.
   const text = markdownInlinePlainText(chat.snippet.replace(/\s*user choice\s*:.*$/i, "").trim()) || "Asked you a question";
   return names ? { text: sessionsMentionText(sessionsViewReplyText(text, who, names), names) } : { ...(who ? { who } : {}), text };

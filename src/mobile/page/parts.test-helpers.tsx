@@ -109,6 +109,7 @@ const Parts = (): JSX.Element => {
             <Row start={<FolderIcon size={20} />} caption="Project" title="storefront-web" onClick={() => nav.show({ name: "requests", id: "question" })} />
             <Row start={<ProviderMark provider="claude-code" size={20} />} caption="Claude Code" title="Opus 5.6" value="High" onClick={() => nav.show({ name: "model" })} />
             <Row start={<SignalMark signal="running" />} title="Checkout: payment fails after a declined card" note="Working on it" action={<Button variant="text">Stop</Button>} />
+            <Row title="A document" onClick={() => nav.go({ kind: "document", chatId: "example", documentId: "plan" })} />
             <Switch title="Plan mode" note="It reads and proposes, and changes nothing." on={on} onChange={setOn} />
           </Rows>
           <div className="flex flex-wrap items-center gap-4">
@@ -185,10 +186,22 @@ const Settings = (): JSX.Element => {
     <>
       <Header title="Settings" detail={`Read ${reads} times`} />
       <Body onRefresh={() => setReads(reads + 1)}>
-        <div className="p-4"><Rows><div {...hold}><Row title="Hold this line" onClick={() => nav.go({ kind: "accord", chatId: "broken" })} /></div><Row title="Send log" onClick={() => nav.show({ name: "send-log" })} /></Rows></div>
+        <div className="p-4"><Rows><div {...hold}><Row title="Hold this line" onClick={() => nav.go({ kind: "accord", chatId: "broken", launchId: "l" })} /></div><Row title="Send log" onClick={() => nav.show({ name: "send-log" })} /></Rows></div>
       </Body>
       <Bar current="settings" />
       <Layer name="send-log">{() => <Sheet title="Send log" footer={<Button onClick={nav.close}>Done</Button>}>Nothing was refused.</Sheet>}</Layer>
+    </>
+  );
+};
+
+/** A long text that a newer one replaces while it is read. */
+const Document = (): JSX.Element => {
+  const [version, setVersion] = useState(1);
+  return (
+    <>
+      <Header title="A document" detail={`Version ${version}`} />
+      <Body><div key={version} className="grid gap-4 p-4 text-reading">{Array.from({ length: 60 }, (_, index) => <p key={index}>Line {index + 1} of version {version}</p>)}</div></Body>
+      <Foot><Button onClick={() => setVersion(version + 1)}>New version</Button></Foot>
     </>
   );
 };
@@ -200,6 +213,7 @@ const screenOf = (place: Place): JSX.Element => {
     case "chats": return <Parts />;
     case "chat": return <Chat chatId={place.chatId} />;
     case "settings": return <Settings />;
+    case "document": return <Document />;
     case "accord": return <Broken />;
     default: return <><Header title={place.kind} /><Body>{null}</Body></>;
   }

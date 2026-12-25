@@ -1,5 +1,6 @@
 import { artifactMemberLabel } from "../../shared/artifacts";
 import type { HubArtifactState } from "../../shared/hubOps";
+import { sessionsMentionText, type SessionsViewNames } from "../../shared/sessionsViewText";
 import { Layer } from "../app/layer";
 import { useNav, usePhone } from "../app/nav";
 import { useRead } from "../data/use-read";
@@ -7,8 +8,7 @@ import { Button } from "../kit/button";
 import { Row, Rows } from "../kit/row";
 import { Sheet } from "../kit/sheet";
 import { Empty, Loading } from "../kit/status";
-import type { Chat } from "../protocol/chats";
-import { actorIn, saidIn } from "../view/names";
+import { actorIn } from "../view/names";
 import { dayAndClockOf } from "../view/time";
 import { DocumentText } from "./document-text";
 import { readVersion } from "./read-document";
@@ -22,13 +22,15 @@ interface Version {
 }
 
 /** Newest first, under the numbers the server gave them. */
-export const versionsOf = ({ projection, revisions }: HubArtifactState, chat: Chat): Version[] =>
-  [...projection].sort((left, right) => right.version - left.version).flatMap(({ version, versionEventId }) => {
-    const revision = revisions.find((each) => each.versionEventId === versionEventId);
+export const versionsOf = ({ projection, revisions }: HubArtifactState, names: SessionsViewNames | undefined): Version[] => {
+  const written = new Map(revisions.map((revision) => [revision.versionEventId, revision]));
+  return [...projection].sort((left, right) => right.version - left.version).flatMap(({ version, versionEventId }) => {
+    const revision = written.get(versionEventId);
     if (!revision) return [];
-    const by = [actorIn(chat, artifactMemberLabel(revision.author)), dayAndClockOf(revision.createdAt)].filter(Boolean).join(", ");
-    return [{ number: version, id: versionEventId, by, ...(revision.note ? { note: saidIn(chat, revision.note) } : {}) }];
+    const by = [actorIn(names, artifactMemberLabel(revision.author)), dayAndClockOf(revision.createdAt)].filter(Boolean).join(", ");
+    return [{ number: version, id: versionEventId, by, ...(revision.note ? { note: sessionsMentionText(revision.note, names) } : {}) }];
   });
+};
 
 /** The versions of a document, and over them the text of the one she chose. */
 export const DocumentVersions = ({ documentId, chatId, versions }: { documentId: string; chatId: string; versions: readonly Version[] }): JSX.Element => {

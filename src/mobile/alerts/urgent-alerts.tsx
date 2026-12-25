@@ -4,7 +4,7 @@ import { useNav, usePhone } from "../app/nav";
 import { useStore } from "../data/store";
 import { Row } from "../kit/row";
 import type { Chat } from "../protocol/chats";
-import { openAlerts, waitingAlerts, withClosedAlerts, type AlertEvent } from "../view/alerts";
+import { openAlerts, waitingAlerts, type AlertEvent } from "../view/alerts";
 import { AlertCard } from "./alert-card";
 import { useTimeUntil } from "./time-until";
 
@@ -12,29 +12,13 @@ import { useTimeUntil } from "./time-until";
 export const UrgentAlerts = ({ chatId }: { chatId?: string }): JSX.Element | null => chatId === undefined ? <AlertsOfChats /> : <AlertsHere />;
 
 const AlertsHere = (): JSX.Element | null => {
-  const phone = usePhone();
-  const chat = useStore(phone.chat);
-  const alerts = useStore(phone.rows, waitingAlerts);
-  if (!chat || alerts.length === 0) return null;
-  return (
-    <div className="phone-scroll flex max-h-[60cqh] shrink-0 flex-col gap-2 px-4 py-1">
-      {alerts.map((event) => <AlertCard key={event.id} event={event} chat={chat} />)}
-    </div>
-  );
+  const alerts = useStore(usePhone().rows, waitingAlerts);
+  if (alerts.length === 0) return null;
+  return <div className="flex flex-col gap-2 px-4 py-1">{alerts.map((event) => <AlertCard key={event.id} event={event} />)}</div>;
 };
 
 const AlertsOfChats = (): JSX.Element => {
-  const { chats, data, alerts } = usePhone();
-  const listed = useStore(chats);
-  const listAskedAt = useStore(data.list, ({ askedAt }) => askedAt ?? "");
-  const closed = useStore(alerts.closed);
-  const pages = useStore(data.opened, (opened) => Object.fromEntries(Object.entries(opened).flatMap(([id, { page }]) => page ? [[id, { askedAt: page.askedAt, open: openAlerts(page.events) }]] : [])));
-  // The list brings only each member's last words; a page read later than the list says more.
-  const open = listed.flatMap((chat) => {
-    const page = pages[chat.id];
-    const known = page && page.askedAt > listAskedAt ? page.open : chat.activity ?? [];
-    return openAlerts(withClosedAlerts(known, closed)).map((event) => ({ chat, event }));
-  });
+  const open = useStore(usePhone().chats, (chats) => chats.flatMap((chat) => openAlerts(chat.activity ?? []).map((event) => ({ chat, event }))));
   return <>{open.map(({ chat, event }) => <ChatAlert key={event.id} chat={chat} event={event} />)}</>;
 };
 

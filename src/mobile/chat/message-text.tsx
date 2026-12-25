@@ -3,7 +3,7 @@ import { memo, useMemo, type ReactNode } from "react";
 import { Markdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
 import { sessionsMentionPieces } from "../../shared/mainSessionView";
 import { useNav, usePhone } from "../app/nav";
-import { placeKey, type Place } from "../app/places";
+import type { Place } from "../app/places";
 import { useStore } from "../data/store";
 import { ProviderMark } from "../kit/marks";
 import { memberNamed } from "../view/sessions";
@@ -79,13 +79,8 @@ interface WayProps {
 /** A way inside the app, in the middle of a text. */
 const Way = ({ to, icon: Mark, start, children }: WayProps): JSX.Element => {
   const nav = useNav();
-  const go = (): void => {
-    const here = nav.where.get().places.at(-1);
-    if (here && placeKey(here) === placeKey(to)) nav.replace(to);
-    else nav.go(to);
-  };
   return (
-    <button type="button" className="phone-way" onClick={go}>
+    <button type="button" className="phone-way" onClick={() => nav.go(to)}>
       {Mark && <Mark size={16} aria-hidden />}{start}{children}
     </button>
   );

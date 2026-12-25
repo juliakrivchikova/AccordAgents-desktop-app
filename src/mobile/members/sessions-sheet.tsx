@@ -3,6 +3,7 @@ import { useState } from "react";
 import { accordProgressStatus } from "../../shared/accordProgress";
 import { useNav } from "../app/nav";
 import type { Place } from "../app/places";
+import { useNames } from "../app/use-names";
 import { Disclosure } from "../kit/disclosure";
 import { ProviderMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
@@ -25,6 +26,7 @@ const FOLDS = [["previous", "Previous agents"], ["removed", "Removed"]] as const
 /** What works beside the main session: the open Accord, then the agents. */
 export const SessionsSheet = ({ chat, rows, accord }: SessionsSheetProps): JSX.Element => {
   const nav = useNav();
+  const names = useNames();
   const [opened] = useState(rows);
   const [unfolded, setUnfolded] = useState<ReadonlyArray<SessionRow["group"]>>([]);
   const shown = inPlace(opened, rows);
@@ -52,7 +54,7 @@ export const SessionsSheet = ({ chat, rows, accord }: SessionsSheetProps): JSX.E
         <div className="flex flex-col gap-3">
           {accord && (
             <Rows>
-              <Row start={<ChecksIcon size={20} aria-hidden />} caption="Accord" title={accord.progress.title} note={wordsIn(chat, accordProgressStatus(accord.progress))} onClick={() => open({ kind: "accord", chatId: chat.id })} />
+              <Row start={<ChecksIcon size={20} aria-hidden />} caption="Accord" title={accord.progress.title} note={wordsIn(names, accordProgressStatus(accord.progress))} onClick={() => open({ kind: "accord", chatId: chat.id, launchId: accord.launchId })} />
             </Rows>
           )}
           {countOf("current") > 0 && list("current")}

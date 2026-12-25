@@ -1,5 +1,8 @@
 import { urgentAlertAwaitsGotIt, urgentAlertOpen, type UrgentAlertView } from "../../shared/urgentAlerts";
+import type { Place } from "../app/places";
+import type { Chat } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
+import type { Row } from "./rows";
 
 export type AlertEvent = TimelineEvent & { urgentAlert: UrgentAlertView };
 
@@ -17,3 +20,12 @@ export const withClosedAlerts = <E extends TimelineEvent>(events: readonly E[], 
     const answered = event.urgentAlert && !event.urgentAlert.closedAt ? closed[event.urgentAlert.id] : undefined;
     return answered ? { ...event, urgentAlert: answered } : event;
   });
+
+/** Where the reply that a finished note tells of is read: a member's in its session, one of a thread in the thread. A long chat may hold the note alone. */
+export const placeOfReply = (chat: Chat, note: Row, rows: readonly Row[]): Place => {
+  const { messageId, participantId } = note.finishedNote!;
+  const rootId = note.threadRootId ?? rows.find(({ id }) => id === messageId)?.threadRootId;
+  if (chat.mainSessionParticipantId && participantId !== chat.mainSessionParticipantId) return { kind: "session", chatId: chat.id, memberId: participantId, messageId };
+  if (rootId && !chat.mainSessionParticipantId) return { kind: "thread", chatId: chat.id, rootId, messageId };
+  return { kind: "chat", chatId: chat.id, messageId };
+};

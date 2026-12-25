@@ -3,8 +3,9 @@ import { useContext, useEffect, useRef } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { SESSIONS_UNTITLED_MEMBER, type SessionsWorkStatus } from "../../shared/mainSessionView";
+import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { ScreenContext, useNav, usePhone } from "../app/nav";
-import { Body, Header } from "../app/screen";
+import { Body, Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { ChatNotes } from "../chat/chat-notes";
 import { MessageList, type MessageListHandle } from "../chat/message-list";
@@ -97,7 +98,10 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
         : <Body onRefresh={refresh}>{page ? <Empty title="Nothing in this session yet." /> : <Unread load={newest} onRetry={refresh} />}</Body>}
       {isHere && (
         <>
-          <WaitingRequests chat={chat} memberId={memberId} />
+          <Dock>
+            <UrgentAlerts chatId={chat.id} />
+            <WaitingRequests chat={chat} memberId={memberId} />
+          </Dock>
           <Composer chat={chat} to={{ memberId }} onSent={() => list.current?.toEnd()} />
           <ChatMenu chat={chat} anchor={title} memberId={memberId} />
         </>

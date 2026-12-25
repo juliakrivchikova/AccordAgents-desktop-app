@@ -50,6 +50,11 @@ const REPLIES: Array<{ name: string; rows: Row[]; cards?: Card[]; expected: stri
 ];
 for (const { name, rows, cards, expected } of REPLIES) test(name, () => assert.deepEqual(mainItems(open(rows, cards?.filter(({ status }) => status === "pending")), cards ?? []).map(short), expected));
 
+test("an Accord she starts with the main session stays one: its first line is not her mention", () => {
+  const launch = "@main /accord\n\nSubject:\nWhich schedule?\n\nSelected accord members: drew, taylor.\nRun the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. The app has enabled them.";
+  assert.deepEqual(mainItems(open([mine(1, launch), mine(2, "@main go on")]), []).map((item) => item.row.content), [launch, "go on"]);
+});
+
 test("a task above the newest page ends as its member's own answer says, and not by what the member asked or said meanwhile", () => {
   const itemAfter = (...rows: Row[]) => mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle")]), ...rows]), [])[0]!;
   const stateAfter = (...rows: Row[]) => short(itemAfter(...rows));

@@ -11,7 +11,7 @@ const CASES: Array<{ name: string; error: unknown; cause: Failure["cause"]; agai
   { name: "a phone taken off the server", error: new HubAnswerError(401, `{"error":"This device is not on the hub's roster."}`), cause: "revoked", again: false },
   { name: "an answer of no use", error: new AnswerError("That number cannot be called."), cause: "http", again: false, reason: "That number cannot be called." },
   { name: "a lost key", error: new LostKeyError(), cause: "unpaired", again: false },
-  { name: "no connection", error: new HubUnreachableError("The server could not be reached: offline"), cause: "network", again: true },
+  { name: "no connection", error: new HubUnreachableError("The server could not be reached: Failed to fetch"), cause: "network", again: true, reason: "Could not reach your server." },
   { name: "the phone's own trouble", error: new TypeError("no room"), cause: "phone", again: false, reason: "This phone could not do it: no room" }
 ];
 

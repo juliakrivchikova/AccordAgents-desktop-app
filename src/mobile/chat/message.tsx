@@ -2,7 +2,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { pickedElementLabel, splitPickedElements } from "../../shared/pickedElements";
 import { useNav } from "../app/nav";
+import { AccordStart } from "../documents/accord-row";
 import type { Chat } from "../protocol/chats";
+import { launchOf } from "../view/documents";
 import type { Row } from "../view/rows";
 import { clockOf } from "../view/time";
 import { filesOf, writtenIn } from "../view/turn";
@@ -25,9 +27,11 @@ interface MessageProps {
   tasks?: ReactNode;
 }
 
-/** One message: hers, a member's with its words and steps as they are written, or a line of the app. */
+/** One message: the start of an Accord, hers, a member's with its words and steps as they are written, or a line of the app. */
 export const Message = ({ row, chat, attributed = false, head, tasks }: MessageProps): JSX.Element => {
   if (row.role === "system") return <div className="text-note text-quiet"><MessageText chatId={chat.id} text={row.content} /></div>;
+  const launch = launchOf(row);
+  if (launch) return <AccordStart row={row} chat={chat} launch={launch} />;
   if (row.role === "you") return <Own row={row} chatId={chat.id} />;
   return <Reply row={row} chat={chat} tasks={tasks} head={attributed ? <Author row={row} chat={chat} /> : head} />;
 };

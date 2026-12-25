@@ -18,7 +18,7 @@ import { clockOf } from "../view/time";
 import { NoteButton } from "./picks";
 import { RequestBody } from "./request-body";
 import { useCardDraft, type ChangeDraft } from "./use-card-draft";
-import { useNames } from "./use-names";
+import { useNames } from "../app/use-names";
 import type { Requests } from "./use-requests";
 
 interface RequestSheetProps {
