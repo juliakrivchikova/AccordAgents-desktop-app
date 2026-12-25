@@ -9,21 +9,13 @@ import { Empty } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import { memberDetail, type MemberRow } from "../view/members";
 import { Avatar } from "./avatar";
-import { useFork, type ForkRun } from "./fork";
+import { useFork } from "./fork";
 import { StopMember, WorkState } from "./work-state";
 
-interface MembersSheetProps {
-  chat: Chat;
-  rows: readonly MemberRow[];
-  run: ForkRun;
-}
-
 /** The members of a chat without a main session. */
-export const MembersSheet = ({ chat, rows, run }: MembersSheetProps): JSX.Element => {
+export const MembersSheet = ({ chat, rows }: { chat: Chat; rows: readonly MemberRow[] }): JSX.Element => {
   const nav = useNav();
   const [forkOf, setForkOf] = useState<string>();
-  // Of an older server only their handles: nothing to tell, and no id to fork by.
-  const hasMembers = chat.members !== undefined;
   const open = ({ messageId, threadRootId }: NonNullable<MemberRow["opens"]>): void => {
     if (threadRootId) nav.go({ kind: "thread", chatId: chat.id, rootId: threadRootId, messageId });
     else nav.replace({ kind: "chat", chatId: chat.id, messageId });
@@ -36,18 +28,18 @@ export const MembersSheet = ({ chat, rows, run }: MembersSheetProps): JSX.Elemen
             <div key={member.id}>
               <Row
                 start={<Avatar chatId={chat.id} member={member} />}
-                title={<span className="flex flex-wrap items-baseline gap-x-2">{member.displayName}{status !== "idle" && <WorkState status={status} state={state} />}</span>}
-                note={hasMembers && memberDetail(member)}
+                title={<span className="flex flex-wrap items-baseline gap-x-2"><span className="min-w-0 wrap-anywhere">{member.displayName}</span>{status !== "idle" && <WorkState status={status} state={state} />}</span>}
+                note={memberDetail(member)}
                 onClick={opens && (() => open(opens))}
                 action={<span className="flex items-center">
                   {stop && <StopMember chatId={chat.id} memberId={member.id} name={member.displayName} stop={stop} />}
-                  {hasMembers && (
-                    <IconButton icon={GitForkIcon} label={`${FORK_TO_NEW_CHAT_LABEL}: ${member.displayName}`} aria-expanded={forkOf === member.id} disabled={run.starting}
+                  {member.kind && (
+                    <IconButton icon={GitForkIcon} label={`${FORK_TO_NEW_CHAT_LABEL}: ${member.displayName}`} aria-expanded={forkOf === member.id}
                       onClick={() => setForkOf(forkOf === member.id ? undefined : member.id)} />
                   )}
                 </span>}
               />
-              {forkOf === member.id && <ForkPart chatId={chat.id} memberId={member.id} run={run} />}
+              {forkOf === member.id && <ForkPart chatId={chat.id} memberId={member.id} />}
             </div>
           ))}
         </Rows>
@@ -56,8 +48,8 @@ export const MembersSheet = ({ chat, rows, run }: MembersSheetProps): JSX.Elemen
   );
 };
 
-const ForkPart = ({ chatId, memberId, run }: { chatId: string; memberId: string; run: ForkRun }): JSX.Element => {
-  const { note, start, starting } = useFork(chatId, memberId, run);
+const ForkPart = ({ chatId, memberId }: { chatId: string; memberId: string }): JSX.Element => {
+  const { note, start, starting } = useFork(chatId, memberId);
   const part = useRef<HTMLDivElement>(null);
   // Of the last member it opens below the edge.
   useEffect(() => {

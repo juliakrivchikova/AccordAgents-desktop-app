@@ -63,6 +63,8 @@ export interface Phone {
   queue: Queue;
   /** Her edit of a message in her queue, one in the whole app. Leaving the chat ends it: the members wait for her until then. */
   queueEdit: Store<QueueEdit | undefined>;
+  /** A new chat is being made of a member's session: one at a time, wherever it was started. */
+  forking: Store<boolean>;
   sendLog: SendLog;
   /** The pushes of new messages to this phone. */
   messageAlerts: MessageAlerts;
@@ -179,6 +181,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     pictures: createPictures(server, sync.connected),
     queue,
     queueEdit,
+    forking: createStore(false),
     sendLog,
     messageAlerts,
     openChat: (conversationId, isInFront = true) => {

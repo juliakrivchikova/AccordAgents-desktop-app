@@ -9,10 +9,11 @@ import { Button } from "../kit/button";
 import { StatusLine } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
-import { startOf, type NewEntry, type Payloads } from "../queue/entry";
+import type { NewEntry, Payloads } from "../queue/entry";
 import { deliveryOf } from "../queue/message";
 import { sendMessage, stopRequest, stopTurn } from "../queue/operations";
 import { mainSessionOf, stopOf } from "../view/members";
+import { isChatRead } from "../view/rows";
 import { MessageField } from "./message-field";
 import { skillsStillNamed } from "./suggestions";
 
@@ -43,7 +44,7 @@ const messageIn = ({ text = "", skills = [], files = [] }: Draft, threadRootId: 
 
 /** Her message: words, files, mentions and commands, with Send, and Stop while the session it writes to runs. */
 export const Composer = ({ chat, to, autoFocus, onSent }: ComposerProps): JSX.Element | null => {
-  const { data, drafts, queue, rows, server } = usePhone();
+  const { cards, data, drafts, queue, rows, server } = usePhone();
   const { threadRootId, memberId } = to;
   const place = placeOf({ chat, to });
   const draft = useStore(drafts.all)[place];
@@ -52,8 +53,9 @@ export const Composer = ({ chat, to, autoFocus, onSent }: ComposerProps): JSX.El
   // A session is written to by its place, whatever "@" the text holds.
   const session = memberId ?? (threadRootId ? undefined : main);
   // Whom words without a name are for is read from the messages before them: without those they would go to nobody.
-  const isRead = useStore(data.opened, (all) => all[chat.id]?.page !== undefined) || startOf(entries, chat.id) !== undefined;
-  const stop = useStore(rows, (all) => session ? stopOf({ chat, rows: all, entries }, session, Date.now()) : undefined);
+  const isRead = useStore(data.opened, (all) => isChatRead(chat.id, all[chat.id]?.page, entries));
+  const held = useStore(cards);
+  const stop = useStore(rows, (all) => session ? stopOf({ chat, rows: all, cards: held, entries }, session, Date.now()) : undefined);
   const isKeeping = useRef(false);
   const [failure, setFailure] = useState<{ words: string; draft: Draft | undefined }>();
 

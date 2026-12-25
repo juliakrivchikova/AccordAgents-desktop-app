@@ -41,14 +41,15 @@ export const Author = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => 
         {row.script && <CalendarBlankIcon size={16} aria-hidden className="shrink-0" />}
         <span dir="auto" className="min-w-0 truncate text-label text-ui-text">{row.participantLabel ?? member?.displayName ?? "Agent"}</span>
       </span>
-      {row.status === "pending" ? <Running row={row} chat={chat} /> : row.workedMs !== undefined && <span>Worked for {lengthOf(row.workedMs)}</span>}
+      {row.status === "pending" ? <Running row={row} /> : row.workedMs !== undefined && <span>Worked for {lengthOf(row.workedMs)}</span>}
     </>
   );
 };
 
-const Running = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
-  const waits = useStore(usePhone().queue.state, ({ entries }) =>
-    openCards(chat.pendingCards ?? [], entries).some((card) => card.holdsTurn && card.requesterParticipantId === row.participantId));
+const Running = ({ row }: { row: Row }): JSX.Element => {
+  const phone = usePhone();
+  const cards = useStore(phone.cards);
+  const waits = useStore(phone.queue.state, ({ entries }) => openCards(cards, entries).some((card) => card.holdsTurn && card.requesterParticipantId === row.participantId));
   if (waits) return <span className="flex items-center gap-2 text-ui-warning"><Dot tone="warning" />Waiting for you</span>;
   if (row.queued) return <span>Queued</span>;
   const state = stateOf(row);

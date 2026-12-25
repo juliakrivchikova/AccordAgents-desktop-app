@@ -55,7 +55,7 @@ export const Header = ({ title, start, detail, failure, refreshing, menu, tools,
           <h1 tabIndex={-1} dir={root ? undefined : "auto"} className={cn("outline-none", root ? "text-page" : "text-heading")}>
             {menu ? (
               // The whole block is its touch area; Try again lies above it.
-              <button type="button" aria-haspopup="menu" aria-expanded={isMenuOpen} onClick={() => nav.show({ name: menu.layer })}
+              <button type="button" aria-haspopup={menu.layer === "chat-menu" ? "menu" : "dialog"} aria-expanded={isMenuOpen} onClick={() => nav.show({ name: menu.layer })}
                 className="group flex max-w-full items-center gap-1.5 text-start after:absolute after:inset-0">
                 <span className="line-clamp-2 text-balance keyboard:line-clamp-1">{title}</span>
                 <CaretDownIcon size={14} aria-hidden className="shrink-0 transition-transform duration-120 group-aria-expanded:rotate-180" />

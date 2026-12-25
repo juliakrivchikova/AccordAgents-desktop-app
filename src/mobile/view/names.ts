@@ -3,7 +3,8 @@ import { sessionsViewLabel, sessionsViewNamesOf, sessionsViewText, type Sessions
 import { ARTIFACT_USER_MEMBER, type ChatMessage, type ChatParticipant } from "../../shared/types";
 import type { Chat, Member } from "../protocol/chats";
 
-const bare = (handle: string): string => handle.replace(/^@/, "").toLowerCase();
+/** A handle as handles are compared. */
+export const bare = (handle: string): string => handle.trim().replace(/^@/, "").toLowerCase();
 
 /** The member a handle names, with or without its `@`. */
 export const memberNamed = (chat: Chat, handle: string): Member | undefined =>

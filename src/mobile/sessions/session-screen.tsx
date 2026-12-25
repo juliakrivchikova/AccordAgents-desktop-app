@@ -17,6 +17,7 @@ import { Button } from "../kit/button";
 import { Dot, ProviderMark, type Tone } from "../kit/marks";
 import { Empty, Loading } from "../kit/status";
 import { ChatMenu } from "../members/chat-menu";
+import { MembersButton } from "../members/members-button";
 import { isUnreached } from "../protocol/failures";
 import { SendLogButton } from "../settings/send-log-button";
 import { memberItems } from "../view/session-items";
@@ -89,7 +90,7 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
         detail={<span className="flex items-start gap-1.5">{member.kind && <span className="flex h-lh items-center"><ProviderMark provider={member.kind} size={14} /></span>}{state.detail}</span>}
         failure={page && newest.state === "failed" && !isUnreached(newest.failure) ? { text: newest.failure.reason, onRetry: refresh } : undefined}
         menu={isHere ? { anchor: title, layer: "chat-menu" } : undefined}
-        tools={<SendLogButton />}
+        tools={<><SendLogButton /><MembersButton chat={chat} /></>}
       >
         <State memberId={memberId} state={state} />
       </Header>

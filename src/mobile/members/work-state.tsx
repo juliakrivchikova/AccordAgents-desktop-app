@@ -1,33 +1,31 @@
-import { useEffect, useState } from "react";
-import { sessionsCompactDuration, type SessionsWorkStatus } from "../../shared/mainSessionView";
+import { sessionsCompactDuration } from "../../shared/mainSessionView";
 import { usePhone } from "../app/nav";
 import { Button } from "../kit/button";
 import { Dot, type Tone } from "../kit/marks";
+import { useNow } from "../kit/now";
 import { failureOf } from "../protocol/failures";
 import { stopRequest, stopTurn } from "../queue/operations";
-import type { MemberStop, SessionRow } from "../view/members";
+import type { MemberStop, SessionRow, WorkStatus } from "../view/members";
 
 /** A dot only while the state matters: it works, or waits. */
-const DOTS: Partial<Record<SessionsWorkStatus, Tone>> = { running: "accent", waiting: "warning" };
+const DOTS: Partial<Record<WorkStatus, Tone>> = { running: "accent", waiting: "warning" };
 
-/** What a member does now, in words. */
-export const WorkState = ({ status, state }: { status: SessionsWorkStatus; state: string }): JSX.Element => {
+/** What a member does now, in words, on one line: whom it waits for changes while she looks, and nothing may move with it. */
+export const WorkState = ({ status, state }: { status: WorkStatus; state: string }): JSX.Element => {
   const tone = DOTS[status];
-  return <span className="text-note text-ui-text-2">{tone && <span className="me-1.5"><Dot tone={tone} /></span>}{state}</span>;
+  return (
+    <span className="flex max-w-full min-w-0 items-baseline gap-1.5 text-note text-ui-text-2">
+      {tone && <span className="flex h-lh shrink-0 items-center self-start"><Dot tone={tone} /></span>}
+      <span dir="auto" className="min-w-0 truncate">{state}</span>
+    </span>
+  );
 };
 
 /** How long it worked, or works: then it counts. */
 export const WorkTime = ({ time }: { time: NonNullable<SessionRow["time"]> }): JSX.Element =>
   "ms" in time ? <>{sessionsCompactDuration(time.ms)}</> : <Counting since={time.since} />;
 
-const Counting = ({ since }: { since: string }): JSX.Element => {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, []);
-  return <span className="tabular-nums">{sessionsCompactDuration(now - Date.parse(since))}</span>;
-};
+const Counting = ({ since }: { since: string }): JSX.Element => <span className="tabular-nums">{sessionsCompactDuration(useNow(1000) - Date.parse(since))}</span>;
 
 interface StopMemberProps {
   chatId: string;
