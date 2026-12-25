@@ -96,7 +96,7 @@ const Parts = (): JSX.Element => {
             <Button variant="primary" busy>Submit</Button><Button variant="primary" disabled>Start chat</Button>
           </div>
           <Rows label="Setup">
-            <Row start={<FolderIcon size={20} />} caption="Project" title="storefront-web" onClick={() => nav.show({ name: "request", id: "question" })} />
+            <Row start={<FolderIcon size={20} />} caption="Project" title="storefront-web" onClick={() => nav.show({ name: "requests", id: "question" })} />
             <Row start={<ProviderMark provider="claude-code" size={20} />} caption="Claude Code" title="Opus 5.6" value="High" onClick={() => nav.show({ name: "model" })} />
             <Row start={<SignalMark signal="running" />} title="Checkout: payment fails after a declined card" note="Working on it" action={<Button variant="text">Stop</Button>} />
             <Switch title="Plan mode" note="It reads and proposes, and changes nothing." on={on} onChange={setOn} />
@@ -114,7 +114,7 @@ const Parts = (): JSX.Element => {
         </div>
       </Body>
       <Bar />
-      <Layer name="request">{() => <Question />}</Layer>
+      <Layer name="requests">{() => <Question />}</Layer>
       <Layer name="chat-actions">{() => <Command />}</Layer>
       <Model />
     </>

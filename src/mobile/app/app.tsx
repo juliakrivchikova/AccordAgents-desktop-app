@@ -1,5 +1,6 @@
 import { BatteryHighIcon, CellSignalFullIcon, WifiHighIcon } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MACHINE_START } from "../data/machine-starts";
 import type { Phone } from "../data/phone";
 import { onWorkerMessage } from "../data/worker";
 import { OverlayRoot } from "../kit/overlay";
@@ -15,6 +16,14 @@ const keepKeyboard = (event: React.SyntheticEvent): void => {
   if (typedField() && (event.target as Element).closest("button")) event.preventDefault();
 };
 
+/** A machine asks to be started: over the chat she has open, else on New chat. */
+const openMachineStart = (nav: Nav): void => {
+  const top = nav.where.get().places.at(-1);
+  if (top && ["chat", "thread", "session", "new-chat"].includes(top.kind)) nav.close();
+  else nav.open([{ kind: "new-chat" }]);
+  nav.show({ name: "requests", id: MACHINE_START });
+};
+
 const useWaysIn = (nav: Nav): void => {
   useEffect(() => {
     const escape = (event: KeyboardEvent): void => {
@@ -23,6 +32,7 @@ const useWaysIn = (nav: Nav): void => {
     window.addEventListener("keydown", escape);
     const stop = onWorkerMessage((message) => {
       if (message.type === "accord-open-chat") nav.open(placesOf(message));
+      if (message.type === "accord-open-machine-starts") openMachineStart(nav);
     });
     return () => {
       window.removeEventListener("keydown", escape);

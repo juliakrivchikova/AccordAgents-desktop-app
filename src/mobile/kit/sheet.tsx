@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
-import { useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type TouchEvent } from "react";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./button";
 import { Scrim, useOverlay, useOverlayMotion } from "./overlay";
@@ -8,6 +8,9 @@ import { useDownDrag } from "./touch";
 const CLOSE_PX = 64;
 /** The content keeps at least this much: below it the title scrolls with it. */
 const LEAST_BODY_PX = 88;
+
+/** How far each step of a sheet was scrolled. */
+export type Reading = MutableRefObject<number[]>;
 
 interface SheetProps {
   title: ReactNode;
@@ -20,6 +23,8 @@ interface SheetProps {
   footer?: ReactNode;
   /** As tall as the screen allows from the start: a plan. */
   fill?: boolean;
+  /** Kept by who opens it, to be found where it was read after it was closed. */
+  reading?: Reading;
 }
 
 /** Whether the title and the buttons leave the content too little. */
@@ -44,25 +49,26 @@ const useTight = () => {
 };
 
 /** Each step of a sheet begins at its title; Back to an earlier one finds it where it was read. */
-const useSteps = (step: number) => {
+const useSteps = (step: number, reading: Reading | undefined) => {
   const title = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const read = useRef<number[]>([]);
+  const own = useRef<number[]>([]);
+  const read = reading ?? own;
   useLayoutEffect(() => {
     const scroller = body.current!;
     scroller.scrollTop = read.current[step] ?? 0;
     read.current.length = step;
     if (!scroller.contains(document.activeElement)) title.current?.focus({ preventScroll: true });
-  }, [step]);
+  }, [read, step]);
   return { title, body, keep: (): void => { read.current[step] = body.current!.scrollTop; } };
 };
 
 /** A decision, a picker or a short look at the thing on the screen. Stands in a <Layer>. */
-export const Sheet = ({ title, children, start, tools, footer, fill = false }: SheetProps): JSX.Element => {
+export const Sheet = ({ title, children, start, tools, footer, fill = false, reading }: SheetProps): JSX.Element => {
   const { panel, step, onClose, onBack } = useOverlay();
   const motion = useOverlayMotion();
   const { head, foot, tight } = useTight();
-  const { title: heading, body, keep } = useSteps(step);
+  const { title: heading, body, keep } = useSteps(step, reading);
   const onScroll = (): void => {
     keep();
     head.current!.toggleAttribute("data-over", body.current!.scrollTop > 0);
@@ -99,7 +105,7 @@ export const Sheet = ({ title, children, start, tools, footer, fill = false }: S
             {children}
           </div>
           {footer && (
-            <div ref={foot} className="flex max-h-[50cqh] shrink-0 flex-wrap gap-2 overflow-y-auto border-t border-ui-border px-4 py-3 *:flex-auto short:py-1">{footer}</div>
+            <div ref={foot} className="flex max-h-[50cqh] shrink-0 flex-wrap gap-2 overflow-y-auto border-t border-ui-border px-4 py-3 *:flex-auto short:gap-1 short:py-1">{footer}</div>
           )}
         </div>
       </div>
