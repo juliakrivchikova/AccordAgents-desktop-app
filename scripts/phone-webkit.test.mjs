@@ -17,6 +17,7 @@ import test from "node:test";
 import { webkit } from "playwright";
 import { serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
 import { handsOn } from "./phone-browser.mjs";
+import { makesEveryKey } from "./phone-engine.mjs";
 import { appRoot, eventually, member, minutesAgo, phoneDriver } from "./phone-suite.mjs";
 
 const DREW = member("drew");
@@ -79,6 +80,7 @@ test("WEBKIT-1: under the shipped policy the app starts on an iPhone's engine, p
     const browser = await webkit.launch();
     stops.push(() => browser.close());
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true });
+    await makesEveryKey(context);
     await context.exposeBinding("tellRefused", (source, what) => { refused.push(what); });
     await context.addInitScript(() => addEventListener("securitypolicyviolation", ({ violatedDirective, blockedURI }) => { globalThis.tellRefused(`${violatedDirective} ${blockedURI}`); }));
     const page = handsOn({

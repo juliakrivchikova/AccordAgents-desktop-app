@@ -13,6 +13,7 @@ import { build } from "esbuild";
 import { mobileRoot, openChat, serveMobileShell, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
 import { buildOldPhoneApp } from "./old-phone-app.mjs";
 import { takeTurns } from "./phone-driver/lockScreen.mjs";
+import { engineWatch, makesEveryKey } from "./phone-engine.mjs";
 
 const PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -53,6 +54,8 @@ export async function startPhone({ engine, hub }) {
   const storage = await tempProfile("aa-phone-builds-");
   // The smaller Chromium Playwright starts by itself shows no notifications.
   const context = await engine.launchPersistentContext(storage, { ...(engine.name() === "chromium" ? { channel: "chromium" } : {}), viewport: { width: 390, height: 844 } });
+  await makesEveryKey(context);
+  const fallen = engineWatch();
   const faults = [];
   let page;
   const app = {
@@ -71,6 +74,8 @@ export async function startPhone({ engine, hub }) {
     origin: site.origin,
     /** What went wrong on any page, with nobody to hear it. */
     faults,
+    /** The engine itself failed, which says nothing of the app. */
+    engineBroke: fallen.broke,
     /** The app is closed, whatever it was doing. */
     async shut() {
       await page?.close();
@@ -81,6 +86,7 @@ export async function startPhone({ engine, hub }) {
       await phone.shut();
       page = await context.newPage();
       page.on("pageerror", (error) => faults.push(error.message));
+      fallen.watch(page);
       await page.goto(`${site.origin}${address}`);
       if (ready) await app.waitFor(ready, `${address} is up`);
     },
