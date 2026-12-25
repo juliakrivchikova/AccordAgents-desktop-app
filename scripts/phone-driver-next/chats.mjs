@@ -90,7 +90,10 @@ export function chats(page, { goToChats, shows, screen }) {
       /** What stands where the chats would be, when none is there. */
       note: () => page.run((see) => (see.chatRows(see.front()).length ? "" : see.words(see.one("h2", see.front())?.parentElement))),
       /** Whether the list, or the open chat, shows that it is being read again. */
-      refreshing: () => page.run((see) => see.all("[role=status]", see.front()).some((node) => see.name(node) === "Refreshing"))
+      refreshing: () => page.run((see) => see.all("[role=status]", see.front()).some((node) => see.name(node) === "Refreshing")),
+      /** The offer of alerts over the list, or why there are none here; "" while it has nothing to say. */
+      alertsOffer: () => page.run((see) => see.all("button, p", see.front()).map((node) => see.words(node)).find((said) => /^(Enable message alerts|Alerts )/.test(said)) ?? ""),
+      turnAlertsOn: () => page.tap((see) => see.control("Enable message alerts", see.front()))
     }
   };
 }

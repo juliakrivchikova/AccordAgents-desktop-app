@@ -10,12 +10,17 @@
 import { chat } from "./phone-driver-next/chat.mjs";
 import { chats } from "./phone-driver-next/chats.mjs";
 import { composer } from "./phone-driver-next/composer.mjs";
+import { details } from "./phone-driver-next/details.mjs";
 import { finger } from "./phone-driver-next/finger.mjs";
 import { launch } from "./phone-driver-next/launch.mjs";
+import { members } from "./phone-driver-next/members.mjs";
 import { newChat } from "./phone-driver-next/newChat.mjs";
+import { sessions } from "./phone-driver-next/sessions.mjs";
+import { settings } from "./phone-driver-next/settings.mjs";
+import { urgent } from "./phone-driver-next/urgent.mjs";
 import { lockScreen } from "./phone-driver/lockScreen.mjs";
 
 export function phoneDriver(page, place) {
   const app = launch(page, place);
-  return Object.assign(app, ...[chats, chat, composer, newChat, finger, lockScreen].map((area) => area(page, app)));
+  return Object.assign(app, ...[chats, chat, composer, newChat, members, sessions, details, urgent, settings, finger, lockScreen].map((area) => area(page, app)));
 }

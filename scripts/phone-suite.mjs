@@ -12,7 +12,6 @@
 import path from "node:path";
 import { mobileRoot, phoneRoot, serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
 import { eventually, startPhoneBrowser } from "./phone-browser.mjs";
-import { layDown, pairedBefore } from "./phone-earlier.mjs";
 
 const next = process.env.PHONE_APP === "next";
 const { phoneDriver } = await import(next ? "./phone-driver-next.mjs" : "./phone-driver.mjs");
@@ -119,10 +118,9 @@ export async function withPhone({ seed, paired = true, hub: hubOptions, otherHub
     stops.push(() => browser.stop());
     const phone = phoneDriver(page, { site: site.origin });
     try {
-      if (paired && !phone.pairing.accept) await pairedAlready({ phone, hub, site, page });
-      else await page.startAt(paired ? (await hub.invite()).url(site.origin) : phone.home);
+      await page.startAt(paired ? (await hub.invite()).url(site.origin) : phone.home);
       if (paired) {
-        await phone.pairing.accept?.();
+        await phone.pairing.accept();
         const { length } = await hub.storage.listConversations();
         if (length) await eventually(async () => { if (!(await phone.chats.sections()).length) throw new Error("the chats are not listed yet"); });
       }
@@ -134,13 +132,6 @@ export async function withPhone({ seed, paired = true, hub: hubOptions, otherHub
   } finally {
     for (const stop of stops.reverse()) await stop().catch((error) => console.error("a stop of the phone suite failed:", error));
   }
-}
-
-/** Until the new app has its pairing screen: its phone was paired by an earlier build. */
-async function pairedAlready({ phone, hub, site, page }) {
-  const before = await pairedBefore(hub, { sealed: true });
-  await layDown(page, site, { version: 7, rows: { meta: before.meta }, local: before.local });
-  await phone.relaunch();
 }
 
 async function tellWhatWasSeen(page, error) {

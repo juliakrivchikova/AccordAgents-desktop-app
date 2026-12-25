@@ -1,4 +1,4 @@
-/** Which screen is in front, the ways between them, and a start of the app. */
+/** Which screen is in front, the ways between them, a start of the app, and pairing. */
 import { eventually } from "../phone-browser.mjs";
 import { aroundApp } from "../phone-driver/aroundApp.mjs";
 
@@ -15,7 +15,8 @@ export function launch(page, place) {
       const found = [];
       for (const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT); walk.nextNode();) {
         const said = walk.currentNode.data.replace(/\s+/g, " ").trim();
-        if (said && see.shown(walk.currentNode.parentElement)) found.push(said);
+        const at = walk.currentNode.parentElement;
+        if (said && see.shown(at) && !at.closest("[aria-hidden=true]")) found.push(said);
       }
       return found;
     },
@@ -46,10 +47,10 @@ export function launch(page, place) {
     await page.tap((see, called) => see.control(called, see.one("nav", see.front())), name);
     await shows(name.toLowerCase());
   };
+  const heading = () => page.run((see) => see.words(see.one("h1", see.front())));
   /** One step back, by the button a person takes there. From Settings, a root itself, that is Chats in the bar. */
   const back = async () => {
     if (await onRoot() && await screen() === "settings") return toRoot("Chats");
-    const heading = () => page.run((see) => see.words(see.one("h1", see.front())));
     const from = await heading();
     await page.tap((see) => see.control({ match: "^(Back|Cancel)$" }, see.front()));
     await eventually(async () => {
@@ -63,8 +64,21 @@ export function launch(page, place) {
     await toRoot("Chats");
   };
 
+  /** Into a thread, a member's session or the Accord, or from one session to another: waits until the heading is another one and something of it is drawn. */
+  const turnTo = async (wanted, tap) => {
+    const from = `${await screen()}: ${await heading()}`;
+    await tap();
+    await shows(wanted);
+    await eventually(async () => {
+      if (`${await screen()}: ${await heading()}` === from) throw new Error(`"${from}" did not go away`);
+      if (!await page.run((see) => see.chatDrawn())) throw new Error("it is still being read");
+    });
+  };
+  /** The yes of the question is the first of its two buttons. */
+  const yes = (see) => (/\?$/.test(see.words(see.one("h1", see.front()))) ? see.one("button", see.front()) : undefined);
+
   return {
-    ...around, screen, shows, back, goToChats, closeLayer,
+    ...around, screen, shows, turnTo, back, goToChats, closeLayer,
     /** All the words on the screen: only to say that something is not there. */
     words: () => page.run((see) => [see.front(), ...see.all("[role=dialog], [role=menu], [role=status]")].map((node) => see.words(node)).join(" ")),
     async openSettings() {
@@ -75,6 +89,38 @@ export function launch(page, place) {
     async relaunch(startsOn = "chats") {
       await page.startAt(around.home);
       await shows(startsOn);
+    },
+
+    pairing: {
+      ...around.pairing,
+      /** What it asks before it pairs, or undefined. */
+      question: () => page.run((see) => (/\?$/.test(see.words(see.one("h1", see.front()))) ? see.words(see.front()) : undefined)),
+      /** Says yes to it and waits until the app stands there and has read. */
+      async accept() {
+        await page.tap(yes);
+        await eventually(() => page.run((see) => {
+          if (see.front().getAttribute("aria-label") === "Pairing" || !(see.chatRows(see.front()).length || see.chatDrawn())) throw new Error("the phone has not read the chats yet");
+        }));
+      },
+      answer: (label) => page.tap((see, name) => see.control(name, see.front()), label),
+      /** Two taps on its yes, one right after the other, as an impatient finger gives them. */
+      async acceptTwice() {
+        const at = await page.locate(yes);
+        await page.touch(at);
+        await page.touch(at);
+      },
+      /** On a phone that is not paired: the link typed in, or the code its camera sees. */
+      async paste(link) {
+        await page.write(link, (see) => see.field("Pairing link", see.front()));
+        await page.tap((see) => see.control("Pair this device", see.front()));
+      },
+      scan: () => page.tap((see) => see.control("Scan QR code", see.front())),
+      /** What stands in place of the app: why it is not paired or a code did not do, else how to pair it. "" on a phone that is. */
+      note: () => page.run((see) => {
+        const front = see.front();
+        if (front.getAttribute("aria-label") !== "Pairing") return "";
+        return see.all("[role=alert]", front).map((node) => see.words(node)).join(" ") || see.words(see.one("p", front));
+      })
     }
   };
 }
