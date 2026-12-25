@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { asked, byApp, eventually, everything, member, minutesAgo, reads, withPhone, writes } from "./phone-suite.mjs";
+import { asked, eventually, everything, member, minutesAgo, reads, withPhone, writes } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const GERA = member("gera");
@@ -35,7 +35,7 @@ const inChat = ({ members = [DREW], messages = [], cards = [], metadata, seed, .
 });
 
 /** What stands on the field for a note. The new app opens it by a button. */
-const NOTE = byApp("Add a note", "Note");
+const NOTE = "Note";
 
 const answerOf = async (hub, id) => (await hub.card(id)).answer;
 /** Another member's words come in while she is on a card. */
@@ -67,7 +67,7 @@ test("CARD-1: a permission says what it is for and on which machine, is answered
     await phone.chat.says("User choice: I would rather do it the other way.");
 
     // Today's line names a card by its title, the new one by its question.
-    const [ASKED, untold] = byApp(["Where to fix", "Which fix should I build?"], ["Which fix should I build?", "Where to fix"]);
+    const [ASKED, untold] = ["Which fix should I build?", "Where to fix"];
     const answered = await eventually(() => phone.cards.read(ASKED));
     assert.match(answered.says, new RegExp(`${ASKED.replace("?", "\\?")}.*In the relay,? ${TIME}`));
     assert.ok(!answered.says.includes(untold), "one line: what was asked and what she chose");
@@ -131,7 +131,7 @@ test("CARD-4: Claude Code's plan is its own card, read whole before it is approv
   const plan = (id, title) => cliAsks(id, DREW, "Ready to code?", { agentMode: "plan", toolName: "ExitPlanMode", planApproval: { plan: `# ${title}\n\n1. Write **hello.txt** with \`hi\`.\n2. Run the tests.` } });
   return inChat({ cards: [plan("yes", "Add hello.txt"), plan("no", "Add a second file")] }, async ({ phone, hub }) => {
     const card = await phone.cards.read("Add hello.txt");
-    for (const words of [...byApp(["Ready to code?", "Here is Claude's plan:"], ["@drew wrote a plan"]), "Claude has written up a plan and is ready to execute. Would you like to proceed?"]) assert.ok(card.says.includes(words), words);
+    for (const words of [...["@drew wrote a plan"], "Claude has written up a plan and is ready to execute. Would you like to proceed?"]) assert.ok(card.says.includes(words), words);
     assert.deepEqual(card.plan, { points: ["Write hello.txt with hi.", "Run the tests."], bold: ["hello.txt"] });
     assert.deepEqual(card.answers.map(({ label }) => label), ["Yes, auto-accept edits", "Yes, manually approve edits", "No, keep planning"]);
 
@@ -141,9 +141,9 @@ test("CARD-4: Claude Code's plan is its own card, read whole before it is approv
 
     // Today the field stands beside the answers, in the new app it comes with the answer it belongs to.
     const keepPlanning = () => phone.cards.pick("Add a second file", "No, keep planning");
-    const [toField, send] = byApp([() => undefined, keepPlanning], [keepPlanning, () => phone.cards.pick("No, keep planning", "Send")]);
+    const [toField, send] = [keepPlanning, () => phone.cards.pick("No, keep planning", "Send")];
     await toField();
-    const about = byApp("Add a second file", "No, keep planning");
+    const about = "No, keep planning";
     const [field] = await eventually(async () => {
       const { fields } = await phone.cards.read(about);
       assert.equal(fields[0]?.hint, "Tell Claude what to change");
@@ -233,7 +233,7 @@ test("CARD-7: a choice is made by finger: a pick answers nothing until Submit, a
   assert.deepEqual(card.answers.slice(0, 2), [{ label: "Yes", off: false, picked: false, about: "Ship it today." }, { label: "No", off: false, picked: true, recommended: true, about: "Wait for the review." }]);
   assert.equal(card.canSubmit, true);
   await phone.cards.pick("Ship it?", "Yes");
-  assert.deepEqual(await field("Ship it?"), byApp([{ name: NOTE, words: "", typing: false, inSight: true }], []), "a field waits for her finger, the keyboard does not come up by itself");
+  assert.deepEqual(await field("Ship it?"), [], "a field waits for her finger, the keyboard does not come up by itself");
   await phone.cards.write("Ship it?", NOTE, "after lunch");
   for (const answer of ["No", "Yes"]) {
     await phone.cards.pick("Ship it?", answer);

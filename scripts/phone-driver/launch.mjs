@@ -1,94 +1,220 @@
-/** Opening and leaving the app, its signal, pairing, a tapped notification; and which screen is in front. */
+/** Which screen is in front, the ways between them, a start of the app, and pairing. */
+import { setTimeout as sleep } from "node:timers/promises";
 import { eventually } from "../phone-browser.mjs";
 import { aroundApp } from "./aroundApp.mjs";
 
+/** The app takes a second tap at one spot within 350 ms and 44 points for the rest of a double one, and does nothing. */
+const DOUBLE_TAP_MS = 400;
+const SAME_SPOT = 44;
+
+/** Taps at one spot one after the other, as a person who means both. `atOnce` is the finger that taps twice. */
+const paceTaps = (page) => {
+  const { touch } = page;
+  let last;
+  page.touch = async (at, { atOnce = false, ...how } = {}) => {
+    const rest = last && !atOnce && Math.hypot(at.x - last.x, at.y - last.y) < SAME_SPOT ? last.until - Date.now() : 0;
+    if (rest > 0) await sleep(rest);
+    await touch(at, how);
+    last = { ...at, until: Date.now() + DOUBLE_TAP_MS };
+  };
+};
+
 export function launch(page, place) {
   const around = aroundApp(page, place);
+  paceTaps(page);
 
-  /** "new chat", "chats", "settings", "chat", "inside a chat" (a thread, a member's session, the Accord), "live reply", "document" or "picture". */
-  const screen = () => page.run((see) => {
-    const over = { "#new-chat-screen": "new chat", "#image-viewer": "picture", "#artifact-view": "document", "#stream-view": "live reply" };
-    const top = Object.keys(over).find((selector) => see.one(selector));
-    if (top) return over[top];
-    const active = document.querySelector(".mobile-screen.is-active").id;
-    if (active !== "timeline-screen") return active.replace("-screen", "");
-    return see.one("#back-to-timeline") ? "inside a chat" : "chat";
+  page.teach({
+    /** The screen in front. The ones under it and one that is leaving are closed to a finger and to a screen reader; under a sheet all are, and it is the last. Without screens (not paired yet) it is all there is. */
+    front: (see) => see.one("section:not([inert], [inert] *, [role=dialog] *)") ?? see.all("section:not(section *, [role=dialog] *)").at(-1) ?? document.body,
+    /** The sheet, menu or picture that lies over it; one that is leaving is not there any more. */
+    layer: (see) => see.one("[role=dialog]:not([inert] *), [role=menu]:not([inert] *)"),
+    /** Whether a sheet lies over it, from its first moment, before it can be seen. */
+    covered: () => Boolean(document.querySelector("[role=dialog]:not([inert] *)")),
+    /** What a screen reader reads on a thing one after the other: its texts, each by itself. */
+    pieces: (see, node) => {
+      const found = [];
+      for (const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT); walk.nextNode();) {
+        const said = walk.currentNode.data.replace(/\s+/g, " ").trim();
+        const at = walk.currentNode.parentElement;
+        if (said && see.shown(at) && !at.closest("[aria-hidden=true]")) found.push(said);
+      }
+      return found;
+    },
+    /** A field by its label. */
+    field: (see, label, root) => see.all("input, textarea", root).find((node) => node.getAttribute("aria-label") === label || [...node.labels].some((one) => one.textContent.trim() === label))
   });
 
-  const BACK = { "new chat": "Chats", chat: "Back to chats", "inside a chat": { match: "^Back( to the chat)?$" }, "live reply": "Back to the chat", document: "Back to the chat", picture: "Close picture", settings: "Chats" };
+  /** "new chat", "chats", "search", "settings", "chat", "inside a chat" (a thread, a member's session, the Accord), "live reply", "picture", "document" or "pairing"; "a screen that failed" where the app could not draw it. */
+  const screen = () => page.run((see) => {
+    const front = see.front();
+    if (see.words(see.one("h1", front)) === "Something went wrong") return "a screen that failed";
+    const inside = { Thread: "inside a chat", Session: "inside a chat", Accord: "inside a chat" };
+    // Only two things over a chat are read like a screen: a reply as it is written, and a picture.
+    const over = see.layer();
+    if (over && /^(Writing…|Done|Stopped|Error)/.test(see.words(see.one("h2 [role=status]", over)))) return "live reply";
+    if (over && !see.one("h2", over) && see.one("img", over)) return "picture";
+    const name = front.getAttribute("aria-label");
+    return name ? inside[name] ?? name.toLowerCase() : "nothing yet";
+  });
+
   const shows = (wanted) => eventually(async () => {
     const at = await screen();
     if (at !== wanted) throw new Error(`the phone is on "${at}", not on "${wanted}"`);
   });
-  /** Into a thread, a member's session or the Accord, or out of one: the heading changes before the messages do, so it waits for both. */
-  const turnTo = async (wanted, tap) => {
-    // "Reply in thread" is what tells a lone message in its thread from the same one in its chat.
-    const drawn = async () => String(await page.run((see) => [
-      ...see.all("#message-list > .message-row").map((row) => row.dataset.rowKey || row.dataset.threadRoot), Boolean(see.one("#thread-reply-action"))
-    ]));
-    const before = await drawn();
-    await tap();
-    await shows(wanted);
-    await eventually(async () => { if (await drawn() === before) throw new Error("the messages of the screen before still stand there"); });
-  };
-  /** One step back, by the control a person takes there. */
-  const back = async () => {
-    const from = await screen();
-    const tap = () => page.tap((see, at, name) => {
-      const over = { "new chat": "#new-chat-screen", picture: "#image-viewer", document: "#artifact-view", "live reply": "#stream-view", settings: "#home-dock" }[at];
-      return see.control(name, over ? document.querySelector(over) : document.querySelector(".mobile-chat-header"));
-    }, from, BACK[from]);
-    if (from === "inside a chat") return turnTo("chat", tap);
-    await tap();
+  /** What lies over the screen goes, by its own X; a menu has none and goes by a tap beside it. */
+  const closeLayer = async () => {
+    const beside = await page.run((see) => {
+      const menu = see.layer()?.getAttribute("role") === "menu" && see.layer().getBoundingClientRect();
+      return menu && { x: innerWidth / 2, y: menu.bottom + 24 < innerHeight ? menu.bottom + 24 : menu.top - 24 };
+    });
+    const open = () => page.run((see) => { if (see.layer()) throw new Error("it is still open"); });
+    if (beside) {
+      await page.touch(beside);
+      return eventually(open);
+    }
+    const cross = (see) => see.control("Close", see.layer());
+    let at = await page.locate(cross);
+    await page.touch(at);
     await eventually(async () => {
-      if (await screen() === from) throw new Error(`"${from}" did not go away`);
+      try {
+        await open();
+      } catch (error) {
+        // A sheet that grew under the finger took its X away from it: she taps where it is now.
+        const now = await page.run((see) => see.control("Close", see.layer())?.getBoundingClientRect().toJSON());
+        if (now && Math.abs(now.y + now.height / 2 - at.y) > now.height / 2) {
+          at = await page.locate(cross);
+          await page.touch(at);
+        }
+        throw error;
+      }
     });
   };
+  /**
+   * The sheet of a request she is at. It stays open while she picks and
+   * writes; before she does anything else she puts it aside, which answers
+   * nothing and keeps what she did.
+   */
+  const request = {
+    isLeft: false,
+    async aside() {
+      if (!request.isLeft) return;
+      request.isLeft = false;
+      if (await page.run((see) => see.layer()?.getAttribute("role") === "dialog")) await closeLayer();
+    }
+  };
+  const { locate } = page;
+  page.locate = async (...what) => {
+    await request.aside();
+    return locate(...what);
+  };
+  /** Drags the open chat with a finger: down (to older messages) by a positive number of points. */
+  const scrollBy = async (points) => {
+    const { x, y } = await page.run((see) => {
+      const box = see.surface().getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+    await page.touch({ x, y }, { move: { y: points } });
+  };
+  /** A tap on what stands further up or down, scrolled to with a finger: a chat opened at a message takes any other move of its list back. */
+  const tapThere = async (find, ...args) => {
+    await eventually(async () => {
+      const away = await page.run(`(see, ...given) => see.outOfSight((${find})(see, ...given))`, ...args);
+      if (!away) return;
+      await scrollBy(Math.max(-300, Math.min(300, away)));
+      throw new Error("it is still out of sight");
+    });
+    await page.tap(find, ...args);
+  };
+  const onRoot = () => page.run((see) => Boolean(see.one("nav", see.front())));
+  const toRoot = async (name) => {
+    await page.tap((see, called) => see.control(called, see.one("nav", see.front())), name);
+    await shows(name.toLowerCase());
+  };
+  const heading = () => page.run((see) => see.words(see.one("h1", see.front())));
+  /** One step back, by the button a person takes there. From Settings, a root itself, that is Chats in the bar. */
+  const back = async () => {
+    await request.aside();
+    if (await page.run((see) => Boolean(see.layer()))) return closeLayer();
+    if (await onRoot() && await screen() === "settings") return toRoot("Chats");
+    const from = await heading();
+    await page.tap((see) => see.control({ match: "^(Back|Cancel)$" }, see.front()));
+    await eventually(async () => {
+      if (await heading() === from) throw new Error(`"${from}" did not go away`);
+    });
+  };
+  /** To the list of chats, from wherever the phone is. */
+  const goToChats = async () => {
+    await request.aside();
+    if (await page.run((see) => Boolean(see.layer()))) await closeLayer();
+    while (!await onRoot()) await back();
+    await toRoot("Chats");
+  };
+
+  /** Into a thread, a member's session or the Accord, or from one session to another: waits until the heading is another one and something of it is drawn. */
+  const turnTo = async (wanted, tap) => {
+    const from = `${await screen()}: ${await heading()}`;
+    await tap();
+    await shows(wanted);
+    await eventually(async () => {
+      if (`${await screen()}: ${await heading()}` === from) throw new Error(`"${from}" did not go away`);
+      if (!await page.run((see) => see.chatDrawn())) throw new Error("it is still being read");
+    });
+  };
+  /** The yes of the question is the first of its two buttons. */
+  const yes = (see) => (/\?$/.test(see.words(see.one("h1", see.front()))) ? see.one("button", see.front()) : undefined);
 
   return {
-    ...around, screen, shows, turnTo, back,
+    ...around, screen, shows, turnTo, back, goToChats, closeLayer, scrollBy, tapThere, request,
     /** All the words on the screen: only to say that something is not there. */
-    words: () => page.run((see) => see.words(document.body)),
-    /** To the list of chats, from wherever the phone is. */
-    async goToChats() {
-      while (await screen() !== "chats") await back();
-    },
+    words: () => page.run((see) => [see.front(), ...see.all("[role=dialog], [role=menu], [role=status]")].map((node) => see.words(node)).join(" ")),
     async openSettings() {
-      await page.tap((see) => see.control("Settings", document.querySelector("#home-dock")));
-      await shows("settings");
+      if (!await onRoot()) await goToChats();
+      await toRoot("Settings");
     },
-    /** Closed and opened again from the Home Screen: nothing it held in memory is left. A paired phone starts on New chat, one that is not on its chats. */
-    async relaunch(startsOn = "new chat") {
+    /** Closed and opened again from the Home Screen: nothing it held in memory is left. It starts on its chats. */
+    async relaunch(startsOn = "chats") {
       await page.startAt(around.home);
       await shows(startsOn);
+    },
+
+    machines: {
+      /** The app opens on it: on the card, wherever she was. */
+      async tapNotification() {
+        await around.machines.tapNotification();
+        await eventually(() => page.run((see) => { if (see.layer()?.getAttribute("role") !== "dialog") throw new Error("the notification opens nothing"); }));
+      }
     },
 
     pairing: {
       ...around.pairing,
       /** What it asks before it pairs, or undefined. */
-      question: () => page.run((see) => (see.one(".pairing-confirm") ? see.words(see.one(".pairing-confirm")) : undefined)),
-      /** Says yes to it and waits for the chats. */
+      question: () => page.run((see) => (/\?$/.test(see.words(see.one("h1", see.front()))) ? see.words(see.front()) : undefined)),
+      /** Says yes to it and waits until the app stands there and has read. */
       async accept() {
-        await page.tap((see) => (see.one(".pairing-confirm") ? see.one("#chat-list .pairing-submit") : undefined));
+        await page.tap(yes);
         await eventually(() => page.run((see) => {
-          if (see.one(".pairing-confirm") || !see.one("#chat-list .mobile-chat-row, #chat-list .mobile-empty")) throw new Error("the phone has not read the chats yet");
+          if (see.front().getAttribute("aria-label") === "Pairing" || !(see.chatRows(see.front()).length || see.chatDrawn())) throw new Error("the phone has not read the chats yet");
         }));
       },
-      answer: (label) => page.tap((see, name) => see.control(name, document.querySelector("#chat-list")), label),
+      answer: (label) => page.tap((see, name) => see.control(name, see.front()), label),
       /** Two taps on its yes, one right after the other, as an impatient finger gives them. */
       async acceptTwice() {
-        const yes = await page.locate((see) => (see.one(".pairing-confirm") ? see.one("#chat-list .pairing-submit") : undefined));
-        await page.touch(yes);
-        await page.touch(yes);
+        const at = await page.locate(yes);
+        await page.touch(at);
+        await page.touch(at, { atOnce: true });
       },
       /** On a phone that is not paired: the link typed in, or the code its camera sees. */
       async paste(link) {
-        await page.write(link, (see) => see.one(".pairing-input"));
-        await page.tap((see) => see.control("Pair this device"));
+        await page.write(link, (see) => see.field("Pairing link", see.front()));
+        await page.tap((see) => see.control("Pair this device", see.front()));
       },
-      scan: () => page.tap((see) => see.control("Scan QR code")),
-      /** What stands where the chats would be: not paired, removed from the server, no chats. */
-      note: () => page.run((see) => see.words(see.one("#chat-list .mobile-empty")))
+      scan: () => page.tap((see) => see.control("Scan QR code", see.front())),
+      /** What stands in place of the app: why it is not paired or a code did not do, else how to pair it. "" on a phone that is. */
+      note: () => page.run((see) => {
+        const front = see.front();
+        if (front.getAttribute("aria-label") !== "Pairing") return "";
+        return see.all("[role=alert]", front).map((node) => see.words(node)).join(" ") || see.words(see.one("p", front));
+      })
     }
   };
 }

@@ -7,14 +7,18 @@
  * with the app's data and no screen (src/mobile/page/harness.test-helpers.ts).
  */
 import path from "node:path";
+import { after } from "node:test";
 import { build } from "esbuild";
-import { mobileRoot, openChat, phoneRoot, serveMobileShell, sleep } from "./mobile-hub-fixture.mjs";
+import { mobileRoot, openChat, serveMobileShell, sleep } from "./mobile-hub-fixture.mjs";
+import { buildOldPhoneApp } from "./old-phone-app.mjs";
 
 const PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
+const old = await buildOldPhoneApp();
+after(() => old.remove());
 /** Where each build lies, and what `caches` names its files by. */
-export const TODAYS_APP = { root: mobileRoot, files: "accordagents-mobile-shell-" };
-export const NEW_APP = { root: phoneRoot, files: "accordagents-phone-" };
+export const TODAYS_APP = { root: old.root, files: "accordagents-mobile-shell-" };
+export const NEW_APP = { root: mobileRoot, files: "accordagents-phone-" };
 
 export async function until(what, check, timeoutMs = 20_000) {
   const end = Date.now() + timeoutMs;
@@ -105,7 +109,7 @@ export async function startPhone({ engine, hub }) {
   return phone;
 }
 
-/** Her taps in today's app. */
+/** Her taps in the old app. */
 export function handsOnToday(app) {
   const seen = (selector) => app.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`, selector);
   const click = async (selector) => {

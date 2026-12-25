@@ -50,9 +50,7 @@ test("OFFLINE-1: opened without a network, the app shows the chats and messages 
 });
 
 for (const after of ["it was installed", "an update"]) {
-  test(`OFFLINE-1: the app opens without a network right after ${after} too`, {
-    todo: "a fault of today: the worker keeps ./index.html, which the site answers with a redirect, and no browser opens a page from a redirected copy; it works once the app was opened online again"
-  }, () => {
+  test(`OFFLINE-1: the app opens without a network right after ${after} too`, () => {
     const pages = pagesSite();
     return withPhone({ intercept: pages.intercept, seed }, async (all) => {
       const { phone, hub, page } = all;

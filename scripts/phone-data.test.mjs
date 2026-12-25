@@ -1,19 +1,20 @@
 /**
- * The phone app's data in TypeScript over what today's app leaves on a phone,
- * against a real hub. Today's build pairs, reads and is left with one of
+ * The phone app's data in TypeScript over what the old app leaves on a phone,
+ * against a real hub. The old app pairs, reads and is left with one of
  * everything that can wait for the server; the new code opens the same
  * database on the same address, sends each once, reads, follows and shows an
- * answer as it is written. Then back: what the new code left, today's app
+ * answer as it is written. Then back: what the new code left, the old app
  * sends.
  *
  * This is desktop Chrome, not the installed phone.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cp, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
-import { attachApp, freePort, launchChrome, member, mobileRoot, openChat, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+import { attachApp, freePort, launchChrome, member, openChat, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+import { buildOldPhoneApp } from "./old-phone-app.mjs";
 
 const CDP_PORT = await freePort();
 const MAIN = member("main", { id: "p-main", roleConfigId: "main-session" });
@@ -75,7 +76,7 @@ async function fillServer(hub) {
       members: [{ configId: "c-drew", uses: 4, participant: member("drew", { id: "t-drew", participantConfigId: "c-drew" }) }] } } });
 }
 
-/** One of everything she can do, through today's app, while operations do not reach the server. */
+/** One of everything she can do, through the old app, while operations do not reach the server. */
 async function leaveOneOfEach(app) {
   const seen = (selector) => app.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`, selector);
   const click = async (selector) => {
@@ -138,15 +139,14 @@ async function leaveOneOfEach(app) {
   await queued("conversation.create");
 }
 
-test("what today's app left waiting reaches the server once, and the chats are read, followed and shown", { timeout: 240_000 }, async (t) => {
+test("what the old app left waiting reaches the server once, and the chats are read, followed and shown", { timeout: 240_000 }, async (t) => {
   const hub = await startMobileHub();
+  const old = await buildOldPhoneApp();
   const harness = await build({ entryPoints: [path.resolve(import.meta.dirname, "../src/mobile/page/harness.test-helpers.ts")], bundle: true, format: "iife", target: "es2022", write: false });
-  // Beside today's app, and so under the policy the site sends with every page.
-  const pages = await tempProfile("aa-phone-site-");
-  await cp(mobileRoot, pages, { recursive: true });
-  await writeFile(path.join(pages, "harness.html"), "<!doctype html><title>AccordAgents</title><script src=\"/harness.js\"></script>");
-  await writeFile(path.join(pages, "harness.js"), harness.outputFiles[0].text);
-  const site = await serveMobileShell({ hubOrigins: [hub.base], root: () => pages });
+  // Beside the old app, and so under the policy the site sends with every page.
+  await writeFile(path.join(old.root, "harness.html"), "<!doctype html><title>AccordAgents</title><script src=\"/harness.js\"></script>");
+  await writeFile(path.join(old.root, "harness.js"), harness.outputFiles[0].text);
+  const site = await serveMobileShell({ hubOrigins: [hub.base], root: () => old.root });
   const profile = await tempProfile("aa-phone-data-");
   const chrome = launchChrome({ port: CDP_PORT, profile, url: `${site.origin}/` });
   let app;
@@ -155,7 +155,8 @@ test("what today's app left waiting reaches the server once, and the chats are r
     chrome.kill("SIGKILL");
     await site.close();
     await hub.close();
-    for (const folder of [profile, pages]) await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await old.remove();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
   const go = async (address, ready) => {
     await app.send("Page.navigate", { url: `${site.origin}${address}` });
@@ -268,7 +269,7 @@ test("what today's app left waiting reaches the server once, and the chats are r
     await app.waitFor("phone.connected.get() === true", "connected again", 15_000);
   });
 
-  await t.test("back in today's app, what the new code left reaches the server once", async () => {
+  await t.test("back in the old app, what the new code left reaches the server once", async () => {
     hub.setGate((request) => writes(request) ? { drop: true } : undefined);
     const ids = await app.evaluate(`(async () => {
       const picture = { dataBase64: ${JSON.stringify(PICTURE)}, mimeType: "image/png", filename: "shot.png", width: 1, height: 1 };
@@ -287,7 +288,7 @@ test("what today's app left waiting reaches the server once, and the chats are r
     await openChat(app, "conv-team");
     await app.waitFor(`document.querySelector('[data-card-id="card-2"]')?.classList.contains("control-card-folded")`, "the answered card does not ask again");
     hub.setGate(undefined);
-    await app.waitFor(`AccordAgentsMobile.listOutboxEntries().then((all) => ${JSON.stringify(ids)}.every((id) => all.find((entry) => entry.eventId === id).status === "acked"))`, "today's app knows all of it was taken", 40_000);
+    await app.waitFor(`AccordAgentsMobile.listOutboxEntries().then((all) => ${JSON.stringify(ids)}.every((id) => all.find((entry) => entry.eventId === id).status === "acked"))`, "the old app knows all of it was taken", 40_000);
     assert.deepEqual(hub.opsRequests.flatMap((request) => request.ops.map((op) => op.opId)).filter((id) => ids.includes(id)).sort(), [...ids].sort());
     const { messages } = await hub.storage.getConversation("conv-main");
     assert.equal(messages.find((message) => message.id === ids[0]).metadata.imageAttachments.length, 1);

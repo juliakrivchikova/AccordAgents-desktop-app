@@ -6,6 +6,6 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["src/mobile/worker/**/*"],
+  "include": ["src/mobile/service-worker.js", "src/mobile/worker/**/*"],
   "exclude": []
 }

@@ -97,7 +97,7 @@ Report the checks performed, their results and any relevant gap. If a necessary 
 
 ## The phone app is deployed separately
 
-The PWA the phone runs is not served by the desktop app. It is a Cloudflare Pages site at `mobile.accordagents.com`, and a change reaches the phone only after `npm run build:mobile && npm run deploy:mobile`. Every beta and stable release through the GitHub Actions `Release` workflow runs that deploy from the released commit (see the `release-beta` skill); a stable release skips it, with a warning, when `beta` has phone app changes the release lacks. Between releases it is done by hand. Merging and restarting the desktop does nothing for the phone. The project's production branch is called `staging`, so deploying to `main` publishes a preview that the phone never sees. See `docs/deploying-the-phone-app.md`, including the `ASSET_VERSION` bump that busts the phone's cache.
+The PWA the phone runs is not served by the desktop app. It is a Cloudflare Pages site at `mobile.accordagents.com`, and a change reaches the phone only after `npm run build:mobile && npm run deploy:mobile`. Every beta and stable release through the GitHub Actions `Release` workflow runs that deploy from the released commit (see the `release-beta` skill); a stable release skips it, with a warning, when `beta` has phone app changes the release lacks. Between releases it is done by hand. Merging and restarting the desktop does nothing for the phone. The project's production branch is called `staging`, so deploying to `main` publishes a preview that the phone never sees. See `docs/deploying-the-phone-app.md`, including `ASSET_VERSION`, which a stable release looks up in its history.
 
 ## Skill routing
 

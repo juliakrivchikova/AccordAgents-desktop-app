@@ -7,7 +7,7 @@ import test from "node:test";
 import QRCode from "qrcode";
 import { startMobileHub } from "./mobile-hub-fixture.mjs";
 import { heldByPhone, KEY_AS_TEXT, layDown, pairedBefore, pairedByRelay, waitingMessage } from "./phone-earlier.mjs";
-import { asked, byApp, eventually, FIRST_SCREEN, member, minutesAgo, PAIRING_SCREEN, reads, stays, withPhone, writes } from "./phone-suite.mjs";
+import { asked, eventually, FIRST_SCREEN, member, minutesAgo, PAIRING_SCREEN, reads, stays, withPhone, writes } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const ASKS_FOR_A_CODE = /^Scan the code from your computer \(Settings → Device Pairing\) to connect this phone\./;
@@ -273,10 +273,7 @@ test("PAIR-4: a phone on the build of today opens the new one still paired, what
   const hers = async () => (await phone.chat.messages()).filter(({ from }) => from === "me").map(({ words, faded }) => [words, faded]);
   await eventually(async () => assert.deepEqual(await hers(), [["@drew written before the update", true], ["@drew and this picture", true]], "both wait in their chat"));
   // The new app has no cards of the one before it: until it has read them again there is none, and so none that asks.
-  await byApp(async () => {
-    const answered = await phone.cards.read("Use the shell");
-    assert.deepEqual([answered.answers, answered.why], [[], "Your answer: Allow"], "the permission is answered already and does not ask again");
-  }, async () => assert.deepEqual(await phone.cards.waiting(), [], "the permission is answered already and does not ask again"))();
+  await (async () => assert.deepEqual(await phone.cards.waiting(), [], "the permission is answered already and does not ask again"))();
 
   answersAgain();
   await phone.putAway();
@@ -358,17 +355,13 @@ test("PAIR-5: what a removed phone holds is kept and not offered again and again
   assert.equal(await phone.sendLog.offered(), undefined, "nothing waits any more");
 }));
 
-test("PAIR-5: the link of a new code asks on a removed phone as it does on any other", {
-  todo: "a fault of today: the first read of the start is refused and puts the note of the removal over the question a moment after it stands; a link pasted in the app works"
-}, () => withPhone({ seed: (hub) => chatOn(hub, "Alpha") }, async ({ phone, hub, site }) => {
+test("PAIR-5: the link of a new code asks on a removed phone as it does on any other", () => withPhone({ seed: (hub) => chatOn(hub, "Alpha") }, async ({ phone, hub, site }) => {
   await takenOffTheServer(hub);
   await phone.pairing.open((await hub.invite()).url(site.origin));
   await stays(2_000, "the server refuses the removed key after the question is drawn", () => eventually(async () => assert.ok((await phone.pairing.question())?.includes(hostOf(hub)), "the question stands"), { timeoutMs: 1_000 }));
 }));
 
-test("PAIR-5: paired again from inside the app, the chats are back at once", {
-  todo: "a fault of today: \"Pairing with your server…\" stays in place of the chats until one of them changes or the app is started anew"
-}, () => withPhone({ seed: (hub) => chatOn(hub, "Alpha") }, async ({ phone, hub }) => {
+test("PAIR-5: paired again from inside the app, the chats are back at once", () => withPhone({ seed: (hub) => chatOn(hub, "Alpha") }, async ({ phone, hub }) => {
   await takenOffTheServer(hub);
   await phone.putAway();
   await phone.comeBack();
@@ -378,9 +371,7 @@ test("PAIR-5: paired again from inside the app, the chats are back at once", {
   await eventually(async () => assert.deepEqual(await listed(phone), ["Alpha"]), { timeoutMs: 4_000 });
 }));
 
-test("PAIR-5: a key that was taken off is not used again when a send was the first to learn of it", {
-  todo: "a fault of today: only a refused read notes which key was taken off, so after a refused send the phone pairs again under the removed key"
-}, () => withPhone({ seed: (hub) => chatOn(hub, "Alpha") }, async ({ phone, hub }) => {
+test("PAIR-5: a key that was taken off is not used again when a send was the first to learn of it", () => withPhone({ seed: (hub) => chatOn(hub, "Alpha") }, async ({ phone, hub }) => {
   await phone.openChat("Alpha");
   await hub.quiet();
   const [removed] = await deviceIds(hub);

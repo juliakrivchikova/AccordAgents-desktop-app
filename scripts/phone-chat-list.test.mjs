@@ -1,7 +1,7 @@
 /** Where the phone starts and how she gets around; the list of chats: its sections, marks, pins, folds, search and refresh. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { byApp, eventually, FIRST_SCREEN, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
+import { eventually, FIRST_SCREEN, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const TAYLOR = member("taylor");
@@ -80,7 +80,7 @@ test("LIST-1: a fresh start opens the first screen, New chat leads back to the c
   await phone.openSettings();
   await phone.newChat.open();
   await phone.back();
-  await phone.shows(byApp("chats", "settings"));
+  await phone.shows("settings");
   await phone.openSettings();
   await phone.relaunch();
 
@@ -172,13 +172,13 @@ test("LIST-3, marks: a chat shows one mark, a member at work before a question t
   // It stands among the newest and under its project, marked alike.
   await marked(phone, "Store", ["waiting", "waiting"]);
   await hub.addMessages("store", [reply("news-1", 2, DREW, "Also, the build is green.")]);
-  await eventually(async () => assert.match((await section(phone, byApp("Recents", "alpha"))).chats[0].last, /the build is green/));
+  await eventually(async () => assert.match((await section(phone, "alpha")).chats[0].last, /the build is green/));
   assert.deepEqual(await marksOf(phone, "Store"), ["waiting", "waiting"], "her answer matters more than the news");
 
   // A turn of its own, not the one that ended on the question.
   const working = reply("work-1", 1, DREW, "", { status: "pending", metadata: { runId: "run-work-1" } });
   await hub.writeMessage("store", working);
-  await marked(phone, "Store", byApp(["running", "running"], ["waiting", "running"]));
+  await marked(phone, "Store", ["waiting", "running"]);
   await hub.raiseApproval("store", {
     id: "question-1", conversationId: "store", requesterParticipantId: DREW.id, requesterHandle: "drew", requesterRoleConfigId: "software-engineer", toolName: "app_tool_permission",
     capability: "permissions.request", status: "pending", summary: "Which store?", createdAt: minutesAgo(0), updatedAt: minutesAgo(0),
@@ -186,7 +186,7 @@ test("LIST-3, marks: a chat shows one mark, a member at work before a question t
   }, { participantId: DREW.id });
   await marked(phone, "Store", ["waiting", "waiting"], "work held by her card waits for her");
   await hub.settleCard("store", "question-1", { applied: true });
-  await marked(phone, "Store", byApp(["running", "running"], ["waiting", "running"]), "answered, it works on");
+  await marked(phone, "Store", ["waiting", "running"], "answered, it works on");
   await hub.rewriteMessage("store", { ...working, status: "done", content: "Done." });
   await marked(phone, "Store", ["waiting", "waiting"], "the first question still waits");
   await hub.answerCard("store", "choice-ask-1", { selectedOptionId: "a" });
@@ -271,7 +271,7 @@ test("LIST-5: chats are found by title, project, who wrote last and what they sa
     await eventually(async () => assert.deepEqual(await found(), [title], `by ${by}`));
   }
   await phone.chats.search("zzz");
-  await eventually(async () => assert.match(await phone.chats.note(), byApp(/zzz/, /^No matches/), "it says that nothing was found"));
+  await eventually(async () => assert.match(await phone.chats.note(), /^No matches/, "it says that nothing was found"));
   await phone.chats.stopSearching();
   await eventually(async () => assert.equal(titles(await section(phone, "Recents")).length, 3));
 

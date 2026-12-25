@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { byApp, eventually, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
+import { eventually, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -285,7 +285,7 @@ test("FORK-3: a fork made or failed after she left leaves her where she is: the 
   letGo = await forkAndLeave();
   await phone.openChat("Other work");
   await phone.titleMenu.toggle();
-  await forkSays(phone, byApp("Starting the new chat…", MAKES));
+  await forkSays(phone, MAKES);
   letGo();
   await made(2);
   await forkSays(phone, MAKES, "the menu she opened there forks this chat again");

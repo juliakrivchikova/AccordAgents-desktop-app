@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { homeScreen } from "./phone-driver/lockScreen.mjs";
-import { byApp, eventually, everything, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
+import { eventually, everything, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const reply = (id, minutes, content, extra = {}) => ({ id, role: "participant", participantId: DREW.id, participantLabel: "@drew", content, status: "done", createdAt: minutesAgo(minutes), ...extra });
@@ -183,7 +183,7 @@ test("PUSH-3: a start that cannot reach the server keeps the subscription it has
   await phone.openSettings();
   assert.match(await alertsLine(phone), /^On\. You hear about replies and questions while the app is closed\.$/);
   answersAgain = await inVain(() => phone.settings.press("Message alerts", "Reconnect"));
-  await eventually(async () => assert.equal(await alertsLine(phone), byApp("On, but reconnecting did not go through. Try again in a moment.", "On, but reconnecting did not go through. Could not reach your server.")));
+  await eventually(async () => assert.equal(await alertsLine(phone), "On, but reconnecting did not go through. Could not reach your server."));
   assert.deepEqual([await phone.rungAt(), posts(hub)], [second, 2], "and the phone still has the one it had");
   answersAgain();
   await phone.settings.press("Message alerts", "Reconnect");
@@ -241,4 +241,7 @@ test("PUSH-5: the number on the icon is the chats with news, and the chat on the
   await phone.relaunch();
   await phone.openChat("Beta");
   await showsNumber(2);
+  await phone.openChat("Gamma");
+  await phone.openChat("Delta");
+  await showsNumber(0);
 }));

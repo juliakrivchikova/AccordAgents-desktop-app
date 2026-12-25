@@ -401,8 +401,6 @@ export async function startMobileHub(options = {}) {
   return hub;
 }
 
-export const phoneRoot = path.join(repoRoot, "dist/phone");
-
 /**
  * Serves the built PWA (`root()` names the build, so that a test can put
  * another version of the app on the same address) under the origin's real headers. The hub runs over

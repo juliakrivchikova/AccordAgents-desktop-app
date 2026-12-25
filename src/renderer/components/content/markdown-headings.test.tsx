@@ -23,7 +23,14 @@ test("rendered headings expose their level", () => {
     headings.map((heading) => heading.props.className),
     ["markdown-heading markdown-heading-1", "markdown-heading markdown-heading-2", "markdown-heading markdown-heading-3"]
   );
+  assert.deepEqual(headings.map((heading) => heading.props["aria-level"]), [4, 5, 6]);
   assert.equal(renderer.root.findAllByType("p").length, 1);
+});
+
+test("bold runs inside a heading and never across a line break", () => {
+  const bold = (content: string): unknown[] => create(<MarkdownText content={content} />).root.findAllByType("strong").map((strong) => strong.props.children);
+  assert.equal(bold("## Plan **now**").length, 1);
+  for (const content of ["**a\nb**", "| **one<br>two** | x |\n|---|---|"]) assert.equal(bold(content).length, 0, content);
 });
 
 test("a code block's copy button copies exactly its code", async () => {

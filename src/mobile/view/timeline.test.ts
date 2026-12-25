@@ -64,11 +64,12 @@ test("Stop holds until the turn ends, and is let go when it was refused", () => 
   assert.equal(notes(BUSY, [kept(stop, "refused")])["to q1"], undefined);
 });
 
-const asked = (state: "requested" | "claimed", ids = ["a"]): Partial<Row> => ({ turns: ids.map((id) => ({ participantId: id, runId: hubTurnRunId("m", id), state })) as Row["turns"] });
+const asked = (state: "requested" | "claimed" | "stopped", ids = ["a"]): Partial<Row> => ({ turns: ids.map((id) => ({ participantId: id, runId: hubTurnRunId("m", id), state })) as Row["turns"] });
 const WAITS: Array<{ name: string; rows: Row[]; minute?: number; expected?: string[] }> = [
   { name: "a turn no device has taken waits for it", rows: [hers("m", 1, asked("requested"))], expected: ["a device"] },
   { name: "for half an hour", rows: [hers("m", 1, asked("requested"))], minute: 32 },
   { name: "or until it is taken", rows: [hers("m", 1, asked("claimed"))] },
+  { name: "or she has stopped it", rows: [hers("m", 1, asked("stopped"))] },
   { name: "or its answer is here", rows: [hers("m", 1, asked("requested")), reply("m", 2)] },
   { name: "not for a member that left", rows: [hers("m", 1, asked("requested", ["gone", "b"]))], expected: ["b device"] },
   { name: "one member took it, the other is busy", rows: [hers("q", 0, { addressees: ["b"] }), reply("q", 1, {}, "b"), hers("m", 1, { addressees: ["a", "b"] }), reply("m", 2), { ...reply("m", 2, { queued: true }, "b"), id: "b waits" }], expected: ["b behind"] },

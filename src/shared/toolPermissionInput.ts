@@ -45,13 +45,6 @@ export function toolPermissionFields(request: unknown): ToolPermissionField[] {
   ];
 }
 
-/** The same in one text, for the phone app before this one. */
-export function toolPermissionInputText(request: unknown): string {
-  return toolPermissionFields(request)
-    .map(({ name, text, cut }) => `${name === undefined ? "" : `${name}: `}${text}${cut ? CUT_LINE : ""}`)
-    .join("\n");
-}
-
 function fieldOf(value: unknown): ToolPermissionField {
   if (typeof value === "string") return { text: value, ...(isCut(value) ? { cut: true as const } : {}) };
   return { text: JSON.stringify(value, (_name, item) => typeof item === "string" && isCut(item) ? item + CUT_LINE : item, 2) ?? "" };

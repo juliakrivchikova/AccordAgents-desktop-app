@@ -34,7 +34,7 @@ export interface Payloads {
   "turn.stop": TurnName & { rowRunId?: string; memberStop?: true; sendNow?: true; waitingRunId?: string };
   "turn.edit": TurnName & { editId: string; action: "hold" | "save" | "cancel"; content?: string };
   "request.stop": { requestMessageId: string; participantId: string };
-  /** `label`: what she chose, in words; an answer from before 1.11.4, converted by today's app, has none. */
+  /** `label`: what she chose, in words; an answer from before 1.11.4, converted by the old app, has none. */
   "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label?: string };
   "message.remove": { messageId: string };
   "conversation.pin": { pinned: boolean; pinnedAt?: string };
@@ -69,7 +69,7 @@ export type NewEntry = Act & {
 };
 
 /**
- * One operation of hers, in the shape today's app keeps: that app, after a way
+ * One operation of hers, in the shape the old app keeps: that app, after a way
  * back, sends what this one left, and this one what it left. `queued`: the
  * server has not answered yet; `acked`: taken; `refused`: not taken, for good;
  * `superseded`: before it went, she answered the same card again or took the

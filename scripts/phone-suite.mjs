@@ -7,25 +7,21 @@
  *   node --test --test-force-exit --test-timeout 120000 scripts/phone-send.test.mjs
  * One scenario of it: add --test-name-pattern "SEND-2".
  * PHONE_SHOTS=<folder> keeps a picture of the screen a scenario failed on.
- * PHONE_APP=next runs them on the new app (npm run build:phone) instead of today's.
  */
 import path from "node:path";
-import { mobileRoot, phoneRoot, serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
+import { mobileRoot, serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
 import { eventually, startPhoneBrowser } from "./phone-browser.mjs";
+import { phoneDriver } from "./phone-driver.mjs";
 
-const next = process.env.PHONE_APP === "next";
-const { phoneDriver } = await import(next ? "./phone-driver-next.mjs" : "./phone-driver.mjs");
 export { phoneDriver };
 /** The built app the scenarios run on. */
-export const appRoot = next ? phoneRoot : mobileRoot;
-/** What the new app says or places differently on purpose, beside today's: each app is held to its own. */
-export const byApp = (today, inNew) => (next ? inNew : today);
+export const appRoot = mobileRoot;
 /** The screen a paired phone starts on when nothing says where to go. */
-export const FIRST_SCREEN = byApp("new chat", "chats");
+export const FIRST_SCREEN = "chats";
 /** Where a phone stands that is not paired, or is asked about a pairing. */
-export const PAIRING_SCREEN = byApp("chats", "pairing");
-/** From a fresh start to New chat, which today's app starts on. */
-export const toNewChat = (phone) => (FIRST_SCREEN === "new chat" ? undefined : phone.newChat.open());
+export const PAIRING_SCREEN = "pairing";
+/** From a fresh start to New chat. */
+export const toNewChat = (phone) => phone.newChat.open();
 
 export { member } from "./mobile-hub-fixture.mjs";
 export { eventually, stays } from "./phone-browser.mjs";

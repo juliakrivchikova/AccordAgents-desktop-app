@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { byApp, eventually, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
+import { eventually, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { HubClient } = require("../dist/main/main/services/hubClient.js");
@@ -74,20 +74,17 @@ const inTurnChat = (scenario) => withPhone({
 });
 
 /** What she sent waits for its member's computer, and says for whom: today in a row of that member's, in the new app under her message. */
-const waitsFor = (phone, handle) => byApp(
-  () => eventually(async () => assert.deepEqual((await writing(phone)).map(({ who }) => who), [handle])),
-  () => phone.chat.says(`Waiting for your computer to start it… (${handle})`)
-)();
+const waitsFor = (phone, handle) => (() => phone.chat.says(`Waiting for your computer to start it… (${handle})`))();
 /** The phone draws the newest messages: today all it has, the new app so many and the earlier ones by a button. */
 const hasAbove = (phone, words) => eventually(async () => {
   const stands = (await phone.chat.messages()).some((message) => message.words.includes(words));
-  if (!stands && byApp(false, await phone.chat.canShowEarlier())) await phone.chat.showEarlier();
+  if (!stands && await phone.chat.canShowEarlier()) await phone.chat.showEarlier();
   assert.ok(stands, `no message says "${words}" yet`);
 }, { timeoutMs: 60_000 });
 
 test("LIVE-1: what she sends is answered in one row that is written as it grows and becomes the answer, or says that the run failed", () => inTurnChat(async ({ phone, computer }) => {
   await phone.composer.send("Йоу");
-  await byApp(() => eventually(async () => assert.equal((await writing(phone)).length, 1)), () => waitsFor(phone, "Chat Assistant"))();
+  await (() => waitsFor(phone, "Chat Assistant"))();
   const first = await computer.takes("Йоу");
   first.writes("Answer n");
   await eventually(async () => assert.deepEqual((await writing(phone)).map(({ words }) => words), ["Answer n"]));
@@ -135,12 +132,7 @@ test("LIVE-1: two members, or two turns, at once: the one that ends leaves the o
 
 test("LIVE-1: until a computer takes her message its row says whom it went to and what it waits for; an answer that comes after the app was closed, or with no live text at all, still ends it", () => inTurnChat(async ({ phone, computer, gate }) => {
   await phone.composer.send("nobody has started yet");
-  const { who } = await byApp(() => eventually(async () => {
-    const [row, ...more] = await writing(phone);
-    assert.match(row.words, /^Waiting for your computer to start it/);
-    assert.deepEqual(more, []);
-    return row;
-  }), async () => {
+  const { who } = await (async () => {
     await waitsFor(phone, "Chat Assistant");
     assert.deepEqual(await writing(phone), []);
     return { who: "Chat Assistant" };
@@ -149,7 +141,7 @@ test("LIVE-1: until a computer takes her message its row says whom it went to an
   const silent = await computer.takes("nobody has started yet");
   await eventually(async () => {
     const rows = await writing(phone);
-    assert.deepEqual(rows.map((row) => row.who), [byApp(who, "@admin")], "the same member, one row");
+    assert.deepEqual(rows.map((row) => row.who), ["@admin"], "the same member, one row");
     assert.doesNotMatch(await phone.words(), /Waiting for your computer/);
   });
   await silent.ends("Answer number one.");
@@ -330,7 +322,7 @@ test("LIVE-4: a buried reply the server has no turn for stays running too, and e
 
 test("LIVE-5: what a member posts during its turn stands inside its reply, in order, above its own words, and stays there when it is done", () => {
   const posts = [["one", "Found the cause: the label wraps."], ["two", "Fixing it now."]].map(([id, content], at) => ({ id, content, createdAt: minutesAgo(4 - at) }));
-  const posted = posts.map(({ content }) => [byApp("post", "words"), content]);
+  const posted = posts.map(({ content }) => ["words", content]);
   const turn = (fields) => reply("turn", 5, TAYLOR, "", { status: "pending", metadata: { runId: "run-turn", sourceMessageId: "ask", parentMessageId: "ask", interimPosts: posts }, ...fields });
   return withPhone({
     seed: (hub) => hub.createChat("inside", { title: "Posts inside", participants: [TAYLOR], messages: [mine("ask", 6, "@taylor fix the cut-off button")] })
@@ -352,6 +344,6 @@ test("LIVE-5: what a member posts during its turn stands inside its reply, in or
     assert.deepEqual([messages.length, messages.at(-1).running], [2, false], "no note that the turn is finished: it is the last row");
 
     await hub.addMessages("inside", [mine("ask-2", 1, "@taylor and the dark theme"), reply("only", 0, TAYLOR, "", { metadata: { runId: "run-2", sourceMessageId: "ask-2", interimPosts: [{ id: "three", content: "Dark theme done too.", createdAt: minutesAgo(0) }] } })]);
-    await eventually(async () => assert.deepEqual((await phone.replies.read("Dark theme done too.")).parts, [[byApp("post", "words"), "Dark theme done too."]]));
+    await eventually(async () => assert.deepEqual((await phone.replies.read("Dark theme done too.")).parts, [["words", "Dark theme done too."]]));
   });
 });

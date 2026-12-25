@@ -31,6 +31,10 @@ const WAITING = [
 test("a member that waits for another says for whom, and Stop is offered until she has stopped it", () => {
   const { state, stop } = rowOf(read(TEAM, WAITING), "worker");
   assert.deepEqual([state, stop], ["Waiting for @helper", { turns: [], requests: ["task"], sent: false }]);
+  const atWork = [...WAITING, by("helper", 4, { status: "pending", runId: "turn-own-p-helper", sourceMessageId: "own" })];
+  const helper = rowOf(read(TEAM, atWork), "helper");
+  assert.deepEqual([helper.status, helper.stop], ["running", undefined], "one at work has its Stop on its message");
+  assert.equal(stopOf({ chat: TEAM, rows: atWork, cards: [], entries: [] }, "p-helper", NOW)?.turns.length, 1);
   const after = (status: QueueEntry["status"]) => rowOf(read(TEAM, WAITING, kept(stopRequest("c", "task", "p-worker"), status)), "worker");
   assert.deepEqual([after("queued").state, after("acked").state, after("refused").state], ["Stopping…", "Stopping…", "Waiting for @helper"]);
 });

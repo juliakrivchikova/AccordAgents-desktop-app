@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
-import { byApp, eventually, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
+import { eventually, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -126,6 +126,11 @@ test("NEW-1: a chat starts in the project chosen, with the members chosen or nam
   await phone.goToChats();
   await hub.quiet();
   await eventually(async () => assert.deepEqual(await listed(phone), ["start with the login page", "Old"], "once, though both the phone and the server know it"));
+  await phone.newChat.open();
+  await eventually(async () => {
+    const { words, attached, members: picked } = await phone.newChat.read();
+    assert.deepEqual([words, attached, picked], ["", 0, "Members: Chat Assistant"], "the next one starts empty");
+  });
 }));
 
 test("NEW-1, a picture alone: it is enough to start a chat, named after it, for the Chat Assistant", () => onNewChat({ offer: CLASSIC }, async ({ phone, hub }) => {
@@ -329,7 +334,7 @@ test("NEW-3: the session runs on the machine chosen, held to the projects and th
 
   await phone.newChat.choose("Z.ai GLM");
   await chosenIs(phone, { Provider: "Z.ai GLM", "Runs on": "This computer" });
-  assert.ok(await byApp(async () => (await runsOn())[1][3], async () => (await runsOn()).every(([label, , , off]) => label === "This computer" || off))(), "an added provider runs on the computer only");
+  assert.ok(await (async () => (await runsOn()).every(([label, , , off]) => label === "This computer" || off))(), "an added provider runs on the computer only");
   await phone.newChat.choose("Codex");
   await phone.newChat.choose("Cloud box");
   await chosenIs(phone, { Provider: "Codex", "Runs on": "Cloud box" });
@@ -483,7 +488,7 @@ test("NEW-8: an offer that could not be read is read again by itself and at once
     await toNewChat(phone);
   };
   // The new app keeps the last offer usable while it reads it again: only a start of the app has none.
-  const opensWithoutOne = byApp(() => reopen(phone), startsAnew);
+  const opensWithoutOne = startsAnew;
   let answersAgain = gate.drop(reads("new-chat"));
   await startsAnew();
   await cannotReach(phone);

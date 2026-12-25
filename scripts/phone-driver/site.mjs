@@ -1,18 +1,15 @@
 /** The site the app comes from, as Cloudflare Pages serves it, with deploys of the next build and without a network. */
 import { eventually } from "../phone-browser.mjs";
 
-/** The new app's scripts and styles are named by what is in them. */
+/** The app's scripts and styles are named by what is in them. */
 const NAMED = /-[\w-]{8}\.(?:js|css)$/;
 
-/** The next build of the new app has other names for them, in its page, its worker and in one another, and another hash of them all in its worker. Today's has another mark in its worker and in the address of each file its page asks for. */
+/** The next build has other names for them, in its page, its worker and in one another, and another hash of them all in its worker. */
 function nextBuild(text, number, inAssets) {
   const again = `-and-${number}`;
   // The scripts in assets name one another without the folder.
   const names = inAssets ? /((?:assets|\.)\/[\w.-]+-[\w-]{8})(\.(?:js|css))\b/g : /(assets\/[\w.-]+-[\w-]{8})(\.(?:js|css))\b/g;
-  const next = text.replace(/(hash: "[0-9a-f]{16})"/, `$1${again}"`).replace(names, `$1${again}$2`);
-  if (next !== text) return next;
-  const [, mark] = /ASSET_VERSION = "([^"]+)"/.exec(text) || /mobile-app\.js\?v=([^"]+)"/.exec(text) || [];
-  return mark ? text.replaceAll(mark, `${mark}${again}`) : text;
+  return text.replace(/(hash: "[0-9a-f]{16})"/, `$1${again}"`).replace(names, `$1${again}$2`);
 }
 
 /** Give `intercept` to withPhone. */

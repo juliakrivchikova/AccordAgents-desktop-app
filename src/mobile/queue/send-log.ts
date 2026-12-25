@@ -11,7 +11,7 @@ import { isPicture } from "./message";
 export const KEPT_FAILURES = 200;
 const TEXT_MAX_CHARS = 80;
 
-/** Something that did not get through, in the record of today's app, which keeps one for every try. */
+/** Something that did not get through, in the record of the old app, which keeps one for every try. */
 export interface SendFailure {
   /** Given by the database as it is written. */
   id?: number;

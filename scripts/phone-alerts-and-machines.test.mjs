@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { byApp, eventually, member, minutesAgo, toNewChat, withPhone } from "./phone-suite.mjs";
+import { eventually, member, minutesAgo, toNewChat, withPhone } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -227,7 +227,7 @@ function machine(name) {
 }
 
 // The words that name the card, also once it asks whether to remove the machine.
-const START = byApp("Machine start", "“cloud-box”");
+const START = "“cloud-box”";
 const labels = (card) => card.answers.map(({ label }) => label);
 /** The card of a machine's start, wherever the phone shows it. */
 const startCard = (phone) => eventually(() => phone.cards.read(START));
@@ -248,18 +248,15 @@ test("MACHINE-1: a machine's start waits for her yes on New chat, says where it 
     await phone.relaunch();
     await toNewChat(phone);
     const card = await startCard(phone);
-    if (byApp(true, false)) assert.match(card.who, /^cloud-box .*Remote VM$/);
-    assert.match(card.says, new RegExp(byApp(
-      `Confirm the start of “cloud-box”\\? Requested at ${TIME} from ::1.+a new network \\(last time 127\\.0\\.0\\.1\\)\\..*The disk opens only after confirmation\\.`,
-      `Confirm the start of “cloud-box”\\? The disk opens only after confirmation\\. Remote VM\\. Requested at ${TIME} from ::1\\. From a new network \\(last time 127\\.0\\.0\\.1\\)`
-    )));
+    if (false) assert.match(card.who, /^cloud-box .*Remote VM$/);
+    assert.match(card.says, new RegExp(`Confirm the start of “cloud-box”\\? The disk opens only after confirmation\\. Remote VM\\. Requested at ${TIME} from ::1\\. From a new network \\(last time 127\\.0\\.0\\.1\\)`));
     assert.deepEqual(card.answers.map(({ label, about }) => [label, about]), [["Confirm the start", undefined], ["Remove machine…", "Erases its disk. The server stops releasing its key."]]);
 
     // The server came back from a copy of its disk: it lets no key go until her computer has checked its devices.
     await hub.composed.server.noteInstance("i-1");
     await hub.composed.server.noteInstance(undefined);
     await phone.cards.pick(START, "Confirm the start");
-    await eventually(async () => assert.equal((await phone.cards.read(START)).why, `${byApp("", "Your server answered 423: ")}The server waits for its owner's computer before it releases disk keys.`));
+    await eventually(async () => assert.equal((await phone.cards.read(START)).why, `${"Your server answered 423: "}The server waits for its owner's computer before it releases disk keys.`));
     await hub.call("PUT", "/v1/roster", { devices: [{ deviceId: hub.owner.originId, publicKeyDerBase64: hub.owner.publicKeyDerBase64, role: "desktop", name: "Mac" }, box.device] });
     assert.equal((await box.asksToStart(fromElsewhere)).state, "waiting-owner", "a refused yes starts nothing");
     await phone.cards.pick(START, "Confirm the start");
@@ -286,7 +283,7 @@ test("MACHINE-2: over a chat a machine's start stands after the chat's own cards
     await eventually(async () => {
       const [own, start] = await phone.cards.waiting();
       assert.ok(own.says.includes("npm test"));
-      assert.equal(start?.title, byApp(START, "Confirm the start of “cloud-box”?"));
+      assert.equal(start?.title, "Confirm the start of “cloud-box”?");
     });
 
     await phone.cards.pick(START, "Remove machine…");
@@ -305,7 +302,7 @@ test("MACHINE-2: over a chat a machine's start stands after the chat's own cards
     await phone.cards.pick(START, "Remove");
     await eventually(async () => {
       const card = await phone.cards.read(START);
-      assert.match(card.why, byApp(/^Could not reach the server: /, /^Could not reach your server/));
+      assert.match(card.why, /^Could not reach your server/);
       assert.deepEqual([labels(card), card.answers.some(({ off }) => off)], [["Remove", "Cancel"], false]);
     });
     reachable();

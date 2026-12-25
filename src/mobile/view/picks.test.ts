@@ -39,6 +39,11 @@ test("the recommendation is picked up front, and other options start over", () =
   assert.deepEqual([picksOf(choice, undefined).c, picksOf(choice, draft).c, picksOf(later, draft).c], [{ options: ["b"] }, { options: ["a"], note: "dark" }, { options: ["a"] }]);
 });
 
+test("a note keeps its words under another pick, and under her own answer", () => {
+  const moved = [{ options: ["b"] }, { options: [], isOwn: true }].map((next) => picksOf(choice, drafted(choice, { c: { options: ["a"], note: "dark" } }, { c: next })).c);
+  assert.deepEqual(moved, [{ options: ["b"], note: "dark" }, { options: [], isOwn: true, note: "dark" }]);
+});
+
 test("words for a secret question are never among the picks that are written on the phone", () => {
   const draft = drafted(questions, { token: { own: "hunter2" } }, { token: { hasNoteOpen: true } }, { token: { note: "from the vault" } }, { many: { options: ["Blue"] } });
   assert.deepEqual(picksOf(questions, draft).token, { options: [], own: "hunter2", note: "from the vault", hasNoteOpen: true });

@@ -32,7 +32,7 @@ export const SESSIONS_WORK_STATUS_LABELS: Record<SessionsWorkStatus, string> = {
 };
 
 /** Roster states in which a member is still working. */
-export function isMemberWorking(status: ChatParticipantRosterStatus | undefined): boolean {
+function isMemberWorking(status: ChatParticipantRosterStatus | undefined): boolean {
   return status === "running" || status === "compacting" || status === "background";
 }
 

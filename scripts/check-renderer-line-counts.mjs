@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { REFACTOR_NOT_RAISE } from "./check-line-ratchets.mjs";
-import { phoneSourceFolders } from "./phone-source.mjs";
 
 const repoRoot = process.cwd();
-const roots = [path.join(repoRoot, "src", "renderer"), ...phoneSourceFolders(repoRoot)];
+const roots = [path.join(repoRoot, "src", "renderer"), path.join(repoRoot, "src", "mobile")];
 const maxLines = 400;
 const extensions = new Set([".ts", ".tsx"]);
 const ignoredSegments = new Set(["assets"]);

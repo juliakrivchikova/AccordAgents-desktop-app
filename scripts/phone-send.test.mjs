@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { asked, byApp, eventually, everything, member, minutesAgo, reads, SLOW_ANSWERS, slowAnswers, stays, withPhone, writes } from "./phone-suite.mjs";
+import { asked, eventually, everything, member, minutesAgo, reads, SLOW_ANSWERS, slowAnswers, stays, withPhone, writes } from "./phone-suite.mjs";
 
 const { withPickedElements } = createRequire(import.meta.url)("../dist/main/shared/pickedElements.js");
 const DREW = member("drew");
@@ -54,7 +54,7 @@ test("SEND-2: while the server is down a message only fades, each failed try is 
     assert.deepEqual((await myMessages(phone)).map(({ words, mark, faded }) => [words, TIME.test(mark), faded]), [["@drew are you there?", true, true]]);
   });
   const failures = async () => (await phone.sendLog.read()).tries;
-  await eventually(async () => assert.match((await failures())[0].count, byApp(/^\d+ tries, \d\d:\d\d–\d\d:\d\d$/, /^\d+ tries, \d\d:\d\d(–\d\d:\d\d)?$/), "tried again by itself, tries that failed alike in one line"));
+  await eventually(async () => assert.match((await failures())[0].count, /^\d+ tries, \d\d:\d\d(–\d\d:\d\d)?$/, "tried again by itself, tries that failed alike in one line"));
 
   const takesAgain = gate.refuse(writes(), 503, "The hub could not answer.");
   answersAgain();
@@ -114,7 +114,7 @@ test("SEND-4: a message is faded until the server takes it, then it is as any me
   await eventually(async () => {
     assert.ok((await myMessages(phone)).every(sentPlainly("@drew take this")));
     // Today it waits in a row of its member's, in the new app under her message, which names it.
-    if (byApp(true, false)) assert.equal((await waits()).who, "@drew");
+    if (false) assert.equal((await waits()).who, "@drew");
     else await phone.chat.says("Waiting for your computer to start it… (@drew)");
   });
   const [{ id }] = await messagesOf(hub, "marks");
@@ -273,9 +273,10 @@ test("SEND-7: her messages no member has taken yet stand faded in a queue: each 
   assert.deepEqual((await phone.chat.messages()).slice(-3).map(({ words }) => words), queue, "last in the chat, after the reply in progress");
 
   await phone.queue.touch("And the signup page");
-  await eventually(async () => assert.deepEqual((await phone.queue.list())[0].controls, [byApp("Copy message", "Copy"), "Edit", "Remove from queue"]));
+  await eventually(async () => assert.deepEqual((await phone.queue.list())[0].controls, ["Copy", "Edit", "Remove from queue"]));
   await phone.queue.copy("And the signup page");
   assert.equal(await phone.clipboard(), "And the signup page");
+  assert.deepEqual((await phone.queue.list()).map(({ controls }) => controls.length), [3, 0, 0], "of that one only");
   await phone.queue.touch("And the signup page");
   await eventually(async () => assert.deepEqual((await phone.queue.list())[0].controls, []));
 
@@ -316,6 +317,7 @@ test("SEND-8: a queued message is edited where it stands, held by its member's c
 
     await phone.queue.edit("And the sign-up page");
     await eventually(async () => assert.deepEqual([(await phone.queue.editing())?.words, edits("hold").map(({ messageId, participantId }) => [messageId, participantId])], ["And the sign-up page", [["u2", MAIN.id]]]));
+    assert.deepEqual([(await phone.queue.editing()).offers, (await phone.queue.list()).length], [["Cancel", "Save"], 1], "in its place, not beside it");
     await phone.queue.retype("And the signup page, with the new logo");
     await phone.queue.press("Save");
     await eventually(() => assert.deepEqual(edits("save").map(({ messageId, content }) => [messageId, content]), [["u2", "And the signup page, with the new logo"]]));
@@ -341,6 +343,11 @@ test("SEND-8: a queued message is edited where it stands, held by its member's c
     await phone.queue.retype("Then its tests");
     await phone.queue.press("Save");
     await eventually(() => assert.equal(edits("save").at(-1).content, withPickedElements("Then its tests", picked)));
+    await hub.answerEdit("edit", "u3", MAIN.id, edits("save").at(-1).editId, "saved", { content: withPickedElements("Then its tests", picked) });
+    await eventually(async () => assert.equal(await phone.queue.editing(), undefined));
+    await phone.queue.edit("Then its tests");
+    await phone.queue.press("Cancel");
+    await eventually(() => assert.equal(edits("cancel").at(-1)?.editId, edits("hold").at(-1).editId, "its member goes on"));
   });
 });
 
@@ -365,7 +372,7 @@ test("SEND-9: a skill picked in the slash menu travels on the message, and a mes
 
   await phone.chat.openMessage("Only the tests.");
   await phone.chat.replyInThread();
-  await eventually(async () => assert.deepEqual([(await phone.composer.read()).hint, (await phone.composer.read()).writing], [byApp("Add a reply...", "Add a reply"), true]));
+  await eventually(async () => assert.deepEqual([(await phone.composer.read()).hint, (await phone.composer.read()).writing], ["Add a reply", true]));
   await phone.composer.send("@drew then finish them");
   await eventually(async () => {
     const written = (await messagesOf(hub, "team")).find(({ content }) => content === "@drew then finish them");

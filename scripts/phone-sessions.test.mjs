@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { MAIN, accordOf, askedAndAnswered, asks, ledByMain, mine, note, reply, step, task } from "./phone-sessions-chat.mjs";
-import { asked, byApp, eventually, member, minutesAgo, stays, withPhone } from "./phone-suite.mjs";
+import { asked, eventually, member, minutesAgo, stays, withPhone } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const TAYLOR = member("taylor", { kind: "codex-cli" });
@@ -52,12 +52,12 @@ const wentTo = (hub, words) => eventually(() => {
   return message.metadata.deliveryTargets ?? [];
 });
 
-test("SESS-1: the main timeline is her and the main session: the tasks of a turn are folded in its reply, each with its state, result and time", () => onLoginPage(async ({ phone, hub }) => {
+test("SESS-1: the main timeline is her and the main session: the tasks of a turn are folded in its reply, each with its state, result and time", () => onLoginPage(async ({ phone, hub, page }) => {
   const text = `I split this: ${BUTTON} restyles it, Login tests tests it and ${LOGS} reads the logs. Ask main or @nobody. See ${BUTTON}, ask Login tests now, npm i @types/node and @main; mail me@drew.dev, @drew/pkg or Summarise the old report.`;
   const messages = await said(phone);
   assert.deepEqual(messages.map(([from, words]) => [from, words.slice(0, 22)]), [
     ["me", "Look at the old report"], ["member", "I asked a member to re"], ["me", "Fix the login page"], ["member", "I split this: Restyle "],
-    [byApp("member", "app"), "Pick the button colour"], ["me", "Which city is the capi"], ["member", "Rome."]
+    ["app", "Pick the button colour"], ["me", "Which city is the capi"], ["member", "Rome."]
   ], "no request, no member's message, no note that a turn is finished or a document changed; the Accord as its card");
   assert.deepEqual(await phone.replies.chips("I split this"), [
     { says: BUTTON, provider: "claude-code" }, { says: "Login tests", provider: "codex-cli" }, { says: LOGS, provider: "gemini-cli" },
@@ -83,6 +83,8 @@ test("SESS-1: the main timeline is her and the main session: the tasks of a turn
   ]);
   assert.match(tasks[0].time, /^\d+m \d+s$/, "counts up");
   assert.equal(tasks[1].time, "23m 0s", "how long it took");
+  await page.tap((see, name) => see.control(`Stop ${name}`, see.message("I split this")), LOGS);
+  await eventually(() => assert.deepEqual(asked(hub, "turn.stop").map(({ participantId, messageId }) => [participantId, messageId]), [[SAM.id, "req"]]));
 
   await hub.rewriteMessage("login", reply("drew-run", 3, DREW, "Restyled the button.", { runId: "run-drew", sourceMessageId: "req" }));
   await eventually(async () => {
@@ -105,9 +107,9 @@ test("SESS-2: a task and a member's name in the text lead to that member's sessi
   await eventually(async () => assert.equal(await phone.chat.pointedAt("Looking at the button styles"), true));
   assert.deepEqual(await said(phone), [["me", "Drew, keep the old colour for now"], ["member", "Looking at the button styles"]]);
   const { provider, about, status, canStop, task: given } = await phone.sessions.read();
-  assert.deepEqual([provider, byApp(status, status.replace(/ for( \d+[hms])+$/, "")), canStop, given], ["claude-code", "Running", true, BUTTON]);
-  for (const part of ["Claude Code", "Default effort", "Manual", byApp("Local", "This computer")]) assert.ok(about.includes(part), `${part}: which model, how it works and where`);
-  assert.equal((await phone.composer.read()).hint, byApp("Message this member...", "Message this member"));
+  assert.deepEqual([provider, status.replace(/ for( \d+[hms])+$/, ""), canStop, given], ["claude-code", "Running", true, BUTTON]);
+  for (const part of ["Claude Code", "Default effort", "Manual", "This computer"]) assert.ok(about.includes(part), `${part}: which model, how it works and where`);
+  assert.equal((await phone.composer.read()).hint, "Message this member");
   assert.equal(await phone.canMention(), false);
   const button = (expected) => eventually(async () => {
     const { button: now, stopBeside } = await phone.composer.read();
@@ -131,18 +133,18 @@ test("SESS-2: a task and a member's name in the text lead to that member's sessi
 }));
 
 test("SESS-3: the side panel has the Accord, who works now with a Stop, and folded, who worked before and who was removed", () => onLoginPage(async ({ phone, hub }) => {
-  assert.deepEqual(await phone.sidePanel.button(), { says: byApp("Side panel (2 running)", "Sessions, 2 running"), accordOpen: true });
+  assert.deepEqual(await phone.sidePanel.button(), { says: "Sessions, 2 running", accordOpen: true });
   await phone.sidePanel.open();
   const { accord, agents, groups, says } = await eventually(async () => {
     const panel = await phone.sidePanel.read();
     assert.equal(panel.agents.length, 2);
     return panel;
   });
-  assert.match(accord, byApp(/^Button colour · Drafts/, /^Button colour\W+Drafts/));
+  assert.match(accord, /^Button colour\W+Drafts/);
   assert.deepEqual(agents.map(({ name, status, provider, canStop }) => [name, status, provider, canStop]), [[BUTTON, "running", "claude-code", true], [LOGS, "running", "gemini-cli", true]]);
   assert.ok(agents.every(({ time }) => /^\d/.test(time)), "since when");
   assert.deepEqual(groups, [{ name: "Previous agents", count: "1", open: false }, { name: "Removed", count: "1", open: false }]);
-  assert.doesNotMatch(says, byApp(/@[A-Za-z]|members?|Running|Claude Code|Antigravity|Stop all/i, /@[A-Za-z]|members?|Claude Code|Antigravity|Stop all/i), "tasks, not handles, states or models in words");
+  assert.doesNotMatch(says, /@[A-Za-z]|members?|Claude Code|Antigravity|Stop all/i, "tasks, not handles, states or models in words");
 
   // It has written nothing yet: the Stop names its turn.
   await phone.sidePanel.stop(LOGS);
@@ -153,6 +155,7 @@ test("SESS-3: the side panel has the Accord, who works now with a Stop, and fold
   await phone.sidePanel.openAgent("Summarise the old report");
   assert.deepEqual(await said(phone), [["member", "The old report is about logins."]]);
   assert.deepEqual([(await phone.sessions.read()).about, (await phone.sessions.read()).canStop, await phone.composer.read()], ["Removed from the chat", false, undefined], "read, and nothing written there");
+  assert.equal((await phone.sessions.read()).task, "Summarise the old report");
   await phone.chat.back();
   await eventually(async () => assert.equal((await phone.composer.read()).hint, "Ask anything"));
 }));
@@ -180,7 +183,7 @@ test("SESS-3: a member goes by the title it was given with its task, never by a 
     }
   }, async ({ phone }) => {
     await phone.openChat("Panel");
-    await eventually(async () => assert.equal((await phone.sidePanel.button()).says, byApp("Side panel (2 running)", "Sessions, 2 running")));
+    await eventually(async () => assert.equal((await phone.sidePanel.button()).says, "Sessions, 2 running"));
     await phone.sidePanel.open();
     await eventually(async () => {
       const { agents } = await phone.sidePanel.read();
@@ -236,7 +239,7 @@ test("SESS-5: a member's question waits above the composer under its task's name
   const question = reply("drew-asks", 0.2, DREW, "Which shade of blue?", { pendingChoice: { id: "shade", title: "Shade", question: "Which shade of blue?", status: "pending", askedAt: minutesAgo(0.2), options: [{ id: "a", label: "Navy" }, { id: "b", label: "Sky" }] } });
   await hub.writeMessage("login", question);
   await hub.raiseChoice("login", question);
-  await eventually(async () => assert.deepEqual(await phone.askers(), [{ says: byApp(`${BUTTON} asks`, BUTTON), provider: "claude-code" }]));
+  await eventually(async () => assert.deepEqual(await phone.askers(), [{ says: BUTTON, provider: "claude-code" }]));
   assert.deepEqual((await phone.cards.read("Which shade of blue?")).answers.slice(0, 2).map(({ label }) => label), ["Navy", "Sky"]);
 
   await phone.notifications.tap({ chat: "login", message: "taylor-reply" });
@@ -270,7 +273,7 @@ test("SESS-6: what the main session answers a member is a Replied row on the mai
   await eventually(async () => {
     // In the new app, as on the computer, the answer still being written stays the last.
     const rows = await replied();
-    const { title, status, result, time } = byApp(rows.at(-1), rows.at(-2));
+    const { title, status, result, time } = rows.at(-2);
     assert.deepEqual([title, status, result, time], [BUTTON, "done", "Use the darker shade.", "6s"]);
   });
   assert.doesNotMatch(await phone.words(), /palette changed/, "its first line only");
@@ -319,8 +322,8 @@ test("SESS-6: a turn that answers a member shows its words, its steps and its ca
     await phone.openChat("Replied");
     await phone.chat.says("Use the darker one.");
     const partsOf = async (words) => (await phone.replies.read(words)).parts;
-    await eventually(async () => assert.deepEqual(await partsOf(), [["words", looking], ["steps", "1 step"], ["words", asking], ["card", byApp("Size", "Pick a size")], ["replied", "Use the darker one."]]));
-    assert.deepEqual(await partsOf(answer), [["words", found], ["steps", "Read 1 file, ran 1 shell command"], ["card", byApp("Shade", "Pick a shade")], ["replied", answer]]);
+    await eventually(async () => assert.deepEqual(await partsOf(), [["words", looking], ["steps", "1 step"], ["words", asking], ["card", "Pick a size"], ["replied", "Use the darker one."]]));
+    assert.deepEqual(await partsOf(answer), [["words", found], ["steps", "Read 1 file, ran 1 shell command"], ["card", "Pick a shade"], ["replied", answer]]);
     assert.deepEqual(await partsOf("It is not one of ours."), [["words", "It is not one of ours."]], "it answers her: whole, and no Replied row");
     assert.deepEqual(await partsOf("Looking."), [["replied", "Looking."]], "what it had said to the member before");
     assert.deepEqual(await partsOf("Listed 1 directory"), [["steps", "Listed 1 directory"]]);
@@ -329,12 +332,13 @@ test("SESS-6: a turn that answers a member shows its words, its steps and its ca
 });
 
 test("SESS-7: the running Accord is one quiet line above the composer and opens a screen of its own", () => onLoginPage(async ({ phone }) => {
-  assert.match((await phone.accord.pinned()).says, byApp(/^Button colour · Drafts/, /^Button colour\W+Drafts/));
+  assert.match((await phone.accord.pinned()).says, /^Button colour\W+Drafts/);
   await phone.accord.open();
   assert.equal(await phone.chat.title(), "Accord");
   const says = await phone.accord.read();
   assert.match(says, /Button colour/);
   assert.doesNotMatch(says, /@[A-Za-z]/, "its members by their tasks");
+  assert.equal((await phone.accord.stages()).length, 4, "how far it is");
   await phone.chat.back();
   await phone.chat.says("Rome.");
 }));

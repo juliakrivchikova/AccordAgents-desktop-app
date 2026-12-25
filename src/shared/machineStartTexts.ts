@@ -4,7 +4,6 @@
  * D1–D4). Impersonal, as every machine text (the User, 2026-12-19). A copy
  * that tries to start while its machine runs is refused, and nobody is told
  * (the User, 2026-12-20).
- * The phone app reads them through mobileSharedRules.ts.
  */
 
 /** A machine's name in a title, so it does not read as a person's. */

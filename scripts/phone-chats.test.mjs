@@ -1,12 +1,12 @@
 /**
  * The list of chats of the new phone app in a real browser: what she reads
  * keeps its place while chats come, go and move around it, and a server that is
- * not reached is said at once. Runs on dist/phone.
+ * not reached is said at once.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium, webkit } from "playwright";
-import { member, phoneRoot, serveMobileShell, sleep, startMobileHub } from "./mobile-hub-fixture.mjs";
+import { member, serveMobileShell, sleep, startMobileHub } from "./mobile-hub-fixture.mjs";
 
 const DREW = member("drew");
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -15,7 +15,7 @@ const LIST = "section:not([inert]) .phone-scroll";
 
 const withChats = async (engine, run) => {
   const hub = await startMobileHub();
-  const site = await serveMobileShell({ hubOrigins: [hub.base], root: () => phoneRoot });
+  const site = await serveMobileShell({ hubOrigins: [hub.base] });
   const browser = await engine.launch();
   try {
     for (let n = 1; n <= 30; n += 1) {

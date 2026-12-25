@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isOldPhoneFile, phoneSourceFolders } from "./phone-source.mjs";
 
 const root = process.cwd();
 const rendererRoot = path.join(root, "src", "renderer");
@@ -37,7 +36,7 @@ if (fs.existsSync(appViewsFile)) {
 const desktop = { definitions: new Set(), usages: [] };
 const phone = { definitions: new Set(), usages: [] };
 scan(rendererRoot, desktop);
-for (const folder of phoneSourceFolders(root)) scan(folder, phone);
+scan(path.join(root, "src", "mobile"), phone);
 for (const file of [themeFile, path.join(rendererRoot, "styles", "motion.css")]) collectCustomProperties(file, fs.readFileSync(file, "utf8"), phone);
 validateCssVariables(desktop);
 validateCssVariables(phone);
@@ -61,7 +60,7 @@ function scan(directory, app) {
       }
       continue;
     }
-    if (!entry.isFile() || isOldPhoneFile(root, filePath)) {
+    if (!entry.isFile()) {
       continue;
     }
     inspectFile(filePath, app);

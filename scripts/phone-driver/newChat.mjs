@@ -1,57 +1,150 @@
-/** New chat: the first message, its pictures, the project, and who takes it (members, or the main session's provider, model and effort). */
-export function newChat(page, { shows }) {
+/** New chat: the first message, its files, the project, and who takes it (members, or the main session's provider, model, effort and mode). */
+import { eventually } from "../phone-browser.mjs";
+
+export function newChat(page, { goToChats, shows, screen, closeLayer }) {
   page.teach({
-    picker: (see) => see.all(".new-chat-picker")[0],
-    offer: (see, name) => see.all("#new-chat-mention-menu .mobile-mention-option").find((node) => see.words(node.querySelector("strong") || node) === name),
-    pickerRow: (see, label) => see.all(".new-chat-option", see.picker()).find((row) => see.words(row.querySelector("strong")) === label || see.words(row) === label)
+    providerIn: (see, root) => ({ "Claude Code": "claude-code", Codex: "codex-cli", Antigravity: "gemini-cli", Grok: "grok-cli" })[see.all("[role=img]", root).map((node) => see.name(node))[0]],
+    /** Something under what she writes, or over it, says why the chat cannot start. */
+    saysWhyNot: (see) => see.all("[role=status], [role=alert]", see.front()).some((node) => !node.getAttribute("aria-label") && see.words(node)),
+    /** The rows a list has under its name, each as [caption, value, ...]. */
+    listed: (see, root) => [...(see.one("[role=group]", root)?.children ?? [])].filter((node) => see.shown(node)),
+    /** What the sheet of New chat is at: a "list", the "parts" of who takes the chat, one "part" of them opened, or a "question". */
+    listAt: (see) => {
+      const sheet = see.layer();
+      if (!sheet) return undefined;
+      const inside = Boolean(see.control("Back", sheet));
+      if (!see.one("[role=group]", sheet)) return "question";
+      if (inside) return "part";
+      return see.one("[role=group] button:not([aria-pressed]):not([role=checkbox])", sheet) ? "parts" : "list";
+    },
+    choicesHere: (see) => see.all("[role=group] :is(button[aria-pressed], [role=checkbox])", see.layer()).map((node) => {
+      const [label, ...about] = see.pieces(node);
+      return { node, label, about: about.join(" "), chosen: (node.getAttribute("aria-pressed") ?? node.getAttribute("aria-checked")) === "true", off: node.disabled };
+    }),
+    partRow: (see, caption) => see.all("[role=group] button", see.layer()).find((node) => see.pieces(node)[0] === caption)
   });
+
+  const listAt = () => page.run((see) => see.listAt());
+  const comesTo = (...wanted) => eventually(async () => {
+    const at = await listAt();
+    if (!wanted.includes(at)) throw new Error(`the sheet is at "${at}", not at "${wanted}"`);
+  });
+  const choicesHere = () => page.run((see) => see.choicesHere().map(({ node, ...choice }) => choice));
+  /** The provider, the model and the rest are rows of one sheet, and each opens its own list in it: to see them all a person opens one after the other. */
+  const backToParts = async () => {
+    if (await listAt() !== "part") return;
+    await page.tap((see) => see.control("Back", see.layer()));
+    await comesTo("parts");
+  };
+  const parts = () => page.run((see) => see.listed(see.layer()).map((row) => {
+    const [caption, value, ...about] = see.pieces(row);
+    const button = see.one("button", row);
+    const control = button ?? (row.matches("button") ? row : undefined);
+    return { caption, value, about: about.join(" "), ...(control?.getAttribute("role") === "switch" ? { on: control.getAttribute("aria-checked") === "true" } : {}), opens: Boolean(control) };
+  }));
+  const openPart = async (caption) => {
+    await page.tap((see, name) => see.partRow(name), caption);
+    await comesTo("part");
+  };
+  const allParts = async () => {
+    const all = [];
+    for (const { caption: under, value, about, on, opens } of await parts()) {
+      if (on !== undefined) all.push({ under, label: "Off", about: "", chosen: !on, off: false }, { under, label: "On", about: "", chosen: on, off: false });
+      else if (!opens) all.push({ under, label: value, about, chosen: true, off: false });
+      else {
+        await openPart(under);
+        all.push(...(await choicesHere()).map((choice) => ({ under, ...choice })));
+        await backToParts();
+      }
+    }
+    return all;
+  };
+  const tapHere = (label) => page.tap((see, name) => see.choicesHere().find((choice) => choice.label === name)?.node, label);
+  const chooseAmongParts = async (label) => {
+    for (const { caption, on, opens } of await parts()) {
+      if (on !== undefined && ["On", "Off"].includes(label)) return on === (label === "On") ? undefined : page.tap((see, name) => see.partRow(name), caption);
+      if (on !== undefined || !opens) continue;
+      await openPart(caption);
+      if ((await choicesHere()).some((choice) => choice.label === label)) {
+        await tapHere(label);
+        return comesTo("parts", "question");
+      }
+      await backToParts();
+    }
+    throw new Error(`nothing here is called "${label}"`);
+  };
+  const setupRow = (caption) => page.tap((see, name) => see.listed(see.front()).map((row) => see.one("button", row)).find((node) => node && (name ? see.pieces(node).includes(name) : see.providerIn(node))), caption);
 
   return {
     newChat: {
-      canStart: () => page.run((see) => Boolean(see.one("#new-chat-button"))),
-      /** From the bar under the chats or under a chat. */
+      canStart: () => page.run((see) => Boolean(see.control("New chat", see.one("nav", see.front()) ?? document.createElement("nav")))),
+      /** From the bar of a root screen: a chat is left first. */
       async open() {
-        await page.tap((see) => see.one("#new-chat-button"));
+        if (!["chats", "settings"].includes(await screen())) await goToChats();
+        await page.tap((see) => see.control("New chat", see.one("nav", see.front())));
         await shows("new chat");
       },
-      /** The screen as it stands: `note` above the card, the text, `project`, `members` or `model` as their chips say, whether it `canGo`. */
-      read: () => page.run((see) => (see.one("#new-chat-screen") ? {
-        note: see.words(see.one("#new-chat-note")), words: see.one("#new-chat-input").value, project: see.words(see.one("#new-chat-project-label")),
-        ...(see.one("#new-chat-members-button") ? { members: see.name(see.one("#new-chat-members-button")) } : {}),
-        ...(see.one("#new-chat-model-button") ? { model: see.words(see.one("#new-chat-model-label")), provider: see.provider(see.one("#new-chat-model-label")) } : {}),
-        attached: see.all("#new-chat-attachments .composer-attachment-chip").length, offers: see.all("#new-chat-mention-menu .mobile-mention-option").map((node) => see.words(node.querySelector("strong") || node)),
-        canGo: !see.one("#new-chat-start").disabled
-      } : undefined)),
-      type: (text) => page.write(text, (see) => see.one("#new-chat-input")),
-      pick: (offer) => page.tap((see, name) => see.all("#new-chat-mention-menu .mobile-mention-option").find((node) => see.words(node.querySelector("strong") || node) === name), offer),
-      attach: (...files) => page.pickFiles(files, (see) => see.one("#new-chat-attach")),
-      takeOff: (name) => page.tap((see, file) => see.control(`Remove ${file}`, document.querySelector("#new-chat-attachments")), name),
-      start: () => page.tap((see) => see.one("#new-chat-start")),
-      openProjects: () => page.tap((see) => see.one("#new-chat-project")),
-      openMembers: () => page.tap((see) => see.one("#new-chat-members-button")),
-      openModel: () => page.tap((see) => see.one("#new-chat-model-button")),
-      /** What the opened list offers, under its headings where it has them; undefined while none is open. */
-      choices: () => page.run((see) => {
-        const picker = see.picker();
-        let under = "";
-        return picker && see.all(".members-sheet-section, .new-chat-option", picker).flatMap((node) => {
-          if (node.matches(".members-sheet-section")) { under = see.words(node); return []; }
-          return [{ ...(under ? { under } : {}), label: see.words(node.querySelector("strong") || node), about: see.all(".members-sheet-role, .members-sheet-location", node).map((part) => see.words(part)).join(" "), chosen: node.getAttribute("aria-pressed") === "true", off: node.getAttribute("aria-disabled") === "true" || node.dataset.unavailable === "1" }];
-        });
-      }),
-      choose: (label) => page.tap((see, name) => see.pickerRow(name), label),
-      closeChoices: () => page.tap((see) => see.one(".members-sheet-close", see.picker())),
-      /** What it asks before it takes a choice that matters, and the answers with what each does; undefined while it asks nothing. */
-      question: () => page.run((see) => {
-        const box = see.one(".new-chat-confirm");
-        return box && {
-          title: see.words(box.querySelector(".new-chat-confirm-title")), body: see.words(box.querySelector(".new-chat-confirm-body")),
-          answers: see.all(".new-chat-confirm-action", box).map((node) => ({ label: see.words(node.querySelector("span")), about: see.words(see.one(".new-chat-confirm-detail", node)) }))
+      /** The screen as it stands: `note` under what the chat starts with, the text, `project`, `members` or `model` as their rows say, whether it `canGo`. */
+      read: () => page.run((see) => {
+        const front = see.front();
+        if (front.getAttribute("aria-label") !== "New chat") return undefined;
+        const rows = see.listed(front);
+        const after = (caption) => rows.map((row) => see.pieces(row)).flatMap((said) => (said.includes(caption) ? [said.slice(said.indexOf(caption) + 1).join(" ")] : []))[0];
+        const lead = rows.find((row) => see.providerIn(row) && !see.pieces(row).includes("Members"));
+        const said = [...see.all("p", front), ...see.all("[role=alert], [role=status]", front).filter((node) => !node.getAttribute("aria-label"))].map((node) => see.words(node));
+        return {
+          // How the chat will run ("Permissions: Ask for approval, on this computer") is no news.
+          note: said.filter((words) => words && !/^[^:]+: .+, on .+$/.test(words)).join(" "),
+          words: see.one("textarea", front).value, project: after("Project") ?? "",
+          ...(after("Members") === undefined ? {} : { members: `Members: ${after("Members")}` }),
+          ...(lead ? { model: see.pieces(lead).slice(1).join(" "), provider: see.providerIn(lead) } : {}),
+          attached: see.files(front).length, offers: see.offers().map(({ name }) => name),
+          canGo: !see.control("Start chat", front).disabled
         };
       }),
-      answer: (label) => page.tap((see, name) => see.all(".new-chat-confirm-action").find((node) => see.words(node.querySelector("span")) === name), label),
+      type: (text) => page.write(text, (see) => see.one("textarea", see.front())),
+      pick: (offer) => page.tap((see, name) => see.offer(name), offer),
+      attach: (...files) => page.pickFiles(files, (see) => see.control("Attach files", see.front())),
+      takeOff: (name) => page.tap((see, file) => see.control(`Remove ${file}`, see.front()), name),
+      /** Taps Start chat; while it is off with its reason beside it there is nothing to tap. */
+      async start() {
+        const isOff = await eventually(() => page.run((see) => {
+          if (!see.control("Start chat", see.front()).disabled) return false;
+          if (!see.saysWhyNot()) throw new Error("Start chat is off without a reason");
+          return true;
+        }));
+        if (!isOff) await page.tap((see) => see.control("Start chat", see.front()));
+      },
+      openProjects: async () => { await setupRow("Project"); await comesTo("list"); },
+      openMembers: async () => { await setupRow("Members"); await comesTo("list"); },
+      openModel: async () => { await setupRow(); await comesTo("parts"); },
+      /** What the opened list offers, under its headings where it has them; undefined while none is open. */
+      async choices() {
+        await backToParts();
+        const at = await listAt();
+        if (!at) return undefined;
+        return at === "question" ? [] : at === "parts" ? allParts() : choicesHere();
+      },
+      async choose(label) {
+        await backToParts();
+        return await listAt() === "parts" ? chooseAmongParts(label) : tapHere(label);
+      },
+      closeChoices: closeLayer,
+      /** What it asks before it takes a choice that matters, and the answers with what each does; undefined while it asks nothing. */
+      question: () => page.run((see) => {
+        const sheet = see.layer();
+        if (see.listAt() !== "question") return undefined;
+        return {
+          title: see.words(see.one("h2", sheet)), body: see.words(see.one("p", sheet)),
+          answers: see.all("button", sheet).filter((node) => !["Back", "Close"].includes(see.name(node))).map((node) => { const [label, ...about] = see.pieces(node); return { label, about: about.join(" ") }; })
+        };
+      }),
+      async answer(label) {
+        await page.tap((see, name) => see.all("button", see.layer()).find((node) => see.pieces(node)[0] === name), label);
+        await comesTo("part", "parts");
+      },
       /** Whether the text field has the keyboard. */
-      writing: () => page.run((see) => document.activeElement === see.one("#new-chat-input")),
+      writing: () => page.run((see) => document.activeElement === see.one("textarea", see.front())),
       /** Whether a finger would find this member among the offered ones without scrolling to it. */
       offerInSight: (name) => page.run((see, handle) => {
         const node = see.offer(handle);

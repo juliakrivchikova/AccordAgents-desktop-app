@@ -37,7 +37,7 @@ test("what fails again and again is one row that stays where it was, and pushes 
   assert.deepEqual(await afterStart(), expected);
 });
 
-test("the tries today's app wrote one by one are one row too", async () => {
+test("the tries the old app wrote one by one are one row too", async () => {
   const database = memoryDatabase();
   const one = { kind: "message.created", conversationId: "chat-1", ...UNREACHED } as const;
   await database.write(["sendFailures"], (transaction) => {

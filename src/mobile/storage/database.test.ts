@@ -12,6 +12,23 @@ test("a database that never answers is given up on after two minutes", async (t)
   assert.equal(ended, "given up");
 });
 
+test("beside a database newer than its own the program uses what is there", async () => {
+  const asked: Array<number | undefined> = [];
+  const connection = { version: 99, objectStoreNames: { contains: () => true }, close: () => undefined, transaction: () => {
+    const transaction: { objectStore(): unknown; oncomplete?(): void } = { objectStore: () => ({ put: () => undefined }) };
+    setImmediate(() => transaction.oncomplete?.());
+    return transaction;
+  } };
+  const factory = { open: (_name: string, version?: number) => {
+    asked.push(version);
+    const request = { result: connection } as unknown as IDBOpenDBRequest;
+    queueMicrotask(() => request.onsuccess?.(new Event("success")));
+    return request;
+  } } as unknown as IDBFactory;
+  await openDatabase(factory, ["meta"]).write(["meta"], (kept) => kept.put("meta", { key: "chatTitles", titles: {} }));
+  assert.deepEqual(asked, [undefined]);
+});
+
 test("work that breaks off after its first record leaves nothing", async () => {
   let isAborted = false;
   const transaction = {

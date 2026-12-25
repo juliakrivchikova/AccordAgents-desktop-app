@@ -1639,7 +1639,7 @@ provider from its own, and a choice made there wins for that chat.
   reply ("@main cannot start on this computer: …").
 
 The placement rules are in `src/shared/mainSession.ts` and are the same on
-the desktop and on the phone (bundled through `mobileSharedRules.ts`).
+the desktop and on the phone.
 
 ## Fork to new chat
 

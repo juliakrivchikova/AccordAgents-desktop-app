@@ -28,11 +28,8 @@ const HISTORY = "history.state.where";
 let folder, site, profile, chrome, app;
 
 const buildParts = async (target) => {
-  const source = path.join(repoRoot, "src/mobile");
-  await build({ configFile: path.join(repoRoot, "vite.mobile.config.mts"), logLevel: "warn", build: { outDir: target, rollupOptions: { input: path.join(source, "page/parts.html") } } });
+  await build({ configFile: path.join(repoRoot, "vite.mobile.config.mts"), logLevel: "warn", build: { outDir: target, rollupOptions: { input: path.join(repoRoot, "src/mobile/parts.html") } } });
   await rename(path.join(target, "parts.html"), path.join(target, "index.html"));
-  await cp(path.join(source, "page/theme.js"), path.join(target, "theme.js"));
-  await cp(path.join(source, "_headers"), path.join(target, "_headers"));
   await cp(path.join(repoRoot, "src/renderer/assets/accordagents-mark.png"), path.join(target, "assets/accordagents-mark.png"));
 };
 

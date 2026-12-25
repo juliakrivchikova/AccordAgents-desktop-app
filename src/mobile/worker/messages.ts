@@ -7,7 +7,7 @@ export interface NoticeTarget {
 
 /**
  * What the push worker tells an open page. The worker takes over pages that
- * have been open since before an update, today's app among them, so these
+ * have been open since before an update, the old app among them, so these
  * stay as they are.
  */
 export type WorkerMessage =

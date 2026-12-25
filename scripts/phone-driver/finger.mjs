@@ -1,33 +1,45 @@
-/** What a finger and an eye find on a screen of today's page: the bar under a chat, its heading, a card's request with its lines. */
+/** What a finger and an eye find on a screen of the new app: the bar of the root screens, the headings. */
 import { anyScreen } from "./anyScreen.mjs";
 
-export function finger(page) {
-  page.teach({ composer: (see) => see.one("#composer-form") });
-
+export function finger(page, { request }) {
+  const screen = anyScreen(page);
   return {
-    ...anyScreen(page),
-
-    requests: {
-      /** What a CLI's card shows of all it asks for, line by line as it stands there; "" where it shows no more than its title. */
-      read: (about) => page.run((see, words) => see.one(".control-card-details", see.card(words))?.innerText ?? "", about)
+    ...screen,
+    fit: {
+      ...screen.fit,
+      /** Whether all of the composer is in sight with nothing over it, once she is done with a request. */
+      async composerFree() {
+        await request.aside();
+        return screen.fit.composerFree();
+      },
+      /** Controls of a request that lie over one another on its sheet, by what they say. */
+      overlaps: (about) => request.look(about, (see) => {
+        const controls = see.all("button, textarea, input", see.sheet()).map((node) => ({ says: see.name(node), box: node.getBoundingClientRect() }));
+        const over = (one, other) => one.left < other.right - 1 && other.left < one.right - 1 && one.top < other.bottom - 1 && other.top < one.bottom - 1;
+        return controls.flatMap(({ says, box }, at) => controls.slice(at + 1).filter((other) => over(box, other.box)).map((other) => `${says} / ${other.says}`));
+      }),
+      /** How much of the screen's height is taken by what waits above the composer, from 0 to 1. */
+      waitingShare: () => page.run((see) => {
+        const boxes = [...see.waitingCards(), see.firstRequest(), see.lastAnswer()].filter(Boolean).map((node) => node.getBoundingClientRect());
+        return boxes.length ? (Math.max(...boxes.map(({ bottom }) => bottom)) - Math.min(...boxes.map(({ top }) => top))) / innerHeight : 0;
+      })
     },
 
     bar: {
-      /** The bar that leads to Chats and Settings: what it offers and, in a chat, whether it stands clear under the composer. Undefined while it has stepped aside. */
+      /** The bar that leads to Chats and Settings: what it offers. Undefined on a screen that has none. */
       read: () => page.run((see) => {
-        const bar = see.one("#home-dock");
-        const composer = see.one("#composer-form");
-        return bar && { offers: see.all("button", bar).map((node) => see.name(node)), ...(composer ? { underComposer: bar.getBoundingClientRect().top >= composer.getBoundingClientRect().bottom - 1 } : {}) };
+        const bar = see.one("nav", see.front());
+        return bar && { offers: see.all("button", bar).map((node) => see.name(node)) };
       })
     },
 
     headings: {
-      /** From now on every heading an open chat gets is kept, however short it stands. Gives the function that tells them, the one of now first. */
+      /** From now on every heading the screen in front gets is kept, however short it stands. Gives the function that tells them, the one of now first. */
       async watch() {
         await page.run((see) => {
-          const heading = document.querySelector("#chat-title");
-          globalThis.headingsSeen = [see.words(heading)];
-          new MutationObserver(() => { globalThis.headingsSeen.push(see.words(heading)); }).observe(heading, { childList: true, characterData: true, subtree: true });
+          const said = () => see.words(see.one("h1", see.front()));
+          globalThis.headingsSeen = [said()];
+          new MutationObserver(() => { globalThis.headingsSeen.push(said()); }).observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["inert"] });
         });
         return () => page.run(() => globalThis.headingsSeen);
       }

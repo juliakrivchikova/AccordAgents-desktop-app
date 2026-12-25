@@ -198,27 +198,25 @@ save, and push a snapshot through `onConversationSnapshot`.
 
 ## The phone app
 
-`src/mobile/app/` holds its modules, `src/mobile/styles/` its styles;
-`scripts/build-mobile-shell.mjs` puts them into the two files the phone loads,
-`mobile-app.js` and `mobile-app.css`. A variable that several modules write is a
-property of its module's `…State` object. Styles override each other in the
-order the build script lists them.
-
-Its successor in TypeScript stands beside it in `src/mobile` until it replaces
-it. `npm run build:phone` puts it into `dist/phone`: the page by Vite
-(`vite.mobile.config.mts`), the push worker by esbuild, with the page's built
-files listed in the worker for a start without a connection.
+It stands in `src/mobile`. `npm run build:mobile` (`scripts/build-phone.mjs`)
+puts it into `dist/mobile`: the page by Vite (`vite.mobile.config.mts`), the push
+worker by esbuild, with the page's built files listed in the worker for a start
+without a connection. The page is `index.html`, the worker starts in
+`service-worker.js`, where a stable release reads the version from the history,
+so that file stays at this path. What ships as it is, the site's headers among
+it, is in `public/`.
 
 - `protocol/`: what the phone asks of the server and how each answer is read.
   A field, a kind or a row this app does not know never breaks the rest.
 - `storage/`: the database, described once for the page and the worker, and what
-  is kept in localStorage. Names and shapes are the ones on phones today.
+  is kept in localStorage. Names and shapes are the ones the app before this
+  one, in plain JS, left on phones.
 - `queue/`: everything the User does on the phone, one builder for each
   operation, kept on the phone until the server answers; and the send log.
 - `data/`: what the server said and what is being written now, the unread marks
   and the drafts. `phone.ts` puts it all together; a screen gets a `Phone`.
-  `way-back.ts` writes the marks today's app keeps beside its queue, for a
-  return to that app.
+  `way-back.ts` writes the marks the old app keeps beside its queue, for a
+  return to it.
 - `view/`: pure functions from that data to what a screen draws.
 - `app/`: where the User is and how she gets there. `places.ts` names every
   screen and everything that opens over one; `history.ts` keeps an entry of the
@@ -239,10 +237,12 @@ To see every part of the kit without data, run
 `scripts/phone-app.test.mjs` builds that page and drives it.
 
 `npm run test:phone-rules` runs the tests that need no browser. `npm run
-test:phone` builds everything and also runs it over a phone left by today's app,
-against a real hub, rehearses the update, the way back and the update again in
-Chromium and WebKit, and runs it against the servers of earlier releases, built
-from their tags.
+test:phone` builds everything and also runs it over a phone left by the old app,
+which `scripts/old-phone-app.mjs` builds from the history, against a real hub,
+rehearses the update, the way back and the update again in Chromium and WebKit,
+and runs it against the servers of earlier releases, built from their tags.
+It needs the whole history with its tags, and both engines of Playwright
+(`npx playwright install webkit chromium`).
 
 ## Tests and guards
 

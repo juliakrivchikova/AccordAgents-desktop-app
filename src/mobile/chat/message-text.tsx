@@ -79,11 +79,11 @@ interface WayProps {
   children: ReactNode;
 }
 
-/** A way inside the app, in the middle of a text. */
+/** A way inside the app, in the middle of a text and copied with it. */
 const Way = ({ to, icon: Mark, start, children }: WayProps): JSX.Element => {
   const nav = useNav();
   return (
-    <button type="button" className="phone-way" onClick={() => nav.go(to)}>
+    <button type="button" className="phone-way select-text" onClick={() => nav.go(to)}>
       {Mark && <Mark size={16} aria-hidden />}{start}{children}
     </button>
   );

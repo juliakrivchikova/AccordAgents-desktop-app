@@ -7,7 +7,7 @@ export const LinkedText = ({ text, chatId }: { text: string; chatId: string }): 
   return (
     <>
       {artifactTextPieces(text).map((piece, index) => "artifactId" in piece
-        ? <button key={index} type="button" className="inline text-start text-ui-link underline wrap-anywhere" onClick={() => nav.go({ kind: "document", chatId, documentId: piece.artifactId })}>{piece.label ?? "document"}</button>
+        ? <button key={index} type="button" className="inline select-text text-start text-ui-link underline wrap-anywhere" onClick={() => nav.go({ kind: "document", chatId, documentId: piece.artifactId })}>{piece.label ?? "document"}</button>
         : piece.text)}
     </>
   );
