@@ -8,7 +8,7 @@ import { isOwed, type EntryKind, type NewEntry, type QueueEntry } from "./entry"
 const KEPT = 200;
 const TEXT_MAX_CHARS = 80;
 
-/** One attempt that did not get through, as today's app keeps it. */
+/** One attempt that did not get through, as the old app keeps it. */
 export interface SendFailure {
   /** Given by the database as it is written. */
   id?: number;

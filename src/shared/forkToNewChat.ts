@@ -14,8 +14,7 @@
 //
 // Shared so the desktop's menus and the phone's say why it is not offered
 // with the same words the service refuses it with, and so the phone makes the
-// new chat's main session as the computer does (bundled for the phone through
-// mobileSharedRules.ts).
+// new chat's main session as the computer does.
 
 import { inCliOwnMode } from "./chatAccessModes";
 import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "./appMcpToolContracts/toolNames";

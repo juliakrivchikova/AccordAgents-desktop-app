@@ -17,8 +17,8 @@
 //     session gave and a "Replied" row for each of its answers to a member);
 //     each other member's whole session is in the right panel.
 //
-// These rules are shared so the desktop and the phone (mobileSharedRules.ts)
-// put every message in the same place.
+// These rules are shared so the desktop and the phone put every
+// message in the same place.
 
 import { noticedParticipantId } from "./serverNotices";
 import type {

@@ -1,7 +1,6 @@
 /**
  * One of the User's devices talking to her server with nothing but WebCrypto
- * and fetch: the phone's app and its service worker (bundled by
- * scripts/build-mobile-shell.mjs as `AccordHubClient`). Every request is
+ * and fetch: the phone's app and its service worker. Every request is
  * signed with the same bytes the desktop signs (hubRequestSigningText), so
  * the server checks a phone's request exactly as it checks the desktop's.
  * What the phone writes travels as the server's operations (Д1, Д10): no

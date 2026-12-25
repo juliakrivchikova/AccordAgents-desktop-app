@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isOldPhoneFile, phoneSourceFolders } from "./phone-source.mjs";
 
 const root = process.cwd();
 const rendererRoot = path.join(root, "src", "renderer");
@@ -35,7 +34,7 @@ if (fs.existsSync(appViewsFile)) {
   violations.push(`${relative(appViewsFile)}: legacy app-views.css must not exist`);
 }
 
-for (const folder of [rendererRoot, ...phoneSourceFolders(root)]) scan(folder);
+for (const folder of [rendererRoot, path.join(root, "src", "mobile")]) scan(folder);
 validateCssVariables();
 
 if (violations.length > 0) {
@@ -57,7 +56,7 @@ function scan(directory) {
       }
       continue;
     }
-    if (!entry.isFile() || isOldPhoneFile(root, filePath)) {
+    if (!entry.isFile()) {
       continue;
     }
     inspectFile(filePath);

@@ -104,7 +104,7 @@ const written = (
 
 export const hasFiles = <Entry extends NewEntry>(entry: Entry): entry is OfKind<Entry, "message.created"> => entry.kind === "message.created" && Boolean(entry.payload.attachments?.length);
 
-/** The operation an entry is, also for one today's app wrote without it. `handles` and `files` belong to a message. */
+/** The operation an entry is, also for one the old app wrote without it. `handles` and `files` belong to a message. */
 export const operationOf = (entry: NewEntry, handles: readonly string[] = [], files?: UploadedFiles): HubOp => {
   const base = { opId: entry.eventId, conversationId: entry.conversationId };
   switch (entry.kind) {
