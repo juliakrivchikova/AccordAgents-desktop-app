@@ -224,7 +224,9 @@ files listed in the worker for a start without a connection.
 
 `npm run test:phone-rules` runs the tests that need no browser. `npm run
 test:phone` builds everything and also runs it over a phone left by today's app,
-against a real hub.
+against a real hub, rehearses the update, the way back and the update again in
+Chromium and WebKit, and runs it against the servers of earlier releases, built
+from their tags.
 
 ## Tests and guards
 

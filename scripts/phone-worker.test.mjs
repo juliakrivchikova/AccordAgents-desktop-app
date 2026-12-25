@@ -113,8 +113,9 @@ test("the new worker takes over, opens the app offline and shows what a push is 
     assert.deepEqual(await app.evaluate("refused"), []);
     assert.equal(await app.evaluate(`fetch("/assets/of-another-build.js").then((response) => response.status)`), 404);
     await site.close();
-    await app.send("Page.navigate", { url: `${site.origin}/?open=conv-a` });
-    await app.waitFor(`location.search === "?open=conv-a" && Boolean(${script}) && import(${script}).then(() => true)`, "the page and its script come from the phone");
+    // The address is used once and leaves the bar. The chat it opens is not the one the next push is about: that one has to stay unread.
+    await app.send("Page.navigate", { url: `${site.origin}/?open=conv-b` });
+    await app.waitFor(`Boolean(${script}) && import(${script}).then(() => true)`, "the page and its script come from the phone");
   });
 
   await t.test("a push while the server is slow still shows something, and names the chat once it can", async () => {
