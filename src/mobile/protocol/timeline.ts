@@ -2,6 +2,7 @@ import type {
   MobileInterimPost, MobileTaskBatch, MobileTaskItem, MobileTimelineAttachment, MobileTimelineEvent, MobileTimelineTurn
 } from "../../main/services/mobileTimeline";
 import type { PhoneLiveOrder, PhoneLivePiece, PhoneWorkedPiece } from "../../shared/liveReplyOrder";
+import { runningReplyText } from "../../shared/runningReply";
 import type { PhoneActivityRow } from "../../shared/sessionsActivity";
 import type { ChatTurnFinishedNoteMetadata } from "../../shared/types";
 import type { UrgentAlertCall, UrgentAlertView } from "../../shared/urgentAlerts";
@@ -155,9 +156,9 @@ const hasSubstance = (event: TimelineEvent): boolean => Boolean(
   (event.hidden && event.status !== "pending") || (event.turnContinues && event.activity?.length)
 );
 
-/** A page has no mark for an answer without words, only this line in place of them (mobileTimeline.ts pendingParticipantContent). */
+/** A page has no mark for an answer without words, only this line in place of them. */
 const isStandIn = ({ status, content, participantLabel }: TimelineEvent): boolean =>
-  status === "pending" && (content === "Running..." || content === `${participantLabel} is running...`);
+  status === "pending" && (content === runningReplyText() || content === runningReplyText(participantLabel));
 
 export const readEvent: Reader<TimelineEvent> = (value) => {
   const event = readEventFields(value);

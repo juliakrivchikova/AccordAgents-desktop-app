@@ -1,6 +1,7 @@
 import type { MachineStartRequestView } from "../../shared/machineDiskKey";
 import { failureOf } from "../protocol/failures";
 import type { Server } from "../protocol/server";
+import { onForeground } from "./foreground";
 import { createStore, type ReadableStore } from "./store";
 import { onWorkerMessage } from "./worker";
 
@@ -55,14 +56,14 @@ export const createMachineStarts = (deps: { server: Pick<Server, "machineStarts"
     start: () => {
       const again = (): void => void read();
       const timer = setInterval(again, POLL_MS);
-      document.addEventListener("visibilitychange", again);
+      const stopForeground = onForeground(again);
       const stopHearing = onWorkerMessage(({ type }) => {
         if (type === "accord-machine-starts" || type === "accord-open-machine-starts") again();
       });
       again();
       return () => {
         clearInterval(timer);
-        document.removeEventListener("visibilitychange", again);
+        stopForeground();
         stopHearing();
       };
     }

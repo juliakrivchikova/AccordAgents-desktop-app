@@ -24,7 +24,7 @@ import { SidebarNavItem } from "./sidebar-nav-item";
 import { MachinesMark } from "./machines-mark";
 import { updateSidebarSections, useSidebarSections, withKeyToggled } from "./sidebar-sections";
 import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-search-shortcut";
-import { formatCompactRelativeTime } from "../../app/compact-relative-time";
+import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { chatActivityIso } from "../../../shared/chatLastMessage";
 import { isMacPlatform } from "../../lib/platform";
 

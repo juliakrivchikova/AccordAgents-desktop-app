@@ -146,6 +146,24 @@ test("the list is kept together with the moment it was asked for", async () => {
   assert.ok(data.list.get().askedAt);
 });
 
+test("a chat and a list that say the same as before are not written again", async () => {
+  const local = memoryLocal();
+  const database = memoryDatabase();
+  const written: string[] = [];
+  const { data, reply } = open({ ...local, write: (name, value) => { written.push(name); return local.write(name, value); } }, undefined, {
+    ...database, write: (stores, work) => { written.push(...stores); return database.write(stores, work); }
+  });
+  const read = async (...events: TimelineEvent[]): Promise<string[]> => {
+    data.readList();
+    await reply("list", [chat("c", { snippet: events.at(-1)?.id })]);
+    void data.readNewest("c");
+    await reply("c", { events } satisfies PageAnswer);
+    return written.splice(0);
+  };
+  assert.deepEqual([await read(answer("m1", 1)), await read(answer("m1", 1)), await read(answer("m1", 1), answer("m2", 2))],
+    [["chatList", "chatListAt", "pages"], ["chatListAt"], ["chatList", "chatListAt", "pages"]]);
+});
+
 test("what comes after the app was closed is not kept: the phone may have another server by then", async () => {
   const local = memoryLocal();
   const database = memoryDatabase();

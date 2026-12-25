@@ -71,7 +71,7 @@ test("a member an older server names by its handle alone is known by its message
   assert.deepEqual(rows.map(({ member: { id, displayName, kind }, status, opens }) => [id, displayName, kind, status, opens?.messageId]), [["p-lead", "@Lead", undefined, "running", "lead-1"], ["worker", "@worker", undefined, "idle", undefined]]);
 });
 
-const LED = chat([member("main"), member("drew"), member("taylor")], { mainSessionParticipantId: "p-main", chatView: "sessions" });
+const LED = chat([member("main"), member("drew"), member("taylor")], { mainSessionParticipantId: "p-main" });
 const sessions = (rows: Row[], entries: QueueEntry[] = [], cards: NonNullable<Chat["pendingCards"]> = [], of = LED): SessionRow[] => sessionRowsOf({ chat: of, rows, cards, entries }, "p-main", NOW);
 const WORK = [asks("main", "drew", 1, "running", { id: "one" }), asks("main", "taylor", 2, "answered", { id: "two" }), asks("main", "gone", 3, "answered", { id: "three" }), by("drew", 4, { status: "pending", runId: "run", sourceMessageId: "one" })];
 

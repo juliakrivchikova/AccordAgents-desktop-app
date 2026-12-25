@@ -1,5 +1,6 @@
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
+import { MOBILE_CHAT_LIST_LIMIT } from "../../shared/mobileChatRow";
 import { useNav } from "../app/nav";
 import { Body, useProblem } from "../app/screen";
 import { Button } from "../kit/button";
@@ -36,7 +37,7 @@ export const SearchScreen = (): JSX.Element => {
       <KeepPlace scroller={scroller} of={query}>
         <Body ref={scroller} onRefresh={refresh} refreshing={isRefreshing}>
           <div className={trouble ? "px-4 py-3" : "px-4 py-3 text-caption text-quiet compact:hidden"}>
-            {trouble || "Search includes titles, projects and previews from the 100 latest chats and pins."}
+            {trouble || `Search includes titles, projects and previews from the ${MOBILE_CHAT_LIST_LIMIT} latest chats and pins.`}
           </div>
           {listed.length === 0 ? <NoChats list={list} failure={failure} onRetry={refresh} />
             : found.length === 0 && <Empty icon={MagnifyingGlassIcon} title={`No matches for “${query.trim()}”`} note="Try a different title or project." />}

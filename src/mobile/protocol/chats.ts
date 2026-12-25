@@ -1,11 +1,11 @@
 import type { MobileChatListItem, MobileChatMember } from "../../main/services/mobileTimeline";
 import { readCard } from "./cards";
 import type { ChatParticipant } from "../../shared/types";
-import { asSent, list, moment, name, oneOf, or, providerKind, shape, words, yes, yesOrNo, type Reader } from "./read";
+import { asSent, list, moment, name, or, providerKind, shape, words, yes, yesOrNo, type Reader } from "./read";
 import { readEvent } from "./timeline";
 
-/** A chat as the list shows it: what the server says of one, whatever page of it the phone holds. */
-export type Chat = MobileChatListItem;
+/** A chat as the list shows it: what the server says of one, whatever page of it the phone holds. Which view it opens in follows from its main session. */
+export type Chat = Omit<MobileChatListItem, "chatView">;
 export type Member = MobileChatMember;
 
 const handle: Reader<string> = (value) => name(value)?.trim().replace(/^@/, "") || undefined;
@@ -53,8 +53,7 @@ export const readChat: Reader<Chat> = shape<Chat>({
   pinnedAt: moment,
   waitingChoice: yes,
   waitsForUser: yes,
-  mainSessionParticipantId: name,
-  chatView: oneOf("classic", "sessions")
+  mainSessionParticipantId: name
 });
 
 /** A member of a chat the server has not listed yet: one she has just started. */

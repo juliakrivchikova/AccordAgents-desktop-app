@@ -1,5 +1,6 @@
 import { SESSIONS_WORK_STATUS_LABELS, type SessionsWorkStatus } from "../../../shared/mainSessionView";
-import { formatWorkedDuration, useStreamingElapsedSeconds } from "./chat-worked-row";
+import { formatWorkedDuration } from "../../../shared/timeWords";
+import { useStreamingElapsedSeconds } from "./chat-worked-row";
 
 /** A running time that counts up every second, like a streaming reply's;
  *  nothing until it reaches `minSeconds`. */

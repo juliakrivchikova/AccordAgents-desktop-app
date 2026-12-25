@@ -2,6 +2,7 @@ import type { HubMachineStatus } from "../../shared/hubProtocol";
 import { normalizePhoneNumber } from "../../shared/urgentAlerts";
 import { AnswerError, failureOf, isUnreached } from "../protocol/failures";
 import type { Server } from "../protocol/server";
+import { onForeground } from "./foreground";
 import { createStore, keepSame, type ReadableStore } from "./store";
 
 const READ_EVERY_MS = 15_000;
@@ -65,12 +66,10 @@ export const createAccount = ({ server, isVisible, ofOneChat }: { server: Pick<S
     start: () => {
       readMachines();
       const timer = setInterval(readMachines, READ_EVERY_MS);
-      document.addEventListener("visibilitychange", readMachines);
-      window.addEventListener("online", readMachines);
+      const stopHearing = onForeground(readMachines);
       return () => {
         clearInterval(timer);
-        document.removeEventListener("visibilitychange", readMachines);
-        window.removeEventListener("online", readMachines);
+        stopHearing();
       };
     }
   };

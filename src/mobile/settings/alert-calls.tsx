@@ -3,6 +3,7 @@ import { ALERT_CALL_CONTACT_FILE_NAME, ALERT_CALL_CONTACT_MIME, ALERT_CALL_CONTA
 import { base64ToBytes } from "../../shared/hubDeviceClient";
 import { Button } from "../kit/button";
 import { Row } from "../kit/row";
+import { saveFile } from "../kit/save-file";
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
@@ -20,18 +21,9 @@ const makeContact = async (number: string): Promise<Contact> => {
   };
 };
 
-/** As a download: iOS opens a contact card as a contact, Android imports it. */
-const handOver = (file: File): void => {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(file);
-  link.download = file.name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-};
-
 /** Through the share sheet, where iOS has Save Image; else as a download. */
 const share = async (file: File): Promise<void> => {
-  if (!navigator.canShare?.({ files: [file] })) return handOver(file);
+  if (!navigator.canShare?.({ files: [file] })) return saveFile(file);
   try {
     await navigator.share({ files: [file] });
   } catch (error) {
@@ -39,7 +31,7 @@ const share = async (file: File): Promise<void> => {
     // She closed the sheet.
     if (name === "AbortError") return;
     if (name !== "NotAllowedError") throw error;
-    handOver(file);
+    saveFile(file);
   }
 };
 
@@ -59,7 +51,7 @@ export const AlertCalls = ({ number }: { number: string }): JSX.Element => {
     <Row title="Alert calls" value={<span dir="ltr" className="tabular-nums">{number}</span>} note={<>
       {ALERT_CALL_CONTACT_PHONE_HINT}
       <span className="mt-3 flex flex-wrap gap-2">
-        <Button disabled={!contact} onClick={() => handOver(contact!.card)}>Add to contacts</Button>
+        <Button disabled={!contact} onClick={() => saveFile(contact!.card)}>Add to contacts</Button>
         <Button disabled={!contact} onClick={saveLogo}>Save logo</Button>
       </span>
       {error && <span role="alert" className="mt-2 block text-ui-danger">{error}</span>}

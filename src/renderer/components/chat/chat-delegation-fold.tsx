@@ -8,7 +8,7 @@ import {
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "./chat-member-mark";
 import { ChatElapsed } from "./chat-task-card";
-import { formatWorkedDuration } from "./chat-worked-row";
+import { formatWorkedDuration } from "../../../shared/timeWords";
 
 /**
  * Every finished reply's "Worked for …" in the sessions view, T3 Code's quiet

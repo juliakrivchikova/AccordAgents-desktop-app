@@ -1,3 +1,4 @@
+import { HUB_UNKNOWN_OP_KIND, QUEUE_EDIT_TOO_LATE } from "../../shared/hubOps";
 import { userQueueOf } from "../../shared/waitingMessages";
 import { isKind, type NewEntry, type QueueEntry, type TurnName } from "../queue/entry";
 import { editQueued } from "../queue/operations";
@@ -18,7 +19,6 @@ export interface QueueEdit {
   isReleased?: true;
 }
 
-const TAKEN = "This message was already taken.";
 const TOO_LATE = "It was already taken as it was: copy your edit to send it again.";
 const SERVER_TOO_OLD = "Your server's program is older than this phone's: update it to edit queued messages here.";
 
@@ -31,7 +31,7 @@ export const editState = ({ editId, messageId, saved }: QueueEdit, rows: readonl
   const isTaken = saved === undefined && !userQueueOf(messagesOf(rows, [])).queued.has(messageId);
   if (!unsent && !isTaken && !states.includes("refused")) return saved !== undefined && (states.includes("saved") || row?.content.trim() === saved) ? "done" : "open";
   const reason = unsent ? unsent.lastError : answer?.reason;
-  return { refused: reason === "Unknown operation kind." ? SERVER_TOO_OLD : reason && reason !== TAKEN ? reason : TOO_LATE };
+  return { refused: reason === HUB_UNKNOWN_OP_KIND ? SERVER_TOO_OLD : reason && reason !== QUEUE_EDIT_TOO_LATE ? reason : TOO_LATE };
 };
 
 /** Its members go on: with the message as it was, unless she has saved. */

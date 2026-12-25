@@ -20,6 +20,8 @@ const messageOf = (row: Row, asks: boolean): ChatMessage => {
   const isLine = row.role === "system";
   // The rules read more of a phone's message than the desktop's type names.
   const metadata: ChatMessageMetadata & { answersMessageId?: string; deliveryTargets?: string[] } = {
+    threadId: row.threadId,
+    chatThreadRootId: row.threadRootId,
     hiddenFromTimeline: row.hidden,
     terminalReason: row.stopped ? "user-stopped" : undefined,
     turnContinues: row.turnContinues,

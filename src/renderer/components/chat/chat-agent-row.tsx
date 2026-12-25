@@ -8,7 +8,8 @@ import type { ChatParticipant } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import { ChatBackgroundTasksContext } from "./chat-roster-status";
 import { ChatEnvironmentPendingContext, ENVIRONMENT_PENDING_TITLE, environmentPendingText } from "./chat-environment-pending";
-import { formatWorkedDuration, useStreamingElapsedSeconds } from "./chat-worked-row";
+import { formatWorkedDuration } from "../../../shared/timeWords";
+import { useStreamingElapsedSeconds } from "./chat-worked-row";
 import { useMemberModelSummary, type MemberModelSummary } from "./use-member-model-summary";
 
 /** A duration as T3 Code's agent row says it: "5s", "8m", "1.5h", "12h"

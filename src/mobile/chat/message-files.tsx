@@ -6,6 +6,7 @@ import { base64ToBytes } from "../../shared/hubDeviceClient";
 import { useNav, usePhone } from "../app/nav";
 import type { Picture } from "../data/pictures";
 import { useStore } from "../data/store";
+import { saveFile } from "../kit/save-file";
 import type { Attachment } from "../protocol/timeline";
 import type { PendingFile } from "../queue/entry";
 import type { Row } from "../view/rows";
@@ -112,13 +113,6 @@ const usePicture = ({ file: { id }, chatId, messageId, place, sent }: FileProps,
 /** "1.2 MB", "34 KB". */
 const sizeOf = (bytes: number): string => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
 
-const save = (name: string, mimeType: string, dataBase64: string): void => {
-  const url = URL.createObjectURL(new Blob([new Uint8Array(base64ToBytes(dataBase64))], { type: mimeType }));
-  Object.assign(document.createElement("a"), { href: url, download: name }).click();
-  // The download reads it after the click.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-};
-
 /** A tap downloads it. What went wrong stands on it, and the next tap tries again. */
 const FileChip = ({ file, chatId, messageId, sent }: FileProps): JSX.Element => {
   const { server } = usePhone();
@@ -127,7 +121,7 @@ const FileChip = ({ file, chatId, messageId, sent }: FileProps): JSX.Element => 
     setState("reading");
     try {
       const answer = sent ?? await server.attachment(chatId, messageId, file.id);
-      if ("dataBase64" in answer) save(file.filename, file.mimeType, answer.dataBase64);
+      if ("dataBase64" in answer) saveFile(new File([base64ToBytes(answer.dataBase64)], file.filename, { type: file.mimeType }));
       setState("reason" in answer ? answer.reason : undefined);
     } catch {
       setState("unavailable");

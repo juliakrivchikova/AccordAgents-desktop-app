@@ -15,18 +15,12 @@ export interface Pictures {
   keep(id: string, url: string): void;
 }
 
-/** One can be megabytes: a chat of many would have iOS end the app. */
-const KEPT_MAX = 24;
 const PAUSES = { first: 5_000, longest: 60_000 };
 
 export const createPictures = (server: Pick<Server, "attachment">, connected: ReadableStore<boolean>): Pictures => {
   const held = createStore<Readonly<Record<string, Picture>>>({});
-  const { follow, isDrawn } = createFollows(connected, PAUSES);
-  const hold = (id: string, picture: Picture): void => {
-    const others = Object.entries(held.get()).filter(([other]) => other !== id);
-    const spare = others.map(([other]) => other).filter((other) => !isDrawn(other)).slice(0, Math.max(0, others.length + 1 - KEPT_MAX));
-    held.set(Object.fromEntries([...others.filter(([other]) => !spare.includes(other)), [id, picture]]));
-  };
+  const { follow, withOne } = createFollows(connected, PAUSES);
+  const hold = (id: string, picture: Picture): void => held.set(withOne(held.get(), id, picture));
   const isHeld = (id: string): boolean => {
     const picture = held.get()[id];
     return picture !== undefined && !("problem" in picture && picture.problem === "not-read");

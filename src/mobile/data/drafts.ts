@@ -1,6 +1,7 @@
 import type { PendingFile } from "../queue/entry";
 import type { ChatSkillMention } from "../../shared/types";
 import type { Database } from "../storage/database";
+import { createWrites } from "../storage/writes";
 import { createStore, type ReadableStore } from "./store";
 
 /** Where something is being typed. */
@@ -46,30 +47,16 @@ export interface Drafts {
 
 export const createDrafts = (database: Database): Drafts & { load(): Promise<void> } => {
   const all = createStore<Partial<Record<DraftPlace, Draft>>>({});
-  const unwritten = new Set<DraftPlace>();
-  let writing = false;
-
-  // One write at a time, always of what stands there now: a slow one never puts old words over new ones.
-  const write = async (): Promise<void> => {
-    if (writing) return;
-    writing = true;
-    while (unwritten.size > 0) {
-      const places = [...unwritten];
-      unwritten.clear();
-      await database.write(["drafts"], (transaction) => {
-        for (const place of places) {
-          const { files: _files, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
-          if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
-          else transaction.remove("drafts", place);
-        }
-      }).catch((error: unknown) => console.warn("A draft was not kept on this phone.", error));
+  const write = createWrites<DraftPlace>((places) => database.write(["drafts"], (transaction) => {
+    for (const place of places) {
+      const { files: _files, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
+      if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
+      else transaction.remove("drafts", place);
     }
-    writing = false;
-  };
+  }), "A draft was not kept on this phone.");
   const set = (place: DraftPlace, draft: Draft | undefined): void => {
     all.set({ ...all.get(), [place]: draft });
-    unwritten.add(place);
-    void write();
+    write(place);
   };
 
   return {

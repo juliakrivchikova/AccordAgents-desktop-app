@@ -1,10 +1,10 @@
+import { formatCompactRelativeTime } from "../../shared/timeWords";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { SignalMark } from "../kit/marks";
 import { Row } from "../kit/row";
 import { cardLabel } from "../view/cards";
 import { nextRequest, type ListedChat } from "../view/chats";
 import { namesIn } from "../view/names";
-import { shortAge } from "../view/time";
 import { useEnter } from "./use-chats";
 
 const NextRequest = ({ listed, now }: { listed: ListedChat; now: number }): JSX.Element => {
@@ -16,7 +16,7 @@ const NextRequest = ({ listed, now }: { listed: ListedChat; now: number }): JSX.
       caption={first && (
         <span className="flex justify-between gap-x-3 text-note text-ui-warning narrow:flex-wrap">
           <span dir="auto" className="min-w-0 max-w-full truncate font-medium">{cardLabel(first, namesIn(chat))}</span>
-          <time dateTime={first.createdAt} className="shrink-0">{shortAge(first.createdAt, now)}</time>
+          <time dateTime={first.createdAt} className="shrink-0">{formatCompactRelativeTime(first.createdAt, now)}</time>
         </span>
       )}
       title={<span dir="auto" className="line-clamp-1 narrow:line-clamp-2">{chat.title}</span>}

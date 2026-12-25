@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { CliImportThread } from "../../../shared/types";
-import { formatCompactRelativeTime } from "../../app/compact-relative-time";
+import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 import { newestCliThreadsInFolder, threadKey } from "./cli-import-groups";
 import { openCliImport, refreshCliImportList, useCliImportList, warmCliImportList } from "./cli-import-store";
