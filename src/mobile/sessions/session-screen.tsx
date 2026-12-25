@@ -87,7 +87,7 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
     <ChatNotes chatId={chatId} memberId={memberId}>
       <Header
         title={member.title}
-        detail={<span className="flex items-start gap-1.5">{member.kind && <span className="flex h-lh items-center"><ProviderMark provider={member.kind} size={14} /></span>}{state.detail}</span>}
+        detail={page?.archived ? "Archived" : <span className="flex items-start gap-1.5">{member.kind && <span className="flex h-lh items-center"><ProviderMark provider={member.kind} size={14} /></span>}{state.detail}</span>}
         failure={page && newest.state === "failed" && !isUnreached(newest.failure) ? { text: newest.failure.reason, onRetry: refresh } : undefined}
         menu={isHere ? { anchor: title, layer: "chat-menu" } : undefined}
         tools={<><SendLogButton /><MembersButton chat={chat} /></>}

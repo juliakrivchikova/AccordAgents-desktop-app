@@ -36,7 +36,7 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
   return (
     <RecordLine icon={<Mark size={16} role="img" aria-label={name} />} open={isOpen} onToggle={() => folds.toggle(card.id)} title={
       <>
-        {asked}
+        <span className={isOpen ? "whitespace-pre-wrap" : undefined}>{asked}</span>
         <span className="block truncate text-caption text-quiet">{[askerOf(card, chat, names), labelOf(outcome), clockOf(card.decidedAt ?? "")].filter(Boolean).join(", ")}</span>
       </>
     }>
@@ -53,7 +53,7 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
         {used?.questions?.map((question, index) => (
           <section key={question.id} className="grid gap-1">
             {question.header && <p className="text-caption text-quiet">{question.header}</p>}
-            {(index > 0 || question.question !== asked) && <h3 className="text-label">{question.question}</h3>}
+            {(index > 0 || question.question !== asked) && <h3 className="text-label whitespace-pre-wrap">{question.question}</h3>}
             <PickedOptions options={question.options} />
             {question.ownHidden && <p className="text-note text-ui-text-2">Hidden: a secret answer is not kept.</p>}
             {question.own && <Words label="Your answer" text={question.own} />}

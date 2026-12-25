@@ -19,12 +19,14 @@ const CASES = [
 ];
 for (const { name, answer, askedAt, expected } of CASES) test(name, () => assert.deepEqual(shown(withNewest(held, "c", answer, askedAt)), expected));
 
-test("used cards stay with the messages the newest page does not reach", () => {
+test("used cards stay with the messages the newest page does not reach, also past a hole", () => {
   const card = (id: string, sourceMessageId: string, more: Partial<Card> = {}): Card => ({ id, sourceMessageId, kind: "choice", conversationId: "c", title: "", summary: "", options: [], allowsCustomAnswer: true, allowsCancel: true, status: "answered", createdAt: "", ...more });
   const cards = [card("above", "2"), card("was open", "2", { status: "pending" }), card("being applied", "2", { waiting: true }), card("named", "2"), card("here", "4")];
   const next = withNewest({ ...held, cards }, "c", { events: events("3", "4"), before: "3", cards: [card("named", "2"), card("new", "4", { status: "pending" })] }, LATER);
   assert.deepEqual(next.cards.map((item) => item.id), ["above", "named", "new"]);
-  assert.deepEqual(withNewest({ ...held, cards }, "c", { events: events("7"), before: "7", cards: [] }, LATER).cards, []);
+  const past = withNewest({ ...held, cards }, "c", { events: events("7"), before: "7", cards: [] }, LATER);
+  assert.deepEqual([past.cards.map((item) => item.id), withEarlier(past, { events: events("2", "3") }, "7").cards], [["above", "named", "here"], past.cards]);
+  assert.deepEqual(withNewest({ ...held, cards }, "c", { events: events("7"), cards: [] }, LATER).cards, [], "the whole chat has those messages no more");
 });
 
 test("earlier messages join only the page they were asked for", () => {

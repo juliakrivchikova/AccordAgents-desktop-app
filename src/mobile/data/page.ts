@@ -24,8 +24,9 @@ export interface ChatPage {
  * The newest page replaces everything from its first message on. What is held
  * before that message stays if the message itself was held; if it was not,
  * something between them is missing, and the older part goes. The answer
- * names every card that waits, but of the used ones only its own messages':
- * those of the older part stay with it.
+ * names every card that waits, but of the used ones only its own messages',
+ * and an earlier page names none: those of other messages stay, for when she
+ * reads that far back.
  */
 export const withNewest = (held: ChatPage | undefined, conversationId: string, answer: PageAnswer, askedAt: string): ChatPage => {
   // An answer that was overtaken by a later one.
@@ -37,8 +38,8 @@ export const withNewest = (held: ChatPage | undefined, conversationId: string, a
   const events = [...older, ...answer.events];
   const before = joint >= 0 && held ? cursorFor(events, held) : answer.before;
   const named = new Set(answer.cards?.map((card) => card.id));
-  const olderIds = new Set<string | undefined>(older.map((event) => event.id));
-  const used = held?.cards.filter((card) => isUsed(card) && olderIds.has(card.sourceMessageId) && !named.has(card.id)) ?? [];
+  const answered = new Set(answer.events.map((event) => event.id));
+  const used = answer.before && held ? held.cards.filter((card) => isUsed(card) && card.sourceMessageId && !answered.has(card.sourceMessageId) && !named.has(card.id)) : [];
   return keepSame(held, {
     conversationId,
     events,

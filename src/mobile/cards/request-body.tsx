@@ -26,7 +26,7 @@ interface RequestBodyProps {
 /** What a request asks, everything of it to be read before it is answered. */
 export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): JSX.Element => (
   <>
-    {text.note && <p className="text-note text-ui-text-2">{text.note}</p>}
+    {text.note && <p className="text-note whitespace-pre-wrap text-ui-text-2">{text.note}</p>}
     {text.command && <Written {...text.command} copies />}
     {text.fields.map((field, index) => <Written key={index} {...field} />)}
     {text.after && <p className="text-note whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{text.after}</p>}
@@ -45,7 +45,7 @@ export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): 
         <ProgressBar value={card.meter.percentage} />
       </div>
     )}
-    {card.keeps && <p className="text-note text-ui-text-2 wrap-anywhere">{card.keeps.label} {card.keeps.text}</p>}
+    {card.keeps && <p className="text-note whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{card.keeps.label} {card.keeps.text}</p>}
     {card.chatScopeLabel && (
       <Options many label="For the rest of the chat">
         <Option title={card.chatScopeLabel} checked={draft?.chatScope === true} onSelect={() => onChange({ chatScope: !draft?.chatScope })} />

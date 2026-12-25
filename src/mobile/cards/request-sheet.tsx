@@ -51,7 +51,7 @@ export const RequestSheet = ({ id, chat, memberId, requests, reading }: RequestS
     requests.give(asked, given);
   };
   return (
-    <Sheet title={text.heading} reading={reading} fill={isOpen && asked.plan?.isPlan} start={member && <ProviderMark provider={member.kind} size={18} />}
+    <Sheet title={<span className="whitespace-pre-wrap">{text.heading}</span>} reading={reading} fill={isOpen && asked.plan?.isPlan} start={member && <ProviderMark provider={member.kind} size={18} />}
       footer={isOpen ? <Answers card={asked} draft={draft} names={names} onChange={change} onGive={give} /> : <BackToChat isInChat />}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         <Asker card={asked} chat={chat} memberId={memberId} names={names} heading={text.heading} />

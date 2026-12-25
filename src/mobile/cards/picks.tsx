@@ -65,7 +65,7 @@ const Group = ({ question: asked, pick, isChoice, isBegun, onChange }: GroupProp
         <div className="flex items-start gap-1">
           <div className="min-w-0 flex-1 py-2">
             {header && <p className="text-caption text-quiet">{header}</p>}
-            <h3 className="text-row">{question}</h3>
+            <h3 className="text-row whitespace-pre-wrap">{question}</h3>
             {many && <p className="text-caption text-quiet">Select all that apply</p>}
           </div>
           <IconButton icon={NotePencilIcon} label={`Note: ${question}`} weight={pick.note ? "fill" : "regular"} className="-me-3" disabled={!canNote}

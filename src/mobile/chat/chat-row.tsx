@@ -31,13 +31,15 @@ const MessageRow = ({ row, chat, inThread }: ChatRowProps): JSX.Element => {
   if (edit) return <QueueEditor key={edit.editId} edit={edit} chat={chat} />;
   if (note?.queued) return <QueuedMessage row={row} chat={chat} queued={note.queued} unknown={note.unknown} isOpen={hasActs} onToggle={() => setActs(!hasActs)} />;
   const isClassic = !chat.mainSessionParticipantId;
-  const hasThread = isClassic && !inThread && row.role !== "system" && row.status !== "pending" && !row.sending;
-  const open = hasThread ? (): void => nav.go({ kind: "thread", chatId: chat.id, rootId: row.threadRootId ?? row.id }) : undefined;
+  const toThread = (): void => nav.go({ kind: "thread", chatId: chat.id, rootId: row.threadRootId ?? row.id });
+  const hasThread = isClassic && !inThread && row.role !== "system" && !row.sending;
+  // A tap on an answer being written opens its steps.
+  const open = hasThread && row.status !== "pending" ? toThread : undefined;
   return (
     <div className="flex flex-col gap-1" onClick={open && ((event) => { if (isOnRow(event)) open(); })}>
       <Message row={row} chat={chat} attributed={isClassic} />
       <CardRow row={row} chat={chat} />
-      <UnderRow row={row} chat={chat} note={note} onOpen={open} />
+      <UnderRow row={row} chat={chat} note={note} onOpen={open ?? (hasThread && note?.replies ? toThread : undefined)} />
     </div>
   );
 };

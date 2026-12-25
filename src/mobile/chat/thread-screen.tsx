@@ -6,6 +6,7 @@ import { WaitingRequests } from "../cards/waiting-requests";
 import { Composer } from "../composer/composer";
 import { Button } from "../kit/button";
 import { Empty, Loading } from "../kit/status";
+import { MembersButton } from "../members/members-button";
 import { isUnreached } from "../protocol/failures";
 import { SendLogButton } from "../settings/send-log-button";
 import { chatRowsOf, isInThread } from "../view/timeline";
@@ -21,6 +22,7 @@ export const ThreadScreen = ({ chatId, rootId, messageId }: { chatId: string; ro
   const { chat, rows, apart, page, newest, earlier, isSeeking, refresh } = useOpenChat(chatId, rootId, messageId);
   const list = useRef<MessageListHandle>(null);
   const composer = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLDivElement>(null);
   const items = useMemo(() => chatRowsOf(rows, apart).filter((row) => isInThread(row, rootId)), [rows, apart, rootId]);
   const hasSessions = chat?.mainSessionParticipantId !== undefined;
   const isWhole = [rootId, messageId ?? rootId].every((id) => rows.some((row) => row.id === id));
@@ -44,7 +46,7 @@ export const ThreadScreen = ({ chatId, rootId, messageId }: { chatId: string; ro
   }
   return (
     <ChatNotes chatId={chatId} inThread>
-      <Header title="Thread" detail={chat.title} tools={<SendLogButton />}
+      <Header title="Thread" detail={page?.archived ? "Archived" : chat.title} menu={{ anchor: title, layer: "members" }} tools={<><SendLogButton /><MembersButton chat={chat} /></>}
         failure={failed && !(isWhole && isUnreached(failed)) ? { text: failed.reason, onRetry: failed.retry } : undefined} />
       <MessageList items={items} keyOf={(row) => row.id} draw={(row) => <ChatRow row={row} chat={chat} inThread />} whole landOn={messageId} onRefresh={refresh} handle={list} />
       {items.length === 1 && items[0]!.id === rootId && (
