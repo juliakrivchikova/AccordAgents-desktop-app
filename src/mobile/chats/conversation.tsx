@@ -13,8 +13,9 @@ import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
 import { pinChat } from "../queue/operations";
 import { cardLabel } from "../view/cards";
-import { previewOf, shortAge, signalOf, type ListedChat } from "../view/chats";
+import { previewOf, signalOf, type ListedChat } from "../view/chats";
 import { namesIn } from "../view/names";
+import { shortAge } from "../view/time";
 import { useEnter } from "./use-chats";
 
 interface ConversationProps {

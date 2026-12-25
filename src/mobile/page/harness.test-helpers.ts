@@ -3,7 +3,7 @@ import { openPhone } from "../data/phone";
 import * as operations from "../queue/operations";
 
 const open = async (): Promise<void> => {
-  const phone = await openPhone();
+  const phone = await openPhone((failure) => console.warn(failure.reason));
   if (!phone) throw new Error("not paired");
   Object.assign(globalThis, { phone, operations });
 };

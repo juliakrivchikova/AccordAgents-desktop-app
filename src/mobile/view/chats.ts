@@ -167,11 +167,3 @@ export const previewOf = (chat: Chat): { who?: string; text: string } => {
   const text = markdownInlinePlainText(chat.snippet.replace(/\s*user choice\s*:.*$/i, "").trim()) || "Asked you a question";
   return names ? { text: sessionsMentionText(sessionsViewReplyText(text, who, names), names) } : { ...(who ? { who } : {}), text };
 };
-
-/** "now", "5m", "3h", "2d". */
-export const shortAge = (at: string, now: number): string => {
-  const minutes = Math.floor((now - Date.parse(at)) / 60_000);
-  if (!(minutes >= 1)) return "now";
-  if (minutes < 60) return `${minutes}m`;
-  return minutes < 24 * 60 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / (24 * 60))}d`;
-};

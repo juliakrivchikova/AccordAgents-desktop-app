@@ -20,6 +20,8 @@ interface StoreShape {
   key: string;
   counted?: true;
   indexes?: readonly string[];
+  /** Written while phones were paired through her computer's relay. */
+  ofRelay?: true;
 }
 
 const STORES = {
@@ -32,20 +34,35 @@ const STORES = {
   drafts: { key: "key" },
   // The app before this one kept these; nothing here reads them.
   timeline: { key: "id", indexes: ["createdAt", "conversationId"] },
-  sealedEnvelopes: { key: "eventId" },
-  events: { key: "eventId" },
-  machineEvents: { key: "eventId" },
-  machineOutbox: { key: "eventId" },
-  machineBlobs: { key: "key" }
+  sealedEnvelopes: { key: "eventId", ofRelay: true },
+  events: { key: "eventId", ofRelay: true },
+  machineEvents: { key: "eventId", ofRelay: true },
+  machineOutbox: { key: "eventId", ofRelay: true },
+  machineBlobs: { key: "key", ofRelay: true }
 } as const satisfies Record<string, StoreShape>;
+
+type AnyStoreName = keyof typeof STORES;
+
+/** What pairing with another server empties: a store that is added later goes with the rest. */
+export const ALL_STORES = Object.keys(STORES) as AnyStoreName[];
+export const RELAY_STORES = ALL_STORES.filter((name) => (STORES[name] as StoreShape).ofRelay);
 
 /** The records of `meta`, by key: what the push worker needs, which cannot read localStorage. */
 export interface MetaRecords {
   "hub-identity": HubDeviceIdentity;
   "hub-pairing": { hubUrl: string; hubId: string; deviceId: string };
+  /** The key offered with a code whose answer has not come: asked again, the server knows it. */
+  "hub-identity-pending": { tokenHash: string; identity: HubDeviceIdentity };
+  /** The key of a phone her server removed: the next pairing makes another. */
+  "hub-identity-revoked": { deviceId: string };
   chatTitles: { titles: Record<string, string> };
   unreadConversations: { ids: string[] };
 }
+
+/** Any other record of `meta` was left by an earlier app. */
+export const META_KEYS: Record<keyof MetaRecords, true> = {
+  "hub-identity": true, "hub-pairing": true, "hub-identity-pending": true, "hub-identity-revoked": true, chatTitles: true, unreadConversations: true
+};
 
 type MetaRecord = { [K in keyof MetaRecords]: MetaRecords[K] & { key: K } }[keyof MetaRecords];
 
@@ -66,21 +83,22 @@ export interface Transaction {
   keys(store: StoreName): Promise<IDBValidKey[]>;
   put<S extends StoreName>(store: S, record: StoredRecords[S]): void;
   remove(store: StoreName, key: IDBValidKey): void;
+  clear(store: AnyStoreName): void;
 }
 
 export interface Database {
   read<T>(stores: StoreName[], work: (transaction: Transaction) => Promise<T>): Promise<T>;
   /** All of it is kept or none of it; resolves once it is on disk. */
-  write<T>(stores: StoreName[], work: (transaction: Transaction) => Promise<T> | T): Promise<T>;
+  write<T>(stores: readonly AnyStoreName[], work: (transaction: Transaction) => Promise<T> | T): Promise<T>;
 }
 
 /** `needed`: the stores this program uses. The worker names only `meta`, so it works beside any version of the page. */
-export const openDatabase = (factory: IDBFactory, needed: readonly StoreName[]): Database => {
+export const openDatabase = (factory: IDBFactory, needed: readonly AnyStoreName[]): Database => {
   // A connection for each transaction: nothing long-lived holds back the other program's upgrade.
-  const transact = async <T>(mode: IDBTransactionMode, stores: StoreName[], work: (transaction: Transaction) => Promise<T> | T): Promise<T> => {
+  const transact = async <T>(mode: IDBTransactionMode, stores: readonly AnyStoreName[], work: (transaction: Transaction) => Promise<T> | T): Promise<T> => {
     const connection = await connect(factory, needed);
     try {
-      const transaction = connection.transaction(stores, mode);
+      const transaction = connection.transaction([...stores], mode);
       const [result] = await Promise.all([
         Promise.resolve(work(transactionOver(transaction))).catch((error: unknown) => {
           transaction.abort();
@@ -114,7 +132,7 @@ export const writeMeta = <K extends keyof MetaRecords>(database: Database, key: 
   database.write(["meta"], (transaction) => transaction.put("meta", { ...record, key } as MetaRecord));
 
 /** Never asks for a version below the one on disk: a program behind the other uses what is there. */
-const connect = async (factory: IDBFactory, needed: readonly StoreName[]): Promise<IDBDatabase> => {
+const connect = async (factory: IDBFactory, needed: readonly AnyStoreName[]): Promise<IDBDatabase> => {
   const found = await opened(factory.open(DATABASE_NAME));
   const complete = needed.every((store) => found.objectStoreNames.contains(store));
   if (complete && found.version >= DATABASE_VERSION) return found;
@@ -162,5 +180,6 @@ const transactionOver = (transaction: IDBTransaction): Transaction => ({
   all: (store) => answered(transaction.objectStore(store).getAll()),
   keys: (store) => answered(transaction.objectStore(store).getAllKeys()),
   put: (store, record) => void transaction.objectStore(store).put(record),
-  remove: (store, key) => void transaction.objectStore(store).delete(key)
+  remove: (store, key) => void transaction.objectStore(store).delete(key),
+  clear: (store) => void transaction.objectStore(store).clear()
 });
