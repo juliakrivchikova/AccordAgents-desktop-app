@@ -1,7 +1,30 @@
-import { forwardRef, useId, type ReactNode } from "react";
+import { forwardRef, useEffect, useId, useRef, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { showTypedField } from "./typing";
 
-const FIELD = "block min-h-11 w-full scroll-my-10 rounded-ui-8 border border-ui-border-strong bg-ui-bg px-3 py-2.25 text-body caret-ui-link placeholder:text-quiet disabled:text-ui-text-2 aria-invalid:border-ui-danger";
+const TYPED = "block w-full bg-transparent text-body caret-ui-link placeholder:text-quiet disabled:text-ui-text-2";
+const FRAME = "min-h-11 rounded-ui-8 border border-ui-border-strong bg-ui-bg px-3 py-2.25 aria-invalid:border-ui-danger";
+
+interface GrowingTextProps extends ComponentPropsWithoutRef<"textarea"> {
+  value: string;
+}
+
+/**
+ * Lines of text that grow as she types, and scroll from the `max-h-*` of
+ * `className`. It has no frame: the composer has one of its own, Field below
+ * draws the usual. The unseen copy behind it gives the height, because Safari
+ * knows `field-sizing` only from 26.2.
+ */
+export const GrowingText = forwardRef<HTMLTextAreaElement, GrowingTextProps>(({ value, className, ...rest }, ref) => (
+  <div className="relative">
+    <div aria-hidden className={cn(TYPED, className, "invisible overflow-hidden whitespace-pre-wrap")}>
+      {/* iOS keeps 3 more at each side of a field's own text. */}
+      <span className="block supports-[-webkit-touch-callout:none]:px-0.75">{`${value || (rest.placeholder ?? "")}\n`}</span>
+    </div>
+    <textarea ref={ref} dir="auto" rows={1} value={value} className={cn(TYPED, className, "absolute inset-0 h-full resize-none")} {...rest} />
+  </div>
+));
+GrowingText.displayName = "GrowingText";
 
 interface FieldProps {
   /** Always there; `hideLabel` leaves it to screen readers where the place says it. */
@@ -32,24 +55,30 @@ const INPUTS = {
 export const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(
   ({ label, hideLabel = false, value, onChange, kind = "line", help, error, onEnter, ...rest }, ref) => {
     const id = useId();
+    const block = useRef<HTMLDivElement>(null);
     const below = error ?? help;
+    const isWrong = Boolean(error);
+    // It has grown, or something is said below it.
+    useEffect(() => {
+      if (block.current!.contains(document.activeElement)) showTypedField();
+    }, [value, isWrong]);
     const shared = {
       id,
-      dir: "auto",
       value,
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(event.target.value),
-      "aria-invalid": error ? true : undefined,
+      onFocus: showTypedField,
+      "aria-invalid": isWrong || undefined,
       "aria-describedby": below ? `${id}-below` : undefined,
       ...rest
     };
     return (
-      <div>
+      <div ref={block} data-field className="scroll-my-2">
         <label htmlFor={id} className={hideLabel ? "sr-only" : "mb-1 block text-label"}>{label}</label>
         {kind === "lines"
-          ? <textarea ref={ref as React.Ref<HTMLTextAreaElement>} rows={1} className={cn(FIELD, "max-h-40 field-sizing-content resize-none")} {...shared} />
-          : <input ref={ref as React.Ref<HTMLInputElement>} className={FIELD} {...shared} {...INPUTS[kind]}
+          ? <GrowingText ref={ref as React.Ref<HTMLTextAreaElement>} className={cn(FRAME, "max-h-40")} {...shared} />
+          : <input ref={ref as React.Ref<HTMLInputElement>} dir="auto" className={cn(TYPED, FRAME)} {...shared} {...INPUTS[kind]}
               onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) onEnter?.(); }} />}
-        {below && <p id={`${id}-below`} role={error ? "alert" : undefined} className={cn("mt-1 text-note", error ? "text-ui-danger" : "text-ui-text-2")}>{below}</p>}
+        {below && <p id={`${id}-below`} role={isWrong ? "alert" : undefined} className={cn("mt-1 text-note", isWrong ? "text-ui-danger" : "text-ui-text-2")}>{below}</p>}
       </div>
     );
   }

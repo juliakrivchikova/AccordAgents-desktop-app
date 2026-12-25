@@ -4,7 +4,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { SESSIONS_UNTITLED_MEMBER, type SessionsWorkStatus } from "../../shared/mainSessionView";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
-import { useNav, usePhone } from "../app/nav";
+import { usePhone } from "../app/nav";
 import { Body, Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { MessageList, type MessageListHandle } from "../chat/message-list";
@@ -57,12 +57,10 @@ const unknownMember = (id: string): SessionMember => ({ id, handle: "", title: S
 
 /** The session of one member: its task, its messages and a composer that writes to it alone. */
 export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string; memberId: string; messageId?: string }): JSX.Element => {
-  const nav = useNav();
   const phone = usePhone();
-  const title = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLDivElement>(null);
   const list = useRef<MessageListHandle>(null);
   const { opened, list: reading } = useReading(chatId);
-  const isMenuOpen = useStore(nav.where, ({ layers }) => layers.some((layer) => layer.name === "chat-menu"));
   const session = useStore(phone.sessions, (sessions) => {
     if (sessions?.chat.id !== chatId) return undefined;
     const member = sessions.members.get(memberId) ?? unknownMember(memberId);
@@ -77,7 +75,7 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
         title={member.title}
         detail={<span className="flex items-start gap-1.5">{member.kind && <span className="flex h-lh items-center"><ProviderMark provider={member.kind} size={14} /></span>}{state.detail}</span>}
         failure={opened?.page && opened.newest.state === "failed" ? { text: opened.newest.failure.reason, onRetry: reading.onRefresh } : undefined}
-        menu={isHere ? { anchor: title, open: isMenuOpen, onOpen: () => nav.show({ name: "chat-menu" }) } : undefined}
+        menu={isHere ? { anchor: title, layer: "chat-menu" } : undefined}
         tools={<SendLogButton />}
       >
         <State memberId={memberId} state={state} />

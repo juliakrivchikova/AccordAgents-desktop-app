@@ -1,6 +1,5 @@
 import { FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useState } from "react";
-import { Layer } from "../app/layer";
 import { useNav, usePhone } from "../app/nav";
 import { Body, Header } from "../app/screen";
 import { useNames } from "../app/use-names";
@@ -8,7 +7,6 @@ import { useStore } from "../data/store";
 import { useRead } from "../data/use-read";
 import { Button } from "../kit/button";
 import { Disclosure } from "../kit/disclosure";
-import { Sheet } from "../kit/sheet";
 import { Empty, Loading, StatusLine } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import { isUnreached } from "../protocol/failures";
@@ -30,14 +28,14 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
   const chatReadAt = useStore(phone.data.opened, (opened) => opened[chatId]?.page?.askedAt);
   const { found, load, read, isRefreshing } = useRead<FoundDocument | "gone">((held) => readDocument(phone.server, documentId, held), chatReadAt);
   if (!chat || !found || found === "gone") {
-    const missing = found === "gone" ? <Empty icon={FileXIcon} title="This document is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back</Button>} />
-      : load.state === "failed" ? <Empty title="Could not open it" note={load.failure.reason} action={<Button onClick={read}>Try again</Button>} />
-        : <Loading label="Loading document" />;
     return (
       <>
         <Header title={known ?? "Document"} />
-        <Body>{missing}</Body>
-        <Layer name="document-versions">{() => <Sheet title="Versions">{missing}</Sheet>}</Layer>
+        <Body>
+          {found === "gone" ? <Empty icon={FileXIcon} title="This document is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back</Button>} />
+            : load.state === "failed" ? <Empty title="Could not open it" note={load.failure.reason} action={<Button onClick={read}>Try again</Button>} />
+              : <Loading label="Loading document" />}
+        </Body>
       </>
     );
   }
