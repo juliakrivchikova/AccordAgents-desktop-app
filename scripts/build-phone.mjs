@@ -38,8 +38,9 @@ if (startScript > MAX_START_SCRIPT_KB) {
 }
 
 // What the worker keeps for a start without a connection. Named by what is in
-// it, so that no build is served from the cache of another.
-const files = [...output.map((file) => file.fileName).filter((fileName) => fileName !== "index.html"), "theme.js", "manifest.webmanifest", "apple-touch-icon.png", "assets/accordagents-mark.png"];
+// it, so that no build is served from the cache of another; sorted, because Vite
+// gives the pictures in any order and the same app must make the same worker.
+const files = [...output.map((file) => file.fileName).filter((fileName) => fileName !== "index.html"), "theme.js", "manifest.webmanifest", "apple-touch-icon.png", "assets/accordagents-mark.png"].sort();
 const hash = createHash("sha256");
 for (const file of ["index.html", ...files]) hash.update(file).update(await readFile(path.join(target, file)));
 const { metafile } = await bundle({ entryPoints: [path.join(source, "service-worker.js")],
