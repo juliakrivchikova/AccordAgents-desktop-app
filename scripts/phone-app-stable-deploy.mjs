@@ -7,8 +7,11 @@ import { pathToFileURL } from "node:url";
 // phone changes under one ASSET_VERSION, so the label alone cannot tell; the sources can.
 
 const WORKER = "src/mobile/service-worker.js";
-// What scripts/build-mobile-shell.mjs builds the phone app from.
-const PHONE_APP_SOURCES = ["src/mobile", "src/shared", "src/renderer/assets", "scripts/build-mobile-shell.mjs"];
+/** What the phone app is built from; scripts/build-phone.mjs refuses to build it from anything else in the repository. */
+export const PHONE_APP_SOURCES = [
+  "src/mobile", "src/shared", "src/components/ui", "src/lib/utils.ts", "src/renderer/assets", "src/renderer/styles",
+  "vite.mobile.config.mts", "scripts/build-phone.mjs", "scripts/phone-assets.mjs"
+];
 
 // Only the characters versions are made of: the served one reaches the run log, where a line
 // starting with "::" is a workflow command.
