@@ -25,14 +25,15 @@
 }
 
 .phone-scrim,
-.phone-sheet {
+.phone-sheet,
+.phone-picture {
   --ui-motion-x: 0px;
   --ui-motion-y: 0px;
   --ui-motion-scale: 1;
   animation: ui-enter var(--phone-duration-move) var(--ui-ease-out);
 }
 
-:is(.phone-scrim, .phone-sheet)[data-state="closed"] {
+:is(.phone-scrim, .phone-sheet, .phone-picture)[data-state="closed"] {
   animation: ui-exit var(--phone-duration-move) var(--ui-ease-out) forwards;
 }
 
@@ -41,6 +42,13 @@
   position: fixed;
   inset: 0;
   background: var(--ui-overlay);
+}
+
+.phone-picture {
+  --ui-motion-y: 24px;
+  position: fixed;
+  inset: 0;
+  background: var(--ui-bg);
 }
 
 .phone-sheet {
@@ -94,7 +102,7 @@
 }
 
 /* It stands there already, or iOS's own picture has just moved it. */
-:is(.phone-scrim, .phone-sheet, .phone-menu)[data-still] {
+:is(.phone-scrim, .phone-sheet, .phone-picture, .phone-menu)[data-still] {
   animation: none;
 }
 

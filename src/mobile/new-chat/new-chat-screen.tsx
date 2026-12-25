@@ -39,7 +39,7 @@ export const NewChatScreen = (): JSX.Element => {
     const entries = entriesOf(offered, setup, draft);
     try {
       await queue.add(entries);
-      drafts.clear("new-chat");
+      drafts.clear("new-chat", draft);
       nav.replace({ kind: "chat", chatId: entries[0].conversationId });
     } catch (error) {
       isStarting.current = false;

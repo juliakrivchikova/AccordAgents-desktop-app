@@ -1,4 +1,5 @@
 import type { ChatParticipantRosterStatus } from "../../shared/chatParticipantStatus";
+import { hubTurnRunId } from "../../shared/hubOps";
 import { chatViewFor, sessionsFormerMembers } from "../../shared/mainSession";
 import {
   latestTaskByMember, SESSIONS_WORK_STATUS_LABELS, sessionsFormerMemberStatus, sessionsMemberActivity, sessionsMemberRows, sessionsMembersWaitingOnOwnRequests,
@@ -25,11 +26,11 @@ interface OpenChat {
   entries: readonly QueueEntry[];
 }
 
-/** What a Stop of a member stops: its turns, also one that has not begun, and its waiting for answers to its own requests. */
+/** What a Stop of a member would stop now: its turns, also those not begun, and its waiting for answers to its own requests. */
 export interface MemberStop {
   turns: Array<TurnName & { rowRunId?: string }>;
   requests: string[];
-  /** She has stopped it, and it has not ended yet. */
+  /** She has stopped all of it, and it has not ended yet. */
   sent: boolean;
 }
 
@@ -77,6 +78,9 @@ export const membersOf = (open: OpenChat, now: number): ChatMembers => {
     : { kind: "members", rows: listed(open.chat).map((member) => memberRow(work, member)) };
 };
 
+/** Undefined: the member does nothing that could be stopped. */
+export const stopOf = (open: OpenChat, memberId: string, now: number): MemberStop | undefined => workIn(open, now).stopOf(memberId);
+
 /** How many work now: what the header's button counts in a chat with a main session. */
 export const runningCount = (rows: readonly SessionRow[]): number => rows.filter((row) => row.status === "running").length;
 
@@ -116,6 +120,11 @@ const askedTurns = (rows: readonly Row[], now: number): TurnName[] => {
     .flatMap((row) => row.turns?.filter((turn) => turn.state === "requested" && !begun.has(turn.runId)).map(({ runId, participantId }) => ({ runId, participantId, messageId: row.id })) ?? []);
 };
 
+/** Those a message of hers asks for while it is still on its way: the server has not said a word of them. */
+const sendingTurns = (rows: readonly Row[]): TurnName[] => rows
+  .filter((row) => !row.turns && row.sending !== undefined && row.sending.status !== "refused")
+  .flatMap((row) => row.addressees?.map((participantId) => ({ runId: hubTurnRunId(row.id, participantId), participantId, messageId: row.id })) ?? []);
+
 const workIn = ({ chat, rows: onPage, page, entries }: OpenChat, now: number) => {
   const known = new Set(onPage.map((row) => row.id));
   // The list also names the answers that run above the page.
@@ -138,13 +147,15 @@ const workIn = ({ chat, rows: onPage, page, entries }: OpenChat, now: number) =>
 
   const stopOf = (id: string): MemberStop | undefined => {
     const running = rows.filter((row) => row.role === "participant" && row.status === "pending" && row.participantId === id).flatMap((row) => turnOf(row, chat.members ?? []) ?? []);
-    const turns = [...new Map([...running, ...asked.filter((turn) => turn.participantId === id)].map((turn) => [turn.runId, turn])).values()];
+    const awaited = [...asked, ...sendingTurns(rows)].filter((turn) => turn.participantId === id);
+    const turns = [...new Map([...running, ...awaited].map((turn) => [turn.runId, turn])).values()];
     const requests = waits.get(id)?.requestMessageIds ?? [];
     if (turns.length + requests.length === 0) return undefined;
-    const sent = entries.some((entry) => entry.conversationId === chat.id && entry.status !== "refused" && (
-      (isKind(entry, "turn.stop") && !entry.payload.sendNow && turns.some((turn) => turn.runId === entry.payload.runId)) ||
-      (isKind(entry, "request.stop") && entry.payload.participantId === id && requests.includes(entry.payload.requestMessageId))));
-    return { turns, requests, sent };
+    const stops = entries.filter((entry) => entry.conversationId === chat.id && entry.status !== "refused");
+    const stoppedRuns = new Set(stops.flatMap((entry) => isKind(entry, "turn.stop") && !entry.payload.sendNow ? entry.payload.runId : []));
+    const stoppedRequests = new Set(stops.flatMap((entry) => isKind(entry, "request.stop") && entry.payload.participantId === id ? entry.payload.requestMessageId : []));
+    const left = { turns: turns.filter(({ runId }) => !stoppedRuns.has(runId)), requests: requests.filter((request) => !stoppedRequests.has(request)) };
+    return { ...left, sent: left.turns.length + left.requests.length === 0 };
   };
   return { rows, messages, activity, status, waitingSince, waits, stopOf };
 };
