@@ -1,5 +1,5 @@
 import { BrainIcon, FileTextIcon, GlobeIcon, PencilSimpleIcon, PulseIcon, TerminalIcon, WarningIcon, WrenchIcon, type Icon } from "@phosphor-icons/react";
-import { memo, useMemo } from "react";
+import { Fragment, memo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { PhoneActivityRow } from "../../shared/sessionsActivity";
 import { usePhone } from "../app/nav";
@@ -8,7 +8,7 @@ import { useStore } from "../data/store";
 import { Disclosure } from "../kit/disclosure";
 import type { Chat } from "../protocol/chats";
 import type { Row } from "../view/rows";
-import { piecesOf, type TurnPiece } from "../view/turn";
+import { answerOf, piecesOf, type TurnPiece } from "../view/turn";
 import { MessageFiles } from "./message-files";
 import { MessageText } from "./message-text";
 
@@ -17,10 +17,25 @@ interface StepsProps {
   chat: Chat;
 }
 
-/** What a member did in this turn, in the order it came: its steps, folded between its words, its posts and what it asked. While it runs its words so far are among them; the answer of one that ended is not. */
-export const Steps = ({ row, chat }: StepsProps): JSX.Element => {
-  const pieces = useMemo(() => piecesOf(row), [row]);
-  return <>{pieces.map((piece) => <Piece key={piece.key} piece={piece} row={row} chat={chat} />)}</>;
+/**
+ * What a member did and wrote in this turn, in the order it came: its steps,
+ * folded between its words, its posts and what it asked, and the answer of one
+ * that has ended. `tasks`: those it gave, before that answer, or under all that
+ * a running one has written.
+ */
+export const Steps = ({ row, chat, tasks }: StepsProps & { tasks?: ReactNode }): JSX.Element => {
+  const pieces = usePieces(row).map((piece) => <Piece key={piece.key} piece={piece} row={row} chat={chat} />);
+  const did = row.status === "pending" || !answerOf(row) ? pieces.length : pieces.length - 1;
+  return <>{[...pieces.slice(0, did), ...(tasks ? [<Fragment key="tasks">{tasks}</Fragment>] : []), ...pieces.slice(did)]}</>;
+};
+
+/** The pieces follow the ones drawn before: see piecesOf. */
+const usePieces = (row: Row): readonly TurnPiece[] => {
+  const [turn, setTurn] = useState(() => ({ row, pieces: piecesOf(row) }));
+  if (turn.row === row) return turn.pieces;
+  const pieces = piecesOf(row, turn.pieces);
+  setTurn({ row, pieces });
+  return pieces;
 };
 
 const Piece = ({ piece, row, chat }: StepsProps & { piece: TurnPiece }): JSX.Element => {
@@ -47,8 +62,8 @@ const Piece = ({ piece, row, chat }: StepsProps & { piece: TurnPiece }): JSX.Ele
 const Run = memo(({ run: { label, rows, earlier, current }, id }: { run: Extract<TurnPiece, { is: "steps" }>; id: string }): JSX.Element => {
   const { folds } = usePhone();
   const open = useStore(folds.opened, (opened) => opened[id] === true);
-  // An old run of a long turn comes as a number, a short one says all in its name: there is nothing to open.
-  if (rows.every(({ text }) => text === label)) return <p className="text-label text-ui-text-2">{label}</p>;
+  // An old run of a long turn comes as a number, a short one says all in its name: there is nothing to open. One she has open stays so when it comes to that.
+  if (rows.length === 0 || (!open && rows.every(({ text }) => text === label))) return <p className="text-label text-ui-text-2">{label}</p>;
   return (
     <div className="-my-1.5">
       <Disclosure still className="w-fit max-w-full" open={open} onToggle={() => folds.toggle(id)} label={current && !open ? <Named step={current} /> : label}>

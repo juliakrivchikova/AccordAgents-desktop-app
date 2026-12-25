@@ -1,7 +1,7 @@
 import { XIcon } from "@phosphor-icons/react";
 import { useRef, type TouchEvent } from "react";
 import { IconButton } from "../kit/button";
-import { useOverlay, useOverlayMotion } from "../kit/overlay";
+import { useOverlay, useOverlayMotion, usePullToClose } from "../kit/overlay";
 
 const LARGEST = 5;
 
@@ -23,6 +23,7 @@ const usePinch = () => {
   };
   const begin = (event: TouchEvent): void => { last.current = fingersOf(event); };
   return {
+    isWhole: (): boolean => at.current.scale === 1,
     onTouchStart: begin,
     onTouchEnd: begin,
     onTouchMove: (event: TouchEvent): void => {
@@ -47,11 +48,12 @@ const usePinch = () => {
   };
 };
 
-/** A picture on the whole screen. A tap beside it, the X and Back close it. */
+/** A picture on the whole screen. A tap beside it, a finger that pulls it down, the X and Back close it. */
 export const FullPicture = ({ url, name }: { url: string; name: string }): JSX.Element => {
   const { panel, onClose } = useOverlay();
   const motion = useOverlayMotion();
-  const pinch = usePinch();
+  const { isWhole, ...pinch } = usePinch();
+  usePullToClose(isWhole);
   return (
     <div ref={panel} role="dialog" aria-modal="true" aria-label={name} className="phone-picture" {...motion}>
       <div className="phone-usable">

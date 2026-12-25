@@ -1,8 +1,8 @@
 import type { Server } from "../protocol/server";
-import { IDLE, readInto, type Load } from "./load";
+import { createFollows } from "./follow";
 import { createStore, type ReadableStore } from "./store";
 
-/** A picture as an address, or why there is none. `not-read`: no answer yet, it is asked again while it is wanted. */
+/** A picture as an address, or why there is none. `not-read`: no answer yet, it is asked for again while it is wanted. */
 export type Picture = { url: string } | { problem: "too-large" | "unavailable" | "not-read" };
 
 /** The pictures of messages, each read from the server when it comes near the screen. */
@@ -19,14 +19,12 @@ export interface Pictures {
 const KEPT_MAX = 24;
 const PAUSES = { first: 5_000, longest: 60_000 };
 
-export const createPictures = (server: Pick<Server, "attachment">): Pictures => {
+export const createPictures = (server: Pick<Server, "attachment">, connected: ReadableStore<boolean>): Pictures => {
   const held = createStore<Readonly<Record<string, Picture>>>({});
-  const loads = new Map<string, Load>();
-  const wanted = new Map<string, number>();
-  const isWanted = (id: string): boolean => (wanted.get(id) ?? 0) > 0;
+  const { follow, isDrawn } = createFollows(connected, PAUSES);
   const hold = (id: string, picture: Picture): void => {
     const others = Object.entries(held.get()).filter(([other]) => other !== id);
-    const spare = others.map(([other]) => other).filter((other) => !isWanted(other)).slice(0, Math.max(0, others.length + 1 - KEPT_MAX));
+    const spare = others.map(([other]) => other).filter((other) => !isDrawn(other)).slice(0, Math.max(0, others.length + 1 - KEPT_MAX));
     held.set(Object.fromEntries([...others.filter(([other]) => !spare.includes(other)), [id, picture]]));
   };
   const isHeld = (id: string): boolean => {
@@ -36,22 +34,11 @@ export const createPictures = (server: Pick<Server, "attachment">): Pictures => 
   return {
     held,
     keep: (id, url) => { if (!isHeld(id)) hold(id, { url }); },
-    follow: ({ chatId, messageId, id }) => {
-      wanted.set(id, (wanted.get(id) ?? 0) + 1);
-      if (!isHeld(id) && !loads.has(id)) {
-        void readInto({
-          ask: () => server.attachment(chatId, messageId, id),
-          take: (answer) => hold(id, "dataBase64" in answer ? { url: `data:${answer.mimeType};base64,${answer.dataBase64}` } : { problem: answer.reason }),
-          load: () => loads.get(id) ?? IDLE,
-          show: (load) => {
-            loads.set(id, load);
-            if (load.state === "failed") hold(id, { problem: "not-read" });
-          },
-          isWanted: () => isWanted(id),
-          pauses: PAUSES
-        }).finally(() => loads.delete(id));
-      }
-      return () => void wanted.set(id, (wanted.get(id) ?? 1) - 1);
-    }
+    follow: ({ chatId, messageId, id }) => follow(id, {
+      isHeld: () => isHeld(id),
+      ask: () => server.attachment(chatId, messageId, id),
+      take: (answer) => hold(id, "dataBase64" in answer ? { url: `data:${answer.mimeType};base64,${answer.dataBase64}` } : { problem: answer.reason }),
+      onMissed: () => hold(id, { problem: "not-read" })
+    })
   };
 };

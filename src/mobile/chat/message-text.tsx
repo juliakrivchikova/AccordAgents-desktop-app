@@ -9,7 +9,7 @@ import { ProviderMark } from "../kit/marks";
 import { memberNamed } from "../view/sessions";
 import { CodeBlock, TableFrame } from "./message-code";
 
-const INLINE = { emphasis: true };
+const INLINE = { emphasis: true, keepsAddresses: true };
 
 interface MessageTextProps {
   chatId: string;
@@ -51,12 +51,22 @@ const Piece = ({ piece, chatId }: { piece: MarkdownPiece; chatId: string }): JSX
       return <Way to={{ kind: "chat", chatId, messageId: piece.messageId }}>{piece.label ?? "a message"}</Way>;
     case "artifactLink":
       return <Way to={{ kind: "document", chatId, documentId: piece.artifactId }} icon={FileTextIcon}>{piece.label ?? "Document"}</Way>;
-    // It lies on the computer: there is nothing here to open.
+    // It lies on the computer: there is nothing here to open, and INLINE leaves it as written.
     case "fileLink":
       return <>{piece.label}</>;
     case "externalLink":
-      return <a href={piece.url} target="_blank" rel="noreferrer" className="font-medium text-ui-link active:opacity-60">{piece.label}<ArrowUpRightIcon size={14} aria-hidden className="ms-0.5 inline" /></a>;
+      return <WebLink url={piece.url} label={piece.label} />;
   }
+};
+
+/** Its arrow never starts a line: it holds on to the last letter. */
+const WebLink = ({ url, label }: { url: string; label: string }): JSX.Element => {
+  const last = [...label].at(-1) ?? "";
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="font-medium text-ui-link active:opacity-60">
+      {label.slice(0, label.length - last.length)}<span className="whitespace-nowrap">{last}<ArrowUpRightIcon size={14} aria-hidden className="ms-0.5 inline" /></span>
+    </a>
+  );
 };
 
 interface WayProps {

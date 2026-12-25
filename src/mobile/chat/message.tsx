@@ -5,7 +5,7 @@ import { useNav } from "../app/nav";
 import type { Chat } from "../protocol/chats";
 import type { Row } from "../view/rows";
 import { clockOf } from "../view/time";
-import { answerOf, filesOf, writtenIn } from "../view/turn";
+import { filesOf, writtenIn } from "../view/turn";
 import { MessageFiles } from "./message-files";
 import { Author, MessageHead } from "./message-head";
 import { MessageLayer } from "./message-layer";
@@ -41,7 +41,12 @@ const Own = ({ row, chatId }: { row: Row; chatId: string }): JSX.Element => {
       {text.trim() && <MessageText chatId={chatId} text={text} />}
       {elements.map((element, index) => {
         const { tag, words, page } = pickedElementLabel(element);
-        return <p key={index} className="truncate rounded-ui-6 border border-ui-border px-2 py-1 text-caption"><code>{tag}</code> {words} <span className="text-quiet">{page}</span></p>;
+        return (
+          <div key={index} className="rounded-ui-6 border border-ui-border px-2 py-1 text-caption">
+            <p className="truncate"><code>{tag}</code> {words}</p>
+            <p className="truncate text-quiet">{page}</p>
+          </div>
+        );
       })}
       {row.attachments && <MessageFiles row={row} chatId={chatId} files={row.attachments} />}
       {row.sending?.status !== "refused" && <time dateTime={row.createdAt} className="-mt-1 text-end text-caption text-quiet">{clockOf(row.createdAt)}</time>}
@@ -52,15 +57,11 @@ const Own = ({ row, chatId }: { row: Row; chatId: string }): JSX.Element => {
 const Reply = ({ row, chat, head, tasks }: MessageProps): JSX.Element => {
   const isRunning = row.status === "pending";
   const { openLive, isSilent } = useLive(row);
-  const answer = isRunning ? "" : answerOf(row);
   const files = filesOf(row);
   return (
     <article className="flex flex-col gap-3 text-reading" onClick={isRunning ? (event) => { if (isOnRow(event)) openLive(); } : undefined}>
       {(head || row.status === "error") && <MessageHead row={row}>{isSilent ? <span role="status">No live connection</span> : head}</MessageHead>}
-      <Steps row={row} chat={chat} />
-      {!isRunning && tasks}
-      {answer && <MessageText chatId={chat.id} text={answer} />}
-      {isRunning && tasks}
+      <Steps row={row} chat={chat} tasks={tasks} />
       {files.length > 0 && <MessageFiles row={row} chatId={chat.id} files={files} />}
       <MessageLayer name="live" id={row.id}><LiveReply row={row} chat={chat} /></MessageLayer>
     </article>

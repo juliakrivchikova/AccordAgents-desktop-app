@@ -19,15 +19,40 @@ export type TurnPiece = { key: string } & (
 /** The words of an answer being written, as the server counted them for `activityOrder`. */
 export const writtenIn = (row: Row): string => row.liveStatus ? "" : row.content.replace(/\r\n/g, "\n");
 
-/** What a member did in a turn, in the order it came: of one that runs with the words written so far, of one that ended without its answer (answerOf). */
-export const piecesOf = (row: Row): TurnPiece[] => {
-  const posts = row.interimPosts ?? [];
-  if (row.status !== "pending") return [...row.workedOrder?.flatMap(pieceOf("", posts)) ?? unordered(row), ...posts.flatMap(postOf)];
+/** What a member did and wrote in a turn, in the order it came; of one that has ended its answer is the last. `last`: the pieces it was drawn in before. */
+export const piecesOf = (row: Row, last: readonly TurnPiece[] = []): TurnPiece[] => {
+  const { interimPosts: posts = [], activityOrder: order } = row;
+  if (row.status !== "pending") {
+    const answer = answerOf(row);
+    return keyedAs(last, [
+      ...row.workedOrder?.flatMap(pieceOf("", posts)) ?? unordered(row), ...posts.flatMap(postOf), ...(answer ? [{ key: "answer", is: "words" as const, text: answer }] : [])
+    ]);
+  }
   const written = writtenIn(row);
   // Counted for another text, the places of the pieces would cut words in half.
-  return row.activityOrder?.len === written.length
-    ? row.activityOrder.pieces.flatMap(pieceOf(written, posts))
-    : [...unordered(row), ...posts.flatMap(postOf), ...wordsOf("text 0", written)];
+  if (!order?.pieces.length || order.len !== written.length) return [...unordered(row), ...posts.flatMap(postOf), ...wordsOf("text 0", written)];
+  // The page can know a post that came after the order was made.
+  const placed = posts.map(({ id }) => order.pieces.some((piece) => "post" in piece && piece.post === id)).lastIndexOf(true);
+  return [...order.pieces.flatMap(pieceOf(written, posts)), ...posts.slice(placed + 1).flatMap(postOf)];
+};
+
+/** Words of a turn that has ended keep the key they were written under, the last ones as its answer: what she unwrapped or moved in them stays so. */
+const keyedAs = (last: readonly TurnPiece[], ended: readonly TurnPiece[]): TurnPiece[] => {
+  let written = last.filter(({ key }) => key.startsWith("text "));
+  return ended.map((piece) => {
+    const at = piece.is === "words" ? written.findIndex((words) => words.is === "words" && piece.text.trim().startsWith(words.text.trim())) : -1;
+    const words = written[at];
+    if (!words) return piece;
+    written = written.slice(at + 1);
+    return { ...piece, key: words.key };
+  });
+};
+
+/** All that was written in a turn that has ended, by the words it had while it ran: the server keeps the last of them as its answer. */
+export const endedWith = (written: string, answer: string): string => {
+  const starts = [0, ...[...written.matchAll(/\n/g)].map(({ index }) => index + 1)];
+  const at = starts.find((start) => answer.startsWith(written.slice(start).trimEnd()) && written.slice(start).trim());
+  return at === undefined ? [written, answer].filter(Boolean).join("\n\n") : written.slice(0, at) + answer;
 };
 
 /** What a turn came to. A message of nothing but its question says so: the question itself is a card. */
@@ -52,11 +77,13 @@ const pieceOf = (written: string, posts: Posts) => (piece: PhoneLivePiece | Phon
 };
 
 /** From an older server, or in a chat that shows no steps once a turn has ended. */
-const unordered = ({ activity = [], activityMore = 0, activityLiveSummary, status }: Row): TurnPiece[] => {
+const unordered = ({ activity = [], activityMore = 0, activitySteps = activity.length + activityMore, activityLiveSummary, status }: Row): TurnPiece[] => {
   const steps = activity.filter((step) => !step.notice);
+  // One row can stand for several steps.
+  const count = activitySteps - (activity.length - steps.length);
   const run = status === "pending" ? runningOf(steps, activityLiveSummary) : { rows: steps };
   return [
-    ...(steps.length > 0 ? [{ key: "steps", is: "steps" as const, label: countOf(steps.length + activityMore), earlier: activityMore, ...run }] : []),
+    ...(steps.length > 0 ? [{ key: "steps", is: "steps" as const, label: countOf(count), earlier: activityMore, ...run }] : []),
     ...activity.filter((step) => step.notice).map((row, index) => ({ key: `notice ${index}`, is: "notice" as const, row }))
   ];
 };

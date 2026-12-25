@@ -116,6 +116,11 @@ ul.markdown-list {
   vertical-align: -0.1875em;
 }
 
+/* A long title leaves room for a second column on a screen of 375 px. */
+.markdown-table .phone-way {
+  max-width: 13em;
+}
+
 /* With the marks beside it: a full stop never starts the next line. */
 .chat-chip-line:has(.phone-way) {
   display: inline-flex;
