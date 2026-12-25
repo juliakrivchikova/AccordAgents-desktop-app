@@ -55,6 +55,12 @@ test("an Accord she starts with the main session stays one: its first line is no
   assert.deepEqual(mainItems(open([mine(1, launch), mine(2, "@main go on")]), []).map((item) => item.row.content), [launch, "go on"]);
 });
 
+test("a line of the app names nobody by handle, and a document's note stays the sentence its row is made of", () => {
+  const line = (minute: number, content: string): Row => ({ id: `s${minute}`, role: "system", content, status: "done", createdAt: at(minute) });
+  const note = "@main created artifact [Plan](#artifact:a) · v1";
+  assert.deepEqual(mainItems(open([line(1, note), line(2, "@main moved · to another machine")]), []).map((item) => "row" in item && item.row.content), [note, "Moved, to another machine"]);
+});
+
 test("a task above the newest page ends as its member's own answer says, and not by what the member asked or said meanwhile", () => {
   const itemAfter = (...rows: Row[]) => mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle")]), ...rows]), [])[0]!;
   const stateAfter = (...rows: Row[]) => short(itemAfter(...rows));

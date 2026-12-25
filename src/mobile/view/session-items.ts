@@ -10,6 +10,7 @@ import type { Card } from "../protocol/cards";
 import { isRecord } from "./cards";
 import { launchOf } from "./documents";
 import { kindOf } from "./kind";
+import { wordsIn } from "./names";
 import type { Row } from "./rows";
 import { taskLanding, type Sessions } from "./sessions";
 import { inOrder } from "./timeline";
@@ -134,7 +135,8 @@ const otherOf = (sessions: Sessions, row: Row, message: ChatMessage): Drawn | un
     return words ? { is: "compaction", words } : undefined;
   }
   if (row.role === "you" && !launchOf(row)) return { is: "row", row: { ...row, content: withoutLeadingMention(row.content, main.handle) } };
-  return { is: "row", row: row.role === "system" ? { ...row, content: sessionsViewText(row.content, names) } : row };
+  // A document's note is read from its sentence as it was written; its row words it itself.
+  return { is: "row", row: row.role === "system" && kindOf(row) !== "document" ? { ...row, content: wordsIn(names, row.content) } : row };
 };
 
 /** What the app wrote for a turn that failed or was stopped names nobody by handle; a member's own words stay as they are. */

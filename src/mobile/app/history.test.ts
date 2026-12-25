@@ -58,6 +58,19 @@ test("a way to the place she is at looks elsewhere in it, and puts nothing over 
   assert.deepEqual(nav.where.get().places, [{ kind: "chats" }, { kind: "chat", chatId: "c", messageId: "m" }, { kind: "document", chatId: "c", documentId: "d" }]);
 });
 
+test("a message she came for and has seen can be the goal of the same way again", () => {
+  const browser = { location: { href: "https://phone.test/" }, history: { state: null, pushState: () => undefined, replaceState: () => undefined, go: () => undefined }, addEventListener: () => undefined };
+  const nav = createNav(browser as unknown as Window, { kind: "chats" });
+  const goals: unknown[] = [];
+  nav.where.subscribe(() => { const place = nav.where.get().places.at(-1)!; goals.push("messageId" in place && place.messageId); });
+  nav.go({ kind: "chat", chatId: "c", messageId: "m" });
+  nav.show({ name: "picture" });
+  nav.landed();
+  assert.deepEqual([nav.where.get().places.length, nav.where.get().layers.length], [2, 1], "she stays where she is");
+  nav.go({ kind: "chat", chatId: "c", messageId: "m" });
+  assert.deepEqual(goals, ["m", "m", undefined, "m"]);
+});
+
 test("she writes at once in a chat she comes to, and not when she comes back to it", async () => {
   const history = { state: undefined as unknown, replaceState: (state: unknown) => { history.state = state; }, pushState: (state: unknown) => { history.state = state; } };
   const browser = { location: { href: "https://phone.test/" }, history, addEventListener: () => undefined } as unknown as Window;

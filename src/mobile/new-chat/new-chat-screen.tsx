@@ -77,6 +77,7 @@ export const NewChatScreen = (): JSX.Element => {
           <div className="flex flex-wrap items-center justify-end gap-x-2 pb-2">
             <div className="min-w-0 grow basis-[9rem]"><StatusLine tone="warning">{setup.refusal.words}</StatusLine></div>
             {setup.refusal.ofProject && <Button variant="text" className="-me-3 shrink-0 text-ui-link" onClick={() => nav.show({ name: "project" })}>Change project</Button>}
+            {setup.refusal.ofPlace && <Button variant="text" className="-me-3 shrink-0 text-ui-link" onClick={() => nav.show({ name: "model" })}>Change place</Button>}
           </div>
         )}
         {failure && failure.draft === draft && failure.picks === picks && <div className="pb-2"><StatusLine tone="danger">{failure.words}</StatusLine></div>}
@@ -104,9 +105,9 @@ const SetupRows = ({ setup, projectName, notes }: { setup?: Setup; projectName?:
             title={<>{lead.model}{lead.effort && <span className="ms-2 text-body text-ui-text-2">{lead.effort}</span>}</>} onClick={() => nav.show({ name: "model" })} />
             : <Row caption="Model" start={<span className="size-5" />} title={unread} />}
       </Rows>
-      {notes.map((note) => note && <p key={note} className="pt-2 text-note text-ui-text-2">{note}</p>)}
+      {notes.map((note) => note && <p key={note} role="note" className="pt-2 text-note text-ui-text-2">{note}</p>)}
       {!members && (
-        <p className="flex items-center justify-center gap-2 pt-3 text-caption text-quiet">
+        <p role="note" aria-label="How the chat runs" className="flex items-center justify-center gap-2 pt-3 text-caption text-quiet">
           {lead ? <><SlidersHorizontalIcon size={16} aria-hidden className="shrink-0" />{lead.mode}</> : "\u00a0"}
         </p>
       )}

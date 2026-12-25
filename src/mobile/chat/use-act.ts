@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { usePhone } from "../app/nav";
-import { useStore } from "../data/store";
 import { useToast } from "../kit/toast";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
-import { isKind, type NewEntry } from "../queue/entry";
+import type { NewEntry } from "../queue/entry";
 import { stopTurn, turnOf } from "../queue/operations";
 import type { Row } from "../view/rows";
+import { useNote } from "./chat-notes";
 
 const NAMELESS = "This phone does not know which message this answer belongs to, so it could not name it to your server.";
 
@@ -42,7 +42,5 @@ export const useAct = (): { busy: boolean; act: (entries: readonly NewEntry[]) =
 export const useStopAnswer = (row: Row, chat: Chat): { isAsked: boolean; stop: () => void } => {
   const { busy, act } = useAct();
   const turn = turnOf(row, chat.members ?? []) ?? { runId: row.runId ?? "", messageId: "", participantId: row.participantId ?? "" };
-  const isSent = useStore(usePhone().queue.state, ({ entries }) =>
-    entries.some((entry) => isKind(entry, "turn.stop") && !entry.payload.sendNow && entry.status !== "refused" && entry.payload.runId === turn.runId));
-  return { isAsked: busy || isSent, stop: () => act(stopTurn(chat.id, turn)) };
+  return { isAsked: useNote(row.id)?.isStopping === true || busy, stop: () => act(stopTurn(chat.id, turn)) };
 };

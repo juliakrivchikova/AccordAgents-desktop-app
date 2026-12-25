@@ -52,18 +52,19 @@ const Sessions = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
   // From one session to another, Back still leads to the chat.
   const open = (place: Place): void => nav.where.get().places.at(-1)?.kind === "session" ? nav.replace(place) : nav.go(place);
   const rowsIn = (group: SessionRow["group"]): SessionRow[] => places.filter((place) => place.group === group).flatMap(({ id }) => rows.find((row) => row.id === id) ?? []);
-  const list = (shown: readonly SessionRow[]): JSX.Element => (
-    <Rows>
+  const list = (label: string, shown: readonly SessionRow[]): JSX.Element => (
+    <Rows label={label} isList>
       {shown.map(({ id, title, provider, status, state, time, stop }) => (
-        <Row
-          key={id}
-          start={provider && <ProviderMark provider={provider} size={16} />}
-          title={<span dir="auto">{title}</span>}
-          note={<WorkState status={status} state={state} />}
-          value={time && <WorkTime time={time} />}
-          onClick={() => open({ kind: "session", chatId: chat.id, memberId: id })}
-          action={stop && <StopMember chatId={chat.id} memberId={id} name={title} stop={stop} />}
-        />
+        <div key={id} role="listitem">
+          <Row
+            start={provider && <ProviderMark provider={provider} size={16} />}
+            title={<span dir="auto">{title}</span>}
+            note={<WorkState status={status} state={state} />}
+            value={time && <WorkTime time={time} />}
+            onClick={() => open({ kind: "session", chatId: chat.id, memberId: id })}
+            action={stop && <StopMember chatId={chat.id} memberId={id} name={title} stop={stop} />}
+          />
+        </div>
       ))}
     </Rows>
   );
@@ -76,11 +77,11 @@ const Sessions = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
           <Row start={<ChecksIcon size={20} aria-hidden />} caption="Accord" title={accord.progress.title} note={wordsIn(names, accordProgressStatus(accord.progress))} onClick={() => open({ kind: "accord", chatId: chat.id, launchId: accord.launchId })} />
         </Rows>
       )}
-      {current.length > 0 && list(current)}
+      {current.length > 0 && list("Agents", current)}
       {FOLDS.map(([group, label]) => ({ group, label, shown: rowsIn(group), fold: `sessions ${chat.id} ${group}` })).filter(({ shown }) => shown.length > 0).map(({ group, label, shown, fold }) => (
         <div key={group}>
           <Disclosure label={<>{label}<span className="text-quiet tabular-nums">{shown.length}</span></>} open={unfolded[fold] === true} onToggle={() => folds.toggle(fold)}>
-            {list(shown)}
+            {list(label, shown)}
           </Disclosure>
         </div>
       ))}

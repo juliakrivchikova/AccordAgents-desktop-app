@@ -11,6 +11,7 @@ import { Option, Options } from "../kit/option";
 import { StatusLine } from "../kit/status";
 import type { Card } from "../protocol/cards";
 import type { CardText } from "../view/cards";
+import { visible } from "../view/visible";
 import { Picks } from "./picks";
 import { Quote } from "./quote";
 import type { ChangeDraft } from "./use-card-draft";
@@ -32,7 +33,7 @@ export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): 
     {text.message && <p className="rounded-ui-8 bg-ui-panel px-3 py-2.5 text-body whitespace-pre-wrap wrap-anywhere">{text.message}</p>}
     {card.plan && (
       <>
-        {card.plan.isPlan ? <MessageText chatId={card.conversationId} text={card.plan.text} asWritten /> : <p className="whitespace-pre-wrap wrap-anywhere">{card.plan.text}</p>}
+        {card.plan.isPlan ? <MessageText chatId={card.conversationId} text={visible(card.plan.text)} asWritten /> : <p className="whitespace-pre-wrap wrap-anywhere">{visible(card.plan.text)}</p>}
         <p className="border-t border-ui-border-subtle pt-2.5 text-note text-ui-text-2">{card.plan.question}</p>
       </>
     )}

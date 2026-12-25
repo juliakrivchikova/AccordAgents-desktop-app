@@ -74,6 +74,25 @@ test("the main session is not started on a machine without the project", () => {
   assert.equal(leadOn({ kind: "codex-cli", homeMachineId: "old" }).refusal, undefined, "nobody knows its projects");
 });
 
+test("a machine she chose and is offered no more keeps the chat from starting until she chooses another place", () => {
+  const chosen = leadOn({ kind: "codex-cli", access: "full-access" }).part("machine")!.options.find(({ id }) => id === "box")!.pick;
+  const later = (machines: Offered["machines"], lead: LeadPick) => {
+    const { lead: setup, refusal } = setupOf({ ...offeredWith({ defaultProject: "" }), machines }, { lead }, "");
+    return { setup: setup!, refusal, place: setup!.parts.find(({ name }) => name === "machine")! };
+  };
+  const left: Array<Offered["machines"]> = [{ old: "Old box" }, {}];
+  for (const machines of left) {
+    const { setup, refusal, place } = later(machines, chosen);
+    assert.equal(refusal?.ofPlace, true);
+    assert.deepEqual([place.value, place.options.filter((option) => option.chosen).map(({ label, disabled }) => [label, disabled])], ["Cloud box", [["Cloud box", true]]]);
+    assert.ok(!setup.mode.includes("this computer"));
+    const here = later(machines, place.options.find(({ id }) => id === "")!.pick);
+    assert.deepEqual([here.refusal, here.place?.value ?? "This computer", here.setup.participant.homeMachineId], [undefined, "This computer", undefined]);
+  }
+  assert.equal(later({ box: "Cloud box" }, chosen).refusal, undefined, "it is offered again");
+  assert.equal(later({}, { ...chosen, kind: "claude-code", hostId: "zai" }).refusal?.ofPlace, undefined, "one that never runs on machines");
+});
+
 test("the note about the provider goes with the provider", () => {
   const options = { assistantNote: "Codex runs this chat." };
   assert.equal(leadOn(undefined, options).note, options.assistantNote);

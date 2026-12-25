@@ -10,10 +10,17 @@ import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { answerLabel, askerOf, cardLabel } from "../view/cards";
 import { clockOf, dayAndClockOf } from "../view/time";
+import { visible } from "../view/visible";
 import { Quote } from "./quote";
 import { useNames } from "../app/use-names";
 
-const ICONS: Record<NonNullable<Card["usedIcon"]>, Icon> = { question: ChatCircleDotsIcon, plan: ClipboardTextIcon, terminal: TerminalWindowIcon, card: CardsIcon };
+const MARKS: Record<NonNullable<Card["usedIcon"]> | "choice", { icon: Icon; name: string }> = {
+  question: { icon: ChatCircleDotsIcon, name: "Question" },
+  plan: { icon: ClipboardTextIcon, name: "Plan" },
+  terminal: { icon: TerminalWindowIcon, name: "Command" },
+  card: { icon: CardsIcon, name: "Request" },
+  choice: { icon: ListChecksIcon, name: "Choice" }
+};
 
 /** A used card in its place: what was asked, by whom, how it ended and when. It opens to the whole of it, to be read only. */
 export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Element => {
@@ -21,13 +28,13 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
   const isOpen = useStore(folds.opened, (opened) => opened[card.id] === true);
   const names = useNames(chat);
   const { used, outcome = "Answered" } = card;
-  const Mark = card.usedIcon ? ICONS[card.usedIcon] : card.kind === "choice" ? ListChecksIcon : CardsIcon;
+  const { icon: Mark, name } = MARKS[card.usedIcon ?? (card.kind === "choice" ? "choice" : "card")];
   const asked = used?.questions?.[0]?.question ?? cardLabel(card, names);
-  const summary = used?.summary && (card.kind === "choice" ? sessionsMentionText : sessionsViewSummaryText)(used.summary, names);
+  const summary = used?.summary && visible((card.kind === "choice" ? sessionsMentionText : sessionsViewSummaryText)(used.summary, names));
   const isAnyAnswered = used?.questions?.some(isAnswered) === true;
   const labelOf = (label: string): string => answerLabel(card, label, names);
   return (
-    <RecordLine icon={<Mark size={16} aria-hidden />} open={isOpen} onToggle={() => folds.toggle(card.id)} title={
+    <RecordLine icon={<Mark size={16} role="img" aria-label={name} />} open={isOpen} onToggle={() => folds.toggle(card.id)} title={
       <>
         {asked}
         <span className="block truncate text-caption text-quiet">{[askerOf(card, chat, names), labelOf(outcome), clockOf(card.decidedAt ?? "")].filter(Boolean).join(", ")}</span>

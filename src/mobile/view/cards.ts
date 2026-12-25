@@ -9,9 +9,11 @@ import type { ChatPage } from "../data/page";
 import type { ChatList } from "../data/server";
 import type { Card } from "../protocol/cards";
 import type { Chat, Member } from "../protocol/chats";
+import { sentence } from "../protocol/failures";
 import { isKind, isOwed, type OfKind, type QueueEntry } from "../queue/entry";
 import { memberNamed } from "./names";
 import type { Row } from "./rows";
+import { visible } from "./visible";
 
 /** An answer nobody applied stops holding its card after so long: on its way, and once her server has taken it. */
 const OWED_MS = 10 * 60_000;
@@ -67,7 +69,7 @@ export const standingOf = (card: Card, entries: readonly QueueEntry[], now: numb
   // Of an earlier answer a refusal says nothing about this one.
   const refusal = card.refusedAnswers?.find(({ operationId }) => operationId === answer.eventId);
   if (refusal) return { kind: "open", failure: refusal.reason || NOT_ACCEPTED };
-  if (answer.status === "refused") return { kind: "open", failure: answer.lastError ? `Not taken by your server: ${answer.lastError} ${AGAIN}` : NOT_ACCEPTED };
+  if (answer.status === "refused") return { kind: "open", failure: answer.lastError ? `Not taken by your server: ${sentence(answer.lastError)} ${AGAIN}` : NOT_ACCEPTED };
   const isLate = isOwed(answer) ? now - Date.parse(answer.createdAt) >= OWED_MS : now - Date.parse(answer.updatedAt) >= TAKEN_MS;
   return isLate ? { kind: "open", failure: `Answer sent, but not applied yet. ${AGAIN}` } : { kind: "sent", answer: saidIn(answer) };
 };
@@ -125,7 +127,7 @@ export const recordsUnder = (row: Row, { asked }: CardRecords): Card[] => {
   return asked[row.messageId ?? row.id]?.filter(({ id }) => !held.includes(id)) ?? [];
 };
 
-/** What a request says, each thing once, in the order it is read. */
+/** What a request says, each thing once, in the order it is read. Nothing in it is hidden: `command` and `fields` are as they run, for `Quote` to show and to copy. */
 export interface CardText {
   heading: string;
   note?: string;
@@ -169,6 +171,11 @@ type Names = SessionsViewNames | undefined;
 const summaryOf = ({ summary, optionAnswers }: Card, names: Names): string => optionAnswers ? summary : sessionsViewSummaryText(summary, names);
 
 export const textOf = (card: Card, chat: Chat, names: Names): CardText => {
+  const { heading, note, after, message, ...written } = wordsOf(card, chat, names);
+  return { ...written, heading: visible(heading), note: note && visible(note), after: after && visible(after), message: message && visible(message) };
+};
+
+const wordsOf = (card: Card, chat: Chat, names: Names): CardText => {
   const name = nameOf(card, chat);
   const tool = toolRequestOf(card);
   if (tool) {
@@ -204,14 +211,14 @@ export const cardLabel = (card: Card, names: Names): string => {
   const { questions, summary, title } = card;
   if (questions && questions.length > 1) return `${questions.length} questions`;
   const asked = questions ? questions[0]?.question : card.kind === "choice" ? summary : undefined;
-  if (asked) return sessionsMentionText(asked, names);
-  return (card.optionAnswers && summary) || sessionsViewSummaryText(title, names) || "Request";
+  if (asked) return visible(sessionsMentionText(asked, names));
+  return visible((card.optionAnswers && summary) || sessionsViewSummaryText(title, names)) || "Request";
 };
 
 /** One of its answers, as this chat shows it: a member's words and the app's name nobody by handle where the chat does not, a CLI's are its own. */
 export const answerLabel = ({ kind, plan, questions, optionAnswers }: Card, label: string, names: Names): string => {
-  if (kind === "choice") return sessionsMentionText(label, names);
-  return plan || questions || optionAnswers ? label : sessionsViewSummaryText(label, names);
+  if (kind === "choice") return visible(sessionsMentionText(label, names));
+  return visible(plan || questions || optionAnswers ? label : sessionsViewSummaryText(label, names));
 };
 
 /** Who asks, beside what is asked: a handle where the chat uses them, else the title of its task. The main session is not named. */

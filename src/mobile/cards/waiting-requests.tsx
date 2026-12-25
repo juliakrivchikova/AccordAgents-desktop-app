@@ -11,6 +11,7 @@ import { Row, Rows } from "../kit/row";
 import { Sheet, type Reading } from "../kit/sheet";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
+import { sentence } from "../protocol/failures";
 import { answerLabel, askerOf, cardLabel, requesterOf, type Standing } from "../view/cards";
 import { MachineSheet } from "./machine-sheet";
 import { PlanWordsSheet } from "./plan-words-sheet";
@@ -107,7 +108,7 @@ interface SettlingLineProps {
 const SettlingLine = ({ label, standing, words, more, onOpen }: SettlingLineProps): JSX.Element => (
   <Button variant="text" className="min-w-0 justify-start gap-2 px-3 py-0 text-note text-quiet short:hidden" onClick={onOpen}>
     <span className="min-w-0 truncate" aria-live="polite">
-      {standing.kind === "sent" ? <>{words}<span className="sr-only">. Your answer is on its way.</span></> : `${label}${/[.?!…]$/.test(label) ? "" : "."} ${words}`}
+      {standing.kind === "sent" ? <>{words}<span className="sr-only">. Your answer is on its way.</span></> : `${sentence(label)} ${words}`}
     </span>
     {more > 0 && <span className="shrink-0">and {more} more</span>}
   </Button>

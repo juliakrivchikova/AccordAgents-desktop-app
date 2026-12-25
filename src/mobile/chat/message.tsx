@@ -5,6 +5,7 @@ import { useNav } from "../app/nav";
 import { AccordStart } from "../documents/accord-row";
 import type { Chat } from "../protocol/chats";
 import { launchOf } from "../view/documents";
+import { authorOf } from "../view/names";
 import type { Row } from "../view/rows";
 import { clockOf } from "../view/time";
 import { filesOf, writtenIn } from "../view/turn";
@@ -40,7 +41,7 @@ export const Message = ({ row, chat, attributed = false, head, tasks }: MessageP
 const Own = ({ row, chatId }: { row: Row; chatId: string }): JSX.Element => {
   const { text, elements } = splitPickedElements(row.content);
   return (
-    <article className={cn("ms-auto flex w-fit max-w-6/7 flex-col gap-2 rounded-ui-12 border px-3 pt-2.5 pb-2 text-reading",
+    <article aria-label={row.sending?.status === "queued" ? "You, on its way" : "You"} className={cn("ms-auto flex w-fit max-w-6/7 flex-col gap-2 rounded-ui-12 border px-3 pt-2.5 pb-2 text-reading",
       row.sending?.status === "queued" ? "border-ui-border bg-ui-panel text-ui-text-2" : "border-transparent bg-ui-subtle")}>
       {text.trim() && <MessageText chatId={chatId} text={text} />}
       {elements.map((element, index) => {
@@ -63,7 +64,7 @@ const Reply = ({ row, chat, head, tasks }: MessageProps): JSX.Element => {
   const { openLive, isSilent } = useLive(row);
   const files = filesOf(row);
   return (
-    <article className="flex flex-col gap-3 text-reading" onClick={isRunning ? (event) => { if (isOnRow(event)) openLive(); } : undefined}>
+    <article aria-label={authorOf(row, chat)} className="flex flex-col gap-3 text-reading" onClick={isRunning ? (event) => { if (isOnRow(event)) openLive(); } : undefined}>
       {(head || row.status === "error") && <MessageHead row={row}>{isSilent ? <span role="status">No live connection</span> : head}</MessageHead>}
       <Steps row={row} chat={chat} tasks={tasks} />
       {files.length > 0 && <MessageFiles row={row} chatId={chat.id} files={files} />}

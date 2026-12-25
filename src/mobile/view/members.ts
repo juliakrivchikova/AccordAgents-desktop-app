@@ -18,7 +18,7 @@ import { openCards } from "./cards";
 import { messagesOf } from "./message";
 import { bare } from "./names";
 import { withListed, type Row } from "./rows";
-import { withTaskEnds } from "./sessions";
+import { placeOf, withTaskEnds } from "./sessions";
 
 /** What this phone holds of an open chat. */
 interface OpenChat {
@@ -107,12 +107,9 @@ export const placesOf = (held: Places, rows: readonly SessionRow[]): Places => {
 
 const isAtWork = (status: WorkStatus): boolean => status === "running" || status === "waiting" || status === "asked";
 
-/** Where it runs. */
-const machineOf = (member: ListedMember): string => member.homeMachineId ? member.homeMachineName ?? "Another machine" : member.cloudRun ? "Cloud run" : "This computer";
-
 /** Its role, its program and where it runs. Undefined where only its handle is known. */
 export const memberDetail = (member: ListedMember): string | undefined =>
-  member.kind && [member.roleLabel, PLAN_USAGE_CLI_NAMES[member.kind], machineOf(member)].filter(Boolean).join(", ");
+  member.kind && [member.roleLabel, PLAN_USAGE_CLI_NAMES[member.kind], placeOf(member)].filter(Boolean).join(", ");
 
 export const listedMembers = (chat: Chat): readonly ListedMember[] => chat.members?.length ? chat.members : chat.participants.map((name) => {
   const handle = name.trim().replace(/^@/, "");
