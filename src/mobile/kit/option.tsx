@@ -45,7 +45,7 @@ export const Option = ({ title, badge, note, checked, onSelect, disabled }: Opti
         </span>
       </span>
       <span className="min-w-0 flex-1">
-        <span className="text-row">{title}</span>
+        <span dir="auto" className="text-row">{title}</span>
         {badge && <span className="ms-2 text-caption font-medium text-ui-link">{badge}</span>}
         {note && <Note>{note}</Note>}
       </span>

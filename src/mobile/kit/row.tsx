@@ -43,7 +43,7 @@ export const Row = ({ title, caption, note, start, value, selected, onClick, act
       <span className="min-w-0 flex-1">
         {caption && <span className="block text-caption text-quiet">{caption}</span>}
         <span className="flex justify-between gap-x-3 narrow:flex-col">
-          <span className="min-w-0 text-row">{title}</span>
+          <span dir="auto" className="min-w-0 text-row">{title}</span>
           {value && <span className="shrink-0 text-body text-ui-text-2 narrow:shrink">{value}</span>}
         </span>
         {note && <Note>{note}</Note>}

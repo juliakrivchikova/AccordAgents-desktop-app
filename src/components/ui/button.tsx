@@ -32,7 +32,7 @@ const buttonVariants = cva(
         "icon-lg": "size-8",
         // The phone's (src/mobile/kit/button.tsx): a finger's size, and a label that wraps.
         touch:
-          "min-h-11 min-w-11 shrink gap-2 px-3 py-2 text-label whitespace-normal focus-visible:ring-0 focus-visible:ring-offset-0 active:transition-none active:not-aria-[haspopup]:scale-[0.97] [&_svg:not([class*='size-'])]:size-5",
+          "min-h-11 min-w-11 shrink gap-2 px-3 py-2 text-label whitespace-normal focus-visible:ring-0 focus-visible:ring-offset-0 active:transition-none active:not-aria-[haspopup]:scale-[0.97] [&_svg:not([class*='size-'],.aa-spinner_*)]:size-5",
       },
     },
     defaultVariants: {

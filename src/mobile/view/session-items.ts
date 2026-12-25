@@ -181,7 +181,8 @@ const tasksOf = (sessions: Sessions, request: ChatMessage): WorkRow[] => {
     memberId: item.targetParticipantId,
     messageId: taskLanding(sessions, request.id, item),
     kind: members.get(item.targetParticipantId)?.kind,
-    canStop: entry.status === "running" || entry.status === "waiting"
+    // One that waits for her leave to begin runs nothing yet: Stop would end what the member does meanwhile.
+    canStop: entry.status === "running" || (entry.status === "waiting" && item.status !== "pending_approval")
   }));
 };
 

@@ -4,7 +4,7 @@ import { IDLE, type Load } from "../data/load";
 import { isRunning, type ChatPage } from "../data/page";
 import { useLast, useStore } from "../data/store";
 import { useToast } from "../kit/toast";
-import { readChat, type Chat } from "../protocol/chats";
+import type { Chat } from "../protocol/chats";
 import { startOf } from "../queue/entry";
 import type { ChatDocuments } from "../view/documents";
 import type { Row } from "../view/rows";
@@ -49,8 +49,7 @@ export const useOpenChat = (chatId: string, ...sought: ReadonlyArray<string | un
   useGone(isOpen && newest.state === "failed" && newest.failure.cause === "no-chat" && !isStarted ? newest.failure.reason : undefined);
   const isSeeking = useSeek({ page, newest, earlier }, sought.join(" "), page !== undefined && chat !== undefined && isAbove(chat, page), () => data.readEarlier(chatId));
   return {
-    // One the list does not name (it is long ago) is known by its messages alone.
-    chat: chat ?? (page && readChat({ id: chatId })),
+    chat,
     rows,
     apart,
     page,

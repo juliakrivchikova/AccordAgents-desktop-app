@@ -73,7 +73,8 @@ const startsDrag = (target: Element, dragged: Element): boolean => {
  */
 export const useDownDrag = (dragged: RefObject<HTMLElement>, drag: DownDrag | undefined): void => {
   const latest = useRef(drag);
-  useLayoutEffect(() => { latest.current = drag; });
+  // The last one stays: it puts back what is pulled when a refresh begins under the finger.
+  useLayoutEffect(() => { if (drag) latest.current = drag; });
   const isOn = drag !== undefined;
   useEffect(() => {
     const element = dragged.current;
@@ -107,7 +108,10 @@ export const useDownDrag = (dragged: RefObject<HTMLElement>, drag: DownDrag | un
     }, { passive: false, signal });
     element.addEventListener("touchend", () => release(finger?.distance ?? 0), { signal });
     element.addEventListener("touchcancel", () => release(0), { signal });
-    return () => stop.abort();
+    return () => {
+      if (element.isConnected) release(0);
+      stop.abort();
+    };
   }, [dragged, isOn]);
 };
 

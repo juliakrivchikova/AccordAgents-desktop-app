@@ -33,7 +33,7 @@ const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean): Mark
   return useMemo(() => ({
     code: (content, language) => <CodeBlock text={content} language={language} />,
     table: (table) => <TableFrame>{table}</TableFrame>,
-    piece: (piece) => <Piece piece={piece} chatId={chatId} />,
+    piece: (piece) => asWritten && piece.type === "mention" ? <>@{piece.handle}</> : <Piece piece={piece} chatId={chatId} />,
     mentions: asWritten ? AS_WRITTEN : names && ((words) => sessionsMentionPieces(words, (handle) => names.members.includes(handle), (handle) => handle === names.main)),
     inline: INLINE,
     dir: "auto"

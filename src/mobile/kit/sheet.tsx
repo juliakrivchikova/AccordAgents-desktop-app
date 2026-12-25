@@ -62,7 +62,7 @@ const useSteps = (step: number, reading: Reading | undefined) => {
   useLayoutEffect(() => {
     const scroller = body.current!;
     scroller.scrollTop = read.current[step] ?? 0;
-    read.current.length = step;
+    read.current.length = step + 1;
     if (!scroller.contains(document.activeElement)) title.current?.focus({ preventScroll: true });
   }, [read, step]);
   return { title, body, keep: (): void => { read.current[step] = body.current!.scrollTop; } };
@@ -83,7 +83,7 @@ export const Sheet = ({ title, children, start, tools, footer, fill = false, rea
   const titled = (
     <div className={cn("flex min-w-0 flex-1 gap-2 text-heading", tight.title ? "pb-2" : "py-2.5")}>
       {start && <span className="flex h-[1lh] shrink-0 items-center">{start}</span>}
-      <h2 id={name} ref={heading} tabIndex={-1} className="min-w-0 flex-1 outline-none">{title}</h2>
+      <h2 id={name} ref={heading} tabIndex={-1} dir="auto" className="min-w-0 flex-1 outline-none">{title}</h2>
     </div>
   );
   const buttons = footer && (

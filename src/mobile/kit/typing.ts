@@ -15,13 +15,12 @@ export const showTypedField = (): void => {
   field?.scrollIntoView({ block: "nearest" });
 };
 
+/** A field that a tap took away says nothing of it in Safari. */
+const EVENTS = ["focusin", "focusout", "click"];
+
 const onFocus = (listener: () => void): (() => void) => {
-  document.addEventListener("focusin", listener);
-  document.addEventListener("focusout", listener);
-  return () => {
-    document.removeEventListener("focusin", listener);
-    document.removeEventListener("focusout", listener);
-  };
+  for (const event of EVENTS) document.addEventListener(event, listener);
+  return () => { for (const event of EVENTS) document.removeEventListener(event, listener); };
 };
 
 /** Whether she types now. */

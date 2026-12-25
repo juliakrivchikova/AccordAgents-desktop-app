@@ -15,6 +15,7 @@ import { isUnreached } from "../protocol/failures";
 import type { Chat } from "../protocol/chats";
 import { SessionsTimeline } from "../sessions/sessions-timeline";
 import { SendLogButton } from "../settings/send-log-button";
+import { listedMembers } from "../view/members";
 import { chatRowsOf } from "../view/timeline";
 import { ChatNotes } from "./chat-notes";
 import { ChatRow } from "./chat-row";
@@ -62,7 +63,7 @@ export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; mes
 /** What runs in it and for which project. */
 const About = ({ chat }: { chat: Chat }): JSX.Element => {
   const main = chat.members?.find((member) => member.id === chat.mainSessionParticipantId);
-  const members = chat.members?.length ?? 0;
+  const members = listedMembers(chat).length;
   const said = main ? [main.runtime?.model, chat.group] : [members === 1 ? "1 member" : `${members} members`, chat.group];
   return (
     <span className="flex items-center gap-1.5">

@@ -1,13 +1,13 @@
-import { StopIcon } from "@phosphor-icons/react";
 import { useCallback, useRef } from "react";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import { extractChatMentions } from "../../shared/chatDeliveryPolicy";
 import { nativeGoalOf } from "../../shared/nativeGoalCommand";
 import { usePhone } from "../app/nav";
 import { Foot } from "../app/screen";
 import type { Draft, DraftPlace } from "../data/drafts";
 import { useStore } from "../data/store";
-import { Button } from "../kit/button";
+import { StopButton } from "../kit/button";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
 import type { Payloads } from "../queue/entry";
@@ -99,11 +99,12 @@ export const Composer = ({ chat, to, autoFocus, onSent }: ComposerProps): JSX.El
         commands={{ audienceOf, ask }}
         autoFocus={autoFocus}
         blocked={!chat.members ? "This phone does not know yet who is in this chat." : isAddressed ? undefined : "This phone has not read this chat yet. Use @ to say who this is for."}
-        tools={stop && (
-          <Button variant="text" className="gap-1 px-2 text-ui-danger" disabled={stop.isPressed} aria-label={memberId && !stop.isPressed ? "Stop this member" : undefined} onClick={stop.press}>
-            {stop.isPressed ? <><Spinner />Stopping</> : <><StopIcon weight="fill" className="size-3.5" />Stop</>}
-          </Button>
+        stop={stop && (
+          <StopButton className={cn(memberId && "hidden compact:flex")} disabled={stop.isPressed} aria-label={memberId && !stop.isPressed ? "Stop this member" : undefined} onClick={stop.press}>
+            {stop.isPressed ? <><Spinner />Stopping</> : "Stop"}
+          </StopButton>
         )}
+        isStopAbove={memberId !== undefined}
         onSend={() => void send()}
       />
     </Foot>

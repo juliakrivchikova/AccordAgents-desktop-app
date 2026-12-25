@@ -6,7 +6,7 @@ import { sessionsMentionText, sessionsViewReplyText } from "../../shared/session
 import type { ChatParticipant } from "../../shared/types";
 import type { Signal } from "../kit/marks";
 import type { Card } from "../protocol/cards";
-import { memberOf, type Chat } from "../protocol/chats";
+import { memberOf, readChat, type Chat } from "../protocol/chats";
 import { isKind, startOf, type OfKind, type QueueEntry } from "../queue/entry";
 import { openAlerts, type AlertEvent } from "./alerts";
 import { openCards } from "./cards";
@@ -32,10 +32,10 @@ export const chatsOnScreen = (list: ChatList, entries: readonly QueueEntry[], op
   });
 };
 
-/** A chat she has open: its row; the last one it had, once no list names it (archived, or old); or as she started it, when her server refused to make it. */
+/** A chat she has open: its row; the last one it had, once no list names it (archived, or old); as she started it, when her server refused to make it; or known by its messages alone. */
 export const openChatOf = (conversationId: string, chats: readonly Chat[], page: ChatPage | undefined, entries: readonly QueueEntry[]): Chat | undefined => {
   const start = startOf(entries, conversationId);
-  return chats.find((chat) => chat.id === conversationId) ?? page?.chat ?? (start && startedChat(start, entries));
+  return chats.find((chat) => chat.id === conversationId) ?? page?.chat ?? (start ? startedChat(start, entries) : page && readChat({ id: conversationId }));
 };
 
 const waitingFor = (list: ChatList, entries: readonly QueueEntry[], openedAt: string): QueueEntry[] =>

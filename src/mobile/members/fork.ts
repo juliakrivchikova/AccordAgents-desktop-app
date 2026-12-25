@@ -106,7 +106,7 @@ export const useFork = (chatId: string, memberId: string): Fork => {
   // What was read before does not stand for what the server refuses, or cannot be asked, now.
   const now = load.state === "idle" ? found : undefined;
   const plan = now && "plan" in now ? now.plan : undefined;
-  const stands = now ? "refusal" in now ? now.refusal : FORK_TO_NEW_CHAT_DETAIL : load.state === "failed" ? failedWords(load.failure) : "Checking…";
+  const stands = now ? "refusal" in now ? now.refusal : FORK_TO_NEW_CHAT_DETAIL : "failure" in load && load.failure ? failedWords(load.failure) : "Checking…";
   return {
     starting,
     note: starting ? "Starting the new chat…" : failure ?? stands,

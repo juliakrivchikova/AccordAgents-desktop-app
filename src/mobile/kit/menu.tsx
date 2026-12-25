@@ -54,6 +54,8 @@ export const Menu = ({ anchor, label, children }: MenuProps): JSX.Element => {
     const sizes = new ResizeObserver(place);
     sizes.observe(button);
     sizes.observe(space);
+    // What it says may come after it.
+    if (panel.current) sizes.observe(panel.current);
     return () => sizes.disconnect();
   }, [anchor, panel]);
   if (spot === "sheet") return <Sheet title={label}><div role="menu" aria-label={label} className="-mx-3">{children}</div></Sheet>;
