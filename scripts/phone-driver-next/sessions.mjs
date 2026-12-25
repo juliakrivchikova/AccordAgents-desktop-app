@@ -5,7 +5,7 @@ export function sessions(page, { turnTo, closeLayer }) {
     stateNamed: (see, words) => ["Running", "Waiting", "Done", "Failed", "Stopped", "Idle"].find((state) => words.startsWith(state))?.toLowerCase() ?? "",
     /** Tasks given to others, or the answer to a member: a named group of lines, each with a sign of its state at the end. */
     workGroup: (see, row) => see.one("[role=group]", row),
-    workRows: (see, root) => see.all("button", see.workGroup(root)).filter((node) => !see.name(node).startsWith("Stop ")).map((node) => {
+    workRows: (see, root) => !see.workGroup(root) ? [] : see.all("button", see.workGroup(root)).filter((node) => !see.name(node).startsWith("Stop ")).map((node) => {
       const sign = see.all("[role=img], [role=status]", node).at(-1);
       const [title, ...said] = see.pieces(node);
       const time = said.find((part) => /^\d+[smhd]\b/.test(part)) ?? "";
@@ -65,7 +65,7 @@ export function sessions(page, { turnTo, closeLayer }) {
       unfoldTask: () => page.tap((see) => see.givenTask()),
       stop: () => page.tap((see) => see.control("Stop", see.one("header", see.front()))),
       /** Quiet lines of the chat that are nobody's message: a compaction, a script's post. */
-      lines: () => page.run((see) => see.rows().filter((row) => !see.one("article, [role=group], section", row)).map((row) => see.words(row))),
+      lines: () => page.run((see) => see.rows().filter((row) => !see.one("article, [role=group], section", row) && !row.contains(see.givenTask())).map((row) => see.words(row))),
       toggleLine: (words) => page.tap((see, text) => see.one("button", see.message(text)), words)
     },
 

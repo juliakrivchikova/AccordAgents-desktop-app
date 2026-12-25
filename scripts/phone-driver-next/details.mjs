@@ -8,7 +8,8 @@ export function details(page, { shows, turnTo }) {
       const details = see.all("section", front).find((part) => /^Details\b/.test(see.words(see.one("h2", part))));
       return {
         title, state: title.nextElementSibling, details, subject: see.all("button[aria-expanded]", front).find((node) => see.pieces(node)[0] === "Subject"),
-        text: see.all("div[dir=auto]", front).find((node) => !details?.contains(node)) ?? see.one("h2", front)
+        // Written as messages are: a box of paragraphs. What stands over it folds, or says who has signed.
+        text: see.all("div:not([id])", front).find((node) => !details?.contains(node) && !see.one("[role=status], [aria-expanded], h2", node) && [...node.children].some((part) => part.matches("p, h4, ol, ul, table, pre, blockquote"))) ?? see.one("h2", front)
       };
     },
     /** Whose signature or draft it waits for: each has a sign whether it is given. */
@@ -37,7 +38,10 @@ export function details(page, { shows, turnTo }) {
     documents: {
       /** Opens one by its link or its line in the message that says this. */
       async open(words) {
-        await page.tap((see, text) => see.one("button, a", see.message(text)), words);
+        await page.tap((see, text) => {
+          const [row, article] = [see.message(text), see.one("article", see.message(text))];
+          return article ? see.blocks(article).filter(({ is }) => is === "words").map(({ node }) => see.one("button, a", node)).find(Boolean) : see.one("button, a", row);
+        }, words);
         await shows("document");
       },
       read: () => page.run((see) => {

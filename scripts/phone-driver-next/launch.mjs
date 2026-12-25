@@ -1,9 +1,27 @@
 /** Which screen is in front, the ways between them, a start of the app, and pairing. */
+import { setTimeout as sleep } from "node:timers/promises";
 import { eventually } from "../phone-browser.mjs";
 import { aroundApp } from "../phone-driver/aroundApp.mjs";
 
+/** The app takes a second tap at one spot within 350 ms and 44 points for the rest of a double one, and does nothing. */
+const DOUBLE_TAP_MS = 400;
+const SAME_SPOT = 44;
+
+/** Taps at one spot one after the other, as a person who means both. `atOnce` is the finger that taps twice. */
+const paceTaps = (page) => {
+  const { touch } = page;
+  let last;
+  page.touch = async (at, { atOnce = false, ...how } = {}) => {
+    const rest = last && !atOnce && Math.hypot(at.x - last.x, at.y - last.y) < SAME_SPOT ? last.until - Date.now() : 0;
+    if (rest > 0) await sleep(rest);
+    await touch(at, how);
+    last = { ...at, until: Date.now() + DOUBLE_TAP_MS };
+  };
+};
+
 export function launch(page, place) {
   const around = aroundApp(page, place);
+  paceTaps(page);
 
   page.teach({
     /** The screen in front. The ones under it and one that is leaving are closed to a finger and to a screen reader; under a sheet all are, and it is the last. Without screens (not paired yet) it is all there is. */
@@ -41,10 +59,51 @@ export function launch(page, place) {
     const at = await screen();
     if (at !== wanted) throw new Error(`the phone is on "${at}", not on "${wanted}"`);
   });
-  /** What lies over the screen goes, by its own X. */
+  /** What lies over the screen goes, by its own X; a menu has none and goes by a tap beside it. */
   const closeLayer = async () => {
-    await page.tap((see) => see.control("Close", see.layer()));
-    await eventually(() => page.run((see) => { if (see.layer()) throw new Error("it is still open"); }));
+    const beside = await page.run((see) => {
+      const menu = see.layer()?.getAttribute("role") === "menu" && see.layer().getBoundingClientRect();
+      return menu && { x: innerWidth / 2, y: menu.bottom + 24 < innerHeight ? menu.bottom + 24 : menu.top - 24 };
+    });
+    const open = () => page.run((see) => { if (see.layer()) throw new Error("it is still open"); });
+    if (beside) {
+      await page.touch(beside);
+      return eventually(open);
+    }
+    const cross = (see) => see.control("Close", see.layer());
+    let at = await page.locate(cross);
+    await page.touch(at);
+    await eventually(async () => {
+      try {
+        await open();
+      } catch (error) {
+        // A sheet that grew under the finger took its X away from it: she taps where it is now.
+        const now = await page.run((see) => see.control("Close", see.layer())?.getBoundingClientRect().toJSON());
+        if (now && Math.abs(now.y + now.height / 2 - at.y) > now.height / 2) {
+          at = await page.locate(cross);
+          await page.touch(at);
+        }
+        throw error;
+      }
+    });
+  };
+  /**
+   * The sheet of a request she is at. It stays open while she picks and
+   * writes; before she does anything else she puts it aside, which answers
+   * nothing and keeps what she did.
+   */
+  const request = {
+    isLeft: false,
+    async aside() {
+      if (!request.isLeft) return;
+      request.isLeft = false;
+      if (await page.run((see) => see.layer()?.getAttribute("role") === "dialog")) await closeLayer();
+    }
+  };
+  const { locate } = page;
+  page.locate = async (...what) => {
+    await request.aside();
+    return locate(...what);
   };
   const onRoot = () => page.run((see) => Boolean(see.one("nav", see.front())));
   const toRoot = async (name) => {
@@ -54,6 +113,7 @@ export function launch(page, place) {
   const heading = () => page.run((see) => see.words(see.one("h1", see.front())));
   /** One step back, by the button a person takes there. From Settings, a root itself, that is Chats in the bar. */
   const back = async () => {
+    await request.aside();
     if (await page.run((see) => Boolean(see.layer()))) return closeLayer();
     if (await onRoot() && await screen() === "settings") return toRoot("Chats");
     const from = await heading();
@@ -64,6 +124,7 @@ export function launch(page, place) {
   };
   /** To the list of chats, from wherever the phone is. */
   const goToChats = async () => {
+    await request.aside();
     if (await page.run((see) => Boolean(see.layer()))) await closeLayer();
     while (!await onRoot()) await back();
     await toRoot("Chats");
@@ -83,7 +144,17 @@ export function launch(page, place) {
   const yes = (see) => (/\?$/.test(see.words(see.one("h1", see.front()))) ? see.one("button", see.front()) : undefined);
 
   return {
-    ...around, screen, shows, turnTo, back, goToChats, closeLayer,
+    ...around, screen, shows, turnTo, back, goToChats, closeLayer, request,
+    /**
+     * So many minutes pass for the app as it lies there. It measures them by
+     * the time of day, and sees them in the moment she comes back: a request
+     * signed at another time of day is refused.
+     */
+    minutesPass: (minutes) => page.run((see, ms) => {
+      const now = Date.now;
+      addEventListener("visibilitychange", () => { Date.now = () => now() + ms; }, { capture: true, once: true });
+      addEventListener("visibilitychange", () => { Date.now = now; }, { once: true });
+    }, minutes * 60_000),
     /** All the words on the screen: only to say that something is not there. */
     words: () => page.run((see) => [see.front(), ...see.all("[role=dialog], [role=menu], [role=status]")].map((node) => see.words(node)).join(" ")),
     async openSettings() {
@@ -112,7 +183,7 @@ export function launch(page, place) {
       async acceptTwice() {
         const at = await page.locate(yes);
         await page.touch(at);
-        await page.touch(at);
+        await page.touch(at, { atOnce: true });
       },
       /** On a phone that is not paired: the link typed in, or the code its camera sees. */
       async paste(link) {

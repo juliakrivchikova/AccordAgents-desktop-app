@@ -64,7 +64,7 @@ export function members(page, { closeLayer }) {
         await eventually(async () => { if (await isOpen()) throw new Error("the menu is still open"); });
       },
       /** What it offers, with why an offer is off; undefined while closed. */
-      read: () => page.run((see) => (see.one("[role=menu]", see.layer()?.parentElement) ? see.menuItems().map(({ node, ...item }) => item) : undefined))
+      read: () => page.run((see) => (see.layer() && see.one("[role=menu]", see.layer().parentElement) ? see.menuItems().map(({ node, ...item }) => item) : undefined))
     },
     /** "Fork to new chat", in the title's menu or on a member's row, whichever is open: its state, and the tap. */
     fork: {

@@ -14,9 +14,20 @@ export function chats(page, { goToChats, shows, screen }) {
         return range.toString().replace(/\s+/g, " ").trim();
       };
       const sign = see.one("[role=img], [role=status]", node);
-      return [{ node, title: beside(false), last: beside(true), time: see.words(time), mark: { Running: "running", "Waiting for you": "waiting", Unread: "unread", "Urgent alert": "urgent" }[sign && see.name(sign)] ?? "none" }];
+      // The one that waits for her first of all: what it asks stands over its title.
+      const above = see.aboveSections(node);
+      return [{ node, title: beside(above), last: beside(!above), time: see.words(time), mark: { Running: "running", "Waiting for you": "waiting", Unread: "unread", "Urgent alert": "urgent" }[sign && see.name(sign)] ?? "none" }];
     }),
-    chatRow: (see, title) => see.chatRows(see.front()).find((row) => row.title === title)?.node,
+    /** Whether a row stands over all sections, in none of them. */
+    aboveSections: (see, node) => {
+      const head = see.one("button[aria-expanded]", see.front());
+      return Boolean(head && node.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING);
+    },
+    /** A chat's row in a section, where a long press on it offers something; else the one over them. */
+    chatRow: (see, title) => {
+      const rows = see.chatRows(see.front()).filter((row) => row.title === title);
+      return (rows.find(({ node }) => !see.aboveSections(node)) ?? rows[0])?.node;
+    },
     sectionTitle: (see, name) => see.all("button[aria-expanded]", see.front()).find((node) => see.pieces(node)[0] === name)
   });
   const openActions = () => page.run((see) => {
@@ -38,7 +49,7 @@ export function chats(page, { goToChats, shows, screen }) {
       if (read) await eventually(() => page.run((see) => { if (!see.chatDrawn()) throw new Error("the chat is still being read"); }));
     },
     chats: {
-      /** Sections as they stand, each with its rows: `mark` is "running", "waiting", "unread", "urgent" or "none". What was found stands under projects that do not fold. */
+      /** Sections as they stand, each with its rows, first what stands over them all, under no name: `mark` is "running", "waiting", "unread", "urgent" or "none". What was found stands under projects that do not fold. */
       sections: () => page.run((see) => {
         const rows = (root) => see.chatRows(root).map(({ node, ...row }) => row);
         const folding = see.all("button[aria-expanded]", see.front()).map((head) => {
@@ -47,7 +58,8 @@ export function chats(page, { goToChats, shows, screen }) {
           return { name, folded, count, chats: folded ? [] : rows(document.getElementById(head.getAttribute("aria-controls"))) };
         });
         const found = see.all("section", see.front()).map((part) => ({ name: see.words(see.one("h2", part)), folded: false, count: "", chats: rows(part) }));
-        return [...folding, ...found];
+        const above = see.chatRows(see.front()).filter(({ node }) => see.aboveSections(node)).map(({ node, ...row }) => row);
+        return [...(above.length ? [{ name: "", folded: false, count: "", chats: above }] : []), ...folding, ...found];
       }),
       fold: (section) => page.tap((see, name) => see.sectionTitle(name), section),
       canSearch: () => page.run((see) => Boolean(see.control("Search chats", see.front()))),

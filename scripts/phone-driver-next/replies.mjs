@@ -23,7 +23,10 @@ export function replies(page) {
     foldRows: (see, node) => {
       const fold = see.one("[aria-controls]", node);
       if (fold?.getAttribute("aria-expanded") !== "true") return [];
-      return see.all("li", document.getElementById(fold.getAttribute("aria-controls"))).map((row) => [/^\d+ earlier steps?$/.test(see.words(row)) ? "more" : see.name(see.one("[role=img]", row)), see.words(row)]);
+      return see.all("li", document.getElementById(fold.getAttribute("aria-controls"))).map((row) => {
+        const sign = see.one("[role=img]", row);
+        return [/^\d+ earlier steps?$/.test(see.words(row)) ? "more" : sign ? see.name(sign) : "", see.words(row)];
+      });
     },
     /** A scheduled task's post: a line that unfolds and is nobody's reply; on it its first words, then whose it is and when. */
     post: (see, words) => {
@@ -32,8 +35,8 @@ export function replies(page) {
       if (!line || see.one("article", row)?.contains(line)) throw new Error(`no scheduled post says "${words}"`);
       return { row, line, body: document.getElementById(line.getAttribute("aria-controls")) };
     },
-    /** The members named by a chip in a message: a way to their session, with the sign of their model. */
-    memberChips: (see, words) => see.all("button", see.message(words)).filter((node) => see.providerIn(node) && node.closest("p, li, td, th, h4")).map((node) => ({ node, says: see.words(node), provider: see.providerIn(node) }))
+    /** What names a member or a chat in a message's text: a way there. A member whose model nobody knows has no sign. */
+    memberChips: (see, words) => see.all("button", see.message(words)).filter((node) => node.closest("p, li, td, th, h4") && !node.closest("[role=group]")).map((node) => ({ node, says: see.words(node), provider: see.providerIn(node) ?? "unknown" }))
   });
 
   return {
@@ -72,7 +75,9 @@ export function replies(page) {
         const line = article && !see.isHers(article) && see.blocks(article).find(({ is }) => is === "head")?.node;
         if (!line) return [];
         const picture = see.one("img", line);
-        const drawn = !picture ? see.words(see.one("[aria-hidden=true]", line)) : !picture.naturalWidth ? "not loaded" : picture.src.startsWith("data:") ? "drawn" : picture.src.replace(/^.*\/|\.\w+(\?.*)?$/g, "");
+        const letters = see.one("[aria-hidden=true]:not(svg, svg *)", line);
+        if (!picture && !letters) return [];
+        const drawn = !picture ? see.words(letters) : !picture.naturalWidth ? "not loaded" : picture.src.startsWith("data:") ? "drawn" : picture.src.replace(/^.*\/|\.\w+(\?.*)?$/g, "");
         return [[see.headOf(article).who, drawn]];
       }))),
       /** The picture opened over the chat: its own size, once it is there. */

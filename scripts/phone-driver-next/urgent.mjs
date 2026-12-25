@@ -12,18 +12,11 @@ export function urgent(page) {
       if (!card) throw new Error(`no card says "${about}"`);
       return card;
     },
-    readCard: (see, card) => ({ title: see.words(see.one("h2", card)) || see.pieces(card)[0], who: see.words(see.one("p", card)), says: see.words(card) }),
+    readAlert: (see, card) => ({ title: see.words(see.one("h2", card)) || see.pieces(card)[0], who: see.words(see.one("p", card)), says: see.words(card) }),
     alertCross: (see, card) => see.control("Close alert", card)
   });
 
   return {
-    cards: {
-      /** Those that wait above the composer, in the order they stand. */
-      waiting: () => page.run((see) => see.waitingCards().map((card) => see.readCard(card))),
-      /** Those that stand in the chat's text. */
-      inChat: () => page.run((see) => see.chatCards().map((card) => see.readCard(card))),
-      read: (about) => page.run((see, words) => see.readCard(see.card(words)), about)
-    },
     alerts: {
       /** "Got it" on an urgent alert that waits, named by its words. */
       gotIt: (about) => page.tap((see, words) => see.control("Got it", see.card(words)), about)

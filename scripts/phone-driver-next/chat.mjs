@@ -46,7 +46,20 @@ export function chat(page, { shows, turnTo, closeLayer, back }) {
       const state = turn < 0 ? "" : said.slice(turn).filter((part) => part !== ended && part !== time).join(" ");
       return { who: names.join(" "), state, mark: ended ?? time ?? "" };
     },
-    wordsOf: (see, article) => see.blocks(article).filter(({ is }) => is === "words").map(({ node }) => see.words(node)).join(" "),
+    /** Words as they are read on: what is named in the middle of a line belongs to it, also where it stands in a box of its own. */
+    said: (see, node) => {
+      let [said, line] = ["", undefined];
+      for (const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT); walk.nextNode();) {
+        const { currentNode: at } = walk;
+        if (at.nodeType === Node.ELEMENT_NODE) { if (at.matches("br")) said += " "; continue; }
+        if (!see.shown(at.parentElement) || at.parentElement.closest("[aria-hidden=true]")) continue;
+        const own = at.parentElement.closest("p, li, h4, td, th, pre, div");
+        said += own === line ? at.data : ` ${at.data}`;
+        line = own;
+      }
+      return said.replace(/\s+/g, " ").trim();
+    },
+    wordsOf: (see, article) => see.blocks(article).filter(({ is }) => is === "words").map(({ node }) => see.said(node)).join(" "),
     /** How strongly it is drawn: what is on its way is paler than the words of the screen, all of it or its ink. */
     isFaded: (see, node) => {
       let strength = 1;
@@ -56,18 +69,21 @@ export function chat(page, { shows, turnTo, closeLayer, back }) {
     readMessage: (see, row) => {
       const article = see.one("article", row);
       // A note, a card, a line of the app: all it says is its words.
-      if (!article) return { from: "app", who: "", words: see.words(row), mark: "", faded: false, running: false };
+      if (!article) {
+        const accord = see.one("section[aria-label=Accord] h2", row);
+        return { from: "app", who: "", words: accord ? see.words(accord.parentElement).replace(see.words(accord.previousElementSibling), "").trim() : see.words(row), mark: "", faded: false, running: false };
+      }
       const hers = see.isHers(article);
       const { who, state, mark } = hers ? { who: "", state: "" } : see.headOf(article);
       const why = see.one("[role=alert]", row);
       const own = () => see.words(see.one("time", article)) || (why ? see.pieces(why).filter((part) => part !== see.words(see.one("button", why))).join("") : "");
       const running = !hers && !see.one("time", article);
-      const stop = see.control({ match: "^(Stop|Stopping…)$" }, row);
+      const stop = see.all("button", row).find((node) => /^(Stop|Stopping…)$/.test(see.name(node)));
       const replies = see.all("button", row).find((node) => /^\d+ repl/.test(see.words(node)));
       const pictures = see.all("button", article).filter((node) => /^Open /.test(see.name(node)) && node.style.aspectRatio);
       const attached = [...see.all("button", article).filter((node) => /^Download /.test(see.name(node))), ...see.blocks(article).filter(({ is }) => is === "picked").map(({ node }) => node)];
       return {
-        from: hers ? "me" : "member", who, words: see.wordsOf(article), mark: hers ? own() : running ? state : mark, faded: hers && see.isFaded(article), running,
+        from: hers ? "me" : "member", who, words: [see.wordsOf(article), see.words(see.one("[role=group][aria-label=Replied]", row)?.parentElement)].filter(Boolean).join(" "), mark: hers ? own() : running ? state : mark, faded: hers && see.isFaded(article), running,
         ...(stop ? { stop: see.words(stop) } : {}), ...(replies ? { replies: see.words(replies) } : {}),
         ...(pictures.length ? { pictures: pictures.filter((node) => see.one("img", node)?.naturalWidth).length } : {}),
         ...(attached.length ? { attached: attached.map((node) => see.words(node)) } : {})
