@@ -1,6 +1,8 @@
 export type MarkdownInlineNode =
   | { type: "text"; text: string }
   | { type: "strong"; children: MarkdownInlineNode[] }
+  /** Only where `emphasis` asks for it. */
+  | { type: "emphasis"; children: MarkdownInlineNode[] }
   | { type: "code"; text: string }
   | { type: "command"; command: "goal" }
   | { type: "mention"; handle: string }
@@ -93,12 +95,16 @@ const INLINE_CODE_FILE_EXTENSIONS = new Set([
 // boundary so email local-parts like `user@example.com` are not treated as mentions.
 const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/y;
 const GOAL_COMMAND_RE = /\/goal(?=\s|$)/y;
+// The stars stand at the words, not beside a space: `2 * 3 * 4` and `*.ts, *.js` are no emphasis.
+const EMPHASIS_RE = /\*(?=[^\s*.])([^*]*[^\s*])\*(?![A-Za-z0-9_*])/y;
 
 export interface MarkdownInlineOptions {
   recognizedCommand?: "goal";
+  /** `*words*` are emphasis (the phone); without it the stars stay as written. */
+  emphasis?: boolean;
 }
 
-function isMentionBoundary(previous: string): boolean {
+function isWordBoundary(previous: string): boolean {
   return previous === "" || !/[A-Za-z0-9_]/.test(previous);
 }
 
@@ -108,7 +114,9 @@ function isCommandBoundary(previous: string): boolean {
 
 export function parseMarkdownInline(text: string, options: MarkdownInlineOptions = {}): MarkdownInlineNode[] {
   const nodes: MarkdownInlineNode[] = [];
-  const nextTokenStart = tokenStartFinder(text, options.recognizedCommand === "goal");
+  const nextTokenStart = tokenStartFinder(text, [
+    ...(options.recognizedCommand === "goal" ? ["/goal"] : []), ...(options.emphasis ? ["*"] : []), ...TOKEN_STARTS
+  ]);
   let index = 0;
 
   while (index < text.length) {
@@ -117,6 +125,15 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       if (end > index + 2) {
         nodes.push({ type: "strong", children: parseMarkdownInline(text.slice(index + 2, end), options) });
         index = end + 2;
+        continue;
+      }
+    }
+
+    if (options.emphasis && text[index] === "*" && isWordBoundary(index > 0 ? text[index - 1] : "")) {
+      const emphasis = matchAt(EMPHASIS_RE, text, index);
+      if (emphasis) {
+        nodes.push({ type: "emphasis", children: parseMarkdownInline(emphasis[1], options) });
+        index += emphasis[0].length;
         continue;
       }
     }
@@ -185,7 +202,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       }
     }
 
-    if (text[index] === "@" && isMentionBoundary(index > 0 ? text[index - 1] : "")) {
+    if (text[index] === "@" && isWordBoundary(index > 0 ? text[index - 1] : "")) {
       const mention = matchAt(MENTION_RE, text, index);
       if (mention) {
         nodes.push({ type: "mention", handle: mention[1] });
@@ -242,6 +259,7 @@ function inlineNodeText(node: MarkdownInlineNode): string {
     case "code":
       return node.text;
     case "strong":
+    case "emphasis":
       return node.children.map(inlineNodeText).join("");
     case "command":
       return `/${node.command}`;
@@ -296,15 +314,13 @@ function matchAt(pattern: RegExp, text: string, index: number): RegExpExecArray 
 // Where a token can start. The last two, a link's, are looked for in the
 // lowercased text (`HTTPS://`).
 const TOKEN_STARTS = ["**", "`", "[", "#msg:", "#artifact:", "@", "http://", "https://"];
-const GOAL_TOKEN_STARTS = ["/goal", ...TOKEN_STARTS];
 
 /**
  * Where the next token can start, from a place that only moves forward: each
  * kind's next start is looked up again only once the parse has passed it, so
  * a long line is not searched to its end at every token.
  */
-function tokenStartFinder(text: string, goal: boolean): (from: number) => number {
-  const starts = goal ? GOAL_TOKEN_STARTS : TOKEN_STARTS;
+function tokenStartFinder(text: string, starts: readonly string[]): (from: number) => number {
   const urlsFrom = starts.length - 2;
   let lowerText: string | undefined;
   // Per kind: the next start found, -1 when there is none, -2 before the first look.
