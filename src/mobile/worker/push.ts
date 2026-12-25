@@ -34,7 +34,7 @@ export const onPush = async (): Promise<void> => {
     for (const nameless of await self.registration.getNotifications({ tag: NAMELESS_TAG })) nameless.close();
   }
   // When this fails they come again with the next push, each in the place of its older one.
-  await arrived.client.postJson(SEEN_PATH, { through: arrived.head }, { timeoutMs: 5_000 });
+  await arrived.client.postJson(SEEN_PATH, { through: arrived.head }, { timeoutMs: 5_000 }).catch((error: unknown) => console.warn("The server was not told what was shown.", error));
 };
 
 const readArrived = async (): Promise<{ notices: HubNotice[]; head: number; client: HubDeviceClient } | undefined> => {

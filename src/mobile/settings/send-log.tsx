@@ -48,7 +48,7 @@ const SendLogSheet = (): JSX.Element => {
     <Sheet title="Send log">
       <p role="status" className="text-note text-ui-text-2">{whatArrived(entries, failures)}</p>
       {failures.length > 0
-        ? <ul ref={list} className="divide-y divide-ui-border-subtle">{failures.map((failure) => <Failed key={`${failure.entryId ?? failure.id} ${failure.reason}`} failure={failure} />)}</ul>
+        ? <ul ref={list} className="divide-y divide-ui-border-subtle">{failures.map((failure) => <Failed key={`${failure.entryId ?? failure.id ?? failure.firstAt ?? failure.at} ${failure.reason}`} failure={failure} />)}</ul>
         : <p className="py-10 text-center text-note text-ui-text-2">Nothing failed to send.</p>}
       <p className="text-caption text-quiet">This phone keeps the newest {KEPT_FAILURES} failures.</p>
     </Sheet>
