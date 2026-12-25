@@ -1,4 +1,4 @@
-import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
@@ -49,9 +49,9 @@ const screensOf = (places: readonly Place[], still: boolean, last?: Screens): Sc
 interface ScreenProps {
   standing: Standing;
   screenOf: ScreenOf;
-  /** The top place with nothing over it: the one she can touch. */
-  active: boolean;
   top: boolean;
+  /** A layer is open over the top screen. */
+  under: boolean;
   hidden: boolean;
   move?: "in" | "out";
   onLeft: () => void;
@@ -76,8 +76,13 @@ const NAMES: Record<Place["kind"], string> = {
   chats: "Chats", search: "Search", settings: "Settings", "new-chat": "New chat", chat: "Chat", thread: "Thread", session: "Session", document: "Document", accord: "Accord"
 };
 
-/** Focus goes to a new screen's title, and on return to the button that led away. Safari gives a tapped button no focus, so the tap says which one it was. */
-const useFocus = (active: boolean) => {
+/**
+ * Focus goes to a new screen's title, and on return to the button that led
+ * away. Safari gives a tapped button no focus, so the press says which one it
+ * was. React brings here what happens in an open sheet too: that is no press
+ * on the screen.
+ */
+const useFocus = (active: boolean, onPress: () => void) => {
   const screen = useRef<HTMLElement>(null);
   const pressed = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -86,19 +91,38 @@ const useFocus = (active: boolean) => {
     const target = pressed.current?.isConnected ? pressed.current : own.querySelector<HTMLElement>("h1");
     target?.focus({ preventScroll: true });
   }, [active]);
-  return { screen, onClickCapture: (event: React.MouseEvent) => { pressed.current = (event.target as Element).closest("button"); } };
+  const press = ({ target }: React.SyntheticEvent): void => {
+    if (!screen.current!.contains(target as Element)) return;
+    pressed.current = (target as Element).closest<HTMLElement>("button, a");
+    onPress();
+  };
+  // A press that is held never becomes a click, a key makes no pointer event.
+  return { ref: screen, onPointerDownCapture: press, onClickCapture: press };
 };
 
-const Screen = ({ standing, screenOf, active, top, hidden, move, onLeft }: ScreenProps): JSX.Element => {
-  const { screen, onClickCapture } = useFocus(active);
-  const position = useMemo(() => ({ top, root: standing.root }), [top, standing.root]);
+/** What lies over a screen, counted by itself: an open layer that has nothing to draw covers nothing. */
+const useCovers = () => {
+  const [covers, setCovers] = useState(0);
+  const cover = useCallback(() => {
+    setCovers((count) => count + 1);
+    return () => setCovers((count) => count - 1);
+  }, []);
+  return { covered: covers > 0, cover };
+};
+
+const Screen = ({ standing, screenOf, top, under, hidden, move, onLeft }: ScreenProps): JSX.Element => {
+  const nav = useNav();
+  const { covered, cover } = useCovers();
+  const active = top && !(under && covered);
+  // She goes on without a layer that drew nothing: it must not come up later, nor stand below the next.
+  const focus = useFocus(active, () => { if (under) nav.close(); });
+  const position = useMemo(() => ({ top, root: standing.root, cover }), [top, standing.root, cover]);
   return (
     <section
-      ref={screen}
+      {...focus}
       aria-label={NAMES[standing.place.kind]}
       className={cn("phone-screen", hidden && "invisible")}
       data-move={move}
-      onClickCapture={onClickCapture}
       onAnimationEnd={(event) => { if (move === "out" && event.target === event.currentTarget) onLeft(); }}
       {...(active ? {} : { inert: "" })}
     >
@@ -133,7 +157,7 @@ export const Stack = ({ screenOf }: { screenOf: ScreenOf }): JSX.Element => {
             standing={each}
             screenOf={screenOf}
             top={isTop}
-            active={isTop && layers.length === 0}
+            under={layers.length > 0}
             hidden={each.root && each.place !== places[0]}
             move={each === leaving ? "out" : isTop && move === "in" ? "in" : undefined}
             onLeft={() => setScreens((now) => ({ ...now, leaving: undefined }))}

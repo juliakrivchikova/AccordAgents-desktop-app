@@ -22,6 +22,8 @@ export interface ScreenPosition {
   top: boolean;
   /** It stands at the root: no Back, and the bar. */
   root: boolean;
+  /** Said by what lies over the screen for as long as it does; returns how to say that it is gone. */
+  cover: () => () => void;
 }
 
-export const ScreenContext = createContext<ScreenPosition>({ top: true, root: true });
+export const ScreenContext = createContext<ScreenPosition>({ top: true, root: true, cover: () => () => undefined });

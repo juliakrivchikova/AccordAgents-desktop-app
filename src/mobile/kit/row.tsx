@@ -7,6 +7,9 @@ export const Rows = ({ children, label }: { children: ReactNode; label?: string 
   <div role={label ? "group" : undefined} aria-label={label} className="divide-y divide-ui-border-subtle overflow-clip rounded-ui-12 border border-ui-border bg-ui-panel">{children}</div>
 );
 
+/** What stands under the title of a row, an option, a command. */
+export const Note = ({ children }: { children: ReactNode }): JSX.Element => <span className="mt-0.5 block text-note text-ui-text-2">{children}</span>;
+
 interface RowProps {
   title: ReactNode;
   /** A line above the title: what the value below it is. */
@@ -36,7 +39,7 @@ export const Row = ({ title, caption, note, start, value, selected, onClick, act
           <span className="min-w-0 text-row">{title}</span>
           {value && <span className="shrink-0 text-body text-ui-text-2 narrow:shrink">{value}</span>}
         </span>
-        {note && <span className="mt-0.5 block text-note text-ui-text-2">{note}</span>}
+        {note && <Note>{note}</Note>}
       </span>
       {selected && <CheckIcon size={20} aria-hidden className="shrink-0" />}
       {onClick && selected === undefined && <CaretRightIcon size={16} aria-hidden className="shrink-0 text-ui-text-2" />}
