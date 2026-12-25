@@ -220,11 +220,29 @@ files listed in the worker for a start without a connection.
   `way-back.ts` writes the marks today's app keeps beside its queue, for a
   return to that app.
 - `view/`: pure functions from that data to what a screen draws.
-- `worker/`: the service worker. `page/`: the page's entry.
+- `app/`: where the User is and how she gets there. `places.ts` names every
+  screen and everything that opens over one; `history.ts` keeps an entry of the
+  browser's history for each, so Back of the phone, iOS's swipe and our own
+  buttons are one thing. A screen is `<Header>`, `<Body>` and `<Foot>`
+  (`screen.tsx`), what it opens over itself stands in a `<Layer>`.
+- `kit/`: the parts two or more screens need. They know nothing of chats, and
+  take the button, the spinner and the tokens from the desktop's kit.
+- `chats/`, `chat/`, `sessions/`, `composer/`, `cards/`, `documents/`, `alerts/`,
+  `members/`, `new-chat/`, `settings/`, `pairing/`: the screens, one folder for
+  each part of the app. What they show is worked out in `view/`, without React.
+- `styles/phone.css`: the phone's sizes and type over the desktop's tokens.
+- `worker/`: the service worker. `page/`: the page's entry, and which screen
+  stands for which place (`screens.tsx`).
+
+To see every part of the kit without data, run
+`npx vite --config vite.mobile.config.mts` and open `/parts.html`.
+`scripts/phone-app.test.mjs` builds that page and drives it.
 
 `npm run test:phone-rules` runs the tests that need no browser. `npm run
 test:phone` builds everything and also runs it over a phone left by today's app,
-against a real hub.
+against a real hub, rehearses the update, the way back and the update again in
+Chromium and WebKit, and runs it against the servers of earlier releases, built
+from their tags.
 
 ## Tests and guards
 

@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Chat, Member } from "../protocol/chats";
+import type { QueueEntry } from "../queue/entry";
+import { sendMessage, stopRequest, stopTurn } from "../queue/operations";
+import { inPlace, membersOf, runningCount, stopOf, type ChatMembers, type MemberRow, type SessionRow } from "./members";
+import { rowsOf, type Row } from "./rows";
+
+const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
+const NOW = Date.parse(at(40));
+const member = (handle: string, more: Partial<Member> = {}): Member => ({ id: `p-${handle}`, handle, mentionHandle: handle, displayName: `@${handle}`, roleLabel: "Engineer", kind: "claude-code", ...more });
+const chat = (members: Member[], more: Partial<Chat> = {}): Chat => ({ id: "c", title: "Chat", group: "", snippet: "", updatedAt: "", running: false, participants: [], members, ...more });
+const by = (handle: string, minute: number, more: Partial<Row> = {}): Row => ({ id: `${handle}-${minute}`, role: "participant", participantId: `p-${handle}`, participantLabel: `@${handle}`, content: "Words", status: "done", createdAt: at(minute), ...more });
+const asks = (from: string, to: string, minute: number, status: "running" | "answered", more: Partial<Row> = {}, replyMessageId?: string): Row => by(from, minute, {
+  participantRequest: { id: `batch-${minute}`, requesterParticipantId: `p-${from}`, requesterHandle: from, resumeRequester: true, items: [
+    { targetParticipantId: `p-${to}`, targetHandle: to, prompt: `Task for ${to}`, title: `Task for ${to}`, titled: false, status, createdAt: at(minute), updatedAt: at(minute), replyMessageId }
+  ] }, ...more
+});
+const kept = (entries: ReturnType<typeof stopTurn>, status: QueueEntry["status"]): QueueEntry[] => entries.map((entry) => ({ ...entry, order: 1, status, attempts: 0, updatedAt: at(39), hub: true, ops: 3 }));
+const read = (of: Chat, rows: Row[], entries: QueueEntry[] = []): ChatMembers => membersOf({ chat: of, rows, entries }, NOW);
+const rowOf = (members: ChatMembers, handle: string): MemberRow => (members.rows as MemberRow[]).find((row) => row.member.id === `p-${handle}`)!;
+
+const TEAM = chat([member("lead"), member("worker"), member("helper")]);
+// The worker was given a task, and waits for the helper before it can answer.
+const WAITING = [
+  asks("lead", "worker", 1, "running", { id: "task" }, "worker-2"),
+  by("worker", 2, { requestAnswer: { requestMessageId: "task", state: "interim", waitingOn: ["own"] }, sourceMessageId: "task" }),
+  asks("worker", "helper", 3, "running", { id: "own", sourceMessageId: "task" })
+];
+
+test("a member that waits for another says for whom, and Stop is offered until she has stopped it", () => {
+  const { state, stop } = rowOf(read(TEAM, WAITING), "worker");
+  assert.deepEqual([state, stop], ["Waiting for @helper", { turns: [], requests: ["task"], sent: false }]);
+  const after = (status: QueueEntry["status"]) => rowOf(read(TEAM, WAITING, kept(stopRequest("c", "task", "p-worker"), status)), "worker");
+  assert.deepEqual([after("queued").state, after("acked").state, after("refused").state], ["Stopping…", "Stopping…", "Waiting for @helper"]);
+});
+
+const LEADS: Array<{ name: string; rows: Row[]; opens: MemberRow["opens"] }> = [
+  { name: "its answer in progress, not a later post", rows: [by("lead", 1, { status: "pending", threadRootId: "root" }), by("lead", 2)], opens: { messageId: "lead-1", threadRootId: "root" } },
+  { name: "else the last thing it wrote", rows: [by("lead", 1), by("lead", 2), by("lead", 3, { content: "" }), by("lead", 4, { hidden: true })], opens: { messageId: "lead-2", threadRootId: undefined } },
+  { name: "nowhere while it has written nothing", rows: [by("worker", 1)], opens: undefined }
+];
+for (const { name, rows, opens } of LEADS) test(`a tap on a member leads to ${name}`, () => assert.deepEqual(rowOf(read(TEAM, rows), "lead").opens, opens));
+
+test("a turn her message asked for runs before its first row, and not for ever", () => {
+  const asked = (minute: number): Row => ({ id: "u", role: "you", content: "Go", status: "done", createdAt: at(minute), turns: [{ runId: "run", participantId: "p-lead", state: "requested" }] });
+  assert.deepEqual([rowOf(read(TEAM, [asked(39)]), "lead").status, rowOf(read(TEAM, [asked(5)]), "lead").status], ["running", "idle"]);
+  assert.equal(rowOf(read(TEAM, [asked(39), by("lead", 39, { runId: "run", sourceMessageId: "u" })]), "lead").status === "running", false);
+});
+
+test("a message on its way can be stopped before the server has heard of it", () => {
+  const [sent] = kept(sendMessage(TEAM, [], { content: "@lead go" }).map((entry) => ({ ...entry, createdAt: at(39) })), "queued");
+  const rows = rowsOf("c", undefined, undefined, [sent!]);
+  assert.deepEqual(stopOf({ chat: TEAM, rows, entries: [sent!] }, "p-lead", NOW)?.turns, [{ runId: `turn-${sent!.eventId}-p-lead`, messageId: sent!.eventId, participantId: "p-lead" }]);
+});
+
+test("after a Stop only what came since is left to stop", () => {
+  const hers = (minute: number): Row => ({ id: `u${minute}`, role: "you", content: "Go", status: "done", createdAt: at(minute), turns: [{ runId: `turn-u${minute}-p-lead`, participantId: "p-lead", state: "requested" }] });
+  const running = [hers(30), by("lead", 31, { status: "pending", runId: "turn-u30-p-lead", sourceMessageId: "u30" })];
+  const stops = kept(stopTurn("c", { runId: "turn-u30-p-lead", messageId: "u30", participantId: "p-lead", memberStop: true }), "queued");
+  const left = (rows: Row[]) => stopOf({ chat: TEAM, rows, entries: stops }, "p-lead", NOW);
+  assert.deepEqual(left(running), { turns: [], requests: [], sent: true });
+  assert.deepEqual(left([...running, hers(35)])?.turns.map(({ messageId }) => messageId), ["u35"]);
+});
+
+const LED = chat([member("main"), member("drew"), member("taylor")], { mainSessionParticipantId: "p-main", chatView: "sessions" });
+const sessions = (rows: Row[], more: Partial<Chat> = {}, entries: QueueEntry[] = []): SessionRow[] => read({ ...LED, ...more }, rows, entries).rows as SessionRow[];
+const WORK = [asks("main", "drew", 1, "running", { id: "one" }), asks("main", "taylor", 2, "answered", { id: "two" }), asks("main", "gone", 3, "answered", { id: "three" }), by("drew", 4, { status: "pending", runId: "run", sourceMessageId: "one" })];
+
+test("beside a main session stand the agents by their tasks: at work, before, and removed", () => {
+  const rows = sessions(WORK);
+  assert.deepEqual(rows.map(({ title, status, group }) => [title, status, group]), [["Task for drew", "running", "current"], ["Task for taylor", "done", "previous"], ["Task for gone", "done", "removed"]]);
+  assert.equal(runningCount(rows), 1);
+  const turn = { runId: "turn-run", rowRunId: "run", messageId: "one", participantId: "p-drew" };
+  assert.deepEqual(rows[0]!.stop, { turns: [turn], requests: [], sent: false });
+  const stopped = sessions(WORK, {}, kept(stopTurn("c", turn), "queued"));
+  assert.equal(stopped[0]!.state, "Stopping…");
+});
+
+test("one that waits for her does not count as running, until she has answered on this phone", () => {
+  const card = { kind: "permission", id: "card", title: "", summary: "", status: "pending", requesterParticipantId: "p-drew", holdsTurn: true, createdAt: at(5) } as NonNullable<Chat["pendingCards"]>[number];
+  const answer = { kind: "card.answer", eventId: "e", conversationId: "c", createdAt: at(39), payload: { cardId: "card", cardKind: "permission", answer: {}, label: "Allow" } } as const;
+  assert.deepEqual([sessions(WORK, { pendingCards: [card] })[0]!.status, sessions(WORK, { pendingCards: [card] }, kept([answer], "queued"))[0]!.status], ["waiting", "running"]);
+});
+
+test("a row keeps its place and its fold while the sheet is open, but one at work is never in a fold", () => {
+  const row = (id: string, status: SessionRow["status"], group: SessionRow["group"]): SessionRow => ({ id, title: id, status, state: "", group });
+  const opened = [row("a", "running", "current"), row("b", "running", "current"), row("c", "done", "previous")];
+  const now = [row("new", "running", "current"), row("c", "running", "current"), row("b", "running", "current"), row("a", "done", "removed")];
+  assert.deepEqual(inPlace(opened, now).map(({ id, group }) => [id, group]), [["a", "current"], ["b", "current"], ["c", "current"], ["new", "current"]]);
+});

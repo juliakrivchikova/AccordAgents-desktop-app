@@ -30,7 +30,7 @@ export const SignalMark = ({ signal }: { signal: Signal }): JSX.Element => {
     case "urgent":
       return <BellRingingIcon role="img" aria-label="Urgent alert" size={16} weight="fill" className="shrink-0 text-ui-danger" />;
     case "running":
-      return <Spinner size={14} label="Running" />;
+      return <Spinner size={14} label="Running" className="text-ui-primary" />;
     case "waiting":
       return <Dot tone="warning" label="Waiting for you" />;
     case "unread":
@@ -46,7 +46,7 @@ const PROVIDERS: Record<ChatProviderKind, { name: string; file: string; cut?: st
 };
 
 /** 14 in a chat's header, 16 on members and tasks, 18 on requests, 20 in New chat. */
-export type ProviderMarkSize = 14 | 16 | 18 | 20;
+type ProviderMarkSize = 14 | 16 | 18 | 20;
 
 /** A provider's own mark. `cut`: the file is only a shape, cut out of a color. */
 export const ProviderMark = ({ provider, size }: { provider: ChatProviderKind; size: ProviderMarkSize }): JSX.Element => {

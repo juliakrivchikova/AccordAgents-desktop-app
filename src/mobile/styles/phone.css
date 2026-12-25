@@ -9,10 +9,10 @@
 @import "./fonts.css";
 @import "./page.css";
 @import "./layers.css" layer(components);
+@import "./text.css" layer(components);
 @import "./drawn-phone.css";
 
 @source "../**/*.{ts,tsx}";
-@source not "../**/*.{test,test-helpers}.{ts,tsx}";
 @source "../../components/ui/{button,fold,loading-bar,skeleton,spinner}.tsx";
 
 @custom-variant dark (&:is(.dark *));

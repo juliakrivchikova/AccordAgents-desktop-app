@@ -1,18 +1,82 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { pickedElementLabel, splitPickedElements } from "../../shared/pickedElements";
+import { useNav } from "../app/nav";
 import type { Chat } from "../protocol/chats";
 import type { Row } from "../view/rows";
+import { clockOf } from "../view/time";
+import { answerOf, filesOf, writtenIn } from "../view/turn";
+import { MessageFiles } from "./message-files";
+import { Author, MessageHead } from "./message-head";
+import { MessageLayer } from "./message-layer";
+import { LiveReply } from "./message-live";
+import { MessageText } from "./message-text";
 import { Steps } from "./steps";
+import { isOnRow } from "./tap";
 
 interface MessageProps {
   row: Row;
   chat: Chat;
   /** A member's name and picture above its words, as in chats without a main session. */
   attributed?: boolean;
+  /** At the start of its head line, where a name would stand: how long the turn takes. */
+  head?: ReactNode;
+  /** The tasks given in it: between what a finished turn did and its answer, and under what a running one has written. */
+  tasks?: ReactNode;
 }
 
 /** One message: hers, a member's with its words and steps as they are written, or a line of the app. */
-export const Message = ({ row, chat }: MessageProps): JSX.Element => (
-  <>
-    <Steps row={row} chat={chat} />
-    <p className="text-reading whitespace-pre-wrap">{row.content}</p>
-  </>
-);
+export const Message = ({ row, chat, attributed = false, head, tasks }: MessageProps): JSX.Element => {
+  if (row.role === "system") return <div className="text-note text-quiet"><MessageText chatId={chat.id} text={row.content} /></div>;
+  if (row.role === "you") return <Own row={row} chatId={chat.id} />;
+  return <Reply row={row} chat={chat} tasks={tasks} head={attributed ? <Author row={row} chat={chat} /> : head} />;
+};
+
+/** Hers: subdued until her server has it. One it did not take has the reason under it, not a time. */
+const Own = ({ row, chatId }: { row: Row; chatId: string }): JSX.Element => {
+  const { text, elements } = splitPickedElements(row.content);
+  return (
+    <article className={cn("ms-auto flex w-fit max-w-6/7 flex-col gap-2 rounded-ui-12 border px-3 pt-2.5 pb-2 text-reading",
+      row.sending?.status === "queued" ? "border-ui-border bg-ui-panel text-ui-text-2" : "border-transparent bg-ui-subtle")}>
+      {text.trim() && <MessageText chatId={chatId} text={text} />}
+      {elements.map((element, index) => {
+        const { tag, words, page } = pickedElementLabel(element);
+        return <p key={index} className="truncate rounded-ui-6 border border-ui-border px-2 py-1 text-caption"><code>{tag}</code> {words} <span className="text-quiet">{page}</span></p>;
+      })}
+      {row.attachments && <MessageFiles row={row} chatId={chatId} files={row.attachments} />}
+      {row.sending?.status !== "refused" && <time dateTime={row.createdAt} className="-mt-1 text-end text-caption text-quiet">{clockOf(row.createdAt)}</time>}
+    </article>
+  );
+};
+
+const Reply = ({ row, chat, head, tasks }: MessageProps): JSX.Element => {
+  const isRunning = row.status === "pending";
+  const { openLive, isSilent } = useLive(row);
+  const answer = isRunning ? "" : answerOf(row);
+  const files = filesOf(row);
+  return (
+    <article className="flex flex-col gap-3 text-reading" onClick={isRunning ? (event) => { if (isOnRow(event)) openLive(); } : undefined}>
+      {(head || row.status === "error") && <MessageHead row={row}>{isSilent ? <span role="status">No live connection</span> : head}</MessageHead>}
+      <Steps row={row} chat={chat} />
+      {!isRunning && tasks}
+      {answer && <MessageText chatId={chat.id} text={answer} />}
+      {isRunning && tasks}
+      {files.length > 0 && <MessageFiles row={row} chatId={chat.id} files={files} />}
+      <MessageLayer name="live" id={row.id}><LiveReply row={row} chat={chat} /></MessageLayer>
+    </article>
+  );
+};
+
+const SAID_MS = 1_600;
+
+/** A tap on an answer being written opens its words on a screen of their own. One with none yet says for a moment that there is nothing to follow. */
+const useLive = (row: Row): { openLive: () => void; isSilent: boolean } => {
+  const nav = useNav();
+  const [isSilent, setSilent] = useState(false);
+  useEffect(() => {
+    if (!isSilent) return;
+    const timer = setTimeout(() => setSilent(false), SAID_MS);
+    return () => clearTimeout(timer);
+  }, [isSilent]);
+  return { isSilent, openLive: () => { if (writtenIn(row).trim()) nav.show({ name: "live", id: row.id }); else setSilent(true); } };
+};

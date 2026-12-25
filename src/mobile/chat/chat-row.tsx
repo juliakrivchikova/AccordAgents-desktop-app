@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { AlertRow } from "../alerts/alert-row";
 import { FinishedNote } from "../alerts/finished-note";
 import { useNav } from "../app/nav";
 import { CardRow } from "../cards/card-row";
@@ -48,6 +49,8 @@ export const ChatRow = memo(({ row, chat, inThread }: ChatRowProps): JSX.Element
       return <DocumentNote row={row} chat={chat} />;
     case "accord":
       return <AccordRow row={row} chat={chat} />;
+    case "alert":
+      return <AlertRow row={row} chat={chat} />;
     case "finished":
       return <FinishedNote row={row} chat={chat} />;
   }

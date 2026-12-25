@@ -86,13 +86,16 @@ export const messageOf = (entry: MessageEntry, handles: readonly string[], files
 
 const isPicture = (file: PendingFile): file is PendingFile & { mimeType: ChatImageMimeType } => file.kind !== "file" && isRasterChatImageMimeType(file.mimeType);
 
+/** Why her server takes nothing but pictures, if so: an older one would lose the file and keep the message. */
+export const onlyPicturesReason = async (server: Pick<Server, "health">): Promise<string | undefined> =>
+  (await server.health()).fileAttachmentsSupported === true ? undefined
+    : "Your server runs an older program that cannot store attached files yet. Update your server on your computer and try again.";
+
 /** Puts a message's files on the server, one by one, each as a body the message then names. */
 export const uploadFiles = async (server: Pick<Server, "health" | "upload">, entry: MessageEntry): Promise<UploadedFiles> => {
   const files = entry.payload.attachments ?? [];
-  // An older server would lose the file and keep the message.
-  if (!files.every(isPicture) && (await server.health()).fileAttachmentsSupported !== true) {
-    throw new Error("Your server runs an older program that cannot store attached files yet. Update your server on your computer and try again.");
-  }
+  const refusal = files.every(isPicture) ? undefined : await onlyPicturesReason(server);
+  if (refusal) throw new Error(refusal);
   const uploaded: UploadedFiles = { imageAttachments: [], fileAttachments: [] };
   for (const file of files) {
     const bytes = base64ToBytes(file.dataBase64);

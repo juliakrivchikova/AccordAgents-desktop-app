@@ -5,7 +5,6 @@ import { ScreenContext, useNav } from "../app/nav";
 import { Body, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { Composer } from "../composer/composer";
-import { useStore } from "../data/store";
 import { AccordLine } from "../documents/accord-line";
 import { Button } from "../kit/button";
 import { ProviderMark } from "../kit/marks";
@@ -23,13 +22,11 @@ import { MessageList, type MessageListHandle } from "./message-list";
 import { useOpenChat, type OpenChat } from "./open-chat";
 
 /** A chat: its head, its messages, and what stands above the keyboard. */
-export const ChatScreen = ({ chatId, messageId }: { chatId: string; messageId?: string }): JSX.Element => {
-  const nav = useNav();
+export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; messageId?: string; compose?: boolean }): JSX.Element => {
   const open = useOpenChat(chatId, messageId);
   const { chat, rows, page, newest, refresh } = open;
   const list = useRef<MessageListHandle>(null);
-  const title = useRef<HTMLButtonElement>(null);
-  const layers = useStore(nav.where, (where) => where.layers);
+  const title = useRef<HTMLDivElement>(null);
   const hasSessions = chat?.mainSessionParticipantId !== undefined;
   const menu = hasSessions ? "chat-menu" : "members";
   const target = useThreadOf(open, messageId);
@@ -45,7 +42,7 @@ export const ChatScreen = ({ chatId, messageId }: { chatId: string; messageId?: 
   return (
     <ChatNotes chatId={chatId}>
       <Header title={chat.title} detail={page?.archived ? "Archived" : <About chat={chat} />} failure={failure}
-        menu={{ anchor: title, open: layers.some((layer) => layer.name === menu), onOpen: () => nav.show({ name: menu }) }}
+        menu={{ anchor: title, layer: menu }}
         tools={<><SendLogButton /><MembersButton chat={chat} /></>} />
       <Checking on={newest.state === "reading"}>
         {hasSessions
@@ -55,7 +52,7 @@ export const ChatScreen = ({ chatId, messageId }: { chatId: string; messageId?: 
       <UrgentAlerts chatId={chat.id} />
       <AccordLine chat={chat} />
       <WaitingRequests chat={chat} />
-      <Composer chat={chat} to={{}} onSent={() => list.current?.toEnd()} />
+      <Composer chat={chat} to={{}} autoFocus={compose} onSent={() => list.current?.toEnd()} />
       <ChatMenu chat={chat} anchor={title} />
     </ChatNotes>
   );

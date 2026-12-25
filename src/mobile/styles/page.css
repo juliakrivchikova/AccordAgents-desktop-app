@@ -16,56 +16,67 @@ body {
   overflow-wrap: anywhere;
 }
 
-.phone {
-  position: relative;
-  height: 100%;
-  overflow: hidden;
-  background: var(--ui-bg);
-  /* How much of the app the keyboard covers (app/usable-height.ts). iOS counts
-     the strip of the home indicator into it, so the larger one, not the sum. */
-  --keyboard: 0px;
-  --foot: max(var(--keyboard), var(--safe-bottom));
+@layer components {
+  .phone {
+    position: relative;
+    height: 100%;
+    /* Not `hidden`: that box a script or a focused field can still scroll. */
+    overflow: clip;
+    background: var(--ui-bg);
+    /* How much of the app the keyboard covers (app/usable-height.ts). iOS counts
+       the strip of the home indicator into it, so the larger one, not the sum. */
+    --keyboard: 0px;
+    --foot: max(var(--keyboard), var(--safe-bottom));
+  }
+
+  /* A box of its own for each screen and for what lies over it. Nothing around
+     the scrim may be one: it would keep the scrim off the clock. */
+  .phone-usable {
+    position: absolute;
+    inset: var(--safe-top) var(--safe-right) var(--foot) var(--safe-left);
+    container: usable / size;
+  }
+
+  .phone-screen {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    background: var(--ui-bg);
+  }
+
+  /* With the keyboard up only this may move under a finger. What stands in it is
+     a pixel taller than it, so that it takes the drag even when there is nothing
+     to scroll. */
+  .phone-scroll {
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    overflow-anchor: none;
+    touch-action: pan-y;
+    scrollbar-width: none;
+  }
+
+  .phone-scrolled {
+    min-height: calc(100% + 1px);
+    margin-bottom: -1px;
+    transition: translate var(--ui-duration-base) var(--ui-ease-out);
+  }
+
+  .phone button {
+    -webkit-touch-callout: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+
+  .phone time {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-/* A box of its own for each screen and for what lies over it. Nothing around
-   the scrim may be one: it would keep the scrim off the clock. */
-.phone-usable {
-  position: absolute;
-  inset: var(--safe-top) var(--safe-right) var(--foot) var(--safe-left);
-  container: usable / size;
-}
-
-.phone-screen {
-  position: absolute;
-  inset: 0;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  background: var(--ui-bg);
-}
-
-/* With the keyboard up only this may move under a finger. A pixel more than
-   fits lets it take the drag even when there is nothing to scroll. */
-.phone-scroll {
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  overflow-anchor: none;
-  touch-action: pan-y;
-  scrollbar-width: none;
-}
-
-.phone-scrolled {
-  min-height: calc(100% + 1px);
-}
-
-.phone :is(button, a) {
-  -webkit-touch-callout: none;
-  user-select: none;
-  touch-action: manipulation;
-}
-
+/* Outside the layers: the desktop's button takes its outline off with a class. */
 .phone :is(button, a, input, textarea):focus-visible {
   outline: 2px solid var(--ui-focus-ring);
   outline-offset: -2px;
@@ -75,10 +86,6 @@ body {
 .phone [data-variant="default"]:focus-visible {
   outline-color: var(--ui-primary-fg);
   outline-offset: -4px;
-}
-
-.phone time {
-  font-variant-numeric: tabular-nums;
 }
 
 /* Loops stop, everything else is there at once. An animation still ends, which is how a sheet learns that it may go. */

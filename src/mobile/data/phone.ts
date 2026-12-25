@@ -1,16 +1,26 @@
 import type { Chat } from "../protocol/chats";
+import type { Failure } from "../protocol/failures";
 import { createServer, type Server } from "../protocol/server";
 import { isOwed, startOf } from "../queue/entry";
 import { createQueue, type Queue } from "../queue/queue";
 import { createSendLog, type SendLog } from "../queue/send-log";
 import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
-import { readPairing, signingIdentity } from "../storage/pairing";
+import { readPairing, serverName, signingIdentity } from "../storage/pairing";
+import { withClosedAlerts } from "../view/alerts";
+import { openCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
+import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
+import { sessionsOf, type Sessions } from "../view/sessions";
+import { createAlerts, type Alerts } from "./alerts";
+import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
+import { createFolds, type Folds } from "./folds";
 import { createLive, type Live } from "./live";
+import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
+import { createPictures, type Pictures } from "./pictures";
 import { createServerData, type ServerData } from "./server";
 import { derive, type ReadableStore } from "./store";
 import { createSync, type Sync } from "./sync";
@@ -27,26 +37,37 @@ export interface Phone {
   /** The open chat, also one no list names any more, and its messages. */
   chat: ReadableStore<Chat | undefined>;
   rows: ReadableStore<readonly Row[]>;
+  /** Its documents and Accords, as those messages tell of them. */
+  documents: ReadableStore<ChatDocuments>;
+  alerts: Alerts;
+  /** Its main session, the other members and their tasks, as those messages and her open cards tell of them. Undefined for a chat without a main session. */
+  sessions: ReadableStore<Sessions | undefined>;
+  folds: Folds;
   live: Live;
   /** False while nothing the phone tries reaches the server. */
   connected: Sync["connected"];
+  outdated: Sync["outdated"];
   unread: Unread;
   drafts: Drafts;
   catalog: Catalog;
+  avatars: Avatars;
+  pictures: Pictures;
   queue: Queue;
   sendLog: SendLog;
+  /** The pushes of new messages to this phone. */
+  messageAlerts: MessageAlerts;
   /** The chat that is open now, or none. In front of her it is read; behind Settings only kept as she left it. */
   openChat(conversationId: string | undefined, isInFront?: boolean): void;
   stop(): void;
 }
 
-/** Undefined: this phone is not paired yet. */
-export const openPhone = async (): Promise<Phone | undefined> => {
+/** Undefined: this phone is not paired yet. `onLost`: nothing gets through any more until it is paired anew; may be told more than once. */
+export const openPhone = async (onLost: (failure: Failure) => void): Promise<Phone | undefined> => {
   const local = openLocalStore(localStorage);
   const pairing = readPairing(local);
   if (!pairing) return undefined;
   const database = openDatabase(indexedDB, ["outbox", "meta", "sendFailures", "pages", "drafts"]);
-  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database) });
+  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database), onLost });
   const isVisible = (): boolean => document.visibilityState !== "hidden";
   const entries = () => queue.state.get().entries;
   const chatOf = (conversationId: string): Chat | undefined => openChatOf(conversationId, chats.get(), data.opened.get()[conversationId]?.page, entries());
@@ -57,7 +78,7 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     database,
     isVisible,
     log: sendLog,
-    hubServer: `${pairing.hubId}@${new URL(pairing.hubUrl).origin}`,
+    hubServer: serverName(pairing),
     handlesOf: (conversationId, ids) => (chatOf(conversationId)?.members ?? []).filter((member) => ids.includes(member.id)).map((member) => member.handle)
   });
   let isOpenInFront = true;
@@ -88,17 +109,25 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     }
   });
   const live = createLive({ server, isVisible, openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
-  const chats = derive([data.list, queue.state], () => chatsOnScreen(data.list.get(), entries()));
+  const alerts = createAlerts(server);
+  const chats = derive([data.list, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries()).map((one) =>
+    one.activity ? { ...one, activity: withClosedAlerts(one.activity, alerts.closed.get()) } : one));
   const chat = derive([data.openId, data.opened, chats, queue.state], () => chatOf(data.openId.get() ?? ""));
-  const rows = derive([data.openId, data.opened, live.answers, queue.state], () => {
+  const rows = derive([data.openId, data.opened, live.answers, queue.state, alerts.closed], () => {
     const id = data.openId.get() ?? "";
-    return rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries());
+    return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries()), alerts.closed.get());
+  });
+  const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
+  const sessions = derive([chat, rows, documents, data.opened, queue.state], () => {
+    const open = chat.get();
+    return open && sessionsOf(open, rows.get(), openCards(data.opened.get()[open.id]?.page?.cards ?? [], entries()), documents.get().apart);
   });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
+  const messageAlerts = createMessageAlerts(server);
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
-  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), data.stop, queue.stop];
+  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), data.stop, queue.stop];
   return {
     pairing,
     server,
@@ -106,13 +135,21 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     chats,
     chat,
     rows,
+    documents,
+    sessions,
+    alerts,
+    folds: createFolds(local),
     live,
     connected: sync.connected,
+    outdated: sync.outdated,
     unread,
     drafts,
     catalog: createCatalog(server, isVisible),
+    avatars: createAvatars(server),
+    pictures: createPictures(server),
     queue,
     sendLog,
+    messageAlerts,
     openChat: (conversationId, isInFront = true) => {
       isOpenInFront = isInFront;
       if (conversationId !== data.openId.get()) data.open(conversationId);
