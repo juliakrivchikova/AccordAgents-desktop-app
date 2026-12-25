@@ -1,11 +1,12 @@
 import { useContext, useEffect, useMemo, useRef } from "react";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { ScreenContext, useNav } from "../app/nav";
+import { ReadState } from "../app/read-state";
 import { Body, Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { Composer } from "../composer/composer";
+import { failureIn } from "../data/load";
 import { Button } from "../kit/button";
-import { Empty, Loading } from "../kit/status";
 import { MembersButton } from "../members/members-button";
 import { isUnreached } from "../protocol/failures";
 import { SendLogButton } from "../settings/send-log-button";
@@ -26,7 +27,8 @@ export const ThreadScreen = ({ chatId, rootId, messageId }: { chatId: string; ro
   const items = useMemo(() => chatRowsOf(rows, apart).filter((row) => isInThread(row, rootId)), [rows, apart, rootId]);
   const hasSessions = chat?.mainSessionParticipantId !== undefined;
   const isWhole = [rootId, messageId ?? rootId].every((id) => rows.some((row) => row.id === id));
-  const failed = newest.state === "failed" ? { ...newest.failure, retry: refresh } : !isWhole && earlier?.load.state === "failed" ? { ...earlier.load.failure, retry: earlier.read } : undefined;
+  const [load, retry] = failureIn(newest) || isWhole || !earlier ? [newest, refresh] : [earlier.load, earlier.read];
+  const failed = failureIn(load);
   const isNowhere = page !== undefined && rows.length > 0 && newest.state === "idle" && items.length === 0 && !isSeeking && !failed;
   useEffect(() => {
     // With a main session every message stands in its member's session, which the chat finds.
@@ -38,16 +40,14 @@ export const ThreadScreen = ({ chatId, rootId, messageId }: { chatId: string; ro
     return (
       <>
         <Header title="Thread" />
-        <Body>{failed
-          ? <Empty title="This thread could not be opened" note={failed.reason} action={<Button onClick={failed.retry}>Try again</Button>} />
-          : <Loading label="Loading thread" />}</Body>
+        <Body><ReadState loading="Loading thread" failed="This thread could not be opened" load={load} onRetry={retry} /></Body>
       </>
     );
   }
   return (
     <ChatNotes chatId={chatId} inThread>
       <Header title="Thread" detail={page?.archived ? "Archived" : chat.title} menu={{ anchor: title, layer: "members" }} tools={<><SendLogButton /><MembersButton chat={chat} /></>}
-        failure={failed && !(isWhole && isUnreached(failed)) ? { text: failed.reason, onRetry: failed.retry } : undefined} />
+        failure={failed && !(isWhole && isUnreached(failed)) ? { text: failed.reason, onRetry: retry } : undefined} />
       <MessageList items={items} keyOf={(row) => row.id} draw={(row) => <ChatRow row={row} chat={chat} inThread />} whole landOn={messageId} onRefresh={refresh} handle={list} />
       {items.length === 1 && items[0]!.id === rootId && (
         <div className="flex justify-center px-4 pb-2">

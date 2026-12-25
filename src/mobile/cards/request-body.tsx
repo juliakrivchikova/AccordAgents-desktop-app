@@ -45,7 +45,7 @@ export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): 
         <ProgressBar value={card.meter.percentage} />
       </div>
     )}
-    {card.keeps && <p className="text-note whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{card.keeps.label} {card.keeps.text}</p>}
+    {card.keeps && <p className="line-clamp-3 text-note whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{card.keeps.label} {card.keeps.text}</p>}
     {card.chatScopeLabel && (
       <Options many label="For the rest of the chat">
         <Option title={card.chatScopeLabel} checked={draft?.chatScope === true} onSelect={() => onChange({ chatScope: !draft?.chatScope })} />

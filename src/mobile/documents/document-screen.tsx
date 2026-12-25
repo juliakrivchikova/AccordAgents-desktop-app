@@ -1,13 +1,16 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useState } from "react";
+import { artifactTextPieces } from "../../shared/artifacts";
 import { useNav, usePhone } from "../app/nav";
+import { ReadState } from "../app/read-state";
 import { Body, Header } from "../app/screen";
 import { useNames } from "../app/use-names";
+import { failureIn } from "../data/load";
 import { useStore } from "../data/store";
 import { useRead } from "../data/use-read";
 import { Button, IconButton } from "../kit/button";
 import { Disclosure } from "../kit/disclosure";
-import { Empty, Loading, StatusLine } from "../kit/status";
+import { Empty, StatusLine } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import { isUnreached } from "../protocol/failures";
 import { wordsIn } from "../view/names";
@@ -33,15 +36,15 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
         <Header title={known ?? "Document"} />
         <Body>
           {found === "gone" ? <Empty icon={FileXIcon} title="This document is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back</Button>} />
-            : load.state === "failed" ? <Empty title="Could not open it" note={load.failure.reason} action={<Button onClick={read}>Try again</Button>} />
-              : <Loading label="Loading document" />}
+            : <ReadState loading="Loading document" failed="Could not open it" load={load} onRetry={read} />}
         </Body>
       </>
     );
   }
   const { reading, content, state } = found;
   const versions = versionsOf(state, names);
-  const failure = load.state === "failed" && !isUnreached(load.failure) ? { text: "Could not refresh", onRetry: read } : undefined;
+  const failed = failureIn(load);
+  const failure = failed && !isUnreached(failed) ? { text: "Could not refresh", onRetry: read } : undefined;
   return (
     <>
       <Header title={reading.name} detail={wordsIn(names, reading.status)} failure={failure} refreshing={isRefreshing}
@@ -65,6 +68,8 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
   );
 };
 
+/** Documents it leads to by their names: a line that opens leads nowhere itself. */
+const withoutLinks = (text: string): string => artifactTextPieces(text).map((piece) => "artifactId" in piece ? piece.label ?? "document" : piece.text).join("");
 const asWords = (text: string): string => text.trim().replace(/\s+/g, " ");
 /** A longer subject begins folded: the document itself is what she came for. */
 const SHORT_SUBJECT_CHARS = 160;
@@ -79,7 +84,7 @@ const About = ({ document: { reading: { name, subject = "", signers } }, chat }:
     <div className="flex flex-col gap-2 border-b border-ui-border pb-3">
       {hasSubject && (
         <div>
-          <Disclosure open={open} onToggle={() => setOpen(!open)} label={<><span className="shrink-0">Subject</span>{!open && <span dir="auto" className="min-w-0 truncate font-normal">{asWords(subject)}</span>}</>}>
+          <Disclosure open={open} onToggle={() => setOpen(!open)} label={<><span className="shrink-0">Subject</span>{!open && <span dir="auto" className="min-w-0 truncate font-normal">{asWords(withoutLinks(subject))}</span>}</>}>
             <p dir="auto" className="whitespace-pre-wrap text-note wrap-anywhere"><LinkedText text={subject} chatId={chat.id} /></p>
           </Disclosure>
         </div>

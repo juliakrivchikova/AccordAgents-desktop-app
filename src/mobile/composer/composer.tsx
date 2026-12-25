@@ -1,13 +1,12 @@
 import { useCallback, useRef } from "react";
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/utils";
 import { extractChatMentions } from "../../shared/chatDeliveryPolicy";
 import { nativeGoalOf } from "../../shared/nativeGoalCommand";
 import { usePhone } from "../app/nav";
 import { Foot } from "../app/screen";
 import type { Draft, DraftPlace } from "../data/drafts";
 import { useStore } from "../data/store";
-import { StopButton } from "../kit/button";
+import { Button, StopButton } from "../kit/button";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
 import type { Payloads } from "../queue/entry";
@@ -99,12 +98,9 @@ export const Composer = ({ chat, to, autoFocus, onSent }: ComposerProps): JSX.El
         commands={{ audienceOf, ask }}
         autoFocus={autoFocus}
         blocked={!chat.members ? "This phone does not know yet who is in this chat." : isAddressed ? undefined : "This phone has not read this chat yet. Use @ to say who this is for."}
-        stop={stop && (
-          <StopButton className={cn(memberId && "hidden compact:flex")} disabled={stop.isPressed} aria-label={memberId && !stop.isPressed ? "Stop this member" : undefined} onClick={stop.press}>
-            {stop.isPressed ? <><Spinner />Stopping</> : "Stop"}
-          </StopButton>
-        )}
-        isStopAbove={memberId !== undefined}
+        stop={stop && (stop.isPressed
+          ? <Button variant="text" className="gap-1 px-2" disabled><Spinner />Stopping</Button>
+          : <StopButton aria-label={memberId ? "Stop this member" : undefined} onClick={stop.press} />)}
         onSend={() => void send()}
       />
     </Foot>

@@ -133,7 +133,7 @@ const Answers = ({ card, draft, names, onChange, onGive }: AnswersProps): JSX.El
     <>
       {card.options.map(({ id, label, description }) => (
         <Button key={id} variant={id === starting ? "primary" : "outline"} disabled={isWaitingForAddress(id)} onClick={(event) => choose(id, event)}
-          className={cn("text-answer", (approves(card, id) || description) && "w-full", description && "flex-col gap-0.5")}>
+          className={cn("text-answer whitespace-pre-wrap", (approves(card, id) || description) && "w-full", description && "flex-col gap-0.5")}>
           {answerLabel(card, label, names)}
           {description && <span className={cn("text-note", id !== starting && "text-ui-text-2")}>{visible(description)}</span>}
         </Button>
@@ -218,13 +218,16 @@ interface ClosedSheetProps {
 }
 
 /** A request of which nothing is left to show: done, answered on another device, or taken back. */
-export const ClosedSheet = ({ title, chat, requests, answer, isReading = false }: ClosedSheetProps): JSX.Element => (
-  <Sheet title={title} footer={<BackToChat isInChat={chat !== undefined} />}>
-    {isReading ? <Loading label="Reading the request" /> : (
-      <>
-        <Empty title={answer ? "This request is done" : "Nothing to answer here"} note={answer ? `Your answer: ${answer}` : GONE} />
-        <NextRequest requests={requests} isReady />
-      </>
-    )}
-  </Sheet>
-);
+export const ClosedSheet = ({ title, chat, requests, answer, isReading = false }: ClosedSheetProps): JSX.Element => {
+  const names = useNames(chat);
+  return (
+    <Sheet title={title} footer={<BackToChat isInChat={chat !== undefined} />}>
+      {isReading ? <Loading label="Reading the request" /> : (
+        <>
+          <Empty title={answer ? "This request is done" : "Nothing to answer here"} note={answer ? `Your answer: ${visible(sessionsViewSummaryText(answer, names))}` : GONE} />
+          <NextRequest requests={requests} names={names} isReady />
+        </>
+      )}
+    </Sheet>
+  );
+};

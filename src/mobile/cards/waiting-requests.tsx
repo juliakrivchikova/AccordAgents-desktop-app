@@ -156,7 +156,9 @@ const MachineRequest = ({ id, removes, chat, requests, onOpen }: MachineRequestP
   const wanted = id || held?.requestId || (asksToStart.length === 1 ? asksToStart[0]!.requestId : undefined);
   const start = starts?.find(({ requestId }) => requestId === wanted);
   if (start && start !== held) hold(start);
-  if (start ?? (held?.answer && "act" in held.answer)) return <MachineSheet start={start ?? held!} removes={removes} inChat={chat !== undefined} />;
+  // Named no more after her answer, it is done, whatever becomes of the call that brought it.
+  const shown = start ?? (held?.answer && "act" in held.answer ? { ...held, answer: { ...held.answer, state: "taken" as const } } : undefined);
+  if (shown) return <MachineSheet start={shown} removes={removes} inChat={chat !== undefined} />;
   if (!wanted && asksToStart.length > 1) return <IndexSheet items={asksToStart.map(machineItem)} chat={chat} requests={requests} onOpen={onOpen} />;
   return <ClosedSheet title="Machine start" chat={chat} requests={requests} isReading={!starts} />;
 };

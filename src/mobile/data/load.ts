@@ -9,6 +9,9 @@ export type Load = { state: "idle" } | { state: "reading"; failure?: Failure } |
 
 export const IDLE: Load = { state: "idle" };
 
+/** Why the last read failed, also while it is tried again. */
+export const failureIn = (load: Load): Failure | undefined => "failure" in load ? load.failure : undefined;
+
 interface Read<T> {
   ask(): Promise<T>;
   /** `askedAt`: by this phone's clock. An answer that a later one overtook comes here too. */

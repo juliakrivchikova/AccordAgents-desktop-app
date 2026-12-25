@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { usePhone } from "../app/nav";
 import type { Offer } from "../data/catalog";
 import { onForeground } from "../data/foreground";
+import { failureIn } from "../data/load";
 import { useStore } from "../data/store";
 import { isUnreached, worthAnotherTry } from "../protocol/failures";
 import type { Offered } from "./lead";
@@ -17,7 +18,7 @@ interface OfferOnScreen {
 
 /** What was read last stands while it is read anew, and after a failure that may pass: she can start a chat without a connection. A refusal takes its place. */
 export const offerOnScreen = ({ answer, load }: Offer): OfferOnScreen => {
-  const failure = "failure" in load ? load.failure : undefined;
+  const failure = failureIn(load);
   if (failure && !worthAnotherTry(failure)) {
     return { problem: failure.status === 404 ? "Your server does not start chats from the phone yet. It will once AccordAgents on your computer has updated." : failure.reason };
   }

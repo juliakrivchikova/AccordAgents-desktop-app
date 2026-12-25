@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { SESSIONS_UNTITLED_MEMBER, type SessionsWorkStatus } from "../../shared/mainSessionView";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { ScreenContext, useNav, usePhone } from "../app/nav";
+import { ReadState } from "../app/read-state";
 import { Body, Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { ChatNotes } from "../chat/chat-notes";
@@ -11,11 +12,11 @@ import { Elapsed } from "../chat/message-head";
 import { MessageList, type MessageListHandle } from "../chat/message-list";
 import { useOpenChat } from "../chat/open-chat";
 import { Composer } from "../composer/composer";
-import type { Load } from "../data/load";
+import { failureIn } from "../data/load";
 import { useLast, useStore } from "../data/store";
-import { Button, StopButton } from "../kit/button";
+import { StopButton } from "../kit/button";
 import { Dot, ProviderMark, type Tone } from "../kit/marks";
-import { Empty, Loading } from "../kit/status";
+import { Empty } from "../kit/status";
 import { ChatMenu } from "../members/chat-menu";
 import { MembersButton } from "../members/members-button";
 import { isUnreached } from "../protocol/failures";
@@ -79,15 +80,18 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
     return { chat: sessions.chat, member, state: sessionState(sessions, member), items, isElsewhere };
   }));
   useElsewhere(chatId, messageId, session?.isElsewhere === true);
-  if (!session || (!page && !session.member.member)) return <><Header title="Session" /><Body><Unread load={newest} onRetry={refresh} /></Body></>;
+  /** Before any message of the chat is on this phone. */
+  const unread = <ReadState loading="Loading the session" failed="This session did not load" load={newest} onRetry={refresh} />;
+  if (!session || (!page && !session.member.member)) return <><Header title="Session" /><Body>{unread}</Body></>;
   const { chat, member, state, items } = session;
   const isHere = member.member !== undefined;
+  const failed = failureIn(newest);
   return (
     <ChatNotes chatId={chatId} memberId={memberId}>
       <Header
         title={member.title}
         detail={page?.archived ? "Archived" : <span className="flex items-start gap-1.5">{member.kind && <span className="flex h-lh items-center"><ProviderMark provider={member.kind} size={14} /></span>}{state.detail}</span>}
-        failure={page && newest.state === "failed" && !isUnreached(newest.failure) ? { text: newest.failure.reason, onRetry: refresh } : undefined}
+        failure={page && failed && !isUnreached(failed) ? { text: failed.reason, onRetry: refresh } : undefined}
         menu={isHere ? { anchor: title, layer: "chat-menu" } : undefined}
         tools={<><SendLogButton /><MembersButton chat={chat} /></>}
       >
@@ -95,7 +99,7 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
       </Header>
       {items.length > 0 || earlier
         ? <MessageList items={items} keyOf={(item) => item.id} draw={(item) => <Item item={item} chat={chat} />} landOn={messageId} earlier={earlier} onRefresh={refresh} handle={list} />
-        : <Body onRefresh={refresh}>{page ? <Empty title="Nothing in this session yet." /> : <Unread load={newest} onRetry={refresh} />}</Body>}
+        : <Body onRefresh={refresh}>{page ? <Empty title="Nothing in this session yet." /> : unread}</Body>}
       <Dock>
         <UrgentAlerts chatId={chat.id} />
         <WaitingRequests chat={chat} memberId={memberId} />
@@ -109,8 +113,3 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
     </ChatNotes>
   );
 };
-
-/** Before any message of the chat is on this phone. */
-const Unread = ({ load, onRetry }: { load: Load; onRetry: () => void }): JSX.Element => load.state === "failed"
-  ? <Empty title="This session did not load" note={load.failure.reason} action={<Button onClick={onRetry}>Try again</Button>} />
-  : <Loading label="Loading the session" />;

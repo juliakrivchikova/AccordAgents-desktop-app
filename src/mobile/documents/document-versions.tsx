@@ -3,11 +3,10 @@ import type { HubArtifactState } from "../../shared/hubOps";
 import { sessionsMentionText, type SessionsViewNames } from "../../shared/sessionsViewText";
 import { Layer } from "../app/layer";
 import { useNav, usePhone } from "../app/nav";
+import { ReadState } from "../app/read-state";
 import { useRead } from "../data/use-read";
-import { Button } from "../kit/button";
 import { Row, Rows } from "../kit/row";
 import { Sheet } from "../kit/sheet";
-import { Empty, Loading } from "../kit/status";
 import { actorIn } from "../view/names";
 import { dayAndClockOf } from "../view/time";
 import { DocumentText } from "./document-text";
@@ -64,8 +63,7 @@ const VersionText = ({ documentId, chatId, version: { id, by, note } }: { docume
       <p className="text-caption text-quiet wrap-anywhere">{by}</p>
       {note && <p dir="auto" className="whitespace-pre-wrap text-note text-ui-text-2 wrap-anywhere">{note}</p>}
       {found !== undefined ? <DocumentText text={found} chatId={chatId} />
-        : load.state === "failed" ? <Empty title="Could not open this version" note={load.failure.reason} action={<Button onClick={read}>Try again</Button>} />
-          : <Loading label="Loading version" />}
+        : <ReadState loading="Loading version" failed="Could not open this version" load={load} onRetry={read} />}
     </div>
   );
 };

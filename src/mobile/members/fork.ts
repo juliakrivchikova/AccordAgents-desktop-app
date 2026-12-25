@@ -5,6 +5,7 @@ import {
 import type { HubNewChatOptions, HubPhoneForkSource } from "../../shared/hubProtocol";
 import type { ChatParticipant } from "../../shared/types";
 import { useNav, usePhone } from "../app/nav";
+import { failureIn } from "../data/load";
 import { useStore } from "../data/store";
 import { useRead } from "../data/use-read";
 import type { NewChatAnswer } from "../protocol/answers";
@@ -106,7 +107,8 @@ export const useFork = (chatId: string, memberId: string): Fork => {
   // What was read before does not stand for what the server refuses, or cannot be asked, now.
   const now = load.state === "idle" ? found : undefined;
   const plan = now && "plan" in now ? now.plan : undefined;
-  const stands = now ? "refusal" in now ? now.refusal : FORK_TO_NEW_CHAT_DETAIL : "failure" in load && load.failure ? failedWords(load.failure) : "Checking…";
+  const unread = failureIn(load);
+  const stands = now ? "refusal" in now ? now.refusal : FORK_TO_NEW_CHAT_DETAIL : unread ? failedWords(unread) : "Checking…";
   return {
     starting,
     note: starting ? "Starting the new chat…" : failure ?? stands,

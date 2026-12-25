@@ -63,23 +63,18 @@ export const withPick = (card: Card, draft: Draft | undefined, { id, isSecret }:
 /** Whether a question is answered in her own words: picked, or without options the only way. */
 export const isInOwnWords = ({ options }: Question, pick: Pick): boolean => options.length === 0 || pick.isOwn === true;
 
-/** "Write your own answer" is picked, and nothing is written: she has not finished. */
-export const isUnwritten = ({ options }: Question, pick: Pick): boolean => options.length > 0 && pick.isOwn === true && !pick.own?.trim();
-
 export const isAnswered = (question: Question, pick: Pick): boolean =>
   pick.options.length > 0 || (isInOwnWords(question, pick) && Boolean(pick.own?.trim()));
 
 /** A note goes with an answer, never alone. */
 export const takesNote = (question: Question, pick: Pick): boolean => isAnswered(question, pick) || pick.isOwn === true;
 
-/** What Submit sends; undefined while nothing is answered, or an answer is not finished. */
+/** What Submit sends, without the questions she left; undefined while nothing is answered. */
 export const givenBy = (card: Card, picks: Picks): CardAnswer | undefined => {
   const isChoice = card.kind === "choice";
   // A CLI takes no longer words with its questions; a choice takes them whole.
   const wordsOf = (text = ""): string | undefined => (isChoice ? text.trim() : text.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS)) || undefined;
-  const questions = questionsOf(card);
-  if (questions.some((question) => isUnwritten(question, picks[question.id]!))) return undefined;
-  const answers = questions.filter((question) => isAnswered(question, picks[question.id]!)).map((question) => {
+  const answers = questionsOf(card).filter((question) => isAnswered(question, picks[question.id]!)).map((question) => {
     const pick = picks[question.id]!;
     const own = isInOwnWords(question, pick) ? wordsOf(pick.own) : undefined;
     const note = wordsOf(pick.note);
@@ -94,7 +89,8 @@ export const givenBy = (card: Card, picks: Picks): CardAnswer | undefined => {
   if (!first) return undefined;
   if (isChoice) {
     const { selected, other, note } = first;
-    return { ...(other ? { custom: other } : { option: selected[0]! }), ...(note ? { note } : {}) };
+    // A note belongs to an option: her own words say it all.
+    return other ? { custom: other } : { option: selected[0]!, ...(note ? { note } : {}) };
   }
   const questionAnswers: ChatUserQuestionAnswers = Object.fromEntries(answers.map(({ id, ...answer }) => [id, answer]));
   return { questionAnswers };

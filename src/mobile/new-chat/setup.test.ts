@@ -114,6 +114,17 @@ const started = (view: "classic" | undefined, text: string, picks: Picks = {}) =
   return { handles: (create.payload.conversation.metadata.participants as ChatParticipant[]).map(({ handle }) => handle), refusal: setup.refusal };
 };
 
+test("the first message goes to the main session, whatever \"@\" it holds", () => {
+  const offered = offeredWith({ members: MEMBERS });
+  for (const text of ["Mail alice@example.com", "Update @types/node", "@drew look"]) {
+    const entries = entriesOf(offered, setupOf(offered, {}, text), { text });
+    const [create, , message] = entries;
+    assert.ok(create.kind === "conversation.create");
+    const [main] = create.payload.conversation.metadata.participants as ChatParticipant[];
+    assert.deepEqual([entries.length, message!.hubDelivery?.targets], [3, [main!.id]], text);
+  }
+});
+
 test("a chat with a main session starts with it alone; a classic one with those chosen and named", () => {
   assert.deepEqual(started(undefined, "@drew look").handles, ["main"]);
   assert.deepEqual(started("classic", "@drew look", { members: ["c-gera"] }), { handles: ["main", "drew", "gera"], refusal: undefined });

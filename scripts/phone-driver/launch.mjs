@@ -171,8 +171,20 @@ export function launch(page, place) {
       if (!await onRoot()) await goToChats();
       await toRoot("Settings");
     },
-    /** Closed and opened again from the Home Screen: nothing it held in memory is left. It starts on its chats. */
+    /** Closed and opened again from the Home Screen: nothing it held in memory is left. It starts on its chats. What she did last is on the disk by then: no hand is as fast. */
     async relaunch(startsOn = "chats") {
+      await page.run(async () => {
+        const found = (await indexedDB.databases()).map(({ name }) => name);
+        await Promise.all(found.map((name) => new Promise((resolve, reject) => {
+          const opening = indexedDB.open(name);
+          opening.onerror = () => reject(opening.error);
+          opening.onsuccess = () => {
+            const base = opening.result;
+            const waiting = base.transaction([...base.objectStoreNames], "readwrite");
+            waiting.oncomplete = () => resolve(base.close());
+          };
+        })));
+      });
       await page.startAt(around.home);
       await shows(startsOn);
     },

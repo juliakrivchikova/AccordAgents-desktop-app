@@ -124,17 +124,23 @@ export const inProject = ({ options }: Offered, { members = [], ...picks }: Pick
 /** The chat and its first message, which the queue keeps together or not at all. */
 export const entriesOf = ({ options }: Offered, { project, lead, members }: Setup, { text = "", files = [] }: Draft): NewEntry[] => {
   const content = text.trim();
+  const participants = newChatParticipants({
+    mainSession: lead?.participant ?? leadOf(options),
+    members: members?.chosen ?? [],
+    chosenConfigIds: members?.chosen.map(({ configId }) => configId) ?? [],
+    firstMessage: "",
+    newId: () => crypto.randomUUID(),
+    project
+  });
   return startChat({
     title: newChatTitle(content, files[0]?.filename, files[0]?.kind !== "file"),
-    participants: newChatParticipants({
-      mainSession: lead?.participant ?? leadOf(options),
-      members: members?.chosen ?? [],
-      chosenConfigIds: members?.chosen.map(({ configId }) => configId) ?? [],
-      firstMessage: "",
-      newId: () => crypto.randomUUID(),
-      project
-    }),
+    participants,
     repoPath: project || undefined,
     chatView: options.defaultChatView
-  }, { content, ...(files.length > 0 ? { attachments: files } : {}) });
+  }, {
+    content,
+    // A main session is written to whatever "@" the words hold: an address, a package.
+    ...(lead ? { targetParticipantIds: [participants[0]!.id] } : {}),
+    ...(files.length > 0 ? { attachments: files } : {})
+  });
 };

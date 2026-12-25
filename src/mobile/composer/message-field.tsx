@@ -33,8 +33,6 @@ interface MessageFieldProps {
   autoFocus?: boolean;
   /** Beside Send, and in its place while there is nothing to send. */
   stop?: ReactNode;
-  /** Where the room is not low, Stop stands at the head of the screen instead. */
-  isStopAbove?: boolean;
   /** The draft is the caller's to clear, once what it holds is kept elsewhere. */
   onSend: () => void;
 }
@@ -52,7 +50,7 @@ const write = (field: HTMLTextAreaElement, words: string, start: number, end: nu
 export const hasContent = ({ text = "", files = [] }: Draft): boolean => text.trim() !== "" || files.length > 0;
 
 /** The one growing field of a chat, a thread, a session and a new chat, with its tray of files. */
-export const MessageField = ({ place, chatId, label, action, members, commands, blocked, autoFocus, stop, isStopAbove, onSend }: MessageFieldProps): JSX.Element => {
+export const MessageField = ({ place, chatId, label, action, members, commands, blocked, autoFocus, stop, onSend }: MessageFieldProps): JSX.Element => {
   const { drafts, server, connected } = usePhone();
   const draft = useStore(drafts.all)[place] ?? {};
   const { text = "", files = [], isReading = false, problem } = draft;
@@ -116,9 +114,7 @@ export const MessageField = ({ place, chatId, label, action, members, commands, 
           <div className="ms-auto flex items-end">
             {stop}
             {action ? <Button variant="primary" disabled={!canSend} onClick={onSend}>{action}<ArrowRightIcon /></Button>
-              : (!stop || isStopAbove || isWritten || isReading) && (
-                <IconButton variant="primary" icon={ArrowUpIcon} label="Send message" className={cn("rounded-full", stop && !isWritten && !isReading && "compact:hidden")} disabled={!canSend} onClick={onSend} />
-              )}
+              : (!stop || isWritten || isReading) && <IconButton variant="primary" icon={ArrowUpIcon} label="Send message" className="rounded-full" disabled={!canSend} onClick={onSend} />}
           </div>
         </div>
       </div>

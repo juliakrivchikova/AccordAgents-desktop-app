@@ -29,7 +29,8 @@ const CASES: Array<{ name: string; card: Card; picks: Record<string, Partial<Pic
   { name: "to a CLI, no more than it takes", card: questions, picks: { open: { own: long } }, given: { questionAnswers: { open: { selected: [], other: long.slice(1) } } } },
   { name: "a secret with its note", card: questions, picks: { token: { own: "hunter2", note: "old" } }, given: { questionAnswers: { token: { selected: [], other: "hunter2", note: "old" } } } },
   { name: "a note alone answers nothing", card: questions, picks: { many: { note: "dark" } }, given: undefined },
-  { name: "one answer begun holds the others", card: questions, picks: { many: { isOwn: true }, open: { own: "Because" } }, given: undefined }
+  { name: "own words without the note of an option left for them", card: choice, picks: { c: { options: [], isOwn: true, own: "Red", note: "dark" } }, given: { custom: "Red" } },
+  { name: "a question left without words does not hold the others", card: questions, picks: { many: { isOwn: true }, open: { own: "Because" } }, given: { questionAnswers: { open: { selected: [], other: "Because" } } } }
 ];
 for (const { name, card, picks, given } of CASES) test(`submitted: ${name}`, () => assert.deepEqual(givenBy(card, picksOf(card, drafted(card, picks))), given));
 

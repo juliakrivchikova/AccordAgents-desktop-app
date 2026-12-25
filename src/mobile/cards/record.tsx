@@ -29,7 +29,7 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
   const names = useNames(chat);
   const { used, outcome = "Answered" } = card;
   const { icon: Mark, name } = MARKS[card.usedIcon ?? (card.kind === "choice" ? "choice" : "card")];
-  const asked = used?.questions?.[0]?.question ?? cardLabel(card, names);
+  const asked = used?.questions?.length === 1 ? used.questions[0]!.question : cardLabel(card, names);
   const summary = used?.summary && visible((card.kind === "choice" ? sessionsMentionText : sessionsViewSummaryText)(used.summary, names));
   const isAnyAnswered = used?.questions?.some(isAnswered) === true;
   const labelOf = (label: string): string => answerLabel(card, label, names);
@@ -40,7 +40,8 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
         <span className="block truncate text-caption text-quiet">{[askerOf(card, chat, names), labelOf(outcome), clockOf(card.decidedAt ?? "")].filter(Boolean).join(", ")}</span>
       </>
     }>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
+      {/* A server before 1.11.23 keeps nothing of an answered choice but its outcome. */}
+      {used && <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         {summary && summary !== asked && <p className="text-body whitespace-pre-wrap wrap-anywhere">{summary}</p>}
         {used?.details && used.details.length > 0 && <Quote>{used.details.join("\n")}</Quote>}
         {used?.plan && (
@@ -64,7 +65,7 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
         {used?.options && <PickedOptions options={used.options.map((option) => ({ ...option, label: labelOf(option.label) }))} />}
         {used?.words?.map(({ label, text }) => <Words key={label} label={label} text={text} />)}
         <p className="text-caption text-quiet">{[labelOf(endingOf(card)), dayAndClockOf(used?.at ?? card.decidedAt ?? "")].filter(Boolean).join(", ")}</p>
-      </div>
+      </div>}
     </RecordLine>
   );
 };

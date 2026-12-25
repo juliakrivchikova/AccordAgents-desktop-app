@@ -1,4 +1,4 @@
-import { URGENT_ALERT_SERVER_WRITER, type UrgentAlertView } from "../../shared/urgentAlerts";
+import { URGENT_ALERT_SERVER_WRITER, urgentAlertOpen, type UrgentAlertView } from "../../shared/urgentAlerts";
 import type {
   ChatMessage,
   ChatParticipant,
@@ -338,8 +338,9 @@ export const PHONE_ACTIVITY_PER_CHAT = 8;
 /**
  * What the phone's Activity shows for a chat, from the newest messages the
  * chat list already reads (no page of any chat is read for it): each run
- * still going, each member's newest finished reply of the last week, and
- * the reply a member's open question belongs to. Members' messages only,
+ * still going, each member's newest finished reply of the last week, the
+ * reply a member's open question belongs to, and every urgent alert that
+ * stands open, whatever its member wrote since. Members' messages only,
  * never hidden ones; text cut short, no pictures; the newest few.
  */
 export function phoneActivityEvents(conversation: Conversation, now = Date.now()): MobileTimelineEvent[] {
@@ -347,6 +348,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
   const pendingByRun = new Map<string, MobileTimelineEvent>();
   const doneByMember = new Map<string, MobileTimelineEvent>();
   const askingByMember = new Map<string, MobileTimelineEvent>();
+  const alerts: MobileTimelineEvent[] = [];
   // An imported chat's history happened in the CLI, before it came here.
   const importedAtMs = chatImportedAtMs(conversation.metadata);
   for (const message of conversation.messages) {
@@ -369,6 +371,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     // which stays its finished one.
     const asking = (message.metadata?.pendingChoice as { status?: unknown } | undefined)?.status === "pending";
     if (status === "pending") pendingByRun.set(short.runId ?? short.id, short);
+    else if (short.urgentAlert && urgentAlertOpen(short.urgentAlert)) alerts.push(short);
     else if (asking) askingByMember.set(member, short);
     else doneByMember.set(member, short);
   }
@@ -379,7 +382,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
   const pending = [...pendingByRun.values()].sort(byTime).slice(-PHONE_ACTIVITY_PER_CHAT);
   const others = [...askingByMember.values(), ...doneByMember.values()].sort(byTime);
   const room = PHONE_ACTIVITY_PER_CHAT - pending.length;
-  return [...pending, ...(room > 0 ? others.slice(-room) : [])].sort(byTime);
+  return [...pending, ...alerts, ...(room > 0 ? others.slice(-room) : [])].sort(byTime);
 }
 
 export function timelineEventsFromSnapshot(conversation: Conversation, limit = 40): MobileTimelineEvent[] {

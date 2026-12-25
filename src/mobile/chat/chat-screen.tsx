@@ -2,13 +2,14 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { Spinner } from "@/components/ui/spinner";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { ScreenContext, useNav } from "../app/nav";
+import { ReadState } from "../app/read-state";
 import { Body, Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { Composer } from "../composer/composer";
+import { failureIn } from "../data/load";
 import { AccordLine } from "../documents/accord-line";
-import { Button } from "../kit/button";
 import { ProviderMark } from "../kit/marks";
-import { Empty, FIRST_LOAD_DELAY_MS, Loading } from "../kit/status";
+import { FIRST_LOAD_DELAY_MS } from "../kit/status";
 import { ChatMenu } from "../members/chat-menu";
 import { MembersButton } from "../members/members-button";
 import { isUnreached } from "../protocol/failures";
@@ -34,8 +35,9 @@ export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; mes
   const [isPulled, setPulled] = useState(false);
   if (isPulled && newest.state !== "reading") setPulled(false);
   const pulled = { ...open, refresh: () => { refresh(); setPulled(true); } };
-  const failure = isKnown && newest.state === "failed" && !isUnreached(newest.failure) ? { text: newest.failure.reason, onRetry: refresh } : undefined;
-  const unread = <Body>{newest.state === "failed" ? <Empty title="This chat could not be opened" note={newest.failure.reason} action={<Button onClick={refresh}>Try again</Button>} /> : <Loading label="Loading chat" />}</Body>;
+  const failed = failureIn(newest);
+  const failure = isKnown && failed && !isUnreached(failed) ? { text: failed.reason, onRetry: refresh } : undefined;
+  const unread = <Body><ReadState loading="Loading chat" failed="This chat could not be opened" load={newest} onRetry={refresh} /></Body>;
   if (!chat) return <><Header title="Chat" />{unread}</>;
   return (
     <ChatNotes chatId={chatId}>

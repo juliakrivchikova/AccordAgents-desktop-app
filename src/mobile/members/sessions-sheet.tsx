@@ -4,14 +4,15 @@ import { AccordMergeIcon } from "@/renderer/components/chat/accord-merge-icon";
 import { accordProgressStatus } from "../../shared/accordProgress";
 import { useNav, usePhone } from "../app/nav";
 import type { Place } from "../app/places";
+import { ReadState } from "../app/read-state";
 import { useNames } from "../app/use-names";
+import { IDLE } from "../data/load";
 import { useStore } from "../data/store";
-import { Button } from "../kit/button";
 import { Disclosure } from "../kit/disclosure";
 import { ProviderMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
 import { Sheet } from "../kit/sheet";
-import { Empty, Loading } from "../kit/status";
+import { Empty } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import type { Accord } from "../view/documents";
 import { placesOf, type SessionRow } from "../view/members";
@@ -35,8 +36,7 @@ export const SessionsSheet = ({ chat, rows, accord }: SessionsProps): JSX.Elemen
   return (
     <Sheet title="Sessions">
       {isChatRead(chat.id, opened?.page, entries) ? <Sessions chat={chat} rows={rows} accord={accord} />
-        : opened?.newest.state === "failed" ? <Empty title="The sessions did not load" note={opened.newest.failure.reason} action={<Button onClick={() => data.readNewest(chat.id)}>Try again</Button>} />
-        : <Loading label="Loading the sessions" />}
+        : <ReadState loading="Loading the sessions" failed="The sessions did not load" load={opened?.newest ?? IDLE} onRetry={() => data.readNewest(chat.id)} />}
     </Sheet>
   );
 };
