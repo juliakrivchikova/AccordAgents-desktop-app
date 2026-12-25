@@ -2,6 +2,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { Scrim, useOverlay, useOverlayMotion } from "./overlay";
+import { Note } from "./row";
 import { Sheet } from "./sheet";
 
 const GAP_PX = 4;
@@ -16,11 +17,12 @@ interface Spot {
 }
 
 /** Below its button, above it if there is no room, and nowhere if it would take more than half the screen. */
-export const menuSpot = (button: DOMRect, room: DOMRect, height: number): Spot | undefined => {
+const menuSpot = (button: DOMRect, room: DOMRect, height: number): Spot | undefined => {
   if (height > room.height / 2) return undefined;
   const width = Math.min(WIDTH_PX, room.width - 2 * EDGE_PX);
-  const start = button.left + button.width / 2 > room.left + room.width / 2 ? button.right - width : button.left;
-  const left = Math.min(Math.max(start - room.left, EDGE_PX), room.width - EDGE_PX - width);
+  const rightmost = room.width - EDGE_PX - width;
+  const start = button.left - room.left;
+  const left = start <= rightmost ? Math.max(start, EDGE_PX) : Math.max(EDGE_PX, Math.min(button.right - room.left - width, rightmost));
   if (button.bottom + GAP_PX + height <= room.bottom) return { left, width, top: button.bottom + GAP_PX - room.top };
   if (button.top - GAP_PX - height >= room.top) return { left, width, bottom: room.bottom - button.top + GAP_PX };
   return undefined;
@@ -41,9 +43,18 @@ export const Menu = ({ anchor, label, children }: MenuProps): JSX.Element => {
   const room = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<Spot | "sheet">();
   useLayoutEffect(() => {
-    if (!anchor.current || !panel.current || !room.current) return;
-    setSpot(menuSpot(anchor.current.getBoundingClientRect(), room.current.getBoundingClientRect(), panel.current.offsetHeight) ?? "sheet");
-    panel.current.focus({ preventScroll: true });
+    const [button, space] = [anchor.current, room.current];
+    if (!button || !space) return;
+    const place = (): void => {
+      if (panel.current && space.isConnected) setSpot(menuSpot(button.getBoundingClientRect(), space.getBoundingClientRect(), panel.current.offsetHeight) ?? "sheet");
+    };
+    place();
+    panel.current?.focus({ preventScroll: true });
+    // The phone is turned, the keyboard leaves.
+    const sizes = new ResizeObserver(place);
+    sizes.observe(button);
+    sizes.observe(space);
+    return () => sizes.disconnect();
   }, [anchor, panel]);
   if (spot === "sheet") return <Sheet title={label}><div role="menu" aria-label={label} className="-mx-3">{children}</div></Sheet>;
   return (
@@ -81,10 +92,10 @@ export const MenuItem = ({ icon: Icon, children, note, danger = false, disabled 
         onSelect();
       }}
       className={cn("flex min-h-11 w-full items-start gap-3 rounded-ui-8 px-3 py-2.5 text-start text-label active:bg-ui-row-active disabled:text-ui-text-2", danger && "text-ui-danger")}>
-      {Icon && <Icon size={20} aria-hidden className="shrink-0" />}
+      {Icon && <span aria-hidden className="flex h-[1lh] shrink-0 items-center"><Icon size={20} /></span>}
       <span className="min-w-0 flex-1">
         {children}
-        {note && <span className="mt-0.5 block text-note text-ui-text-2">{note}</span>}
+        {note && <Note>{note}</Note>}
       </span>
     </button>
   );
