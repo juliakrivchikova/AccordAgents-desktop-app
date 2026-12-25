@@ -1,7 +1,9 @@
 import { ChatsIcon, GearSixIcon, NotePencilIcon, type Icon } from "@phosphor-icons/react";
+import { useContext } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "../kit/button";
-import { useNav } from "./nav";
+import { PhoneContext, ScreenContext, useNav } from "./nav";
+import { homeOf } from "./places";
 
 interface ItemProps {
   icon: Icon;
@@ -22,9 +24,12 @@ const Item = ({ icon: Icon, label, current = false, onClick }: ItemProps): JSX.E
   </Button>
 );
 
-/** The way between the root screens. Only they have it. */
-export const Bar = ({ current }: { current?: "chats" | "settings" }): JSX.Element => {
+/** The way between the root screens. Only they have it, and a phone paired for one chat has none: there Settings lies over the chat. */
+export const Bar = ({ current }: { current?: "chats" | "settings" }): JSX.Element | null => {
   const nav = useNav();
+  const { root } = useContext(ScreenContext);
+  const home = homeOf(useContext(PhoneContext)?.pairing);
+  if (!root || home.kind === "chat") return null;
   return (
     <nav aria-label="Main" className="flex shrink-0 touch-none gap-1 border-t border-ui-border bg-ui-bg px-4 py-2">
       <Item icon={ChatsIcon} label="Chats" current={current === "chats"} onClick={() => nav.open([], { kind: "chats" })} />

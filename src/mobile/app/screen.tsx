@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, CaretDownIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, CaretDownIcon, GearSixIcon } from "@phosphor-icons/react";
 import { forwardRef, useContext, useRef, type ReactNode, type RefObject } from "react";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { Spinner } from "@/components/ui/spinner";
@@ -8,11 +8,14 @@ import { IconButton } from "../kit/button";
 import { FIRST_LOAD_DELAY_MS, StatusLine } from "../kit/status";
 import { usePull } from "../kit/touch";
 import { PhoneContext, ScreenContext, useNav } from "./nav";
+import { homeOf } from "./places";
 
 const CONNECTED = createStore(true);
 
 interface HeaderProps {
   title: ReactNode;
+  /** Before the title: the app's mark. */
+  start?: ReactNode;
   /** The second line: a model and a project, a scope. A failure or a lost connection takes its place. */
   detail?: ReactNode;
   /** The last read that failed, said in place of `detail`. */
@@ -28,18 +31,23 @@ interface HeaderProps {
 }
 
 /** The head of every screen. It says itself that the server is not reached, and has Back where there is something below. */
-export const Header = ({ title, detail, failure, refreshing, menu, tools, children }: HeaderProps): JSX.Element => {
+export const Header = ({ title, start, detail, failure, refreshing, menu, tools, children }: HeaderProps): JSX.Element => {
   const nav = useNav();
-  const { root } = useContext(ScreenContext);
-  const connected = useStore(useContext(PhoneContext)?.connected ?? CONNECTED);
+  const phone = useContext(PhoneContext);
+  const { root: first } = useContext(ScreenContext);
+  const onlyChat = first && homeOf(phone?.pairing).kind === "chat";
+  const root = first && !onlyChat;
+  const connected = useStore(phone?.connected ?? CONNECTED);
   const problem = failure
     ? <StatusLine tone="danger" action={failure.onRetry && { label: "Try again", onClick: failure.onRetry }}>{failure.text}</StatusLine>
     : !connected && <StatusLine tone="warning">Not connected</StatusLine>;
   return (
     <header className="shrink-0 touch-none border-b border-ui-border bg-ui-bg">
       <div className={cn("flex min-h-13 items-center py-1 pe-2 short:min-h-11 short:py-0", root ? "gap-2 ps-4" : "ps-2")}>
-        {!root && <IconButton icon={ArrowLeftIcon} label="Back" onClick={nav.back} />}
+        {onlyChat && <IconButton icon={GearSixIcon} label="Settings" onClick={() => nav.go({ kind: "settings" })} />}
+        {!first && <IconButton icon={ArrowLeftIcon} label="Back" onClick={nav.back} />}
         <div className={cn("relative min-w-0 flex-1", root && "flex flex-wrap items-center gap-x-3", !root && "ps-1")}>
+          {start}
           <h1 tabIndex={-1} dir={root ? undefined : "auto"} className={cn("outline-none", root ? "text-page" : "text-heading")}>
             {menu ? (
               // The whole block is its touch area; Try again lies above it.
