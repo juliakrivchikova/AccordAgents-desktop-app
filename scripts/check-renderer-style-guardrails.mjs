@@ -37,7 +37,7 @@ const desktop = { definitions: new Set(), usages: [] };
 const phone = { definitions: new Set(), usages: [] };
 scan(rendererRoot, desktop);
 scan(path.join(root, "src", "mobile"), phone);
-for (const file of [themeFile, path.join(rendererRoot, "styles", "motion.css")]) collectCustomProperties(file, fs.readFileSync(file, "utf8"), phone);
+for (const file of [themeFile, path.join(rendererRoot, "styles", "motion.css"), path.join(rendererRoot, "styles", "views", "loading.css")]) collectCustomProperties(file, fs.readFileSync(file, "utf8"), phone);
 validateCssVariables(desktop);
 validateCssVariables(phone);
 

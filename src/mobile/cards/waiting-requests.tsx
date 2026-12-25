@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import { machineStartTitle } from "../../shared/machineStartTexts";
 import { sessionsViewSummaryText, type SessionsViewNames } from "../../shared/sessionsViewText";
-import { useNav } from "../app/nav";
+import { useNav, usePhone } from "../app/nav";
 import { Layer } from "../app/layer";
-import type { OpenLayer } from "../app/places";
+import { NOTIFIED, type OpenLayer } from "../app/places";
 import { MACHINE_START, type MachineStart } from "../data/machine-starts";
+import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { ProviderMark, SignalMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
@@ -65,6 +66,7 @@ export const WaitingRequests = ({ chat, memberId }: WaitingRequestsProps): JSX.E
     if (id.startsWith(MACHINE_START)) {
       return <MachineRequest key={id} id={id.slice(MACHINE_START.length)} removes={name === "machine-remove"} chat={chat} requests={requests} onOpen={review} />;
     }
+    if (chat && id.startsWith(NOTIFIED)) return <NotifiedRequest key={id} id={id.slice(NOTIFIED.length)} chat={chat} requests={requests} draw={(found) => draw({ name, id: found })} />;
     const card = requests.card(id);
     // Forward of the browser leads to words for a plan that is answered too.
     if (name === "request-words" && card?.plan && standing(id).kind === "open") return <PlanWordsSheet card={card} plan={card.plan} give={requests.give} />;
@@ -138,6 +140,27 @@ const IndexSheet = ({ items, answered = [], chat, requests, onOpen }: IndexSheet
       {rowsOf("Answered", answered)}
     </Sheet>
   );
+};
+
+interface NotifiedRequestProps {
+  /** Empty: a permission, and the notification does not say which. */
+  id: string;
+  chat: Chat;
+  requests: Requests;
+  /** Without an id: everything that waits. */
+  draw: (id?: string) => JSX.Element;
+}
+
+/** What a notification said waits here, once the phone has heard of it: the one it names, else the only one, which it then stays. */
+const NotifiedRequest = ({ id, chat, requests, draw }: NotifiedRequestProps): JSX.Element => {
+  const { data } = usePhone();
+  const isHeard = useStore(data.opened, (opened) => opened[chat.id]?.newest.state === "idle");
+  const [held, hold] = useState<string>();
+  const { asking } = requests;
+  const found = id ? requests.card(id)?.id : asking.length === 1 ? asking[0]!.id : undefined;
+  if (!held && found) hold(found);
+  if (!held && !found && !isHeard && asking.length === 0) return <ClosedSheet title="Request" chat={chat} requests={requests} isReading />;
+  return draw(held ?? found ?? (id || undefined));
 };
 
 interface MachineRequestProps {

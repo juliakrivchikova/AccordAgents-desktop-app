@@ -12,6 +12,7 @@ import { Button } from "../kit/button";
 import { Logo, ProviderMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
 import { Empty, FIRST_LOAD_DELAY_MS, StatusLine } from "../kit/status";
+import { messageRefusal } from "../queue/message";
 import { Face, MembersSheet } from "./members-sheet";
 import { ModelSheet } from "./model-sheet";
 import { ProjectSheet } from "./project-sheet";
@@ -34,14 +35,16 @@ export const NewChatScreen = (): JSX.Element => {
 
   const start = async (): Promise<void> => {
     if (!offered || !setup || !draft || isStarting.current) return;
+    const { entries, participants } = entriesOf(offered, setup, draft);
+    const refusal = messageRefusal(entries, participants);
+    if (refusal) return setFailure({ words: refusal, draft, picks });
     isStarting.current = true;
     const { places } = nav.where.get();
-    const entries = entriesOf(offered, setup, draft);
     try {
       await queue.add(entries);
       drafts.clear("new-chat", draft);
       // She may have left while it was being kept.
-      if (nav.where.get().places === places) nav.replace({ kind: "chat", chatId: entries[0].conversationId });
+      if (nav.where.get().places === places) nav.replace({ kind: "chat", chatId: entries[0]!.conversationId });
     } catch (error) {
       setFailure({ words: `Could not start the chat: ${error instanceof Error ? error.message : String(error)}`, draft, picks });
     }

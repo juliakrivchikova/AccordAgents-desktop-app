@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hubTurnRunId } from "../../shared/hubOps";
 import type { TimelineEvent } from "../protocol/timeline";
-import { isUnmade, type NewEntry, type OfKind, type QueueEntry } from "./entry";
-import { handlesOf, messageOf, uploadFiles } from "./message";
+import { isUnmade, type NewEntry, type OfKind, type Payloads, type QueueEntry } from "./entry";
+import { handlesOf, messageOf, messageRefusal, uploadFiles } from "./message";
 import { sendMessage, startChat, turnOf } from "./operations";
 
 const members = [{ id: "p-1" }, { id: "p-1-2" }];
@@ -32,6 +32,18 @@ const withFile = (content: string, filename: string): OfKind<NewEntry, "message.
 test("a goal with a file stays a goal when its member is not known as it goes", () => {
   const { metadata } = messageOf(withFile("/goal ship it", "plan.md"), handlesOf(undefined, ["p-1"]));
   assert.ok(metadata?.nativeCommand);
+});
+
+test("what one member alone can take is refused before it goes to two, in a chat and in a new one", () => {
+  const [drew, taylor] = ["drew", "taylor"].map((handle) => ({ id: handle, handle, mentionHandle: handle, displayName: handle, roleLabel: "", roleConfigId: "coder", kind: "codex-cli" as const }));
+  const both = [drew!, taylor!];
+  const skillMentions = [{ skillId: "accord" }] as Payloads["message.created"]["skillMentions"];
+  const refusal = (content: string) => messageRefusal(sendMessage({ id: "c", members: both }, [], { content, skillMentions }), both);
+  assert.match(refusal("@drew @taylor /accord")!, /runs on a single member/);
+  assert.equal(refusal("@drew /accord"), undefined);
+  const goal = (content: string) => messageRefusal(startChat({ title: "New", participants: both }, { content }), both);
+  assert.match(goal("@drew @taylor /goal review this")!, /exactly one/);
+  assert.equal(goal("@drew /goal review this"), undefined);
 });
 
 test("a file the browser names no type for has the one of its name", async () => {

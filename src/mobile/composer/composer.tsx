@@ -1,7 +1,6 @@
 import { useCallback, useRef } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { extractChatMentions } from "../../shared/chatDeliveryPolicy";
-import { nativeGoalOf } from "../../shared/nativeGoalCommand";
 import { usePhone } from "../app/nav";
 import { Foot } from "../app/screen";
 import type { Draft, DraftPlace } from "../data/drafts";
@@ -10,7 +9,7 @@ import { Button, StopButton } from "../kit/button";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
 import type { Payloads } from "../queue/entry";
-import { deliveryOf } from "../queue/message";
+import { deliveryOf, messageRefusal } from "../queue/message";
 import { sendMessage } from "../queue/operations";
 import { useStop } from "../sessions/use-stop";
 import { mainSessionOf } from "../view/members";
@@ -71,9 +70,8 @@ export const Composer = ({ chat, to, autoFocus, onSent }: ComposerProps): JSX.El
   const send = async (): Promise<void> => {
     // A second tap before it is on the disk is the same tap.
     if (isSending.current) return;
-    const payload = messageIn(draft ?? {}, threadRootId, session);
-    const written = sendMessage(chat, rows.get(), payload);
-    const { refusal } = nativeGoalOf(payload.content, membersOf(written[0]!.hubDelivery!.targets).map(({ handle }) => handle));
+    const written = sendMessage(chat, rows.get(), messageIn(draft ?? {}, threadRootId, session));
+    const refusal = messageRefusal(written, chat.members);
     if (refusal) return drafts.change(place, { problem: refusal });
     isSending.current = true;
     try {

@@ -57,8 +57,16 @@ const roleOf = (member: Member, mainSessionId: string | undefined): string =>
     : member.roleConfigId ?? (member.isAssistant ? CHAT_DELIVERY_POLICY_OPTIONS.administratorRoleId : USAGE_DEFAULT_MEMBER_ROLE_ID);
 
 /** The handle of each of these members, in their order; empty for one the phone does not know now, as after a restart without a connection. */
-export const handlesOf = (members: readonly Member[] | undefined, ids: readonly string[]): string[] =>
+export const handlesOf = (members: ReadonlyArray<Pick<Member, "id" | "handle">> | undefined, ids: readonly string[]): string[] =>
   ids.map((id) => members?.find((member) => member.id === id)?.handle ?? "");
+
+/** Why the computer would not take her message as it stands, said before it goes. `members`: of the chat, which a new one brings along. */
+export const messageRefusal = (entries: readonly NewEntry[], members?: ReadonlyArray<Pick<Member, "id" | "handle">>): string | undefined => {
+  const { payload, hubDelivery } = entries.find((entry) => entry.kind === "message.created")!;
+  const targets = hubDelivery?.targets ?? [];
+  if (payload.skillMentions?.length && targets.length > 1) return "A selected skill runs on a single member. Mention exactly one member, or remove the skill.";
+  return nativeGoalOf(payload.content, handlesOf(members, targets)).refusal;
+};
 
 /** Her message as the server keeps it. `handles`: of the members it goes to, one for each, which a goal's text leaves out. */
 export const messageOf = (entry: MessageEntry, handles: readonly string[], files?: UploadedFiles): ChatMessage => {

@@ -1,3 +1,5 @@
+import { choiceCardId } from "../../shared/hubCards";
+import { MACHINE_START } from "../data/machine-starts";
 import type { Pairing } from "../storage/local";
 import { MACHINE_TAB, type NoticeTarget } from "../worker/messages";
 
@@ -69,22 +71,29 @@ export const chatIdOf = (place: Place): string | undefined => "chatId" in place 
 export const homeOf = (pairing: Pairing | undefined): Extract<Place, { kind: "chats" | "chat" }> =>
   pairing?.scope.scope === "conversation" ? { kind: "chat", chatId: pairing.scope.conversationId } : { kind: "chats" };
 
+/** Begins the id of the layer that opens what a notification said waits. It names only the message of a question, not a permission. */
+export const NOTIFIED = "notified:";
+
 /** What a notification leads to; without a chat, the list. */
-export const placesOf = ({ conversationId, messageId, threadRootId }: NoticeTarget): Place[] => {
-  if (!conversationId) return [];
+export const wayOf = ({ conversationId, messageId, threadRootId, asks }: NoticeTarget): Where => {
+  if (!conversationId) return { places: [], layers: [] };
   const chat: Place = { kind: "chat", chatId: conversationId, messageId: threadRootId ?? messageId };
-  return threadRootId ? [chat, { kind: "thread", chatId: conversationId, rootId: threadRootId, messageId }] : [chat];
+  return {
+    places: threadRootId ? [chat, { kind: "thread", chatId: conversationId, rootId: threadRootId, messageId }] : [chat],
+    layers: asks ? [{ name: "requests", id: NOTIFIED + (messageId ? choiceCardId(messageId) : "") }] : []
+  };
 };
 
-const START_PARAMETERS = ["open", "message", "thread", "tab"] as const;
+/** `list` came with a notification of the app before this one. */
+const START_PARAMETERS = ["open", "message", "thread", "asks", "tab", "list"] as const;
 
 /** What the address of a cold start names, and the address without it: it is used once. */
-export const readStart = (address: string): { places?: Place[]; address: string } => {
+export const readStart = (address: string): { way?: Where; address: string } => {
   const url = new URL(address);
-  const [open, message, thread, tab] = START_PARAMETERS.map((name) => url.searchParams.get(name) ?? undefined);
+  const [open, message, thread, asks, tab] = START_PARAMETERS.map((name) => url.searchParams.get(name) ?? undefined);
   START_PARAMETERS.forEach((name) => url.searchParams.delete(name));
-  const places: Place[] | undefined = tab === MACHINE_TAB ? [{ kind: "new-chat" }]
-    : open || tab ? placesOf({ conversationId: open, messageId: message, threadRootId: thread })
+  const way: Where | undefined = tab === MACHINE_TAB ? { places: [{ kind: "new-chat" }], layers: [{ name: "requests", id: MACHINE_START }] }
+    : open || tab ? wayOf({ conversationId: open, messageId: message, threadRootId: thread, ...(asks ? { asks: true } : {}) })
     : undefined;
-  return { places, address: url.href };
+  return { way, address: url.href };
 };

@@ -19,7 +19,7 @@ const target = path.join(repoRoot, "dist/mobile");
 const builtFrom = [];
 const { output } = await buildPage({
   configFile: path.join(repoRoot, "vite.mobile.config.mts"), logLevel: "warn",
-  plugins: [{ name: "built-from", generateBundle() { builtFrom.push(...this.getWatchFiles().filter(path.isAbsolute)); } }]
+  plugins: [{ name: "built-from", generateBundle() { builtFrom.push(...[...this.getWatchFiles(), ...this.getModuleIds()].filter(path.isAbsolute)); } }]
 });
 await copyPhoneAssets(target);
 

@@ -121,8 +121,8 @@ export const inProject = ({ options }: Offered, { members = [], ...picks }: Pick
   return { ...picks, project, members: members.filter((id) => !out.some(({ configId }) => configId === id)), leftOut: out.map(({ participant }) => nameOf(participant)) };
 };
 
-/** The chat and its first message, which the queue keeps together or not at all. */
-export const entriesOf = ({ options }: Offered, { project, lead, members }: Setup, { text = "", files = [] }: Draft): NewEntry[] => {
+/** The chat and its first message, which the queue keeps together or not at all, and who is in it. */
+export const entriesOf = ({ options }: Offered, { project, lead, members }: Setup, { text = "", files = [] }: Draft): { entries: NewEntry[]; participants: ChatParticipant[] } => {
   const content = text.trim();
   const participants = newChatParticipants({
     mainSession: lead?.participant ?? leadOf(options),
@@ -132,7 +132,7 @@ export const entriesOf = ({ options }: Offered, { project, lead, members }: Setu
     newId: () => crypto.randomUUID(),
     project
   });
-  return startChat({
+  const entries = startChat({
     title: newChatTitle(content, files[0]?.filename, files[0]?.kind !== "file"),
     participants,
     repoPath: project || undefined,
@@ -143,4 +143,5 @@ export const entriesOf = ({ options }: Offered, { project, lead, members }: Setu
     ...(lead ? { targetParticipantIds: [participants[0]!.id] } : {}),
     ...(files.length > 0 ? { attachments: files } : {})
   });
+  return { entries, participants };
 };

@@ -55,15 +55,15 @@ interface Tray {
   /** What is in it at this moment: she takes files off while others are read. */
   held: () => readonly PendingFile[];
   add: (file: PendingFile) => void;
-  /** Why her server takes nothing but pictures, if so. */
+  /** Why her server takes nothing but pictures, if so. Asked once, and only for a file that could go. */
   onlyPictures: () => Promise<string | undefined>;
 }
 
 /** Returns why it does not go, if so. */
-const put = async (file: File, { held, add }: Tray, serverRefusal: string | undefined): Promise<string | undefined> => {
+const put = async (file: File, { held, add, onlyPictures }: Tray): Promise<string | undefined> => {
   if (isPicture(file) && file.size > MAX_PICTURE_BYTES) return `A picture can have up to ${MAX_PICTURE_BYTES / MB} MB.`;
   // A picture is measured as it goes, smaller than it was; anything else before it is read.
-  const refusal = isPicture(file) ? refusalOf(0, held()) : serverRefusal ?? refusalOf(file.size, held());
+  const refusal = isPicture(file) ? refusalOf(0, held()) : refusalOf(file.size, held()) ?? await onlyPictures();
   if (refusal) return refusal;
   const ready: PendingFile = isPicture(file) ? await drawnPicture(file, typeOf(file)) : { kind: "file", dataBase64: await base64Of(file), mimeType: typeOf(file), filename: file.name };
   const refusedNow = refusalOf(base64Bytes(ready.dataBase64), held());
@@ -74,9 +74,10 @@ const put = async (file: File, { held, add }: Tray, serverRefusal: string | unde
 /** Reads what she picked, one after another, and puts into the tray what can go. Returns why the others cannot, a line for each reason, and which they are. */
 export const readPicked = async (picked: readonly File[], tray: Tray): Promise<string | undefined> => {
   const refused: Array<{ reason: string; name: string }> = [];
-  const serverRefusal = picked.every(isPicture) ? undefined : await tray.onlyPictures();
+  let asked: Promise<string | undefined> | undefined;
+  const once: Tray = { ...tray, onlyPictures: () => asked ??= tray.onlyPictures() };
   for (const file of picked) {
-    const reason = await put(file, tray, serverRefusal).catch(() => "This phone could not read it.");
+    const reason = await put(file, once).catch(() => "This phone could not read it.");
     if (reason) refused.push({ reason, name: file.name });
   }
   const reasons = [...new Set(refused.map(({ reason }) => reason))];

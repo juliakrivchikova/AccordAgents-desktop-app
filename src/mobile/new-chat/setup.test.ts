@@ -109,7 +109,7 @@ const MEMBERS = [member("drew"), member("gera"), member("cass", { unavailable: "
 const started = (view: "classic" | undefined, text: string, picks: Picks = {}) => {
   const offered = offeredWith({ members: MEMBERS, defaultChatView: view });
   const setup = setupOf(offered, picks, text);
-  const [create] = entriesOf(offered, setup, { text });
+  const [create] = entriesOf(offered, setup, { text }).entries;
   assert.ok(create.kind === "conversation.create");
   return { handles: (create.payload.conversation.metadata.participants as ChatParticipant[]).map(({ handle }) => handle), refusal: setup.refusal };
 };
@@ -117,7 +117,7 @@ const started = (view: "classic" | undefined, text: string, picks: Picks = {}) =
 test("the first message goes to the main session, whatever \"@\" it holds", () => {
   const offered = offeredWith({ members: MEMBERS });
   for (const text of ["Mail alice@example.com", "Update @types/node", "@drew look"]) {
-    const entries = entriesOf(offered, setupOf(offered, {}, text), { text });
+    const { entries } = entriesOf(offered, setupOf(offered, {}, text), { text });
     const [create, , message] = entries;
     assert.ok(create.kind === "conversation.create");
     const [main] = create.payload.conversation.metadata.participants as ChatParticipant[];

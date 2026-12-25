@@ -11,5 +11,5 @@
     "src/mobile/**/*.ts",
     "src/mobile/**/*.tsx"
   ],
-  "exclude": ["src/mobile/worker", "src/mobile/**/*.test.ts", "src/mobile/**/*.test.tsx", "src/mobile/**/*.test-helpers.ts"]
+  "exclude": ["src/mobile/worker", "src/mobile/**/*.test.ts", "src/mobile/**/*.test.tsx", "src/mobile/**/*.test-helpers.ts", "src/mobile/**/*.test-helpers.tsx"]
 }

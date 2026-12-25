@@ -55,18 +55,18 @@ const kept = async (cacheName: string, request: Request): Promise<Response> => {
 };
 
 const openFrom = async (data: NotificationData | undefined): Promise<void> => {
-  const { conversationId, messageId, threadRootId } = data?.action === "open" ? data : {};
+  const { conversationId, messageId, threadRootId, asks } = data?.action === "open" ? data : {};
   const [page] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   if (page) {
     const message: WorkerMessage = data?.action === "machine"
       ? { type: "accord-open-machine-starts" }
-      : { type: "accord-open-chat", conversationId, messageId, threadRootId };
+      : { type: "accord-open-chat", conversationId, messageId, threadRootId, asks };
     // Not every system gives the window it brought forward.
     (await page.focus().catch(() => undefined) ?? page).postMessage(message);
     return;
   }
   const query = new URLSearchParams(conversationId
-    ? { open: conversationId, ...(messageId ? { message: messageId } : {}), ...(threadRootId ? { thread: threadRootId } : {}) }
+    ? { open: conversationId, ...(messageId ? { message: messageId } : {}), ...(threadRootId ? { thread: threadRootId } : {}), ...(asks ? { asks: "1" } : {}) }
     : { tab: data?.action === "machine" ? MACHINE_TAB : "chats" });
   await self.clients.openWindow(`${PAGE}?${query.toString()}`);
 };

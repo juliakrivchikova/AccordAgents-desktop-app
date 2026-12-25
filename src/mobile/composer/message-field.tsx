@@ -93,8 +93,8 @@ export const MessageField = ({ place, chatId, label, action, members, commands, 
     <div className="relative">
       {menu && <SuggestionMenu id={menuId} chatId={chatId} {...menu} />}
       <div className="@container rounded-ui-12 border border-ui-border-strong bg-ui-bg p-1 text-body shadow-ui-sm">
-        {/* In a low room the menu needs its height. */}
-        <Tray className={menu && "compact:hidden"} problem={problem} onDismiss={() => drafts.change(place, { problem: undefined })} blocked={isWritten ? blocked : undefined}
+        {/* In a low room the menu needs its height, but never that of a refusal. */}
+        <Tray className={menu && !problem ? "compact:hidden" : undefined} problem={problem} onDismiss={() => drafts.change(place, { problem: undefined })} blocked={isWritten ? blocked : undefined}
           files={files} isReading={isReading} onRemove={(file) => drafts.change(place, { files: held().filter((other) => other !== file) })} />
         <div className="flex flex-wrap items-end">
           <input ref={picker} type="file" multiple hidden onChange={(event) => void attach(event)} />

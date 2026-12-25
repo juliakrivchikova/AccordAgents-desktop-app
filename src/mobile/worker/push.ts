@@ -59,7 +59,7 @@ const show = async (notices: readonly HubNotice[]): Promise<boolean> => {
     const chat = titles[conversationId]?.trim() || title.trim();
     if (!chat) continue;
     await notify(NAME, kind === "approval" ? `Approval needed in ${chat}` : `New message in ${chat}`, `accordagents-chat-${conversationId}`, {
-      action: "open", conversationId, ...(messageId ? { messageId, ...(threadRootId ? { threadRootId } : {}) } : {})
+      action: "open", conversationId, ...(messageId ? { messageId, ...(threadRootId ? { threadRootId } : {}) } : {}), ...(kind === "approval" ? { asks: true } : {})
     });
     shown = true;
   }

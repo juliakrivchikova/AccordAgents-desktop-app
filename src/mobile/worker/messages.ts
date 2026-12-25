@@ -3,6 +3,8 @@ export interface NoticeTarget {
   conversationId?: string;
   messageId?: string;
   threadRootId?: string;
+  /** Somebody waits there for her answer: the request opens too. */
+  asks?: true;
 }
 
 /** The `tab` in the address of a start from the notification that a machine waits: New chat shows its card. */

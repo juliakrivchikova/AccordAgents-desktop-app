@@ -7,5 +7,5 @@
     "checkJs": true
   },
   "include": ["src/mobile/service-worker.js", "src/mobile/worker/**/*"],
-  "exclude": []
+  "exclude": ["src/mobile/worker/**/*.test.ts"]
 }

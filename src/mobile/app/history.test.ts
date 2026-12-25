@@ -49,10 +49,19 @@ for (const { name, root, left, begins } of RELOADS) {
   });
 }
 
-test("the notification that a machine waits begins on New chat, over the chats", () => {
-  const nav = createNav(tabWith([], `?tab=${MACHINE_TAB}`).browser, chats, {});
-  assert.deepEqual(nav.where.get().places, [chats, { kind: "new-chat" }]);
-});
+const STARTS: Array<{ name: string; query: string; places: Place[]; opens?: string }> = [
+  { name: "that a machine waits: its request, over New chat", query: `?tab=${MACHINE_TAB}`, places: [chats, { kind: "new-chat" }], opens: "machine-start:" },
+  { name: "of a permission: whichever waits in its chat", query: "?open=a&asks=1", places: [chats, { kind: "chat", chatId: "a", messageId: undefined }], opens: "notified:" },
+  { name: "of a question in a thread: that question, over the thread", query: "?open=a&message=m&thread=root&asks=1",
+    places: [chats, { kind: "chat", chatId: "a", messageId: "root" }, { kind: "thread", chatId: "a", rootId: "root", messageId: "m" }], opens: "notified:choice:m" },
+  { name: "of a reply: nothing over its chat", query: "?open=a&message=m", places: [chats, { kind: "chat", chatId: "a", messageId: "m" }] }
+];
+for (const { name, query, places, opens } of STARTS) {
+  test(`a start from the notification ${name}`, () => {
+    const nav = createNav(tabWith([], query).browser, chats, {});
+    assert.deepEqual([nav.where.get().places, nav.where.get().layers], [places, opens ? [{ name: "requests", id: opens }] : []]);
+  });
+}
 
 test("a way to the place she is at looks elsewhere in it, and puts nothing over it", () => {
   const browser = { location: { href: "https://phone.test/" }, history: { state: null, pushState: () => undefined, replaceState: () => undefined, go: () => undefined }, addEventListener: () => undefined };

@@ -9,7 +9,7 @@ import { typedField } from "../kit/typing";
 import type { NoticeTarget } from "../worker/messages";
 import type { Nav } from "./history";
 import { NavContext, PhoneContext } from "./nav";
-import { placesOf, type Where } from "./places";
+import { wayOf, type Where } from "./places";
 import { Stack, type ScreenOf } from "./stack";
 import { followUsableHeight } from "./usable-height";
 
@@ -33,19 +33,20 @@ const SAME_SPOT_PX = 44;
 /**
  * The second tap of a double one was meant for what stood there before the
  * first: it approves nothing in a sheet that has just come up under the
- * finger, and sends nothing below one that has just closed. Two taps on Back
- * are two steps.
+ * finger, sends nothing below one that has just closed, and does not press the
+ * Stop that took the place of Send. Two taps on Back are two steps.
  */
 const useDoubleTap = (nav: Nav) => {
-  const last = useRef<{ x: number; y: number; time: number; where: Where }>();
+  const last = useRef<{ x: number; y: number; time: number; where: Where; control: Element }>();
   return (event: React.MouseEvent): void => {
     const { clientX: x, clientY: y, timeStamp: time } = event;
     const where = nav.where.get();
+    const control = (event.target as Element).closest("button, a") ?? event.target as Element;
     const { current: first } = last;
     const isRepeated = first && time - first.time < DOUBLE_TAP_MS && Math.hypot(x - first.x, y - first.y) < SAME_SPOT_PX;
-    const isStale = isRepeated && first.where !== where && where.places.length >= first.where.places.length;
+    const isStale = isRepeated && (first.where !== where ? where.places.length >= first.where.places.length : !first.control.isConnected);
     // A third tap means no more than the second.
-    last.current = { x, y, time, where: isStale ? first.where : where };
+    last.current = { x, y, time, ...(isStale ? { where: first.where, control: first.control } : { where, control }) };
     if (!isStale) return;
     event.preventDefault();
     event.stopPropagation();
@@ -64,7 +65,11 @@ const openMachineStart = (nav: Nav): void => {
 const openNotice = (nav: Nav, notice: NoticeTarget): void => {
   const top = nav.where.get().places.at(-1);
   if (top?.kind === "session" && top.chatId === notice.conversationId && notice.messageId) nav.replace({ ...top, messageId: notice.messageId });
-  else nav.open(placesOf(notice));
+  else {
+    const { places, layers } = wayOf(notice);
+    nav.open(places);
+    layers.forEach(nav.show);
+  }
 };
 
 const useWaysIn = (nav: Nav): void => {

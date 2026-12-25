@@ -38,8 +38,8 @@ const sharedDepth = (one: Where, other: Where): number => {
 };
 
 /** The one chat of a one-chat phone is its root, and a notification names it again. */
-const from = (root: Place, places: readonly Place[]): Where =>
-  ({ places: places[0] && placeKey(places[0]) === placeKey(root) ? places : [root, ...places], layers: [] });
+const from = (root: Place, { places, layers }: Where = { places: [], layers: [] }): Where =>
+  ({ places: places[0] && placeKey(places[0]) === placeKey(root) ? places : [root, ...places], layers });
 
 const whereIn = (state: unknown, pairedAt: string | undefined): Where | undefined => {
   const kept = state as { where?: Where; pairedAt?: string } | null;
@@ -67,8 +67,8 @@ export const createNav = (browser: Window, firstRoot: Place, { pairedAt: firstPa
   let pairedAt = firstPairedAt;
   const start = readStart(browser.location.href);
   const left = whereIn(browser.history.state, pairedAt);
-  const restored = goesOn && left && !start.places && placeKey(left.places[0]!) === placeKey(root) ? left : undefined;
-  const where = createStore<Shown>({ ...restored ?? from(root, start.places ?? []), still: false });
+  const restored = goesOn && left && !start.way && placeKey(left.places[0]!) === placeKey(root) ? left : undefined;
+  const where = createStore<Shown>({ ...restored ?? from(root, start.way), still: false });
   let entry = left ?? upTo(where.get(), 1);
   let travelling = false;
 
@@ -105,7 +105,7 @@ export const createNav = (browser: Window, firstRoot: Place, { pairedAt: firstPa
     const reached = whereIn(event.state, pairedAt);
     if (reached) entry = reached;
     // Of a pairing that is no more: its chats are on another server.
-    else write("replaceState", from(root, []));
+    else write("replaceState", from(root));
     if (travelling) {
       travelling = false;
       settle();
@@ -138,11 +138,11 @@ export const createNav = (browser: Window, firstRoot: Place, { pairedAt: firstPa
       const place = places.at(-1)!;
       if ("messageId" in place && place.messageId) move({ places: [...places.slice(0, -1), { ...place, messageId: undefined }], layers });
     },
-    open: (places, at = root) => move(from(at, places)),
+    open: (places, at = root) => move(from(at, { places, layers: [] })),
     startFrom: (place, since) => {
       root = place;
       pairedAt = since;
-      move(from(root, []));
+      move(from(root));
     }
   };
 };
