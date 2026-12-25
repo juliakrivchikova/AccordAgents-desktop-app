@@ -24,7 +24,7 @@ for (const { name, sent, since, left } of [
 test("a secret and the code of a sign-in stay in the field and never reach the disk", async () => {
   const database = memoryDatabase();
   const drafts = createDrafts(database);
-  const draft: Draft = { picks: { token: { options: [], isOwn: true } }, secrets: { token: "hunter2" }, signInUrl: "http://localhost:1/callback?code=abc" };
+  const draft: Draft = { picks: { token: { options: [], isOwn: true } }, secrets: { token: { own: "hunter2" } }, signInUrl: "http://localhost:1/callback?code=abc" };
   drafts.change("card:one", draft);
   await settled();
   assert.deepEqual(drafts.all.get()["card:one"], draft);

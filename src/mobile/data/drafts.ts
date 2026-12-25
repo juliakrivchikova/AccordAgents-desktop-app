@@ -23,8 +23,10 @@ export interface Draft {
   /** A card's: her answers by question, and what the card offered when she began: with other options she starts over. */
   picks?: Readonly<Record<string, Pick>>;
   offered?: string;
-  /** Her own words for secret questions: kept until the app is closed, never written. */
-  secrets?: Readonly<Record<string, string>>;
+  /** The chat of a card: the draft goes once that chat has the card no more. */
+  chatId?: string;
+  /** Her words for secret questions: kept until the app is closed, never written. */
+  secrets?: Readonly<Record<string, { own?: string; note?: string }>>;
   /** A card's box "for the rest of the chat". */
   chatScope?: boolean;
   /** Where a sign-in landed: it holds the code of that sign-in, so it is never written either. */

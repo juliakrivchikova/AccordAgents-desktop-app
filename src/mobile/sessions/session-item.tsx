@@ -2,6 +2,7 @@ import { CalendarBlankIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { sessionsDelegationSummary, SESSIONS_REPLIED_SUMMARY } from "../../shared/mainSessionView";
 import { usePhone } from "../app/nav";
+import { CardRow } from "../cards/card-row";
 import { ChatRow } from "../chat/chat-row";
 import { Message } from "../chat/message";
 import { useStore } from "../data/store";
@@ -41,6 +42,7 @@ const Turn = ({ item: { id, row, head, tasks, replied, by }, chat }: { item: Ite
         )}
         tasks={tasks && (!isFolded || fold.open) && <Tasks rows={tasks} chat={chat} />}
       />
+      <CardRow row={row} chat={chat} />
       {replied && <Replied row={replied} chat={chat} />}
     </div>
   );
@@ -77,7 +79,7 @@ export const Item = ({ item, chat }: { item: SessionItem; chat: Chat }): JSX.Ele
     case "tasks":
       return <Tasks rows={item.tasks} chat={chat} />;
     case "replied":
-      return <Replied row={item.replied} chat={chat} />;
+      return <><CardRow row={item.row} chat={chat} /><Replied row={item.replied} chat={chat} /></>;
     case "script":
       return <Folded item={item} chat={chat} icon={<CalendarBlankIcon size={16} aria-hidden className="shrink-0" />} detail={[item.name, clockOf(item.row.createdAt)].filter(Boolean).join(", ")} />;
     case "assignment":

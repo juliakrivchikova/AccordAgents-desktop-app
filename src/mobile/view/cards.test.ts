@@ -4,7 +4,8 @@ import type { ChatPage } from "../data/page";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
-import { cardsOf, recordsOf, standingOf, startingOption, textOf, type Standing } from "./cards";
+import { answerLabel, askerOf, cardsOf, isDone, recordsOf, recordsUnder, standingAs, standingOf, startingOption, textOf, type Standing } from "./cards";
+import { namesIn } from "./names";
 import type { Row } from "./rows";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 0, 1, 12, minute)).toISOString();
@@ -19,51 +20,99 @@ const answer = (more: Partial<QueueEntry> = {}): QueueEntry => ({
 const refusedAnswers = [{ operationId: "event", reason: "Selected option was not found." }];
 const waiting: Partial<Card> = { status: "answered", waiting: true, options: [] };
 
-const STANDINGS: Array<{ name: string; card?: Card; entries: QueueEntry[]; minute?: number; stands: Standing }> = [
-  { name: "nobody answered", entries: [], stands: { kind: "open" } },
-  { name: "her answer on its way", entries: [answer()], minute: 9, stands: { kind: "sent", answer: "Allow" } },
-  { name: "nobody took it for ten minutes", entries: [answer()], minute: 10, stands: { kind: "open", failure: "Answer sent, but not applied yet. You can answer again." } },
-  { name: "her server took it: an hour", entries: [answer({ status: "acked", updatedAt: at(20) })], minute: 79, stands: { kind: "sent", answer: "Allow" } },
-  { name: "her server refused it", entries: [answer({ status: "refused", lastError: "Not now." })], stands: { kind: "open", failure: "Not taken by your server: Not now. You can answer again." } },
-  { name: "the member's device refused it", card: card({ refusedAnswers }), entries: [answer({ status: "acked" })], stands: { kind: "open", failure: "Selected option was not found." } },
-  { name: "a refusal of an answer before this one", card: card({ refusedAnswers }), entries: [answer({ status: "acked" }), answer({ eventId: "second", order: 2 })], stands: { kind: "sent", answer: "Allow" } },
-  { name: "answered elsewhere before her answer came", card: card({ ...waiting, outcome: "Denied. Waiting for it to be applied." }), entries: [answer()], stands: { kind: "waiting", words: "Denied. Waiting for it to be applied." } },
-  { name: "used", card: card({ status: "answered" }), entries: [answer()], stands: { kind: "over" } }
+/** `why`: a part of the reason it asks again. */
+const STANDINGS: Array<{ name: string; card?: Card; entries: QueueEntry[]; minute?: number; kind: Standing["kind"]; why?: RegExp }> = [
+  { name: "nobody answered", entries: [], kind: "open" },
+  { name: "her answer on its way", entries: [answer()], minute: 9, kind: "sent" },
+  { name: "nobody took it for ten minutes", entries: [answer()], minute: 10, kind: "open", why: /not applied/ },
+  { name: "her server took it: an hour", entries: [answer({ status: "acked", updatedAt: at(20) })], minute: 79, kind: "sent" },
+  { name: "nobody applied it in that hour", entries: [answer({ status: "acked", updatedAt: at(20) })], minute: 80, kind: "open", why: /not applied/ },
+  { name: "her server refused it", entries: [answer({ status: "refused", lastError: "Not now." })], kind: "open", why: /Not now\./ },
+  { name: "the member's device refused it", card: card({ refusedAnswers }), entries: [answer({ status: "acked" })], kind: "open", why: /Selected option was not found\./ },
+  { name: "a refusal of an answer before this one", card: card({ refusedAnswers }), entries: [answer({ status: "acked" }), answer({ eventId: "second", order: 2 })], kind: "sent" },
+  { name: "answered elsewhere before her answer came", card: card(waiting), entries: [answer()], kind: "waiting" },
+  { name: "used", card: card({ status: "answered" }), entries: [answer()], kind: "over" }
 ];
-for (const { name, card: asked = card(), entries, minute = 1, stands } of STANDINGS) {
-  test(`a card: ${name}`, () => assert.deepEqual(standingOf(asked, entries, Date.parse(at(minute))), stands));
+for (const { name, card: asked = card(), entries, minute = 1, kind, why } of STANDINGS) {
+  test(`a card: ${name}`, () => {
+    const standing = standingOf(asked, entries, Date.parse(at(minute)));
+    assert.equal(standing.kind, kind);
+    assert.match(standing.kind === "open" ? standing.failure ?? "" : "", why ?? /^$/);
+  });
 }
+
+/** What the server names once a choice of the message `m1` is applied. */
+const applied = card({ id: "choice-1", kind: "choice", sourceMessageId: "m1", status: "answered", outcome: "Green" });
+const asking = { ...applied, id: "choice:m1", status: "pending" } as const;
+const toChoice = (status: QueueEntry["status"]): QueueEntry[] => [answer({ status, payload: { cardId: "choice:m1", cardKind: "choice", answer: {}, label: "Blue" } } as Partial<QueueEntry>)];
+
+/** `done`: what she typed for it can go. */
+const NAMED: Array<{ name: string; cards: Card[]; entries: QueueEntry[]; kind: Standing["kind"]; done: boolean }> = [
+  { name: "asks", cards: [asking], entries: [], kind: "open", done: false },
+  { name: "is answered and can be refused still", cards: [{ ...asking, status: "answered" }], entries: toChoice("acked"), kind: "over", done: false },
+  { name: "is applied, with another answer than hers", cards: [applied], entries: toChoice("acked"), kind: "over", done: true },
+  { name: "is named no more, and hers has not gone", cards: [], entries: toChoice("queued"), kind: "sent", done: false },
+  { name: "is named no more, and hers was taken", cards: [], entries: toChoice("acked"), kind: "gone", done: false },
+  { name: "is named no more, and hers was refused", cards: [], entries: toChoice("refused"), kind: "gone", done: true },
+  { name: "is named no more, and she had not answered", cards: [], entries: [], kind: "gone", done: true }
+];
+for (const { name, cards, entries, kind, done } of NAMED) {
+  test(`a choice that ${name}`, () => assert.deepEqual([standingAs("choice:m1", cards, entries, Date.parse(at(1))).kind, isDone("choice:m1", cards, entries)], [kind, done]));
+}
+
+test("a permission that waits to be applied can come back, a used one cannot", () => {
+  assert.deepEqual([isDone("card", [card(waiting)], []), isDone("card", [card({ status: "answered", used: {} })], [])], [false, true]);
+});
 
 test("the later of the list and the page says which cards ask, and a list without cards says nothing", () => {
   const used = card({ id: "used", status: "answered" });
   const page = { cards: [used, card({ id: "gone" })], askedAt: at(5) } as unknown as ChatPage;
-  const ids = (pendingCards: Card[] | undefined, askedAt: string): string[] =>
-    cardsOf("chat", { chats: [{ id: "chat", pendingCards } as Chat], askedAt, load: { state: "idle" } }, page).map(({ id }) => id);
-  assert.deepEqual([ids([card({ id: "new" })], at(6)), ids([card({ id: "new" })], at(4)), ids(undefined, at(6))], [["used", "new"], ["used", "gone"], ["used", "gone"]]);
+  const ids = (pendingCards: Card[] | undefined, askedAt: string, held?: ChatPage): string[] | undefined =>
+    cardsOf("chat", { chats: [{ id: "chat", pendingCards } as Chat], askedAt, load: { state: "idle" } }, held)?.cards.map(({ id }) => id);
+  assert.deepEqual([ids([card({ id: "new" })], at(6), page), ids([card({ id: "new" })], at(4), page), ids(undefined, at(6), page), ids(undefined, at(6))], [["used", "new"], ["used", "gone"], ["used", "gone"], undefined]);
 });
 
 test("a record stands under its message, unless the turn holds it among its steps", () => {
-  const records = [card({ id: "own", kind: "choice", status: "answered", sourceMessageId: "m1" }), card({ id: "step", used: {}, status: "answered", sourceMessageId: "m1" }),
-    card({ id: "asks", kind: "choice", sourceMessageId: "m1" }), card({ id: "other", kind: "choice", status: "answered", sourceMessageId: "m2" })];
-  assert.deepEqual(recordsOf({ id: "m1", workedOrder: [{ card: "step" }] } as unknown as Row, records).map(({ id }) => id), ["own"]);
+  const records = recordsOf([card({ id: "own", kind: "choice", status: "answered", sourceMessageId: "m1" }), card({ id: "step", used: {}, status: "answered", sourceMessageId: "m1" }),
+    card({ id: "asks", kind: "choice", sourceMessageId: "m1" }), card({ id: "other", kind: "choice", status: "answered", sourceMessageId: "m2" })]);
+  assert.deepEqual(recordsUnder({ id: "m1", workedOrder: [{ card: "step" }] } as unknown as Row, records).map(({ id }) => id), ["own"]);
 });
 
 const chat = { id: "chat", mainSessionParticipantId: "main", members: [
   { id: "main", handle: "lead", mentionHandle: "lead", kind: "claude-code" }, { id: "drew", handle: "drew", mentionHandle: "drew", kind: "codex-cli", taskTitle: "Fix the login" }
 ] } as unknown as Chat;
+const names = namesIn(chat);
 
 test("a tool's request shows the command alone, every other field, a cut, and its reason once", () => {
   const cut = `${"x".repeat(2_000)}...`;
-  const request = (reason: string) => ({ kind: "toolPermission", agentMode: "default", toolName: "Bash", reason, toolInput: { description: "Run tests", timeout: 5, command: cut } });
-  const fields = [{ text: cut, cut: true }, { name: "description", text: "Run tests" }, { name: "timeout", text: "5" }];
-  const heading = "Claude Code wants to use Bash";
-  assert.deepEqual(textOf(card({ requesterParticipantId: "main", draftOverride: request("Run tests") }), chat), { heading, fields, after: undefined });
-  assert.equal(textOf(card({ requesterParticipantId: "main", draftOverride: request("It writes") }), chat).after, "It writes");
+  const request = (toolName: string, toolInput: object, reason: string) => textOf(card({ requesterParticipantId: "main", draftOverride: { kind: "toolPermission", agentMode: "default", toolName, reason, toolInput } }), chat, names);
+  const input = { description: "Run tests", timeout: 5, command: cut };
+  const { command, fields, after } = request("Bash", input, "Run tests");
+  assert.deepEqual([command, fields, after], [{ text: cut, cut: true }, [{ name: "description", text: "Run tests" }, { name: "timeout", text: "5" }], undefined]);
+  assert.equal(request("Bash", input, "It writes").after, "It writes");
+  assert.deepEqual(request("Browser", { url: cut }, "").command, { text: cut, cut: true });
 });
 
-test("a CLI's command is told from its words, and no handle is shown beside a main session", () => {
-  const asks = card({ requesterParticipantId: "drew", title: "@drew needs approval before Codex can continue", summary: "Codex wants to run: git push @origin", details: "Reason: to share", optionAnswers: {} });
-  assert.deepEqual(textOf(asks, chat), { heading: "“Fix the login” needs approval before Codex can continue", fields: [{ text: "git push @origin" }], after: "Reason: to share" });
+const cli = (more: Partial<Card>): Card => card({ requesterParticipantId: "drew", title: "@drew needs approval before it can continue", optionAnswers: {}, ...more });
+const long = "x".repeat(2_000);
+const COMMANDS: Array<{ name: string; card: Card; shows: [command: unknown, note: string | undefined, after: string | undefined] }> = [
+  { name: "in the summary", card: cli({ summary: "Grok wants to: Execute git push @drew", command: "git push @drew", details: "Reason: to share" }), shows: [{ text: "git push @drew" }, undefined, "Reason: to share"] },
+  { name: "in the details", card: cli({ summary: "Grok wants to: Execute date", command: "echo `date`", details: "echo `date`\nWorking directory: /tmp" }), shows: [{ text: "echo `date`" }, "Grok wants to: Execute date", "Working directory: /tmp"] },
+  { name: "cut", card: cli({ summary: `Codex wants to run: ${long}`, command: long }), shows: [{ text: long, cut: true }, undefined, undefined] },
+  { name: "from an older server", card: cli({ summary: "Codex wants to run: git push @drew" }), shows: [{ text: "git push @drew" }, undefined, undefined] },
+  { name: "of an approval that runs none", card: cli({ summary: "Codex asks for permission.", details: "Network target: a.example" }), shows: [undefined, "Codex asks for permission.", undefined] }
+];
+for (const { name, card: asked, shows } of COMMANDS) {
+  test(`a CLI's command ${name}`, () => {
+    const { command, note, after } = textOf(asked, chat, names);
+    assert.deepEqual([command, note, after], shows);
+  });
+}
+
+test("no handle is shown beside a main session, except in a CLI's own words", () => {
+  const removal = card({ requesterParticipantId: "main", title: "@lead wants to remove @drew from this chat" });
+  const said = [textOf(cli({}), chat, names).heading, textOf(removal, chat, names).heading, answerLabel(removal, "Yes, remove @drew", names), answerLabel(cli({}), "Allow @drew", names), askerOf(cli({}), chat, names), askerOf(removal, chat, names)];
+  assert.deepEqual(said.map((words) => words?.includes("@")), [false, false, false, true, false, undefined]);
 });
 
 test("only the answer a provider starts with stands out", () => {
