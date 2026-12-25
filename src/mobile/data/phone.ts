@@ -144,7 +144,7 @@ export const openPhone = async ({ database, local }: { database: Database; local
   const records = derive([cards], () => recordsOf(cards.get()));
   const sessions = derive([chat, rows, documents, cards, queue.state], () => {
     const open = chat.get();
-    return open && sessionsOf(open, rows.get(), openCards(cards.get(), entries()), documents.get().apart);
+    return open && sessionsOf(open, rows.get(), openCards(cards.get(), entries(), Date.now()), documents.get().apart);
   });
   const machineStarts = createMachineStarts({ server, isVisible });
   const sync = createSync({ server, data, queue, unread, isVisible });

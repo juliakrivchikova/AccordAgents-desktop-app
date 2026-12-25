@@ -97,7 +97,7 @@ export const isDone = (id: string, cards: readonly Card[], entries: readonly Que
 const inAskedOrder = (left: Card, right: Card): number => left.createdAt.localeCompare(right.createdAt);
 
 /** What still waits for her, in the order it was asked: without what she has answered on this phone, unless the answer came back. */
-export const openCards = (cards: readonly Card[], entries: readonly QueueEntry[], now = Date.now()): Card[] =>
+export const openCards = (cards: readonly Card[], entries: readonly QueueEntry[], now: number): Card[] =>
   cards.filter((card) => standingOf(card, entries, now).kind === "open").sort(inAskedOrder);
 
 /** What waits for her in the other chats, the one with the newest activity first. */

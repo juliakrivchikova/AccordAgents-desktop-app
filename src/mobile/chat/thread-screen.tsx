@@ -7,6 +7,7 @@ import { Composer } from "../composer/composer";
 import { Button } from "../kit/button";
 import { Empty, Loading } from "../kit/status";
 import { isUnreached } from "../protocol/failures";
+import { SendLogButton } from "../settings/send-log-button";
 import { chatRowsOf, isInThread } from "../view/timeline";
 import { ChatNotes } from "./chat-notes";
 import { ChatRow } from "./chat-row";
@@ -43,7 +44,8 @@ export const ThreadScreen = ({ chatId, rootId, messageId }: { chatId: string; ro
   }
   return (
     <ChatNotes chatId={chatId} inThread>
-      <Header title="Thread" detail={chat.title} failure={failed && !(isWhole && isUnreached(failed)) ? { text: failed.reason, onRetry: failed.retry } : undefined} />
+      <Header title="Thread" detail={chat.title} tools={<SendLogButton />}
+        failure={failed && !(isWhole && isUnreached(failed)) ? { text: failed.reason, onRetry: failed.retry } : undefined} />
       <MessageList items={items} keyOf={(row) => row.id} draw={(row) => <ChatRow row={row} chat={chat} inThread />} whole landOn={messageId} onRefresh={refresh} handle={list} />
       {items.length === 1 && items[0]!.id === rootId && (
         <div className="flex justify-center px-4 pb-2">

@@ -51,7 +51,7 @@ export const Author = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => 
 const Running = ({ row }: { row: Row }): JSX.Element => {
   const phone = usePhone();
   const cards = useStore(phone.cards);
-  const waits = useStore(phone.queue.state, ({ entries }) => openCards(cards, entries).some((card) => card.holdsTurn && card.requesterParticipantId === row.participantId));
+  const waits = useStore(phone.queue.state, ({ entries }) => openCards(cards, entries, Date.now()).some((card) => card.holdsTurn && card.requesterParticipantId === row.participantId));
   if (waits) return <WaitingForYou />;
   if (row.queued) return <span>Queued</span>;
   const state = stateOf(row);
