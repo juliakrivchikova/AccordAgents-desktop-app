@@ -96,8 +96,7 @@ export const createSync = (deps: {
   const comeBack = (): void => {
     goOn();
     if (!deps.isVisible()) return;
-    const open = deps.data.openId.get();
-    if (open) deps.unread.markRead(open);
+    deps.unread.markRead();
     void deps.unread.adoptWorkers();
   };
 

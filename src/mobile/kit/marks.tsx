@@ -30,7 +30,7 @@ export const SignalMark = ({ signal }: { signal: Signal }): JSX.Element => {
     case "urgent":
       return <BellRingingIcon role="img" aria-label="Urgent alert" size={16} weight="fill" className="shrink-0 text-ui-danger" />;
     case "running":
-      return <Spinner size={14} label="Running" />;
+      return <Spinner size={14} label="Running" className="text-ui-primary" />;
     case "waiting":
       return <Dot tone="warning" label="Waiting for you" />;
     case "unread":

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { useNav, usePhone } from "../app/nav";
 import { Header } from "../app/screen";
@@ -20,7 +20,6 @@ export const ChatScreen = ({ chatId, messageId }: { chatId: string; messageId?: 
   const rows = useStore(phone.rows);
   const list = useRef<MessageListHandle>(null);
   const title = useRef<HTMLButtonElement>(null);
-  useEffect(() => phone.openChat(chatId), [phone, chatId]);
   if (chat?.id !== chatId) return <Header title="Chat" />;
   return (
     <>
