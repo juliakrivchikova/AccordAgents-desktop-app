@@ -73,7 +73,7 @@ const Failed = ({ onRetry, root }: { onRetry: () => void; root: boolean }): JSX.
 
 /** What a screen reader says a screen is; its title is a chat's or a document's own. */
 const NAMES: Record<Place["kind"], string> = {
-  chats: "Chats", search: "Search", settings: "Settings", "new-chat": "New chat", chat: "Chat", thread: "Thread", session: "Session", document: "Document", accord: "Accord", pairing: "Pairing"
+  chats: "Chats", search: "Search", settings: "Settings", "new-chat": "New chat", chat: "Chat", thread: "Thread", session: "Session", document: "Document", accord: "Accord"
 };
 
 /** Focus goes to a new screen's title, and on return to the button that led away. Safari gives a tapped button no focus, so the tap says which one it was. */

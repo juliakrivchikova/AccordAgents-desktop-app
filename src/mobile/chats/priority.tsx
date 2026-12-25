@@ -2,8 +2,9 @@ import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { SignalMark } from "../kit/marks";
 import { Row } from "../kit/row";
 import { cardLabel } from "../view/cards";
-import { nextRequest, shortAge, type ListedChat } from "../view/chats";
+import { nextRequest, type ListedChat } from "../view/chats";
 import { namesIn } from "../view/names";
+import { shortAge } from "../view/time";
 import { useEnter } from "./use-chats";
 
 const NextRequest = ({ listed, now }: { listed: ListedChat; now: number }): JSX.Element => {

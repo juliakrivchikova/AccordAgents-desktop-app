@@ -6,7 +6,6 @@ import { SearchScreen } from "../chats/search-screen";
 import { AccordScreen } from "../documents/accord-screen";
 import { DocumentScreen } from "../documents/document-screen";
 import { NewChatScreen } from "../new-chat/new-chat-screen";
-import { PairingScreen } from "../pairing/pairing-screen";
 import { SessionScreen } from "../sessions/session-screen";
 import { SettingsScreen } from "../settings/settings-screen";
 
@@ -31,7 +30,5 @@ export const screenOf = (place: Place): JSX.Element => {
       return <DocumentScreen chatId={place.chatId} documentId={place.documentId} />;
     case "accord":
       return <AccordScreen chatId={place.chatId} />;
-    case "pairing":
-      return <PairingScreen />;
   }
 };

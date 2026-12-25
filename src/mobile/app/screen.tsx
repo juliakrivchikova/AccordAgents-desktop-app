@@ -11,6 +11,7 @@ import { PhoneContext, ScreenContext, useNav } from "./nav";
 import { homeOf } from "./places";
 
 const CONNECTED = createStore(true);
+const CURRENT = createStore(false);
 
 interface HeaderProps {
   title: ReactNode;
@@ -30,7 +31,7 @@ interface HeaderProps {
   children?: ReactNode;
 }
 
-/** The head of every screen. It says itself that the server is not reached, and has Back where there is something below. */
+/** The head of every screen. It says itself that the server is not reached or too old, and has Back where there is something below. */
 export const Header = ({ title, start, detail, failure, refreshing, menu, tools, children }: HeaderProps): JSX.Element => {
   const nav = useNav();
   const phone = useContext(PhoneContext);
@@ -38,9 +39,11 @@ export const Header = ({ title, start, detail, failure, refreshing, menu, tools,
   const onlyChat = first && homeOf(phone?.pairing).kind === "chat";
   const root = first && !onlyChat;
   const connected = useStore(phone?.connected ?? CONNECTED);
+  const outdated = useStore(phone?.outdated ?? CURRENT);
   const problem = failure
     ? <StatusLine tone="danger" action={failure.onRetry && { label: "Try again", onClick: failure.onRetry }}>{failure.text}</StatusLine>
-    : !connected && <StatusLine tone="warning">Not connected</StatusLine>;
+    : !connected ? <StatusLine tone="warning">Not connected</StatusLine>
+    : first && outdated && <StatusLine tone="warning">Update AccordAgents on your computer</StatusLine>;
   return (
     <header className="shrink-0 touch-none border-b border-ui-border bg-ui-bg">
       <div className={cn("flex min-h-13 items-center py-1 pe-2 short:min-h-11 short:py-0", root ? "gap-2 ps-4" : "ps-2")}>
