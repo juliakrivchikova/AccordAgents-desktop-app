@@ -3,6 +3,8 @@ import type { ChatMessage, ChatSkillMention, ChatViewMode } from "../../shared/t
 
 /** A picture or a file that waits to go up with its message. */
 export interface PendingFile {
+  /** Named as she sends it, and the same on the server's copy: what she sees does not turn into another picture. An earlier app gave none. */
+  id?: string;
   kind?: "file";
   dataBase64: string;
   mimeType: string;
@@ -32,7 +34,8 @@ export interface Payloads {
   "turn.stop": TurnName & { rowRunId?: string; memberStop?: true; sendNow?: true; waitingRunId?: string };
   "turn.edit": TurnName & { editId: string; action: "hold" | "save" | "cancel"; content?: string };
   "request.stop": { requestMessageId: string; participantId: string };
-  "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label: string };
+  /** `label`: what she chose, in words; an answer from before 1.11.4, converted by today's app, has none. */
+  "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label?: string };
   "message.remove": { messageId: string };
   "conversation.pin": { pinned: boolean; pinnedAt?: string };
   "conversation.view": { view: ChatViewMode };
@@ -96,3 +99,9 @@ export const isOwed = (entry: QueueEntry): boolean => entry.status === "queued";
 /** How a chat began, if it was on this phone and in the last week. */
 export const startOf = (entries: readonly QueueEntry[], conversationId: string): OfKind<QueueEntry, "conversation.create"> | undefined =>
   entries.filter((entry) => isKind(entry, "conversation.create")).find((entry) => entry.conversationId === conversationId);
+
+/** A chat started here that the server does not have: not yet, or not at all, when it refused to make it. */
+export const isUnmade = (entries: readonly QueueEntry[], conversationId: string): boolean => {
+  const start = startOf(entries, conversationId);
+  return start !== undefined && start.status !== "acked";
+};

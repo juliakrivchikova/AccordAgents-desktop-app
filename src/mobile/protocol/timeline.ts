@@ -4,7 +4,7 @@ import type {
 import type { PhoneLiveOrder, PhoneLivePiece, PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import type { PhoneActivityRow } from "../../shared/sessionsActivity";
 import type { ChatTurnFinishedNoteMetadata } from "../../shared/types";
-import { asSent, count, isRecord, list, moment, name, oneOf, or, shape, words, yes, yesOrNo, type Reader } from "./read";
+import { asSent, count, isRecord, list, moment, name, oneOf, or, providerKind, shape, words, yes, yesOrNo, type Reader } from "./read";
 
 /** One message of a chat. `liveStatus`: a running answer that has no words yet, its content only says where it stands. */
 export type TimelineEvent = MobileTimelineEvent & { liveStatus?: true };
@@ -69,7 +69,7 @@ const readTask = shape<MobileTaskItem>({
   updatedAt: moment,
   replyMessageId: name,
   error: name,
-  targetKind: oneOf("claude-code", "codex-cli", "gemini-cli", "grok-cli"),
+  targetKind: providerKind,
   followUpReplyMessageIds: list(name)
 });
 
@@ -103,7 +103,7 @@ const readEventFields = shape<TimelineEvent>({
   accordLaunchMessageId: name,
   accordClosed: shape<NonNullable<TimelineEvent["accordClosed"]>>({ launchMessageId: name }, { title: name }),
   accordLaunch: shape<NonNullable<TimelineEvent["accordLaunch"]>>({ facilitator: name, members: or(list(name), []) }, {}),
-  compaction: shape<NonNullable<TimelineEvent["compaction"]>>({ participantId: name }, { cli: oneOf("claude-code", "codex-cli", "gemini-cli", "grok-cli") }),
+  compaction: shape<NonNullable<TimelineEvent["compaction"]>>({ participantId: name }, { cli: providerKind }),
   taskNotice: shape<NonNullable<TimelineEvent["taskNotice"]>>({ participantId: name }, {}),
   addressees: list(name),
   queueEdit: (value) => isRecord(value) && name(value.editId) && isRecord(value.states) ? asSent<NonNullable<TimelineEvent["queueEdit"]>>()(value) : undefined,

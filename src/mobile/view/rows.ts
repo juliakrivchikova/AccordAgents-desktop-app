@@ -1,7 +1,9 @@
+import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
 import { keepingWords, type LiveAnswers } from "../data/live";
 import { isRunning, type ChatPage } from "../data/page";
 import type { TimelineEvent } from "../protocol/timeline";
-import { isKind, isOwed, startOf, type OfKind, type QueueEntry } from "../queue/entry";
+import { isKind, type OfKind, type QueueEntry } from "../queue/entry";
+import { isPicture } from "../queue/message";
 import { notYetIn } from "./waiting";
 
 /** A message as the chat shows it. `sending`: hers, not on the server's page yet; its entry says whether it waits or was refused, and holds its files. */
@@ -11,20 +13,21 @@ export type Row = TimelineEvent & { sending?: OfKind<QueueEntry, "message.create
  * The server's page, with the words being written now laid over it, and her
  * messages the page cannot have yet, each at its own moment. Hidden messages
  * are among them, marked: the shared rules (which message a member has taken,
- * which waits) read them. The lines the queue sends for the computer (a chat's
- * first line, a name that is no member) are not: no timeline shows them. What
- * sets the bottom of a chat in order (shared orderTimelineBottom) is the
- * chat screen's to apply.
+ * which waits) read them. Of the lines the queue sends for the computer only a
+ * folded Accord is there: no timeline shows the others (a chat's first line, a
+ * name that is no member). What sets the bottom of a chat in order (shared
+ * orderTimelineBottom) is the chat screen's to apply.
  */
-export const rowsOf = (conversationId: string, page: ChatPage | undefined, live: LiveAnswers | undefined, entries: readonly QueueEntry[]): Row[] =>
-  withQueue(withLive(page?.events ?? [], page, live?.conversationId === conversationId ? live : undefined), conversationId, page, entries);
+export const rowsOf = (conversationId: string, page: ChatPage | undefined, live: LiveAnswers | undefined, entries: readonly QueueEntry[], openedAt: string): Row[] =>
+  withQueue(withLive(page?.events ?? [], page, live?.conversationId === conversationId ? live : undefined), conversationId, page, entries, openedAt);
 
 const withLive = (events: readonly TimelineEvent[], page: ChatPage | undefined, live: LiveAnswers | undefined): TimelineEvent[] => {
   if (!live || !page) return [...events];
   const written = new Map(live.events.map((event) => [event.id, event]));
   const known = new Set(events.map((event) => event.id));
   // A run that began after the page was asked for. One the page is too short to reach stands above it, not here.
-  const begun = live.askedAt >= page.askedAt ? live.events.filter((event) => !known.has(event.id) && event.createdAt >= (events[0]?.createdAt ?? "")) : [];
+  const begins = beginningOf(page);
+  const begun = live.askedAt >= page.askedAt ? live.events.filter((event) => !known.has(event.id) && event.createdAt >= begins) : [];
   return [...events.map((event) => {
     const words = written.get(event.id);
     return words && isRunning(event) ? overlaid(event, words) : event;
@@ -38,29 +41,44 @@ const overlaid = (event: TimelineEvent, live: TimelineEvent): TimelineEvent => {
   return {
     ...event,
     ...written,
+    // These belong to the words they came with.
     liveStatus: written.liveStatus,
-    // It has started since the page was read.
+    activityOrder: written.activityOrder,
+    // It has started since the page was read, or is done compacting.
     queued: live.queued,
+    compacting: live.compacting,
     ...(posts.size > 0 ? { interimPosts: [...posts.values()].sort(byMoment) } : {})
   };
 };
 
-const withQueue = (events: readonly TimelineEvent[], conversationId: string, page: ChatPage | undefined, entries: readonly QueueEntry[]): Row[] => {
+const withQueue = (events: readonly TimelineEvent[], conversationId: string, page: ChatPage | undefined, entries: readonly QueueEntry[], openedAt: string): Row[] => {
   const hers = entries.filter((entry) => entry.conversationId === conversationId);
-  // Without a page nothing says what stands around a message the server took long ago; a chat started here has nothing around it.
-  const isWhole = page !== undefined || startOf(entries, conversationId) !== undefined;
-  const pending = hers.filter((entry) => entry.status !== "refused" && (isWhole || isOwed(entry)) && notYetIn(entry, page?.askedAt)).sort((left, right) => left.order - right.order);
+  const pending = hers.filter((entry) => notYetIn(entry, page?.askedAt ?? openedAt)).sort((left, right) => left.order - right.order);
   const removed = new Set(pending.flatMap((entry) => isKind(entry, "message.remove") ? entry.payload.messageId : []));
   // One refused long ago stands among the messages of that time, and is not there before they are.
-  const begins = page?.before ? page.events[0]?.createdAt ?? "" : "";
+  const begins = beginningOf(page);
   const refused = hers.filter((entry) => entry.status === "refused" && entry.createdAt >= begins);
   const known = new Set(events.map((event) => event.id));
-  const added = [...pending, ...refused].filter((entry) => isKind(entry, "message.created")).filter((entry) => !known.has(entry.eventId)).map(messageRow);
+  const added = [
+    ...[...pending, ...refused].filter((entry) => isKind(entry, "message.created")).map(messageRow),
+    // One the server refused is no line: the Accord stays where it was.
+    ...pending.filter((entry) => isKind(entry, "message.system")).flatMap(accordRow)
+  ].filter((row) => !known.has(row.id));
   return [...events.filter((event) => !removed.has(event.id)), ...added].sort(byMoment);
 };
 
+/** The moment above which the server has messages the phone does not hold. */
+const beginningOf = (page: ChatPage | undefined): string => page?.before ? page.events[0]?.createdAt ?? "" : "";
+
 /** Rows of one moment keep the order they come in. */
 const byMoment = (left: { createdAt: string }, right: { createdAt: string }): number => left.createdAt.localeCompare(right.createdAt);
+
+const accordRow = ({ payload: { message } }: OfKind<QueueEntry, "message.system">): Row[] => {
+  const { id, content, createdAt } = message;
+  const launchMessageId = accordClosedLaunchId(message);
+  const title = accordClosedLineTitle(message);
+  return launchMessageId ? [{ id, role: "system", content, status: "done", createdAt, accordClosed: { launchMessageId, ...(title ? { title } : {}) } }] : [];
+};
 
 const messageRow = (entry: OfKind<QueueEntry, "message.created">): Row => {
   const { content, threadRootId, attachments } = entry.payload;
@@ -74,8 +92,8 @@ const messageRow = (entry: OfKind<QueueEntry, "message.created">): Row => {
     ...(threadRootId ? { threadRootId } : {}),
     ...(entry.hubDelivery ? { addressees: entry.hubDelivery.targets } : {}),
     ...(attachments?.length ? { attachments: attachments.map((file, index) => ({
-      id: `${entry.eventId}:${index}`,
-      kind: file.kind ?? "image",
+      id: file.id ?? `${entry.eventId}:${index}`,
+      kind: isPicture(file) ? "image" : "file",
       filename: file.filename ?? "photo",
       mimeType: file.mimeType,
       sizeBytes: Math.floor(file.dataBase64.length * 3 / 4),

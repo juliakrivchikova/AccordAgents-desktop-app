@@ -3,8 +3,8 @@ import { list, moment } from "../protocol/read";
 import type { Server } from "../protocol/server";
 import type { Database } from "../storage/database";
 import type { LocalStore } from "../storage/local";
-import { IDLE, readInto, type Load } from "./load";
-import { runningAbove, withEarlier, withMessage, withNewest, type ChatPage } from "./page";
+import { firstAnswer, IDLE, readInto, type Load } from "./load";
+import { runningAbove, withEarlier, withListed, withMessage, withNewest, type ChatPage } from "./page";
 import { createStore, keepSame, type ReadableStore } from "./store";
 
 export interface ChatList {
@@ -29,8 +29,9 @@ export interface ServerData {
   /** The chat on screen, under whatever stands over it. */
   openId: ReadableStore<string | undefined>;
   open(conversationId: string | undefined): void;
-  readList(): void;
-  readNewest(conversationId: string): void;
+  /** These two resolve once the server answered or could not: a read that failed is repeated by itself. */
+  readList(): Promise<void>;
+  readNewest(conversationId: string): Promise<void>;
   readEarlier(conversationId: string): void;
   stop(): void;
 }
@@ -42,7 +43,7 @@ export const createServerData = (deps: {
   database: Database;
   local: LocalStore;
   isVisible(): boolean;
-  /** Started here, and the server has not made it yet: there is nothing to read. */
+  /** Started here, and the server has not made it: there is nothing to read. */
   isUnsent(conversationId: string): boolean;
   onList(previous: readonly Chat[] | undefined, next: readonly Chat[]): void;
 }): ServerData => {
@@ -61,6 +62,8 @@ export const createServerData = (deps: {
   const listed = (conversationId: string): Chat | undefined => chatList.get().chats?.find((chat) => chat.id === conversationId);
 
   const keep = (read: ChatPage): void => {
+    // Closed: the phone may belong to another server by now.
+    if (stopped) return;
     const chat = listed(read.conversationId);
     const page = chat ? keepSame(read, { ...read, chat: atRest(chat) }) : read;
     set(page.conversationId, { page });
@@ -68,10 +71,17 @@ export const createServerData = (deps: {
       .catch((error: unknown) => console.warn("The chat was not kept for a start without a connection.", error));
   };
 
+  const asListed = (page: ChatPage): ChatPage => withListed(page, listed(page.conversationId)?.pendingCards, chatList.get().askedAt);
+
   /** What an opened chat showed the last time, until its server answers. */
   const recall = async (conversationId: string): Promise<void> => {
-    const page = await deps.database.read(["pages"], (transaction) => transaction.get("pages", conversationId));
-    if (page && !at(conversationId).page) set(conversationId, { page });
+    const kept = await deps.database.read(["pages"], (transaction) => transaction.get("pages", conversationId));
+    if (!kept) return;
+    const { page } = at(conversationId);
+    if (!page) return set(conversationId, { page: asListed(kept) });
+    // A server quicker than the phone's own database: what she read earlier still stands above its page.
+    keep(withNewest(kept, conversationId, page, page.askedAt));
+    readEnds(conversationId);
   };
 
   /**
@@ -102,9 +112,9 @@ export const createServerData = (deps: {
     }
   };
 
-  const readNewest = (conversationId: string): void => {
+  const readNewest = async (conversationId: string): Promise<void> => {
     if (deps.isUnsent(conversationId)) return;
-    void readInto({
+    await firstAnswer({
       ask: () => deps.server.newestPage(conversationId),
       take: (answer, askedAt) => {
         keep(withNewest(at(conversationId).page, conversationId, answer, askedAt));
@@ -118,7 +128,7 @@ export const createServerData = (deps: {
 
   const takeList = (answer: Chat[], askedAt: string): void => {
     const held = chatList.get();
-    if (held.askedAt && held.askedAt > askedAt) return;
+    if (stopped || (held.askedAt && held.askedAt > askedAt)) return;
     const chats = keepSame(held.chats, answer);
     const open = openId.get();
     const { page } = at(open ?? "");
@@ -139,10 +149,12 @@ export const createServerData = (deps: {
     open: (conversationId) => {
       openId.set(conversationId);
       if (!conversationId) return;
-      if (!at(conversationId).page) recall(conversationId).catch((error: unknown) => console.warn("The kept chat was not read.", error));
-      readNewest(conversationId);
+      const { page } = at(conversationId);
+      if (page) set(conversationId, { page: asListed(page) });
+      else recall(conversationId).catch((error: unknown) => console.warn("The kept chat was not read.", error));
+      void readNewest(conversationId);
     },
-    readList: () => void readInto({
+    readList: () => firstAnswer({
       ask: () => deps.server.chats(),
       take: takeList,
       load: () => chatList.get().load,
@@ -155,7 +167,10 @@ export const createServerData = (deps: {
       if (!before || earlier.state === "reading") return;
       void readInto({
         ask: () => deps.server.pageBefore(conversationId, before),
-        take: (answer) => keep(withEarlier(at(conversationId).page ?? page, answer, before)),
+        take: (answer) => {
+          keep(withEarlier(at(conversationId).page ?? page, answer, before));
+          readEnds(conversationId);
+        },
         load: () => at(conversationId).earlier,
         show: (next) => set(conversationId, { earlier: next }),
         // She asks again by scrolling.

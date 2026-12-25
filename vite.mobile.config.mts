@@ -8,6 +8,7 @@ export default defineConfig({
   root: path.resolve(__dirname, "src/mobile/page"),
   base: "./",
   publicDir: false,
+  // Tailwind looks for class names from `root` down: the first stylesheet has to name src/mobile's other folders and src/components by `@source`.
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

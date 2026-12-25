@@ -82,7 +82,8 @@ export const openDatabase = (factory: IDBFactory, needed: readonly StoreName[]):
     try {
       const transaction = connection.transaction(stores, mode);
       const [result] = await Promise.all([
-        Promise.resolve(work(transactionOver(transaction))).catch((error: unknown) => {
+        // Begun at once, or the transaction ends unused; what it throws at once ends it, too.
+        (async () => work(transactionOver(transaction)))().catch((error: unknown) => {
           transaction.abort();
           throw error;
         }),

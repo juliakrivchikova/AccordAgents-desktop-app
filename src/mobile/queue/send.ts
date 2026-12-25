@@ -14,7 +14,7 @@ export interface SendDeps {
   entries(): readonly QueueEntry[];
   /** Changes an entry that is still owed; one answered or replaced meanwhile stays as it is. */
   change(eventId: string, change: (entry: QueueEntry) => QueueEntry): Promise<void>;
-  /** Handles of a chat's members, by id. */
+  /** Handles of a chat's members (message.ts). */
   handlesOf(conversationId: string, participantIds: readonly string[]): string[];
   log: Pick<SendLog, "note">;
   /** The phone was closed or paired with another server: nothing more goes from here. */
@@ -44,13 +44,19 @@ export const sendOwed = async (deps: SendDeps): Promise<Failure | undefined> => 
     deps.log.note(entry, { cause: why.cause, reason: why.reason, attempt });
   };
 
+  /** An entry as it stands now, if it may still go: gone, answered or replaced meanwhile, it does not. */
+  const stillOwed = (eventId: string): QueueEntry | undefined => deps.entries().find((item) => item.eventId === eventId && isOwed(item));
+
   /** The next request: as many ready operations as fit in it. Empty when nothing can go. */
   const nextRequest = async (): Promise<Array<{ entry: QueueEntry; op: HubOp }>> => {
     const request: Array<{ entry: QueueEntry; op: HubOp }> = [];
     // The chats in which something waits for the answer to this request: nothing she did there later overtakes it.
     const waiting = new Set<string>();
     let size = 0;
-    for (const entry of deps.entries().filter((item) => isOwed(item) && !failed.has(item.eventId)).sort(inOrder)) {
+    for (const { eventId } of deps.entries().filter((item) => isOwed(item) && !failed.has(item.eventId)).sort(inOrder)) {
+      // Files went up, or the database was written, since the list was made.
+      const entry = stillOwed(eventId);
+      if (!entry) continue;
       if (entry.hubServer && entry.hubServer !== deps.hubServer) {
         await refuse(entry, "Written for another server, so it was not sent to this one.");
         continue;
@@ -77,7 +83,8 @@ export const sendOwed = async (deps: SendDeps): Promise<Failure | undefined> => 
         if (why.cause === "phone") continue;
         return [];
       }
-      if (forOlderServer.has(entry.eventId)) op = asOlderSendNow(op);
+      if (!stillOwed(eventId)) continue;
+      if (forOlderServer.has(eventId)) op = asOlderSendNow(op);
       const bytes = bytesOf(op);
       const excess = tooLarge(bytes);
       if (excess) {
@@ -88,7 +95,7 @@ export const sendOwed = async (deps: SendDeps): Promise<Failure | undefined> => 
       request.push({ entry, op });
       size += bytes;
     }
-    return request;
+    return request.filter(({ entry }) => stillOwed(entry.eventId));
   };
 
   const settle = async (entry: QueueEntry, op: HubOp, result: HubOpResult | undefined): Promise<void> => {

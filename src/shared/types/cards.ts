@@ -27,6 +27,9 @@ export interface ChatChoiceOption {
   description?: string;
 }
 
+/** `selectedOptionId` of a choice answered in her own words, which are in `customAnswer`. */
+export const CHAT_CUSTOM_CHOICE_OPTION_ID = "__custom__";
+
 export interface ChatPendingChoice {
   id: string;
   title: string;

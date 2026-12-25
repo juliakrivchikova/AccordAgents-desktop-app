@@ -1,5 +1,5 @@
 import { compactionAnswerForChat } from "../../shared/compactionCard";
-import type { ChatUserQuestionAnswers } from "../../shared/types";
+import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatUserQuestionAnswers } from "../../shared/types";
 import type { Card } from "../protocol/cards";
 import type { Payloads } from "./entry";
 
@@ -28,7 +28,8 @@ export const answerOf = (card: Card, given: CardAnswer): Pick<Payloads["card.ans
 const choiceAnswer = (given: CardAnswer): Record<string, unknown> => {
   if ("cancel" in given) return { cancel: true };
   if ("questionAnswers" in given) throw new Error("A choice has no questions to answer.");
-  return { ...("option" in given ? { selectedOptionId: given.option } : { customAnswer: given.custom }), ...(given.note === undefined ? {} : { note: given.note }) };
+  const picked = "option" in given ? { selectedOptionId: given.option } : { selectedOptionId: CHAT_CUSTOM_CHOICE_OPTION_ID, customAnswer: given.custom };
+  return { ...picked, ...(given.note === undefined ? {} : { note: given.note }) };
 };
 
 const permissionAnswer = (card: Card, given: CardAnswer): Record<string, unknown> => {

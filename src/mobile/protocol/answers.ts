@@ -147,10 +147,10 @@ export const readDone: Reader<true> = (value) => isRecord(value) ? yes(value.ok)
 export const readWake = shape<{ started: boolean; message: string }>({ started: yesOrNo, message: or(words, "") }, {});
 
 /** The alerts answer a refusal, too, as something that went well (HubAlertResult). */
-export const readAlert: Reader<{ value: unknown } | { refused: string }> = (value) => {
+export const readAlert: Reader<{ value: unknown } | { refused: string; code?: string }> = (value) => {
   if (!isRecord(value)) return undefined;
   if (value.ok === true) return { value: value.value };
-  return isRecord(value.error) ? { refused: name(value.error.message) ?? "No reason was given." } : undefined;
+  return isRecord(value.error) ? { refused: name(value.error.message) ?? "No reason was given.", code: name(value.error.code) } : undefined;
 };
 
 export const readCallFrom = shape<UrgentAlertCallFrom>({}, { from: name });

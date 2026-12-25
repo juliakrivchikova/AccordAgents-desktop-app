@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { HubUnreachableError } from "../../shared/hubDeviceClient";
 import type { PageAnswer } from "../protocol/answers";
+import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
 import { memoryDatabase, memoryLocal, settled } from "../storage/memory.test-helpers";
@@ -14,11 +15,11 @@ const chat = (id: string, more: Partial<Chat> = {}): Chat => ({ id, title: id, g
 const offline = (): Error => new HubUnreachableError("offline");
 
 /** A server that answers when the test says so: `reply` answers the oldest request still open to `path`. */
-const open = (local = memoryLocal(), isUnsent = (_id: string) => false) => {
+const open = (local = memoryLocal(), isUnsent = (_id: string) => false, database = memoryDatabase()) => {
   const asked: Array<{ path: string; resolve(value: unknown): void; reject(error: Error): void }> = [];
   const ask = (path: string) => new Promise<never>((resolve, reject) => asked.push({ path, resolve: resolve as (value: unknown) => void, reject }));
   const data = createServerData({
-    database: memoryDatabase(), local, isVisible: () => true, isUnsent, onList: () => undefined,
+    database, local, isVisible: () => true, isUnsent, onList: () => undefined,
     server: { chats: () => ask("list"), newestPage: (id) => ask(id), pageBefore: (id) => ask(`before ${id}`), message: (_, id) => ask(`message ${id}`) }
   });
   const reply = async (path: string, value: unknown): Promise<void> => {
@@ -43,12 +44,21 @@ test("an answer above the newest page ends, whichever of the page and the list c
   data.open("c");
   await reply("c", { events: [answer("old", 1, "pending"), answer("m2", 2)] } satisfies PageAnswer);
   data.readNewest("c");
-  await reply("c", { events: [answer("m2", 2), answer("m3", 3)] } satisfies PageAnswer);
+  await reply("c", { events: [answer("m2", 2), answer("m3", 3)], before: "m2" } satisfies PageAnswer);
   assert.deepEqual(waiting(), [], "the list held still says it runs");
   data.readList();
   await reply("list", [chat("c", { activity: [answer("m3", 3)] })]);
   await reply("message old", { known: true, event: answer("old", 1) });
   assert.deepEqual(data.opened.get().c?.page?.events.map((event) => event.status), ["done", "done", "done"]);
+});
+
+test("an answer that ended while its earlier page was on the way is read by itself", async () => {
+  const { data, reply, open: waiting } = open(memoryLocal({ chatList: [chat("c")] }));
+  data.open("c");
+  await reply("c", { events: [answer("m2", 2)], before: "m2" } satisfies PageAnswer);
+  data.readEarlier("c");
+  await reply("before c", { events: [answer("m1", 1, "pending")] } satisfies PageAnswer);
+  assert.deepEqual(waiting(), ["message m1"]);
 });
 
 test("a read that failed is repeated after a pause, and only the latest says where it stands", async (t) => {
@@ -66,8 +76,8 @@ test("a read that failed is repeated after a pause, and only the latest says whe
   await settled();
   const [, latest] = waiting();
   assert.equal(latest, "list");
-  data.stop();
   await reply("list", [chat("c")]);
+  data.stop();
   await reply("list", offline());
   assert.deepEqual([data.list.get().chats?.length, data.list.get().load.state], [1, "failed"]);
   await pass(t, 60_000);
@@ -98,4 +108,62 @@ test("the list is kept together with the moment it was asked for", async () => {
   await reply("list", [chat("c")]);
   assert.equal(open(local).data.list.get().askedAt, data.list.get().askedAt);
   assert.ok(data.list.get().askedAt);
+});
+
+test("what comes after the app was closed is not kept: the phone may have another server by then", async () => {
+  const local = memoryLocal();
+  const database = memoryDatabase();
+  const { data, reply } = open(local, undefined, database);
+  data.readList();
+  data.open("c");
+  data.stop();
+  await reply("list", [chat("c")]);
+  await reply("c", { events: [answer("m1", 1)] } satisfies PageAnswer);
+  assert.deepEqual([local.kept, database.rows("pages").size], [{}, 0]);
+});
+
+test("a card closed on another device is not offered from what the phone kept", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(at(1)) });
+  const local = memoryLocal();
+  const database = memoryDatabase();
+  const card = { id: "card", conversationId: "c", kind: "permission", status: "pending" } as Card;
+  // Approved, and its member's computer sleeps: the list names only what waits for her.
+  const approved = { ...card, id: "approved", status: "answered", waiting: true } as Card;
+  const before = open(local, undefined, database);
+  before.data.open("c");
+  await before.reply("c", { events: [answer("m1", 1)], cards: [card, approved] } satisfies PageAnswer);
+  before.data.open(undefined);
+  t.mock.timers.tick(1_000);
+  before.data.readList();
+  await before.reply("list", [chat("c", { pendingCards: [] })]);
+  before.data.open("c");
+  assert.deepEqual(before.data.opened.get().c?.page?.cards, [approved]);
+  const { data } = open(local, undefined, database);
+  data.open("c");
+  await settled();
+  assert.deepEqual(data.opened.get().c?.page?.cards, [approved]);
+});
+
+test("earlier messages kept on the phone stay when the server answers before the database does", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(at(1)) });
+  const database = memoryDatabase();
+  const before = open(undefined, undefined, database);
+  before.data.open("c");
+  await before.reply("c", { events: [answer("m2", 2)], before: "m2" } satisfies PageAnswer);
+  before.data.readEarlier("c");
+  await before.reply("before c", { events: [answer("m1", 1)] } satisfies PageAnswer);
+  t.mock.timers.tick(1_000);
+  let answerNow = (): void => assert.fail();
+  const late = new Promise<void>((resolve) => { answerNow = resolve; });
+  const { data, reply } = open(undefined, undefined, { ...database, read: async (stores, work) => {
+    const found = await database.read(stores, work);
+    await late;
+    return found;
+  } });
+  data.open("c");
+  await reply("c", { events: [answer("m2", 2), answer("m3", 3)], before: "m2" } satisfies PageAnswer);
+  answerNow();
+  await settled();
+  const ids = (page: { events: TimelineEvent[] } | undefined) => page?.events.map((event) => event.id);
+  assert.deepEqual([ids(data.opened.get().c?.page), ids(database.rows("pages").get("c") as never)], [["m1", "m2", "m3"], ["m1", "m2", "m3"]]);
 });

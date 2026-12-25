@@ -14,8 +14,12 @@ export interface Failure {
   status?: number;
 }
 
-/** The server answered, but not with what was asked. The message is for her. */
-export class AnswerError extends Error {}
+/** The server answered, but not with what was asked. The message is for her; `code` is the server's own name for a refusal. */
+export class AnswerError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
 
 /** This phone has no key to sign with any more: only a new pairing makes one. */
 export class LostKeyError extends Error {}
@@ -29,10 +33,6 @@ export const failureOf = (error: unknown): Failure => {
   if (error instanceof HubAnswerError) return refusalOf(error);
   if (error instanceof AnswerError) return { cause: "http", reason: error.message };
   if (error instanceof LostKeyError) return { cause: "unpaired", reason: "This phone has lost its pairing key. Pair it again from your computer." };
-  // The answer began and its rest did not come.
-  if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) {
-    return { cause: "timeout", reason: "Your server did not answer in time." };
-  }
   return { cause: "phone", reason: `This phone could not do it: ${error instanceof Error ? error.message : String(error)}` };
 };
 

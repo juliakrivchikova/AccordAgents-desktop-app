@@ -23,7 +23,7 @@ const CASES: Array<{ name: string; card: Card; given: CardAnswer; answer: Record
   { name: "questions", card: card({ questions: [] }), given: { questionAnswers: { q1: { selected: ["Blue"] } } }, answer: { approve: true, questionAnswers: { q1: { selected: ["Blue"] } } }, label: "Answered" },
   { name: "questions, cancelled", card: card({ questions: [] }), given: { cancel: true }, answer: { approve: false }, label: "Cancelled" },
   { name: "a choice", card: card({ kind: "choice", options: [{ id: "a", label: "Blue" }] }), given: { option: "a", note: "the dark one" }, answer: { selectedOptionId: "a", note: "the dark one" }, label: "Blue" },
-  { name: "a choice in her own words", card: card({ kind: "choice" }), given: { custom: "Green" }, answer: { customAnswer: "Green" }, label: "Green" },
+  { name: "a choice in her own words", card: card({ kind: "choice" }), given: { custom: "Green" }, answer: { selectedOptionId: "__custom__", customAnswer: "Green" }, label: "Green" },
   { name: "a choice, cancelled", card: card({ kind: "choice" }), given: { cancel: true }, answer: { cancel: true }, label: "Cancelled" }
 ];
 

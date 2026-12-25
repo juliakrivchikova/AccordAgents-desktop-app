@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readChatList, readMessage, readNotices, readOpResults, readPage } from "./answers";
+import { readAlert, readChatList, readMessage, readNotices, readOpResults, readPage } from "./answers";
 
 const AT = "2026-12-25T10:00:00.000Z";
 const message = { id: "m1", role: "participant", content: "Done.", status: "done", createdAt: AT };
@@ -27,6 +27,7 @@ const CASES: Array<{ name: string; read: (answer: unknown) => unknown; answer: u
     expected: [chat, { ...chat, id: "c2", updatedAt: "" }] },
   { name: "words about operations", read: readOpResults, answer: { results: [{ status: "accepted" }, { opId: "o1", status: "accepted", seq: 3 }, { opId: "o2", status: "later" }, { opId: "o3", status: "rejected" }] },
     expected: [{ opId: "o1", status: "accepted", seq: 3 }, { opId: "o3", status: "rejected", reason: "No reason was given." }] },
+  { name: "a refusal with the server's own name for it", read: readAlert, answer: { ok: false, error: { code: "access_denied", message: "No." } }, expected: { refused: "No.", code: "access_denied" } },
   // No answer at all.
   { name: "a page of something else", read: readPage, answer: "<!doctype html>", expected: undefined }
 ];

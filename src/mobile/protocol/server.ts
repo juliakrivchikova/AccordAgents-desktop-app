@@ -27,12 +27,12 @@ export const createServer = (options: { hubUrl: string; identity: () => Promise<
     if (found === undefined) throw new AnswerError("Your server answered something this app cannot read.");
     return found;
   };
-  const get = async <T>(read: Reader<T>, path: string, query: Record<string, string | number | undefined> = {}, timeoutMs?: number): Promise<T> =>
-    checked(read, await client.getJson(path, query, { timeoutMs }));
+  const get = async <T>(read: Reader<T>, path: string, query: Record<string, string | number | undefined> = {}, init?: { timeoutMs?: number; stop?: AbortSignal }): Promise<T> =>
+    checked(read, await client.getJson(path, query, init));
   const post = async <T>(read: Reader<T>, path: string, body: unknown): Promise<T> => checked(read, await client.postJson<unknown>(path, body));
   const alert = async (request: HubAlertRequest): Promise<unknown> => {
     const answer = await post(readAlert, HUB_ALERTS_PATH, request);
-    if ("refused" in answer) throw new AnswerError(answer.refused);
+    if ("refused" in answer) throw new AnswerError(answer.refused, answer.code);
     return answer.value;
   };
 
@@ -43,9 +43,9 @@ export const createServer = (options: { hubUrl: string; identity: () => Promise<
     message: (conversationId: string, messageId: string) => get(readMessage, "/v1/phone/timeline", { conversationId, messageId }),
     /** The answers being written in a chat right now. */
     progress: (conversationId: string) => get(readProgress, "/v1/phone/progress", { conversationId }),
-    /** What changed since a place in the server's order, or since nothing. `hold`: when nothing did, the server answers later. */
-    changes: (after: Pick<ChangesAnswer, "instance" | "seq"> = { instance: "none", seq: 0 }, hold = false) =>
-      get(readChanges, "/v1/phone/changes", { instance: after.instance, after: after.seq, waitMs: hold ? CHANGES_WAIT_MS : 0 }, hold ? CHANGES_WAIT_MS + 15_000 : undefined),
+    /** What changed since a place in the server's order, or since nothing. `hold`: when nothing did, the server answers later, unless `stop` ends the wait. */
+    changes: (stop: AbortSignal, after: Pick<ChangesAnswer, "instance" | "seq"> = { instance: "none", seq: 0 }, hold = false) =>
+      get(readChanges, "/v1/phone/changes", { instance: after.instance, after: after.seq, waitMs: hold ? CHANGES_WAIT_MS : 0 }, { stop, ...(hold ? { timeoutMs: CHANGES_WAIT_MS + 15_000 } : {}) }),
     /** What `/` offers in a chat for the draft as it stands. */
     composer: (conversationId: string, query: string, draft: string) =>
       get(readComposer, "/v1/phone/composer", { conversationId, query, content: draft.slice(0, COMPOSER_DRAFT_MAX_CHARS) }),
@@ -63,13 +63,13 @@ export const createServer = (options: { hubUrl: string; identity: () => Promise<
       if (!started) throw new AnswerError(message);
       return message;
     },
-    machineStarts: () => get(readMachineStarts, MACHINE_STARTS_PATH, {}, 10_000),
+    machineStarts: () => get(readMachineStarts, MACHINE_STARTS_PATH, {}, { timeoutMs: 10_000 }),
     confirmMachineStart: (requestId: string, startHash: string) => post(readDone, MACHINE_STARTS_CONFIRM_PATH, { requestId, startHash }),
     removeMachine: (deviceId: string) => post(readDone, MACHINE_STARTS_REMOVE_PATH, { deviceId }),
     artifact: (artifactId: string) => get(readArtifact, HUB_ARTIFACT_PATH, { artifactId }),
     artifactRevision: (artifactId: string, revision: string) => get(readRevision, HUB_ARTIFACT_PATH, { artifactId, revision }),
     closeAlert: async (alertId: string): Promise<void> => void await alert({ action: "close", alertId }),
-    /** The number her alert calls come from. */
+    /** The number her alert calls come from. A server before 1.11.12 refuses with the code `access_denied`. */
     alertCallFrom: async () => checked(readCallFrom, await alert({ action: "phone.call-from" })),
     health: () => client.health(),
     pushKey: () => client.vapidKey(),

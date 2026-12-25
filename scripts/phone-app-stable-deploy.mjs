@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 
 const WORKER = "src/mobile/service-worker.js";
 // What scripts/build-mobile-shell.mjs builds the phone app from.
-const PHONE_APP_SOURCES = ["src/mobile", "src/shared", "src/renderer/assets", "scripts/build-mobile-shell.mjs"];
+const PHONE_APP_SOURCES = ["src/mobile", "src/shared", "src/renderer/assets", "scripts/build-mobile-shell.mjs", "scripts/phone-assets.mjs"];
 
 // Only the characters versions are made of: the served one reaches the run log, where a line
 // starting with "::" is a workflow command.

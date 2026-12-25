@@ -1,4 +1,5 @@
 import { openPhone } from "../data/phone";
+import { workers } from "../data/worker";
 
 const RELOADED_FROM = "accordagents.mobile.reloadedFrom";
 
@@ -12,7 +13,7 @@ window.addEventListener("vite:preloadError", (event) => {
   location.reload();
 });
 
-navigator.serviceWorker.register("service-worker.js")
+workers()?.register("service-worker.js")
   .catch((error: unknown) => console.warn("The app will not open without a connection, and no push will come.", error));
 
 // The screens take it from here.

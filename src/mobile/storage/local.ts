@@ -14,7 +14,7 @@ export interface Pairing {
 /** What the version of the app before this one reads beside the queue. This one only writes it (data/way-back.ts). */
 export interface WayBackMarks {
   /** The answer she gave to each card. */
-  answeredCards: Record<string, { at: string; eventId: string; operationId: string; outcome: string }>;
+  answeredCards: Record<string, { at: string; eventId: string; operationId: string; outcome?: string }>;
   /** The chats started here that no list of the server has named yet, as the list shows them. */
   startedChats: ReadonlyArray<Chat & { startedHere: true; deviceId: string }>;
   ownChats: readonly string[];

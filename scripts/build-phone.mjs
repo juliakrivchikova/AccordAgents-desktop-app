@@ -1,6 +1,6 @@
 // The phone app: the page by Vite, its push worker by esbuild, into dist/phone.
 import { createHash } from "node:crypto";
-import { cp, readFile } from "node:fs/promises";
+import { cp, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -36,11 +36,15 @@ if (startScript > MAX_START_SCRIPT_KB) {
   throw new Error(`The phone app needs ${startScript.toFixed(1)} KB of script to start; the limit is ${MAX_START_SCRIPT_KB} KB. Load later what the first screen does not show.`);
 }
 
-// What the worker keeps for a start without a connection. Named by what is in
-// it, so that no build is served from the cache of another.
+// What the worker keeps for a start without a connection.
 const files = [...output.map((file) => file.fileName).filter((fileName) => fileName !== "index.html"), "manifest.webmanifest", "apple-touch-icon.png", "assets/accordagents-mark.png"];
+// The cache is named by everything the build holds: avatars and logos come into
+// it when they are shown, under addresses that stay the same.
 const hash = createHash("sha256");
-for (const file of ["index.html", ...files]) hash.update(file).update(await readFile(path.join(target, file)));
+for (const entry of (await readdir(target, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
+  .map((entry) => path.relative(target, path.join(entry.parentPath, entry.name)).split(path.sep).join("/")).sort()) {
+  hash.update(entry).update(await readFile(path.join(target, entry)));
+}
 await bundle({ entryPoints: [path.join(source, "worker/service-worker.js")],
   outfile: path.join(target, "service-worker.js"), bundle: true,
   // Readable: the release finds ASSET_VERSION in it.

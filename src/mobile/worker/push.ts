@@ -63,7 +63,8 @@ const show = async (notices: readonly HubNotice[]): Promise<boolean> => {
     });
     shown = true;
   }
-  await countUnread(inChats.map((notice) => notice.conversationId));
+  // What was shown stays shown, whatever becomes of the count.
+  await countUnread(inChats.map((notice) => notice.conversationId)).catch((error: unknown) => console.warn("The unread marks were not counted.", error));
   return shown;
 };
 
@@ -80,8 +81,8 @@ const newestByChat = (notices: readonly HubNotice[]): HubNotice[] => {
 const countUnread = async (conversationIds: readonly string[]): Promise<void> => {
   const ids = [...new Set([...(await readMeta(database, "unreadConversations"))?.ids ?? [], ...conversationIds])];
   await writeMeta(database, "unreadConversations", { ids });
-  await self.navigator.setAppBadge?.(ids.length);
   await tellPages({ type: "accord-unread-changed" });
+  await self.navigator.setAppBadge?.(ids.length);
 };
 
 const tellPages = async (message: WorkerMessage): Promise<void> => {

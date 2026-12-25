@@ -1,6 +1,7 @@
 import type { Chat } from "../protocol/chats";
 import { createServer, type Server } from "../protocol/server";
-import { isOwed, startOf } from "../queue/entry";
+import { isUnmade, startOf } from "../queue/entry";
+import { handlesOf } from "../queue/message";
 import { createQueue, type Queue } from "../queue/queue";
 import { createSendLog, type SendLog } from "../queue/send-log";
 import { openDatabase, writeMeta } from "../storage/database";
@@ -28,7 +29,7 @@ export interface Phone {
   chat: ReadableStore<Chat | undefined>;
   rows: ReadableStore<readonly Row[]>;
   live: Live;
-  /** False while nothing the phone tries reaches the server. */
+  /** False while the server is not reached, and from a send that did not reach it until one does. */
   connected: Sync["connected"];
   unread: Unread;
   drafts: Drafts;
@@ -47,6 +48,7 @@ export const openPhone = async (): Promise<Phone | undefined> => {
   if (!pairing) return undefined;
   const database = openDatabase(indexedDB, ["outbox", "meta", "sendFailures", "pages", "drafts"]);
   const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database) });
+  const openedAt = new Date().toISOString();
   const isVisible = (): boolean => document.visibilityState !== "hidden";
   const entries = () => queue.state.get().entries;
   const chatOf = (conversationId: string): Chat | undefined => openChatOf(conversationId, chats.get(), data.opened.get()[conversationId]?.page, entries());
@@ -58,7 +60,7 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     isVisible,
     log: sendLog,
     hubServer: `${pairing.hubId}@${new URL(pairing.hubUrl).origin}`,
-    handlesOf: (conversationId, ids) => (chatOf(conversationId)?.members ?? []).filter((member) => ids.includes(member.id)).map((member) => member.handle)
+    handlesOf: (conversationId, ids) => handlesOf(chatOf(conversationId)?.members, ids)
   });
   const unread = createUnread({
     database,
@@ -75,10 +77,7 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     database,
     local,
     isVisible,
-    isUnsent: (conversationId) => {
-      const start = startOf(entries(), conversationId);
-      return start !== undefined && isOwed(start);
-    },
+    isUnsent: (conversationId) => isUnmade(entries(), conversationId),
     onList: (previous, next) => {
       unread.noteList(previous, next);
       // The worker names a chat in its notifications by these.
@@ -87,17 +86,17 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     }
   });
   const live = createLive({ server, isVisible, openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
-  const chats = derive([data.list, queue.state], () => chatsOnScreen(data.list.get(), entries()));
+  const chats = derive([data.list, queue.state], () => chatsOnScreen(data.list.get(), entries(), openedAt));
   const chat = derive([data.openId, data.opened, chats, queue.state], () => chatOf(data.openId.get() ?? ""));
   const rows = derive([data.openId, data.opened, live.answers, queue.state], () => {
     const id = data.openId.get() ?? "";
-    return rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries());
+    return rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries(), openedAt);
   });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
-  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), data.stop, queue.stop];
+  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, openedAt, list: data.list, queue: queue.state }), live.start(), sync.start(), data.stop, queue.stop];
   return {
     pairing,
     server,
