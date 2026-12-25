@@ -27,7 +27,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ variant = "o
     type="button"
     size="touch"
     variant={LOOKS[variant].variant}
-    className={cn("relative disabled:text-ui-text-2 disabled:opacity-100", LOOKS[variant].className, className)}
+    className={cn("disabled:text-ui-text-2 disabled:opacity-100", busy && "relative", LOOKS[variant].className, className)}
     disabled={disabled || busy}
     aria-busy={busy || undefined}
     {...props}

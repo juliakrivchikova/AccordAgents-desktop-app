@@ -2,10 +2,9 @@ import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./button";
-import { Scrim, useOverlay, useOverlayMotion } from "./overlay";
-import { isAtTop, pullTo, useDownDrag } from "./touch";
+import { Scrim, useOverlay, useOverlayMotion, usePullToClose } from "./overlay";
+import { isAtTop } from "./touch";
 
-const CLOSE_PX = 64;
 /** So many lines of the content are always to be seen: below that the title scrolls with it. */
 const LEAST_LINES = 4;
 
@@ -65,7 +64,7 @@ const useSteps = (step: number) => {
 
 /** A decision, a picker or a short look at the thing on the screen. Stands in a <Layer>. */
 export const Sheet = ({ title, children, start, tools, footer, fill = false }: SheetProps): JSX.Element => {
-  const { open, panel, step, onClose, onBack } = useOverlay();
+  const { panel, step, onClose, onBack } = useOverlay();
   const motion = useOverlayMotion();
   const { title: heading, body, keep } = useSteps(step);
   const { head, foot, tight } = useTight(Boolean(footer), body);
@@ -73,14 +72,7 @@ export const Sheet = ({ title, children, start, tools, footer, fill = false }: S
     keep();
     head.current!.toggleAttribute("data-over", !isAtTop(body.current!));
   };
-  useDownDrag(panel, {
-    startsOn: (target) => !foot.current?.contains(target),
-    onDrag: (distance) => pullTo(panel.current!, distance),
-    // Closed by the finger, it leaves from where it was let go.
-    onRelease: (distance) => distance > CLOSE_PX ? onClose() : pullTo(panel.current!, 0)
-  });
-  // Opened again before it had left, it stands where a sheet stands.
-  useLayoutEffect(() => { if (open) pullTo(panel.current!, 0); }, [open, panel]);
+  usePullToClose((target) => !foot.current?.contains(target));
   const name = useId();
   const titled = (
     <div className={cn("flex min-w-0 flex-1 gap-2 text-heading", tight.title ? "pb-2" : "py-2.5")}>

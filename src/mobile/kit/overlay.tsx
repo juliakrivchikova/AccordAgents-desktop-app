@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { createPortal } from "react-dom";
 import { usePresence } from "@/components/ui/use-presence";
 import { cn } from "@/lib/utils";
+import { pullTo, useDownDrag } from "./touch";
 
 /** Where what lies over the screens is put. */
 export const OverlayRoot = createContext<HTMLElement | null>(null);
@@ -38,6 +39,21 @@ export const useOverlayMotion = () => {
   useLayoutEffect(cover, [cover]);
   const [stands] = useState(() => still || arrived.current === true);
   return { "data-state": open ? "open" : "closed", "data-still": (open ? stands : still) || undefined } as const;
+};
+
+const CLOSE_PX = 64;
+
+/** A finger that pulls the panel down closes it. `startsOn`: whether a finger there may. */
+export const usePullToClose = (startsOn: (target: Element) => boolean): void => {
+  const { open, panel, onClose } = useOverlay();
+  useDownDrag(panel, {
+    startsOn,
+    onDrag: (distance) => pullTo(panel.current!, distance),
+    // Closed by the finger, it leaves from where it was let go.
+    onRelease: (distance) => distance > CLOSE_PX ? onClose() : pullTo(panel.current!, 0)
+  });
+  // Opened again before it had left, it stands where it stood.
+  useLayoutEffect(() => { if (open) pullTo(panel.current!, 0); }, [open, panel]);
 };
 
 interface OverlayProps extends Pick<OverlayContextValue, "open" | "still" | "step" | "onClose" | "onBack" | "cover"> {

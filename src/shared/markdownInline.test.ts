@@ -170,6 +170,7 @@ test("words between stars are emphasis where it is asked for, a product or a fil
     "an *own* word, *two words*.": "an <em>own</em> word, <em>two words</em>.",
     "*with `code`*": "<em>with code</em>",
     "**bold** and *not bold*": "strong and <em>not bold</em>",
+    "*with **bold** in it*, *and **bold***": "<em>with strong in it</em>, <em>and strong</em>",
     "2 * 3 * 4": "2 * 3 * 4",
     "a*b*c": "a*b*c",
     "*.ts, *.js": "*.ts, *.js",
@@ -177,4 +178,12 @@ test("words between stars are emphasis where it is asked for, a product or a fil
   };
   for (const [line, expected] of Object.entries(cases)) assert.equal(drawn(line), expected, line);
   assert.deepEqual(parseMarkdownInline("*own*"), [{ type: "text", text: "*own*" }]);
+});
+
+test("a bare address and a link to a file stay as written where that is asked for, a link with words does not", () => {
+  const read = (line: string) => parseMarkdownInline(line, { keepsAddresses: true });
+  const asWritten = "See [chat.ts](/src/@app/chat.ts:12), https://example.com/@ana.";
+  assert.deepEqual(read(asWritten), [{ type: "text", text: asWritten }]);
+  assert.deepEqual(read("[`chat.ts`](/chat.ts)"), [{ type: "text", text: "[" }, { type: "code", text: "chat.ts" }, { type: "text", text: "](/chat.ts)" }]);
+  assert.deepEqual(read("[docs](https://example.com)"), [{ type: "externalLink", url: "https://example.com", label: "docs" }]);
 });

@@ -49,6 +49,7 @@
   position: fixed;
   inset: 0;
   background: var(--ui-bg);
+  transition: translate var(--phone-duration-move) var(--ui-ease-out);
 }
 
 .phone-sheet {

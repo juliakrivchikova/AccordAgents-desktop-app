@@ -96,12 +96,14 @@ const INLINE_CODE_FILE_EXTENSIONS = new Set([
 const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/y;
 const GOAL_COMMAND_RE = /\/goal(?=\s|$)/y;
 // The stars stand at the words, not beside a space: `2 * 3 * 4` and `*.ts, *.js` are no emphasis.
-const EMPHASIS_RE = /\*(?=[^\s*.])([^*]*[^\s*])\*(?![A-Za-z0-9_*])/y;
+const EMPHASIS_RE = /\*(?=[^\s*.])((?:[^*]|\*\*[^*]+\*\*)*(?:[^\s*]|\*\*[^*]+\*\*))\*(?![A-Za-z0-9_*])/y;
 
 export interface MarkdownInlineOptions {
   recognizedCommand?: "goal";
   /** `*words*` are emphasis (the phone); without it the stars stay as written. */
   emphasis?: boolean;
+  /** A bare web address and a link to a file stay as written (the phone); without it both are links. */
+  keepsAddresses?: boolean;
 }
 
 function isWordBoundary(previous: string): boolean {
@@ -189,7 +191,8 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       if (fileLink) {
         const target = parseFileLinkTarget(fileLink[2]);
         if (target) {
-          nodes.push({ type: "fileLink", label: fileLink[1], ...target });
+          if (options.keepsAddresses) nodes.push({ type: "text", text: "[" }, ...parseMarkdownInline(fileLink[1], options), { type: "text", text: `](${fileLink[2]})` });
+          else nodes.push({ type: "fileLink", label: fileLink[1], ...target });
           index += fileLink[0].length;
           continue;
         }
@@ -227,6 +230,11 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     }
 
     const bareExternal = matchAt(BARE_EXTERNAL_URL_RE, text, index);
+    if (bareExternal && options.keepsAddresses) {
+      nodes.push({ type: "text", text: bareExternal[0] });
+      index += bareExternal[0].length;
+      continue;
+    }
     if (bareExternal) {
       const { url, suffix } = splitBareExternalUrl(bareExternal[0]);
       if (url) {

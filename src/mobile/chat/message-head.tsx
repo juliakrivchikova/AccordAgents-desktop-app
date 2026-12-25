@@ -36,9 +36,11 @@ export const Author = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => 
   const member = chat.members?.find(({ id }) => id === row.participantId);
   return (
     <>
-      {member && <Avatar chatId={chat.id} member={member} className="size-6 text-small" />}
-      {row.script && <CalendarBlankIcon size={16} aria-hidden />}
-      <span dir="auto" className="min-w-0 truncate text-label text-ui-text">{row.participantLabel ?? member?.displayName ?? "Agent"}</span>
+      <span className="flex min-w-0 items-center gap-2">
+        {member && <Avatar chatId={chat.id} member={member} className="size-6 text-small" />}
+        {row.script && <CalendarBlankIcon size={16} aria-hidden className="shrink-0" />}
+        <span dir="auto" className="min-w-0 truncate text-label text-ui-text">{row.participantLabel ?? member?.displayName ?? "Agent"}</span>
+      </span>
       {row.status === "pending" ? <Running row={row} chat={chat} /> : row.workedMs !== undefined && <span>Worked for {lengthOf(row.workedMs)}</span>}
     </>
   );
