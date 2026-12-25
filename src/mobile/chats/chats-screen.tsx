@@ -7,16 +7,15 @@ import { useStore } from "../data/store";
 import { Button, IconButton } from "../kit/button";
 import { Disclosure } from "../kit/disclosure";
 import { Logo, SignalMark } from "../kit/marks";
-import { useNow } from "../kit/now";
 import { Empty } from "../kit/status";
-import { isUnreached, worthAnotherTry } from "../protocol/failures";
 import { AlertsRow } from "../settings/alerts-row";
 import { filterChats, sectionsOf, type ChatFilter, type ChatSection, type ListedChat } from "../view/chats";
 import { ChatActions, Conversation } from "./conversation";
 import { Filters } from "./filters";
+import { KeepPlace } from "./keep-place";
 import { NoChats } from "./no-chats";
 import { Priority } from "./priority";
-import { useLastFailure, useListedChats } from "./use-chats";
+import { useChats } from "./use-chats";
 
 /** A server lists this many chats and, beyond them, only pins (MOBILE_CHAT_LIST_LIMIT). */
 const LISTED_CHATS = 100;
@@ -25,14 +24,19 @@ const ICONS: Record<ChatSection["kind"], Icon> = { pinned: PushPinIcon, recents:
 
 const NOTHING: Record<Exclude<ChatFilter, "all">, string> = { waiting: "Nothing needs your answer", running: "No one is working", unread: "All caught up" };
 
-const Section = ({ section: { key, kind, name, chats }, now }: { section: ChatSection; now: number }): JSX.Element => {
-  const { folds } = usePhone();
-  const folded = useStore(folds.groups, (keys) => keys.includes(key));
+interface SectionProps {
+  section: ChatSection;
+  folded: boolean;
+  onToggle: () => void;
+  now: number;
+}
+
+const Section = ({ section: { kind, name, chats }, folded, onToggle, now }: SectionProps): JSX.Element => {
   const Mark = ICONS[kind];
   return (
     <Disclosure
       open={!folded}
-      onToggle={() => folds.toggleGroup(key)}
+      onToggle={onToggle}
       className="bg-ui-sidebar px-4"
       label={<>
         <Mark size={16} aria-hidden className="shrink-0" />
@@ -46,13 +50,19 @@ const Section = ({ section: { key, kind, name, chats }, now }: { section: ChatSe
   );
 };
 
-const Everything = ({ listed, now }: { listed: readonly ListedChat[]; now: number }): JSX.Element => (
-  <>
-    <Priority listed={listed} now={now} />
-    {sectionsOf(listed).map((section) => <Section key={section.key} section={section} now={now} />)}
-    {listed.length >= LISTED_CHATS && <p className="px-4 py-3 text-caption text-quiet">The {LISTED_CHATS} latest chats and all pins</p>}
-  </>
-);
+const Everything = ({ listed, now }: { listed: readonly ListedChat[]; now: number }): JSX.Element => {
+  const { folds } = usePhone();
+  const folded = useStore(folds.groups);
+  return (
+    <>
+      <Priority listed={listed} now={now} />
+      {sectionsOf(listed, folded).map((section) => (
+        <Section key={section.key} section={section} folded={folded.includes(section.key)} onToggle={() => folds.toggleGroup(section.key)} now={now} />
+      ))}
+      {listed.length >= LISTED_CHATS && <p className="px-4 py-3 text-caption text-quiet">The {LISTED_CHATS} latest chats and all pins</p>}
+    </>
+  );
+};
 
 /** A place of its own in the list for every filter, found again when she comes back to it. */
 const useFilter = () => {
@@ -69,38 +79,29 @@ const useFilter = () => {
 
 export const ChatsScreen = (): JSX.Element => {
   const nav = useNav();
-  const { data } = usePhone();
-  const list = useStore(data.list);
-  const listed = useListedChats();
-  const now = useNow(15_000);
+  const { list, listed, now, failure, problem, isRefreshing, refresh } = useChats();
   const { filter, choose, scroller } = useFilter();
-  const failure = useLastFailure(list.load);
-  const [pulled, setPulled] = useState(false);
-  if (pulled && list.load.state !== "reading") setPulled(false);
-  const refresh = (): void => {
-    data.readList();
-    setPulled(true);
-  };
   const chats = filterChats(listed, filter);
   return (
     <>
       <Header
         start={<Logo />}
         title="Chats"
-        refreshing={pulled}
-        // Of a server that is not reached the header says so itself.
-        failure={list.chats && failure && !isUnreached(failure) ? { text: failure.reason, onRetry: worthAnotherTry(failure) ? data.readList : undefined } : undefined}
+        refreshing={isRefreshing}
+        failure={problem}
         tools={<IconButton icon={MagnifyingGlassIcon} label="Search chats" onClick={() => nav.go({ kind: "search" })} />}
       >
         {listed.length > 0 && <Filters listed={listed} current={filter} onChoose={choose} />}
       </Header>
-      <Body ref={scroller} onRefresh={refresh} refreshing={pulled}>
-        <AlertsRow />
-        {listed.length === 0 ? <NoChats list={list} onRetry={refresh} />
-          : filter === "all" ? <Everything listed={listed} now={now} />
-          : chats.length > 0 ? chats.map((one) => <Conversation key={one.chat.id} listed={one} now={now} asking={filter === "waiting"} />)
-          : <Empty icon={ChecksIcon} title={NOTHING[filter]} action={<Button onClick={() => choose("all")}>All chats</Button>} />}
-      </Body>
+      <KeepPlace scroller={scroller} of={filter}>
+        <Body ref={scroller} onRefresh={refresh} refreshing={isRefreshing}>
+          <AlertsRow />
+          {listed.length === 0 ? <NoChats list={list} failure={failure} onRetry={refresh} />
+            : filter === "all" ? <Everything listed={listed} now={now} />
+            : chats.length > 0 ? chats.map((one) => <Conversation key={one.chat.id} listed={one} now={now} asking={filter === "waiting"} />)
+            : <Empty icon={ChecksIcon} title={NOTHING[filter]} action={<Button onClick={() => choose("all")}>All chats</Button>} />}
+        </Body>
+      </KeepPlace>
       <Bar current="chats" />
       <ChatActions listed={listed} />
     </>

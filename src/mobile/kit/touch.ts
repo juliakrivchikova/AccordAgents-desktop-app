@@ -117,10 +117,13 @@ export const pullTo = (element: HTMLElement, distance: number): void => {
   element.style.translate = distance > 0 ? `0 ${distance}px` : "";
 };
 
-/** Pulling a list down from its very top reads it anew. `content` moves with the finger. */
+/** Pulling a list down from its very top reads it anew. `content` moves with the finger, and is `data-armed` once letting go would do it. */
 export const usePull = (scroller: RefObject<HTMLElement>, content: RefObject<HTMLElement>, onRefresh: (() => void) | undefined): void =>
   useDownDrag(scroller, onRefresh && {
-    onDrag: (distance) => pullTo(content.current!, Math.min(FURTHEST_PULL_PX, distance)),
+    onDrag: (distance) => {
+      pullTo(content.current!, Math.min(FURTHEST_PULL_PX, distance));
+      content.current!.toggleAttribute("data-armed", distance >= REFRESH_PX);
+    },
     onRelease: (distance) => {
       pullTo(content.current!, 0);
       if (distance >= REFRESH_PX) onRefresh();

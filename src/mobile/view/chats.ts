@@ -4,11 +4,11 @@ import { markdownInlinePlainText } from "../../shared/markdownInline";
 import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
 import { sessionsMentionText, sessionsViewReplyText, sessionsViewText } from "../../shared/sessionsViewText";
 import type { ChatParticipant } from "../../shared/types";
-import { urgentAlertOpen } from "../../shared/urgentAlerts";
 import type { Signal } from "../kit/marks";
 import type { Card } from "../protocol/cards";
 import { memberOf, type Chat } from "../protocol/chats";
 import { isKind, startOf, type OfKind, type QueueEntry } from "../queue/entry";
+import { openAlerts, type AlertEvent } from "./alerts";
 import { openCards } from "./cards";
 import { namesIn } from "./names";
 import { notYetIn } from "./waiting";
@@ -62,53 +62,53 @@ const startedChat = (create: OfKind<QueueEntry, "conversation.create">, entries:
 /** A chat of the list with what is going on in it. */
 export interface ListedChat {
   chat: Chat;
+  /** Its urgent alerts that are not over. They come before what it asks. */
+  alerts: readonly AlertEvent[];
   /** What it asks her, the first one first. */
   requests: readonly Card[];
-  /** An urgent alert in it is not over. */
-  urgent: boolean;
   /** Something in it waits for her, whether or not somebody works on meanwhile. */
   waits: boolean;
   /** Somebody works in it, and is not held up by her. */
   runs: boolean;
   unread: boolean;
-  /** Why her server did not take the last pin, until she has seen it in the send log. */
+  /** That her server did not take her last pin or unpin, and why, until she has seen it in the send log. */
   pinRefused?: string;
 }
 
-export const listChats = (chats: readonly Chat[], entries: readonly QueueEntry[], unread: readonly string[], logSeenAt: string): ListedChat[] => {
+export const listChats = (chats: readonly Chat[], entries: readonly QueueEntry[], unread: readonly string[], logSeenAt: string, now: number): ListedChat[] => {
   const pins = new Map(entries.filter((entry) => isKind(entry, "conversation.pin")).sort((left, right) => left.order - right.order).map((entry) => [entry.conversationId, entry]));
   return chats.map((chat) => {
     const asked = chat.pendingCards?.filter((card) => card.status === "pending") ?? [];
-    const requests = openCards(asked, entries);
+    const requests = openCards(asked, entries, now);
     // A request this app cannot draw has no card, only the chat's word that it waits.
     const waits = asked.length > 0 ? requests.length > 0 : Boolean(chat.waitingChoice || chat.waitsForUser);
     const pin = pins.get(chat.id);
     return {
       chat,
+      alerts: openAlerts(chat.activity ?? []),
       requests,
-      urgent: chat.activity?.some((event) => event.urgentAlert && urgentAlertOpen(event.urgentAlert)) ?? false,
       waits,
       runs: chat.running && !(chat.waitsForUser && waits),
       unread: unread.includes(chat.id),
-      ...(pin?.status === "refused" && pin.updatedAt > logSeenAt ? { pinRefused: pin.lastError ?? "" } : {})
+      ...(pin?.status === "refused" && pin.updatedAt > logSeenAt ? { pinRefused: `Your server did not ${pin.payload.pinned ? "pin" : "unpin"} this chat. ${pin.lastError ?? ""}` } : {})
     };
   });
 };
 
 /** The one thing its row says. */
-export const signalOf = ({ urgent, runs, waits, unread }: ListedChat): Signal | undefined =>
-  urgent ? "urgent" : runs ? "running" : waits ? "waiting" : unread ? "unread" : undefined;
+export const signalOf = ({ alerts, runs, waits, unread }: ListedChat): Signal | undefined =>
+  alerts.length > 0 ? "urgent" : runs ? "running" : waits ? "waiting" : unread ? "unread" : undefined;
 
 export type ChatFilter = "all" | "waiting" | "running" | "unread";
 
 const PASSES: Record<ChatFilter, (listed: ListedChat) => boolean> = {
   all: () => true,
-  waiting: ({ urgent, waits }) => urgent || waits,
+  waiting: ({ alerts, waits }) => alerts.length > 0 || waits,
   running: ({ runs }) => runs,
   unread: ({ unread }) => unread
 };
 
-const askedAt = ({ requests, chat }: ListedChat): string => requests[0]?.createdAt ?? chat.updatedAt;
+const askedAt = ({ alerts, requests, chat }: ListedChat): string => (alerts[0] ?? requests[0])?.createdAt ?? chat.updatedAt;
 
 const byLatest = (left: ListedChat, right: ListedChat): number =>
   right.chat.updatedAt.localeCompare(left.chat.updatedAt) || left.chat.title.localeCompare(right.chat.title) || left.chat.id.localeCompare(right.chat.id);
@@ -116,11 +116,11 @@ const byLatest = (left: ListedChat, right: ListedChat): number =>
 /** The latest first; of those that wait, urgent alerts and then the latest request. */
 export const filterChats = (listed: readonly ListedChat[], filter: ChatFilter): ListedChat[] => {
   const passed = listed.filter(PASSES[filter]).sort(byLatest);
-  return filter !== "waiting" ? passed : passed.sort((left, right) => Number(right.urgent) - Number(left.urgent) || askedAt(right).localeCompare(askedAt(left)));
+  return filter !== "waiting" ? passed : passed.sort((left, right) => Number(right.alerts.length > 0) - Number(left.alerts.length > 0) || askedAt(right).localeCompare(askedAt(left)));
 };
 
 /** The request that stands above the list. */
-export const nextRequest = (listed: readonly ListedChat[]): ListedChat | undefined => filterChats(listed, "waiting").find(({ urgent, requests }) => !urgent && requests.length > 0);
+export const nextRequest = (listed: readonly ListedChat[]): ListedChat | undefined => filterChats(listed, "waiting").find(({ alerts, requests }) => alerts.length === 0 && requests.length > 0);
 
 export interface ChatSection {
   /** The name its fold is kept under. */
@@ -136,24 +136,37 @@ const RECENT_CHATS = 10;
 const projectsOf = (listed: readonly ListedChat[]): ChatSection[] =>
   [...new Set(listed.map(({ chat }) => chat.group))].map((name) => ({ key: name, kind: "project", name, chats: listed.filter(({ chat }) => chat.group === name) }));
 
-/** Pins in the order they were made, then the latest chats that do not stand above already, then every project whole. */
-export const sectionsOf = (listed: readonly ListedChat[]): ChatSection[] => {
-  const next = nextRequest(listed);
-  const pinned = listed.filter(({ chat }) => chat.pinned)
-    .sort((left, right) => (left.chat.pinnedAt ?? "~").localeCompare(right.chat.pinnedAt ?? "~") || left.chat.title.localeCompare(right.chat.title));
-  const recent = filterChats(listed, "all").filter((one) => !one.chat.pinned && !one.urgent && one !== next).slice(0, RECENT_CHATS);
-  // No project is called so: these are the names today's app keeps their folds under.
-  const above: ChatSection[] = [{ key: "\u0000pinned", kind: "pinned", name: "Pinned", chats: pinned }, { key: "\u0000recents", kind: "recents", name: "Recents", chats: recent }];
-  return [...above.filter(({ chats }) => chats.length > 0), ...projectsOf(listed)];
+/** A pin of a server that does not say when it was made comes after the others. */
+const pinnedAt = ({ chat }: ListedChat): number => Date.parse(chat.pinnedAt ?? "") || Infinity;
+
+const byPin = (left: ListedChat, right: ListedChat): number =>
+  pinnedAt(left) === pinnedAt(right) ? left.chat.title.localeCompare(right.chat.title) || left.chat.id.localeCompare(right.chat.id) : pinnedAt(left) - pinnedAt(right);
+
+/** What went wrong with a chat is said once: where it first stands in a section she has open. */
+const toldOnce = (sections: readonly ChatSection[], folded: readonly string[]): ChatSection[] => {
+  const told = new Set<string>();
+  return sections.map((section) => folded.includes(section.key) ? section : { ...section, chats: section.chats.map((one) => {
+    if (told.has(one.chat.id)) return { ...one, pinRefused: undefined };
+    told.add(one.chat.id);
+    return one;
+  }) });
 };
 
-/** Each chat that matches once, under its project. */
+/** Pins in the order they were made, then of the ten latest chats those that do not stand above already, then every project whole. */
+export const sectionsOf = (listed: readonly ListedChat[], folded: readonly string[]): ChatSection[] => {
+  const next = nextRequest(listed);
+  const pinned = listed.filter(({ chat }) => chat.pinned).sort(byPin);
+  const recent = filterChats(listed, "all").slice(0, RECENT_CHATS).filter((one) => !one.chat.pinned && one.alerts.length === 0 && one !== next);
+  // No project is called so: these are the names today's app keeps their folds under.
+  const above: ChatSection[] = [{ key: "\u0000pinned", kind: "pinned", name: "Pinned", chats: pinned }, { key: "\u0000recents", kind: "recents", name: "Recents", chats: recent }];
+  return toldOnce([...above.filter(({ chats }) => chats.length > 0), ...projectsOf(listed)], folded);
+};
+
+/** Each chat that matches once, under its project. By its last words as they were written too, and by who wrote them, also where its row names nobody. */
 export const searchChats = (listed: readonly ListedChat[], query: string): ChatSection[] => {
   const words = query.trim().toLowerCase();
-  return projectsOf(listed.filter(({ chat }) => {
-    const { who = "", text } = previewOf(chat);
-    return [chat.title, who, text, chat.group].some((field) => field.toLowerCase().includes(words));
-  }));
+  return projectsOf(listed.filter(({ chat }) =>
+    [chat.title, chat.group, chat.who ?? "", chat.snippet, previewOf(chat).text].some((field) => field.toLowerCase().includes(words))));
 };
 
 /** The last words of a chat, and whose they are where that is worth saying. */

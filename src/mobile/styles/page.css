@@ -40,6 +40,7 @@ body {
   .phone-screen {
     position: absolute;
     inset: 0;
+    /* What it lifts within itself stays below the next screen. */
     isolation: isolate;
     display: flex;
     flex-direction: column;
@@ -60,9 +61,28 @@ body {
   }
 
   .phone-scrolled {
+    position: relative;
     min-height: calc(100% + 1px);
     margin-bottom: -1px;
     transition: translate var(--ui-duration-base) var(--ui-ease-out);
+  }
+
+  /* What a pull uncovers above the content: pale until letting go would refresh. */
+  .phone-pull {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 100%;
+    display: grid;
+    height: 56px;
+    place-items: center;
+  }
+
+  .phone-scrolled:not([data-armed]) > .phone-pull {
+    opacity: 0.55;
+  }
+
+  .phone-pull :is(svg, line) {
+    animation: none;
   }
 
   .phone button {

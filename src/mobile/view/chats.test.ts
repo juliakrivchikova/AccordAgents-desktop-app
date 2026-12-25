@@ -9,8 +9,10 @@ import { filterChats, listChats, previewOf, searchChats, sectionsOf, signalOf } 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
 const chat = (id: string, more: Partial<Chat> = {}): Chat => ({ id, title: id, group: "site", snippet: "Done.", updatedAt: at(1), running: false, participants: [], ...more });
 const card = (id: string, minute: number, more: Partial<Card> = {}): Card => ({ id, kind: "permission", status: "pending", title: "Run npm test", createdAt: at(minute), ...more }) as Card;
-const answer = (cardId: string, status: QueueEntry["status"]) => ({ eventId: `answer-${cardId}`, kind: "card.answer", conversationId: "c", status, payload: { cardId } }) as unknown as QueueEntry;
-const list = (chats: Chat[], entries: QueueEntry[] = [], unread: string[] = []) => listChats(chats, entries, unread, "");
+const answer = (cardId: string, status: QueueEntry["status"]) => ({ eventId: `answer-${cardId}`, kind: "card.answer", conversationId: "c", status, order: 1, createdAt: at(29), updatedAt: at(29), payload: { cardId } }) as unknown as QueueEntry;
+const alert = (id: string, minute: number) => ({ id, role: "participant", content: "Down", createdAt: at(minute), urgentAlert: { id, state: "waiting", message: "Down", calls: [], phone: true, createdAt: at(minute) } }) as unknown as NonNullable<Chat["activity"]>[number];
+const pin = (conversationId: string, pinned: boolean) => ({ eventId: "pin", kind: "conversation.pin", conversationId, status: "refused", order: 1, updatedAt: at(5), payload: { pinned }, lastError: "It is gone." }) as unknown as QueueEntry;
+const list = (chats: Chat[], entries: QueueEntry[] = [], unread: string[] = []) => listChats(chats, entries, unread, "", Date.parse(at(30)));
 
 const held = { running: true, waitsForUser: true as const, pendingCards: [card("a", 1)] };
 const SIGNALS: Array<{ name: string; chat: Partial<Chat>; entries?: QueueEntry[]; unread?: string[]; signal: string | undefined; waits: boolean }> = [
@@ -30,16 +32,33 @@ for (const { name, chat: more, entries, unread, signal, waits } of SIGNALS) {
   });
 }
 
-test("Recents are the ten latest that do not stand above already, and a project holds all of its chats", () => {
+test("Recents are what of the ten latest does not stand above already, and a project holds all of its chats", () => {
   const chats = [
     chat("late pin", { pinned: true, pinnedAt: at(9), updatedAt: at(59) }), chat("asks", { updatedAt: at(58), pendingCards: [card("a", 2)] }),
     chat("asked before", { updatedAt: at(57), pendingCards: [card("b", 1)] }), ...Array.from({ length: 12 }, (_, index) => chat(`n${index}`, { updatedAt: at(40 - index), group: index ? "site" : "api" })),
     chat("early pin", { pinned: true, pinnedAt: at(3), updatedAt: at(2) })
   ];
-  const names = Object.fromEntries(sectionsOf(list(chats)).map(({ name, chats: held }) => [name, held.map((one) => one.chat.id)]));
+  const names = Object.fromEntries(sectionsOf(list(chats), []).map(({ name, chats: held }) => [name, held.map((one) => one.chat.id)]));
   assert.deepEqual(Object.keys(names), ["Pinned", "Recents", "site", "api"]);
-  assert.deepEqual([names.Pinned, names.Recents, names.site!.length], [["early pin", "late pin"], ["asked before", ...Array.from({ length: 9 }, (_, index) => `n${index}`)], 15]);
+  assert.deepEqual([names.Pinned, names.Recents, names.site!.length], [["early pin", "late pin"], ["asked before", ...Array.from({ length: 7 }, (_, index) => `n${index}`)], 15]);
   assert.deepEqual(filterChats(list(chats), "waiting").map((one) => one.chat.id), ["asks", "asked before"]);
+});
+
+test("pins stand in the order they were made, those without a time last", () => {
+  const pinned = (id: string, pinnedAt?: string) => chat(id, { pinned: true, ...(pinnedAt ? { pinnedAt } : {}) });
+  const [pins] = sectionsOf(list([pinned("b"), pinned("late", "2026-12-25T12:00:00+02:00"), pinned("a"), pinned("later", "2026-12-25T10:01:00Z")]), []);
+  assert.deepEqual(pins!.chats.map((one) => one.chat.id), ["late", "later", "a", "b"]);
+});
+
+test("an urgent alert goes before every request, by its own time", () => {
+  const chats = [chat("asks", { pendingCards: [card("a", 20)] }), chat("alarm", { activity: [alert("u1", 2)], pendingCards: [card("b", 25)] }), chat("new alarm", { activity: [alert("u2", 3)] })];
+  assert.deepEqual(filterChats(list(chats), "waiting").map((one) => [one.chat.id, signalOf(one), one.alerts.length]), [["new alarm", "urgent", 1], ["alarm", "urgent", 1], ["asks", "waiting", 0]]);
+});
+
+test("a refused pin is told once, in the first section she has open", () => {
+  const listed = list([chat("c")], [pin("c", false)]);
+  const told = (folded: string[]) => sectionsOf(listed, folded).filter(({ key }) => !folded.includes(key)).map(({ chats }) => chats[0]!.pinRefused);
+  assert.deepEqual([told([]), told(["\u0000recents"])], [["Your server did not unpin this chat. It is gone.", undefined], ["Your server did not unpin this chat. It is gone."]]);
 });
 
 const sessions = { mainSessionParticipantId: "m", members: [{ id: "m", handle: "main" }, { id: "d", handle: "drew", taskTitle: "Check the forms" }] as Chat["members"] };
@@ -58,4 +77,6 @@ test("a search looks through titles, projects and last words, and names a pinned
   const listed = list([chat("Release", { pinned: true }), chat("Login", { group: "api", who: "taylor:" }), chat("Cart", { snippet: "The release is out." })]);
   const found = (query: string) => searchChats(listed, query).flatMap(({ name, chats }) => chats.map((one) => `${name} ${one.chat.id}`));
   assert.deepEqual([found(" RELEASE "), found("api"), found("taylor"), found("nothing")], [["site Release", "site Cart"], ["api Login"], ["api Login"], []]);
+  const worded = list([chat("c", { ...sessions, who: "drew:", snippet: "Which one? user choice: - SQLite" })]);
+  assert.deepEqual(["drew", "sqlite"].map((query) => searchChats(worded, query).length), [1, 1], "also by what its row does not show");
 });

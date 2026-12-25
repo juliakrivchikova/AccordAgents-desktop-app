@@ -1,5 +1,5 @@
 import { readChat, type Chat } from "../protocol/chats";
-import { list, moment } from "../protocol/read";
+import { isRecord, list, moment, type Reader } from "../protocol/read";
 import type { Server } from "../protocol/server";
 import type { TimelineEvent } from "../protocol/timeline";
 import type { Database } from "../storage/database";
@@ -37,6 +37,9 @@ export interface ServerData {
   stop(): void;
 }
 
+/** Today's app keeps an open chat that no list names any more among the listed ones, marked so. */
+const readKept: Reader<Chat> = (value) => isRecord(value) && value.unlisted === true ? undefined : readChat(value);
+
 const UNREAD: OpenedChat = { newest: IDLE, earlier: IDLE };
 
 export const createServerData = (deps: {
@@ -48,7 +51,7 @@ export const createServerData = (deps: {
   isUnsent(conversationId: string): boolean;
   onList(previous: readonly Chat[] | undefined, next: readonly Chat[]): void;
 }): ServerData => {
-  const chatList = createStore<ChatList>({ chats: list(readChat)(deps.local.read("chatList")), askedAt: moment(deps.local.read("chatListAt")), load: IDLE });
+  const chatList = createStore<ChatList>({ chats: list(readKept)(deps.local.read("chatList")), askedAt: moment(deps.local.read("chatListAt")), load: IDLE });
   const opened = createStore<Readonly<Record<string, OpenedChat>>>({});
   const openId = createStore<string | undefined>(undefined);
   /** The messages being asked for one by one. */

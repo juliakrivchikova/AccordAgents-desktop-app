@@ -7,6 +7,8 @@ const message = { id: "m1", role: "participant", content: "Done.", status: "done
 const chat = { id: "c1", title: "Site", group: "site", snippet: "Done.", updatedAt: AT, running: false, participants: ["@drew"] };
 
 const alert = { id: "a1", state: "calling", createdAt: AT, phone: true, callMode: "keypad", calls: [{ attempt: 1, startedAt: AT, status: "ringing" }] };
+const question = { id: "q1", question: "Which store?", options: [{ label: "SQLite" }], multiSelect: false, allowsOther: true };
+const card = { id: "k1", kind: "choice", conversationId: "c1", title: "Store", summary: "", options: [], allowsCustomAnswer: true, allowsCancel: false, status: "pending", createdAt: AT };
 
 const CASES: Array<{ name: string; read: (answer: unknown) => unknown; answer: unknown; expected: unknown }> = [
   // An older server.
@@ -28,6 +30,8 @@ const CASES: Array<{ name: string; read: (answer: unknown) => unknown; answer: u
   { name: "chats", read: readChatList, answer: { chats: [{ title: "No id" }, chat, { ...chat, id: "c2", updatedAt: 5, running: "yes", participants: [1, "@drew"] }] },
     expected: [chat, { ...chat, id: "c2", updatedAt: "" }] },
   { name: "a call of an alert", read: readPage, answer: { events: [{ ...message, urgentAlert: { ...alert, calls: [null, ...alert.calls] } }] }, expected: { events: [{ ...message, urgentAlert: alert }] } },
+  { name: "a question of a card", read: readPage, answer: { events: [], cards: [{ ...card, questions: [{ ...question, header: { en: "Store" } }] }, { ...card, id: "k2", questions: [question, { id: "q2" }] }] },
+    expected: { events: [], cards: [{ ...card, questions: [question] }, { ...card, id: "k2" }] } },
   { name: "words about operations", read: readOpResults, answer: { results: [{ status: "accepted" }, { opId: "o1", status: "accepted", seq: 3 }, { opId: "o2", status: "later" }, { opId: "o3", status: "rejected" }] },
     expected: [{ opId: "o1", status: "accepted", seq: 3 }, { opId: "o3", status: "rejected", reason: "No reason was given." }] },
   // No answer at all.

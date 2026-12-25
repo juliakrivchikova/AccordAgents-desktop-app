@@ -35,7 +35,9 @@ const openPage = async (): Promise<() => JSX.Element> => {
   // Before anything reads the address, or another program sees it.
   const invite = takeInvite(window);
   const local = openLocalStore(localStorage);
-  const nav = createNav(window, homeOf(readPairing(local)));
+  const home = homeOf(readPairing(local));
+  // Any start of a phone of all chats begins at the chats; only one of a single chat goes on in its thread or session.
+  const nav = createNav(window, home, home.kind === "chat");
   const entrance = createEntrance({ database: openDatabase(indexedDB, ALL_STORES), local, nav, phoneName: phoneNameFrom(navigator.userAgent) });
   await entrance.start(invite);
   return () => {
