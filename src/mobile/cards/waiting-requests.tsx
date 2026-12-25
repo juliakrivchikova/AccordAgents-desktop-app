@@ -1,7 +1,8 @@
 import type { Chat } from "../protocol/chats";
 
 interface WaitingRequestsProps {
-  chat: Chat;
+  /** None on New chat: only the machines that ask to be started. */
+  chat?: Chat;
   /** Only what this member asks, in its own session. */
   memberId?: string;
 }
