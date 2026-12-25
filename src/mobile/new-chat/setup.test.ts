@@ -4,7 +4,7 @@ import type { HubNewChatOptions } from "../../shared/hubProtocol";
 import type { NewChatMemberOption, NewChatProviderOffer } from "../../shared/newChat";
 import type { ChatParticipant } from "../../shared/types";
 import type { LeadPart, LeadPick, Offered } from "./lead";
-import { entriesOf, setupOf, type Picks } from "./setup";
+import { entriesOf, inProject, setupOf, type Picks } from "./setup";
 
 const MAIN: ChatParticipant = { id: "main-session", handle: "main", roleConfigId: "main-session", kind: "codex-cli" };
 const EFFORTS: NewChatProviderOffer["efforts"] = [{ id: "low", label: "Low" }, { id: "high", label: "High" }];
@@ -47,8 +47,8 @@ test("another provider starts from its own, at the place she chose, and an added
   const claude = leadOn(picks["Claude Code"]);
   assert.deepEqual([claude.participant.kind, claude.participant.model, claude.participant.reasoningEffort, claude.participant.homeMachineId], ["claude-code", undefined, undefined, "box"]);
   const added = leadOn(picks["Z.ai"]);
-  assert.deepEqual([added.participant.hostId, added.participant.homeMachineId, added.part("machine")?.options], ["zai", undefined, []]);
-  assert.match(added.part("machine")?.note ?? "", /this computer only/);
+  assert.deepEqual([added.participant.hostId, added.participant.homeMachineId], ["zai", undefined]);
+  assert.deepEqual(added.part("machine")!.options.map(({ id, chosen, disabled }) => [id, chosen, disabled ?? false]), [["", true, false], ["box", false, true], ["old", false, true]]);
 });
 
 test("what never asks, and Plan mode, are offered only where they run", () => {
@@ -68,7 +68,7 @@ test("what never asks, and Plan mode, are offered only where they run", () => {
 
 test("the main session is not started on a machine without the project", () => {
   const pick: LeadPick = { kind: "codex-cli", homeMachineId: "box" };
-  assert.match(leadOn(pick).refusal ?? "", /^Cloud box does not have this project/);
+  assert.equal(leadOn(pick).refusal?.ofProject, true);
   assert.equal(leadOn(pick, {}, { project: "/u/api" }).refusal, undefined);
   assert.equal(leadOn(pick, {}, { project: "" }).refusal, undefined);
   assert.equal(leadOn({ kind: "codex-cli", homeMachineId: "old" }).refusal, undefined, "nobody knows its projects");
@@ -80,20 +80,28 @@ test("the note about the provider goes with the provider", () => {
   assert.equal(leadOn({ kind: "claude-code" }, options).note, undefined);
 });
 
+const MEMBERS = [member("drew"), member("gera"), member("cass", { unavailable: "Not signed in." }), member("cloudy", { machineId: "box", projects: ["/u/api"] })];
+const started = (view: "classic" | undefined, text: string, picks: Picks = {}) => {
+  const offered = offeredWith({ members: MEMBERS, defaultChatView: view });
+  const setup = setupOf(offered, picks, text);
+  const [create] = entriesOf(offered, setup, { text });
+  assert.ok(create.kind === "conversation.create");
+  return { handles: (create.payload.conversation.metadata.participants as ChatParticipant[]).map(({ handle }) => handle), refusal: setup.refusal };
+};
+
 test("a chat with a main session starts with it alone; a classic one with those chosen and named", () => {
-  const members = [member("drew"), member("gera"), member("cass", { unavailable: "Not signed in." }), member("cloudy", { machineId: "box", projects: ["/u/api"] })];
-  const started = (view: "classic" | undefined, text: string, picks: Picks) => {
-    const offered = offeredWith({ members, defaultChatView: view });
-    const setup = setupOf(offered, picks, text);
-    const [create] = entriesOf(offered, setup, { text });
-    assert.ok(create.kind === "conversation.create");
-    const handles = (create.payload.conversation.metadata.participants as ChatParticipant[]).map(({ handle }) => handle);
-    return { handles, refusal: setup.refusal, left: setup.members?.left };
-  };
-  assert.deepEqual(started(undefined, "@drew look", {}).handles, ["main"]);
-  assert.deepEqual(started("classic", "@drew look", { members: ["c-gera"] }), { handles: ["main", "drew", "gera"], refusal: undefined, left: [] });
-  assert.equal(started("classic", "@cass look", {}).refusal, "Not signed in.");
-  assert.match(started("classic", "@cloudy look", {}).refusal ?? "", /^@cloudy runs on Cloud box, which does not have this project/);
-  assert.deepEqual(started("classic", "look", { members: ["c-cloudy"] }), { handles: ["main"], refusal: undefined, left: ["@cloudy"] });
-  assert.deepEqual(started("classic", "look", { members: ["c-cloudy"], project: "/u/api" }).handles, ["main", "cloudy"]);
+  assert.deepEqual(started(undefined, "@drew look").handles, ["main"]);
+  assert.deepEqual(started("classic", "@drew look", { members: ["c-gera"] }), { handles: ["main", "drew", "gera"], refusal: undefined });
+  assert.deepEqual(started("classic", "@cass look").refusal, { words: "Not signed in." });
+  assert.equal(started("classic", "@cloudy look").refusal?.ofProject, true);
+});
+
+test("a member whose machine lacks the next project is left out of the chat for good, the others stay", () => {
+  const offered = offeredWith({ members: MEMBERS, defaultChatView: "classic" });
+  const chosen: Picks = { project: "/u/api", members: ["c-gera", "c-cloudy"] };
+  assert.deepEqual(started("classic", "look", chosen).handles, ["main", "gera", "cloudy"]);
+  const moved = inProject(offered, chosen, "/u/site");
+  assert.deepEqual([started("classic", "look", moved).handles, moved.leftOut], [["main", "gera"], ["@cloudy"]]);
+  const back = inProject(offered, moved, "/u/api");
+  assert.deepEqual([started("classic", "look", back).handles, back.leftOut], [["main", "gera"], []]);
 });

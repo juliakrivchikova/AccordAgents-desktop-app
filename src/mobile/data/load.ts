@@ -1,16 +1,15 @@
 import { failureOf, nextPause, worthAnotherTry, type Failure } from "../protocol/failures";
 
-/** Where a read of the server stands. What was read before stays on screen meanwhile, and after a failure. */
-export type Load = { state: "idle" } | { state: "reading" } | { state: "failed"; failure: Failure };
+/**
+ * Where a read of the server stands. What was read before stays on screen
+ * meanwhile, and after a failure. `reading` keeps the failure it follows:
+ * what says so on screen does not come and go with each try.
+ */
+export type Load = { state: "idle" } | { state: "reading"; failure?: Failure } | { state: "failed"; failure: Failure };
 
 export const IDLE: Load = { state: "idle" };
 
-/**
- * One read, repeated after a failure that may pass. Only the latest read of a
- * thing says where it stands and goes on: `load` gives back the very object
- * `show` was last given.
- */
-export const readInto = async <T>(read: {
+interface Read<T> {
   ask(): Promise<T>;
   /** `askedAt`: by this phone's clock. An answer that a later one overtook comes here too. */
   take(answer: T, askedAt: string): void;
@@ -19,11 +18,19 @@ export const readInto = async <T>(read: {
   /** Whether she still looks at it: only then is it tried again. */
   isWanted(): boolean;
   pauses?: { first: number; longest: number };
-}): Promise<void> => {
+}
+
+/**
+ * One read, repeated after a failure that may pass. Only the latest read of a
+ * thing says where it stands and goes on: `load` gives back the very object
+ * `show` was last given.
+ */
+export const readInto = async <T>(read: Read<T>): Promise<void> => {
   let pause = 0;
   let mine: Load;
   do {
-    mine = { state: "reading" };
+    const last = read.load();
+    mine = last.state === "idle" ? { state: "reading" } : { ...last, state: "reading" };
     read.show(mine);
     const askedAt = new Date().toISOString();
     try {

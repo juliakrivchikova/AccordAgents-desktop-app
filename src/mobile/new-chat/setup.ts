@@ -8,7 +8,7 @@ import type { Draft } from "../data/drafts";
 import { memberOf, type Member } from "../protocol/chats";
 import type { NewEntry } from "../queue/entry";
 import { startChat } from "../queue/operations";
-import { leadOf, leadSetup, type LeadPick, type LeadSetup, type Offered } from "./lead";
+import { leadOf, leadSetup, type LeadPick, type LeadSetup, type Offered, type Refusal } from "./lead";
 
 /** What she chose here for the chat. The rest is as her computer offers it. */
 export interface Picks {
@@ -17,12 +17,15 @@ export interface Picks {
   lead?: LeadPick;
   /** The saved members of a classic chat, by their configs. */
   members?: readonly string[];
+  /** Whom the last change of the project took out of it, by name. */
+  leftOut?: readonly string[];
 }
 
 export interface MemberOption {
   id: string;
-  name: string;
-  /** Its role and CLI, and where it runs. */
+  /** As the phone shows any member; its name here is the one it goes by. */
+  member: Member;
+  /** Its handle, or its role and CLI, and where it runs. */
   about: string[];
   checked: boolean;
   /** Why it cannot be added or taken off now. */
@@ -31,13 +34,12 @@ export interface MemberOption {
 
 /** A chat of the classic view: who is in it, and who could be. */
 export interface MembersSetup {
-  lead: ChatParticipant;
-  chosen: NewChatMemberOption[];
+  /** The first is always in: the chat's own member. */
   options: MemberOption[];
+  /** Who starts in it besides the chat's own. */
+  chosen: NewChatMemberOption[];
   /** Who can be named with "@" in the first message. */
   nameable: Member[];
-  /** Chosen, but on a machine without this project. */
-  left: string[];
 }
 
 export interface Setup {
@@ -48,8 +50,7 @@ export interface Setup {
   members?: MembersSetup;
   /** Another provider runs the chat than the one saved in Settings. */
   note?: string;
-  /** Why the chat cannot be started so. */
-  refusal?: string;
+  refusal?: Refusal;
 }
 
 export const projectsOf = ({ projects, defaultProject }: HubNewChatOptions): HubNewChatOptions["projects"] =>
@@ -59,41 +60,48 @@ export const projectsOf = ({ projects, defaultProject }: HubNewChatOptions): Hub
 const isClassic = (options: HubNewChatOptions): boolean => options.defaultChatView === "classic" || leadOf(options).roleConfigId !== MAIN_SESSION_ROLE_ID;
 
 /** No words call a member the main session: it goes by its provider. */
-export const nameOf = ({ roleConfigId, hostLabel, kind, handle }: ChatParticipant): string => {
+const nameOf = ({ roleConfigId, hostLabel, kind, handle }: ChatParticipant): string => {
   if (roleConfigId === MAIN_SESSION_ROLE_ID) return hostLabel ?? cliProviderMetadata(kind).label;
   return roleConfigId === CHAT_DELIVERY_POLICY_OPTIONS.administratorRoleId ? "Chat Assistant" : `@${handle}`;
 };
 
-const membersSetup = ({ options, roles, machines }: Offered, project: string, message: string, picked: readonly string[]): { members: MembersSetup; refusal?: string } => {
+type Placed = Pick<NewChatMemberOption, "participant" | "machineId">;
+
+const membersSetup = ({ options, roles, machines }: Offered, project: string, message: string, picked: readonly string[]): { members: MembersSetup; refusal?: Refusal } => {
   const lead = leadOf(options);
   const fits = (member: NewChatMemberOption): boolean => newChatMemberFitsProject(member, project);
   const offered = options.members.filter(fits).sort((one, other) => other.uses - one.uses);
   const chosen = newChatPickedMembers({ members: options.members, chosenConfigIds: offered.map(({ configId }) => configId).filter((id) => picked.includes(id)), firstMessage: message });
   const named = newChatPickedMembers({ members: chosen, chosenConfigIds: [], firstMessage: message });
   const reasonOf = ({ unavailable, machineUnavailable }: NewChatMemberOption): string | undefined => unavailable ?? machineUnavailable;
-  const machineOf = ({ machineId, participant }: NewChatMemberOption): string | undefined => machines[machineId ?? participant.homeMachineId ?? ""];
-  const roleOf = ({ roleConfigId, kind, handle }: ChatParticipant): string =>
-    roleConfigId === MAIN_SESSION_ROLE_ID ? `@${handle}` : [roles[roleConfigId], cliProviderMetadata(kind).label].filter(Boolean).join(", ");
-  const placeOf = (member: NewChatMemberOption): string =>
-    machineOf(member) ?? (member.participant.homeMachineId ? "A machine" : member.participant.cloudRun ? "Cloud run" : "This computer");
+  const machineOf = ({ machineId, participant }: Placed): string | undefined => machines[machineId ?? participant.homeMachineId ?? ""];
+  const shown = (participant: ChatParticipant): Member => ({
+    ...memberOf(participant),
+    displayName: nameOf(participant),
+    roleLabel: participant.roleConfigId === MAIN_SESSION_ROLE_ID ? `@${participant.handle}`
+      : [roles[participant.roleConfigId], cliProviderMetadata(participant.kind).label].filter(Boolean).join(", "),
+    isAssistant: participant.roleConfigId === CHAT_DELIVERY_POLICY_OPTIONS.administratorRoleId
+  });
+  const optionOf = (id: string, member: Placed, checked: boolean, reason?: string): MemberOption => {
+    const drawn = shown(member.participant);
+    const place = machineOf(member) ?? (member.participant.homeMachineId ? "A machine" : member.participant.cloudRun ? "Cloud run" : "This computer");
+    return { id, member: drawn, about: [drawn.roleLabel, place], checked, reason };
+  };
   const refused = chosen.find((member) => reasonOf(member) ?? !fits(member));
+  const reason = refused && reasonOf(refused);
   return {
     members: {
-      lead,
+      options: [
+        optionOf("", { participant: lead }, true, "Always in the chat"),
+        ...offered.map((member) => optionOf(member.configId, member, chosen.includes(member), reasonOf(member) ?? (named.includes(member) ? "Named in your message" : undefined)))
+      ],
       chosen,
-      options: offered.map((member) => ({
-        id: member.configId,
-        name: nameOf(member.participant),
-        about: [roleOf(member.participant), placeOf(member)],
-        checked: chosen.includes(member),
-        reason: reasonOf(member) ?? (named.includes(member) ? "Named in your message" : undefined)
-      })),
-      nameable: [lead, ...offered.filter((member) => !reasonOf(member)).map(({ participant }) => participant)]
-        .map((participant) => ({ ...memberOf(participant), displayName: nameOf(participant), roleLabel: roleOf(participant) })),
-      left: options.members.filter((member) => picked.includes(member.configId) && !chosen.includes(member)).map(({ participant }) => nameOf(participant))
+      nameable: [lead, ...offered.filter((member) => !reasonOf(member)).map(({ participant }) => participant)].map(shown)
     },
-    refusal: refused && (reasonOf(refused)
-      ?? `${nameOf(refused.participant)} runs on ${machineOf(refused) ?? "a cloud machine"}, which does not have this project. Choose a project it has, or No project.`)
+    refusal: refused && (reason ? { words: reason } : {
+      words: `${nameOf(refused.participant)} runs on ${machineOf(refused) ?? "a cloud machine"}, which does not have this project. Choose a project it has, or No project.`,
+      ofProject: true
+    })
   };
 };
 
@@ -105,6 +113,12 @@ export const setupOf = (offered: Offered, picks: Picks, message: string): Setup 
   const lead = leadSetup(offered, project, picks.lead);
   const isOffered = lead.participant.kind === leadOf(options).kind && lead.participant.hostId === leadOf(options).hostId;
   return { project, lead, refusal: lead.refusal, note: isOffered ? options.assistantNote : undefined };
+};
+
+/** Another project: a member whose machine does not have it is out, and stays out when she comes back to the one before. */
+export const inProject = ({ options }: Offered, { members = [], ...picks }: Picks, project: string): Picks => {
+  const out = options.members.filter((member) => members.includes(member.configId) && !newChatMemberFitsProject(member, project));
+  return { ...picks, project, members: members.filter((id) => !out.some(({ configId }) => configId === id)), leftOut: out.map(({ participant }) => nameOf(participant)) };
 };
 
 /** The chat and its first message, which the queue keeps together or not at all. */

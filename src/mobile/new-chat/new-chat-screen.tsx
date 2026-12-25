@@ -2,19 +2,20 @@ import { FolderIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
 import { Delayed } from "@/components/ui/delayed";
 import { Skeleton } from "@/components/ui/skeleton";
+import { projectLabelForPath } from "../../shared/newChat";
 import { useNav, usePhone } from "../app/nav";
 import { Body, Foot, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
-import { MessageField } from "../composer/message-field";
+import { hasContent, MessageField } from "../composer/message-field";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { Logo, ProviderMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
-import { FIRST_LOAD_DELAY_MS, StatusLine } from "../kit/status";
-import { MembersSheet } from "./members-sheet";
+import { Empty, FIRST_LOAD_DELAY_MS, StatusLine } from "../kit/status";
+import { Face, MembersSheet } from "./members-sheet";
 import { ModelSheet } from "./model-sheet";
 import { ProjectSheet } from "./project-sheet";
-import { entriesOf, nameOf, projectsOf, setupOf, type MembersSetup, type Picks, type Setup } from "./setup";
+import { entriesOf, inProject, projectsOf, setupOf, type MemberOption, type Picks, type Setup } from "./setup";
 import { useOffer } from "./use-offer";
 
 const UNTOUCHED: Picks = {};
@@ -24,81 +25,86 @@ export const NewChatScreen = (): JSX.Element => {
   const nav = useNav();
   const { drafts, queue } = usePhone();
   const draft = useStore(drafts.all)["new-chat"];
-  const [found] = useState(draft);
   const [picks, setPicks] = useState(UNTOUCHED);
-  const hasLayer = useStore(nav.where, ({ layers }) => layers.length > 0);
-  const { offered, refusal, isReading, readAgain } = useOffer(picks !== UNTOUCHED || draft !== found || hasLayer);
+  const layers = useStore(nav.where, (where) => where.layers);
+  const { offered, problem, isReading, readAgain } = useOffer(picks !== UNTOUCHED || hasContent(draft ?? {}) || layers.length > 0);
   const setup = offered && setupOf(offered, picks, draft?.text ?? "");
   const isStarting = useRef(false);
   const [failure, setFailure] = useState<{ words: string; draft: typeof draft; picks: Picks }>();
-  const pick = (picked: Picks): void => setPicks({ ...picks, ...picked });
 
   const start = async (): Promise<void> => {
     if (!offered || !setup || !draft || isStarting.current) return;
     isStarting.current = true;
+    const { places } = nav.where.get();
     const entries = entriesOf(offered, setup, draft);
     try {
       await queue.add(entries);
       drafts.clear("new-chat", draft);
-      nav.replace({ kind: "chat", chatId: entries[0].conversationId });
+      // She may have left while it was being kept.
+      if (nav.where.get().places === places) nav.replace({ kind: "chat", chatId: entries[0].conversationId });
     } catch (error) {
-      isStarting.current = false;
       setFailure({ words: `Could not start the chat: ${error instanceof Error ? error.message : String(error)}`, draft, picks });
     }
+    isStarting.current = false;
   };
 
-  const members = setup?.members;
   // Not those named in the message: they go when their name does.
   const ticked = picks.members ?? [];
+  const toggle = (id: string): void => setPicks({ ...picks, members: ticked.includes(id) ? ticked.filter((other) => other !== id) : [...ticked, id] });
+  const leftOut = picks.leftOut?.length ? `Not in this project, so left out: ${picks.leftOut.join(", ")}.` : undefined;
   return (
     <>
       <Header title="New chat" />
-      <Body refreshing={offered && isReading} loading={!offered && !refusal ? "Reading what your computer offers" : undefined}>
-        <div className="flex flex-1 flex-col px-4 py-4 [@container_usable_(height<535px)]:py-2">
-          <div className="m-auto flex flex-col items-center gap-3 py-6 text-center [@container_usable_(height<535px)]:hidden">
-            <Logo size={44} />
-            <h2 className="text-page">What are you working on?</h2>
-          </div>
-          {refusal ? (
-            <div className="grid justify-items-center gap-3 text-center">
-              <StatusLine tone="danger">{refusal}</StatusLine>
-              <Button busy={isReading} onClick={readAgain}>Try again</Button>
+      <Body refreshing={offered && isReading} loading={!offered && isReading ? "Reading what your computer offers" : undefined}>
+        {!offered && problem ? <Empty title="You cannot start a chat yet" note={problem} action={<Button onClick={readAgain}>Try again</Button>} /> : (
+          <div className="flex flex-1 flex-col p-4 compact:py-2">
+            {/* The greeting takes what the rows leave, and goes where that is too little for it. Out of the flow: Chrome asks a stretched box for its height before it is stretched. */}
+            <div className="relative flex-1">
+              <div className="absolute inset-0 [container-type:size]">
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-center [@container_(height<calc(64px_+_5em))]:hidden">
+                  <Logo size={44} />
+                  <h2 className="text-page">What are you working on?</h2>
+                </div>
+              </div>
             </div>
-          ) : <SetupRows setup={setup} projectName={offered && projectsOf(offered.options).find(({ path }) => path === setup?.project)?.label} />}
-        </div>
+            <SetupRows setup={setup} notes={[problem, setup?.note, leftOut]} projectName={offered && projectsOf(offered.options).find(({ path }) => path === setup?.project)?.label} />
+          </div>
+        )}
       </Body>
       <WaitingRequests />
       <Foot>
+        {setup?.refusal && (
+          <div className="flex flex-wrap items-center justify-end gap-x-2 pb-2">
+            <div className="min-w-0 grow basis-[9rem]"><StatusLine tone="warning">{setup.refusal.words}</StatusLine></div>
+            {setup.refusal.ofProject && <Button variant="text" className="-me-3 shrink-0 text-ui-link" onClick={() => nav.show({ name: "project" })}>Change project</Button>}
+          </div>
+        )}
         {failure && failure.draft === draft && failure.picks === picks && <div className="pb-2"><StatusLine tone="danger">{failure.words}</StatusLine></div>}
-        <MessageField place="new-chat" label="Write your first message" action="Start chat" members={members?.nameable} blocked={setup ? setup.refusal : ""} onSend={() => void start()} />
+        <MessageField place="new-chat" label="Write your first message" action="Start chat" members={setup?.members?.nameable} blocked={setup && !setup.refusal ? undefined : ""} onSend={() => void start()} />
       </Foot>
-      {offered && setup && <ProjectSheet projects={projectsOf(offered.options)} project={setup.project} onPick={(project) => pick({ project })} />}
-      {setup?.lead && <ModelSheet setup={setup.lead} onPick={(lead) => pick({ lead })} />}
-      {members && <MembersSheet setup={members} onToggle={(id) => pick({ members: ticked.includes(id) ? ticked.filter((other) => other !== id) : [...ticked, id] })} />}
+      {offered && setup && <ProjectSheet projects={projectsOf(offered.options)} project={setup.project} onPick={(project) => setPicks(inProject(offered, picks, project))} />}
+      {setup?.lead && <ModelSheet setup={setup.lead} onPick={(lead) => setPicks({ ...picks, lead })} />}
+      {setup?.members && <MembersSheet options={setup.members.options} onToggle={toggle} />}
     </>
   );
 };
 
 /** The project and who works in it. Without `setup` it is still being read: the rows keep their place. */
-const SetupRows = ({ setup, projectName }: { setup?: Setup; projectName?: string }): JSX.Element => {
+const SetupRows = ({ setup, projectName, notes }: { setup?: Setup; projectName?: string; notes: ReadonlyArray<string | undefined> }): JSX.Element => {
   const nav = useNav();
   const unread = <span className="flex h-6 items-center"><Delayed delayMs={FIRST_LOAD_DELAY_MS}><Skeleton className="h-4 w-32" /></Delayed></span>;
-  const { lead, members, note } = setup ?? {};
+  const { project, lead, members } = setup ?? {};
   return (
     <>
       <Rows label="What the chat starts with">
-        <Row caption="Project" start={<FolderIcon size={20} aria-hidden />} title={setup ? projectName ?? "No project" : unread}
+        <Row caption="Project" start={<FolderIcon size={20} aria-hidden />} title={setup ? projectName ?? (project ? projectLabelForPath(project) : "No project") : unread}
           onClick={setup && (() => nav.show({ name: "project" }))} />
-        {members ? <Row caption="Members" start={<Faces members={members} />} title={[members.lead, ...members.chosen.map(({ participant }) => participant)].map(nameOf).join(", ")}
-          onClick={() => nav.show({ name: "members" })} />
+        {members ? <MembersRow inChat={members.options.filter(({ checked }) => checked)} />
           : lead ? <Row caption={lead.provider.label} start={<ProviderMark provider={lead.provider.kind} size={20} />}
             title={<>{lead.model}{lead.effort && <span className="ms-2 text-body text-ui-text-2">{lead.effort}</span>}</>} onClick={() => nav.show({ name: "model" })} />
             : <Row caption="Model" start={<span className="size-5" />} title={unread} />}
       </Rows>
-      {note && <p className="pt-2 text-note text-ui-text-2">{note}</p>}
-      {members && members.left.length > 0 && (
-        <p className="pt-2 text-note text-ui-text-2">Not in this project, so left out: {members.left.join(", ")}.</p>
-      )}
+      {notes.map((note) => note && <p key={note} className="pt-2 text-note text-ui-text-2">{note}</p>)}
       {!members && (
         <p className="flex items-center justify-center gap-2 pt-3 text-caption text-quiet">
           {lead ? <><SlidersHorizontalIcon size={16} aria-hidden className="shrink-0" />{lead.mode}</> : "\u00a0"}
@@ -108,13 +114,16 @@ const SetupRows = ({ setup, projectName }: { setup?: Setup; projectName?: string
   );
 };
 
-/** The first three, and how many more. */
-const Faces = ({ members: { lead, chosen } }: { members: MembersSetup }): JSX.Element => {
-  const kinds = [lead, ...chosen.map(({ participant }) => participant)].map(({ kind }) => kind);
-  return (
-    <span className="flex items-center gap-1">
-      {kinds.slice(0, 3).map((kind, index) => <ProviderMark key={index} provider={kind} size={20} />)}
-      {kinds.length > 3 && <span className="text-caption text-quiet">+{kinds.length - 3}</span>}
+const FACES = 3;
+
+/** The names, two lines of them, after the first three faces and how many more there are. */
+const MembersRow = ({ inChat }: { inChat: readonly MemberOption[] }): JSX.Element => {
+  const nav = useNav();
+  const faces = (
+    <span aria-hidden className="-mx-0.5 flex items-center narrow:hidden">
+      {inChat.slice(0, FACES).map(({ id, member }) => <span key={id} className="-me-1.5 rounded-full ring-2 ring-ui-panel last:me-0"><Face member={member} /></span>)}
+      {inChat.length > FACES && <span className="ms-2.5 text-caption text-quiet">+{inChat.length - FACES}</span>}
     </span>
   );
+  return <Row caption="Members" start={faces} title={<span className="line-clamp-2">{inChat.map(({ member }) => member.displayName).join(", ")}</span>} onClick={() => nav.show({ name: "members" })} />;
 };

@@ -7,12 +7,15 @@ import { createCatalog } from "./catalog";
 
 const NONE: NewChatAnswer = { unavailable: "Open AccordAgents on your computer." };
 
-const open = (answer: () => Promise<NewChatAnswer>) => {
+// What the page listens to.
+Object.assign(globalThis, { document: new EventTarget(), window: new EventTarget() });
+
+const open = (answer: () => Promise<NewChatAnswer>, isVisible = () => true) => {
   let asked = 0;
   const catalog = createCatalog({ newChat: () => {
     asked += 1;
     return answer();
-  } }, () => true);
+  } }, isVisible);
   return { catalog, asked: () => asked };
 };
 
@@ -39,4 +42,39 @@ test("an offer that did not come is asked again while New chat is open", async (
   t.mock.timers.tick(60_000);
   await settled();
   assert.equal(asked(), 3);
+});
+
+test("a phone locked between two tries goes on as soon as she is back, and the failure stays said meanwhile", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let isVisible = true;
+  const { catalog, asked } = open(() => Promise.reject(new HubUnreachableError("offline")), () => isVisible);
+  const close = catalog.followOffer();
+  await settled();
+  isVisible = false;
+  t.mock.timers.tick(60_000);
+  await settled();
+  const locked = asked();
+  isVisible = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  const { load } = catalog.offer.get();
+  assert.deepEqual([locked, asked(), load.state, "failure" in load && load.failure?.cause], [1, 2, "reading", "network"]);
+  await settled();
+  close();
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(asked(), 2);
+});
+
+test("an offer that was overtaken does not replace the newer one", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const answers: Array<(answer: NewChatAnswer) => void> = [];
+  const { catalog } = open(() => new Promise((resolve) => answers.push(resolve)));
+  catalog.followOffer()();
+  t.mock.timers.tick(1);
+  const close = catalog.followOffer();
+  answers[1]?.(NONE);
+  await settled();
+  answers[0]?.({ unavailable: "Older." });
+  await settled();
+  close();
+  assert.deepEqual(catalog.offer.get(), { answer: NONE, load: { state: "idle" } });
 });

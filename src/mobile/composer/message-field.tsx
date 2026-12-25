@@ -48,7 +48,7 @@ const write = (field: HTMLTextAreaElement, words: string, start: number, end: nu
   field.dispatchEvent(new InputEvent("input", { bubbles: true }));
 };
 
-const hasContent = ({ text = "", files = [] }: Draft): boolean => text.trim() !== "" || files.length > 0;
+export const hasContent = ({ text = "", files = [] }: Draft): boolean => text.trim() !== "" || files.length > 0;
 
 /** The one growing field of a chat, a thread, a session and a new chat, with its tray of files. */
 export const MessageField = ({ place, label, action, members, commands, blocked, autoFocus, tools, onSend }: MessageFieldProps): JSX.Element => {

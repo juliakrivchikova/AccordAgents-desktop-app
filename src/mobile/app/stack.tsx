@@ -21,26 +21,32 @@ interface Screens {
   places: readonly Place[];
   /** The tabs she has been on: each keeps its place in its list. */
   roots: readonly Standing[];
+  /** What stands over the tab. A place she comes to again is a new screen, also while the one she left is still on its way out. */
+  above: readonly Standing[];
+  arrivals: number;
   top: Standing;
   move?: "in" | "out";
   /** The screen that is on its way out, over the one it uncovers. */
   leaving?: Standing;
 }
 
-const standingAt = (places: readonly Place[], depth: number): Standing => {
-  const place = places[depth]!;
-  return { key: `${depth} ${placeKey(place)}`, place, root: depth === 0 };
-};
-
 const screensOf = (places: readonly Place[], still: boolean, last?: Screens): Screens => {
-  const root = standingAt(places, 0);
+  const [first, ...rest] = places;
+  const root: Standing = { key: placeKey(first!), place: first!, root: true };
   const roots = last?.roots ?? [];
+  const arrivals = (last?.arrivals ?? 0) + 1;
+  const above = rest.map((place, index): Standing => {
+    const held = last?.above[index];
+    return held && placeKey(held.place) === placeKey(place) ? { ...held, place } : { key: `${placeKey(place)} ${arrivals}.${index}`, place, root: false };
+  });
   const deeper = still || !last ? 0 : places.length - last.places.length;
   return {
     places,
     // Never in another order: an element that is moved loses its scroll.
     roots: roots.some((held) => held.key === root.key) ? roots.map((held) => held.key === root.key ? root : held) : [...roots, root],
-    top: standingAt(places, places.length - 1),
+    above,
+    arrivals,
+    top: above.at(-1) ?? root,
     move: deeper > 0 ? "in" : deeper < 0 ? "out" : undefined,
     leaving: deeper < 0 ? last?.top : undefined
   };
@@ -140,13 +146,13 @@ export const Stack = ({ screenOf }: { screenOf: ScreenOf }): JSX.Element => {
   const { places, layers, still } = useStore(useNav().where);
   const [screens, setScreens] = useState(() => screensOf(places, still));
   if (screens.places !== places) setScreens(screensOf(places, still, screens));
-  const { roots, top, move, leaving } = screens;
+  const { roots, above, top, move, leaving } = screens;
   const phone = useContext(PhoneContext);
   // A chat that Settings covers stays as she left it, and one she leaves keeps its words until it is gone.
   const chatId = [top.place, ...(leaving ? [leaving.place] : []), ...places.slice().reverse()].map(chatIdOf).find(Boolean);
   const isInFront = chatIdOf(top.place) !== undefined;
   useLayoutEffect(() => phone?.openChat(chatId, isInFront), [phone, chatId, isInFront]);
-  const standing = [...roots, ...places.slice(1).map((_, index) => standingAt(places, index + 1)), ...(leaving ? [leaving] : [])];
+  const standing = [...roots, ...above, ...(leaving ? [leaving] : [])];
   return (
     <div className="phone-usable">
       {standing.map((each) => {
