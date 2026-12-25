@@ -470,19 +470,28 @@ jobs:
           npx wrangler pages deploy dist/mobile --project-name "$PAGES_PROJECT" --branch "$PAGES_BRANCH" \
             --commit-hash "$sha" --commit-message "Release workflow ${GITHUB_RUN_ID} at ${sha}"
 
-      # Ask the address the phone uses, not the deploy output. The worker names
-      # every built file and a hash of them all. The page is not compared byte
-      # for byte, the CDN may add to it: it has to start this build's script.
+      # Ask the address the phone uses, not the deploy output. The page is not
+      # compared byte for byte, the CDN may add to it: it has to name this
+      # build's script and styles. Those and the worker, which names every other
+      # file and a hash of them all, are compared by what is in them: the site
+      # answers a file it does not have with a page, not with an error.
       - name: Check the site serves this build
         if: steps.stable.outcome == 'skipped' || steps.stable.outputs.deploy == 'true'
         run: |
           set -euo pipefail
-          expected_worker="$(shasum -a 256 dist/mobile/service-worker.js | cut -d' ' -f1)"
-          entry="$(grep -oE 'assets/index-[^"]+\.js' dist/mobile/index.html)"
+          named="$(grep -oE 'assets/[^"]+\.(js|css)' dist/mobile/index.html)"
+          served() { curl -fsS -H 'Cache-Control: no-cache' "$SITE/$1?check=$GITHUB_RUN_ID-$attempt"; }
+          hash() { shasum -a 256 | cut -d' ' -f1; }
+          serves_this_build() {
+            local page file
+            page="$(served "")" || return 1
+            for file in $named; do [[ "$page" == *"$file"* ]] || return 1; done
+            for file in service-worker.js $named; do
+              [ "$(served "$file" | hash)" = "$(hash < "dist/mobile/$file")" ] || return 1
+            done
+          }
           for attempt in $(seq 1 20); do
-            worker="$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/service-worker.js?check=$GITHUB_RUN_ID-$attempt" | shasum -a 256 | cut -d' ' -f1 || true)"
-            page="$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/?check=$GITHUB_RUN_ID-$attempt" || true)"
-            if [ "$worker" = "$expected_worker" ] && [[ "$page" == *"$entry"* ]]; then
+            if serves_this_build; then
               echo "$SITE serves this build ($(grep -o 'ASSET_VERSION = "[^"]*"' dist/mobile/service-worker.js))."
               exit 0
             fi

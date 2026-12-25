@@ -241,8 +241,9 @@ test:phone` builds everything and also runs it over a phone left by the old app,
 which `scripts/old-phone-app.mjs` builds from the history, against a real hub,
 rehearses the update, the way back and the update again in Chromium and WebKit,
 and runs it against the servers of earlier releases, built from their tags.
-It needs the whole history with its tags, and both engines of Playwright
-(`npx playwright install webkit chromium`).
+It needs the whole history with its tags, both engines of Playwright
+(`npx playwright install webkit chromium`), the `sqlite3` command and Google
+Chrome; one that is not in its usual place is named in `CHROME_BIN`.
 
 ## Tests and guards
 

@@ -37,6 +37,9 @@ interface MessageFieldProps {
   onSend: () => void;
 }
 
+/** A picked file waits no longer than this for what the server says about itself. */
+const ANSWERS_WITHIN_MS = 2_000;
+
 /** Where less than 120 would be left to type beside the buttons, in the letters she has set. */
 const OWN_LINE_WHEN_NARROW = "[@container_(width<calc(132px_+_7.5em))]:-order-1 [@container_(width<calc(132px_+_7.5em))]:basis-full [@container_(width<calc(132px_+_7.5em))]:mx-2";
 
@@ -77,8 +80,10 @@ export const MessageField = ({ place, chatId, label, action, members, commands, 
     const refusal = await readPicked(picked, {
       held,
       add: (file) => drafts.change(place, { files: [...held(), file] }),
-      // Unanswered, the question is put again before the files go up.
-      onlyPictures: async () => connected.get() ? onlyPicturesReason(server).catch(() => undefined) : undefined
+      // Unanswered, also for long, the question is put again before the files go up.
+      onlyPictures: async () => connected.get()
+        ? Promise.race([onlyPicturesReason(server).catch(() => undefined), new Promise<undefined>((resolve) => setTimeout(resolve, ANSWERS_WITHIN_MS))])
+        : undefined
     });
     drafts.change(place, { isReading: undefined, problem: refusal });
   };

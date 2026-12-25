@@ -745,7 +745,7 @@ once, in the main session's text, which every CLI's main session gets.
   - no avatars, author names or handles anywhere: a member is its
     provider's bare glyph (Claude's orange asterisk, Codex's glyph,
     Antigravity's "A", sized to the text line, no tile; `ProviderIcon`
-    `bare`, the phone's `providerLogoElement`; Settings → Local CLI setup and
+    `bare`, the phone's `ProviderMark`; Settings → Local CLI setup and
     the classic New chat keep the tile) and the short title of the task it
     is named by, as T3 Code titles a thread once: the 2–6 word `title` the
     main session gave the task in `app_chat_delegate_task`, kept with the
@@ -1192,7 +1192,7 @@ once, in the main session's text, which every CLI's main session gets.
     links reach the answer there too. A task its turn gave is inside its
     "Worked for …" as in any reply (`sessionsAnsweredMemberOf`,
     `isMainTimelineMessage`, `sessionsReplyEntry`, `ChatRepliedRows`; the
-    phone's `sessionsRepliedElement`). The main session's reply to the User
+    phone's `sessions/session-item.tsx`). The main session's reply to the User
     is never such a row, even when it closes a member's request too (her
     message joined the turn that was answering it, and the turn ends with one
     answer for both): it stays whole on the main timeline as it streamed, and
@@ -1234,12 +1234,12 @@ once, in the main session's text, which every CLI's main session gets.
     and in a member's session: a quiet "Working for 4s" (live) over a
     hairline, then its words and steps in the order they came, as Claude
     Code shows a turn (the User, 2026-11-28; `liveReplyOrder.ts`
-    `chatLiveReplyPieces`, `chat-live-steps.tsx`, the phone's `liveOrder.js`):
+    `chatLiveReplyPieces`, `chat-live-steps.tsx`, the phone's `chat/steps.tsx`):
     each run of steps (no words between them) folds into one quiet line
     "N steps ›" where it was made, above the words that followed it, and
     opens to its steps; the newest run, when no words came after it, is the
     live line at the bottom under the latest words (the User, 2026-11-27;
-    the phone's `liveSteps.js`): the step it is at, in the words that step's
+    the phone's `chat/steps.tsx`): the step it is at, in the words that step's
     row has, shimmering (still for reduced motion), the newest step
     replacing it. Pressed, the line opens to every step of its run, which
     keeps growing while open; pressed again, it folds; once words follow

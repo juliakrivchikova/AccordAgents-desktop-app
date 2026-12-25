@@ -45,7 +45,10 @@ const drawnPicture = async (file: File, sourceType: string): Promise<PendingFile
   const [mimeType, extension] = sourceType === "image/jpeg" ? ["image/jpeg", "jpg"] : ["image/png", "png"];
   const drawn = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mimeType, JPEG_QUALITY));
   if (!drawn) throw new Error("The picture could not be drawn.");
-  return { dataBase64: await base64Of(drawn), mimeType, filename: `${file.name.replace(/\.\w+$/, "")}.${extension}`, width: canvas.width, height: canvas.height };
+  const { width, height } = canvas;
+  // An iPhone has little room for drawings and gives it back late: ten photos picked together would run out of it.
+  canvas.width = canvas.height = 0;
+  return { dataBase64: await base64Of(drawn), mimeType, filename: `${file.name.replace(/\.\w+$/, "")}.${extension}`, width, height };
 };
 
 const typeOf = (file: File): string => inferChatAttachmentMimeType(file.name, file.type);

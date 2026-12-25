@@ -52,7 +52,8 @@ export type Offered = { state: "asking" } | { state: "unreachable" } | { state: 
 /** Until the answer to these letters comes, that to earlier ones stays for the same members, less what these leave out: what begins with them is offered by every rule the server has. An answer without suggestions is one that failed. */
 export const offeredNow = ({ query, audience }: Asked, answer: Asked & { suggestions?: readonly Suggestion[] } | undefined, connected: boolean): Offered => {
   if (!connected) return { state: "unreachable" };
-  if (answer?.audience !== audience) return { state: "asking" };
+  // Fewer letters than were asked about are offered more than that answer has.
+  if (answer?.audience !== audience || !query.toLowerCase().startsWith(answer.query.toLowerCase())) return { state: "asking" };
   if (answer.query === query) return answer.suggestions ? { state: "ready", suggestions: answer.suggestions } : { state: "unreachable" };
   const suggestions = answer.suggestions?.filter(({ title }) => title.toLowerCase().startsWith(`/${query.toLowerCase()}`)) ?? [];
   return suggestions.length > 0 ? { state: "ready", suggestions } : { state: "asking" };

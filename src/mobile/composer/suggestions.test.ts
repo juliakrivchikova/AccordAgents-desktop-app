@@ -49,6 +49,7 @@ test("until the server has answered these letters for these members, only what i
     ["the answer to them", [{ query: "", audience: "@alex" }, answer, true], "ready /compact /goal"],
     ["letters that begin one", [{ query: "Go", audience: "@alex" }, answer, true], "ready /goal"],
     ["letters that only its description has", [{ query: "the", audience: "@alex" }, answer, true], "asking"],
+    ["fewer letters than were asked about", [{ query: "", audience: "@alex" }, { ...answer, query: "go" }, true], "asking"],
     ["another member", [{ query: "", audience: "@bob" }, answer, true], "asking"],
     ["nothing asked before", [{ query: "", audience: "@alex" }, undefined, true], "asking"],
     ["no connection", [{ query: "", audience: "@alex" }, answer, false], "unreachable"],

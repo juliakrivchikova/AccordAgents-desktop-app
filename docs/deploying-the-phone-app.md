@@ -57,13 +57,18 @@ previous bundle.
 Do not trust the deploy output. Ask the domain the phone actually uses:
 
 ```bash
-curl -s https://mobile.accordagents.com/service-worker.js | grep ASSET_VERSION
-curl -s https://mobile.accordagents.com/ | grep -o 'assets/index-[^"]*\.js'
-grep -o 'assets/index-[^"]*\.js' dist/mobile/index.html
+curl -s https://mobile.accordagents.com/service-worker.js | cmp - dist/mobile/service-worker.js && echo same worker
 ```
 
-The page names its scripts and styles by what is in them, so the same name is
-the same app. The page itself can differ: the CDN may add to it. The phone takes
+```bash
+for file in $(grep -oE 'assets/[^"]+\.(js|css)' dist/mobile/index.html); do
+  curl -s https://mobile.accordagents.com/ | grep -q "$file" && curl -s "https://mobile.accordagents.com/$file" | cmp - "dist/mobile/$file" && echo "same $file"
+done
+```
+
+The page has to name this build's script and styles, and the site has to serve
+them: for a file it does not have it answers with a page, not with an error. The
+page itself can differ: the CDN may add to it. The phone takes
 a new app when the worker's file changes, and the build writes a hash of all
 built files into it: its cache needs no version.
 
