@@ -7,9 +7,7 @@ export function launch(page, place) {
 
   page.teach({
     /** The screen in front. The ones under it and one that is leaving are closed to a finger and to a screen reader; under a sheet all are, and it is the last. Without screens (not paired yet) it is all there is. */
-    front: (see) => see.one("section:not([inert], [inert] *)") ?? see.all("section:not(section *)").at(-1) ?? document.body,
-    /** A field by its label. */
-    field: (see, label, root) => see.all("textarea, input", root).find((node) => (node.getAttribute("aria-label") || node.labels?.[0]?.innerText) === label)
+    front: (see) => see.one("section:not([inert], [inert] *)") ?? see.all("section:not(section *)").at(-1) ?? document.body
   });
 
   /** "new chat", "chats", "search", "settings", "chat" or "inside a chat" (a thread, a member's session, the Accord). */
@@ -17,11 +15,10 @@ export function launch(page, place) {
     const front = see.front();
     const tab = see.one("nav [aria-current=page]", front);
     if (tab) return see.name(tab).toLowerCase();
-    if (see.field("First message", front)) return "new chat";
     const heading = see.one("h1", front);
     if (!heading) return "nothing yet";
     // The title of a chat is a button: a chat may be called Search too.
-    const kind = { Search: "search", Settings: "settings", Thread: "inside a chat", Session: "inside a chat", Accord: "inside a chat", "Something went wrong": "a screen that failed" }[see.words(heading)];
+    const kind = { "New chat": "new chat", Search: "search", Settings: "settings", Thread: "inside a chat", Session: "inside a chat", Accord: "inside a chat", "Something went wrong": "a screen that failed" }[see.words(heading)];
     return kind && !see.one("button", heading) ? kind : "chat";
   });
 
