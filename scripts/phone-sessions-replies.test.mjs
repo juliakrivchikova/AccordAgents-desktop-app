@@ -349,9 +349,13 @@ test("SESS-14: a scheduled task's post is one line that opens in place to all it
     mine("u1", 3, "Fix the login page"), reply("r1", 2, MAIN, "Working on it", { runId: "run-1", sourceMessageId: "u1" }, "pending"),
     post("s1", 1, waiting), reply("q1", 0.9, MAIN, "", { runId: "run-q", sourceMessageId: "s1", turnQueued: true }, "pending")
   ])), async ({ phone, hub }) => {
-    const folded = await eventually(() => phone.scheduled.read(seen));
+    const folded = await eventually(async () => {
+      const read = await phone.scheduled.read(seen);
+      assert.equal(read.fits, true, "no wider than the screen, once the chat has slid in");
+      return read;
+    });
     assert.match(folded.end, /^PR watcher\W+\d/, "whose task and when");
-    assert.deepEqual({ ...folded, end: "" }, { line: `PR watcher: ${seen}`, end: "", fits: true, open: false, says: "", quotes: [], offers: [] }, "without the mention that sends it, and no wider than the screen");
+    assert.deepEqual({ ...folded, end: "" }, { line: `PR watcher: ${seen}`, end: "", fits: true, open: false, says: "", quotes: [], offers: [] }, "without the mention that sends it");
     await phone.scheduled.toggle(seen);
     const opened = await eventually(async () => {
       const read = await phone.scheduled.read(seen);

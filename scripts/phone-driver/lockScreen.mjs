@@ -36,6 +36,26 @@ function paintIcon(navigator) {
   navigator.clearAppBadge = paint(0);
 }
 
+/**
+ * For the app's worker, before a push and before each look: Chrome forgets a
+ * notification when it is asked for the list while it shows it, so showing
+ * and asking take turns. The app asks only for what it has shown; a test
+ * that waits for a notification asks all the time.
+ */
+export function takeTurns() {
+  if (globalThis.phoneTurn) return;
+  globalThis.phoneTurn = Promise.resolve();
+  const { prototype } = ServiceWorkerRegistration;
+  for (const name of ["showNotification", "getNotifications"]) {
+    const real = prototype[name];
+    prototype[name] = function (...given) {
+      const done = globalThis.phoneTurn.then(() => real.apply(this, given));
+      globalThis.phoneTurn = done.catch(() => undefined);
+      return done;
+    };
+  }
+}
+
 export function lockScreen(page, { home, comeBack }) {
   const { origin } = new URL(home);
   let icon = { number: 0, at: 0 };
@@ -61,7 +81,10 @@ export function lockScreen(page, { home, comeBack }) {
     return answer.result.value;
   }
 
-  const notifications = () => inWorker(async () => (await self.registration.getNotifications()).map(({ title, body }) => ({ title, body })));
+  const notifications = async () => {
+    await inWorker(takeTurns);
+    return inWorker(async () => (await self.registration.getNotifications()).map(({ title, body }) => ({ title, body })));
+  };
 
   return {
     /** Closes the app, as a swipe up in the app switcher does. */
@@ -71,6 +94,7 @@ export function lockScreen(page, { home, comeBack }) {
       async ring() {
         await page.cdp.send("Browser.grantPermissions", { origin, permissions: ["notifications"] });
         await inWorker(`() => (${paintIcon})(self.navigator)`);
+        await inWorker(takeTurns);
         const known = page.cdp.waitForEvent("ServiceWorker.workerRegistrationUpdated", { predicate: ({ registrations }) => registrations.some((one) => one.scopeURL === home && !one.isDeleted) });
         await page.cdp.send("ServiceWorker.disable");
         await page.cdp.send("ServiceWorker.enable");

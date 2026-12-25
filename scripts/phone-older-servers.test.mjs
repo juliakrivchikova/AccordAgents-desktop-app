@@ -173,8 +173,7 @@ for (const release of RELEASES) test(`the new phone app works with the server of
     await hub.raiseApproval("quiet", { id: "later", conversationId: "quiet", requesterParticipantId: DREW.id, requesterHandle: "drew", requesterRoleConfigId: DREW.roleConfigId,
       toolName: "Bash", capability: "shell", status: "pending", request: { command: "ls" }, summary: "Use Bash", createdAt: at(0), updatedAt: at(0) });
     await phone.push();
-    const shown = () => app.evaluate("navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((all) => all.map(({ body, data }) => ({ body, chat: data.conversationId })))");
-    await until("the notification", async () => (await shown()).some((one) => one.body === "Approval needed in Quiet" && one.chat === "quiet"));
+    await until("the notification", async () => (await phone.notifications()).some((one) => one.body === "Approval needed in Quiet" && one.chat === "quiet"));
     assert.deepEqual(phone.faults, []);
   });
 });
