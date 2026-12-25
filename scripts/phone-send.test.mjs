@@ -215,6 +215,9 @@ test("SEND-6: an answer nobody took for ten minutes can be given again, and only
     assert.match(card.says, new RegExp(`Your answer: ${answer}`));
   });
   await phone.earlier(11);
+  // An open chat keeps the time it was opened at: by that one the answer would be old at once.
+  await phone.goToChats();
+  await phone.openChat("Tracker");
   await phone.cards.pick("Use the shell", "Allow");
   await given("Allow");
   await phone.relaunch();

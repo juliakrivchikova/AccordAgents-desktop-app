@@ -113,7 +113,8 @@ export function launch(page, place) {
       const box = see.surface().getBoundingClientRect();
       return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     });
-    await page.touch({ x, y }, { move: { y: points } });
+    // The finger rests before it is lifted: a tap on messages that still coast only stops them, and presses nothing.
+    await page.touch({ x, y }, { move: { y: points }, restMs: 150 });
   };
   /** A tap on what stands further up or down, scrolled to with a finger: a chat opened at a message takes any other move of its list back. */
   const tapThere = async (find, ...args) => {
