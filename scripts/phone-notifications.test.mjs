@@ -136,9 +136,12 @@ test("PUSH-2: the notification of a question opens the question, also where a me
     await hub.raiseChoice("led", asked);
     await phone.lockScreen.ring();
     await phone.lockScreen.tap("in Release");
-    await eventually(async () => assert.ok((await phone.cards.opened())?.says.includes(question), "the tap opens the question"));
-    await stays(800, "the chat leads on to the member's session under it", async () => assert.ok((await phone.cards.opened())?.says.includes(question)));
-    assert.equal(await phone.screen(), "inside a chat", "over the session it was asked in");
+    const isOpen = async () => assert.ok((await phone.cards.opened())?.says.includes(question), "the tap opens the question");
+    await eventually(async () => {
+      assert.equal(await phone.screen(), "inside a chat", "over the session it was asked in");
+      await isOpen();
+    });
+    await stays(800, "the session is still being read under it", isOpen);
   };
   await phone.closeApp();
   await rings("first", "Which size?");

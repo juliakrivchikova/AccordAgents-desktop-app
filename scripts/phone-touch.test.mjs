@@ -102,7 +102,7 @@ test("TOUCH-2: a field that a pick opens on a long card comes into sight, and th
     mine("u1", 4, "Do the first part"), writing("r1", DREW, "", { runId: "run-1", sourceMessageId: "u1" }),
     mine("u2", 3, "And then the second"), writing("r2", DREW, "", { runId: "run-2", sourceMessageId: "u2", turnQueued: true })
   ]
-}, async ({ phone, hub }) => {
+}, async ({ phone, hub, gate }) => {
   const field = async () => (await phone.cards.read("Which way?")).fields[0];
   assert.ok(await phone.fit.waitingShare() < 0.6, "the card leaves the chat its room");
   assert.deepEqual(await phone.fit.overlaps("Which way?"), [], "Cancel and Submit come after the options, not over them");
@@ -112,10 +112,14 @@ test("TOUCH-2: a field that a pick opens on a long card comes into sight, and th
   assert.ok(await phone.chat.atLatest(), "the chat behind it did not move");
 
   await phone.queue.touch("And then the second");
+  const letGo = gate.hold(writes("turn.edit"));
   await phone.queue.edit("And then the second");
   await phone.queue.retype("And then the");
   const place = await phone.keyboard.field();
   const left = await phone.keyboard.watch();
+  // The server says only now that the member has taken it already.
+  letGo();
+  await eventually(async () => assert.match((await phone.queue.editing()).says, /already taken/));
   // One lands under it, sent from her computer and waiting as well; another, of a turn that began long ago, in the middle of what is above.
   await hub.addMessages("touch", [mine("u3", 0, "Something new at the end."), writing("r3", DREW, "", { runId: "run-3", sourceMessageId: "u3", turnQueued: true })]);
   await phone.chat.says("Something new at the end.");

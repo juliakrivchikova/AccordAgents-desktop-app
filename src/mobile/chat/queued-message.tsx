@@ -76,7 +76,8 @@ export const QueueEditor = ({ edit, chat }: { edit: QueueEdit; chat: Chat }): JS
   const stands = editState(edit, withListed(useStore(rows), chat), useStore(queue.state).entries);
   const isDone = stands === "done";
   const isRefused = typeof stands === "object";
-  const isSaving = busy || (edit.saved !== undefined && !isRefused);
+  // Not while a refused edit is let go of: a field that is switched off takes the keyboard away.
+  const isSaving = !isRefused && (busy || edit.saved !== undefined);
 
   useEffect(() => { if (isDone) queueEdit.set(undefined); }, [isDone, queueEdit]);
   useEffect(() => {
