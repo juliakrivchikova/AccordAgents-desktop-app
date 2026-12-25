@@ -31,6 +31,9 @@ export interface Where {
 /** The same place, wherever in it she looks. */
 export const placeKey = (place: Place): string => JSON.stringify({ ...place, messageId: undefined });
 
+/** The chat a place belongs to: the one she reads there. */
+export const chatIdOf = (place: Place): string | undefined => "chatId" in place ? place.chatId : undefined;
+
 /** What a notification leads to; without a chat, the list. */
 export const placesOf = ({ conversationId, messageId, threadRootId }: NoticeTarget): Place[] => {
   if (!conversationId) return [];

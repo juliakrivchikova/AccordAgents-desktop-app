@@ -35,8 +35,8 @@ export interface Phone {
   catalog: Catalog;
   queue: Queue;
   sendLog: SendLog;
-  /** Opens a chat, or none, and takes its mark off. */
-  openChat(conversationId: string | undefined): void;
+  /** The chat that is open now, or none. In front of her it is read; behind Settings only kept as she left it. */
+  openChat(conversationId: string | undefined, isInFront?: boolean): void;
   stop(): void;
 }
 
@@ -60,10 +60,11 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     hubServer: `${pairing.hubId}@${new URL(pairing.hubUrl).origin}`,
     handlesOf: (conversationId, ids) => (chatOf(conversationId)?.members ?? []).filter((member) => ids.includes(member.id)).map((member) => member.handle)
   });
+  let isOpenInFront = true;
   const unread = createUnread({
     database,
     local,
-    reading: () => isVisible() ? data.openId.get() : undefined,
+    reading: () => isOpenInFront && isVisible() ? data.openId.get() : undefined,
     startedHere: (conversationId) => startOf(entries(), conversationId) !== undefined,
     badge: (count) => {
       // Refused without the permission to notify: then there is no number, as she chose.
@@ -112,9 +113,10 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     catalog: createCatalog(server, isVisible),
     queue,
     sendLog,
-    openChat: (conversationId) => {
-      data.open(conversationId);
-      if (conversationId) unread.markRead(conversationId);
+    openChat: (conversationId, isInFront = true) => {
+      isOpenInFront = isInFront;
+      if (conversationId !== data.openId.get()) data.open(conversationId);
+      unread.markRead();
     },
     stop: () => stops.forEach((stop) => stop())
   };

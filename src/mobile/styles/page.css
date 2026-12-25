@@ -38,6 +38,7 @@ body {
 .phone-screen {
   position: absolute;
   inset: 0;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   background: var(--ui-bg);
