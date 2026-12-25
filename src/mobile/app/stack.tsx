@@ -150,9 +150,10 @@ export const Stack = ({ screenOf }: { screenOf: ScreenOf }): JSX.Element => {
   const { roots, above, top, move, leaving } = screens;
   const phone = useContext(PhoneContext);
   // A chat that Settings covers stays as she left it, and one she leaves keeps its words until it is gone.
-  const chatId = [top.place, ...(leaving ? [leaving.place] : []), ...places.slice().reverse()].map(chatIdOf).find(Boolean);
+  const shown = [top.place, ...(leaving ? [leaving.place] : []), ...places.slice().reverse()].find((place) => chatIdOf(place) !== undefined);
+  const [chatId, screen] = shown ? [chatIdOf(shown), placeKey(shown)] : [];
   const isInFront = chatIdOf(top.place) !== undefined;
-  useLayoutEffect(() => phone?.openChat(chatId, isInFront), [phone, chatId, isInFront]);
+  useLayoutEffect(() => phone?.openChat(chatId, isInFront, screen), [phone, chatId, isInFront, screen]);
   const standing = [...roots, ...above, ...(leaving ? [leaving] : [])];
   return (
     <div className="phone-usable">

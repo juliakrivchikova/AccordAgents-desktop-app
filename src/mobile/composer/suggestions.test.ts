@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChatSkillMention } from "../../shared/types";
 import type { Member } from "../protocol/chats";
-import { commandsOffered, membersNamed, skillsStillNamed, tokenAt } from "./suggestions";
+import { commandsOffered, membersNamed, offeredNow, skillsStillNamed, tokenAt } from "./suggestions";
 
 test("a token begins a word and ends at the caret", () => {
   const cases: Array<[string, ReturnType<typeof tokenAt>]> = [
@@ -37,6 +37,27 @@ test("\"/\" offers commands, then saved prompts, then skills", () => {
     commands: [{ id: "compact", label: "/compact", description: "" }, { id: "goal", label: "/goal", description: "" }]
   });
   assert.deepEqual(offers.map(({ title, words }) => [title, words]), [["/compact", "/compact "], ["/goal", "/goal "], ["/standup", "What did you do?"], ["/review", "/review "]]);
+});
+
+test("until the server has answered these letters for these members, only what it would offer them too is under her finger", () => {
+  const suggestions = commandsOffered({
+    commands: [{ id: "compact", label: "/compact", description: "Shorten the conversation" }, { id: "goal", label: "/goal", description: "Keep at it until the goal is met" }],
+    prompts: [], skills: []
+  });
+  const answer = { query: "", audience: "@alex", suggestions };
+  const cases: Array<[string, Parameters<typeof offeredNow>, string]> = [
+    ["the answer to them", [{ query: "", audience: "@alex" }, answer, true], "ready /compact /goal"],
+    ["letters that begin one", [{ query: "Go", audience: "@alex" }, answer, true], "ready /goal"],
+    ["letters that only its description has", [{ query: "the", audience: "@alex" }, answer, true], "asking"],
+    ["another member", [{ query: "", audience: "@bob" }, answer, true], "asking"],
+    ["nothing asked before", [{ query: "", audience: "@alex" }, undefined, true], "asking"],
+    ["no connection", [{ query: "", audience: "@alex" }, answer, false], "unreachable"],
+    ["an answer that failed", [{ query: "", audience: "@alex" }, { ...answer, suggestions: undefined }, true], "unreachable"]
+  ];
+  for (const [name, args, expected] of cases) {
+    const offered = offeredNow(...args);
+    assert.equal([offered.state, ...offered.state === "ready" ? offered.suggestions.map(({ title }) => title) : []].join(" "), expected, name);
+  }
 });
 
 test("a skill goes with the message while its whole name stands in it", () => {

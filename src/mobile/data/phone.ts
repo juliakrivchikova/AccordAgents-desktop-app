@@ -72,8 +72,8 @@ export interface Phone {
   messageAlerts: MessageAlerts;
   /** What Settings shows of her server: her machines, the number of her alert calls. */
   account: Account;
-  /** The chat that is open now, or none. In front of her it is read; behind Settings only kept as she left it. */
-  openChat(conversationId: string | undefined, isInFront?: boolean): void;
+  /** The chat that is open now, or none, and which of its screens. In front of her it is read; behind Settings only kept as she left it. */
+  openChat(conversationId: string | undefined, isInFront?: boolean, screen?: string): void;
   stop(): void;
 }
 
@@ -98,6 +98,7 @@ export const openPhone = async ({ database, local }: { database: Database; local
     handlesOf: (conversationId, ids) => handlesOf(chatOf(conversationId)?.members, ids)
   });
   let isOpenInFront = true;
+  let openScreen: string | undefined;
   const unread = createUnread({
     database,
     local,
@@ -199,10 +200,11 @@ export const openPhone = async ({ database, local }: { database: Database; local
     sendLog,
     messageAlerts,
     account,
-    openChat: (conversationId, isInFront = true) => {
+    openChat: (conversationId, isInFront = true, screen = conversationId) => {
       isOpenInFront = isInFront;
-      if (conversationId !== data.openId.get()) {
-        data.open(conversationId);
+      if (conversationId !== data.openId.get()) data.open(conversationId);
+      if (screen !== openScreen) {
+        openScreen = screen;
         const release = releaseOf(queueEdit.get());
         queueEdit.set(undefined);
         if (release.length > 0) queue.add(release).catch((error: unknown) => release.forEach((entry) => sendLog.note(entry, failureOf(error))));

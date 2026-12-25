@@ -85,6 +85,18 @@ test("SEND-2: while the server is down a message only fades, each failed try is 
   assert.match(line.says, /^Everything you sent has reached your server\. Last failed try .*\d\d:\d\d\.$/);
 }));
 
+test("SEND-2: in a chat this phone has not read yet a message to a member she names is kept, and goes once the server is back", () => withPhone({
+  seed: (hub) => hub.createChat("marks", { title: "Marks", participants: [DREW, member("taylor")], messages: [mine("one", 9, "@taylor hello", [member("taylor")])] })
+}, async ({ phone, hub, gate }) => {
+  const answersAgain = gate.drop(everything);
+  await phone.openChat("Marks", { read: false });
+  await phone.composer.send("@drew are you there?");
+  answersAgain();
+  await phone.putAway();
+  await phone.comeBack();
+  await eventually(async () => assert.deepEqual((await messagesOf(hub, "marks")).at(-1).metadata.deliveryTargets, [DREW.id]));
+}));
+
 test("SEND-3: a message the server refuses says why and is not tried again", () => withPhone({
   seed: (hub) => hub.createChat("marks", { title: "Marks", participants: [DREW] })
 }, async ({ phone, hub, gate }) => {
@@ -300,7 +312,7 @@ test("SEND-8: a queued message is edited where it stands, held by its member's c
   const waitsFor = (id, minutes) => ({ ...running(`q-${id}`, minutes, MAIN, id, { turnQueued: true, runId: `turn-${id}-${MAIN.id}` }) });
   return withPhone({
     async seed(hub) {
-      await hub.createChat("edit", ledByMain("Edit", [], [mine("u1", 3, "Fix the login page", [MAIN]), running("r1", 2, MAIN, "u1"),
+      await hub.createChat("edit", ledByMain("Edit", [DREW], [mine("u1", 3, "Fix the login page", [MAIN]), running("r1", 2, MAIN, "u1"),
         u2, waitsFor("u2", 0.9), mine("u3", 0.8, withPickedElements("Then the tests", picked), [MAIN]), waitsFor("u3", 0.7)]));
       for (const id of ["u1", "u2", "u3"]) await hub.claimTurn("edit", id, MAIN.id);
     }
@@ -348,6 +360,12 @@ test("SEND-8: a queued message is edited where it stands, held by its member's c
     await phone.queue.edit("Then its tests");
     await phone.queue.press("Cancel");
     await eventually(() => assert.equal(edits("cancel").at(-1)?.editId, edits("hold").at(-1).editId, "its member goes on"));
+
+    await phone.queue.edit("Then its tests");
+    await eventually(() => assert.equal(edits("hold").length, edits("cancel").length + 3));
+    await phone.sessions.sheet.open();
+    await phone.sessions.sheet.pick("@drew");
+    await eventually(() => assert.equal(edits("cancel").at(-1).editId, edits("hold").at(-1).editId, "and when she leaves for another session"));
   });
 });
 

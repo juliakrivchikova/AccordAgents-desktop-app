@@ -8,14 +8,14 @@ import { Row } from "../kit/row";
 import { failureOf } from "../protocol/failures";
 import { SettingsGroup } from "./settings-group";
 
-/** What came of her tap on Wake, until the server knows something newer of the machine. */
+/** What came of her tap on Wake, until the server knows something newer of the machine. That an old failure is gone comes of the tap itself. */
 interface Woken {
   says: string;
   asking: boolean;
   machine: HubMachineStatus;
 }
 
-const isNews = (now: HubMachineStatus, then: HubMachineStatus): boolean => now.lastSeenAt !== then.lastSeenAt || now.wakeError !== then.wakeError;
+const isNews = (now: HubMachineStatus, then: HubMachineStatus): boolean => now.lastSeenAt !== then.lastSeenAt || (now.wakeError !== undefined && now.wakeError !== then.wakeError);
 
 const stateOf = ({ waking, wakeError, lastSeenAt }: HubMachineStatus, now: number): string => {
   if (waking) return "Starting… It appears once its runtime connects.";

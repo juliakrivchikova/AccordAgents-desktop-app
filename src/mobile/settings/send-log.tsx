@@ -30,7 +30,9 @@ const useKeptPlace = (list: RefObject<HTMLElement>): void => {
     const scroller = list.current.closest(".phone-scroll")!;
     const rows = [...list.current.children] as HTMLElement[];
     const read = rows.find((row) => (tops.current.get(row) ?? -1) >= scroller.scrollTop);
-    if (read && scroller.scrollTop > 0) scroller.scrollTop += read.offsetTop - tops.current.get(read)!;
+    const moved = read ? read.offsetTop - tops.current.get(read)! : 0;
+    // On iOS any write stops the scrolling.
+    if (moved !== 0 && scroller.scrollTop > 0) scroller.scrollTop += moved;
     tops.current = new Map(rows.map((row) => [row, row.offsetTop]));
   });
 };

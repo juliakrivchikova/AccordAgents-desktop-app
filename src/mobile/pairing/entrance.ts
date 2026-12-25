@@ -113,7 +113,7 @@ export const createEntrance = ({ database, local, nav, phoneName }: { database: 
       if (!invite) return open();
       // Under the question nothing runs: with another server everything of this one is cleared.
       const form = await formInstead();
-      state.set({ at: "question", invite, current: readPairing(local), working: false, form: form && { ...form, link: invite.link } });
+      state.set({ at: "question", invite, current: readPairing(local), working: false, form });
     },
     read: (link) => {
       const now = state.get();

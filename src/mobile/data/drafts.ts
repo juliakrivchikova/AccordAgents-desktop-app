@@ -34,9 +34,13 @@ export interface Draft {
   signInUrl?: string;
   /** Kept until the app is closed: pictures and files are too big to write at every key. */
   files?: PendingFile[];
+  /** More of them are being read, and come here wherever she is by then. */
+  isReading?: boolean;
+  /** Why something she did here did not go, until she takes it away or tries again. */
+  problem?: string;
 }
 
-export type StoredDraft = Omit<Draft, "files" | "secrets" | "signInUrl"> & { key: DraftPlace };
+export type StoredDraft = Omit<Draft, "files" | "isReading" | "problem" | "secrets" | "signInUrl"> & { key: DraftPlace };
 
 export interface Drafts {
   all: ReadableStore<Partial<Record<DraftPlace, Draft>>>;
@@ -49,7 +53,7 @@ export const createDrafts = (database: Database): Drafts & { load(): Promise<voi
   const all = createStore<Partial<Record<DraftPlace, Draft>>>({});
   const write = createWrites<DraftPlace>((places) => database.write(["drafts"], (transaction) => {
     for (const place of places) {
-      const { files: _files, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
+      const { files: _files, isReading: _isReading, problem: _problem, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
       if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
       else transaction.remove("drafts", place);
     }
@@ -65,9 +69,9 @@ export const createDrafts = (database: Database): Drafts & { load(): Promise<voi
     clear: (place, sent) => {
       const now = all.get()[place];
       if (!sent || !now || now === sent) return set(place, undefined);
-      const { text = "", files = [] } = now;
+      const { text = "", files = [], problem: _problem, ...kept } = now;
       const { text: sentText = "", files: sentFiles = [] } = sent;
-      set(place, { ...now, text: text.startsWith(sentText) ? text.slice(sentText.length) : text, files: files.filter((file) => !sentFiles.includes(file)) });
+      set(place, { ...kept, text: text.startsWith(sentText) ? text.slice(sentText.length) : text, files: files.filter((file) => !sentFiles.includes(file)) });
     },
     load: async () => {
       const stored = await database.read(["drafts"], (transaction) => transaction.all("drafts"));

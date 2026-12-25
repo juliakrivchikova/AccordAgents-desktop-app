@@ -9,7 +9,8 @@ const later = { dataBase64: "AA==", mimeType: "image/png", filename: "b.png" };
 for (const { name, sent, since, left } of [
   { name: "nothing since", sent: { text: "one", files: [picture] }, since: {}, left: { text: "", files: [] } },
   { name: "letters and a file added since", sent: { text: "one", files: [picture] }, since: { text: "one two", files: [picture, later] }, left: { text: " two", files: [later] } },
-  { name: "words of their own since", sent: { text: "one" }, since: { text: "two" }, left: { text: "two", files: [] } }
+  { name: "words of their own since", sent: { text: "one" }, since: { text: "two" }, left: { text: "two", files: [] } },
+  { name: "what went wrong before", sent: { text: "one", problem: "Not sent." }, since: { text: "one two" }, left: { text: " two", files: [] } }
 ] satisfies Array<{ name: string; sent: Draft; since: Draft; left: Draft }>) {
   test(`what is sent leaves the field, what she wrote meanwhile stays: ${name}`, () => {
     const drafts = createDrafts(memoryDatabase());
@@ -21,10 +22,10 @@ for (const { name, sent, since, left } of [
   });
 }
 
-test("a secret and the code of a sign-in stay in the field and never reach the disk", async () => {
+test("a secret, the code of a sign-in and what a file is doing stay in the field and never reach the disk", async () => {
   const database = memoryDatabase();
   const drafts = createDrafts(database);
-  const draft: Draft = { picks: { token: { options: [], isOwn: true } }, secrets: { token: { own: "hunter2" } }, signInUrl: "http://localhost:1/callback?code=abc" };
+  const draft: Draft = { picks: { token: { options: [], isOwn: true } }, secrets: { token: { own: "hunter2" } }, signInUrl: "http://localhost:1/callback?code=abc", files: [picture], isReading: true, problem: "This phone could not read it." };
   drafts.change("card:one", draft);
   await settled();
   assert.deepEqual(drafts.all.get()["card:one"], draft);
