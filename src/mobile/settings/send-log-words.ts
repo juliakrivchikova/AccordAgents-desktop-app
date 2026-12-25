@@ -7,7 +7,7 @@ export const thingsHaveNotArrived = (owed: number): string => `${owed === 1 ? "1
 /** What became of all she sent. Where the log names something that went nowhere, no more is said than that nothing waits. */
 export const whatArrived = (entries: readonly QueueEntry[], failures: readonly SendFailure[]): string => {
   const owed = entries.filter(isOwed).length;
-  if (owed > 0) return `${thingsHaveNotArrived(owed)}. It is tried again while the app is open.`;
+  if (owed > 0) return `${thingsHaveNotArrived(owed)}. ${owed === 1 ? "It is" : "They are"} tried again while the app is open.`;
   return failures.some(({ cause, notStarted }) => notStarted || cause === "refused" || cause === "phone") ? "Nothing is waiting to be sent." : "Everything you sent has reached your server.";
 };
 

@@ -56,7 +56,7 @@ const PairingForm = ({ entrance, form: { note, link: tried = "", error } }: { en
         ? <Button onClick={() => setScanning(false)}>Cancel</Button>
         : <Button onClick={scan}><QrCodeIcon />{scanFailed ? "Scan again" : "Scan QR code"}</Button>}
       {scanFailed && <StatusLine tone="danger">{scanFailed}</StatusLine>}
-      <Field label="Pairing link" kind="link" value={link} onChange={(text) => { setScanning(false); setLink(text); }} onEnter={() => read(link)} error={!scanFailed && link === tried ? error : undefined} />
+      <Field label="Pairing link" kind="link" value={link} onChange={(text) => { setScanning(false); setLink(text); }} onEnter={() => read(link)} error={!scanning && !scanFailed && link === tried ? error : undefined} />
       <Button variant="primary" onClick={() => read(link)}>Pair this device</Button>
     </Card>
   );

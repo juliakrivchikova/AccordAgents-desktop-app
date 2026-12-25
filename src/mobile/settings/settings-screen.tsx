@@ -29,7 +29,7 @@ const SendLogRow = (): JSX.Element => {
   const failures = useStore(sendLog.failures);
   const last = failures.reduce((latest, { at }) => at > latest ? at : latest, "");
   const note = failures.length === 0 && entries.every((entry) => !isOwed(entry)) ? "Nothing failed to send." : `${whatArrived(entries, failures)}${last ? ` Last failed try ${timeOfTry(last)}.` : ""}`;
-  return <Row title="Send log" note={note} action={<Button className="me-2" onClick={() => nav.show({ name: "send-log" })}>View</Button>} />;
+  return <Row title="Send log" note={note} action={<Button className="my-2 me-2" onClick={() => nav.show({ name: "send-log" })}>View</Button>} />;
 };
 
 const alertsWords = ({ is, renewal }: AlertsState): string => {
@@ -56,9 +56,9 @@ const alertsAction = ({ is, renewal }: AlertsState, alerts: MessageAlerts): JSX.
   switch (is) {
     case "off":
     case "turning-on":
-      return <Button className="me-2" busy={is === "turning-on" && !failed} onClick={() => void alerts.turnOn()}>{failed ? "Try again" : "Turn on"}</Button>;
+      return <Button className="my-2 me-2" busy={is === "turning-on" && !failed} onClick={() => void alerts.turnOn()}>{failed ? "Try again" : "Turn on"}</Button>;
     case "on":
-      return <Button className="me-2" busy={renewal === "running"} onClick={alerts.reconnect}>Reconnect</Button>;
+      return <Button className="my-2 me-2" busy={renewal === "running"} onClick={alerts.reconnect}>Reconnect</Button>;
     case "denied":
     case "unsupported":
     case "refused":

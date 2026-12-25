@@ -50,7 +50,7 @@ export const Machines = ({ machines }: { machines: readonly HubMachineStatus[] }
         const waking = own?.asking || machine.waking;
         return (
           <Row key={machine.machineId} title={<span dir="auto">{machine.name || "Cloud machine"}</span>} note={<span role="status">{own?.says ?? stateOf(machine, now)}</span>}
-            action={machine.canWake && <Button className="me-2" disabled={waking} onClick={() => void wake(machine)}>{waking ? "Waking…" : "Wake"}</Button>} />
+            action={machine.canWake && <Button className="my-2 me-2" disabled={waking} onClick={() => void wake(machine)}>{waking ? "Waking…" : "Wake"}</Button>} />
         );
       })}
     </SettingsGroup>
