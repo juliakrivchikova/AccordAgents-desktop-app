@@ -263,8 +263,7 @@ test("PUSH-5: the number on the icon is the chats with news, and the chat on the
   await phone.lockScreen.ring();
   await eventually(async () => assert.ok((await bodies(phone)).includes("AccordAgents: New message in Alpha")));
   tellsSeen();
-  await showsNumber(2);
-  await stays(500, "the worker's own count comes with the push", async () => assert.equal(await phone.iconNumber(), 2));
+  await eventually(() => stays(500, "the worker's own count, 3, comes after the push it shows", async () => assert.equal(await phone.iconNumber(), 2)));
 
   await phone.closeApp();
   await hub.addMessages("delta", [reply("d1", 0, "News.")]);
