@@ -41,6 +41,15 @@ test("words being written change their own row alone, and the same words nothing
   assert.equal(rowsOf("c", held, withFrame(live.get(), silent, held), [], at(20))[1]?.content, "Half");
 });
 
+test("words being written stay in their thread, and out of every other chat", () => {
+  const held = page([5], { events: [event(5, { status: "pending", content: "Running...", threadRootId: "root" })] });
+  const words = (conversationId: string) => {
+    const [row] = rowsOf("c", held, { conversationId, events: [event(5, { status: "pending", content: "Half" })], askedAt: at(31) }, [], at(20));
+    return [row?.content, row?.threadRootId];
+  };
+  assert.deepEqual([words("c"), words("another")], [["Half", "root"], ["Running...", "root"]]);
+});
+
 test("a member done compacting is not shown compacting on", () => {
   const compacting = page([5], { events: [event(5, { status: "pending", compacting: true })] });
   const live = withFrame(undefined, { conversationId: "c", events: [event(5, { status: "pending", content: "Half" })], askedAt: at(31) }, compacting);

@@ -38,7 +38,7 @@ export interface ServerData {
   stop(): void;
 }
 
-/** Today's app keeps an open chat that no list names any more among the listed ones, marked so. */
+/** The old app keeps an open chat that no list names any more among the listed ones, marked so. */
 const readKept: Reader<Chat> = (value) => isRecord(value) && value.unlisted === true ? undefined : readChat(value);
 
 const UNREAD: OpenedChat = { newest: IDLE, earlier: IDLE };

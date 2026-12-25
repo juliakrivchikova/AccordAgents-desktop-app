@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { firstTextLine } from "./mainSessionView";
-import { chatReferencePieces, chipEdges, markdownInlinePlainText, parseMarkdownInline } from "./markdownInline";
+import { chipEdges, markdownInlinePlainText, parseMarkdownInline } from "./markdownInline";
 import { mobileSnippet } from "./mobileChatRow";
 import { turnFinishedNotePreview } from "./turnFinishedNote";
 
@@ -21,14 +21,6 @@ test("a reference to a chat is read whole, with a chat's title as its words", ()
   assert.equal(markdownInlinePlainText(`[x] [ ] [a] [Пуши](#chat:${PUSH}), [b] [Документы](#chat:${DOCS})`), "[x] [ ] [a] Пуши, [b] Документы");
   // Without a title it is no reference.
   assert.deepEqual(parseMarkdownInline("Room #chat:matrix.org"), [{ type: "text", text: "Room #chat:matrix.org" }]);
-});
-
-test("bold text on the phone is cut at its references", () => {
-  assert.deepEqual(chatReferencePieces(`Чат [Пуши](#chat:${PUSH}) и [a] [Документы](#chat:${DOCS})`), [
-    { text: "Чат " }, { text: "Пуши", conversationId: PUSH }, { text: " и [a] " }, { text: "Документы", conversationId: DOCS }
-  ]);
-  const example = `пишется \`[title](#chat:${PUSH})\``;
-  assert.deepEqual(chatReferencePieces(example), [{ text: example }]);
 });
 
 test("the marks beside a chip are the ones a line must not leave behind", () => {

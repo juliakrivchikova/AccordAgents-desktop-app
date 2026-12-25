@@ -421,7 +421,8 @@ jobs:
       SITE: ${{ inputs.target == 'build-only' && 'https://release-trial.accordagents-mobile-control-staging.pages.dev' || 'https://mobile.accordagents.com' }}
     steps:
       # A release deploys the phone app from the exact commit it released. The
-      # stable check below needs every branch's history.
+      # stable check below needs every branch's history, and the tests build
+      # the old phone app and the servers of earlier releases from it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target == 'build-only' && github.sha || format('refs/tags/v{0}', needs.release.outputs.version) }}
@@ -437,10 +438,11 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      # The engine of an iPhone, for the one test that Chrome cannot stand in
-      # for. Without it that test fails, it is never skipped.
-      - name: Install Playwright's WebKit
-        run: npx playwright install --with-deps webkit
+      # The engine of an iPhone, and the Chromium in which the tests rehearse
+      # the update and run the app against the servers of earlier releases.
+      # Both in the version package-lock.json names.
+      - name: Install Playwright's WebKit and Chromium
+        run: npx playwright install --with-deps webkit chromium
 
       # Leaves in dist/mobile the build it tested; that one is deployed.
       - name: Build and test the phone app

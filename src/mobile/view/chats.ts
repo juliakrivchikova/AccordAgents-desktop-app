@@ -159,7 +159,7 @@ export const sectionsOf = (listed: readonly ListedChat[], folded: readonly strin
   const next = nextRequest(listed);
   const pinned = listed.filter(({ chat }) => chat.pinned).sort(byPin);
   const recent = filterChats(listed, "all").slice(0, RECENT_CHATS).filter((one) => !one.chat.pinned && one.alerts.length === 0 && one !== next);
-  // No project is called so: these are the names today's app keeps their folds under.
+  // No project is called so: these are the names the old app kept their folds under.
   const above: ChatSection[] = [{ key: "\u0000pinned", kind: "pinned", name: "Pinned", chats: pinned }, { key: "\u0000recents", kind: "recents", name: "Recents", chats: recent }];
   return toldOnce([...above.filter(({ chats }) => chats.length > 0), ...projectsOf(listed)], folded);
 };

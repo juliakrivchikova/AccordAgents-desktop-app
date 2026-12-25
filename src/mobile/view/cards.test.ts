@@ -75,7 +75,9 @@ test("the later of the list and the page says which cards ask, and a list withou
 test("a record stands under its message, unless the turn holds it among its steps", () => {
   const records = recordsOf([card({ id: "own", kind: "choice", status: "answered", sourceMessageId: "m1" }), card({ id: "step", used: {}, status: "answered", sourceMessageId: "m1" }),
     card({ id: "asks", kind: "choice", sourceMessageId: "m1" }), card({ id: "other", kind: "choice", status: "answered", sourceMessageId: "m2" })]);
-  assert.deepEqual(recordsUnder({ id: "m1", workedOrder: [{ card: "step" }] } as unknown as Row, records).map(({ id }) => id), ["own"]);
+  for (const turn of [{ workedOrder: [{ card: "step" }] }, { status: "pending", activityOrder: { pieces: [{ card: "step" }] } }]) {
+    assert.deepEqual(recordsUnder({ id: "m1", ...turn } as unknown as Row, records).map(({ id }) => id), ["own"]);
+  }
 });
 
 const chat = { id: "chat", mainSessionParticipantId: "main", members: [

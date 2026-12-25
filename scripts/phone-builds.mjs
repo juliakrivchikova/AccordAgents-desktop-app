@@ -109,7 +109,7 @@ export async function startPhone({ engine, hub }) {
   return phone;
 }
 
-/** Her taps in today's app. */
+/** Her taps in the old app. */
 export function handsOnToday(app) {
   const seen = (selector) => app.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`, selector);
   const click = async (selector) => {

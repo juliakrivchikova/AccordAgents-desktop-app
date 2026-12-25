@@ -34,7 +34,7 @@ export interface Payloads {
   "turn.stop": TurnName & { rowRunId?: string; memberStop?: true; sendNow?: true; waitingRunId?: string };
   "turn.edit": TurnName & { editId: string; action: "hold" | "save" | "cancel"; content?: string };
   "request.stop": { requestMessageId: string; participantId: string };
-  /** `label`: what she chose, in words; an answer from before 1.11.4, converted by today's app, has none. */
+  /** `label`: what she chose, in words; an answer from before 1.11.4, converted by the old app, has none. */
   "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label?: string };
   "message.remove": { messageId: string };
   "conversation.pin": { pinned: boolean; pinnedAt?: string };

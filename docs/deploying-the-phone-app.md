@@ -26,10 +26,10 @@ the phone can see, because that lands as a *preview* deployment.
 
 Normally nobody runs this by hand: every beta and stable release through the
 GitHub Actions `Release` workflow also builds the phone app from the released
-commit, runs its tests (`npm run test:phone`, WebKit included; a failed one stops
-the deploy), deploys it to the `staging` branch, and checks that
-`mobile.accordagents.com` serves exactly that build (job `Phone app`; secrets
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`).
+commit, runs its tests (`npm run test:phone`, in Chrome and in WebKit, the
+engine of an iPhone; a failed one stops the deploy), deploys it to the `staging`
+branch, and checks that `mobile.accordagents.com` serves exactly that build (job
+`Phone app`; secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`).
 
 A stable release comes from `main`, which can be behind `beta`, so it deploys
 only when that cannot take a newer phone app off the phone
@@ -63,8 +63,9 @@ grep -o 'assets/index-[^"]*\.js' dist/mobile/index.html
 ```
 
 The page names its scripts and styles by what is in them, so the same name is
-the same app. The page itself can differ: the CDN may add to it. The phone takes a new app when the worker's file changes, and the
-build writes a hash of all built files into it: its cache needs no version.
+the same app. The page itself can differ: the CDN may add to it. The phone takes
+a new app when the worker's file changes, and the build writes a hash of all
+built files into it: its cache needs no version.
 
 `ASSET_VERSION` in `src/mobile/service-worker.js` says which phone app that is,
 and a stable release looks for the served one in its own history. Bump it in the

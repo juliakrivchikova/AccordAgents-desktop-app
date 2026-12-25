@@ -102,6 +102,8 @@ test("what only looks like a heading, a table or a quote's end is read for what 
   const rows: [what: string, content: string, blocks: MarkdownBlock[]][] = [
     ["a number sign without a space is text", "#2015 is a number", [text("#2015 is a number")]],
     ["a heading still waiting for its words is text", "Plan:\n### ", [text("Plan:", "### ")]],
+    ["so it is with nothing before it", "##\t", [text("##\t")]],
+    ["and in a quote", "> # ", [{ type: "quote", blocks: [text("# ")] }]],
     ["a row shorter than the header is filled, a longer one is cut", "| a | b | c |\n|---|---|---|\n| 1 | 2 |\n| 1 | 2 | 3 | 4 |", [table(["a", "b", "c"], ["1", "2", ""], ["1", "2", "3"])]],
     ["an escaped pipe stays in its cell", "| a \\| b | c |\n|---|---|", [table(["a | b", "c"])]],
     ["without its row of dashes it is text", "| a | b |\n| c | d |", [text("| a | b |", "| c | d |")]],

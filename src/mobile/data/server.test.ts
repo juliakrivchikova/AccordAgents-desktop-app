@@ -132,7 +132,7 @@ test("an open chat that leaves the list keeps its row beside its page, at rest",
   assert.deepEqual([shown?.title, shown?.running], ["Site", false]);
 });
 
-test("an archived chat that today's app kept beside the list is not in it", () => {
+test("an archived chat that the old app kept beside the list is not in it", () => {
   const { data } = open(memoryLocal({ chatList: [{ ...chat("open"), unlisted: true }, chat("c")] }));
   assert.deepEqual(data.list.get().chats?.map(({ id }) => id), ["c"]);
 });

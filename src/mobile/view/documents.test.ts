@@ -34,6 +34,11 @@ for (const { name, rows, closedOnServer, apart, newest, pinned } of CASES) test(
   assert.deepEqual([Object.keys(documents.apart).sort(), documents.newest?.launchId, documents.pinned?.launchId], [apart, newest, pinned]);
 });
 
+test("a note says who had signed when it was written, and a new version starts over", () => {
+  const { marks } = documentsOf([plan, row(5, "@taylor signed [Plan](#artifact:p) v1 (1/2 signed)"), row(6, "@drew signed [Plan](#artifact:p) v1 (fully approved)"), row(7, "User revised [Plan](#artifact:p) · v2 — shorter")]);
+  assert.deepEqual([marks.r5, marks.r6, marks.r7].map((mark) => [mark?.done, mark?.total, mark?.complete]), [[["taylor"], 2, false], [["taylor", "drew"], 2, true], [[], 2, false]]);
+});
+
 test("an Accord started with a picture is a message, which shows it", () => {
   assert.deepEqual(launchOf(launch)?.members, ["drew", "gera"]);
   assert.equal(launchOf({ ...launch, attachments: [{ id: "i", filename: "a.png", mimeType: "image/png" }] as Row["attachments"] }), undefined);

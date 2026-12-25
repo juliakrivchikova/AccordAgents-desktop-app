@@ -32,7 +32,7 @@ export const SESSIONS_WORK_STATUS_LABELS: Record<SessionsWorkStatus, string> = {
 };
 
 /** Roster states in which a member is still working. */
-export function isMemberWorking(status: ChatParticipantRosterStatus | undefined): boolean {
+function isMemberWorking(status: ChatParticipantRosterStatus | undefined): boolean {
   return status === "running" || status === "compacting" || status === "background";
 }
 
@@ -702,16 +702,9 @@ export function isWaitingMentionApproval(message: Pick<ChatMessage, "id" | "role
     (message.metadata?.pendingMentions ?? []).some((mention) => mention.status === "pending");
 }
 
-/** Members' messages with a card that still waits for the User (a choice,
- *  or whether to bring in the members it mentioned): they stay on the main
- *  timeline although the message is in the member's session. */
-export function openMemberCardMessages(messages: readonly ChatMessage[], index: SessionsViewIndex): ChatMessage[] {
-  return messages.filter((message) =>
-    (isWaitingChoice(message) || isWaitingMentionApproval(message)) && sessionsViewLane(message, index).kind === "member");
-}
-
 /** Members' messages that stand on the main timeline for their card, as well
- *  as in the member's session: one still waiting (openMemberCardMessages) and
+ *  as in the member's session: one still waiting (a choice, or whether to
+ *  bring in the members it mentioned) and
  *  a choice no longer asking, answered in either place (the User,
  *  2026-12-18: «Всё в обоих», every card of a member in both). */
 export function memberCardMessages(messages: readonly ChatMessage[], index: SessionsViewIndex): ChatMessage[] {
@@ -854,13 +847,6 @@ export function sessionsMemberRows(
  *  panel's "Agents · N running" and the count on its icon, desktop and phone. */
 export function sessionsRunningCount(rows: { current: readonly Pick<SessionsMemberRow, "status">[] }): number {
   return rows.current.filter((row) => row.status === "running").length;
-}
-
-/** "N tasks · K running" for a task card that gave several tasks. */
-export function sessionsTaskGroupLabel(statuses: readonly SessionsWorkStatus[]): string {
-  const running = statuses.filter((status) => status === "running").length;
-  const tasks = `${statuses.length} ${statuses.length === 1 ? "task" : "tasks"}`;
-  return running > 0 ? `${tasks} · ${running} running` : tasks;
 }
 
 /** A former member's row (shared/mainSession.ts sessionsFormerMembers): how

@@ -15,9 +15,6 @@ const entrypoints = [
   path.join(rendererRoot, "styles", "app.css"),
   path.join(phoneRoot, "page", "main.tsx"),
   path.join(phoneRoot, "public", "theme.js"),
-  // The phone app is written area by area: a part of its kit that no screen
-  // uses yet is seen here. Goes with the last area.
-  path.join(phoneRoot, "page", "parts.test-helpers.tsx"),
   path.join(phoneRoot, "service-worker.js")
 ];
 const extensions = [".ts", ".tsx", ".js", ".jsx", ".css"];

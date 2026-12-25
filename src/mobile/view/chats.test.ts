@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mobileSnippet } from "../../shared/mobileChatRow";
+import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
@@ -43,6 +43,10 @@ test("Recents are what of the ten latest does not stand above already, and a pro
   assert.deepEqual(Object.keys(names), ["Pinned", "Recents", "site", "api"]);
   assert.deepEqual([names.Pinned, names.Recents, names.site!.length], [["early pin", "late pin"], ["asked before", ...Array.from({ length: 7 }, (_, index) => `n${index}`)], 15]);
   assert.deepEqual(filterChats(list(chats), "waiting").map((one) => one.chat.id), ["asks", "asked before"]);
+});
+
+test("a chat stands under the folder of its project, one without a project under the app's own name", () => {
+  assert.deepEqual([undefined, "/Users/me/site", "C:\\work\\api\\", "/"].map(mobileChatGroupLabel), ["AccordAgents", "site", "api", "AccordAgents"]);
 });
 
 test("pins stand in the order they were made, those without a time last", () => {

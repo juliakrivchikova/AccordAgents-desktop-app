@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChatSkillMention } from "../../shared/types";
 import type { Member } from "../protocol/chats";
-import { membersNamed, skillsStillNamed, tokenAt } from "./suggestions";
+import { commandsOffered, membersNamed, skillsStillNamed, tokenAt } from "./suggestions";
 
 test("a token begins a word and ends at the caret", () => {
   const cases: Array<[string, ReturnType<typeof tokenAt>]> = [
@@ -29,6 +29,14 @@ test("members are offered by any part of their handle or name, and stand in the 
     ["nobody", []]
   ];
   for (const [query, expected] of cases) assert.deepEqual(membersNamed([taylor, assistant], query).map(({ words }) => words), expected, `@${query}`);
+});
+
+test("\"/\" offers commands, then saved prompts, then skills", () => {
+  const offers = commandsOffered({
+    skills: [{ skillId: "s", frontmatterName: "review" } as ChatSkillMention], prompts: [{ id: "p", label: "Standup", trigger: "standup", body: " What did you do? " }],
+    commands: [{ id: "compact", label: "/compact", description: "" }, { id: "goal", label: "/goal", description: "" }]
+  });
+  assert.deepEqual(offers.map(({ title, words }) => [title, words]), [["/compact", "/compact "], ["/goal", "/goal "], ["/standup", "What did you do?"], ["/review", "/review "]]);
 });
 
 test("a skill goes with the message while its whole name stands in it", () => {
