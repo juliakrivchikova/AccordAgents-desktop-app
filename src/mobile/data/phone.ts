@@ -6,10 +6,13 @@ import { createSendLog, type SendLog } from "../queue/send-log";
 import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, signingIdentity } from "../storage/pairing";
+import { openCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { rowsOf, type Row } from "../view/rows";
+import { sessionsOf, type Sessions } from "../view/sessions";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
+import { createFolds, type Folds } from "./folds";
 import { createLive, type Live } from "./live";
 import { createServerData, type ServerData } from "./server";
 import { derive, type ReadableStore } from "./store";
@@ -27,6 +30,9 @@ export interface Phone {
   /** The open chat, also one no list names any more, and its messages. */
   chat: ReadableStore<Chat | undefined>;
   rows: ReadableStore<readonly Row[]>;
+  /** Its main session, the other members and their tasks, as those messages and her open cards tell of them. Undefined for a chat without a main session. */
+  sessions: ReadableStore<Sessions | undefined>;
+  folds: Folds;
   live: Live;
   /** False while nothing the phone tries reaches the server. */
   connected: Sync["connected"];
@@ -93,6 +99,10 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     const id = data.openId.get() ?? "";
     return rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries());
   });
+  const sessions = derive([chat, rows, data.opened, queue.state], () => {
+    const open = chat.get();
+    return open && sessionsOf(open, rows.get(), openCards(data.opened.get()[open.id]?.page?.cards ?? [], entries()));
+  });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
 
@@ -105,6 +115,8 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     chats,
     chat,
     rows,
+    sessions,
+    folds: createFolds(),
     live,
     connected: sync.connected,
     unread,

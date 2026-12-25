@@ -62,7 +62,8 @@ const readTask = shape<MobileTaskItem>({
   targetHandle: or(words, ""),
   prompt: or(words, ""),
   title: or(words, ""),
-  titled: or(yesOrNo, false),
+  // A server from before does not say it.
+  titled: or(yesOrNo, true),
   status: name as Reader<MobileTaskItem["status"]>,
   createdAt: or(moment, "")
 }, {
