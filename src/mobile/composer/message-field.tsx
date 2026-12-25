@@ -100,8 +100,8 @@ export const MessageField = ({ place, chatId, label, action, members, commands, 
           files={files} isReading={isReading} onRemove={(file) => drafts.change(place, { files: held().filter((other) => other !== file) })} />
         <div className="flex flex-wrap items-end">
           <input ref={picker} type="file" multiple hidden onChange={(event) => void attach(event)} />
-          <IconButton icon={PaperclipIcon} label="Attach files" disabled={isReading} onClick={() => picker.current!.click()} />
-          {members && <IconButton icon={AtIcon} label="Mention a member" onClick={mention} />}
+          <IconButton icon={PaperclipIcon} label="Attach files" className="text-ui-text-2" disabled={isReading} onClick={() => picker.current!.click()} />
+          {members && <IconButton icon={AtIcon} label="Mention a member" className="text-ui-text-2" onClick={mention} />}
           <div className={cn("min-w-0 flex-1", action ? "-order-1 basis-full mx-2" : OWN_LINE_WHEN_NARROW)}>
             <GrowingText ref={field} autoComplete="off" aria-label={label} placeholder={label} value={text} autoFocus={autoFocus}
               aria-autocomplete={members || commands ? "list" : undefined} aria-controls={listed && menuId} aria-activedescendant={listed && optionId(menuId, listed.index)}
