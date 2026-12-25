@@ -22,7 +22,7 @@ async function keptOffline() {
   const listeners = {};
   const cache = { addAll: async (files) => { kept.push(...files); }, add: async (file) => { kept.push(file); }, put: async () => undefined };
   const world = vm.createContext({
-    URL, TextEncoder, TextDecoder, crypto, console, setTimeout, clearTimeout, fetch: async () => new Response(""),
+    URL, TextEncoder, TextDecoder, crypto, console, setTimeout, clearTimeout, indexedDB: {}, fetch: async () => new Response(""),
     caches: { open: async () => cache, keys: async () => [] },
     addEventListener: (type, listener) => { listeners[type] = listener; }, skipWaiting: () => undefined,
     location: new URL(`https://phone.test/${WORKER}`), registration: {}, clients: {}

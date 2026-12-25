@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readChatList, readMessage, readNotices, readOpResults, readPage } from "./answers";
+import { readChatList, readMachineStarts, readMessage, readNewChat, readNotices, readOpResults, readPage } from "./answers";
 
 const AT = "2026-12-25T10:00:00.000Z";
 const message = { id: "m1", role: "participant", content: "Done.", status: "done", createdAt: AT };
 const chat = { id: "c1", title: "Site", group: "site", snippet: "Done.", updatedAt: AT, running: false, participants: ["@drew"] };
+const card = { id: "k1", kind: "permission", conversationId: "c1", title: "Use Bash", summary: "Run npm test", options: [{ id: "allow", label: "Allow" }], allowsCustomAnswer: false, allowsCancel: false, status: "pending", createdAt: AT };
+const assistant = { id: "a1", handle: "assistant", roleConfigId: "administrator", kind: "codex-cli" };
 
 const alert = { id: "a1", state: "calling", createdAt: AT, phone: true, callMode: "keypad", calls: [{ attempt: 1, startedAt: AT, status: "ringing" }] };
 const question = { id: "q1", question: "Which store?", options: [{ label: "SQLite" }], multiSelect: false, allowsOther: true };
@@ -17,6 +19,10 @@ const CASES: Array<{ name: string; read: (answer: unknown) => unknown; answer: u
   { name: "a page that says only that there is more", read: readPage, answer: { events: [message], page: { hasMoreBefore: true } }, expected: { events: [message], before: "m1" } },
   { name: "a page in the place of one message", read: readMessage, answer: { events: [message] }, expected: { known: false } },
   { name: "one message the chat no longer has", read: readMessage, answer: { message: "m1", events: [] }, expected: { known: true } },
+  { name: "a card without the fields that came later", read: readPage, answer: { events: [], cards: [card] }, expected: { events: [], cards: [card] } },
+  { name: "what New chat offers, as a computer from before the main session wrote it", read: readNewChat, answer: { options: { assistant } },
+    expected: { options: { assistant, projects: [], members: [] }, roles: {}, machines: {} } },
+  { name: "machines that cannot be removed from the phone", read: readMachineStarts, answer: { requests: [] }, expected: { requests: [] } },
   // A newer one.
   { name: "a role and a state not known here", read: readPage, answer: { events: [{ ...message, role: "observer", status: "paused" }] }, expected: { events: [message] } },
   { name: "a step and a piece of an answer not known here", read: readPage,
@@ -25,6 +31,7 @@ const CASES: Array<{ name: string; read: (answer: unknown) => unknown; answer: u
   { name: "a field not known here", read: readChatList, answer: { chats: [{ ...chat, mood: "good" }] }, expected: [chat] },
   { name: "a notice not known here", read: readNotices, answer: { head: 7, seen: 5, notices: [{ seq: 7, conversationId: "c1", kind: "digest", title: "Site", createdAt: AT }] },
     expected: { head: 7, seen: 5, notices: [{ seq: 7, conversationId: "c1", kind: "reply", title: "Site", body: "", createdAt: AT }] } },
+  { name: "a card of a kind not known here", read: readPage, answer: { events: [], cards: [{ ...card, id: "k0", kind: "poll" }, card] }, expected: { events: [], cards: [card] } },
   // Something broken beside good ones.
   { name: "messages", read: readPage, answer: { events: [null, { ...message, id: "" }, { ...message, id: "m0", content: "  " }, message, "text"] }, expected: { events: [message] } },
   { name: "chats", read: readChatList, answer: { chats: [{ title: "No id" }, chat, { ...chat, id: "c2", updatedAt: 5, running: "yes", participants: [1, "@drew"] }] },
