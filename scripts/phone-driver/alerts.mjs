@@ -1,4 +1,4 @@
-/** An urgent alert in the state it is in, and the notification that a machine waits to be started. A machine's own card is read and answered with `cards`. */
+/** An urgent alert in the state it is in. A machine's own card is read and answered with `cards`. */
 export function alerts(page) {
   page.teach({
     alertCross: (see, card) => see.control({ match: "^(Close|Fold) alert$" }, card)
@@ -27,11 +27,6 @@ export function alerts(page) {
       /** The cross of an alert that needs no "Got it": closes it, or folds one that was opened again. */
       close: (about) => page.tap((see, words) => see.alertCross(see.card(words)), about),
       unfold: (about) => page.tap((see, words) => see.one(".urgent-alert-folded", see.card(words)), about)
-    },
-
-    machines: {
-      /** Taps the notification that a machine waits for its start, while the app is open. */
-      tapNotification: () => page.run(() => { navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "accord-open-machine-starts" } })); })
     }
   };
 }
