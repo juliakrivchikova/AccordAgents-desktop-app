@@ -129,6 +129,7 @@ const Screen = ({ standing, screenOf, top, under, hidden, move, onLeft }: Screen
       aria-label={NAMES[standing.place.kind]}
       className={cn("phone-screen", hidden && "invisible")}
       data-move={move}
+      data-covered={!top || undefined}
       onAnimationEnd={(event) => { if (move === "out" && event.target === event.currentTarget) onLeft(); }}
       {...(active ? {} : { inert: "" })}
     >

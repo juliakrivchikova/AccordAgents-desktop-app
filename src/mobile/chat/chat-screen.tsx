@@ -30,6 +30,9 @@ export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; mes
   const hasSessions = chat?.mainSessionParticipantId !== undefined;
   const menu = hasSessions ? "chat-menu" : "members";
   const target = useThreadOf(open, messageId);
+  const [isPulled, setPulled] = useState(false);
+  if (isPulled && newest.state !== "reading") setPulled(false);
+  const pulled = { ...open, refresh: () => { refresh(); setPulled(true); } };
   const failure = isKnown && newest.state === "failed" && !isUnreached(newest.failure) ? { text: newest.failure.reason, onRetry: refresh } : undefined;
   const unread = <Body>{newest.state === "failed" ? <Empty title="This chat could not be opened" note={newest.failure.reason} action={<Button onClick={refresh}>Try again</Button>} /> : <Loading label="Loading chat" />}</Body>;
   if (!chat) return <><Header title="Chat" />{unread}</>;
@@ -39,10 +42,10 @@ export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; mes
         menu={{ anchor: title, layer: menu }}
         tools={<><SendLogButton /><MembersButton chat={chat} /></>} />
       {!isKnown ? unread : (
-        <Checking on={newest.state === "reading"}>
+        <Checking on={isPulled}>
           {hasSessions
-            ? <SessionsTimeline open={open} chat={chat} messageId={messageId} list={list} />
-            : <ClassicList open={open} chat={chat} landOn={target} list={list} />}
+            ? <SessionsTimeline open={pulled} chat={chat} messageId={messageId} list={list} />
+            : <ClassicList open={pulled} chat={chat} landOn={target} list={list} />}
         </Checking>
       )}
       <Dock>
@@ -98,7 +101,7 @@ const useThreadOf = ({ chat, rows }: OpenChat, messageId: string | undefined): s
 /** So long the strip stays at least: long enough to be read. */
 const CHECKING_SHOWN_MS = 700;
 
-/** Says over the lower edge of the messages that they may not be the latest yet. It moves nothing. */
+/** Says over the lower edge of the messages that they are being read again, because she has pulled them down. It moves nothing, and lies over the last line: a read that starts by itself does not show it. */
 const Checking = ({ on, children }: { on: boolean; children: ReactNode }): JSX.Element => {
   const [isShown, setShown] = useState(false);
   useEffect(() => {

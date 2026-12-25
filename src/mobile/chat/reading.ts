@@ -50,6 +50,8 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
   let place: Place = { at: "end" };
   /** The last position the list was seen at. */
   let known = 0;
+  /** How far down it went then. */
+  let lowest = 0;
   let owed = 0;
   let isTouched = false;
   let isGliding = false;
@@ -58,7 +60,8 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
   /** A pull moves all that stands in the list and scrolls nothing. */
   const edge = (): number => list.getBoundingClientRect().top + pulledBy(rows.parentElement!);
   const topOf = (part: Element): number => part.getBoundingClientRect().top - edge();
-  const left = (): number => list.scrollHeight - list.clientHeight - list.scrollTop;
+  const furthest = (): number => list.scrollHeight - list.clientHeight;
+  const left = (): number => furthest() - list.scrollTop;
   const write = (by: number): void => { list.scrollTop += by; };
 
   const firstSeen = ({ children }: Element): Element | undefined => {
@@ -122,6 +125,7 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
       }
     }
     if (!isMoving) known = list.scrollTop;
+    lowest = furthest();
     tellAway();
   };
   const rest = (): void => {
@@ -149,6 +153,8 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
     // The echo of a write of ours says nothing of her, nor one that the list's own height brought: the rows may have grown since.
     const isStill = Math.abs(list.scrollTop - known) < 1;
     if (isStill && moving === undefined) return;
+    // The keyboard or an attachment has changed the room, and the browser cut the position to it before `sizes` could tell.
+    if (!isTouched && moving === undefined && furthest() !== lowest) return keep();
     move(REST_MS);
     if (isStill || isGliding) return;
     known = list.scrollTop;

@@ -15,7 +15,7 @@ interface ItemProps {
 const Item = ({ icon: Icon, label, current = false, onClick }: ItemProps): JSX.Element => (
   <Button
     variant="text"
-    className={cn("flex-1 px-1 wrap-normal narrow:flex-col narrow:justify-start narrow:gap-0 narrow:py-1 narrow:text-caption narrow:font-medium", current && "text-ui-link")}
+    className={cn("flex-1 px-1 wrap-normal narrow:flex-col narrow:justify-start narrow:gap-0 narrow:py-1 narrow:text-[length:min(var(--text-caption),6cqw)] narrow:leading-[1.45] narrow:font-medium", current && "text-ui-link")}
     aria-current={current ? "page" : undefined}
     onClick={onClick}
   >

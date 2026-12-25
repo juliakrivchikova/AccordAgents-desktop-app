@@ -47,6 +47,12 @@ body {
     background: var(--ui-bg);
   }
 
+  /* Behind another screen a spinner would keep the phone drawing for nobody. Not
+     `paused`: the spinner sets its own start time, and that sets it going again. */
+  .phone-screen[data-covered] .aa-spinner :is(svg, line) {
+    animation: none;
+  }
+
   /* With the keyboard up only this may move under a finger. What stands in it is
      a pixel taller than it, so that it takes the drag even when there is nothing
      to scroll. */
