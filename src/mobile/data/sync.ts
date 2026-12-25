@@ -27,7 +27,7 @@ export const createSync = (deps: {
   unread: Unread;
   isVisible(): boolean;
 }): Sync => {
-  const connected = createStore(true);
+  const connected = createStore(navigator.onLine);
   const outdated = createStore(false);
   let isCurrent = false;
   /** Where in the server's order of changes this phone is. */
@@ -115,6 +115,8 @@ export const createSync = (deps: {
     void deps.unread.adoptWorkers();
   };
 
+  const lose = (): void => connected.set(false);
+
   return {
     connected,
     outdated,
@@ -132,6 +134,7 @@ export const createSync = (deps: {
       document.addEventListener("visibilitychange", comeBack);
       window.addEventListener("pageshow", restored);
       window.addEventListener("online", comeBack);
+      window.addEventListener("offline", lose);
       const stopHearing = onWorkerMessage((message) => {
         if (message.type === "accord-unread-changed") void deps.unread.adoptWorkers();
       });
@@ -143,6 +146,7 @@ export const createSync = (deps: {
         document.removeEventListener("visibilitychange", comeBack);
         window.removeEventListener("pageshow", restored);
         window.removeEventListener("online", comeBack);
+        window.removeEventListener("offline", lose);
       };
     }
   };

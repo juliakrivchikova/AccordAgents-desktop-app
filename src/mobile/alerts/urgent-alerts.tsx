@@ -1,10 +1,10 @@
 import { BellRingingIcon } from "@phosphor-icons/react";
-import { urgentAlertAwaitsGotIt, urgentAlertStatus } from "../../shared/urgentAlerts";
+import { urgentAlertStatus } from "../../shared/urgentAlerts";
 import { useNav, usePhone } from "../app/nav";
 import { useStore } from "../data/store";
 import { Row } from "../kit/row";
 import type { Chat } from "../protocol/chats";
-import { openAlerts, waitingAlerts, withClosedAlerts, type AlertEvent } from "../view/alerts";
+import { openAlerts, placeOfAlert, waitingAlerts, withClosedAlerts, type AlertEvent } from "../view/alerts";
 import { AlertCard } from "./alert-card";
 import { useTimeUntil } from "./time-until";
 
@@ -51,8 +51,7 @@ const ChatAlert = ({ chat, event }: { chat: Chat; event: AlertEvent }): JSX.Elem
         </span>
       )}
       title={<span dir="auto" className="line-clamp-1 narrow:line-clamp-2">{chat.title}</span>}
-      // One that waits stands above the composer, not among the messages.
-      onClick={() => nav.go({ kind: "chat", chatId: chat.id, ...(urgentAlertAwaitsGotIt(event.urgentAlert) ? {} : { messageId: event.id }) })}
+      onClick={() => nav.go(placeOfAlert(chat.id, event))}
     />
   );
 };

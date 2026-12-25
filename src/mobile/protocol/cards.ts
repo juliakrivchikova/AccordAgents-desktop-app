@@ -1,9 +1,23 @@
 import type { MobileControlCard } from "../../shared/mobileControlCards";
-import type { ChatChoiceOption } from "../../shared/types";
-import { asSent, count, isRecord, list, moment, name, oneOf, or, shape, words, yes, yesOrNo } from "./read";
+import type { ChatChoiceOption, ChatUserQuestion, ChatUserQuestionOption } from "../../shared/types";
+import { asSent, count, list, moment, name, oneOf, or, shape, words, yes, yesOrNo, type Reader } from "./read";
 
 /** A card a member waits on, or one she answered. */
 export type Card = MobileControlCard;
+
+const readQuestion = shape<ChatUserQuestion>({
+  id: name,
+  question: words,
+  options: list(shape<ChatUserQuestionOption>({ label: words }, { description: words })),
+  multiSelect: or(yesOrNo, false),
+  allowsOther: or(yesOrNo, false)
+}, { header: name, secret: yes });
+
+/** They are answered together: with one of them unreadable the card has none. */
+const readQuestions: Reader<ChatUserQuestion[]> = (value) => {
+  const read = list(readQuestion)(value);
+  return Array.isArray(value) && read?.length === value.length ? read : undefined;
+};
 
 /** A kind this app does not know has no buttons it could draw, so the card is left out: the chat still says it waits. */
 export const readCard = shape<Card>({
@@ -45,7 +59,7 @@ export const readCard = shape<Card>({
     feedbackOptionId: name,
     feedbackPlaceholder: or(words, "")
   }, {}),
-  questions: (value) => Array.isArray(value) && value.every((question) => isRecord(question) && Array.isArray(question.options)) ? value : undefined,
+  questions: readQuestions,
   used: asSent(),
   usedIcon: oneOf("question", "plan", "terminal", "card")
 });

@@ -8,7 +8,7 @@ import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, serverName, signingIdentity } from "../storage/pairing";
 import { withClosedAlerts } from "../view/alerts";
-import { openCards } from "../view/cards";
+import { cardsOf, openCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
@@ -110,8 +110,14 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   });
   const live = createLive({ server, isVisible, openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
   const alerts = createAlerts(server);
-  const chats = derive([data.list, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries()).map((one) =>
-    one.activity ? { ...one, activity: withClosedAlerts(one.activity, alerts.closed.get()) } : one));
+  const chats = derive([data.list, data.opened, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries()).map((one) => {
+    const page = data.opened.get()[one.id]?.page;
+    return {
+      ...one,
+      ...(one.activity ? { activity: withClosedAlerts(one.activity, alerts.closed.get()) } : {}),
+      ...(page ? { pendingCards: cardsOf(one.id, data.list.get(), page).filter(({ status }) => status === "pending") } : {})
+    };
+  }));
   const chat = derive([data.openId, data.opened, chats, queue.state], () => chatOf(data.openId.get() ?? ""));
   const rows = derive([data.openId, data.opened, live.answers, queue.state, alerts.closed], () => {
     const id = data.openId.get() ?? "";

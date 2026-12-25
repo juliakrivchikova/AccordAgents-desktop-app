@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, CaretDownIcon, GearSixIcon } from "@phosphor-icons/react";
-import { forwardRef, useContext, useImperativeHandle, useRef, type ReactNode, type RefObject } from "react";
+import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -13,14 +13,45 @@ import { homeOf, type LayerName } from "./places";
 const CONNECTED = createStore(true);
 const CURRENT = createStore(false);
 
+/** The last read that failed, for her to read, and how to try it again. */
+export interface FailedRead {
+  text: string;
+  onRetry?: () => void;
+}
+
+/** What keeps her from her server, on one line: the last read that failed, else a lost connection. The first screen also says that the server's program is too old. */
+export const useProblem = (failure?: FailedRead): ReactNode => {
+  const phone = useContext(PhoneContext);
+  const { root } = useContext(ScreenContext);
+  const connected = useStore(phone?.connected ?? CONNECTED);
+  const outdated = useStore(phone?.outdated ?? CURRENT);
+  if (failure) return <StatusLine tone="danger" action={failure.onRetry && { label: "Try again", onClick: failure.onRetry }}><span className="block truncate">{failure.text}</span></StatusLine>;
+  if (!connected) return <StatusLine tone="warning">Not connected</StatusLine>;
+  return root && outdated && <StatusLine tone="warning">Update AccordAgents on your computer</StatusLine>;
+};
+
+const SIGN_MS = 500;
+
+/** While something runs, and a moment longer: a sign that goes at once is not seen. */
+const useLasting = (runs: boolean): boolean => {
+  const [lasts, setLasts] = useState(runs);
+  if (runs && !lasts) setLasts(true);
+  useEffect(() => {
+    if (runs) return;
+    const timer = setTimeout(() => setLasts(false), SIGN_MS);
+    return () => clearTimeout(timer);
+  }, [runs]);
+  return lasts;
+};
+
 interface HeaderProps {
   title: ReactNode;
   /** Before the title: the app's mark. */
   start?: ReactNode;
   /** The second line: a model and a project, a scope. A failure or a lost connection takes its place. */
   detail?: ReactNode;
-  /** The last read that failed, said in place of `detail` on one line: the head keeps its height. */
-  failure?: { text: string; onRetry?: () => void };
+  /** Said in place of `detail` on one line: the head keeps its height. */
+  failure?: FailedRead;
   /** Pass it on a screen that can refresh, true while it does: the mark's place is kept. */
   refreshing?: boolean;
   /** The title is a button and opens this layer: a <Menu> that takes the same `anchor`. */
@@ -38,13 +69,9 @@ export const Header = ({ title, start, detail, failure, refreshing, menu, tools,
   const { root: first } = useContext(ScreenContext);
   const onlyChat = first && homeOf(phone?.pairing).kind === "chat";
   const root = first && !onlyChat;
-  const connected = useStore(phone?.connected ?? CONNECTED);
-  const outdated = useStore(phone?.outdated ?? CURRENT);
   const isMenuOpen = useStore(nav.where, ({ layers }) => layers.some(({ name }) => name === menu?.layer));
-  const problem = failure
-    ? <StatusLine tone="danger" action={failure.onRetry && { label: "Try again", onClick: failure.onRetry }}><span className="block truncate">{failure.text}</span></StatusLine>
-    : !connected ? <StatusLine tone="warning">Not connected</StatusLine>
-    : first && outdated && <StatusLine tone="warning">Update AccordAgents on your computer</StatusLine>;
+  const problem = useProblem(failure);
+  const isRefreshing = useLasting(refreshing === true);
   return (
     <header className="shrink-0 touch-none border-b border-ui-border bg-ui-bg">
       <div className={cn("flex min-h-13 items-center py-1 pe-2 short:min-h-11 short:py-0", root ? "gap-2 ps-4" : "ps-2")}>
@@ -65,7 +92,7 @@ export const Header = ({ title, start, detail, failure, refreshing, menu, tools,
           {problem ? <div className={cn("relative z-1 w-fit max-w-full", root && "min-w-0 flex-[1_1_9em]")}>{problem}</div>
             : detail && <div className="text-caption text-quiet compact:hidden">{detail}</div>}
         </div>
-        {refreshing !== undefined && <span className="mx-2 size-4 shrink-0">{refreshing && <Spinner label="Refreshing" />}</span>}
+        {refreshing !== undefined && <span className="mx-2 grid size-4 shrink-0">{isRefreshing && <Spinner label="Refreshing" />}</span>}
         {tools}
       </div>
       {children}
@@ -88,12 +115,16 @@ export const Body = forwardRef<HTMLDivElement, BodyProps>(({ children, onRefresh
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref, () => scroller.current!, []);
-  usePull(scroller, content, onRefresh);
+  const isRefreshing = useLasting(refreshing === true);
+  usePull(scroller, content, refreshing ? undefined : onRefresh);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {loading && <LoadingBar label={loading} delayMs={FIRST_LOAD_DELAY_MS} />}
       <div ref={scroller} className={cn("phone-scroll flex-1", onRefresh && "overscroll-none")}>
-        <div ref={content} className={cn("phone-scrolled flex flex-col", refreshing && "phone-refreshing")}>{children}</div>
+        <div ref={content} className={cn("phone-scrolled flex flex-col", isRefreshing && "phone-refreshing")}>
+          {onRefresh && <span className="phone-pull"><Spinner /></span>}
+          {children}
+        </div>
       </div>
     </div>
   );

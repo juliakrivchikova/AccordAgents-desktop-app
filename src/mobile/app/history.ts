@@ -52,13 +52,17 @@ const whereIn = (state: unknown): Where | undefined => {
  *
  * The screen changes at once and the browser's entries follow: `history.go`
  * answers later, and a tap must not wait for it.
+ *
+ * `goesOn`: a page that was loaded anew opens what stood on it before, under
+ * the same root.
  */
-export const createNav = (browser: Window, firstRoot: Place): Nav => {
+export const createNav = (browser: Window, firstRoot: Place, goesOn = true): Nav => {
   let root = firstRoot;
   const start = readStart(browser.location.href);
-  const restored = start.places ? undefined : whereIn(browser.history.state);
+  const left = whereIn(browser.history.state);
+  const restored = goesOn && left && !start.places && placeKey(left.places[0]!) === placeKey(root) ? left : undefined;
   const where = createStore<Shown>({ ...restored ?? from(root, start.places ?? []), still: false });
-  let entry = restored ?? upTo(where.get(), 1);
+  let entry = left ?? upTo(where.get(), 1);
   let travelling = false;
 
   const write = (how: "pushState" | "replaceState", next: Where): void => {

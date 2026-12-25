@@ -25,9 +25,9 @@ interface ConversationProps {
   asking?: boolean;
 }
 
-const Asked = ({ listed: { chat, requests, urgent } }: { listed: ListedChat }): JSX.Element => {
-  const labels = [...(urgent ? ["Urgent alert"] : []), ...requests.map((card) => cardLabel(card, namesIn(chat)))];
-  return <span className={urgent ? "text-ui-danger" : "text-ui-warning"}>{labels[0] ?? "Waiting for you"}{labels.length > 1 && ` +${labels.length - 1}`}</span>;
+const Asked = ({ listed: { chat, requests, alerts } }: { listed: ListedChat }): JSX.Element => {
+  const labels = [...alerts.map(() => "Urgent alert"), ...requests.map((card) => cardLabel(card, namesIn(chat)))];
+  return <span className={alerts.length > 0 ? "text-ui-danger" : "text-ui-warning"}>{labels[0] ?? "Waiting for you"}{labels.length > 1 && ` +${labels.length - 1}`}</span>;
 };
 
 const LastWords = ({ chat }: { chat: Chat }): JSX.Element => {
@@ -49,14 +49,14 @@ export const Conversation = ({ listed, now, asking = false }: ConversationProps)
   });
   return (
     <button type="button" onClick={() => enter(listed)} {...hold} className="group mx-1 flex min-w-0 rounded-ui-8 text-start active:bg-ui-row-active">
-      <span className="mt-2 grid h-6 w-8 shrink-0 place-items-center">{signal && <SignalMark signal={signal} />}</span>
+      <span className="mt-2 flex h-lh w-8 shrink-0 items-center justify-center text-row">{signal && <SignalMark signal={signal} />}</span>
       <span className="me-3 min-w-0 flex-1 border-t border-ui-border-subtle py-2 group-first:border-transparent">
         <span className="flex items-baseline gap-2">
           <span dir="auto" className={cn("min-w-0 flex-1 truncate text-row", unread && "font-semibold")}>{chat.title}</span>
           <time dateTime={moved} className="shrink-0 text-caption text-quiet">{shortAge(moved, now)}</time>
         </span>
         <span dir="auto" className="mt-0.5 block truncate text-note text-ui-text-2">{asking ? <Asked listed={listed} /> : <LastWords chat={chat} />}</span>
-        {pinRefused !== undefined && <span className="mt-0.5 block text-note text-ui-danger">Your server did not take the pin. {pinRefused}</span>}
+        {pinRefused && <span className="mt-0.5 block text-note text-ui-danger">{pinRefused}</span>}
       </span>
     </button>
   );
@@ -68,12 +68,16 @@ const Actions = ({ chat }: { chat: Chat }): JSX.Element => {
   // The sheet leaves with the words she tapped, though the chat is pinned by then.
   const [pinned] = useState(chat.pinned === true);
   const [failure, setFailure] = useState<string>();
-  const pin = (): void => void queue.add(pinChat(chat.id, !pinned)).then(nav.close, (error: unknown) => setFailure(failureOf(error).reason));
+  const [busy, setBusy] = useState(false);
+  const pin = (): void => {
+    setBusy(true);
+    queue.add(pinChat(chat.id, !pinned)).then(nav.close, (error: unknown) => setFailure(failureOf(error).reason)).finally(() => setBusy(false));
+  };
   return (
     <Sheet title={chat.title}>
       <div className="flex flex-col gap-2">
         {failure && <StatusLine tone="danger">{failure}</StatusLine>}
-        <Button onClick={pin}>{pinned ? <><PushPinSlashIcon />Unpin</> : <><PushPinIcon />Pin</>}</Button>
+        <Button busy={busy} onClick={pin}>{pinned ? <><PushPinSlashIcon />Unpin</> : <><PushPinIcon />Pin</>}</Button>
         <Button variant="text" onClick={nav.close}>Cancel</Button>
       </div>
     </Sheet>
