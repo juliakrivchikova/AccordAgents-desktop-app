@@ -20,7 +20,7 @@ interface LayerProps {
  */
 export const Layer = ({ name, children }: LayerProps): JSX.Element => {
   const nav = useNav();
-  const { top } = useContext(ScreenContext);
+  const { top, cover } = useContext(ScreenContext);
   const { layers, still } = useStore(nav.where);
   const open = top && layers.some((layer) => layer.name === name);
   // It leaves with what it showed last.
@@ -30,7 +30,7 @@ export const Layer = ({ name, children }: LayerProps): JSX.Element => {
   const layer = shown[own];
   const step = shown.length - own - 1;
   return (
-    <Overlay open={open} still={still} step={step} onClose={nav.close} onBack={nav.back}>
+    <Overlay open={open} still={still} step={step} cover={cover} onClose={nav.close} onBack={nav.back}>
       <Boundary fallback={(retry) => (
         <Sheet title="Something went wrong">
           <Empty title="This did not open" action={<Button onClick={retry}>Try again</Button>} />

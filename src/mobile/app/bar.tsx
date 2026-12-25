@@ -22,11 +22,11 @@ const Item = ({ icon: Icon, label, current = false, onClick }: ItemProps): JSX.E
   </Button>
 );
 
-/** The way between the root screens. Only they have it. */
+/** The way between the root screens. Only they have it, and not while the keyboard needs the room. */
 export const Bar = ({ current }: { current?: "chats" | "settings" }): JSX.Element => {
   const nav = useNav();
   return (
-    <nav aria-label="Main" className="flex shrink-0 touch-none gap-1 border-t border-ui-border bg-ui-bg px-4 py-2">
+    <nav aria-label="Main" className="flex shrink-0 touch-none gap-1 border-t border-ui-border bg-ui-bg px-4 py-2 keyboard:hidden">
       <Item icon={ChatsIcon} label="Chats" current={current === "chats"} onClick={() => nav.open([], { kind: "chats" })} />
       <Item icon={GearSixIcon} label="Settings" current={current === "settings"} onClick={() => nav.open([], { kind: "settings" })} />
       <Item icon={NotePencilIcon} label="New chat" onClick={() => nav.go({ kind: "new-chat" })} />

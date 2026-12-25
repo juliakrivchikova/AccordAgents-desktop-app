@@ -29,7 +29,7 @@ const upTo = ({ places, layers }: Where, depth: number): Where =>
 
 const sharedDepth = (one: Where, other: Where): number => {
   const others = [...other.places, ...other.layers];
-  const differs = [...one.places, ...one.layers].findIndex((step, index) => JSON.stringify(step) !== JSON.stringify(others[index]));
+  const differs = [...one.places, ...one.layers].findIndex((step, index) => keepSame<unknown>(step, others[index]) !== step);
   return differs < 0 ? depthOf(one) : differs;
 };
 

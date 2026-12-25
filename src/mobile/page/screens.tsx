@@ -16,7 +16,7 @@ const Chats = (): JSX.Element => {
   const nav = useNav();
   return (
     <>
-      <Header title={<span className="flex items-center gap-3"><Logo />Chats</span>} tools={<IconButton icon={MagnifyingGlassIcon} label="Search" onClick={() => nav.go({ kind: "search" })} />} />
+      <Header title={<span className="flex items-center gap-2"><Logo />Chats</span>} tools={<IconButton icon={MagnifyingGlassIcon} label="Search" onClick={() => nav.go({ kind: "search" })} />} />
       <Body><div className="p-4"><Rows><Row title="A chat" onClick={() => nav.go({ kind: "chat", chatId: "example" })} /></Rows></div></Body>
       <Bar current="chats" />
     </>

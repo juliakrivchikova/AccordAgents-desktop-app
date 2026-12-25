@@ -29,7 +29,25 @@ export interface Where {
 }
 
 /** The same place, wherever in it she looks. */
-export const placeKey = (place: Place): string => JSON.stringify({ ...place, messageId: undefined });
+export const placeKey = (place: Place): string => {
+  switch (place.kind) {
+    case "chats":
+    case "search":
+    case "settings":
+    case "new-chat":
+    case "pairing":
+      return place.kind;
+    case "chat":
+    case "accord":
+      return `${place.kind} ${place.chatId}`;
+    case "thread":
+      return `${place.kind} ${place.chatId} ${place.rootId}`;
+    case "session":
+      return `${place.kind} ${place.chatId} ${place.memberId}`;
+    case "document":
+      return `${place.kind} ${place.chatId} ${place.documentId}`;
+  }
+};
 
 /** What a notification leads to; without a chat, the list. */
 export const placesOf = ({ conversationId, messageId, threadRootId }: NoticeTarget): Place[] => {
