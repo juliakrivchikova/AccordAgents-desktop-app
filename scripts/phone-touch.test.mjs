@@ -38,25 +38,30 @@ const arrives = async ({ phone, hub }, message) => {
   await hub.addMessages("touch", [message]);
   await phone.chat.says(message.content);
 };
+/** In a chat with the keyboard away: all of the composer is in sight, and no bar lies over it. */
+const composerIsFree = (phone) => eventually(async () => {
+  assert.equal(await phone.keyboard.field(), undefined, "the keyboard is still up");
+  assert.equal(await phone.fit.composerFree(), true, "something lies over the composer");
+});
 const barIs = (phone, there) => eventually(async () => assert.equal(Boolean(await phone.bar.read()), there, there ? "the bar did not come back" : "the bar still takes the keyboard's room"));
 
-test("TOUCH-1: with the keyboard up the first tap on a card lands, and the bar comes back once it has; Send sends once and puts the keyboard away", () => inChat({
+test("TOUCH-1: with the keyboard up the first tap on a card lands, and the composer is free again once it has; Send sends once and puts the keyboard away", () => inChat({
   messages: [asks("which", 4, "Which one?"), asks("drop", 3, "Drop the old one?"), asks("name", 2, "Which name?")]
 }, async ({ phone, hub }) => {
   const answerTo = (id, expected) => eventually(async () => assert.deepEqual((await hub.card(id)).answer, expected));
-  await barIs(phone, true);
+  await composerIsFree(phone);
 
   // The keyboard is up for the composer: an option, then Submit.
   await phone.composer.type("");
   await barIs(phone, false);
   await phone.cards.pick("Which one?", "Yes");
   await eventually(async () => assert.equal((await phone.cards.read("Which one?")).answers[0].picked, true));
-  await barIs(phone, true);
+  await composerIsFree(phone);
   await phone.composer.type("");
   await barIs(phone, false);
   await phone.cards.submit("Which one?");
   await answerTo("which", { selectedOptionId: "yes" });
-  await barIs(phone, true);
+  await composerIsFree(phone);
 
   // It is up for a field of the card itself: Cancel, and Submit.
   await phone.cards.pick("Drop the old one?", "No");
@@ -64,18 +69,18 @@ test("TOUCH-1: with the keyboard up the first tap on a card lands, and the bar c
   await barIs(phone, false);
   await phone.cards.cancel("Drop the old one?");
   await eventually(async () => assert.equal((await hub.card("drop")).answer?.cancel, true));
-  await barIs(phone, true);
+  await composerIsFree(phone);
   await phone.cards.pick("Which name?", "Write your own answer");
   await phone.cards.write("Which name?", "Your answer", "the third one");
   await barIs(phone, false);
   await phone.cards.submit("Which name?");
   await answerTo("name", { selectedOptionId: "__custom__", customAnswer: "the third one" });
-  await barIs(phone, true);
+  await composerIsFree(phone);
 
   // The composer folds under the finger that is still on Send: the tap must not fall on the field.
   await phone.composer.send("sent with a finger");
   await eventually(() => assert.equal(asked(hub, "message.create").length, 1));
-  await barIs(phone, true);
+  await composerIsFree(phone);
   const { writing, words, button } = await phone.composer.read();
   assert.deepEqual([writing, words, button], [false, "", undefined], "one line again, and the keyboard stays away");
   assert.deepEqual(asked(hub, "message.create").map(({ message }) => message.content), ["sent with a finger"]);
@@ -377,7 +382,7 @@ test("TOUCH-4: with the longest names no screen has to be moved sideways: a chat
   });
 });
 
-test("TOUCH-5: what stands in the composer is left alone while a card above it is answered; a chat found by a search has its bar", () => inChat({
+test("TOUCH-5: what stands in the composer is left alone while a card above it is answered; a chat found by a search has its composer", () => inChat({
   messages: [asks("which", 4, "Which one?", { allowsCustomAnswer: false })]
 }, async ({ phone, hub }) => {
   await phone.composer.type("a draft");
@@ -394,5 +399,5 @@ test("TOUCH-5: what stands in the composer is left alone while a card above it i
   await phone.chats.search("Tou");
   await barIs(phone, false);
   await phone.openChat("Touch");
-  await eventually(async () => assert.deepEqual(await phone.bar.read(), { offers: ["Chats", "Settings", "New chat"], underComposer: true }));
+  await composerIsFree(phone);
 }));

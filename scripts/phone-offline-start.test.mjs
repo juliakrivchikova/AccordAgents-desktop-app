@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pagesSite } from "./phone-driver/site.mjs";
-import { eventually, everything, member, minutesAgo, withPhone } from "./phone-suite.mjs";
+import { FIRST_SCREEN, eventually, everything, member, minutesAgo, withPhone } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const seed = (hub) => hub.createChat("trip", { title: "Trip", participants: [DREW], messages: [
@@ -66,7 +66,7 @@ for (const after of ["it was installed", "an update"]) {
       await hub.quiet();
       await underground(pages, all);
       await phone.reopen();
-      await eventually(async () => assert.equal(await phone.screen(), "new chat"), { timeoutMs: 5_000 });
+      await eventually(async () => assert.equal(await phone.screen(), FIRST_SCREEN), { timeoutMs: 5_000 });
       await phone.openChat("Trip");
     });
   });

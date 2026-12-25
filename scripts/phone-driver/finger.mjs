@@ -2,6 +2,8 @@
 import { anyScreen } from "./anyScreen.mjs";
 
 export function finger(page) {
+  page.teach({ composer: (see) => see.one("#composer-form") });
+
   return {
     ...anyScreen(page),
 

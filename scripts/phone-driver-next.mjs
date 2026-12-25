@@ -7,11 +7,15 @@
  * heading, by the words on the screen; never by a class or a test id. What
  * the app gives no such sign for lacks it for a blind person too.
  */
+import { chat } from "./phone-driver-next/chat.mjs";
+import { chats } from "./phone-driver-next/chats.mjs";
+import { composer } from "./phone-driver-next/composer.mjs";
 import { finger } from "./phone-driver-next/finger.mjs";
 import { launch } from "./phone-driver-next/launch.mjs";
+import { newChat } from "./phone-driver-next/newChat.mjs";
 import { lockScreen } from "./phone-driver/lockScreen.mjs";
 
 export function phoneDriver(page, place) {
   const app = launch(page, place);
-  return Object.assign(app, ...[finger, lockScreen].map((area) => area(page, app)));
+  return Object.assign(app, ...[chats, chat, composer, newChat, finger, lockScreen].map((area) => area(page, app)));
 }

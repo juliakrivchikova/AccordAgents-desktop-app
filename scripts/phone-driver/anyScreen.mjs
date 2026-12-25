@@ -1,8 +1,8 @@
 /**
  * What a finger and an eye find on any screen of any page: the keyboard and
  * the caret, and whether all of a screen can be seen and touched. The drivers
- * of both apps share it, and each teaches `message`, `card` and
- * `waitingCards` for its own page.
+ * of both apps share it, and each teaches `message`, `card`, `waitingCards`
+ * and `composer` for its own page.
  */
 export function anyScreen(page) {
   return {
@@ -52,6 +52,12 @@ export function anyScreen(page) {
         const { scrollWidth } = document.scrollingElement;
         return [...past.map((node) => { const { left, right } = node.getBoundingClientRect(); return about(node, `stands from ${Math.round(left)} to ${Math.round(right)}`); }),
           ...lost.map((node) => about(node, "is cut off")), ...slide.map((node) => about(node, `slides by ${node.scrollWidth - node.clientWidth}`)), ...(scrollWidth > innerWidth ? [`the page is ${scrollWidth} wide`] : [])];
+      }),
+      /** Whether all of the composer is in sight with nothing over it. */
+      composerFree: () => page.run((see) => {
+        const composer = see.composer();
+        const { left, right, top, bottom } = composer.getBoundingClientRect();
+        return top >= 0 && bottom <= innerHeight && [top + 2, (top + bottom) / 2, bottom - 2].every((y) => composer.contains(document.elementFromPoint((left + right) / 2, y)));
       }),
       /** How far from the top of the screen a message stands. */
       place: (words) => page.run((see, text) => see.message(text).getBoundingClientRect().top, words),

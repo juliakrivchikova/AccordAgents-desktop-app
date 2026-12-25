@@ -12,12 +12,17 @@
 import path from "node:path";
 import { mobileRoot, phoneRoot, serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
 import { eventually, startPhoneBrowser } from "./phone-browser.mjs";
+import { layDown, pairedBefore } from "./phone-earlier.mjs";
 
 const next = process.env.PHONE_APP === "next";
 const { phoneDriver } = await import(next ? "./phone-driver-next.mjs" : "./phone-driver.mjs");
 export { phoneDriver };
 /** The built app the scenarios run on. */
 export const appRoot = next ? phoneRoot : mobileRoot;
+/** The screen a paired phone starts on when nothing says where to go. */
+export const FIRST_SCREEN = next ? "chats" : "new chat";
+/** From a fresh start to New chat, which today's app starts on. */
+export const toNewChat = (phone) => (FIRST_SCREEN === "new chat" ? undefined : phone.newChat.open());
 
 export { member } from "./mobile-hub-fixture.mjs";
 export { eventually, stays } from "./phone-browser.mjs";
@@ -114,9 +119,10 @@ export async function withPhone({ seed, paired = true, hub: hubOptions, otherHub
     stops.push(() => browser.stop());
     const phone = phoneDriver(page, { site: site.origin });
     try {
-      await page.startAt(paired ? (await hub.invite()).url(site.origin) : phone.home);
+      if (paired && !phone.pairing.accept) await pairedAlready({ phone, hub, site, page });
+      else await page.startAt(paired ? (await hub.invite()).url(site.origin) : phone.home);
       if (paired) {
-        await phone.pairing.accept();
+        await phone.pairing.accept?.();
         const { length } = await hub.storage.listConversations();
         if (length) await eventually(async () => { if (!(await phone.chats.sections()).length) throw new Error("the chats are not listed yet"); });
       }
@@ -128,6 +134,13 @@ export async function withPhone({ seed, paired = true, hub: hubOptions, otherHub
   } finally {
     for (const stop of stops.reverse()) await stop().catch((error) => console.error("a stop of the phone suite failed:", error));
   }
+}
+
+/** Until the new app has its pairing screen: its phone was paired by an earlier build. */
+async function pairedAlready({ phone, hub, site, page }) {
+  const before = await pairedBefore(hub, { sealed: true });
+  await layDown(page, site, { version: 7, rows: { meta: before.meta }, local: before.local });
+  await phone.relaunch();
 }
 
 async function tellWhatWasSeen(page, error) {

@@ -7,7 +7,7 @@ import test from "node:test";
 import QRCode from "qrcode";
 import { startMobileHub } from "./mobile-hub-fixture.mjs";
 import { heldByPhone, KEY_AS_TEXT, layDown, pairedBefore, pairedByRelay, waitingMessage } from "./phone-earlier.mjs";
-import { asked, eventually, member, minutesAgo, reads, stays, withPhone, writes } from "./phone-suite.mjs";
+import { FIRST_SCREEN, asked, eventually, member, minutesAgo, reads, stays, withPhone, writes } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const ASKS_FOR_A_CODE = /^Scan the code from your computer \(Settings → Device Pairing\) to connect this phone\./;
@@ -403,5 +403,5 @@ test("PAIR-6: pairing with another server from Settings lands on its chats, and 
   await phone.pairing.answer("Replace pairing");
   await lists(phone, "On the other server");
   await stays(1_000, "New chat opens a moment after an ordinary start", async () => assert.equal(await phone.screen(), "chats"));
-  await phone.relaunch("new chat");
+  await phone.relaunch(FIRST_SCREEN);
 }));

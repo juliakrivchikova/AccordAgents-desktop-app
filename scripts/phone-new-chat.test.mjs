@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
-import { eventually, member, minutesAgo, reads, stays, withPhone, writes } from "./phone-suite.mjs";
+import { eventually, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -480,6 +480,7 @@ test("NEW-8: an offer that could not be read is read again by itself and at once
   const tries = (name = "new-chat") => hub.requests.filter(reads(name)).length;
   let answersAgain = gate.drop(reads("new-chat"));
   await phone.relaunch();
+  await toNewChat(phone);
   await cannotReach(phone);
   const failed = await phone.newChat.read();
   assert.doesNotMatch(failed.note, /could not be reached/, "said once");

@@ -1,0 +1,96 @@
+/** The list of chats and its search: sections and rows, pins, pull to refresh. */
+import { eventually } from "../phone-browser.mjs";
+
+export function chats(page, { goToChats, shows, screen }) {
+  page.teach({
+    /** A chat's row in the list and in the search: its title stands before the time, its last words after. */
+    chatRows: (see, root) => see.all("button", root).flatMap((node) => {
+      const time = see.one("time", node);
+      if (!time) return [];
+      const beside = (start) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        range[start ? "setStartAfter" : "setEndBefore"](time);
+        return range.toString().replace(/\s+/g, " ").trim();
+      };
+      const sign = see.one("[role=img], [role=status]", node);
+      return [{ node, title: beside(false), last: beside(true), time: see.words(time), mark: { Running: "running", "Waiting for you": "waiting", Unread: "unread", "Urgent alert": "urgent" }[sign && see.name(sign)] ?? "none" }];
+    }),
+    chatRow: (see, title) => see.chatRows(see.front()).find((row) => row.title === title)?.node,
+    sectionTitle: (see, name) => see.all("button[aria-expanded]", see.front()).find((node) => see.pieces(node)[0] === name)
+  });
+  const openActions = () => page.run((see) => {
+    const sheet = see.layer();
+    return sheet && see.all("button", sheet).map((node) => see.name(node)).filter((name) => !["Close", "Cancel"].includes(name));
+  });
+  const firstRow = () => page.locate((see) => see.chatRows(see.front())[0]?.node);
+
+  return {
+    /** Opens a chat by its title, from wherever the phone is, and waits until it is read or cannot be. `{ read: false }`: only until it is in front. */
+    async openChat(title, { read = true } = {}) {
+      if (await screen() !== "search") await goToChats();
+      await page.tap((see, name) => see.chatRow(name), title);
+      await shows("chat");
+      await eventually(() => page.run((see, name) => {
+        const heading = see.words(see.one("h1", see.front()));
+        if (heading !== name) throw new Error(`the chat is headed "${heading}"`);
+      }, title));
+      if (read) await eventually(() => page.run((see) => { if (!see.chatDrawn()) throw new Error("the chat is still being read"); }));
+    },
+    chats: {
+      /** Sections as they stand, each with its rows: `mark` is "running", "waiting", "unread", "urgent" or "none". What was found stands under projects that do not fold. */
+      sections: () => page.run((see) => {
+        const rows = (root) => see.chatRows(root).map(({ node, ...row }) => row);
+        const folding = see.all("button[aria-expanded]", see.front()).map((head) => {
+          const [name, count = ""] = see.pieces(head);
+          const folded = head.getAttribute("aria-expanded") === "false";
+          return { name, folded, count, chats: folded ? [] : rows(document.getElementById(head.getAttribute("aria-controls"))) };
+        });
+        const found = see.all("section", see.front()).map((part) => ({ name: see.words(see.one("h2", part)), folded: false, count: "", chats: rows(part) }));
+        return [...folding, ...found];
+      }),
+      fold: (section) => page.tap((see, name) => see.sectionTitle(name), section),
+      canSearch: () => page.run((see) => Boolean(see.control("Search chats", see.front()))),
+      async search(words) {
+        if (await screen() !== "search") {
+          await page.tap((see) => see.control("Search chats", see.front()));
+          await shows("search");
+        }
+        await page.write(words, (see) => see.field("Search chats", see.front()));
+      },
+      async stopSearching() {
+        await page.tap((see) => see.control("Cancel", see.front()));
+        await shows("chats");
+      },
+      /** What a long press on a chat offers; `act` then takes one, or "Cancel". */
+      async actionsOf(title) {
+        await page.press((see, name) => see.chatRow(name), title);
+        return eventually(async () => {
+          const offers = await openActions();
+          if (!offers) throw new Error("the long press opened nothing");
+          return offers;
+        });
+      },
+      async act(label) {
+        await page.tap((see, name) => see.control(name, see.layer()), label);
+        await eventually(async () => { if (await openActions()) throw new Error(`"${label}" left the sheet open`); });
+      },
+      /** Pulls the list down from its top until it asks for a refresh. */
+      pull: async () => page.touch(await firstRow(), { move: { y: 260 } }),
+      /** A finger put on a chat that moves, and only then rests there: a scroll, however long it lasts. */
+      async drag(title, points) {
+        await page.touch(await page.locate((see, name) => see.chatRow(name), title), { move: { y: points }, restMs: 700 });
+      },
+      /** What a long press opened, by its offers; undefined while nothing is open. */
+      openActions,
+      /** Whether a folded section says that something new is inside. */
+      newsIn: (section) => page.run((see, name) => see.all("[role=img]", see.sectionTitle(name)).some((node) => see.name(node) === "Unread"), section),
+      /** Whether a tap on a section's name would fold or unfold it. */
+      canFold: (section) => page.run((see, name) => Boolean(see.sectionTitle(name)), section),
+      /** What stands where the chats would be, when none is there. */
+      note: () => page.run((see) => (see.chatRows(see.front()).length ? "" : see.words(see.one("h2", see.front())?.parentElement))),
+      /** Whether the list, or the open chat, shows that it is being read again. */
+      refreshing: () => page.run((see) => see.all("[role=status]", see.front()).some((node) => see.name(node) === "Refreshing"))
+    }
+  };
+}
