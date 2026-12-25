@@ -5,6 +5,15 @@
  */
 import { eventually } from "../phone-browser.mjs";
 
+/** A phone slow at drawing: every time it writes under a message costs 25 ms, a long chat drawn anew costs seconds. */
+export const drawSlowly = (page) => page.run(() => {
+  const { get } = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+  Object.defineProperty(Intl.DateTimeFormat.prototype, "format", { configurable: true, get() {
+    const format = get.call(this);
+    return (date) => { for (const end = performance.now() + 25; performance.now() < end;); return format(date); };
+  } });
+});
+
 export function aroundApp(page, { site }) {
   const home = `${site}/`;
   let otherApp;
