@@ -21,7 +21,7 @@ interface RowProps {
   selected?: boolean;
   /** Tapping the row. It gets a chevron unless it is a choice. */
   onClick?: () => void;
-  /** A button of its own at the end of the row, outside the row's own tap. */
+  /** A button of its own at the end of the row, outside the row's own tap. Goes below where it leaves the text no room. */
   action?: ReactNode;
   disabled?: boolean;
 }
@@ -42,9 +42,9 @@ export const Row = ({ title, caption, note, start, value, selected, onClick, act
       {onClick && selected === undefined && <CaretRightIcon size={16} aria-hidden className="shrink-0 text-ui-text-2" />}
     </>
   );
-  const look = cn("flex min-h-11 w-full min-w-0 flex-1 items-center gap-3 p-3 text-start", selected && "bg-ui-select text-ui-select-fg");
+  const look = cn("flex min-h-11 min-w-0 grow basis-[9rem] items-center gap-3 p-3 text-start", selected && "bg-ui-select text-ui-select-fg");
   return (
-    <div className="flex items-center">
+    <div className="flex flex-wrap items-center justify-end">
       {onClick
         ? <button type="button" disabled={disabled} aria-pressed={selected} onClick={onClick} className={cn(look, "active:bg-ui-row-active disabled:text-ui-text-2")}>{content}</button>
         : <div className={look}>{content}</div>}

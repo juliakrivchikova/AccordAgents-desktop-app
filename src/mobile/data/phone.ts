@@ -8,6 +8,7 @@ import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, signingIdentity } from "../storage/pairing";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { rowsOf, type Row } from "../view/rows";
+import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
 import { createLive, type Live } from "./live";
@@ -33,6 +34,7 @@ export interface Phone {
   unread: Unread;
   drafts: Drafts;
   catalog: Catalog;
+  avatars: Avatars;
   queue: Queue;
   sendLog: SendLog;
   /** Opens a chat, or none, and takes its mark off. */
@@ -110,6 +112,7 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     unread,
     drafts,
     catalog: createCatalog(server, isVisible),
+    avatars: createAvatars(server),
     queue,
     sendLog,
     openChat: (conversationId) => {
