@@ -231,6 +231,14 @@ test("SESS-4: what she writes goes to the main session, whoever it names, but fo
     return sent;
   });
   assert.ok(stops.every(({ participantId }) => participantId === MAIN.id), "nobody else's turn");
+  const turnOf = (words, who) => hub.turn(asked(hub, "message.create").find(({ message }) => message.content === words).message.id, who.id);
+  await eventually(async () => {
+    for (const words of ["Plain question", "@drew do this too", "@taylor /compact"]) {
+      const { state, memberStop } = await turnOf(words, MAIN);
+      assert.deepEqual([state, memberStop], ["stopped", true], `${words}: never started, and not taken back by her`);
+    }
+  });
+  assert.equal((await turnOf("@drew /compact", DREW)).state, "requested", "what she asked of another member goes on");
   const { words, button } = await phone.composer.read();
   assert.deepEqual([words, button], ["keep this for later", "send"], "what she typed stays, to be sent");
 }));

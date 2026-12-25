@@ -25,7 +25,8 @@ const WORK_ROWS = [
 const BUILD_ROW = ["shell", "Running npm run build"];
 
 const running = (words = "", metadata = {}) => reply("r1", 0.2, MAIN, words, { runId: "run-main", sourceMessageId: "u1", ...metadata }, "pending");
-const LOGIN = [
+/** Made in the test: its reply has been running for 12 seconds then. */
+const login = () => [
   mine("u0", 30, "What is the rate?"), reply("r0", 29, MAIN, "The rate is 1.08.", { sourceMessageId: "u0", workedMs: 4_000, activityEvents: WORK }),
   mine("u1", 1, "Fix the login page"), running()
 ];
@@ -40,7 +41,7 @@ const inChat = (title, seed, scenario) => withPhone({ seed }, async (suite) => {
 });
 
 test("SESS-9: a running reply is headed by how long it works and shows one line, the step it is at, which a tap opens to every step; done, its steps are one folded line that opens to the same", () => inChat("Work",
-  (hub) => hub.createChat("work", ledByMain("Work", [], LOGIN, CODEX_MAIN)), async ({ phone, hub }) => {
+  (hub) => hub.createChat("work", ledByMain("Work", [], login(), CODEX_MAIN)), async ({ phone, hub }) => {
     const fresh = await eventually(async () => {
       const read = await phone.replies.read();
       assert.match(read.head, /^Working for \d+s$/);
@@ -108,7 +109,7 @@ test("SESS-9: a turn her next message joined goes on: its earlier part folds its
 });
 
 test("SESS-9: in the classic view a running reply says Thinking until its first step, then has the same line, and a step is never taken for its words", () => inChat("Work",
-  (hub) => hub.createChat("work", madeBefore("Work", [], LOGIN, CODEX_MAIN)), async ({ phone, hub }) => {
+  (hub) => hub.createChat("work", madeBefore("Work", [], login(), CODEX_MAIN)), async ({ phone, hub }) => {
     await partsBecome(phone, [["thinking", "Thinking"]]);
     const last = (await phone.chat.messages()).at(-1);
     assert.deepEqual([(await phone.replies.read()).head, last.running], ["", true]);
@@ -172,7 +173,7 @@ test("SESS-9: words and steps stand in the order they came, in either view: step
 });
 
 test("SESS-10: a reply whose turn waits for her answer says so instead of how long it works, and works again once she has answered", () => inChat("Held",
-  (hub) => hub.createChat("held", ledByMain("Held", [], LOGIN)), async ({ phone, hub }) => {
+  (hub) => hub.createChat("held", ledByMain("Held", [], login())), async ({ phone, hub }) => {
     const headed = (head) => eventually(async () => assert.match((await phone.replies.read()).head, head));
     await headed(/^Working for (\d+m )?\d+s$/);
     await hub.raiseApproval("held", {
@@ -229,10 +230,8 @@ test("SESS-11: a card she answered stands in its turn where it was asked, runnin
     });
     const done = [["words", "First text."], ["steps", "Ran 2 shell commands"], ["card", "Pick a color"], ["words", "Second text."], ["steps", "Ran 1 shell command"], ["words", "Done."]];
     await partsBecome(phone, done, "First text.");
-    // In the new app a line that says all its steps did has nothing to open.
-    if (false) await phone.replies.toggle(0, "First text.");
-    await eventually(async () => assert.deepEqual((await phone.replies.folds("First text.")).map(({ open, rows }) => [open, rows.length > 0]), [[false, false], [false, false]]));
-    assert.deepEqual(await partsOf(phone, "First text."), done);
+    assert.deepEqual((await phone.replies.folds("First text.")).map(({ opens }) => opens), [false, false], "a line that says all its steps did has nothing to open");
+    assert.deepEqual((await phone.cards.inChat()).map(({ title }) => title).sort(), ["Pick a color", "Pick a size"], "nor under its reply as well");
   });
 });
 

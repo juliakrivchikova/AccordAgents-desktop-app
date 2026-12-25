@@ -13,6 +13,7 @@ const DREW = member("drew");
 const ASKS_FOR_A_CODE = /^Scan the code from your computer \(Settings → Device Pairing\) to connect this phone\./;
 const PAIRED_THE_OLD_WAY = "This phone was paired the old way. Pair it again from Settings on your computer.";
 const REMOVED = "This phone was removed from your server. Pair it again from your computer.";
+const LOST_ITS_KEY = "This phone has lost its pairing key. Pair it again from your computer.";
 const DOT = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 const mine = (id, minutes, content) => ({ id, role: "user", content, status: "done", createdAt: minutesAgo(minutes) });
@@ -288,6 +289,34 @@ test("PAIR-4: a phone on the build of today opens the new one still paired, what
   assert.deepEqual((await phone.chat.messages()).filter(({ running }) => !running).map(({ words }) => words), ["I need the shell.", "@drew written before the update", "@drew and this picture"], "only what the server has");
   assert.deepEqual(await deviceIds(hub), [before.deviceId], "never paired again");
   assert.equal(enrolled(hub), 1, "nor asked to be");
+}));
+
+test("PAIR-4: a phone whose key is gone from its storage says so in place of its chats, and paired again it has them back", () => withPhone({
+  paired: false, seed: (hub) => chatOn(hub, "Alpha")
+}, async ({ phone, hub, site, page }) => {
+  const before = await pairedBefore(hub, { sealed: true });
+  await layDown(page, site, { version: 7, rows: { meta: before.meta.filter(({ key }) => key === "hub-pairing") }, local: before.local });
+  await phone.relaunch(PAIRING_SCREEN);
+  await eventually(async () => assert.equal(await phone.pairing.note(), LOST_ITS_KEY));
+  await nothingBeside(phone);
+  await phone.pairing.paste((await hub.invite()).url("https://mobile.accordagents.com"));
+  await asks(phone, hostOf(hub));
+  await phone.pairing.accept();
+  await lists(phone, "Alpha");
+}));
+
+test("PAIR-4: a server older than the app works with is said on a paired phone, whose chats stay, and is not paired with", () => withPhone({
+  seed: (hub) => chatOn(hub, "Alpha")
+}, async ({ phone, hub, gate, site }) => {
+  gate.answer(({ path: at }) => at === "/v1/health", { hubId: hub.hubId, protocol: 1 });
+  await phone.relaunch();
+  await eventually(async () => assert.match(await phone.words(), /Update AccordAgents on your computer/));
+  await phone.openChat("Alpha");
+  await phone.pairing.open((await hub.invite()).url(site.origin));
+  await asks(phone, hostOf(hub));
+  await phone.pairing.answer("Pair again");
+  await eventually(async () => assert.match(await phone.words(), /Update AccordAgents on your computer, then pair this phone again\./));
+  assert.equal(enrolled(hub), 1, "its code is not spent");
 }));
 
 /** On a removed phone, by a new code pasted in the app. */
