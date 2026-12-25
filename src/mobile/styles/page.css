@@ -108,6 +108,17 @@ body {
   outline-offset: -4px;
 }
 
+/* In the page until the app draws itself (index.html): seen when that takes long. */
+.phone-loading {
+  padding: calc(env(safe-area-inset-top) + 24px) 24px;
+  visibility: hidden;
+  animation: phone-loading 1ms 10s forwards;
+}
+
+@keyframes phone-loading {
+  to { visibility: visible; }
+}
+
 /* Loops stop, everything else is there at once. An animation still ends, which is how a sheet learns that it may go. */
 @media (prefers-reduced-motion: reduce) {
   *,

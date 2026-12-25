@@ -58,7 +58,7 @@ test("SESS-9: a running reply is headed by how long it works and shows one line,
     await phone.replies.toggle(0);
     await eventually(async () => assert.deepEqual((await phone.replies.folds())[0].rows, WORK_ROWS));
     await works(hub, "work", "", [...WORK, BUILD]);
-    await eventually(async () => assert.deepEqual((await phone.replies.folds())[0], { says: "7 steps", opens: true, open: true, rows: [...WORK_ROWS, BUILD_ROW] }, "it grows while it is open"));
+    await eventually(async () => assert.deepEqual((await phone.replies.folds())[0], { says: BUILD_ROW[1], opens: true, open: true, rows: [...WORK_ROWS, BUILD_ROW] }, "it grows while it is open"));
     await phone.replies.toggle(0);
     await eventually(async () => assert.deepEqual((await phone.replies.folds())[0].rows, []));
 

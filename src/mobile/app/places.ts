@@ -1,5 +1,5 @@
 import type { Pairing } from "../storage/local";
-import type { NoticeTarget } from "../worker/messages";
+import { MACHINE_TAB, type NoticeTarget } from "../worker/messages";
 
 /** Where she can be. An id says which one; `messageId` only where to look in it, `compose` that she writes there at once. */
 export type Place =
@@ -83,6 +83,8 @@ export const readStart = (address: string): { places?: Place[]; address: string 
   const url = new URL(address);
   const [open, message, thread, tab] = START_PARAMETERS.map((name) => url.searchParams.get(name) ?? undefined);
   START_PARAMETERS.forEach((name) => url.searchParams.delete(name));
-  const places = open || tab ? placesOf({ conversationId: open, messageId: message, threadRootId: thread }) : undefined;
+  const places: Place[] | undefined = tab === MACHINE_TAB ? [{ kind: "new-chat" }]
+    : open || tab ? placesOf({ conversationId: open, messageId: message, threadRootId: thread })
+    : undefined;
   return { places, address: url.href };
 };

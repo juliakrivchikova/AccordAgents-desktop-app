@@ -3,9 +3,10 @@ import test from "node:test";
 import { settled } from "../storage/memory.test-helpers";
 import { createNav } from "./history";
 import type { Place, Where } from "./places";
+import { MACHINE_TAB } from "../worker/messages";
 
 /** A tab that was loaded anew: the browser keeps its entries, and stands on the last one. */
-const tabWith = (entries: Array<{ where: Where }>) => {
+const tabWith = (entries: Array<{ where: Where }>, query = "") => {
   const kept: unknown[] = [...entries];
   let at = kept.length - 1;
   let hear: (event: { state: unknown }) => void = () => undefined;
@@ -18,7 +19,7 @@ const tabWith = (entries: Array<{ where: Where }>) => {
       hear({ state: kept[at] });
     })
   };
-  const browser = { location: { href: "https://phone.test/" }, history, addEventListener: (_name: string, listener: typeof hear) => { hear = listener; } };
+  const browser = { location: { href: `https://phone.test/${query}` }, history, addEventListener: (_name: string, listener: typeof hear) => { hear = listener; } };
   return { browser: browser as unknown as Window, back: () => history.go(-1), standsAt: () => at };
 };
 
@@ -47,6 +48,11 @@ for (const { name, root, left, begins } of RELOADS) {
     assert.deepEqual(nav.where.get().places, begins);
   });
 }
+
+test("the notification that a machine waits begins on New chat, over the chats", () => {
+  const nav = createNav(tabWith([], `?tab=${MACHINE_TAB}`).browser, chats, {});
+  assert.deepEqual(nav.where.get().places, [chats, { kind: "new-chat" }]);
+});
 
 test("a way to the place she is at looks elsewhere in it, and puts nothing over it", () => {
   const browser = { location: { href: "https://phone.test/" }, history: { state: null, pushState: () => undefined, replaceState: () => undefined, go: () => undefined }, addEventListener: () => undefined };

@@ -54,6 +54,6 @@ openPage().then(
   (Page) => root.render(<StrictMode><Page /></StrictMode>),
   (error: unknown) => {
     console.error("The phone's own storage did not open.", error);
-    root.render(<DidNotOpen />);
+    root.render(<div className="phone"><div className="phone-usable"><section className="phone-screen"><DidNotOpen /></section></div></div>);
   }
 );

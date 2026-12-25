@@ -1,4 +1,4 @@
-import type { WorkerMessage } from "./messages";
+import { MACHINE_TAB, type WorkerMessage } from "./messages";
 import { onPush, type NotificationData } from "./push";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -67,6 +67,6 @@ const openFrom = async (data: NotificationData | undefined): Promise<void> => {
   }
   const query = new URLSearchParams(conversationId
     ? { open: conversationId, ...(messageId ? { message: messageId } : {}), ...(threadRootId ? { thread: threadRootId } : {}) }
-    : { tab: "chats" });
-  await self.clients.openWindow(data?.action === "machine" ? PAGE : `${PAGE}?${query.toString()}`);
+    : { tab: data?.action === "machine" ? MACHINE_TAB : "chats" });
+  await self.clients.openWindow(`${PAGE}?${query.toString()}`);
 };

@@ -45,8 +45,8 @@ export const ModelSheet = ({ setup, onPick }: ModelSheetProps): JSX.Element => {
 
 const SetupSheet = ({ setup: { provider, parts, plan }, onPick }: ModelSheetProps): JSX.Element => {
   const nav = useNav();
-  const row = ({ name, title, value, note }: LeadPart): JSX.Element => (
-    <Row key={name} caption={title} title={value} note={note} onClick={() => nav.show({ name: "model-picker", id: name })} />
+  const row = ({ name, title, value, note, options }: LeadPart): JSX.Element => (
+    <Row key={name} caption={title} title={value} note={note} onClick={options.some(({ chosen, disabled }) => !chosen && !disabled) ? () => nav.show({ name: "model-picker", id: name }) : undefined} />
   );
   const isPlace = ({ name }: LeadPart): boolean => name === "machine";
   return (

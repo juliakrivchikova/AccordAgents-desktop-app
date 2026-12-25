@@ -8,7 +8,7 @@ import { useRead } from "../data/use-read";
 import { Button } from "../kit/button";
 import { Disclosure } from "../kit/disclosure";
 import { Empty, Loading, StatusLine } from "../kit/status";
-import type { Chat } from "../protocol/chats";
+import { readChat, type Chat } from "../protocol/chats";
 import { isUnreached } from "../protocol/failures";
 import { wordsIn } from "../view/names";
 import { Contributors } from "./contributors";
@@ -22,7 +22,8 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
   const nav = useNav();
   const phone = usePhone();
   const names = useNames();
-  const chat = useStore(phone.chat);
+  // One the list does not name (it is long ago) is known by its id alone.
+  const chat = useStore(phone.chat) ?? readChat({ id: chatId });
   const known = useStore(phone.documents, ({ names }) => names[documentId]);
   // A new rationale leaves no note, but it changes the chat on the server as a noted change does.
   const chatReadAt = useStore(phone.data.opened, (opened) => opened[chatId]?.page?.askedAt);

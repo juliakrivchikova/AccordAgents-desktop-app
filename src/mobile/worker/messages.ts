@@ -5,6 +5,9 @@ export interface NoticeTarget {
   threadRootId?: string;
 }
 
+/** The `tab` in the address of a start from the notification that a machine waits: New chat shows its card. */
+export const MACHINE_TAB = "machine-start";
+
 /**
  * What the push worker tells an open page. The worker takes over pages that
  * have been open since before an update, the old app among them, so these

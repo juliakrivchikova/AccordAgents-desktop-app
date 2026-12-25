@@ -112,11 +112,18 @@ const withMentions = (nodes: readonly MarkdownInlineNode[], mentions: MarkdownPa
     else if (node.type === "mention") run += `@${node.handle}`;
     else {
       flush();
-      read.push("children" in node ? { ...node, children: [...withMentions(node.children, mentions)] } : node);
+      read.push(...("children" in node ? [{ ...node, children: [...withMentions(node.children, mentions)] }] : node.type === "code" ? codeWithMentions(node, mentions) : [node]));
     }
   }
   flush();
   return read;
+};
+
+/** A member's handle in code is the member's chip, between the code around it; the rest of the code stays as written. */
+const codeWithMentions = (node: MarkdownInlineNode & { type: "code" }, mentions: NonNullable<MarkdownParts["mentions"]>): MarkdownInlineNode[] => {
+  const pieces = mentions(node.text);
+  if (!pieces.some(({ handle }) => handle !== undefined)) return [node];
+  return pieces.map(({ handle, text }) => handle !== undefined ? { type: "mention", handle } : { type: text.trim() ? "code" : "text", text });
 };
 
 const isChip = (node: MarkdownInlineNode | undefined, parts: MarkdownParts): boolean =>
@@ -141,7 +148,7 @@ const drawn = (nodes: readonly MarkdownInlineNode[], parts: MarkdownParts): Reac
     const { before, after } = edges[index]!;
     if (node.type === "text") return texts[index];
     if (!("children" in node)) {
-      const piece = pieceOf(node, parts);
+      const piece = parts.piece(node);
       return isChip(node, parts) ? <span key={index} className="chat-chip-line">{before}{piece}{after}</span> : <Fragment key={index}>{piece}</Fragment>;
     }
     const Weight = node.type === "strong" ? "strong" : "em";
@@ -149,13 +156,3 @@ const drawn = (nodes: readonly MarkdownInlineNode[], parts: MarkdownParts): Reac
   });
 };
 
-/** A member's handle in code is the member's chip, between the code around it; the rest of the code stays as written. */
-const pieceOf = (node: MarkdownPiece, parts: MarkdownParts): ReactNode => {
-  const inCode = node.type === "code" ? parts.mentions?.(node.text) : undefined;
-  if (!inCode?.some((piece) => piece.handle !== undefined)) return parts.piece(node);
-  return inCode.map((piece, index) => (
-    <Fragment key={index}>
-      {piece.handle !== undefined ? parts.piece({ type: "mention", handle: piece.handle }) : piece.text.trim() ? <code>{piece.text}</code> : piece.text}
-    </Fragment>
-  ));
-};

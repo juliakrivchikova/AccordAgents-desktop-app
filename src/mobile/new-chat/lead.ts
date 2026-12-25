@@ -143,8 +143,10 @@ const modelPart = ({ provider, hers, start, wanted, home, cli }: Ground): LeadPa
   };
 };
 
-const effortPart = ({ provider, hers, start, wanted, cli }: Ground, model: string | undefined): LeadPart & { id?: ChatReasoningEffort; isKnown: boolean } => {
-  const efforts = provider.models.find(({ id }) => id === model)?.efforts ?? provider.efforts;
+const effortPart = ({ provider, hers, start, wanted, home, cli }: Ground, model: string | undefined): LeadPart & { id?: ChatReasoningEffort; isKnown: boolean } => {
+  // A machine's own default model may take others than the computer's.
+  const runs = model ?? (home ? cli?.model : undefined);
+  const efforts = provider.models.find(({ id }) => id === runs)?.efforts ?? provider.efforts;
   const labelOf = (id: string | undefined): string | undefined => efforts.find((effort) => effort.id === id)?.label;
   const isOwn = model === start.model && wanted.reasoningEffort === start.reasoningEffort;
   const id = labelOf(wanted.reasoningEffort) || isOwn ? wanted.reasoningEffort : undefined;

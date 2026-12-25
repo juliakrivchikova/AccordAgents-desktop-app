@@ -30,8 +30,8 @@ export const offerOnScreen = ({ answer, load }: Offer): OfferOnScreen => {
 
 /**
  * What her computer offers, read as New chat opens, and again when she comes
- * back to one that has lain long. Not once she has begun on it (`isTouched`):
- * nothing changes under her hands.
+ * back to one that has lain long. Once she has begun on it (`isTouched`) it
+ * stays the one she began on: nothing changes under her hands.
  */
 export const useOffer = (isTouched: boolean): OfferOnScreen & { isReading: boolean; readAgain: () => void } => {
   const { catalog } = usePhone();
@@ -39,9 +39,11 @@ export const useOffer = (isTouched: boolean): OfferOnScreen & { isReading: boole
   const [askedAt, setAskedAt] = useState(() => performance.now());
   useEffect(() => catalog.followOffer(), [catalog, askedAt]);
   const { offered, problem } = offerOnScreen(offer);
+  const [begunOn, setBegunOn] = useState<Offered>();
   const isKept = isTouched && offered !== undefined;
+  if (isKept !== (begunOn !== undefined)) setBegunOn(isKept ? offered : undefined);
   useEffect(() => isKept ? undefined : onForeground(() => {
     if (document.visibilityState !== "hidden" && performance.now() - askedAt > FRESH_MS) setAskedAt(performance.now());
   }), [isKept, askedAt]);
-  return { offered, problem, isReading: offer.load.state === "reading", readAgain: () => setAskedAt(performance.now()) };
+  return { offered: offered && (begunOn ?? offered), problem, isReading: offer.load.state === "reading", readAgain: () => setAskedAt(performance.now()) };
 };

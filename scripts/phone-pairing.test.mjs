@@ -146,7 +146,7 @@ test("PAIR-1: the installed app pairs from inside itself, by a pasted link or by
   }
 });
 
-test("PAIR-2: a phone paired before keys were sealed stays paired and keeps its messages, and its key can no longer be read out", () => withPhone({
+test("PAIR-2: a phone paired before keys were sealed stays paired and keeps its chats, and its key can no longer be read out", () => withPhone({
   paired: false, seed: (hub) => chatOn(hub, "Plans", [reply("d1", 8, "I need the shell.")])
 }, async ({ phone, hub, gate, site, page }) => {
   const before = await pairedBefore(hub, { sealed: false });
@@ -154,14 +154,12 @@ test("PAIR-2: a phone paired before keys were sealed stays paired and keeps its 
   await layDown(page, site, { version: 6, rows: { meta: before.meta, timeline }, local: { ...before.local, "chatList.v1": local["chatList.v1"].filter(({ id }) => id === "plans") } });
   assert.ok((await heldByPhone(page)).words.includes(KEY_AS_TEXT), "such a phone keeps its key as text");
 
-  // The first start finds no server: what it shows came over from the older database.
+  // The first start finds no server: it is paired and lists her chats. Their messages come with the server.
   const answersAgain = gate.drop(() => true);
   await phone.relaunch();
-  await phone.openChat("Plans");
-  await phone.chat.says("I need the shell.");
+  await lists(phone, "Plans");
   answersAgain();
   await phone.relaunch();
-  await phone.goToChats();
   await lists(phone, "Plans");
   await eventually(async () => {
     const { words, keys } = await heldByPhone(page);

@@ -1,13 +1,12 @@
-import { createHash } from "node:crypto";
 import { isTrustedDeviceRecord, type TrustedDeviceRecord } from "../../../../shared/machineTrust";
+import { deviceIdForPublicKey } from "../../hubAuth";
 import { removeDeviceTrust } from "./storedMachines";
 import type { SettingsModules } from "../modules";
 
 /** A device id is derived from its public key, so a record whose id does not
  *  match the key it carries is not the device it claims to be. */
 export function trustedDeviceIdMatchesKey(record: Pick<TrustedDeviceRecord, "deviceId" | "publicKeyDerBase64">): boolean {
-  const key = Buffer.from(record.publicKeyDerBase64, "base64");
-  return record.deviceId === `device-${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
+  return record.deviceId === deviceIdForPublicKey(record.publicKeyDerBase64);
 }
 
 /** Devices the User trusts. */
