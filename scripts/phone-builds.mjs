@@ -80,7 +80,8 @@ export async function startPhone({ engine, hub }) {
       if (ready) await app.waitFor(ready, `${address} is up`);
     },
     openToday: () => phone.open("/", "Boolean(globalThis.AccordAgentsMobile)"),
-    openNew: () => phone.open("/", `document.querySelector("#root")?.childElementCount > 0`),
+    // Its page says that it is still loading until the app draws a screen in place of that.
+    openNew: () => phone.open("/", `Boolean(document.querySelector("#root section"))`),
     openHarness: () => phone.open("/harness.html", "Boolean(globalThis.phone)"),
     /** The site serves this build from now on. */
     deploy(next) { deployed = next; },
@@ -152,6 +153,8 @@ export function handsOnToday(app) {
     }),
     /** The list as it stands: which chats, and which of them say something is new. */
     chats: () => app.evaluate(`[...document.querySelectorAll("#chat-list .mobile-chat-row")].map((row) => ({ id: row.dataset.conversationId, title: row.querySelector("strong").textContent, unread: row.dataset.mark === "unread" }))`),
+    /** All that stands in the open chat. */
+    words: () => app.evaluate(`document.getElementById("message-list").innerText`),
     unread: () => app.evaluate("AccordAgentsMobile.loadUnreadConversationIds()"),
     asks: (cardId) => app.evaluate(`Boolean(document.querySelector('[data-card-id="${cardId}"] button:not([aria-expanded])'))`)
   };

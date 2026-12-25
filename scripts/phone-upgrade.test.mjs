@@ -58,12 +58,19 @@ for (const engine of [chromium, webkit]) {
     /** Her messages of a chat on the server, in its order. */
     const hers = async (id) => (await hub.storage.getConversation(id)).messages.filter((message) => message.role === "user").map((message) => message.content);
     const owed = async (hands) => (await hands.entries()).filter((entry) => entry.status === "queued").map((entry) => entry.eventId);
-    const arrived = () => hub.opsRequests.flatMap((request) => request.ops.map((op) => op.opId));
-    /** All of it reached the server, each once. */
+    /** What reached the server, and what it answered. */
+    const arrived = () => hub.opsRequests.flatMap(({ ops, results }) => ops.map(({ opId }) => [opId, results.find((result) => result.opId === opId)?.status]));
+    const takenOnce = (ids) => assert.deepEqual(arrived().filter(([id]) => ids.includes(id)).sort(), [...ids].sort().map((id) => [id, "accepted"]));
+    const sent = [];
+    /** All of it reached the server and was taken, each once. */
     const arrivesOnce = async (ids) => {
-      await until("all of it arrives", () => ids.every((id) => arrived().includes(id)), 45_000);
-      assert.deepEqual(arrived().filter((id) => ids.includes(id)).sort(), [...ids].sort());
+      await until("all of it arrives", () => ids.every((id) => arrived().some(([one]) => one === id)), 45_000);
+      takenOnce(ids);
+      sent.push(...ids);
     };
+    const picturesOf = async (content) => (await hub.storage.getConversation("team")).messages.find((message) => message.content === content).metadata.imageAttachments?.length;
+    const isAllowed = async (id) => { const { state, answer } = await hub.card(id); return state === "answered" && answer.approve; };
+    const isPinned = async (id) => (await hub.storage.getConversation(id)).metadata.pinned;
     /** The marks of the chats she sent nothing to: her own message, gone out while the list was on screen, marks its chat in both apps. */
     const news = async (hands) => (await hands.unread()).filter((id) => ["news", "quiet"].includes(id));
     const chatNamed = async (title) => (await hub.storage.listConversations()).find((chat) => chat.title === title);
@@ -113,10 +120,9 @@ for (const engine of [chromium, webkit]) {
       hub.setGate(undefined);
       await arrivesOnce(left);
       assert.deepEqual(await hers("team"), ["First", "Second, with a picture", "Third, on the old page"]);
-      const { messages } = await hub.storage.getConversation("team");
-      assert.equal(messages.find((message) => message.content === "Second, with a picture").metadata.imageAttachments.length, 1);
-      assert.equal((await hub.card("card-1")).state, "answered");
-      assert.equal((await hub.storage.getConversation("quiet")).metadata.pinned, true);
+      assert.equal(await picturesOf("Second, with a picture"), 1);
+      assert.equal(await isAllowed("card-1"), true);
+      assert.equal(await isPinned("quiet"), true);
       assert.deepEqual(await hers((await chatNamed("Started before the update")).id), ["Started before the update"]);
       await phone.openHarness();
       await now.listed();
@@ -152,6 +158,9 @@ for (const engine of [chromium, webkit]) {
       await phone.openToday();
       assert.deepEqual((await owed(today)).sort(), [...left].sort());
       await until("its list", async () => (await today.chats()).some((chat) => chat.title === "Started in the new app"));
+      await today.openChat("team");
+      await until("the messages it had kept", async () => (await today.words()).includes("Hello from team"));
+      await today.back();
       nothingGoes();
       await today.openChat("team");
       await until("the card she has not answered asks", () => today.asks("card-3"));
@@ -159,6 +168,9 @@ for (const engine of [chromium, webkit]) {
       hub.setGate(undefined);
       await arrivesOnce(left);
       assert.deepEqual((await hers("team")).slice(3), ["Fourth, in the new app", "Fifth, with a picture", "Sixth, on the new page"]);
+      assert.equal(await picturesOf("Fifth, with a picture"), 1);
+      assert.equal(await isAllowed("card-2"), true);
+      assert.equal(await isPinned("news"), true);
       assert.deepEqual(await hers((await chatNamed("Started in the new app")).id), ["Started in the new app"]);
       await hub.quiet();
       assert.deepEqual(await news(today), ["quiet"]);
@@ -177,10 +189,13 @@ for (const engine of [chromium, webkit]) {
       await arrivesOnce(left);
       await phone.updated();
       assert.equal((await hers("team")).at(-1), "Seventh, back in today's app");
+      assert.equal(await isAllowed("card-3"), true);
       await phone.openHarness();
       await now.listed();
       assert.deepEqual(await news(now), ["quiet"]);
       assert.equal((await hub.phones()).length, 1);
+      await hub.quiet();
+      takenOnce(sent);
       assert.deepEqual(phone.faults, []);
     });
   });

@@ -4,10 +4,15 @@ import { member, minutesAgo } from "./phone-suite.mjs";
 export const MAIN = member("main", { id: "p-main", roleConfigId: "main-session" });
 
 export const ledByMain = (title, participants, messages, main = MAIN) => ({ title, participants: [main, ...participants], createdAt: minutesAgo(51), metadata: { mainSessionParticipantId: main.id, chatView: "sessions" }, messages });
+const NAMES_A_MESSAGE = ["sourceMessageId", "triggerMessageId", "replyMessageId"];
 /** The same chat made before main sessions: that member had another role there. Its messages and runs get ids of their own, as in any two chats. */
 export const madeBefore = (title, participants, messages, main = MAIN) => {
-  const own = (metadata) => Object.fromEntries(Object.entries(metadata ?? {}).map(([key, value]) => [key, ["sourceMessageId", "runId"].includes(key) ? `c-${value}` : value]));
-  return { title, participants: [{ ...main, roleConfigId: "administrator" }, ...participants], createdAt: minutesAgo(52), messages: messages.map((message) => ({ ...message, id: `c-${message.id}`, metadata: own(message.metadata) })) };
+  const own = (value) => {
+    if (Array.isArray(value)) return value.map(own);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).map(([key, held]) => [key, key === "runId" || NAMES_A_MESSAGE.includes(key) ? `c-${held}` : own(held)]));
+  };
+  return { title, participants: [{ ...main, roleConfigId: "administrator" }, ...participants], createdAt: minutesAgo(52), messages: messages.map((message) => ({ ...message, id: `c-${message.id}`, metadata: own(message.metadata ?? {}) })) };
 };
 
 export const mine = (id, minutes, content, target = MAIN) => ({ id, role: "user", content, status: "done", createdAt: minutesAgo(minutes), metadata: { deliveryTargets: [target.id] } });

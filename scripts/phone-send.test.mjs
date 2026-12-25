@@ -4,7 +4,9 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { asked, eventually, everything, member, minutesAgo, reads, SLOW_ANSWERS, slowAnswers, stays, withPhone, writes } from "./phone-suite.mjs";
 
-const { withPickedElements } = createRequire(import.meta.url)("../dist/main/shared/pickedElements.js");
+const require = createRequire(import.meta.url);
+const { withPickedElements } = require("../dist/main/shared/pickedElements.js");
+const { hubTurnRunId } = require("../dist/main/shared/hubOps.js");
 const DREW = member("drew");
 const MAIN = member("main", { id: "p-main", roleConfigId: "main-session" });
 const TIME = /^\d\d:\d\d$/;
@@ -19,21 +21,44 @@ const messagesOf = async (hub, chat) => (await hub.storage.getConversation(chat)
 /** What the chat shows of her own messages. */
 const myMessages = async (phone) => (await phone.chat.messages()).filter(({ from }) => from === "me").map(({ words, mark, faded }) => ({ words, mark, faded }));
 const sentPlainly = (words) => (row) => row.words === words && TIME.test(row.mark) && !row.faded;
+/** It is all she has written in this chat: there once, as any message. */
+const standsOnce = async (phone, words, why) => assert.deepEqual((await myMessages(phone)).map((row) => [row.words, sentPlainly(words)(row)]), [[words, true]], why);
+/** What stands under a message of hers, line by line: what it waits for, with what she can do about it. */
+const under = (page, words) => page.run((see, text) => {
+  const row = see.message(text);
+  const lines = [];
+  for (let at = see.one("article", row); at !== row; at = at.parentElement) for (let next = at.nextElementSibling; next; next = next.nextElementSibling) lines.push(see.words(next));
+  return lines.filter((line) => line && line !== "Open its thread");
+}, words);
+const WAITS_TO_GO = ["Waiting to send Stop"];
+const WAITS_FOR_DREW = ["Waiting for your computer to start it… (@drew) Stop"];
+/** Counts the messages the phone draws from now until something she did leaves it: under each it writes a time. */
+const countDrawn = (page) => page.run(() => {
+  const { get } = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+  const { fetch } = globalThis;
+  let hasLeft = false;
+  globalThis.drawnBefore = 0;
+  Object.defineProperty(Intl.DateTimeFormat.prototype, "format", { configurable: true, get() { if (!hasLeft) globalThis.drawnBefore += 1; return get.call(this); } });
+  globalThis.fetch = (...request) => { hasLeft ||= String(request[0].url || request[0]).includes("/v3/ops"); return fetch(...request); };
+});
 
 test("SEND-1: a message sent while another is still going out waits its turn, and drawing a long chat holds neither back", () => withPhone({
   seed: (hub) => hub.createChat("long", { title: "Long chat", participants: [DREW], messages: Array.from({ length: 40 }, (_, index) => (
     index % 2 ? reply(`h${index}`, 60 - index, DREW, `Earlier line ${index}`) : mine(`h${index}`, 60 - index, `Earlier line ${index}`))) })
-}, async ({ phone, hub, gate }) => {
+}, async ({ phone, hub, gate, page }) => {
   await phone.openChat("Long chat");
   await phone.chat.says("Earlier line 39");
   await phone.chat.drawSlowly();
   await phone.composer.type("@drew the first");
+  await countDrawn(page);
   const letThrough = gate.hold(writes());
   const tapped = Date.now();
   await phone.composer.send();
   await eventually(() => assert.equal(asked(hub, "message.create").length, 1));
   const leftAt = hub.requests.find(writes("message.create")).at;
   assert.ok(leftAt - tapped < 1_000, `it left ${leftAt - tapped} ms after the tap`);
+  const drawn = await page.run(() => globalThis.drawnBefore);
+  assert.ok(drawn <= 1, `nothing but the message itself is drawn before it leaves: ${drawn} were`);
 
   await phone.composer.send("@drew the second");
   await eventually(async () => assert.deepEqual((await myMessages(phone)).slice(-2).map(({ words, faded }) => [words, faded]), [["@drew the first", true], ["@drew the second", true]]));
@@ -42,9 +67,9 @@ test("SEND-1: a message sent while another is still going out waits its turn, an
   await eventually(async () => assert.deepEqual((await messagesOf(hub, "long")).slice(-2).map(({ content }) => content), ["@drew the first", "@drew the second"]));
 }));
 
-test("SEND-2: while the server is down a message only fades, each failed try is in the log with its reason, and it is taken once when the server is back", () => withPhone({
+test("SEND-2: while the server is down a message fades and says that it waits, each failed try is in the log with its reason, and it is taken once when the server is back", () => withPhone({
   seed: (hub) => hub.createChat("marks", { title: "Marks", participants: [DREW] })
-}, async ({ phone, hub, gate }) => {
+}, async ({ phone, hub, gate, page }) => {
   await phone.openChat("Marks");
   assert.equal(await phone.sendLog.offered(), undefined, "nothing failed yet");
   const answersAgain = gate.drop(everything);
@@ -52,6 +77,7 @@ test("SEND-2: while the server is down a message only fades, each failed try is 
   await eventually(async () => {
     assert.equal(await phone.chat.connection(), "Not connected");
     assert.deepEqual((await myMessages(phone)).map(({ words, mark, faded }) => [words, TIME.test(mark), faded]), [["@drew are you there?", true, true]]);
+    assert.deepEqual(await under(page, "@drew are you there?"), WAITS_TO_GO);
   });
   const failures = async () => (await phone.sendLog.read()).tries;
   await eventually(async () => assert.match((await failures())[0].count, /^\d+ tries, \d\d:\d\d(–\d\d:\d\d)?$/, "tried again by itself, tries that failed alike in one line"));
@@ -75,7 +101,8 @@ test("SEND-2: while the server is down a message only fades, each failed try is 
   await phone.comeBack();
   await eventually(async () => {
     assert.deepEqual((await messagesOf(hub, "marks")).map(({ content }) => content), ["@drew are you there?"], "one message, however many tries");
-    assert.ok((await myMessages(phone)).every(sentPlainly("@drew are you there?")));
+    await standsOnce(phone, "@drew are you there?");
+    assert.deepEqual(await under(page, "@drew are you there?"), WAITS_FOR_DREW);
     assert.equal(await phone.chat.connection(), "Synced");
     assert.equal(await phone.sendLog.offered(), undefined);
   });
@@ -115,31 +142,34 @@ test("SEND-3: a message the server refuses says why and is not tried again", () 
 
 test("SEND-4: a message is faded until the server takes it, then it is as any message, and says nothing when a member takes it", () => withPhone({
   seed: (hub) => hub.createChat("marks", { title: "Marks", participants: [DREW] })
-}, async ({ phone, hub, gate }) => {
+}, async ({ phone, hub, gate, page }) => {
   await phone.openChat("Marks");
   const letThrough = gate.hold(writes());
   await phone.composer.send("@drew take this");
   await eventually(async () => assert.deepEqual((await myMessages(phone)).map(({ mark, faded }) => [TIME.test(mark), faded]), [[true, true]], "faded, its time and nothing else"));
+  await eventually(async () => assert.deepEqual(await under(page, "@drew take this"), WAITS_TO_GO, "said after a moment"));
   assert.equal(await phone.chat.connection(), "Synced", "a message on its way is not a lost connection");
+  const chatIsRead = gate.hold(reads("timeline"));
   letThrough();
-  const waits = () => phone.chat.message("Waiting for your computer to start it");
-  await eventually(async () => {
-    assert.ok((await myMessages(phone)).every(sentPlainly("@drew take this")));
-    // Today it waits in a row of its member's, in the new app under her message, which names it.
-    if (false) assert.equal((await waits()).who, "@drew");
-    else await phone.chat.says("Waiting for your computer to start it… (@drew)");
+  const waitsForDrew = (why) => eventually(async () => {
+    await standsOnce(phone, "@drew take this", why);
+    assert.deepEqual(await under(page, "@drew take this"), WAITS_FOR_DREW);
   });
+  await waitsForDrew("taken, and there before the server's copy of it is");
+  chatIsRead();
+  await hub.quiet();
+  await waitsForDrew();
   const [{ id }] = await messagesOf(hub, "marks");
   await hub.claimTurn("marks", id, DREW.id);
   await eventually(async () => {
-    await assert.rejects(waits, "it is no longer waited for");
-    assert.ok((await myMessages(phone)).every(sentPlainly("@drew take this")), "her message says nothing new");
+    assert.deepEqual(await under(page, "@drew take this"), [], "it is no longer waited for");
+    await standsOnce(phone, "@drew take this", "her message says nothing new");
   });
 }));
 
 test("SEND-5: Stop before a member's computer took the message keeps it from ever starting; the same words sent twice are two messages", () => withPhone({
   seed: (hub) => hub.createChat("marks", { title: "Marks", participants: [DREW] })
-}, async ({ phone, hub }) => {
+}, async ({ phone, hub, page }) => {
   await phone.openChat("Marks");
   await phone.composer.send("@drew do not start this");
   await eventually(async () => assert.equal((await phone.chat.message("Waiting for your computer to start it")).stop, "Stop"));
@@ -149,7 +179,8 @@ test("SEND-5: Stop before a member's computer took the message keeps it from eve
   const claimed = await hub.claimTurn("marks", id, DREW.id);
   assert.equal(claimed.results[0].claim, "stopped", "her computer, back later, is told not to start it");
   await eventually(async () => {
-    assert.deepEqual((await phone.chat.messages()).map(({ words }) => words), ["@drew do not start this"], "nothing waits any more");
+    assert.deepEqual((await phone.chat.messages()).map(({ words }) => words), ["@drew do not start this"]);
+    assert.deepEqual(await under(page, "@drew do not start this"), [], "nothing waits any more");
     assert.ok((await myMessages(phone)).every(sentPlainly("@drew do not start this")), "and her message is as any other");
   });
 
@@ -271,13 +302,18 @@ test("SEND-6: what she sent and answered while the server took nothing survives 
 });
 
 test("SEND-7: her messages no member has taken yet stand faded in a queue: each can be copied or taken back, and all sent at once", () => withPhone({
-  seed: (hub) => hub.createChat("queued", ledByMain("Queued", [DREW], [
-    mine("u1", 3, "Fix the login page", [MAIN]), running("r1", 2, MAIN, "u1"),
-    mine("u2", 1, "And the signup page", [MAIN]), running("q1", 0.9, MAIN, "u2", { turnQueued: true }),
-    mine("u3", 0.8, "Check the tests", [DREW]), running("d1", 0.7, DREW, "u3"),
-    mine("u4", 0.6, "Both of you: the footer", [MAIN, DREW]), running("q2", 0.5, MAIN, "u4", { turnQueued: true }), running("q3", 0.5, DREW, "u4", { turnQueued: true }),
-    mine("u5", 0.4, "Never mind the header", [MAIN]), running("q4", 0.3, MAIN, "u5", { turnQueued: true })
-  ]))
+  async seed(hub) {
+    const turn = (id, minutes, author, about, metadata) => running(id, minutes, author, about, { runId: hubTurnRunId(about, author.id), ...metadata });
+    await hub.createChat("queued", ledByMain("Queued", [DREW], [
+      mine("u1", 3, "Fix the login page", [MAIN]), turn("r1", 2, MAIN, "u1"),
+      mine("u2", 1, "And the signup page", [MAIN]), turn("q1", 0.9, MAIN, "u2", { turnQueued: true }),
+      mine("u3", 0.8, "Check the tests", [DREW]), turn("d1", 0.7, DREW, "u3"),
+      mine("u4", 0.6, "Both of you: the footer", [MAIN, DREW]), turn("q2", 0.5, MAIN, "u4", { turnQueued: true }), turn("q3", 0.5, DREW, "u4", { turnQueued: true }),
+      mine("u5", 0.4, "Never mind the header", [MAIN]), turn("q4", 0.3, MAIN, "u5", { turnQueued: true })
+    ]));
+    // Their computer has taken them all: the server passes a Send now on to nobody else.
+    for (const [id, who] of [["u1", MAIN], ["u2", MAIN], ["u3", DREW], ["u4", MAIN], ["u4", DREW], ["u5", MAIN]]) await hub.claimTurn("queued", id, who.id);
+  }
 }, async ({ phone, hub }) => {
   await phone.openChat("Queued");
   const queue = ["And the signup page", "Both of you: the footer", "Never mind the header"];
@@ -295,14 +331,20 @@ test("SEND-7: her messages no member has taken yet stand faded in a queue: each 
   await phone.queue.touch("Never mind the header");
   await phone.queue.remove("Never mind the header");
   await eventually(() => assert.deepEqual(asked(hub, "turn.stop").map(({ messageId, participantId }) => [messageId, participantId]), [["u5", MAIN.id]]));
-  // Its member's computer takes it out of the chat. (Today's phone keeps the words on its screen: a fault, so nothing here holds it.)
+  await eventually(async () => assert.ok((await hub.turn("u5", MAIN.id)).stopRequestedAt, "its member's computer is told"));
+  // Its member's computer takes it out of the chat.
   await hub.ops(["q4", "u5"].map((messageId) => ({ opId: hub.nextOpId(), kind: "message.remove", conversationId: "queued", messageId })));
+  await eventually(async () => assert.deepEqual((await phone.chat.messages()).slice(-2).map(({ words }) => words), queue.slice(0, 2), "gone from the chat"));
   await eventually(async () => assert.deepEqual(await phone.queue.sendNowButton(), { says: "Send 2 now", off: false }));
   await phone.queue.sendNow();
   await eventually(async () => {
     assert.deepEqual(new Set(asked(hub, "turn.sendNow").map(({ messageId, participantId }) => `${messageId} ${participantId}`)), new Set([`u1 ${MAIN.id}`, `u3 ${DREW.id}`]), "each member takes them into what it does now");
     assert.equal((await phone.queue.sendNowButton()).off, true, "pressed once");
   });
+  // What the members' computer hears: which turn takes which message in.
+  await eventually(async () => assert.deepEqual(
+    (await hub.phoneOps("turn.stop")).map(({ effect }) => effect.turn).filter((turn) => turn.sendNowRequestedAt).map((turn) => [turn.runId, turn.sendNowWaitingRunId]).sort(),
+    [["u1", "u2", MAIN], ["u1", "u4", MAIN], ["u3", "u4", DREW]].map(([now, waits, who]) => [hubTurnRunId(now, who.id), hubTurnRunId(waits, who.id)]), "every waiting message, by each it is for"));
   assert.equal(asked(hub, "turn.stop").length, 1, "nothing is stopped for good");
 }));
 
