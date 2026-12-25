@@ -1,20 +1,23 @@
 import { ChecksIcon, UsersIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { accordProgressStatus } from "../../shared/accordProgress";
-import { useNav } from "../app/nav";
+import { useNav, usePhone } from "../app/nav";
 import type { Place } from "../app/places";
+import { useStore } from "../data/store";
+import { Button } from "../kit/button";
 import { Disclosure } from "../kit/disclosure";
 import { ProviderMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
 import { Sheet } from "../kit/sheet";
-import { Empty } from "../kit/status";
+import { Empty, Loading } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import type { Accord } from "../view/documents";
-import { inPlace, type SessionRow } from "../view/members";
+import { placesOf, type SessionRow } from "../view/members";
 import { wordsIn } from "../view/names";
+import { isChatRead } from "../view/rows";
 import { StopMember, WorkState, WorkTime } from "./work-state";
 
-interface SessionsSheetProps {
+interface SessionsProps {
   chat: Chat;
   rows: readonly SessionRow[];
   accord?: Accord;
@@ -22,21 +25,38 @@ interface SessionsSheetProps {
 
 const FOLDS = [["previous", "Previous agents"], ["removed", "Removed"]] as const;
 
-/** What works beside the main session: the open Accord, then the agents. */
-export const SessionsSheet = ({ chat, rows, accord }: SessionsSheetProps): JSX.Element => {
+/** What works beside the main session. Before the chat's messages are here nobody knows what an agent does, nor its task. */
+export const SessionsSheet = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
+  const { data, queue } = usePhone();
+  const entries = useStore(queue.state, (state) => state.entries);
+  const opened = useStore(data.opened, (chats) => chats[chat.id]);
+  return (
+    <Sheet title="Sessions">
+      {isChatRead(chat.id, opened?.page, entries) ? <Sessions chat={chat} rows={rows} accord={accord} />
+        : opened?.newest.state === "failed" ? <Empty title="The sessions did not load" note={opened.newest.failure.reason} action={<Button onClick={() => data.readNewest(chat.id)}>Try again</Button>} />
+        : <Loading label="Loading the sessions" />}
+    </Sheet>
+  );
+};
+
+/** The open Accord, then the agents. */
+const Sessions = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
   const nav = useNav();
-  const [opened] = useState(rows);
-  const [unfolded, setUnfolded] = useState<ReadonlyArray<SessionRow["group"]>>([]);
-  const shown = inPlace(opened, rows);
+  const { folds } = usePhone();
+  const unfolded = useStore(folds.opened);
+  const [held, setHeld] = useState(() => placesOf([], rows));
+  const places = placesOf(held, rows);
+  if (places !== held) setHeld(places);
   // From one session to another, Back still leads to the chat.
   const open = (place: Place): void => nav.where.get().places.at(-1)?.kind === "session" ? nav.replace(place) : nav.go(place);
-  const list = (group: SessionRow["group"]): JSX.Element => (
+  const rowsIn = (group: SessionRow["group"]): SessionRow[] => places.filter((place) => place.group === group).flatMap(({ id }) => rows.find((row) => row.id === id) ?? []);
+  const list = (shown: readonly SessionRow[]): JSX.Element => (
     <Rows>
-      {shown.filter((row) => row.group === group).map(({ id, title, provider, status, state, time, stop }) => (
+      {shown.map(({ id, title, provider, status, state, time, stop }) => (
         <Row
           key={id}
           start={provider && <ProviderMark provider={provider} size={16} />}
-          title={title}
+          title={<span dir="auto">{title}</span>}
           note={<WorkState status={status} state={state} />}
           value={time && <WorkTime time={time} />}
           onClick={() => open({ kind: "session", chatId: chat.id, memberId: id })}
@@ -45,27 +65,23 @@ export const SessionsSheet = ({ chat, rows, accord }: SessionsSheetProps): JSX.E
       ))}
     </Rows>
   );
-  const countOf = (group: SessionRow["group"]): number => shown.filter((row) => row.group === group).length;
+  if (rows.length === 0 && !accord) return <Empty icon={UsersIcon} title="No sessions yet" />;
+  const current = rowsIn("current");
   return (
-    <Sheet title="Sessions">
-      {rows.length === 0 && !accord ? <Empty icon={UsersIcon} title="No sessions yet" /> : (
-        <div className="flex flex-col gap-3">
-          {accord && (
-            <Rows>
-              <Row start={<ChecksIcon size={20} aria-hidden />} caption="Accord" title={accord.progress.title} note={wordsIn(chat, accordProgressStatus(accord.progress))} onClick={() => open({ kind: "accord", chatId: chat.id })} />
-            </Rows>
-          )}
-          {countOf("current") > 0 && list("current")}
-          {FOLDS.filter(([group]) => countOf(group) > 0).map(([group, label]) => (
-            <div key={group}>
-              <Disclosure label={<>{label}<span className="text-quiet tabular-nums">{countOf(group)}</span></>} open={unfolded.includes(group)}
-                onToggle={() => setUnfolded(unfolded.includes(group) ? unfolded.filter((other) => other !== group) : [...unfolded, group])}>
-                {list(group)}
-              </Disclosure>
-            </div>
-          ))}
-        </div>
+    <div className="flex flex-col gap-3">
+      {accord && (
+        <Rows>
+          <Row start={<ChecksIcon size={20} aria-hidden />} caption="Accord" title={accord.progress.title} note={wordsIn(chat, accordProgressStatus(accord.progress))} onClick={() => open({ kind: "accord", chatId: chat.id })} />
+        </Rows>
       )}
-    </Sheet>
+      {current.length > 0 && list(current)}
+      {FOLDS.map(([group, label]) => ({ group, label, shown: rowsIn(group), fold: `sessions ${chat.id} ${group}` })).filter(({ shown }) => shown.length > 0).map(({ group, label, shown, fold }) => (
+        <div key={group}>
+          <Disclosure label={<>{label}<span className="text-quiet tabular-nums">{shown.length}</span></>} open={unfolded[fold] === true} onToggle={() => folds.toggle(fold)}>
+            {list(shown)}
+          </Disclosure>
+        </div>
+      ))}
+    </div>
   );
 };

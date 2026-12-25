@@ -1,6 +1,7 @@
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
 import { keepingWords, type LiveAnswers } from "../data/live";
 import { isRunning, type ChatPage } from "../data/page";
+import type { Chat } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
 import { isKind, isOwed, startOf, type OfKind, type QueueEntry } from "../queue/entry";
 import { notYetIn } from "./waiting";
@@ -20,6 +21,24 @@ export type Row = TimelineEvent & { sending?: OfKind<QueueEntry, "message.create
  */
 export const rowsOf = (conversationId: string, page: ChatPage | undefined, live: LiveAnswers | undefined, entries: readonly QueueEntry[]): Row[] =>
   withQueue(withLive(page?.events ?? [], page, live?.conversationId === conversationId ? live : undefined), conversationId, page, entries);
+
+/** Whether the phone holds the messages of a chat. All there is of one started here is what she wrote. */
+export const isChatRead = (conversationId: string, page: ChatPage | undefined, entries: readonly QueueEntry[]): boolean =>
+  page !== undefined || startOf(entries, conversationId) !== undefined;
+
+/**
+ * The rows with what the list of chats knows beside them: the answers that run
+ * above the page, and the end of one that a page kept from before shows
+ * running. An answer that has ended never runs again.
+ */
+export const withListed = (rows: readonly Row[], { activity = [] }: Pick<Chat, "activity">): Row[] => {
+  const held = new Set(rows.map((row) => row.id));
+  const ended = new Map(activity.filter((event) => !isRunning(event)).map((event) => [event.id, event]));
+  return [...activity.filter((event) => !held.has(event.id)), ...rows.map((row) => {
+    const end = isRunning(row) ? ended.get(row.id) : undefined;
+    return end ? { ...row, status: end.status, stopped: end.stopped } : row;
+  })];
+};
 
 const withLive = (events: readonly TimelineEvent[], page: ChatPage | undefined, live: LiveAnswers | undefined): TimelineEvent[] => {
   if (!live || !page) return [...events];
@@ -50,7 +69,7 @@ const overlaid = (event: TimelineEvent, live: TimelineEvent): TimelineEvent => {
 const withQueue = (events: readonly TimelineEvent[], conversationId: string, page: ChatPage | undefined, entries: readonly QueueEntry[]): Row[] => {
   const hers = entries.filter((entry) => entry.conversationId === conversationId);
   // Without a page nothing says what stands around a message the server took long ago; a chat started here has nothing around it.
-  const isWhole = page !== undefined || startOf(entries, conversationId) !== undefined;
+  const isWhole = isChatRead(conversationId, page, entries);
   const pending = hers.filter((entry) => entry.status !== "refused" && (isWhole || isOwed(entry)) && notYetIn(entry, page?.askedAt)).sort((left, right) => left.order - right.order);
   const removed = new Set(pending.flatMap((entry) => isKind(entry, "message.remove") ? entry.payload.messageId : []));
   // One refused long ago stands among the messages of that time, and is not there before they are.

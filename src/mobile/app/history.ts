@@ -62,7 +62,9 @@ export const createNav = (browser: Window, firstRoot: Place): Nav => {
   let travelling = false;
 
   const write = (how: "pushState" | "replaceState", next: Where): void => {
-    browser.history[how]({ where: next }, "");
+    // She writes there as she comes, not when the entry is reached again.
+    const places = next.places.map((place) => place.kind === "chat" && place.compose ? { ...place, compose: undefined } : place);
+    browser.history[how]({ where: { ...next, places } }, "");
     entry = next;
   };
 

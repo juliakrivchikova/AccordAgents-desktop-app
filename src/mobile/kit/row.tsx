@@ -45,7 +45,7 @@ export const Row = ({ title, caption, note, start, value, selected, onClick, act
       {onClick && selected === undefined && <CaretRightIcon size={16} aria-hidden className="shrink-0 text-ui-text-2" />}
     </>
   );
-  const look = cn("flex min-h-11 min-w-0 grow basis-[9rem] items-center gap-3 p-3 text-start", selected && "bg-ui-select text-ui-select-fg");
+  const look = cn("flex min-h-11 min-w-0 grow basis-[min(11.5rem,80%)] items-center gap-3 p-3 text-start", selected && "bg-ui-select text-ui-select-fg");
   return (
     <div className="flex flex-wrap items-center justify-end">
       {onClick

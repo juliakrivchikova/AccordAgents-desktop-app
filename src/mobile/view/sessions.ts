@@ -14,7 +14,7 @@ import type { Chat, Member } from "../protocol/chats";
 import { isKind, type QueueEntry } from "../queue/entry";
 import { messagesOf } from "./message";
 import { namesIn } from "./names";
-import type { Row } from "./rows";
+import { withListed, type Row } from "./rows";
 
 /** Another member of a chat with a main session. Its task names it there. */
 export interface SessionMember {
@@ -56,9 +56,7 @@ export interface Sessions {
 export const sessionsOf = (chat: Chat, rows: readonly Row[], waiting: readonly Card[], apart: Readonly<Record<string, true>> = {}): Sessions | undefined => {
   const mainId = chat.mainSessionParticipantId;
   if (!mainId) return undefined;
-  // The list also names the answers that run above the page.
-  const known = new Set(rows.map((row) => row.id));
-  const all: Row[] = [...(chat.activity ?? []).filter((event) => !known.has(event.id)), ...rows];
+  const all = withListed(rows, chat);
   const plain = messagesOf(all, waiting);
   const statuses = statusesOf(all, plain);
   const messages = withTaskEnds(plain, new Set([...statuses.keys()].filter((id) => statuses.get(id) === "pending")));

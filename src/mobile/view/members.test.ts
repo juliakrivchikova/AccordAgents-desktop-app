@@ -3,7 +3,7 @@ import test from "node:test";
 import type { Chat, Member } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
 import { sendMessage, stopRequest, stopTurn } from "../queue/operations";
-import { inPlace, membersOf, runningCount, stopOf, type ChatMembers, type MemberRow, type SessionRow } from "./members";
+import { memberRowsOf, placesOf, runningCount, sessionRowsOf, stopOf, type MemberRow, type SessionRow } from "./members";
 import { rowsOf, type Row } from "./rows";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
@@ -17,8 +17,8 @@ const asks = (from: string, to: string, minute: number, status: "running" | "ans
   ] }, ...more
 });
 const kept = (entries: ReturnType<typeof stopTurn>, status: QueueEntry["status"]): QueueEntry[] => entries.map((entry) => ({ ...entry, order: 1, status, attempts: 0, updatedAt: at(39), hub: true, ops: 3 }));
-const read = (of: Chat, rows: Row[], entries: QueueEntry[] = []): ChatMembers => membersOf({ chat: of, rows, entries }, NOW);
-const rowOf = (members: ChatMembers, handle: string): MemberRow => (members.rows as MemberRow[]).find((row) => row.member.id === `p-${handle}`)!;
+const read = (of: Chat, rows: Row[], entries: QueueEntry[] = []): MemberRow[] => memberRowsOf({ chat: of, rows, cards: [], entries }, NOW);
+const rowOf = (members: MemberRow[], handle: string): MemberRow => members.find((row) => row.member.id === `p-${handle}`)!;
 
 const TEAM = chat([member("lead"), member("worker"), member("helper")]);
 // The worker was given a task, and waits for the helper before it can answer.
@@ -42,29 +42,37 @@ const LEADS: Array<{ name: string; rows: Row[]; opens: MemberRow["opens"] }> = [
 ];
 for (const { name, rows, opens } of LEADS) test(`a tap on a member leads to ${name}`, () => assert.deepEqual(rowOf(read(TEAM, rows), "lead").opens, opens));
 
-test("a turn her message asked for runs before its first row, and not for ever", () => {
+test("a member her message waits for has not started, does not run, and is not waited for for ever", () => {
   const asked = (minute: number): Row => ({ id: "u", role: "you", content: "Go", status: "done", createdAt: at(minute), turns: [{ runId: "run", participantId: "p-lead", state: "requested" }] });
-  assert.deepEqual([rowOf(read(TEAM, [asked(39)]), "lead").status, rowOf(read(TEAM, [asked(5)]), "lead").status], ["running", "idle"]);
-  assert.equal(rowOf(read(TEAM, [asked(39), by("lead", 39, { runId: "run", sourceMessageId: "u" })]), "lead").status === "running", false);
+  assert.deepEqual([rowOf(read(TEAM, [asked(39)]), "lead").status, rowOf(read(TEAM, [asked(5)]), "lead").status], ["asked", "idle"]);
+  const taken = (status: Row["status"]) => rowOf(read(TEAM, [asked(39), by("lead", 39, { status, runId: "run", sourceMessageId: "u" })]), "lead").status;
+  assert.deepEqual([taken("pending"), taken("done")], ["running", "idle"]);
 });
 
 test("a message on its way can be stopped before the server has heard of it", () => {
   const [sent] = kept(sendMessage(TEAM, [], { content: "@lead go" }).map((entry) => ({ ...entry, createdAt: at(39) })), "queued");
   const rows = rowsOf("c", undefined, undefined, [sent!]);
-  assert.deepEqual(stopOf({ chat: TEAM, rows, entries: [sent!] }, "p-lead", NOW)?.turns, [{ runId: `turn-${sent!.eventId}-p-lead`, messageId: sent!.eventId, participantId: "p-lead" }]);
+  assert.equal(rowOf(read(TEAM, rows, [sent!]), "lead").status, "asked");
+  assert.deepEqual(stopOf({ chat: TEAM, rows, cards: [], entries: [sent!] }, "p-lead", NOW)?.turns, [{ runId: `turn-${sent!.eventId}-p-lead`, messageId: sent!.eventId, participantId: "p-lead" }]);
 });
 
 test("after a Stop only what came since is left to stop", () => {
   const hers = (minute: number): Row => ({ id: `u${minute}`, role: "you", content: "Go", status: "done", createdAt: at(minute), turns: [{ runId: `turn-u${minute}-p-lead`, participantId: "p-lead", state: "requested" }] });
   const running = [hers(30), by("lead", 31, { status: "pending", runId: "turn-u30-p-lead", sourceMessageId: "u30" })];
   const stops = kept(stopTurn("c", { runId: "turn-u30-p-lead", messageId: "u30", participantId: "p-lead", memberStop: true }), "queued");
-  const left = (rows: Row[]) => stopOf({ chat: TEAM, rows, entries: stops }, "p-lead", NOW);
+  const left = (rows: Row[]) => stopOf({ chat: TEAM, rows, cards: [], entries: stops }, "p-lead", NOW);
   assert.deepEqual(left(running), { turns: [], requests: [], sent: true });
   assert.deepEqual(left([...running, hers(35)])?.turns.map(({ messageId }) => messageId), ["u35"]);
 });
 
+test("a member an older server names by its handle alone is known by its messages, and nothing is made up of it", () => {
+  const old = chat([], { participants: ["@Lead ", "worker"] });
+  const rows = read(old, [by("lead", 1, { status: "pending", runId: "run" })]);
+  assert.deepEqual(rows.map(({ member: { id, displayName, kind }, status, opens }) => [id, displayName, kind, status, opens?.messageId]), [["p-lead", "@Lead", undefined, "running", "lead-1"], ["worker", "@worker", undefined, "idle", undefined]]);
+});
+
 const LED = chat([member("main"), member("drew"), member("taylor")], { mainSessionParticipantId: "p-main", chatView: "sessions" });
-const sessions = (rows: Row[], more: Partial<Chat> = {}, entries: QueueEntry[] = []): SessionRow[] => read({ ...LED, ...more }, rows, entries).rows as SessionRow[];
+const sessions = (rows: Row[], entries: QueueEntry[] = [], cards: NonNullable<Chat["pendingCards"]> = [], of = LED): SessionRow[] => sessionRowsOf({ chat: of, rows, cards, entries }, "p-main", NOW);
 const WORK = [asks("main", "drew", 1, "running", { id: "one" }), asks("main", "taylor", 2, "answered", { id: "two" }), asks("main", "gone", 3, "answered", { id: "three" }), by("drew", 4, { status: "pending", runId: "run", sourceMessageId: "one" })];
 
 test("beside a main session stand the agents by their tasks: at work, before, and removed", () => {
@@ -73,19 +81,35 @@ test("beside a main session stand the agents by their tasks: at work, before, an
   assert.equal(runningCount(rows), 1);
   const turn = { runId: "turn-run", rowRunId: "run", messageId: "one", participantId: "p-drew" };
   assert.deepEqual(rows[0]!.stop, { turns: [turn], requests: [], sent: false });
-  const stopped = sessions(WORK, {}, kept(stopTurn("c", turn), "queued"));
+  const stopped = sessions(WORK, kept(stopTurn("c", turn), "queued"));
   assert.equal(stopped[0]!.state, "Stopping…");
 });
 
 test("one that waits for her does not count as running, until she has answered on this phone", () => {
   const card = { kind: "permission", id: "card", title: "", summary: "", status: "pending", requesterParticipantId: "p-drew", holdsTurn: true, createdAt: at(5) } as NonNullable<Chat["pendingCards"]>[number];
   const answer = { kind: "card.answer", eventId: "e", conversationId: "c", createdAt: at(39), payload: { cardId: "card", cardKind: "permission", answer: {}, label: "Allow" } } as const;
-  assert.deepEqual([sessions(WORK, { pendingCards: [card] })[0]!.status, sessions(WORK, { pendingCards: [card] }, kept([answer], "queued"))[0]!.status], ["waiting", "running"]);
+  assert.deepEqual([sessions(WORK, [], [card])[0]!.status, sessions(WORK, kept([answer], "queued"), [card])[0]!.status], ["waiting", "running"]);
 });
 
-test("a row keeps its place and its fold while the sheet is open, but one at work is never in a fold", () => {
+test("an answer the list has seen end does not run on a page kept from before, nor can it be stopped", () => {
+  const [drew] = sessions(WORK, [], [], { ...LED, activity: [{ ...by("drew", 4, { runId: "run" }), content: "Cut" }] });
+  assert.deepEqual([drew!.status, drew!.stop], ["done", undefined]);
+});
+
+test("one her message waits for stands among those at work, has a Stop and is not counted", () => {
+  const asked: Row = { id: "u", role: "you", content: "Go", status: "done", createdAt: at(39), turns: [{ runId: "run-2", participantId: "p-taylor", state: "requested" }] };
+  const rows = sessions([...WORK, asked]);
+  const taylor = rows.find(({ id }) => id === "p-taylor")!;
+  assert.deepEqual([taylor.status, taylor.group, taylor.time, taylor.stop?.turns.length, runningCount(rows)], ["asked", "current", undefined, 1, 1]);
+});
+
+test("a row keeps its place and its fold until the sheet is closed; what works comes out of a fold and stays out", () => {
   const row = (id: string, status: SessionRow["status"], group: SessionRow["group"]): SessionRow => ({ id, title: id, status, state: "", group });
-  const opened = [row("a", "running", "current"), row("b", "running", "current"), row("c", "done", "previous")];
-  const now = [row("new", "running", "current"), row("c", "running", "current"), row("b", "running", "current"), row("a", "done", "removed")];
-  assert.deepEqual(inPlace(opened, now).map(({ id, group }) => [id, group]), [["a", "current"], ["b", "current"], ["c", "current"], ["new", "current"]]);
+  const steps = [
+    [row("a", "running", "current"), row("b", "running", "current"), row("c", "done", "previous")],
+    [row("new", "running", "current"), row("c", "running", "current"), row("b", "running", "current"), row("a", "done", "removed")],
+    [row("b", "running", "current"), row("c", "done", "previous"), row("new", "done", "previous"), row("a", "done", "removed")]
+  ].reduce<Array<ReturnType<typeof placesOf>>>((held, rows) => [...held, placesOf(held.at(-1) ?? [], rows)], []);
+  assert.deepEqual(steps[1]!.map(({ id, group }) => `${id} ${group}`), ["a current", "b current", "c current", "new current"]);
+  assert.equal(steps[2], steps[1]);
 });

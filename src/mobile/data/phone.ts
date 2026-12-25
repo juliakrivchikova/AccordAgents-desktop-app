@@ -1,3 +1,4 @@
+import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { Failure } from "../protocol/failures";
 import { createServer, type Server } from "../protocol/server";
@@ -8,7 +9,7 @@ import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, serverName, signingIdentity } from "../storage/pairing";
 import { withClosedAlerts } from "../view/alerts";
-import { openCards } from "../view/cards";
+import { cardsOf, openCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
@@ -22,7 +23,7 @@ import { createLive, type Live } from "./live";
 import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
 import { createPictures, type Pictures } from "./pictures";
 import { createServerData, type ServerData } from "./server";
-import { derive, type ReadableStore } from "./store";
+import { createStore, derive, type ReadableStore, type Store } from "./store";
 import { createSync, type Sync } from "./sync";
 import { createUnread, type Unread } from "./unread";
 import { keepWayBack } from "./way-back";
@@ -37,6 +38,8 @@ export interface Phone {
   /** The open chat, also one no list names any more, and its messages. */
   chat: ReadableStore<Chat | undefined>;
   rows: ReadableStore<readonly Row[]>;
+  /** Its cards: those that ask her, those that wait to be applied, and the records of used ones. */
+  cards: ReadableStore<readonly Card[]>;
   /** Its documents and Accords, as those messages tell of them. */
   documents: ReadableStore<ChatDocuments>;
   alerts: Alerts;
@@ -53,6 +56,8 @@ export interface Phone {
   avatars: Avatars;
   pictures: Pictures;
   queue: Queue;
+  /** A new chat is being made of a member's session: one at a time, wherever it was started. */
+  forking: Store<boolean>;
   sendLog: SendLog;
   /** The pushes of new messages to this phone. */
   messageAlerts: MessageAlerts;
@@ -117,10 +122,14 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     const id = data.openId.get() ?? "";
     return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries()), alerts.closed.get());
   });
+  const cards = derive([data.openId, data.opened, data.list], () => {
+    const id = data.openId.get() ?? "";
+    return cardsOf(id, data.list.get(), data.opened.get()[id]?.page);
+  });
   const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
-  const sessions = derive([chat, rows, documents, data.opened, queue.state], () => {
+  const sessions = derive([chat, rows, cards, documents, queue.state], () => {
     const open = chat.get();
-    return open && sessionsOf(open, rows.get(), openCards(data.opened.get()[open.id]?.page?.cards ?? [], entries()), documents.get().apart);
+    return open && sessionsOf(open, rows.get(), openCards(cards.get(), entries()), documents.get().apart);
   });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
@@ -135,6 +144,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     chats,
     chat,
     rows,
+    cards,
     documents,
     sessions,
     alerts,
@@ -148,6 +158,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     avatars: createAvatars(server),
     pictures: createPictures(server),
     queue,
+    forking: createStore(false),
     sendLog,
     messageAlerts,
     openChat: (conversationId, isInFront = true) => {
