@@ -44,7 +44,7 @@ export const documentsOf = (rows: readonly Row[], closedOnServer: readonly strin
     .map((row) => ({ key: row.id, id: row.id, content: row.content, createdAt: row.createdAt, accordLaunchMessageId: row.accordLaunchMessageId, accordLaunch: row.accordLaunch }));
   const launches = rows.flatMap((row) => {
     const card = launchOf(row);
-    return card ? [{ id: row.messageId ?? row.id, card, createdAt: row.createdAt }] : [];
+    return card ? [{ id: row.id, card, createdAt: row.createdAt }] : [];
   });
   const closings = rows.flatMap((row) => row.accordClosed ? [{ id: row.id, launchId: row.accordClosed.launchMessageId }] : []);
   const closed = new Set([...closedOnServer, ...closings.map(({ launchId }) => launchId)]);

@@ -1,40 +1,55 @@
-import { ACCORD_CLOSED_SOURCE } from "../../shared/accordProgress";
-import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "../../shared/artifacts";
-import type { ChatMessage, ChatParticipantRequestBatch } from "../../shared/types";
+import type { ChatMessage, ChatMessageMetadata } from "../../shared/types";
 import type { Card } from "../protocol/cards";
 import type { Row } from "./rows";
 
 /** A chat's rows as the computer holds messages: what the shared rules read. `cards`: those that wait for her. */
 export const messagesOf = (rows: readonly Row[], cards: readonly Card[]): ChatMessage[] => {
-  const choices = new Map(cards.filter((card) => card.kind === "choice").map((card) => [card.sourceMessageId, card]));
-  return rows.map((row) => messageOf(row, choices.get(idOf(row))));
+  const choices = new Set(cards.filter((card) => card.kind === "choice").map((card) => card.sourceMessageId));
+  return rows.map((row) => messageOf(row, choices.has(row.id)));
 };
 
-export const idOf = (row: Row): string => row.messageId ?? row.id;
+/** The only part of a choice the shared rules ask a phone about: that it still waits. */
+const WAITING_CHOICE = { status: "pending" } as ChatMessageMetadata["pendingChoice"];
 
-const messageOf = (row: Row, choice: Card | undefined): ChatMessage => ({
-  id: idOf(row),
-  role: row.role === "you" ? "user" : row.script ? "script" : row.role,
-  content: row.content,
-  createdAt: row.createdAt,
-  status: row.status,
-  ...(row.participantId ? { participantId: row.participantId } : {}),
-  ...(row.participantLabel ? { participantLabel: row.participantLabel } : {}),
-  metadata: {
-    ...(row.hidden ? { hiddenFromTimeline: true } : {}),
-    ...(row.stopped ? { terminalReason: "user-stopped" } : {}),
-    ...(row.turnContinues ? { turnContinues: true } : {}),
-    ...(row.requestAnswer ? { requestAnswer: row.requestAnswer } : {}),
-    // Of a request the server sends what the rules read.
-    ...(row.participantRequest ? { participantRequest: row.participantRequest as Partial<ChatParticipantRequestBatch> as ChatParticipantRequestBatch } : {}),
-    ...(choice ? { pendingChoice: { id: choice.id, title: choice.title, question: choice.summary, options: choice.options, status: "pending" } } : {}),
-    ...(row.role !== "you" && row.sourceMessageId ? { sourceMessageId: row.sourceMessageId } : {}),
-    ...(row.accordLaunchMessageId ? { appMessageSource: ARTIFACT_NOTE_MESSAGE_SOURCE, accordLaunchMessageId: row.accordLaunchMessageId, accordLaunch: row.accordLaunch } : {}),
-    ...(row.accordClosed ? { appMessageSource: ACCORD_CLOSED_SOURCE, accordClosed: row.accordClosed } : {}),
-    ...(row.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
-    ...(row.workedMs !== undefined ? { workedMs: row.workedMs } : {}),
-    ...(row.queued ? { turnQueued: true } : {}),
-    ...(row.runId ? { runId: row.runId } : {}),
-    ...(row.startedAt ? { turnStartedAt: row.startedAt } : {})
-  }
-});
+/** Only a title the main session gave names a member: one the server made of a task's text would rename it with every follow-up. */
+const requestOf = (batch: NonNullable<Row["participantRequest"]>): ChatMessageMetadata["participantRequest"] =>
+  ({ ...batch, items: batch.items.map(({ titled, ...item }) => titled ? item : { ...item, title: undefined }) }) as ChatMessageMetadata["participantRequest"];
+
+const messageOf = (row: Row, asks: boolean): ChatMessage => {
+  const isMember = row.role === "participant" && !row.script;
+  const isLine = row.role === "system";
+  // The rules read more of a phone's message than the desktop's type names.
+  const metadata: ChatMessageMetadata & { answersMessageId?: string; deliveryTargets?: string[] } = {
+    hiddenFromTimeline: row.hidden,
+    terminalReason: row.stopped ? "user-stopped" : undefined,
+    turnContinues: row.turnContinues,
+    requestAnswer: row.requestAnswer,
+    deliveryTargets: row.addressees,
+    participantRequest: row.participantRequest && requestOf(row.participantRequest),
+    pendingChoice: isMember && asks ? WAITING_CHOICE : undefined,
+    sourceMessageId: row.role === "you" ? undefined : row.sourceMessageId,
+    answersMessageId: row.answersMessageId,
+    turnFinishedNote: isLine ? row.finishedNote : undefined,
+    appMessageSource: isLine && row.finishedNote ? "app_turn_finished_note" : undefined,
+    compaction: isLine && row.compaction ? { triggeredBy: "user", instructionsProvided: false, outcome: "completed", ...row.compaction } : undefined,
+    taskNotice: isLine ? row.taskNotice as ChatMessageMetadata["taskNotice"] : undefined,
+    accordLaunchByMainSession: row.accordLaunchByMainSession,
+    ...(isMember && row.urgentAlert ? { serverWriter: "server", urgentAlert: row.urgentAlert as ChatMessageMetadata["urgentAlert"] } : {}),
+    workedMs: row.workedMs,
+    turnQueued: row.status === "pending" ? row.queued : undefined,
+    // The server names a message that no run wrote by its own id: read as a run, it would end the turn it was written in.
+    runId: row.runId === row.id ? undefined : row.runId,
+    turnStartedAt: row.startedAt,
+    takenAt: row.placedAt
+  };
+  return {
+    id: row.id,
+    role: row.role === "you" ? "user" : row.script ? "script" : row.role,
+    content: row.content,
+    createdAt: row.createdAt,
+    status: row.status,
+    participantId: row.participantId,
+    participantLabel: row.participantLabel,
+    metadata
+  };
+};
