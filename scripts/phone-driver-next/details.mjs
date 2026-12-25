@@ -1,5 +1,5 @@
 /** What stands around the messages of a chat: documents, its Accord, the notes that a member finished. */
-export function details(page, { shows, turnTo }) {
+export function details(page, { shows, turnTo, tapThere }) {
   page.teach({
     /** The parts of an open document: its text runs in its own direction, what goes with it stands under a heading of its own. */
     document: (see) => {
@@ -30,17 +30,19 @@ export function details(page, { shows, turnTo }) {
     /** The line a closed Accord left in the chat: it unfolds, and is no message, no alert and no group. */
     accordLines: (see) => see.rows().flatMap((row) => {
       const button = see.one("button[aria-expanded]", row);
-      return button && !see.one("article, [role=group], section", row) && see.pieces(button)[0] !== "Urgent alert" ? [{ row, button }] : [];
+      return button && !see.one("article, [role=group], section", row) && see.pieces(button)[0] !== "Urgent alert:" ? [{ row, button }] : [];
     })
   });
 
   return {
     documents: {
-      /** Opens one by its link or its line in the message that says this. */
+      /** Opens one by its link in a message, or by the message or line that says this and has one. */
       async open(words) {
         await page.tap((see, text) => {
           const [row, article] = [see.message(text), see.one("article", see.message(text))];
-          return article ? see.blocks(article).filter(({ is }) => is === "words").map(({ node }) => see.one("button, a", node)).find(Boolean) : see.one("button, a", row);
+          if (!article) return see.one("button, a", row);
+          const links = see.blocks(article).filter(({ is }) => is === "words").flatMap(({ node }) => see.all("button, a", node));
+          return links.find((node) => see.words(node) === text) ?? links[0];
         }, words);
         await shows("document");
       },
@@ -101,7 +103,7 @@ export function details(page, { shows, turnTo }) {
     notes: {
       /** Opens what a "finished answering" note is about; `takeAway` removes the note. */
       open: (words) => page.tap((see, text) => see.all("button", see.message(text)).find((node) => see.name(node) !== "Dismiss note"), words),
-      takeAway: (words) => page.tap((see, text) => see.control("Dismiss note", see.message(text)), words)
+      takeAway: (words) => tapThere((see, text) => see.control("Dismiss note", see.message(text)), words)
     }
   };
 }

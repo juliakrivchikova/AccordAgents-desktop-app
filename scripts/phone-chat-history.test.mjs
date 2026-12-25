@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { PNG } from "pngjs";
-import { eventually, everything, member, minutesAgo, reads, SLOW_ANSWERS, slowAnswers, stays, withPhone } from "./phone-suite.mjs";
+import { byApp, eventually, everything, member, minutesAgo, reads, SLOW_ANSWERS, slowAnswers, stays, withPhone } from "./phone-suite.mjs";
 
 const { defaultChatAvatarId } = createRequire(import.meta.url)("../dist/main/shared/chatAvatarCatalog.js");
 const DREW = member("drew", { kind: "codex-cli", avatarId: "codex-cat" });
@@ -242,7 +242,7 @@ test("LIVE-9: a chat archived while it is open says so, keeps its name and membe
       assert.equal((await phone.chat.message("Interrupted: the chat was archived.")).running, false);
     });
     assert.equal(await phone.chat.title(), "Sleep test");
-    assert.match(await phone.members.button(), /1 member/);
+    assert.match(await phone.members.button(), byApp(/1 member/, /^Members, 1$/));
     assert.ok((await phone.chat.messages()).every((message) => !message.running));
     await phone.goToChats();
     await eventually(async () => assert.ok((await listed(phone)).every(({ title }) => title === "Other")));

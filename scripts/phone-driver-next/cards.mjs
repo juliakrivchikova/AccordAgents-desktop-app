@@ -21,6 +21,11 @@ export function cards(page, { closeLayer, request }) {
       const others = new RegExp(`^(Back|Close|Done|Back to chat|Submit|Next: .*|(Add|Hide|Edit) note|Note: .*|Copy.*${form ? "|Cancel" : ""})$`);
       return see.all("button:not([role]):not(p button)", see.sheet()).filter((node) => !others.test(see.name(node)));
     },
+    /** What an answer says; the number some stand under is no part of it. */
+    answerWords: (see, node) => {
+      const said = see.pieces(node);
+      return said[1] === "." ? said.slice(2) : said;
+    },
     answers: (see, part) => (part === see.sheet() ? [...see.all("[role=radio], [role=checkbox]", part), ...see.answerButtons()] : see.all("[role=radio], [role=checkbox]", part)),
     /** One question of a request that asks several; the sheet itself where it asks one. */
     question: (see, of) => (of ? see.all("section", see.sheet()).find((part) => see.words(see.one("h3", part)) === of) : see.sheet()),
@@ -34,7 +39,7 @@ export function cards(page, { closeLayer, request }) {
       const sheet = see.sheet().getBoundingClientRect();
       return {
         answers: see.answers(part).map((node) => {
-          const [label, ...more] = see.pieces(node);
+          const [label, ...more] = see.answerWords(node);
           const about = more.filter((said) => said !== "Recommended").join(" ");
           return { label, off: node.disabled, ...(node.hasAttribute("aria-checked") ? { picked: node.getAttribute("aria-checked") === "true" } : {}), ...(more.includes("Recommended") ? { recommended: true } : {}), ...(about ? { about } : {}) };
         }),
@@ -66,7 +71,8 @@ export function cards(page, { closeLayer, request }) {
       };
     },
     /** The answered ones in the chat's text: what was asked, then who asked, what was answered and when. */
-    records: (see) => see.all("[role=log] button[aria-expanded]", see.front()).filter((node) => /(^|, )\d\d:\d\d$/.test(see.words(node)) && see.pieces(node).length === 2 && !node.closest("[role=group]")).map((node) => node.parentElement),
+    recordsIn: (see, root) => see.all("button[aria-expanded]", root).filter((node) => /(^|, )\d\d:\d\d$/.test(see.words(node)) && see.pieces(node).length === 2 && !node.closest("[role=group]")).map((node) => node.parentElement),
+    records: (see) => see.recordsIn(see.log()),
     record: (see, about) => see.records().find((node) => see.words(node).includes(about)),
     readRecord: (see, node) => ({ title: see.pieces(node)[0], says: see.words(node), answers: [], fields: [], open: see.one("[aria-expanded]", node).getAttribute("aria-expanded") === "true" })
   });
@@ -83,9 +89,27 @@ export function cards(page, { closeLayer, request }) {
     if (await page.run((see) => Boolean(see.sheet()))) await closeLayer();
   };
   const opened = (heading) => eventually(() => page.run((see, before) => {
-    if (!see.sheet() || see.heading() === before) throw new Error("the sheet of the request does not open");
+    if (!see.sheet() || ["", before].includes(see.heading())) throw new Error("the sheet of the request does not open");
   }, heading));
-  const says = (about) => page.run((see, words) => Boolean(see.sheet()) && !see.listedRequests().length && see.words(see.sheet()).includes(words), about);
+  /** Whether the sheet of the request that says this is open. One she has answered offers the next, which it is not. */
+  const says = (about) => page.run((see, words) => {
+    if (!see.sheet() || see.listedRequests().length) return false;
+    const next = see.control({ match: "^Next: " }, see.sheet());
+    return see.words(see.sheet()).replace(next ? see.words(next) : "", "").includes(words);
+  }, about);
+  /** Her last answer goes away by itself once it is applied: then there is nothing to open. */
+  const openLastAnswer = async () => {
+    let before;
+    const at = await eventually(async () => {
+      const spot = await page.run((see) => (see.lastAnswer() ? see.spot(see.lastAnswer()) : { gone: true }));
+      const settled = spot.gone || (!spot.why && spot.x === before?.x && spot.y === before?.y);
+      before = spot;
+      if (!settled) throw new Error(`no finger could reach her last answer: ${spot.why || "it kept moving"}`);
+      return spot;
+    });
+    if (!at.gone) await page.touch(at);
+    return !at.gone;
+  };
   const openList = async () => {
     await atSheet((see) => see.allRequests());
     await eventually(() => page.run((see) => { if (!see.listedRequests().length) throw new Error("the list of requests does not open"); }));
@@ -120,8 +144,7 @@ export function cards(page, { closeLayer, request }) {
       if (await visit()) return true;
       await close();
     }
-    if (ways.answered) {
-      await atSheet((see) => see.lastAnswer());
+    if (ways.answered && await openLastAnswer()) {
       await opened();
       if (await visit()) return true;
       await close();
@@ -156,7 +179,7 @@ export function cards(page, { closeLayer, request }) {
   const read = async (about) => {
     const alert = await page.run((see, words) => [...see.waitingCards(), ...see.chatCards()].filter((node) => see.words(node).includes(words)).map((node) => see.readAlert(node))[0], about);
     const found = alert ?? await readOn(about, (see) => see.readRequest())
-      ?? await page.run((see, words) => (see.record(words) ? see.readRecord(see.record(words)) : see.alertsClosed().length === 1 ? see.readAlert(see.alertsClosed()[0]) : undefined), about);
+      ?? await page.run((see, words) => (see.record(words) ? see.readRecord(see.record(words)) : undefined), about);
     if (!found) throw new Error(`no card says "${about}"`);
     return found;
   };
@@ -184,7 +207,7 @@ export function cards(page, { closeLayer, request }) {
       /** Picks an answer, or gives it at once where a tap is the answer. `of` names the question on a card with several. */
       async pick(about, answer, { of } = {}) {
         await at(about);
-        await atSheet((see, label, question) => see.answers(see.question(question)).find((node) => see.pieces(node)[0] === label), answer, of ?? null);
+        await atSheet((see, label, question) => see.answers(see.question(question)).find((node) => see.answerWords(node)[0] === label), answer, of ?? null);
       },
       /** Types into a field of the card by its name: "Add a note", "Your answer"... */
       async write(about, field, text, { of } = {}) {
@@ -197,7 +220,7 @@ export function cards(page, { closeLayer, request }) {
       /** The answer an open field stands right under. */
       fieldUnder: (about, field) => readOn(about, (see, name) => {
         const top = see.cardField(name).getBoundingClientRect().top;
-        return see.answers(see.sheet()).filter((node) => node.getBoundingClientRect().bottom <= top + 1).map((node) => see.pieces(node)[0]).at(-1);
+        return see.answers(see.sheet()).filter((node) => node.getBoundingClientRect().bottom <= top + 1).map((node) => see.answerWords(node)[0]).at(-1);
       }, field),
       async submit(about) {
         await at(about);
@@ -213,7 +236,7 @@ export function cards(page, { closeLayer, request }) {
       answered: (about) => page.run((see, words) => {
         const card = see.record(words);
         const options = see.all("li", card);
-        return { says: see.words(card), answers: options.map((node) => see.pieces(node)[0]), given: options.filter((node) => see.one("[role=img][aria-label=Picked]", node)).map((node) => see.pieces(node)[0]) };
+        return { says: see.words(card), answers: options.map((node) => see.answerWords(node)[0]), given: options.filter((node) => see.one("[role=img][aria-label=Picked]", node)).map((node) => see.answerWords(node)[0]) };
       }, about),
       async gone(about) {
         await eventually(async () => {
@@ -232,7 +255,9 @@ export function cards(page, { closeLayer, request }) {
       /** What a CLI asks for, line by line as it stands there; "" where it shows no more than its title. */
       read: (about) => readOn(about, (see) => see.all("pre", see.sheet()).map((node) => {
         const [name, cut] = [node.parentElement.previousElementSibling, node.parentElement.nextElementSibling];
-        return `${name ? `${name.innerText}: ` : ""}${node.innerText}${cut ? `\n${cut.innerText}` : ""}`;
+        // Why it asks and where it would run stand under the last of them.
+        const after = node.parentElement.parentElement.nextElementSibling;
+        return `${name ? `${name.innerText}: ` : ""}${node.innerText}${cut ? `\n${cut.innerText}` : ""}${after?.tagName === "P" ? `\n${after.innerText}` : ""}`;
       }).join("\n"))
     }
   };

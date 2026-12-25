@@ -25,9 +25,11 @@ export function launch(page, place) {
 
   page.teach({
     /** The screen in front. The ones under it and one that is leaving are closed to a finger and to a screen reader; under a sheet all are, and it is the last. Without screens (not paired yet) it is all there is. */
-    front: (see) => see.one("section:not([inert], [inert] *)") ?? see.all("section:not(section *)").at(-1) ?? document.body,
+    front: (see) => see.one("section:not([inert], [inert] *, [role=dialog] *)") ?? see.all("section:not(section *, [role=dialog] *)").at(-1) ?? document.body,
     /** The sheet, menu or picture that lies over it; one that is leaving is not there any more. */
     layer: (see) => see.one("[role=dialog]:not([inert] *), [role=menu]:not([inert] *)"),
+    /** Whether a sheet lies over it, from its first moment, before it can be seen. */
+    covered: () => Boolean(document.querySelector("[role=dialog]:not([inert] *)")),
     /** What a screen reader reads on a thing one after the other: its texts, each by itself. */
     pieces: (see, node) => {
       const found = [];
@@ -105,6 +107,24 @@ export function launch(page, place) {
     await request.aside();
     return locate(...what);
   };
+  /** Drags the open chat with a finger: down (to older messages) by a positive number of points. */
+  const scrollBy = async (points) => {
+    const { x, y } = await page.run((see) => {
+      const box = see.surface().getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+    await page.touch({ x, y }, { move: { y: points } });
+  };
+  /** A tap on what stands further up or down, scrolled to with a finger: a chat opened at a message takes any other move of its list back. */
+  const tapThere = async (find, ...args) => {
+    await eventually(async () => {
+      const away = await page.run(`(see, ...given) => see.outOfSight((${find})(see, ...given))`, ...args);
+      if (!away) return;
+      await scrollBy(Math.max(-300, Math.min(300, away)));
+      throw new Error("it is still out of sight");
+    });
+    await page.tap(find, ...args);
+  };
   const onRoot = () => page.run((see) => Boolean(see.one("nav", see.front())));
   const toRoot = async (name) => {
     await page.tap((see, called) => see.control(called, see.one("nav", see.front())), name);
@@ -144,17 +164,7 @@ export function launch(page, place) {
   const yes = (see) => (/\?$/.test(see.words(see.one("h1", see.front()))) ? see.one("button", see.front()) : undefined);
 
   return {
-    ...around, screen, shows, turnTo, back, goToChats, closeLayer, request,
-    /**
-     * So many minutes pass for the app as it lies there. It measures them by
-     * the time of day, and sees them in the moment she comes back: a request
-     * signed at another time of day is refused.
-     */
-    minutesPass: (minutes) => page.run((see, ms) => {
-      const now = Date.now;
-      addEventListener("visibilitychange", () => { Date.now = () => now() + ms; }, { capture: true, once: true });
-      addEventListener("visibilitychange", () => { Date.now = now; }, { once: true });
-    }, minutes * 60_000),
+    ...around, screen, shows, turnTo, back, goToChats, closeLayer, scrollBy, tapThere, request,
     /** All the words on the screen: only to say that something is not there. */
     words: () => page.run((see) => [see.front(), ...see.all("[role=dialog], [role=menu], [role=status]")].map((node) => see.words(node)).join(" ")),
     async openSettings() {
@@ -165,6 +175,14 @@ export function launch(page, place) {
     async relaunch(startsOn = "chats") {
       await page.startAt(around.home);
       await shows(startsOn);
+    },
+
+    machines: {
+      /** The app opens on it: on the card, wherever she was. */
+      async tapNotification() {
+        await around.machines.tapNotification();
+        await eventually(() => page.run((see) => { if (see.layer()?.getAttribute("role") !== "dialog") throw new Error("the notification opens nothing"); }));
+      }
     },
 
     pairing: {

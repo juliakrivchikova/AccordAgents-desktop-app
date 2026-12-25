@@ -7,7 +7,7 @@ import test from "node:test";
 import QRCode from "qrcode";
 import { startMobileHub } from "./mobile-hub-fixture.mjs";
 import { heldByPhone, KEY_AS_TEXT, layDown, pairedBefore, pairedByRelay, waitingMessage } from "./phone-earlier.mjs";
-import { FIRST_SCREEN, asked, eventually, member, minutesAgo, reads, stays, withPhone, writes } from "./phone-suite.mjs";
+import { asked, byApp, eventually, FIRST_SCREEN, member, minutesAgo, PAIRING_SCREEN, reads, stays, withPhone, writes } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const ASKS_FOR_A_CODE = /^Scan the code from your computer \(Settings → Device Pairing\) to connect this phone\./;
@@ -191,7 +191,7 @@ test("PAIR-3: the code leaves the address, pairing again is the same phone, and 
   const relay = pairedByRelay("of-the-relay");
   await layDown(page, site, relay);
   for (const launch of ["the first launch", "every one until it is paired"]) {
-    await phone.relaunch("chats");
+    await phone.relaunch(PAIRING_SCREEN);
     await eventually(async () => assert.equal(await phone.pairing.note(), PAIRED_THE_OLD_WAY, launch));
     await nothingBeside(phone);
   }
@@ -272,8 +272,11 @@ test("PAIR-4: a phone on the build of today opens the new one still paired, what
   await phone.openChat("Plans");
   const hers = async () => (await phone.chat.messages()).filter(({ from }) => from === "me").map(({ words, faded }) => [words, faded]);
   await eventually(async () => assert.deepEqual(await hers(), [["@drew written before the update", true], ["@drew and this picture", true]], "both wait in their chat"));
-  const answered = await phone.cards.read("Use the shell");
-  assert.deepEqual([answered.answers, answered.why], [[], "Your answer: Allow"], "the permission is answered already and does not ask again");
+  // The new app has no cards of the one before it: until it has read them again there is none, and so none that asks.
+  await byApp(async () => {
+    const answered = await phone.cards.read("Use the shell");
+    assert.deepEqual([answered.answers, answered.why], [[], "Your answer: Allow"], "the permission is answered already and does not ask again");
+  }, async () => assert.deepEqual(await phone.cards.waiting(), [], "the permission is answered already and does not ask again"))();
 
   answersAgain();
   await phone.putAway();
@@ -319,13 +322,13 @@ for (const where of ["on New chat", "with the search open"]) {
     await phone.comeBack();
     const saysSo = async () => {
       await eventually(async () => assert.equal(await phone.pairing.note(), REMOVED));
-      assert.equal(await phone.screen(), "chats");
+      assert.equal(await phone.screen(), PAIRING_SCREEN);
       await nothingBeside(phone);
       assert.deepEqual(await listed(phone), []);
       assert.ok(!(await phone.words()).includes("alpha"), "the search is closed and empty");
     };
     await saysSo();
-    await phone.relaunch("chats");
+    await phone.relaunch(PAIRING_SCREEN);
     await saysSo();
     await pairAgain(phone, hub);
     assert.ok(!(await deviceIds(hub)).includes(removed), "the key that was taken off is not used again");
@@ -397,7 +400,7 @@ test("PAIR-6: pairing with another server from Settings lands on its chats, and 
   const before = newChatReads();
   await phone.pairing.open((await other.invite()).url(site.origin));
   await asks(phone, hostOf(hub), hostOf(other));
-  assert.equal(await phone.screen(), "chats", "nothing covers the question");
+  assert.equal(await phone.screen(), PAIRING_SCREEN, "nothing covers the question");
   await nothingBeside(phone);
   assert.equal(newChatReads(), before, "New chat is not opened under it");
   await phone.pairing.answer("Replace pairing");

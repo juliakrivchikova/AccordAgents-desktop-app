@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
-import { eventually, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
+import { byApp, eventually, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -329,7 +329,7 @@ test("NEW-3: the session runs on the machine chosen, held to the projects and th
 
   await phone.newChat.choose("Z.ai GLM");
   await chosenIs(phone, { Provider: "Z.ai GLM", "Runs on": "This computer" });
-  assert.equal((await runsOn())[1][3], true, "an added provider runs on the computer only");
+  assert.ok(await byApp(async () => (await runsOn())[1][3], async () => (await runsOn()).every(([label, , , off]) => label === "This computer" || off))(), "an added provider runs on the computer only");
   await phone.newChat.choose("Codex");
   await phone.newChat.choose("Cloud box");
   await chosenIs(phone, { Provider: "Codex", "Runs on": "Cloud box" });
@@ -478,9 +478,14 @@ const readAgain = async (phone, label, options) => {
 
 test("NEW-8: an offer that could not be read is read again by itself and at once when the phone is back, but not after a refusal nor behind another screen", () => onNewChat({ offer: offerNamed("site") }, async ({ phone, hub, gate }) => {
   const tries = (name = "new-chat") => hub.requests.filter(reads(name)).length;
+  const startsAnew = async () => {
+    await phone.relaunch();
+    await toNewChat(phone);
+  };
+  // The new app keeps the last offer usable while it reads it again: only a start of the app has none.
+  const opensWithoutOne = byApp(() => reopen(phone), startsAnew);
   let answersAgain = gate.drop(reads("new-chat"));
-  await phone.relaunch();
-  await toNewChat(phone);
+  await startsAnew();
   await cannotReach(phone);
   const failed = await phone.newChat.read();
   assert.doesNotMatch(failed.note, /could not be reached/, "said once");
@@ -492,7 +497,7 @@ test("NEW-8: an offer that could not be read is read again by itself and at once
   await phone.newChat.type("");
 
   answersAgain = gate.drop(reads("new-chat"));
-  await reopen(phone);
+  await opensWithoutOne();
   await cannotReach(phone);
   answersAgain();
   await phone.loseSignal();
@@ -500,15 +505,15 @@ test("NEW-8: an offer that could not be read is read again by itself and at once
   await readAgain(phone, "site", { timeoutMs: 3_000 });
 
   answersAgain = gate.refuse(reads("new-chat"), 503, "QA");
-  await reopen(phone);
+  await opensWithoutOne();
   await cannotReach(phone);
   const once = tries();
   await eventually(() => assert.ok(tries() > once, "a server error is tried again"));
   answersAgain();
-  await readAgain(phone, "site");
+  await readAgain(phone, "site", { timeoutMs: 25_000 });
 
   answersAgain = gate.refuse(reads("new-chat"), 404, "Not found.");
-  await reopen(phone);
+  await opensWithoutOne();
   await says(phone, "note", "Your server does not start chats from the phone yet. It will once AccordAgents on your computer has updated.");
   await says(phone, "canGo", false);
   const refused = tries();
@@ -516,7 +521,7 @@ test("NEW-8: an offer that could not be read is read again by itself and at once
   answersAgain();
 
   answersAgain = gate.drop(reads("new-chat"));
-  await reopen(phone);
+  await opensWithoutOne();
   await cannotReach(phone);
   await phone.openChat("Old");
   const left = tries();

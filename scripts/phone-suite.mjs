@@ -18,8 +18,12 @@ const { phoneDriver } = await import(next ? "./phone-driver-next.mjs" : "./phone
 export { phoneDriver };
 /** The built app the scenarios run on. */
 export const appRoot = next ? phoneRoot : mobileRoot;
+/** What the new app says or places differently on purpose, beside today's: each app is held to its own. */
+export const byApp = (today, inNew) => (next ? inNew : today);
 /** The screen a paired phone starts on when nothing says where to go. */
-export const FIRST_SCREEN = next ? "chats" : "new chat";
+export const FIRST_SCREEN = byApp("new chat", "chats");
+/** Where a phone stands that is not paired, or is asked about a pairing. */
+export const PAIRING_SCREEN = byApp("chats", "pairing");
 /** From a fresh start to New chat, which today's app starts on. */
 export const toNewChat = (phone) => (FIRST_SCREEN === "new chat" ? undefined : phone.newChat.open());
 

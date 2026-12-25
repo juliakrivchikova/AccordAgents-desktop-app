@@ -1,18 +1,19 @@
 /** An urgent alert in the state it is in, above the composer while it waits and else in its place in the chat. */
 export function urgent(page) {
   page.teach({
-    /** An open one is a part of the screen with that name; a closed one is a line that says only that it was an alert and how it ended. */
+    /** An open one is a part of the screen with that name; a closed one is a line that says what it was about and how it ended. */
     alertsOpen: (see) => see.all("section[aria-label='Urgent alert']", see.front()),
-    alertsClosed: (see) => see.rows().filter((row) => !see.one("article, section", row) && see.pieces(see.one("button[aria-expanded]", row) ?? row)[0] === "Urgent alert"),
+    alertsClosed: (see) => see.rows().filter((row) => !see.one("article, section", row) && see.pieces(see.one("button[aria-expanded]", row) ?? row)[0] === "Urgent alert:"),
     waitingCards: (see) => see.alertsOpen().filter((card) => !card.closest("[role=log]")),
     chatCards: (see) => [...see.alertsOpen().filter((card) => card.closest("[role=log]")), ...see.alertsClosed()],
-    /** By words that stand on it. A closed alert does not have them until it is opened: it is found while it is the only one in the chat. */
+    /** By words that stand on it. */
     card: (see, about) => {
-      const card = [...see.waitingCards(), ...see.chatCards()].find((node) => see.words(node).includes(about)) ?? (see.alertsClosed().length === 1 ? see.alertsClosed()[0] : undefined);
+      const card = [...see.waitingCards(), ...see.chatCards()].find((node) => see.words(node).includes(about));
       if (!card) throw new Error(`no card says "${about}"`);
       return card;
     },
-    readAlert: (see, card) => ({ title: see.words(see.one("h2", card)) || see.pieces(card)[0], who: see.words(see.one("p", card)), says: see.words(card) }),
+    /** Who raised it and when stands beside its name. */
+    readAlert: (see, card) => ({ title: see.pieces(card)[0].replace(/:$/, ""), who: see.words(see.one("h2", card)?.nextElementSibling), says: see.words(card) }),
     alertCross: (see, card) => see.control("Close alert", card)
   });
 
@@ -33,15 +34,15 @@ export function urgent(page) {
         const card = see.card(words);
         const line = see.one("button[aria-expanded]", card);
         const folded = line?.getAttribute("aria-expanded") === "false";
-        // Who and when, the words of the alert, then how it stands.
-        const [, , now = "", ...more] = see.all("p", card).map((node) => see.words(node));
+        // How it stands comes after its own words, which a closed one has in its line.
+        const [now = "", ...more] = see.all("p", card).map((node) => see.words(node)).slice(line ? 0 : 1);
         const hint = more.find((said) => said.startsWith("Set up alerts")) ?? "";
         const gotIt = see.control("Got it", card);
         const [, minutes, seconds] = /(\d+):(\d\d)$/.exec(now) ?? [];
         return {
           now, more: more.filter((said) => said !== hint).join(" "), hint, failed: see.words(see.one("[role=alert]", card)),
           ...(/^Calling you in/.test(now) ? { secondsLeft: Number(minutes) * 60 + Number(seconds) } : {}), ...(gotIt ? { gotIt: gotIt.disabled ? "off" : "on" } : {}),
-          canClose: Boolean(see.alertCross(card)), folded, outcome: folded ? see.pieces(line).slice(1).join(" ") : ""
+          canClose: Boolean(see.alertCross(card)), folded, outcome: folded ? see.pieces(line).slice(2).join(" ") : ""
         };
       }, about),
       /** Closes an alert that needs no "Got it", by its cross, or folds one that was opened again, by its line. */

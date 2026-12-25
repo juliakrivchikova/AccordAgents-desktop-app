@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { asked, eventually, minutesAgo, stays, withPhone } from "./phone-suite.mjs";
+import { asked, byApp, eventually, minutesAgo, stays, withPhone } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const dist = (file) => require(path.resolve(import.meta.dirname, "../dist/main", file));
@@ -36,7 +36,7 @@ const CLAUDE = member("6", "claude", "claude-code");
 
 /** What each CLI sends, about something named `what`, and what its card must show besides the choices. */
 const CLI_ASKS = [
-  { from: CODEX, shows: () => "Working directory: /tmp/scratch", ask: (what) => ({ method: "item/commandExecution/requestApproval", params: {
+  { from: CODEX, shows: (what) => byApp("Working directory: /tmp/scratch", `git push origin ${what}\nWorking directory: /tmp/scratch`), ask: (what) => ({ method: "item/commandExecution/requestApproval", params: {
     threadId: "codex-thread", turnId: "turn-1", itemId: "item-1", startedAtMs: 1, environmentId: null,
     command: `git push origin ${what}`, cwd: "/tmp/scratch", availableDecisions: ["accept", "acceptForSession", "decline", "cancel"]
   } }) },
@@ -171,16 +171,17 @@ test("CARD-3: a permission of Claude Code shows the whole request before it is a
   const asks = [
     { tool: "Bash", input: { description: "Clean the cache", command: "cd /tmp/scratch &&\n  rm -rf ./build", timeout: 120000 }, shows: "cd /tmp/scratch &&\n  rm -rf ./build\ndescription: Clean the cache\ntimeout: 120000" },
     // Longer than a request keeps: the card says that there is more.
-    { tool: "Write", input: { file_path: "/tmp/scratch/a.txt", content: "x".repeat(2_500) }, shows: `file_path: /tmp/scratch/a.txt\ncontent: ${"x".repeat(2_000)}...\n[Cut here. The rest is not shown, but it is part of the request.]` },
+    { tool: "Write", input: { file_path: "/tmp/scratch/a.txt", content: "x".repeat(2_500) }, shows: `file_path: /tmp/scratch/a.txt\ncontent: ${"x".repeat(2_000)}...\n${byApp("[Cut here. The rest is not shown, but it is part of the request.]", "Cut here. The rest is not shown, but it is part of the request.")}` },
     { tool: "Edit", input: { file_path: "/tmp/scratch/a.ts", old_string: "a", new_string: "b", replace_all: true }, shows: "file_path: /tmp/scratch/a.ts\nold_string: a\nnew_string: b\nreplace_all: true" },
     { tool: "mcp__mail__send", input: { to: ["a@example.com"], body: "Hi" }, shows: "to: [\n  \"a@example.com\"\n]\nbody: Hi" }
   ];
   for (const { tool, input, shows } of asks) {
     const answer = desktop.asksAsClaude(tool, input, tool);
-    const card = await eventually(() => phone.cards.read(`Use ${tool}`));
-    assert.equal(await phone.requests.read(`Use ${tool}`), shows, `${tool}: what it asks for is on the card`);
-    assert.equal(card.says.split(`Use ${tool}`).length, 2, `${tool}: named once`);
-    await phone.cards.pick(`Use ${tool}`, "Allow");
+    const use = byApp(`Use ${tool}`, `use ${tool}`);
+    const card = await eventually(() => phone.cards.read(use));
+    assert.equal(await phone.requests.read(use), shows, `${tool}: what it asks for is on the card`);
+    assert.equal(card.says.split(use).length, 2, `${tool}: named once`);
+    await phone.cards.pick(use, "Allow");
     assert.deepEqual(await answered(answer, tool), { behavior: "allow", updatedInput: input }, `${tool}: the CLI gets its own input back`);
   }
 

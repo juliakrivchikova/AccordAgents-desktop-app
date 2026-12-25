@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { asked, eventually, everything, member, minutesAgo, reads, SLOW_ANSWERS, slowAnswers, stays, withPhone, writes } from "./phone-suite.mjs";
+import { asked, byApp, eventually, everything, member, minutesAgo, reads, SLOW_ANSWERS, slowAnswers, stays, withPhone, writes } from "./phone-suite.mjs";
 
 const { withPickedElements } = createRequire(import.meta.url)("../dist/main/shared/pickedElements.js");
 const DREW = member("drew");
@@ -54,7 +54,7 @@ test("SEND-2: while the server is down a message only fades, each failed try is 
     assert.deepEqual((await myMessages(phone)).map(({ words, mark, faded }) => [words, TIME.test(mark), faded]), [["@drew are you there?", true, true]]);
   });
   const failures = async () => (await phone.sendLog.read()).tries;
-  await eventually(async () => assert.match((await failures())[0].count, /^\d+ tries, \d\d:\d\d–\d\d:\d\d$/, "tried again by itself, tries that failed alike in one line"));
+  await eventually(async () => assert.match((await failures())[0].count, byApp(/^\d+ tries, \d\d:\d\d–\d\d:\d\d$/, /^\d+ tries, \d\d:\d\d(–\d\d:\d\d)?$/), "tried again by itself, tries that failed alike in one line"));
 
   const takesAgain = gate.refuse(writes(), 503, "The hub could not answer.");
   answersAgain();
@@ -113,7 +113,9 @@ test("SEND-4: a message is faded until the server takes it, then it is as any me
   const waits = () => phone.chat.message("Waiting for your computer to start it");
   await eventually(async () => {
     assert.ok((await myMessages(phone)).every(sentPlainly("@drew take this")));
-    assert.equal((await waits()).who, "@drew");
+    // Today it waits in a row of its member's, in the new app under her message, which names it.
+    if (byApp(true, false)) assert.equal((await waits()).who, "@drew");
+    else await phone.chat.says("Waiting for your computer to start it… (@drew)");
   });
   const [{ id }] = await messagesOf(hub, "marks");
   await hub.claimTurn("marks", id, DREW.id);
@@ -271,7 +273,7 @@ test("SEND-7: her messages no member has taken yet stand faded in a queue: each 
   assert.deepEqual((await phone.chat.messages()).slice(-3).map(({ words }) => words), queue, "last in the chat, after the reply in progress");
 
   await phone.queue.touch("And the signup page");
-  await eventually(async () => assert.deepEqual((await phone.queue.list())[0].controls, ["Copy message", "Edit", "Remove from queue"]));
+  await eventually(async () => assert.deepEqual((await phone.queue.list())[0].controls, [byApp("Copy message", "Copy"), "Edit", "Remove from queue"]));
   await phone.queue.copy("And the signup page");
   assert.equal(await phone.clipboard(), "And the signup page");
   await phone.queue.touch("And the signup page");
@@ -363,7 +365,7 @@ test("SEND-9: a skill picked in the slash menu travels on the message, and a mes
 
   await phone.chat.openMessage("Only the tests.");
   await phone.chat.replyInThread();
-  await eventually(async () => assert.deepEqual([(await phone.composer.read()).hint, (await phone.composer.read()).writing], ["Add a reply...", true]));
+  await eventually(async () => assert.deepEqual([(await phone.composer.read()).hint, (await phone.composer.read()).writing], [byApp("Add a reply...", "Add a reply"), true]));
   await phone.composer.send("@drew then finish them");
   await eventually(async () => {
     const written = (await messagesOf(hub, "team")).find(({ content }) => content === "@drew then finish them");

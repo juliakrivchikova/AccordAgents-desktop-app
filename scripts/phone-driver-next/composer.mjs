@@ -19,7 +19,7 @@ export function composer(page) {
     stops: (see) => see.control({ match: "^(Stop|Stop this member|Stopping)$" }, see.composer()),
     sends: (see) => see.control("Send message", see.front()),
     /** Her messages no member has taken yet: a line under each says so and opens what can be done about it. */
-    queueLine: (see, row) => see.all("button[aria-expanded]", row).find((node) => /^(Not taken yet|Removing…)$/.test(see.words(node))),
+    queueLine: (see, row) => see.all("button[aria-expanded]", row).find((node) => /^(Not taken yet|Waiting to send|Removing…)$/.test(see.words(node))),
     queued: (see) => see.rows().filter((row) => see.queueLine(row)),
     sendsNow: (see, root) => see.control({ match: "^Send (\\d+ )?now$" }, root),
     queuedRow: (see, words) => see.queued().find((row) => see.words(row).includes(words)),

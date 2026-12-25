@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { asked, eventually, member, minutesAgo, withPhone } from "./phone-suite.mjs";
+import { asked, byApp, eventually, member, minutesAgo, withPhone } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -39,7 +39,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
     await phone.chat.says("Starting.");
     assert.deepEqual(await phone.accord.starts(), starts, "one from when members were called participants is a card too");
     const [first, , plain] = await phone.chat.messages();
-    assert.deepEqual([first.from, plain.from, plain.words], ["me", "me", "@taylor /accord please look at this"], "a message that only names the command is a message");
+    assert.deepEqual([first.from, plain.from, plain.words], [byApp("me", "app"), "me", "@taylor /accord please look at this"], "a message that only names the command is a message");
     assert.doesNotMatch(await phone.words(), /Selected accord|app_chat_request_participants/, "nothing of what the facilitator is told to do");
     await hub.addMessages("conv-accord", [reply("m-2", TAYLOR, "Asked @drew.", 56, { threadId: "u-new", parentMessageId: "u-new", chatThreadRootId: "u-new" })]);
     await eventually(async () => assert.match((await phone.chat.message("Pick the launch shape.")).replies, /1 reply/));
@@ -64,16 +64,16 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
       step("n-3", `@drew submitted a draft to ${SHAPE} · Submitted`, 47, null), step("n-4", `@gera submitted a draft to ${SHAPE} · Submitted`, 46),
       step("n-5", `@taylor published ${SHAPE} · v1 — One short round, then ship.`, 45), step("n-6", `@taylor signed ${SHAPE} v1 (1/3 signed)`, 44)
     ]);
-    await eventually(async () => assert.match((await phone.accord.pinned()).says, /v1 · 1\/3 signed .*One short round, then ship\. Open$/));
+    await eventually(async () => assert.match((await phone.accord.pinned()).says, byApp(/v1 · 1\/3 signed .*One short round, then ship\. Open$/, /v1, 1\/3 signed .*One short round, then ship\. Open document$/)));
     assert.deepEqual(await stages(), [["Drafts", "done"], ["v1 published", "done"], ["Signatures", "active"], ["Accord reached", "todo"]]);
     await onlyTheOther();
     await phone.accord.fold();
-    await eventually(async () => assert.equal((await phone.accord.pinned()).says, "Launch shape v1 · 1/3 signed", "folded, one line"));
+    await eventually(async () => assert.equal((await phone.accord.pinned()).says, byApp("Launch shape v1 · 1/3 signed", "Launch shape v1, 1/3 signed"), "folded, one line"));
 
     await phone.accord.close();
     const line = (expected) => eventually(async () => {
       assert.equal(await phone.accord.pinned(), undefined);
-      assert.deepEqual(await phone.accord.lines(), [{ title: "Launch shape", outcome: "v1 · 1/3 signed", open: false, last: true, ...expected }]);
+      assert.deepEqual(await phone.accord.lines(), [{ title: "Launch shape", outcome: byApp("v1 · 1/3 signed", "v1, 1/3 signed"), open: false, last: true, ...expected }]);
     });
     await line();
     const written = await eventually(async () => {
@@ -90,9 +90,9 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
     await phone.accord.toggleLine("Launch shape");
     await line();
     await hub.addMessages("conv-accord", [step("n-7", `@drew signed ${SHAPE} v1 (2/3 signed)`, 43)]);
-    await line({ outcome: "v1 · 2/3 signed" });
+    await line({ outcome: byApp("v1 · 2/3 signed", "v1, 2/3 signed") });
     await phone.openChat("Accord");
-    await line({ outcome: "v1 · 2/3 signed" });
+    await line({ outcome: byApp("v1 · 2/3 signed", "v1, 2/3 signed") });
     await onlyTheOther();
   });
 });
@@ -127,7 +127,7 @@ test("DET-2, notes: what happened to a document is told by who, what, the versio
     await phone.openChat("Notes");
     const told = [
       { did: "@taylor revised", version: "v4", about: `Память участников — план v1 · ${clock(revised)}`, note: "Правило выбора: знания проекта — в репозиторий" },
-      { did: "You signed · v4 · fully approved", about: `Память участников — план v1 · ${clock(signed)}`, note: "" }
+      { did: byApp("You signed · v4 · fully approved", "You signed v4, fully approved"), about: `Память участников — план v1 · ${clock(signed)}`, note: "" }
     ];
     await phone.chat.says("did something new");
     assert.deepEqual(await phone.documents.notes(), told);
@@ -161,7 +161,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
     note("m-note", `User revised [Plan](#artifact:${artifactId}) · v2`, 4),
     reply("m-plain", TAYLOR, `Also [Notes](#artifact:${unsigned})`, 3), reply("m-pointing", TAYLOR, `Then [Second round](#artifact:${pointing})`, 2)
   ]);
-  const now = { title: "Plan", state: "v2 by User · 0/1 signed", subject: "Review PR #41 at abc123", stage: "Signed 0/1", signers: ["@taylor"], words: "Plan v2 Step one", details: "Because of the logs." };
+  const now = { title: "Plan", state: byApp("v2 by User · 0/1 signed", "v2 by User, 0/1 signed"), subject: "Review PR #41 at abc123", stage: "Signed 0/1", signers: ["@taylor"], words: "Plan v2 Step one", details: "Because of the logs." };
   const reads = (expected, why) => eventually(async () => assert.deepEqual(await phone.documents.read(), expected, why));
 
   await phone.openChat("Docs");
@@ -176,13 +176,13 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await reads(now);
   await sign(artifactId, (await hub.call("GET", `/v3/artifact?artifactId=${artifactId}`)).artifact.revisions[1]);
   await hub.addMessages("conv-doc", [note("m-signed", `@taylor signed [Plan](#artifact:${artifactId}) v2 (fully approved)`, 1)]);
-  const approved = { ...now, state: "v2 by User · fully approved", stage: "Signed 1/1" };
+  const approved = { ...now, state: byApp("v2 by User · fully approved", "v2 by User, fully approved"), stage: "Signed 1/1" };
   await reads(approved, "signed while it is open");
   await act("artifact.rationale", "user", { artifactId, rationale: "Checked again." });
   await reads({ ...approved, details: "Checked again." }, "no note is written of this, the open document follows it all the same");
   await phone.back();
 
-  await phone.chat.openChip("See the plan", "artifact");
+  await phone.chat.openChip("See the plan", byApp("artifact", "Document"));
   await eventually(async () => {
     const { words, details } = await phone.documents.read();
     assert.deepEqual([words, details], ["This document is no longer on your server.", ""]);
@@ -260,7 +260,7 @@ test("DET-4: a note that a member finished answering leads to its reply and is t
   } }, async ({ phone, hub }) => {
     const notes = async () => (await allWords(phone)).filter((words) => words.includes("finished answering"));
     await phone.openChat("Button");
-    await eventually(async () => assert.equal((await allWords(phone)).at(-1), `@taylor finished answering · ${clock(first)} ${DONE}`, "the last thing in the chat"));
+    await eventually(async () => assert.equal((await allWords(phone)).at(-1), byApp(`@taylor finished answering · ${clock(first)} ${DONE}`, `@taylor finished answering ${clock(first)} ${DONE}`), "the last thing in the chat"));
     assert.equal(await phone.chat.inSight("Details follow."), false);
     await phone.notes.open("finished answering");
     await eventually(async () => assert.deepEqual([await phone.chat.inSight("Details follow."), await phone.chat.pointedAt("Details follow.")], [true, true]));
@@ -286,9 +286,11 @@ test("DET-5: the members of a chat are counted in its header and listed with the
       await hub.createChat("conv-solo", { title: "Solo", participants: [DREW] });
     }
   }, async ({ phone }) => {
-    const TEAM = [["@drew", "Software Engineer · Codex CLI", "Local · desktop"], ["@taylor", "Reviewer · Claude Code", "Office Mac"], ["@gera", "Software Engineer · Claude Code", "Local · desktop"]];
+    const TEAM = byApp(
+      [["@drew", "Software Engineer · Codex CLI", "Local · desktop"], ["@taylor", "Reviewer · Claude Code", "Office Mac"], ["@gera", "Software Engineer · Claude Code", "Local · desktop"]],
+      [["@drew", "Software Engineer, Codex", "This computer"], ["@taylor", "Reviewer, Claude Code", "Office Mac"], ["@gera", "Software Engineer, Claude Code", "This computer"]]);
     await phone.openChat("Team");
-    assert.equal(await phone.members.button(), "Members: 3 members");
+    assert.equal(await phone.members.button(), byApp("Members: 3 members", "Members, 3"));
     for (const open of [phone.members.open, phone.titleMenu.toggle]) {
       await open();
       await eventually(async () => assert.deepEqual((await phone.members.list()).map(({ name, role, where }) => [name, role, where]), TEAM));
@@ -296,7 +298,7 @@ test("DET-5: the members of a chat are counted in its header and listed with the
       await eventually(async () => assert.equal(await phone.members.list(), undefined));
     }
     await phone.openChat("Solo");
-    assert.equal(await phone.members.button(), "Members: 1 member");
+    assert.equal(await phone.members.button(), byApp("Members: 1 member", "Members, 1"));
   });
 });
 
