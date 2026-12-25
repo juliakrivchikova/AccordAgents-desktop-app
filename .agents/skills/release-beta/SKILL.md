@@ -104,7 +104,8 @@ you could not find a task for. Where work stands is never kept as a memory note.
   step does not run: run its commands by hand on the published assets before reporting anything.
 - If only `Phone app` fails, the desktop release is out but the phone is not updated: report that, and
   deploy by hand per `docs/deploying-the-phone-app.md` or re-run just that job (`gh run rerun <run-id>
-  --job <job-id>`); re-running it never bumps a version. When a stable run kept the phone's app (a
+  --job <job-id>`); re-running it never bumps a version. When its `Build and test the phone app` step
+  failed, fix that first: a hand deploy would publish what the tests stopped. When a stable run kept the phone's app (a
   warning at `Check the phone does not run a newer phone app`), a hand deploy from `main` is exactly
   the rollback it avoided: the changes reach the phone with the next beta.
 - If the published-download step fails, report the beta as defective immediately. Do not tell users to

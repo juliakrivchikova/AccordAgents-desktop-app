@@ -26,7 +26,8 @@ the phone can see, because that lands as a *preview* deployment.
 
 Normally nobody runs this by hand: every beta and stable release through the
 GitHub Actions `Release` workflow also builds the phone app from the released
-commit, deploys it to the `staging` branch, and checks that
+commit, runs its tests (`npm run test:phone`, WebKit included; a failed one stops
+the deploy), deploys it to the `staging` branch, and checks that
 `mobile.accordagents.com` serves exactly that build (job `Phone app`; secrets
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`).
 

@@ -365,7 +365,8 @@ defects lived there.
 The stand's twelve scenarios ran against the real publisher, a real relay and
 mailbox, and the built PWA in a real browser that sends by typing into its own
 composer:
-`scripts/mobile-e2e-phone-turn.test.mjs`, wired as `npm run test:mobile-e2e`.
+`scripts/mobile-e2e-phone-turn.test.mjs` then, LIVE-1 in
+`scripts/phone-live-turn.test.mjs` now, wired as `npm run test:phone`.
 That stand is built on the relay, which went on 2026-10-26; until it is rebuilt
 on the User's server these rows are verified for the relay path only.
 Every one was proven red on the build before its fix — a scenario that passes
@@ -560,7 +561,7 @@ Pick a genuinely small, user-visible task with one regression criterion. The poi
 | X-03 | Stop with a surviving grandchild | Settles promptly; `releaseStdio` destroys the pipes so `close` fires. | CODE-OK |
 | X-04 | Stop preserves a final message | Already-emitted content is not overwritten. | CODE-OK |
 | X-05 | Stop with the worker unreachable | UI reaches cancelled locally and reconciles with zero orphans. | SMALL-FIX — worker cancel is fire-and-forget; assert nothing keeps burning instance time invisibly |
-| X-06 | Cancelled activity | Pending cards cancel and move to finished. | OBSOLETE — Activity was removed on the desktop (the User, 2026-11-26) and on the phone (2026-12-03); cards closed on the desktop leave the phone's chats (`scripts/mobile-card-reconcile.test.mjs`) |
+| X-06 | Cancelled activity | Pending cards cancel and move to finished. | OBSOLETE — Activity was removed on the desktop (the User, 2026-11-26) and on the phone (2026-12-03); cards closed on the desktop leave the phone's chats (SEND-6 in `scripts/phone-send.test.mjs`) |
 | X-07 | Large chat load | ~14 000 rows: bounded time, zero missing/extra/invalid/duplicate rows. | CODE-OK |
 | X-08 | One corrupt chat does not take down Activity | Every other chat still renders; the bad one is flagged. | OBSOLETE — Activity was removed on the desktop (the User, 2026-11-26) and on the phone (2026-12-03) |
 | X-09 | Schema version floor | A DB written by a newer build is refused cleanly. | SMALL-FIX — nothing enforces a floor |
