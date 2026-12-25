@@ -8,9 +8,13 @@ import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, signingIdentity } from "../storage/pairing";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { rowsOf, type Row } from "../view/rows";
+import { sessionsOf, type Sessions } from "../view/sessions";
+import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
+import { createFolds, type Folds } from "./folds";
 import { createLive, type Live } from "./live";
+import { createPictures, type Pictures } from "./pictures";
 import { createServerData, type ServerData } from "./server";
 import { derive, type ReadableStore } from "./store";
 import { createSync, type Sync } from "./sync";
@@ -27,12 +31,17 @@ export interface Phone {
   /** The open chat, also one no list names any more, and its messages. */
   chat: ReadableStore<Chat | undefined>;
   rows: ReadableStore<readonly Row[]>;
+  /** Its main session and the other members. Undefined for a chat without a main session. */
+  sessions: ReadableStore<Sessions | undefined>;
+  folds: Folds;
   live: Live;
   /** False while nothing the phone tries reaches the server. */
   connected: Sync["connected"];
   unread: Unread;
   drafts: Drafts;
   catalog: Catalog;
+  avatars: Avatars;
+  pictures: Pictures;
   queue: Queue;
   sendLog: SendLog;
   /** Opens a chat, or none, and takes its mark off. */
@@ -93,6 +102,10 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     const id = data.openId.get() ?? "";
     return rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries());
   });
+  const sessions = derive([chat], () => {
+    const open = chat.get();
+    return open && sessionsOf(open);
+  });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
 
@@ -105,11 +118,15 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     chats,
     chat,
     rows,
+    sessions,
+    folds: createFolds(),
     live,
     connected: sync.connected,
     unread,
     drafts,
     catalog: createCatalog(server, isVisible),
+    avatars: createAvatars(server),
+    pictures: createPictures(server),
     queue,
     sendLog,
     openChat: (conversationId) => {
