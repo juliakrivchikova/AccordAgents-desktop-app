@@ -110,7 +110,7 @@ test("LIVE-7: while the server does not answer, a chat opens after a start with 
   await eventually(async () => assert.deepEqual(await wordsOf(phone), ["@drew write it", "Half of the answer"]));
   await phone.chat.openLive("Half of the answer");
   assert.equal((await phone.chat.live()).words, "Half of the answer");
-  assert.ok(hub.requests.some((request) => request.at > closedAt && reads("chats")(request)), "it did ask the server");
+  assert.ok(hub.requests.some((request) => request.at > closedAt && reads("chats", "timeline")(request)), "it did ask the server");
   answersAgain();
   await hub.updateMessages("kept", [{ ...running("live", 2, DREW, "run-1"), status: "done", content: "Half of the answer, and the rest." }]);
   await eventually(async () => assert.deepEqual([(await phone.chat.live()).state, (await phone.chat.live()).words], ["Done", "Half of the answer, and the rest."]));
