@@ -97,12 +97,12 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
       {items.length > 0 || earlier
         ? <MessageList items={items} keyOf={(item) => item.id} draw={(item) => <Item item={item} chat={chat} />} landOn={messageId} earlier={earlier} onRefresh={refresh} handle={list} />
         : <Body onRefresh={refresh}>{page ? <Empty title="Nothing in this session yet." /> : <Unread load={newest} onRetry={refresh} />}</Body>}
+      <Dock>
+        <UrgentAlerts chatId={chat.id} />
+        <WaitingRequests chat={chat} memberId={memberId} />
+      </Dock>
       {isHere && (
         <>
-          <Dock>
-            <UrgentAlerts chatId={chat.id} />
-            <WaitingRequests chat={chat} memberId={memberId} />
-          </Dock>
           <Composer chat={chat} to={{ memberId }} onSent={() => list.current?.toEnd()} />
           <ChatMenu chat={chat} anchor={title} memberId={memberId} />
         </>

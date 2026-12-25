@@ -29,12 +29,14 @@ type ItemOf<K extends SessionItem["is"]> = Extract<SessionItem, { is: K }>;
 const Turn = ({ item: { id, row, head, tasks, replied, by }, chat }: { item: ItemOf<"turn">; chat: Chat }): JSX.Element => {
   const fold = useFold(`${id} tasks`);
   const isFolded = tasks !== undefined && head?.is === "worked";
+  // Its line has the time and Copy also when there is no more to say. A turn that went on has them where it ended.
+  const isEnded = row.status !== "pending" && !row.turnContinues;
   return (
     <div className="flex flex-col gap-3">
       <Message
         row={row}
         chat={chat}
-        head={(head || by) && (
+        head={(head || by || isEnded) && (
           <>
             {by && <ProviderMark provider={by} size={16} />}
             {head && <TurnHead head={head} fold={isFolded ? fold : undefined} />}

@@ -1,17 +1,20 @@
 import { failureOf, worthAnotherTry } from "../protocol/failures";
+import { list, moment, name, shape } from "../protocol/read";
 import type { Server } from "../protocol/server";
-import type { TimelineEvent } from "../protocol/timeline";
+import { readEvent, type TimelineEvent } from "../protocol/timeline";
 import { isRunning, type ChatPage } from "./page";
 import { createStore, keepSame, type ReadableStore } from "./store";
 
 const POLL_MS = 1_500;
 
-/** The answers being written in the open chat, as last heard. Never stored. */
+/** The answers being written in the open chat, as last heard. */
 export interface LiveAnswers {
   conversationId: string;
   events: readonly TimelineEvent[];
   askedAt: string;
 }
+
+export const readLive = shape<LiveAnswers>({ conversationId: name, events: list(readEvent), askedAt: moment }, {});
 
 export interface Live {
   answers: ReadableStore<LiveAnswers | undefined>;
@@ -19,8 +22,9 @@ export interface Live {
   start(): () => void;
 }
 
-export const createLive = (deps: { server: Pick<Server, "progress">; openPage(): ChatPage | undefined; isVisible(): boolean }): Live => {
-  const answers = createStore<LiveAnswers | undefined>(undefined);
+/** `kept`: what was heard before the app was closed. */
+export const createLive = (deps: { server: Pick<Server, "progress">; kept?: LiveAnswers; openPage(): ChatPage | undefined; isVisible(): boolean }): Live => {
+  const answers = createStore<LiveAnswers | undefined>(deps.kept);
   let asking = false;
   /** The server would not answer about this one: it is asked again once the chat was read anew. */
   let refused: ChatPage | undefined;

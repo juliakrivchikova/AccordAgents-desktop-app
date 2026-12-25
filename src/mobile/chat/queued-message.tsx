@@ -32,6 +32,7 @@ export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, s
   const { busy, act } = useAct();
   const isLate = useIsLate(row);
   const isLocked = busy || isRemoving;
+  const { text } = splitPickedElements(row.content);
   const startEdit = async (): Promise<void> => {
     const edit: QueueEdit = { editId: crypto.randomUUID(), chatId: chat.id, messageId: row.id, turns, content: row.content };
     const release = releaseOf(queueEdit.get());
@@ -49,7 +50,7 @@ export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, s
       {unknown && <UnknownNames names={unknown} />}
       {isOpen && (
         <div className="flex flex-wrap justify-end">
-          {row.content && <CopyButton text={row.content} label="Copy" />}
+          {text.trim() && <CopyButton text={text} label="Copy" />}
           <Button variant="text" disabled={isLocked || turns.length === 0} onClick={startEdit}>Edit</Button>
           <Button variant="text" className="text-ui-danger" disabled={isLocked || asked.length === 0} onClick={() => act(asked.flatMap((turn) => stopTurn(chat.id, turn)))}>Remove from queue</Button>
         </div>

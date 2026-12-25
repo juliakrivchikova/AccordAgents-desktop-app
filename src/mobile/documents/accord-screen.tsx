@@ -1,7 +1,9 @@
-import { useNav, usePhone } from "../app/nav";
-import { Body, Header } from "../app/screen";
-import { useNames } from "../app/use-names";
 import { accordProgressStatus } from "../../shared/accordProgress";
+import { UrgentAlerts } from "../alerts/urgent-alerts";
+import { useNav, usePhone } from "../app/nav";
+import { Body, Dock, Header } from "../app/screen";
+import { useNames } from "../app/use-names";
+import { WaitingRequests } from "../cards/waiting-requests";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { Empty, Loading } from "../kit/status";
@@ -36,6 +38,10 @@ export const AccordScreen = ({ chatId, launchId }: { chatId: string; launchId: s
           <AccordSteps accord={accord} chat={chat} />
         </div>
       </Body>
+      <Dock>
+        <UrgentAlerts chatId={chat.id} />
+        <WaitingRequests chat={chat} />
+      </Dock>
     </>
   );
 };

@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef } from "react";
 import { ScreenContext, useNav, usePhone } from "../app/nav";
 import { IDLE, type Load } from "../data/load";
-import type { ChatPage } from "../data/page";
+import { isRunning, type ChatPage } from "../data/page";
 import { useLast, useStore } from "../data/store";
 import { useToast } from "../kit/toast";
 import { readChat, type Chat } from "../protocol/chats";
@@ -47,7 +47,7 @@ export const useOpenChat = (chatId: string, ...sought: ReadonlyArray<string | un
   const { page, newest = IDLE, earlier = IDLE } = opened ?? {};
   const isStarted = useStore(queue.state, ({ entries }) => startOf(entries, chatId) !== undefined);
   useGone(isOpen && newest.state === "failed" && newest.failure.cause === "no-chat" && !isStarted ? newest.failure.reason : undefined);
-  const isSeeking = useSeek({ page, newest, earlier }, sought.join(" "), () => data.readEarlier(chatId));
+  const isSeeking = useSeek({ page, newest, earlier }, sought.join(" "), page !== undefined && chat !== undefined && isAbove(chat, page), () => data.readEarlier(chatId));
   return {
     // One the list does not name (it is long ago) is known by its messages alone.
     chat: chat ?? (page && readChat({ id: chatId })),
@@ -74,11 +74,20 @@ const useGone = (reason: string | undefined): void => {
   }, [reason, root, nav, say]);
 };
 
-/** `sought`: ids, a space between them. Reads page after page while one of them is missing; says whether it still does. A read that failed ends it until she reads on herself. */
-const useSeek = ({ page, newest, earlier }: { page?: ChatPage; newest: Load; earlier: Load }, sought: string, read: () => void): boolean => {
+/**
+ * What a chat opens with may have gone above the newest page while she was
+ * away: an answer that still runs, and with a main session every word of its
+ * own, for the members' stand in their sessions.
+ */
+const isAbove = ({ mainSessionParticipantId: mainId, activity = [] }: Chat, { events }: ChatPage): boolean =>
+  (mainId !== undefined && !events.some(({ participantId }) => participantId === mainId)) ||
+  activity.some((answer) => isRunning(answer) && !answer.threadRootId && (!mainId || answer.participantId === mainId) && !events.some(({ id }) => id === answer.id));
+
+/** `sought`: ids, a space between them. Reads page after page while one of them, or what the chat opens with, is missing; says whether it still does. A read that failed ends it until she reads on herself. */
+const useSeek = ({ page, newest, earlier }: { page?: ChatPage; newest: Load; earlier: Load }, sought: string, isCut: boolean, read: () => void): boolean => {
   const asked = useRef({ sought, pages: 0 });
-  if (asked.current.sought !== sought) asked.current = { sought, pages: 0 };
-  const isMissing = page?.before !== undefined && sought.split(" ").some((id) => id !== "" && !page.events.some((event) => event.id === id));
+  const isMissing = page?.before !== undefined && (isCut || sought.split(" ").some((id) => id !== "" && !page.events.some((event) => event.id === id)));
+  if (asked.current.sought !== sought || !isMissing) asked.current = { sought, pages: 0 };
   const isNext = isMissing && asked.current.pages < SOUGHT_PAGES && newest.state === "idle" && earlier.state === "idle";
   useEffect(() => {
     if (!isNext) return;

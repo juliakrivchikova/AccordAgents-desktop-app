@@ -8,7 +8,7 @@ import { launchOf } from "../view/documents";
 import { authorOf } from "../view/names";
 import type { Row } from "../view/rows";
 import { clockOf } from "../view/time";
-import { filesOf, writtenIn } from "../view/turn";
+import { filesOf, isAtWork } from "../view/turn";
 import { MessageFiles } from "./message-files";
 import { Author, MessageHead } from "./message-head";
 import { MessageLayer } from "./message-layer";
@@ -75,7 +75,7 @@ const Reply = ({ row, chat, head, tasks }: MessageProps): JSX.Element => {
 
 const SAID_MS = 1_600;
 
-/** A tap on an answer being written opens its words on a screen of their own. One with none yet says for a moment that there is nothing to follow. */
+/** A tap on an answer being written opens its words on a screen of their own. One that has done nothing yet says for a moment that there is nothing to follow. */
 const useLive = (row: Row): { openLive: () => void; isSilent: boolean } => {
   const nav = useNav();
   const [isSilent, setSilent] = useState(false);
@@ -84,5 +84,5 @@ const useLive = (row: Row): { openLive: () => void; isSilent: boolean } => {
     const timer = setTimeout(() => setSilent(false), SAID_MS);
     return () => clearTimeout(timer);
   }, [isSilent]);
-  return { isSilent, openLive: () => { if (writtenIn(row).trim()) nav.show({ name: "live", id: row.id }); else setSilent(true); } };
+  return { isSilent, openLive: () => { if (isAtWork(row)) nav.show({ name: "live", id: row.id }); else setSilent(true); } };
 };

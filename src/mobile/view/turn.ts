@@ -112,11 +112,12 @@ export type TurnState = { is: "said"; words: string } | { is: "thinking" | "work
 /** "@drew is running...", "Thinking": they say no more than that it runs. */
 const SAYS_NOTHING = /^(thinking|running)\b|\bis running\.\.\.$/i;
 
+/** It has written something or taken a step. A warning or a post in between is no work yet. */
+export const isAtWork = (row: Row): boolean => writtenIn(row).trim() !== "" || (row.activity?.some((step) => !step.notice) ?? false);
+
 export const stateOf = (row: Row): TurnState => {
   if (row.compacting) return { is: "said", words: "Compacting…" };
   // Where its machine stands before the first step.
   if (row.liveStatus && row.content && !row.activity?.length && !SAYS_NOTHING.test(row.content)) return { is: "said", words: row.content };
-  // A warning or a post in between is no work yet.
-  const isAtWork = writtenIn(row) !== "" || row.activity?.some((step) => !step.notice);
-  return { is: isAtWork ? "working" : "thinking", since: row.startedAt ?? row.createdAt };
+  return { is: isAtWork(row) ? "working" : "thinking", since: row.startedAt ?? row.createdAt };
 };

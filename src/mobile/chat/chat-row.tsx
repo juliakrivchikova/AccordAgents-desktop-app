@@ -1,4 +1,5 @@
 import { memo, useState } from "react";
+import { cn } from "@/lib/utils";
 import { AlertRow } from "../alerts/alert-row";
 import { FinishedNote } from "../alerts/finished-note";
 import { useNav, usePhone } from "../app/nav";
@@ -36,7 +37,7 @@ const MessageRow = ({ row, chat, inThread }: ChatRowProps): JSX.Element => {
   // A tap on an answer being written opens its steps.
   const open = hasThread && row.status !== "pending" ? toThread : undefined;
   return (
-    <div className="flex flex-col gap-1" onClick={open && ((event) => { if (isOnRow(event)) open(); })}>
+    <div className={cn("flex flex-col gap-1", open && "rounded-ui-6 active:bg-ui-row-active has-[button:active,a:active]:bg-transparent")} onClick={open && ((event) => { if (isOnRow(event)) open(); })}>
       <Message row={row} chat={chat} attributed={isClassic} />
       <CardRow row={row} chat={chat} />
       <UnderRow row={row} chat={chat} note={note} onOpen={open ?? (hasThread && note?.replies ? toThread : undefined)} />

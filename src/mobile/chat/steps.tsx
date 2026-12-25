@@ -58,7 +58,7 @@ const Piece = ({ piece, row, chat }: StepsProps & { piece: TurnPiece }): JSX.Ele
   }
 };
 
-/** Steps between two texts: one line that opens to them. The last ones of a running turn are named by the step it is at. */
+/** Steps between two texts: one line that opens to them. The last ones of a running turn are named by the step it is at, also when they are open. */
 const Run = memo(({ run: { label, rows, earlier, current }, id }: { run: Extract<TurnPiece, { is: "steps" }>; id: string }): JSX.Element => {
   const { folds } = usePhone();
   const open = useStore(folds.opened, (opened) => opened[id] === true);
@@ -66,7 +66,7 @@ const Run = memo(({ run: { label, rows, earlier, current }, id }: { run: Extract
   if (rows.length === 0 || (!open && rows.every(({ text }) => text === label))) return <p className="text-label text-ui-text-2">{label}</p>;
   return (
     <div className="-my-1.5">
-      <Disclosure still className="w-fit max-w-full" open={open} onToggle={() => folds.toggle(id)} label={current && !open ? <Named step={current} /> : label}>
+      <Disclosure still className="w-fit max-w-full" open={open} onToggle={() => folds.toggle(id)} label={current ? <Named step={current} /> : label}>
         <ol className="mb-1.5 ms-2 border-s-2 border-ui-border ps-3">
           {earlier > 0 && <li className="py-1 text-caption text-quiet">{earlier === 1 ? "1 earlier step" : `${earlier} earlier steps`}</li>}
           {rows.map((step, index) => <li key={index} className="py-1"><Step step={step} /></li>)}

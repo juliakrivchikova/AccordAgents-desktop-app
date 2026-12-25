@@ -1,5 +1,6 @@
 import type { Chat } from "../protocol/chats";
 import type { HubPhoneScope } from "../../shared/hubProtocol";
+import type { LiveAnswers } from "../data/live";
 
 /** The server this phone is paired with, under the name and in the shape every version of the app has used. */
 export interface Pairing {
@@ -27,6 +28,8 @@ interface LocalValues extends WayBackMarks {
   /** When the server was asked for that list, by this phone's clock. */
   chatListAt: string;
   unread: readonly string[];
+  /** The words of the answers that were being written when she left the app. */
+  live: LiveAnswers;
   sendLogSeenAt: string;
   foldedGroups: readonly string[];
   accordDock: Record<string, unknown>;
@@ -42,6 +45,7 @@ const NAMES: Record<keyof LocalValues, string> = {
   chatList: "accordagents.mobile.chatList.v1",
   chatListAt: "accordagents.mobile.chatListAt.v1",
   unread: "accordagents.mobile.unreadConversationIds.v1",
+  live: "accordagents.mobile.live.v1",
   sendLogSeenAt: "accordagents.mobile.sendLogSeenAt.v1",
   foldedGroups: "accordagents.mobile.collapsedChatGroups.v1",
   accordDock: "accordagents.accordDock.v1",

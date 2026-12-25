@@ -19,22 +19,25 @@ interface MessageTextProps {
 }
 
 /** Words with their Markdown, as members write them, in the size of the text around them. While another message is written these are not drawn again. */
-export const MessageText = memo(({ chatId, text, asWritten = false }: MessageTextProps): JSX.Element => <Markdown content={text} parts={useParts(chatId, !asWritten && text.includes("@"))} />);
+export const MessageText = memo(({ chatId, text, asWritten = false }: MessageTextProps): JSX.Element => <Markdown content={text} parts={useParts(chatId, text.includes("@"), asWritten)} />);
 MessageText.displayName = "MessageText";
 
-const useParts = (chatId: string, hasHandles: boolean): MarkdownParts => {
+/** No words are a member: each stays as it was written. */
+const AS_WRITTEN = (text: string): Array<{ text: string }> => [{ text }];
+
+const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean): MarkdownParts => {
   const { sessions } = usePhone();
-  const names = useStore(sessions, (state) => hasHandles && state
+  const names = useStore(sessions, (state) => hasHandles && !asWritten && state
     ? { main: state.main.handle.toLowerCase(), members: [...state.members.values()].map(({ handle }) => handle.toLowerCase()) }
     : undefined);
   return useMemo(() => ({
     code: (content, language) => <CodeBlock text={content} language={language} />,
     table: (table) => <TableFrame>{table}</TableFrame>,
     piece: (piece) => <Piece piece={piece} chatId={chatId} />,
-    mentions: names && ((words) => sessionsMentionPieces(words, (handle) => names.members.includes(handle), (handle) => handle === names.main)),
+    mentions: asWritten ? AS_WRITTEN : names && ((words) => sessionsMentionPieces(words, (handle) => names.members.includes(handle), (handle) => handle === names.main)),
     inline: INLINE,
     dir: "auto"
-  }), [chatId, names]);
+  }), [chatId, names, asWritten]);
 };
 
 const Piece = ({ piece, chatId }: { piece: MarkdownPiece; chatId: string }): JSX.Element => {

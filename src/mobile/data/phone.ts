@@ -22,7 +22,8 @@ import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type DraftPlace, type Drafts } from "./drafts";
 import { createFolds, type Folds } from "./folds";
-import { createLive } from "./live";
+import { onForeground } from "./foreground";
+import { createLive, readLive } from "./live";
 import { createMachineStarts, type MachineStarts } from "./machine-starts";
 import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
 import { createPictures, type Pictures } from "./pictures";
@@ -123,7 +124,7 @@ export const openPhone = async ({ database, local }: { database: Database; local
         .catch((error: unknown) => console.warn("The titles were not mirrored for the push worker.", error));
     }
   });
-  const live = createLive({ server, isVisible, openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
+  const live = createLive({ server, isVisible, kept: readLive(local.read("live")), openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
   const alerts = createAlerts(server);
   const chats = derive([data.list, data.opened, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries(), openedAt).map((one) => {
     const page = data.opened.get()[one.id]?.page;
@@ -155,6 +156,11 @@ export const openPhone = async ({ database, local }: { database: Database; local
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
   const stops = [keepWayBack({ local, deviceId: pairing.deviceId, openedAt, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), account.start(), data.stop, queue.stop];
+  // So that half an answer is still there after a start without a connection.
+  stops.push(onForeground(() => {
+    const heard = live.answers.get();
+    if (heard && !isVisible()) local.write("live", heard);
+  }));
   // What she typed for a card goes with the card, in whichever chat it was asked.
   const dropDoneDrafts = (): void => {
     for (const [place, draft] of Object.entries(drafts.all.get())) {
