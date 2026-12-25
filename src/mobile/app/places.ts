@@ -11,7 +11,7 @@ export type Place =
   | { kind: "thread"; chatId: string; rootId: string; messageId?: string }
   | { kind: "session"; chatId: string; memberId: string; messageId?: string }
   | { kind: "document"; chatId: string; documentId: string }
-  | { kind: "accord"; chatId: string };
+  | { kind: "accord"; chatId: string; launchId: string };
 
 /** The sheets, menus and pictures that open over a place. An area adds its own. */
 export type LayerName =

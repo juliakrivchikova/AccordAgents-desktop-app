@@ -6,6 +6,7 @@ import { firstTextLine, sessionsReplyEntry, sessionsTaskEntries, SESSIONS_UNTITL
 import { sessionsMentionText, sessionsViewReplyText, sessionsViewText } from "../../shared/sessionsViewText";
 import type { ChatMessage, ChatProviderKind } from "../../shared/types";
 import { isWaitingReply } from "../../shared/waitingMessages";
+import { launchOf } from "./documents";
 import { kindOf } from "./kind";
 import type { Row } from "./rows";
 import { taskLanding, type Sessions } from "./sessions";
@@ -83,7 +84,7 @@ const itemsOf = (sessions: Sessions, shown: readonly ChatMessage[], answer: (row
     const message = messages.get(row.id);
     // One that waits for its member's turn has no row: her message says so.
     if (!message || row.hidden || isWaitingReply(message)) return [];
-    const drawn = row.role === "participant" && !row.script && kindOf(row) === "message" ? answer(asRead(sessions, row), message) : otherOf(sessions, row, message);
+    const drawn = row.role === "participant" && !row.script && kindOf(row) === "message" && !launchOf(row) ? answer(asRead(sessions, row), message) : otherOf(sessions, row, message);
     return drawn && !isEmptyPart(drawn, row) ? [{ row, ...drawn, id: row.id }] : [];
   });
 };
@@ -98,7 +99,7 @@ const otherOf = (sessions: Sessions, row: Row, message: ChatMessage): Drawn | un
     const words = sessionsCompactionLineWords(message, sessions.chat.members);
     return words ? { is: "compaction", words } : undefined;
   }
-  if (row.role === "you") return { is: "row", row: { ...row, content: withoutLeadingMention(row.content, main.handle) } };
+  if (row.role === "you" && !launchOf(row)) return { is: "row", row: { ...row, content: withoutLeadingMention(row.content, main.handle) } };
   return { is: "row", row: row.role === "system" ? { ...row, content: sessionsViewText(row.content, names) } : row };
 };
 

@@ -97,7 +97,10 @@ export const Body = forwardRef<HTMLDivElement, BodyProps>(({ children, onRefresh
 });
 Body.displayName = "Body";
 
-/** What stays below the scrolling part and above the keyboard: a composer, a dock. */
+/** What waits for her above the composer: alerts, requests, an Accord. What finds no room scrolls here, so the composer keeps its place. */
+export const Dock = ({ children }: { children: ReactNode }): JSX.Element => <div className="phone-scroll max-h-[60cqh] empty:hidden">{children}</div>;
+
+/** What stays below the scrolling part and above the keyboard: a composer. */
 export const Foot = ({ children, className }: { children: ReactNode; className?: string }): JSX.Element => (
   <div className={cn("shrink-0 touch-none bg-ui-bg px-4 py-2", className)}>{children}</div>
 );

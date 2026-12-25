@@ -1,4 +1,4 @@
-import { sessionsTitleWithoutHandles } from "../../shared/mainSessionView";
+import { MEMBER_DEFAULT_EFFORT_LABEL } from "../../shared/memberEffectiveRuntime";
 import { sessionsViewLabel, sessionsViewNamesOf, sessionsViewText, type SessionsViewNames } from "../../shared/sessionsViewText";
 import { ARTIFACT_USER_MEMBER, type ChatMessage, type ChatParticipant } from "../../shared/types";
 import type { Chat, Member } from "../protocol/chats";
@@ -14,19 +14,20 @@ export const namesIn = (chat: Chat, messages?: readonly ChatMessage[]): Sessions
   sessionsViewNamesOf({ metadata: { mainSessionParticipantId: chat.mainSessionParticipantId, participants: chat.members as Partial<ChatParticipant>[] | undefined }, messages });
 
 /** Who did something, for a line that begins with it. Empty for the main session: nothing names it. */
-export const actorIn = (chat: Chat, label: string): string => {
-  const names = namesIn(chat);
-  return names && label.startsWith("@") ? sessionsViewLabel(label, names) : label;
-};
+export const actorIn = (names: SessionsViewNames | undefined, label: string): string => names && label.startsWith("@") ? sessionsViewLabel(label, names) : label;
 
-/** A member where several stand side by side: by the model it runs on in a chat that uses no handles. */
-export const nameIn = (chat: Chat, handle: string): string => {
+/**
+ * A member where several stand side by side. In a chat that uses no handles by
+ * the model it runs on and its effort, for one Accord gives them all the same
+ * task; one that has left by its task. Empty for the main session.
+ */
+export const nameIn = (chat: Chat, names: SessionsViewNames | undefined, handle: string): string => {
   if (handle === ARTIFACT_USER_MEMBER) return "You";
-  return chat.mainSessionParticipantId ? memberNamed(chat, handle)?.runtime?.model ?? actorIn(chat, `@${handle}`) : `@${handle}`;
+  if (!names) return `@${handle}`;
+  const label = sessionsViewLabel(handle, names);
+  const { model, effort } = memberNamed(chat, handle)?.runtime ?? {};
+  return label && model ? `${model} ${effort === MEMBER_DEFAULT_EFFORT_LABEL ? "" : effort ?? ""}`.trim() : label;
 };
-
-/** Words a member wrote, as this chat shows them outside a message: a handle in them is a word where the chat uses none. */
-export const saidIn = (chat: Chat, text: string): string => chat.mainSessionParticipantId ? sessionsTitleWithoutHandles(text) : text;
 
 /** A line the app itself wrote, as this chat words it. The desktop parts such lines with middle dots, the phone with commas. */
-export const wordsIn = (chat: Chat, text: string): string => sessionsViewText(text.replaceAll(" · ", ", "), namesIn(chat));
+export const wordsIn = (names: SessionsViewNames | undefined, text: string): string => sessionsViewText(text.replaceAll(" · ", ", "), names);

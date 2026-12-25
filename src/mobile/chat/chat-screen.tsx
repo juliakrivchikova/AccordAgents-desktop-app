@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
 import { useNav, usePhone } from "../app/nav";
-import { Header } from "../app/screen";
+import { Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { Composer } from "../composer/composer";
 import { useStore } from "../data/store";
@@ -32,9 +32,11 @@ export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; mes
       {chat.mainSessionParticipantId
         ? <SessionsTimeline chat={chat} messageId={messageId} list={list} />
         : <MessageList items={rows} keyOf={(row) => row.id} draw={(row) => <ChatRow row={row} chat={chat} />} landOn={messageId} handle={list} />}
-      <UrgentAlerts chatId={chat.id} />
-      <AccordLine chat={chat} />
-      <WaitingRequests chat={chat} />
+      <Dock>
+        <UrgentAlerts chatId={chat.id} />
+        <WaitingRequests chat={chat} />
+        <AccordLine chat={chat} />
+      </Dock>
       <Composer chat={chat} to={{}} autoFocus={compose} onSent={() => list.current?.toEnd()} />
       <ChatMenu chat={chat} anchor={title} />
     </>

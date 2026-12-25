@@ -29,6 +29,6 @@ export const screenOf = (place: Place): JSX.Element => {
     case "document":
       return <DocumentScreen chatId={place.chatId} documentId={place.documentId} />;
     case "accord":
-      return <AccordScreen chatId={place.chatId} />;
+      return <AccordScreen chatId={place.chatId} launchId={place.launchId} />;
   }
 };

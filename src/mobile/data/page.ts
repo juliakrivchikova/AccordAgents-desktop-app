@@ -58,15 +58,11 @@ export const withEarlier = (held: ChatPage, answer: PageAnswer, askedWith: strin
 };
 
 /** One message read again by itself; no event: the chat has it no more. */
-export const withMessage = (held: ChatPage, id: string, event: TimelineEvent | undefined): ChatPage => ({
-  ...held,
-  events: held.events.flatMap((known) => known.id === id ? event ?? [] : known)
-});
+export const withEvent = (events: TimelineEvent[], id: string, event: TimelineEvent | undefined): TimelineEvent[] => events.flatMap((known) => known.id === id ? event ?? [] : known);
 
-/** Answers still running above the newest page: nothing but asking for each brings its end. */
-export const runningAbove = (page: ChatPage): string[] => {
-  const newest = page.events.findIndex((event) => event.id === page.newestFrom);
-  return page.events.slice(0, Math.max(0, newest)).filter(isRunning).map((event) => event.id);
-};
+export const withMessage = (held: ChatPage, id: string, event: TimelineEvent | undefined): ChatPage => keepSame(held, { ...held, events: withEvent(held.events, id, event) });
+
+/** What the newest page tells nothing of. */
+export const aboveNewest = (page: ChatPage): TimelineEvent[] => page.events.slice(0, Math.max(0, page.events.findIndex((event) => event.id === page.newestFrom)));
 
 export const isRunning = (event: TimelineEvent): boolean => event.role === "participant" && event.status === "pending";

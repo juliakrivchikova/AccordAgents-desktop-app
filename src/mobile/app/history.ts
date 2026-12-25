@@ -8,7 +8,7 @@ export interface Shown extends Where {
 
 export interface Nav {
   where: ReadableStore<Shown>;
-  /** To a place over the present one. What lies over the present one closes. */
+  /** To a place over the present one, or to look elsewhere in the present one itself. What lies over the present one closes. */
   go(place: Place): void;
   /** Opens a sheet, a menu or a picture over the present place. */
   show(layer: OpenLayer): void;
@@ -103,16 +103,21 @@ export const createNav = (browser: Window, firstRoot: Place): Nav => {
   settle();
 
   const present = (): Where => where.get();
+  const replace = (place: Place): void => move({ places: [...present().places.slice(0, -1), place], layers: [] });
   return {
     where,
-    go: (place) => move({ places: [...present().places, place], layers: [] }),
+    go: (place) => {
+      const { places } = present();
+      if (placeKey(places.at(-1)!) === placeKey(place)) replace(place);
+      else move({ places: [...places, place], layers: [] });
+    },
     show: (layer) => move({ places: present().places, layers: [...present().layers, layer] }),
     back: () => {
       const depth = depthOf(present());
       if (depth > 1) move(upTo(present(), depth - 1));
     },
     close: () => move({ places: present().places, layers: [] }),
-    replace: (place) => move({ places: [...present().places.slice(0, -1), place], layers: [] }),
+    replace,
     open: (places, at = root) => move(from(at, places)),
     startFrom: (place) => {
       root = place;

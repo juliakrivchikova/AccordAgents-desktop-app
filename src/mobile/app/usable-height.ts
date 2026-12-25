@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 const TEXT_FIELD = "textarea, input:not([type=checkbox], [type=radio], [type=file], [type=button])";
 
 /** The field she types in, if there is one: then the keyboard is up. */
@@ -5,6 +7,16 @@ export const typedField = (): HTMLElement | undefined => {
   const focused = document.activeElement;
   return focused instanceof HTMLElement && focused.matches(TEXT_FIELD) ? focused : undefined;
 };
+
+const onFocus = (listener: () => void): (() => void) => {
+  const stop = new AbortController();
+  document.addEventListener("focusin", listener, { signal: stop.signal });
+  document.addEventListener("focusout", listener, { signal: stop.signal });
+  return () => stop.abort();
+};
+
+/** Whether she types now: what stands above the composer leaves the room to the conversation. */
+export const useTyping = (): boolean => useSyncExternalStore(onFocus, () => typedField() !== undefined);
 
 /**
  * Keeps `--keyboard`, the part of the app under the keyboard, true.
