@@ -20,6 +20,7 @@ export type LayerName =
   | "chat-menu"
   | "document-versions"
   | "live"
+  | "machine-remove"
   | "members"
   | "model"
   | "model-picker"

@@ -1,7 +1,7 @@
 import { usePhone } from "../app/nav";
 import { useStore } from "../data/store";
 import type { Chat } from "../protocol/chats";
-import { recordsOf } from "../view/cards";
+import { recordsUnder } from "../view/cards";
 import type { Row } from "../view/rows";
 import { CardRecord } from "./record";
 
@@ -14,7 +14,7 @@ interface CardRowProps {
 
 /** The used cards of a message. What still waits stands above the composer. */
 export const CardRow = ({ row, chat, cardId }: CardRowProps): JSX.Element | null => {
-  const records = useStore(usePhone().cards, (cards) => cardId ? cards.filter(({ id }) => id === cardId) : recordsOf(row, cards));
-  if (records.length === 0) return null;
-  return <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 py-1.5">{records.map((card) => <CardRecord key={card.id} card={card} chat={chat} />)}</div>;
+  const cards = useStore(usePhone().records, (records) => cardId === undefined ? recordsUnder(row, records) : cardId in records.named ? [records.named[cardId]!] : []);
+  if (cards.length === 0) return null;
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 py-1.5">{cards.map((card) => <CardRecord key={card.id} card={card} chat={chat} />)}</div>;
 };

@@ -93,6 +93,13 @@ export const isKind = <K extends EntryKind>(entry: QueueEntry, kind: K): entry i
 
 export const isOwed = (entry: QueueEntry): boolean => entry.status === "queued";
 
+/** What the phone keeps of an answer that goes nowhere any more: how it read. Its content can be a secret or the code of a sign-in. */
+export const withoutSecrets = (entry: QueueEntry): QueueEntry => {
+  if (isOwed(entry) || !isKind(entry, "card.answer")) return entry;
+  const { op: _, ...kept } = entry;
+  return { ...kept, payload: { ...kept.payload, answer: {} } };
+};
+
 /** How a chat began, if it was on this phone and in the last week. */
 export const startOf = (entries: readonly QueueEntry[], conversationId: string): OfKind<QueueEntry, "conversation.create"> | undefined =>
   entries.filter((entry) => isKind(entry, "conversation.create")).find((entry) => entry.conversationId === conversationId);

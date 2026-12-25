@@ -19,6 +19,7 @@ export const readCard = shape<Card>({
   createdAt: or(moment, "")
 }, {
   details: words,
+  command: name,
   requesterLabel: name,
   requesterParticipantId: name,
   holdsTurn: yes,

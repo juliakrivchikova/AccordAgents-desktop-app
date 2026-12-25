@@ -35,7 +35,7 @@ export function toolPermissionFields(request: unknown): ToolPermissionField[] {
   const asked = request as Partial<ChatToolPermissionRequest> | undefined;
   if (asked?.kind !== "toolPermission" || typeof asked.toolName !== "string") return [];
   const page = browserPermissionPage(asked.toolName, asked.toolInput);
-  if (page) return [{ text: page }];
+  if (page) return [fieldOf(page)];
   const input = asked.toolInput;
   if (!input || typeof input !== "object" || Array.isArray(input)) return input === undefined || input === null ? [] : [fieldOf(input)];
   const { command, ...rest } = input as Record<string, unknown>;

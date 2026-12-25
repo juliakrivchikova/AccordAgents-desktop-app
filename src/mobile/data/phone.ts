@@ -9,7 +9,7 @@ import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, serverName, signingIdentity } from "../storage/pairing";
 import { withClosedAlerts } from "../view/alerts";
-import { answerTo, cardsOf, openCards } from "../view/cards";
+import { cardsOf, isDone, openCards, recordsOf, type CardRecords, type HeardCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
@@ -17,7 +17,7 @@ import { sessionsOf, type Sessions } from "../view/sessions";
 import { createAlerts, type Alerts } from "./alerts";
 import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
-import { createDrafts, type Drafts } from "./drafts";
+import { createDrafts, type DraftPlace, type Drafts } from "./drafts";
 import { createFolds, type Folds } from "./folds";
 import { createLive, type Live } from "./live";
 import { createMachineStarts, type MachineStarts } from "./machine-starts";
@@ -44,8 +44,10 @@ export interface Phone {
   alerts: Alerts;
   /** Its main session, the other members and their tasks, as those messages and her open cards tell of them. Undefined for a chat without a main session. */
   sessions: ReadableStore<Sessions | undefined>;
-  /** Its cards: those that ask her, those that wait to be applied, and the records of used ones. */
+  /** Its cards: those that ask her, those that wait to be applied, and the used ones. */
   cards: ReadableStore<readonly Card[]>;
+  /** The used ones, where they stand in the chat. */
+  records: ReadableStore<CardRecords>;
   machineStarts: Omit<MachineStarts, "start">;
   folds: Folds;
   live: Live;
@@ -123,10 +125,9 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries()), alerts.closed.get());
   });
   const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
-  const cards = derive([data.openId, data.opened, data.list], () => {
-    const id = data.openId.get() ?? "";
-    return cardsOf(id, data.list.get(), data.opened.get()[id]?.page);
-  });
+  const heardCards = (chatId: string): HeardCards | undefined => cardsOf(chatId, data.list.get(), data.opened.get()[chatId]?.page);
+  const cards = derive([data.openId, data.opened, data.list], () => heardCards(data.openId.get() ?? "")?.cards ?? []);
+  const records = derive([cards], () => recordsOf(cards.get()));
   const sessions = derive([chat, rows, documents, cards, queue.state], () => {
     const open = chat.get();
     return open && sessionsOf(open, rows.get(), openCards(cards.get(), entries()), documents.get().apart);
@@ -138,10 +139,16 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
   const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), data.stop, queue.stop];
-  // What she typed for a card that has ended goes, but not while the answer she gave with it is remembered: refused, it comes back with it.
-  stops.push(cards.subscribe(() => {
-    for (const { id, status } of cards.get()) if (status === "answered" && drafts.all.get()[`card:${id}`] && !answerTo(id, entries())) drafts.clear(`card:${id}`);
-  }));
+  // What she typed for a card goes with the card, in whichever chat it was asked.
+  const startedAt = new Date().toISOString();
+  const dropDoneDrafts = (): void => {
+    for (const [place, draft] of Object.entries(drafts.all.get())) {
+      const heard = draft?.chatId === undefined ? undefined : heardCards(draft.chatId);
+      // What was kept from the last time may be older than the card.
+      if (heard?.askedAt && heard.askedAt >= startedAt && isDone(place.slice("card:".length), heard.cards, entries())) drafts.clear(place as DraftPlace);
+    }
+  };
+  stops.push(data.list.subscribe(dropDoneDrafts), data.opened.subscribe(dropDoneDrafts));
   // Only a phone paired for everything is asked about machines.
   if (pairing.scope.scope === "device") stops.push(machineStarts.start());
   return {
@@ -155,6 +162,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     sessions,
     alerts,
     cards,
+    records,
     machineStarts,
     folds: createFolds(local),
     live,

@@ -23,17 +23,19 @@ export interface Draft {
   /** A card's: her answers by question, and what the card offered when she began: with other options she starts over. */
   picks?: Readonly<Record<string, Pick>>;
   offered?: string;
-  /** Her own words for secret questions: kept until the app is closed, never written. */
-  secrets?: Readonly<Record<string, string>>;
+  /** The chat of a card: the draft goes once that chat has the card no more. */
+  chatId?: string;
+  /** Her words for secret questions: kept until the app is closed, never written. */
+  secrets?: Readonly<Record<string, { own?: string; note?: string }>>;
   /** A card's box "for the rest of the chat". */
   chatScope?: boolean;
-  /** Where a sign-in landed. */
+  /** Where a sign-in landed: it holds the code of that sign-in, so it is never written either. */
   signInUrl?: string;
   /** Kept until the app is closed: pictures and files are too big to write at every key. */
   files?: PendingFile[];
 }
 
-export type StoredDraft = Omit<Draft, "files" | "secrets"> & { key: DraftPlace };
+export type StoredDraft = Omit<Draft, "files" | "secrets" | "signInUrl"> & { key: DraftPlace };
 
 export interface Drafts {
   all: ReadableStore<Partial<Record<DraftPlace, Draft>>>;
@@ -57,7 +59,7 @@ export const createDrafts = (database: Database): Drafts & { load(): Promise<voi
         unwritten.clear();
         await database.write(["drafts"], (transaction) => {
           for (const place of places) {
-            const { files: _files, secrets: _secrets, ...draft } = all.get()[place] ?? {};
+            const { files: _files, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
             if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
             else transaction.remove("drafts", place);
           }

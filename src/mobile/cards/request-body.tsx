@@ -3,7 +3,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { cn } from "@/lib/utils";
 import { signInReturnAddress } from "../../shared/connectorSignIn";
-import { TOOL_INPUT_CUT_NOTICE } from "../../shared/toolPermissionInput";
+import { TOOL_INPUT_CUT_NOTICE, type ToolPermissionField } from "../../shared/toolPermissionInput";
+import { MessageText } from "../chat/message-text";
 import type { Draft } from "../data/drafts";
 import { Field } from "../kit/field";
 import { Option, Options } from "../kit/option";
@@ -12,28 +13,29 @@ import type { Card } from "../protocol/cards";
 import type { CardText } from "../view/cards";
 import { Picks } from "./picks";
 import { Quote } from "./quote";
+import type { ChangeDraft } from "./use-card-draft";
 
 interface RequestBodyProps {
   card: Card;
   text: CardText;
   draft: Draft | undefined;
-  onChange: (change: Partial<Draft>) => void;
+  onChange: ChangeDraft;
 }
 
 /** What a request asks, everything of it to be read before it is answered. */
 export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): JSX.Element => (
   <>
     {text.note && <p className="text-note text-ui-text-2">{text.note}</p>}
-    {text.fields.map(({ name, text: words, cut }, index) => (
-      <div key={index}>
-        {name && <p className="mb-1 text-caption text-quiet">{name}</p>}
-        <Quote copies={!name}>{words}</Quote>
-        {cut && <p className="mt-1 text-note text-ui-warning">{TOOL_INPUT_CUT_NOTICE}</p>}
-      </div>
-    ))}
+    {text.command && <Written {...text.command} copies />}
+    {text.fields.map((field, index) => <Written key={index} {...field} />)}
     {text.after && <p className="text-note whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{text.after}</p>}
     {text.message && <p className="rounded-ui-8 bg-ui-panel px-3 py-2.5 text-body whitespace-pre-wrap wrap-anywhere">{text.message}</p>}
-    {card.plan && <Plan plan={card.plan} />}
+    {card.plan && (
+      <>
+        {card.plan.isPlan ? <MessageText chatId={card.conversationId} text={card.plan.text} asWritten /> : <p className="whitespace-pre-wrap wrap-anywhere">{card.plan.text}</p>}
+        <p className="border-t border-ui-border-subtle pt-2.5 text-note text-ui-text-2">{card.plan.question}</p>
+      </>
+    )}
     {(card.kind === "choice" || card.questions) && <Picks card={card} draft={draft} onChange={onChange} />}
     {card.signInUrl && <SignIn url={card.signInUrl} returns={card.signInReturnTo !== undefined} landed={draft?.signInUrl ?? ""} onLand={(signInUrl) => onChange({ signInUrl })} />}
     {card.meter && (
@@ -51,15 +53,13 @@ export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): 
   </>
 );
 
-/** Claude Code's words around the plan, and the plan. */
-const Plan = ({ plan }: { plan: NonNullable<Card["plan"]> }): JSX.Element => (
-  <>
-    <PlanText>{plan.text}</PlanText>
-    <p className="border-t border-ui-border-subtle pt-2.5 text-note text-ui-text-2">{plan.question}</p>
-  </>
+const Written = ({ name, text, cut, copies }: ToolPermissionField & { copies?: boolean }): JSX.Element => (
+  <div>
+    {name && <p className="mb-1 text-caption text-quiet">{name}</p>}
+    <Quote copies={copies}>{text}</Quote>
+    {cut && <p className="mt-1 text-note text-ui-warning">{TOOL_INPUT_CUT_NOTICE}</p>}
+  </div>
 );
-
-export const PlanText = ({ children }: { children: string }): JSX.Element => <div dir="auto" className="text-body whitespace-pre-wrap wrap-anywhere">{children}</div>;
 
 interface SignInProps {
   url: string;

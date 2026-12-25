@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { memoryDatabase } from "../storage/memory.test-helpers";
+import { memoryDatabase, settled } from "../storage/memory.test-helpers";
 import { createDrafts, type Draft } from "./drafts";
 
 const picture = { dataBase64: "AA==", mimeType: "image/png", filename: "a.png" };
@@ -20,3 +20,13 @@ for (const { name, sent, since, left } of [
     assert.deepEqual(drafts.all.get()["new-chat"], left);
   });
 }
+
+test("a secret and the code of a sign-in stay in the field and never reach the disk", async () => {
+  const database = memoryDatabase();
+  const drafts = createDrafts(database);
+  const draft: Draft = { picks: { token: { options: [], isOwn: true } }, secrets: { token: { own: "hunter2" } }, signInUrl: "http://localhost:1/callback?code=abc" };
+  drafts.change("card:one", draft);
+  await settled();
+  assert.deepEqual(drafts.all.get()["card:one"], draft);
+  assert.deepEqual([...database.rows("drafts").values()], [{ key: "card:one", picks: draft.picks }]);
+});
