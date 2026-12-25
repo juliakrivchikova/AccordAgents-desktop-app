@@ -14,6 +14,7 @@ import { replyCardsOfMessage, withReplyCardEvents } from "../shared/replyCards";
 import { chatMessageVisualThreadRootId } from "../shared/chatParticipantRequestThreads";
 import { compactingInTurn } from "../shared/chatRosterStatus";
 import { isClaudeMember, phoneSessionsActivity } from "../shared/sessionsActivity";
+import { runningReplyText } from "../shared/runningReply";
 
 /**
  * What the hub works out for the phone, so that the phone needs no other
@@ -151,7 +152,7 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
     const sent = partial ? partial.slice(-LIVE_TEXT_TAIL_CHARS).trimStart() : "";
     const content = sent ||
       agent?.remoteRunStatus?.label?.trim() || agent?.activity?.trim() ||
-      (message.participantLabel ? `${message.participantLabel} is running...` : "Running...");
+      runningReplyText(message.participantLabel);
     const mobileEventId = typeof message.metadata?.mobileEventId === "string" ? message.metadata.mobileEventId : undefined;
     const sourceMessageId = typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId ? message.metadata.sourceMessageId : undefined;
     const answersMessageId = answeredThroughGoOnLines(conversation.messages, message);

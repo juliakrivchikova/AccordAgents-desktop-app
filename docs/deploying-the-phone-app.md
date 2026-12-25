@@ -26,20 +26,21 @@ the phone can see, because that lands as a *preview* deployment.
 
 Normally nobody runs this by hand: every beta and stable release through the
 GitHub Actions `Release` workflow also builds the phone app from the released
-commit, deploys it to the `staging` branch, and checks that
-`mobile.accordagents.com` serves exactly that build (job `Phone app`; secrets
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`).
+commit, runs its tests (`npm run test:phone`, in Chrome and in WebKit, the
+engine of an iPhone; a failed one stops the deploy), deploys it to the `staging`
+branch, and checks that `mobile.accordagents.com` serves exactly that build (job
+`Phone app`; secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`).
 
 A stable release comes from `main`, which can be behind `beta`, so it deploys
 only when that cannot take a newer phone app off the phone
 (`scripts/phone-app-stable-deploy.mjs`): the release's history must have the
 `ASSET_VERSION` the site serves, and the release must contain `beta`, or build
-the phone app from the same sources as `beta` (`src/mobile`, `src/shared`,
-`src/renderer/assets`, `scripts/build-mobile-shell.mjs`). Otherwise the phone
-keeps its app and the run shows a warning; those changes reach the phone with
-the next beta. A version alone cannot decide this: a merge can join two phone
-changes under one `ASSET_VERSION`. If the site cannot be read, the job fails
-and deploys nothing; re-run it.
+the phone app from the same sources as `beta` (`PHONE_APP_SOURCES` in that
+script; the build stops when the app takes a file from outside them). Otherwise
+the phone keeps its app and the run shows a warning; those changes reach the
+phone with the next beta. A version alone cannot decide this: a merge can join
+two phone changes under one `ASSET_VERSION`. If the site cannot be read, the job
+fails and deploys nothing; re-run it.
 
 To deploy by hand, for example a phone-only fix between releases:
 
@@ -56,17 +57,27 @@ previous bundle.
 Do not trust the deploy output. Ask the domain the phone actually uses:
 
 ```bash
-curl -s https://mobile.accordagents.com/service-worker.js | grep ASSET_VERSION
-curl -s https://mobile.accordagents.com/mobile-app.js | grep -c "<a string your change introduced>"
+curl -s https://mobile.accordagents.com/service-worker.js | cmp - dist/mobile/service-worker.js && echo same worker
 ```
 
-`ASSET_VERSION` in `src/mobile/service-worker.js` is what busts the phone's
-cache. If a change ships without bumping it, the phone can keep serving its
-cached copy: the service worker only refetches assets whose version string
-changed. Bump it in the same commit as any change to `src/mobile/app`,
-`src/mobile/styles` or `index.html`, using only letters, digits, dots, dashes and
-underscores (`scripts/mobile-shell-contract.test.mjs` checks it): a stable
-release reads it to tell which phone app the phone runs.
+```bash
+for file in $(grep -oE 'assets/[^"]+\.(js|css)' dist/mobile/index.html); do
+  curl -s https://mobile.accordagents.com/ | grep -q "$file" && curl -s "https://mobile.accordagents.com/$file" | cmp - "dist/mobile/$file" && echo "same $file"
+done
+```
+
+The page has to name this build's script and styles, and the site has to serve
+them: for a file it does not have it answers with a page, not with an error. The
+page itself can differ: the CDN may add to it. The phone takes
+a new app when the worker's file changes, and the build writes a hash of all
+built files into it: its cache needs no version.
+
+`ASSET_VERSION` in `src/mobile/service-worker.js` says which phone app that is,
+and a stable release looks for the served one in its own history. Bump it in the
+same commit as any change to the phone app, using only letters, digits, dots,
+dashes and underscores. An update of a package the app is built with needs it
+too: `package.json` is not among the compared sources, because every release
+changes its version.
 
 ## Which deployment is live
 

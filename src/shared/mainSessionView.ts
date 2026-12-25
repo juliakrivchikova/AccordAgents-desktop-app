@@ -13,7 +13,7 @@ import { remoteRunStreamingStartedAt } from "./remoteRunStreaming";
 import { overRunningReplies } from "./timelineBottom";
 import {
   APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
-} from "./appMcpToolContracts";
+} from "./appMcpToolContracts/toolNames";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatProviderKind } from "./types";
 
 /** The ordinary member's role: the sessions view names no role for it. */
@@ -32,7 +32,7 @@ export const SESSIONS_WORK_STATUS_LABELS: Record<SessionsWorkStatus, string> = {
 };
 
 /** Roster states in which a member is still working. */
-export function isMemberWorking(status: ChatParticipantRosterStatus | undefined): boolean {
+function isMemberWorking(status: ChatParticipantRosterStatus | undefined): boolean {
   return status === "running" || status === "compacting" || status === "background";
 }
 

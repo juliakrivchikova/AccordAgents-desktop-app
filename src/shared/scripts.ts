@@ -1,5 +1,5 @@
 import type { ScriptSchedule } from "./scriptSchedule";
-import { APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
+import { APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
 
 export type { ScriptSchedule } from "./scriptSchedule";
 

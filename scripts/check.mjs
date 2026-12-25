@@ -10,6 +10,9 @@ const CHECKS = [
   { label: "main process types", script: "typecheck:main" },
   // One pass over the renderer project reports its type errors and its unused locals.
   { label: "renderer types and unused locals", script: "lint:renderer-unused:locals" },
+  { label: "phone app types and unused locals", script: "typecheck:phone" },
+  { label: "phone app test types", script: "typecheck:phone-tests" },
+  { label: "phone app worker types", script: "typecheck:phone-worker" },
   { label: "renderer orphan files", script: "lint:renderer-orphans" },
   { label: "renderer style guardrails", script: "lint:renderer-styles" },
   { label: "file lengths", script: "lint:file-lengths" },

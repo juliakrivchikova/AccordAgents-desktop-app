@@ -1,0 +1,72 @@
+import { useRef, useState } from "react";
+import { usePhone } from "../app/nav";
+import { askingStarts, type MachineStart } from "../data/machine-starts";
+import { useStore } from "../data/store";
+import { useNow } from "../kit/now";
+import type { Card } from "../protocol/cards";
+import type { Chat } from "../protocol/chats";
+import { answerOf, type CardAnswer } from "../queue/card-answer";
+import { answerCard } from "../queue/operations";
+import { cardNamed, openCards, standingAs, waitingElsewhere, type Standing } from "../view/cards";
+
+/** How old an answer is changes what a card says, by the minute. */
+const TICK_MS = 60_000;
+const NOT_SAVED = "Could not save your answer on this phone. Try again.";
+
+export type Give = (card: Card, given: CardAnswer) => void;
+
+export interface Requests {
+  /** False until the chat is read. */
+  isRead: boolean;
+  /** Any card of the chat, a used one too. */
+  card: (id: string) => Card | undefined;
+  /** What asks her, in the order it was asked. */
+  asking: readonly Card[];
+  /** Answered, and not applied yet. */
+  settling: readonly Card[];
+  /** Undefined until they are read. */
+  starts: readonly MachineStart[] | undefined;
+  asksToStart: readonly MachineStart[];
+  elsewhere: readonly { chat: Chat; card: Card }[];
+  standing: (id: string) => Standing;
+  give: Give;
+}
+
+/** What waits for her in a chat, and how she answers it. */
+export const useRequests = (chat: Chat | undefined): Requests => {
+  const phone = usePhone();
+  const now = useNow(TICK_MS);
+  const entries = useStore(phone.queue.state, (state) => state.entries);
+  const isRead = useStore(phone.data.opened, (opened) => chat !== undefined && opened[chat.id]?.page !== undefined);
+  const cards = useStore(phone.cards, (all) => all.filter((card) => card.conversationId === chat?.id));
+  const elsewhere = useStore(phone.chats, (chats) => waitingElsewhere(chat?.id, chats, entries, now));
+  const starts = useStore(phone.machineStarts.all);
+  // An answer stands here from the tap until the phone has written it down. The lock closes in the tap itself: two taps on two buttons can come before a drawing.
+  const locked = useRef(new Set<string>());
+  const [given, setGiven] = useState<Readonly<Record<string, Standing | undefined>>>({});
+
+  const give: Give = (card, answer) => {
+    const { id } = card;
+    // Forward of the browser can bring back a sheet of a card that is answered.
+    if (locked.current.has(id) || standingAs(id, phone.cards.get(), phone.queue.state.get().entries, Date.now()).kind !== "open") return;
+    locked.current.add(id);
+    const stand = (standing: Standing | undefined): void => setGiven((all) => ({ ...all, [id]: standing }));
+    stand({ kind: "sent", answer: answerOf(card, answer).label });
+    phone.queue.add(answerCard(card, answer))
+      .then(() => stand(undefined), () => stand({ kind: "open", failure: NOT_SAVED }))
+      .finally(() => locked.current.delete(id));
+  };
+  const card = (id: string): Card | undefined => cardNamed(cards, id);
+  const standing = (id: string): Standing => (card(id)?.status === "pending" ? given[id] : undefined) ?? standingAs(id, cards, entries, now);
+  return {
+    isRead: isRead || cards.length > 0,
+    card,
+    asking: openCards(cards, entries, now).filter(({ id }) => standing(id).kind === "open"),
+    settling: cards.filter(({ id }) => ["sent", "waiting"].includes(standing(id).kind)),
+    starts,
+    asksToStart: askingStarts(starts ?? []),
+    elsewhere,
+    standing,
+    give
+  };
+};

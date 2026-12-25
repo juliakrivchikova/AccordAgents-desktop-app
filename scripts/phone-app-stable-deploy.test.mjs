@@ -16,7 +16,10 @@ function releaseRepo() {
   const cwd = mkdtempSync(path.join(tmpdir(), "phone-app-stable-deploy-"));
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const commit = (message, files) => {
-    for (const [file, text] of Object.entries(files)) writeFileSync(path.join(cwd, file), text);
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+      writeFileSync(path.join(cwd, file), text);
+    }
     git("add", "-A");
     git("commit", "-q", "-m", message);
     return git("rev-parse", "HEAD");
@@ -26,7 +29,6 @@ function releaseRepo() {
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.com");
   git("config", "core.autocrlf", "false");
-  mkdirSync(path.join(cwd, "src/mobile"), { recursive: true });
   commit("v1", { ...worker("v1"), "src/mobile/f.js": "f1\n", "src/mobile/g.js": "g1\n" });
   git("branch", "beta");
   git("switch", "-q", "-c", "f");
@@ -73,12 +75,24 @@ test("a stable release deploys the phone app only when that cannot take a newer 
 
   // beta moving on after main was cut costs nothing unless it moves the phone app.
   repo.git("switch", "-q", "beta");
-  repo.commit("Docs", { "README.md": "docs\n" });
+  const docs = repo.commit("Docs", { "README.md": "docs\n" });
   repo.git("update-ref", "refs/remotes/origin/beta", "beta");
   assert.equal(phoneAppStableDeploy({ cwd: repo.cwd, served: "vG", head: repo.mainWithBeta }).action, "deploy", "beta moved past main without phone changes");
   repo.commit("Phone", { "src/mobile/g.js": "g3\n" });
   repo.git("update-ref", "refs/remotes/origin/beta", "beta");
   assert.equal(phoneAppStableDeploy({ cwd: repo.cwd, served: "vG", head: repo.mainWithBeta }).action, "keep", "beta moved past main with a phone change");
+
+  // The phone app is built from the desktop's kit and tokens too, not from the desktop's screens or the version of a release.
+  const elsewhere = [
+    ["src/components/ui/button.tsx", "keep"], ["src/lib/utils.ts", "keep"], ["src/renderer/styles/app-theme.css", "keep"], ["src/shared/hubOps.ts", "keep"],
+    ["vite.mobile.config.mts", "keep"], ["scripts/build-phone.mjs", "keep"],
+    ["src/renderer/App.tsx", "deploy"], ["src/lib/utils.test.ts", "deploy"], ["src/mobiles/a.ts", "deploy"], ["package.json", "deploy"]
+  ];
+  for (const [file, action] of elsewhere) {
+    repo.git("switch", "-q", "--detach", docs);
+    repo.git("update-ref", "refs/remotes/origin/beta", repo.commit(file, { [file]: "changed in beta\n" }));
+    assert.equal(phoneAppStableDeploy({ cwd: repo.cwd, served: "vG", head: repo.mainWithBeta }).action, action, `beta moved past main with a change of ${file}`);
+  }
 });
 
 test("the workflow deploys only on an explicit deploy=true", async (t) => {

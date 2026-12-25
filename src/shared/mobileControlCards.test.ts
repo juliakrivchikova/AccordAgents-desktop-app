@@ -3,6 +3,7 @@ import test from "node:test";
 import { approvalHasCard, controlCardFromApproval, controlCardFromChoiceMessage, controlCardFromHubCard } from "./mobileControlCards";
 import { wantedHubCards } from "./hubCards";
 import type { HubCard } from "./hubOps";
+import { MEMBER_CLI_CODEX_APPROVAL_TOOL } from "./memberApprovalChoices";
 import type { ChatAppToolApproval, ChatMessage } from "./types";
 
 function choiceMessage(recommendedOptionId?: string): ChatMessage {
@@ -327,4 +328,14 @@ test("Claude Code's plan approval is the CLI's own card on the phone: its words,
   const kept = controlCardFromHubCard(hubCard({ cardId: "plan-1", card: { approval }, state: "answered",
     answer: { approve: false, planDecision: { optionId: "no", feedback: "Smaller steps." } } }));
   assert.equal(kept?.outcome, "No, keep planning. Waiting for it to be applied.");
+});
+
+test("a CLI's command reaches the phone apart from the words about it, and goes with the rest of the request once answered", () => {
+  const request = { kind: "codexApproval", method: "item/commandExecution/requestApproval", requestId: 7, action: "command", command: "git push", cwd: "/work", options: [{ id: "accept", label: "Yes, proceed", outcome: "approve" }] };
+  const approval = { id: "cli-1", conversationId: "conversation-1", requesterParticipantId: "cody-id", requesterHandle: "cody", requesterRoleConfigId: "main-session",
+    toolName: MEMBER_CLI_CODEX_APPROVAL_TOOL, capability: "permissions.request", status: "pending", summary: "Codex wants to run: git push", request,
+    createdAt: "2026-12-25T08:59:00.000Z", updatedAt: "2026-12-25T08:59:00.000Z" } as unknown as ChatAppToolApproval;
+  const asked = controlCardFromHubCard(hubCard({ cardId: "cli-1", card: { approval } }));
+  const answered = controlCardFromHubCard(hubCard({ cardId: "cli-1", card: { approval }, state: "answered", answer: { approve: true } }));
+  assert.deepEqual([asked?.command, answered?.command], ["git push", undefined]);
 });

@@ -1,7 +1,13 @@
-import { createHash } from "node:crypto";
-import { isTrustedDeviceRecord, trustedDeviceIdMatchesKey, type TrustedDeviceRecord } from "../../../../shared/machineTrust";
+import { isTrustedDeviceRecord, type TrustedDeviceRecord } from "../../../../shared/machineTrust";
+import { deviceIdForPublicKey } from "../../hubAuth";
 import { removeDeviceTrust } from "./storedMachines";
 import type { SettingsModules } from "../modules";
+
+/** A device id is derived from its public key, so a record whose id does not
+ *  match the key it carries is not the device it claims to be. */
+export function trustedDeviceIdMatchesKey(record: Pick<TrustedDeviceRecord, "deviceId" | "publicKeyDerBase64">): boolean {
+  return record.deviceId === deviceIdForPublicKey(record.publicKeyDerBase64);
+}
 
 /** Devices the User trusts. */
 export class TrustedDevices {
@@ -31,7 +37,7 @@ export class TrustedDevices {
    */
   saveTrustedDevice(record: TrustedDeviceRecord): Promise<TrustedDeviceRecord[]> {
     return this.serializeDeviceTrust(async () => {
-      if (!isTrustedDeviceRecord(record) || !trustedDeviceIdMatchesKey(record, bytes => createHash("sha256").update(bytes).digest("hex"))) {
+      if (!isTrustedDeviceRecord(record) || !trustedDeviceIdMatchesKey(record)) {
         throw new Error("The trusted device identity does not match its signing key.");
       }
       const stored = await this.settings.settingsStore.readStored();

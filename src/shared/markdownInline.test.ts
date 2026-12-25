@@ -162,3 +162,29 @@ test("a long line with many tokens parses to the same nodes as before", () => {
   assert.ok(line.length > 5_000);
   assert.deepStrictEqual(parseMarkdownInline(line, { recognizedCommand: "goal" }), oracleParse(line, { recognizedCommand: "goal" }));
 });
+
+test("words between stars are emphasis where it is asked for, a product or a file pattern never", () => {
+  const drawn = (line: string): string => parseMarkdownInline(line, { emphasis: true })
+    .map((node) => node.type === "emphasis" ? `<em>${node.children.map((child) => "text" in child ? child.text : child.type).join("")}</em>` : "text" in node ? node.text : node.type).join("");
+  const cases: Record<string, string> = {
+    "an *own* word, *two words*.": "an <em>own</em> word, <em>two words</em>.",
+    "*with `code`*": "<em>with code</em>",
+    "**bold** and *not bold*": "strong and <em>not bold</em>",
+    "*with **bold** in it*, *and **bold***": "<em>with strong in it</em>, <em>and strong</em>",
+    "2 * 3 * 4": "2 * 3 * 4",
+    "a*b*c": "a*b*c",
+    "*.ts, *.js": "*.ts, *.js",
+    "* one star": "* one star"
+  };
+  for (const [line, expected] of Object.entries(cases)) assert.equal(drawn(line), expected, line);
+  assert.deepEqual(parseMarkdownInline("*own*"), [{ type: "text", text: "*own*" }]);
+});
+
+test("a bare address and a link to a file stay as written where that is asked for, a link with words does not", () => {
+  const read = (line: string) => parseMarkdownInline(line, { keepsAddresses: true });
+  const asWritten = "See [chat.ts](/src/@app/chat.ts:12), https://example.com/@ana.";
+  assert.deepEqual(read(asWritten), [{ type: "text", text: asWritten }]);
+  assert.deepEqual(read("[`chat.ts`](/chat.ts)"), [{ type: "text", text: "[" }, { type: "code", text: "chat.ts" }, { type: "text", text: "](/chat.ts)" }]);
+  assert.deepEqual(read("[docs](https://example.com)"), [{ type: "externalLink", url: "https://example.com", label: "docs" }]);
+  assert.deepEqual(read("https://a.com/[x][1](https://b.com)"), [{ type: "text", text: "https://a.com/[x]" }, { type: "externalLink", url: "https://b.com", label: "1" }]);
+});

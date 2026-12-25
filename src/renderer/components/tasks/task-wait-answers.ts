@@ -1,5 +1,4 @@
-import type { ChatPendingChoice, ChatUserQuestion } from "../../../shared/types";
-import { CHAT_CUSTOM_CHOICE_OPTION_ID } from "../chat/chat-app-tool-data";
+import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatPendingChoice, type ChatUserQuestion } from "../../../shared/types";
 import type { ChatChoiceResponse } from "../chat/chat-message-item";
 import { EMPTY_QUESTION_DRAFT, type QuestionDraft } from "../chat/chat-user-question-card";
 

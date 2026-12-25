@@ -6,7 +6,7 @@ import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatPar
 import { isOpenUrgentAlertMessage } from "../../shared/urgentAlerts";
 import type { ProjectSessionGroup } from "../components/shell";
 import { NO_PROJECT_GROUP_KEY } from "./constants";
-import { formatCompactRelativeTime } from "./compact-relative-time";
+import { formatCompactRelativeTime } from "../../shared/timeWords";
 import { normalizeProjectPath, projectLabelForPath } from "../../shared/newChat";
 
 export { normalizeProjectPath };

@@ -198,11 +198,52 @@ save, and push a snapshot through `onConversationSnapshot`.
 
 ## The phone app
 
-`src/mobile/app/` holds its modules, `src/mobile/styles/` its styles;
-`scripts/build-mobile-shell.mjs` puts them into the two files the phone loads,
-`mobile-app.js` and `mobile-app.css`. A variable that several modules write is a
-property of its module's `…State` object. Styles override each other in the
-order the build script lists them.
+It stands in `src/mobile`. `npm run build:mobile` (`scripts/build-phone.mjs`)
+puts it into `dist/mobile`: the page by Vite (`vite.mobile.config.mts`), the push
+worker by esbuild, with the page's built files listed in the worker for a start
+without a connection. The page is `index.html`, the worker starts in
+`service-worker.js`, where a stable release reads the version from the history,
+so that file stays at this path. What ships as it is, the site's headers among
+it, is in `public/`.
+
+- `protocol/`: what the phone asks of the server and how each answer is read.
+  A field, a kind or a row this app does not know never breaks the rest.
+- `storage/`: the database, described once for the page and the worker, and what
+  is kept in localStorage. Names and shapes are the ones the app before this
+  one, in plain JS, left on phones.
+- `queue/`: everything the User does on the phone, one builder for each
+  operation, kept on the phone until the server answers; and the send log.
+- `data/`: what the server said and what is being written now, the unread marks
+  and the drafts. `phone.ts` puts it all together; a screen gets a `Phone`.
+  `way-back.ts` writes the marks the old app keeps beside its queue, for a
+  return to it.
+- `view/`: pure functions from that data to what a screen draws.
+- `app/`: where the User is and how she gets there. `places.ts` names every
+  screen and everything that opens over one; `history.ts` keeps an entry of the
+  browser's history for each, so Back of the phone, iOS's swipe and our own
+  buttons are one thing. A screen is `<Header>`, `<Body>` and `<Foot>`
+  (`screen.tsx`), what it opens over itself stands in a `<Layer>`.
+- `kit/`: the parts two or more screens need. They know nothing of chats, and
+  take the button, the spinner and the tokens from the desktop's kit.
+- `chats/`, `chat/`, `sessions/`, `composer/`, `cards/`, `documents/`, `alerts/`,
+  `members/`, `new-chat/`, `settings/`, `pairing/`: the screens, one folder for
+  each part of the app. What they show is worked out in `view/`, without React.
+- `styles/phone.css`: the phone's sizes and type over the desktop's tokens.
+- `worker/`: the service worker. `page/`: the page's entry, and which screen
+  stands for which place (`screens.tsx`).
+
+To see every part of the kit without data, run
+`npx vite --config vite.mobile.config.mts` and open `/parts.html`.
+`scripts/phone-app.test.mjs` builds that page and drives it.
+
+`npm run test:phone-rules` runs the tests that need no browser. `npm run
+test:phone` builds everything and also runs it over a phone left by the old app,
+which `scripts/old-phone-app.mjs` builds from the history, against a real hub,
+rehearses the update, the way back and the update again in Chromium and WebKit,
+and runs it against the servers of earlier releases, built from their tags.
+It needs the whole history with its tags, both engines of Playwright
+(`npx playwright install webkit chromium`), the `sqlite3` command and Google
+Chrome; one that is not in its usual place is named in `CHROME_BIN`.
 
 ## Tests and guards
 

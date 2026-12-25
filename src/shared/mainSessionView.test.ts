@@ -705,7 +705,8 @@ test("a member's running reply is the one it works on, not one queued behind it,
     message("queued", "participant", 15, { participantId: "p-drew", status: "pending", metadata: { turnQueued: true } }),
     message("queued-here", "participant", 16, { participantId: "p-drew", status: "pending", metadata: { queuedBehind: { handle: "drew" } } }),
     message("first", "participant", 20, { participantId: "p-ana", status: "pending" }),
-    message("second", "participant", 21, { participantId: "p-ana", status: "pending" })
+    message("second", "participant", 21, { participantId: "p-ana", status: "pending" }),
+    { ...message("no-time", "participant", 22, { participantId: "p-ana", status: "pending" }), createdAt: "" }
   ];
   const activity = sessionsMemberActivity(messages);
   assert.equal(activity.runningReply.get("p-drew")?.id, "running");

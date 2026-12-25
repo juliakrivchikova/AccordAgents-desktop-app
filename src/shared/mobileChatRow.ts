@@ -1,6 +1,9 @@
 import { withChatReferenceWords } from "./markdownInline";
 import { pickedElementLabel, splitPickedElements } from "./pickedElements";
 
+/** Chats a server lists for the phone, newest first; beyond them only pins. */
+export const MOBILE_CHAT_LIST_LIMIT = 100;
+
 /** How the phone's chat list names a chat's group and its last words; the
  *  phone uses the same for a chat it started, until the server lists it. */
 export function mobileChatGroupLabel(repoPath: string | undefined): string {

@@ -1,0 +1,48 @@
+/* In a wide browser window the app is a phone in the middle of it, with the
+   bars of one. A phone held sideways is wide too, but low. */
+.phone-drawn {
+  display: none;
+}
+
+@media (width > 620px) and (height > 620px) and (not (display-mode: standalone)) {
+  #root {
+    display: grid;
+    place-items: center;
+    background: var(--ui-bg-muted);
+  }
+
+  .phone {
+    width: 390px;
+    height: min(844px, 100% - 32px);
+    border-radius: 44px;
+    box-shadow: var(--ui-shadow-lg);
+    /* Keeps what is `fixed` inside. */
+    transform: translateZ(0);
+    --safe-top: 48px;
+    --safe-right: 0px;
+    --safe-bottom: 34px;
+    --safe-left: 0px;
+  }
+
+  .phone-drawn {
+    position: absolute;
+    inset: 0 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: var(--safe-top);
+    padding-inline: 32px 24px;
+    pointer-events: none;
+  }
+
+  .phone-drawn::after {
+    content: "";
+    position: fixed;
+    bottom: 8px;
+    left: calc(50% - 68px);
+    width: 136px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--ui-text);
+  }
+}

@@ -1,0 +1,115 @@
+/* The styles of the phone app: the desktop's tokens and motion, the phone's
+   own sizes over them (docs/design/mobile-redesign/astra/DESIGN.md), and the
+   few things a class cannot say. Everything else is classes in the parts. */
+@layer theme, base, components, utilities;
+@import "tailwindcss" source(none);
+@import "../../renderer/styles/app-theme.css";
+@import "../../renderer/styles/motion.css" layer(components);
+@import "../../renderer/styles/views/loading.css" layer(components);
+@import "./fonts.css";
+@import "./page.css";
+@import "./layers.css" layer(components);
+@import "./text.css" layer(components);
+@import "./drawn-phone.css";
+
+@source "../**/*.{ts,tsx}";
+@source not "../**/*.{test,test-helpers}.{ts,tsx}";
+@source "../../components/ui/{button,fold,loading-bar,progress-bar,skeleton,spinner}.tsx";
+
+@custom-variant dark (&:is(.dark *));
+
+/* The room that is left for a screen or a sheet, without the clock, the home
+   indicator and the keyboard. `narrow` counts in letters: large text makes
+   every phone narrow. */
+@custom-variant narrow {
+  @container usable (width < 23.125em) {
+    @slot;
+  }
+}
+
+@custom-variant compact {
+  @container usable (height < 440px) {
+    @slot;
+  }
+}
+
+@custom-variant short {
+  @container usable (height < 400px) {
+    @slot;
+  }
+}
+
+/* In letters too: high enough for a head or a foot that stays while the rest of its card scrolls. */
+@custom-variant tall {
+  @container usable (height >= 18em) {
+    @slot;
+  }
+}
+
+@custom-variant keyboard (&:is([data-keyboard] *));
+
+@theme inline {
+  /* Times, models, counts, placeholders: between the desktop's two grays, for contrast at 13. */
+  --color-quiet: color-mix(in srgb, var(--ui-text-3) 68%, var(--ui-text-2));
+}
+
+/* The roles of the type: `text-row` sets size, line and weight at once, and
+   `font-*` or `leading-*` beside it wins. A new name goes into src/lib/utils.ts too. */
+@theme {
+  --spacing: 4px;
+  --text-page: calc(20 * var(--phone-letter));
+  --text-page--line-height: 1.4;
+  --text-page--font-weight: 600;
+  --text-heading: calc(16 * var(--phone-letter));
+  --text-heading--line-height: 1.4;
+  --text-heading--font-weight: 600;
+  --text-body: calc(16 * var(--phone-letter));
+  --text-body--line-height: 1.5;
+  --text-body--font-weight: 400;
+  --text-row: calc(16 * var(--phone-letter));
+  --text-row--line-height: 1.5;
+  --text-row--font-weight: 500;
+  --text-reading: calc(16 * var(--phone-letter));
+  --text-reading--line-height: 1.55;
+  --text-reading--font-weight: 400;
+  --text-answer: calc(16 * var(--phone-letter));
+  --text-answer--line-height: 1.35;
+  --text-answer--font-weight: 500;
+  --text-label: calc(14 * var(--phone-letter));
+  --text-label--line-height: 1.4;
+  --text-label--font-weight: 500;
+  --text-note: calc(14 * var(--phone-letter));
+  --text-note--line-height: 1.45;
+  --text-note--font-weight: 400;
+  --text-caption: calc(13 * var(--phone-letter));
+  --text-caption--line-height: 1.45;
+  --text-caption--font-weight: 400;
+  --text-small: calc(12 * var(--phone-letter));
+  --text-small--line-height: 1.3333;
+  --text-small--font-weight: 500;
+  --text-literal: calc(14 * var(--phone-letter));
+  --text-literal--line-height: 1.55;
+  --text-literal--font-weight: 400;
+  --text-command: calc(13 * var(--phone-letter));
+  --text-command--line-height: 1.5385;
+  --text-command--font-weight: 400;
+}
+
+:root {
+  /* One px of the design, grown with the text size she has set and never
+     smaller: below 16 iOS zooms into a field. */
+  --phone-letter: max(1px, 1rem / 16);
+  --phone-duration-move: 260ms;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* iOS tells a page the text size of Settings through this font alone; it is 17 when nothing is changed. */
+@supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+  :root {
+    --phone-letter: max(1px, 1rem / 17);
+    font: -apple-system-body;
+  }
+}

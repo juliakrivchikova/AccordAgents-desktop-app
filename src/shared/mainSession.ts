@@ -17,8 +17,8 @@
 //     session gave and a "Replied" row for each of its answers to a member);
 //     each other member's whole session is in the right panel.
 //
-// These rules are shared so the desktop and the phone (mobileSharedRules.ts)
-// put every message in the same place.
+// These rules are shared so the desktop and the phone put every
+// message in the same place.
 
 import { noticedParticipantId } from "./serverNotices";
 import type {
@@ -381,7 +381,7 @@ export function isMainTimelineMemberChanges(message: ChatMessage, index: Session
  *  whichever member raised it, and stays in that member's session too: the
  *  card must reach her in any case, and what she has to see is on the main
  *  timeline (the User, 2026-11-27). The desktop and the phone use this. */
-export function isMainTimelineAlertCard(message: ChatMessage): boolean {
+function isMainTimelineAlertCard(message: ChatMessage): boolean {
   return urgentAlertOfMessage(message) !== undefined;
 }
 

@@ -1,4 +1,4 @@
-import { APP_CHAT_SEND_MESSAGE_TOOL } from "./appMcpToolContracts";
+import { APP_CHAT_SEND_MESSAGE_TOOL } from "./appMcpToolContracts/toolNames";
 import { accordClosedLaunchId, accordFoldedMessageIds } from "./accordProgress";
 import {
   chatMessageHiddenFromTimeline,

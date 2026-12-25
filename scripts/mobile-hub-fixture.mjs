@@ -29,7 +29,6 @@ import path from "node:path";
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(import.meta.dirname, "..");
-const distMain = (file) => path.join(repoRoot, "dist/main", file);
 const { loadMobileOriginHeaders, mobileOriginHeadersForPath } = require("./mobile-origin-headers.cjs");
 
 export const mobileRoot = path.join(repoRoot, "dist/mobile");
@@ -69,9 +68,11 @@ export function member(handle, extra = {}) {
 
 /**
  * Starts the hub. `options.port` fixes the address phones reach it at (the
- * pass-through's); `options.fetchImpl` stands in for the push service and AWS.
+ * pass-through's); `options.fetchImpl` stands in for the push service and AWS;
+ * `options.dist` is the compiled main build of another release, whose server then runs.
  */
 export async function startMobileHub(options = {}) {
+  const distMain = (file) => path.join(options.dist || path.join(repoRoot, "dist/main"), file);
   const { composeHub } = require(distMain("hub/main.js"));
   const { StorageService } = require(distMain("main/services/storage.js"));
   const { createDeviceIdentity } = require(distMain("main/services/deviceIdentity.js"));
@@ -401,13 +402,13 @@ export async function startMobileHub(options = {}) {
 }
 
 /**
- * Serves the built PWA under the origin's real headers. The hub runs over
+ * Serves the built PWA (`root()` names the build, so that a test can put
+ * another version of the app on the same address) under the origin's real headers. The hub runs over
  * plain HTTP on this computer, which the shipped policy (https: only) would
  * refuse, so only for this harness the hub's own address is added to
  * connect-src; everything else is the policy the CDN applies.
  */
-export async function serveMobileShell({ port = 0, hubOrigins = [], intercept } = {}) {
-  const originHeaders = loadMobileOriginHeaders(mobileRoot);
+export async function serveMobileShell({ port = 0, hubOrigins = [], intercept, root = () => mobileRoot } = {}) {
   const types = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
     ".webmanifest": "application/manifest+json", ".json": "application/json", ".svg": "image/svg+xml"
@@ -417,25 +418,36 @@ export async function serveMobileShell({ port = 0, hubOrigins = [], intercept } 
     if (!policy || hubOrigins.length === 0) return headers;
     return { ...headers, "Content-Security-Policy": policy.replace(/connect-src ([^;]*)/, (_, value) => `connect-src ${value} ${hubOrigins.join(" ")}`) };
   };
+  const headers = new Map([[root(), loadMobileOriginHeaders(root())]]);
   const server = createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     if (intercept && await intercept(req, res, url)) return;
     const rel = url.pathname === "/" ? "/index.html" : url.pathname;
-    const file = path.join(mobileRoot, rel);
-    if (!file.startsWith(mobileRoot)) {
+    const site = root();
+    const file = path.join(site, rel);
+    if (!file.startsWith(site)) {
       res.writeHead(403).end();
       return;
     }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream", ...widen(mobileOriginHeadersForPath(originHeaders, url.pathname)) });
+    const answer = async (status, name) => {
+      const body = await readFile(name);
+      res.writeHead(status, { "content-type": types[path.extname(name)] || "application/octet-stream", ...widen(mobileOriginHeadersForPath(headers.get(site), url.pathname)) });
       res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
+    };
+    if (!headers.has(site)) headers.set(site, loadMobileOriginHeaders(site));
+    // As the CDN does for a missing file: a build without a 404 page gets its own page back, as if it were the file.
+    await answer(200, file).catch(() => answer(404, path.join(site, "404.html"))).catch(() => answer(200, path.join(site, "index.html")));
   });
   const bound = await listen(server, port);
   return { server, origin: `http://127.0.0.1:${bound}`, port: bound, close: () => closeServer(server) };
+}
+
+/** A port nothing listens on, so that two worktrees can run the same test at once. */
+export async function freePort() {
+  const server = createServer();
+  const port = await listen(server, 0);
+  await closeServer(server);
+  return port;
 }
 
 /** Headless Chrome on its own profile and debugging port. */
@@ -448,12 +460,12 @@ export function launchChrome({ port, profile, url, width = 390, height = 844, ar
   ], { stdio: "ignore" });
 }
 
-/** A page of the app, attached over CDP, with the waits every harness uses. */
-export async function attachApp({ port, title = "AccordAgents", attempts = 60 }) {
+/** A page of the app, by its title or the id of its target, attached over CDP, with the waits every harness uses. */
+export async function attachApp({ port, title = "AccordAgents", id, attempts = 60 }) {
   const { attach } = require("./cdp.cjs");
   let app;
   for (let index = 0; index < attempts && !app; index += 1) {
-    try { app = await attach({ port, title }); } catch { await sleep(250); }
+    try { app = await attach({ port, title, id }); } catch { await sleep(250); }
   }
   if (!app) throw new Error(`could not attach to the app on port ${port}`);
   const raw = app.evaluate;

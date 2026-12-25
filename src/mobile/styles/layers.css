@@ -1,0 +1,139 @@
+/* How screens, sheets and menus come and go. For all but the screens the
+   keyframes are the desktop's (renderer/styles/motion.css), which start from
+   the offset set here or end at it. */
+.phone-screen[data-move="in"] {
+  animation: phone-screen-in var(--phone-duration-move) var(--ui-ease-out);
+}
+
+.phone-screen[data-move="out"] {
+  animation: phone-screen-out var(--phone-duration-move) var(--ui-ease-out) forwards;
+}
+
+@keyframes phone-screen-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(24px);
+  }
+}
+
+/* A name of its own: the one that is over would not start again. */
+@keyframes phone-screen-out {
+  to {
+    opacity: 0.6;
+    transform: translateX(24px);
+  }
+}
+
+.phone-scrim,
+.phone-sheet,
+.phone-picture {
+  --ui-motion-x: 0px;
+  --ui-motion-y: 0px;
+  --ui-motion-scale: 1;
+  animation: ui-enter var(--phone-duration-move) var(--ui-ease-out);
+}
+
+:is(.phone-scrim, .phone-sheet, .phone-picture)[data-state="closed"] {
+  animation: ui-exit var(--phone-duration-move) var(--ui-ease-out) forwards;
+}
+
+/* `fixed`, or iOS leaves the band under the clock bright. */
+.phone-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--ui-overlay);
+}
+
+.phone-picture {
+  --ui-motion-y: 24px;
+  position: fixed;
+  inset: 0;
+  background: var(--ui-bg);
+  transition: translate var(--phone-duration-move) var(--ui-ease-out);
+}
+
+.phone-sheet {
+  --ui-motion-y: 24px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  border-radius: var(--ui-radius-12) var(--ui-radius-12) 0 0;
+  background: var(--ui-bg-elevated);
+  box-shadow: var(--ui-shadow-lg);
+  /* A finger moves it by `translate`, so that the way out starts where it was let go. */
+  transition: translate var(--phone-duration-move) var(--ui-ease-out);
+}
+
+/* Its color goes on under the keyboard, whose upper edge lets it through. */
+.phone-sheet::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: calc(var(--foot) + 24px);
+  background: inherit;
+}
+
+.phone-grip {
+  position: relative;
+}
+
+.phone-grip::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: calc(50% - 16px);
+  width: 32px;
+  height: 4px;
+  border-radius: var(--ui-radius-4);
+  background: var(--ui-border-strong);
+}
+
+.phone-menu {
+  --ui-motion-x: 0px;
+  --ui-motion-y: 0px;
+  --ui-motion-scale: 0.97;
+  transform-origin: top;
+  animation: ui-enter var(--ui-duration-base) var(--ui-ease-out);
+}
+
+.phone-menu[data-state="closed"],
+.phone-fold[data-state="closed"] {
+  animation: ui-exit var(--ui-duration-fast) var(--ui-ease-out) forwards;
+}
+
+/* It stands there already, or iOS's own picture has just moved it. */
+:is(.phone-scrim, .phone-sheet, .phone-picture, .phone-menu)[data-still] {
+  animation: none;
+}
+
+.phone-fold {
+  --ui-motion-x: 0px;
+  --ui-motion-y: -4px;
+  --ui-motion-scale: 1;
+  animation: ui-enter var(--ui-duration-base) var(--ui-ease-out);
+}
+
+.phone-toast {
+  position: fixed;
+  inset: calc(var(--safe-top) + 8px) 16px auto;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* What is read again stays where it is and can be used. */
+.phone-refreshing {
+  animation: phone-refreshing 1400ms ease-in-out infinite;
+}
+
+@keyframes phone-refreshing {
+  50% {
+    opacity: 0.84;
+  }
+}
+
+.phone-knob {
+  background: var(--ui-switch-knob);
+  box-shadow: var(--ui-switch-knob-shadow);
+}

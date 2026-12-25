@@ -1,4 +1,4 @@
-import { URGENT_ALERT_SERVER_WRITER, type UrgentAlertView } from "../../shared/urgentAlerts";
+import { URGENT_ALERT_SERVER_WRITER, urgentAlertOpen, type UrgentAlertView } from "../../shared/urgentAlerts";
 import type {
   ChatMessage,
   ChatParticipant,
@@ -18,7 +18,7 @@ import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
-import type { ChatAppToolApproval, ChatMessageMetadata } from "../../shared/types";
+import type { ChatMessageMetadata } from "../../shared/types";
 import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
@@ -31,6 +31,7 @@ import {
 } from "../../shared/chatParticipantRequestThreads";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 import { isChatProviderKind } from "../../shared/chatProviders";
+import { runningReplyText } from "../../shared/runningReply";
 import { noticedParticipantId, serverNoticeUserText } from "../../shared/serverNotices";
 
 /**
@@ -337,15 +338,18 @@ export const PHONE_ACTIVITY_PER_CHAT = 8;
 /**
  * What the phone's Activity shows for a chat, from the newest messages the
  * chat list already reads (no page of any chat is read for it): each run
- * still going, each member's newest finished reply of the last week, and
- * the reply a member's open question belongs to. Members' messages only,
- * never hidden ones; text cut short, no pictures; the newest few.
+ * still going, each member's newest finished reply of the last week, the
+ * reply a member's open question belongs to, and every urgent alert that
+ * stands open, whatever its member wrote since. Members' messages only,
+ * never hidden ones; text cut short, but an alert's whole: it is answered
+ * from here; no pictures; the newest few.
  */
 export function phoneActivityEvents(conversation: Conversation, now = Date.now()): MobileTimelineEvent[] {
   const threadRoots = chatParticipantRequestReplyRootMap(conversation);
   const pendingByRun = new Map<string, MobileTimelineEvent>();
   const doneByMember = new Map<string, MobileTimelineEvent>();
   const askingByMember = new Map<string, MobileTimelineEvent>();
+  const alerts: MobileTimelineEvent[] = [];
   // An imported chat's history happened in the CLI, before it came here.
   const importedAtMs = chatImportedAtMs(conversation.metadata);
   for (const message of conversation.messages) {
@@ -368,6 +372,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     // which stays its finished one.
     const asking = (message.metadata?.pendingChoice as { status?: unknown } | undefined)?.status === "pending";
     if (status === "pending") pendingByRun.set(short.runId ?? short.id, short);
+    else if (short.urgentAlert && urgentAlertOpen(short.urgentAlert)) alerts.push(event);
     else if (asking) askingByMember.set(member, short);
     else doneByMember.set(member, short);
   }
@@ -378,7 +383,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
   const pending = [...pendingByRun.values()].sort(byTime).slice(-PHONE_ACTIVITY_PER_CHAT);
   const others = [...askingByMember.values(), ...doneByMember.values()].sort(byTime);
   const room = PHONE_ACTIVITY_PER_CHAT - pending.length;
-  return [...pending, ...(room > 0 ? others.slice(-room) : [])].sort(byTime);
+  return [...pending, ...alerts, ...(room > 0 ? others.slice(-room) : [])].sort(byTime);
 }
 
 export function timelineEventsFromSnapshot(conversation: Conversation, limit = 40): MobileTimelineEvent[] {
@@ -444,10 +449,6 @@ function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, mes
     return false;
   }
   return message.role === "participant" || !messageIsHiddenOnPhone(conversation, message);
-}
-
-function pendingParticipantContent(participantLabel?: string): string {
-  return participantLabel?.trim() ? `${participantLabel.trim()} is running...` : "Running...";
 }
 
 export function timelineAttachmentsFromMessage(message: ChatMessage): MobileTimelineAttachment[] {
@@ -581,7 +582,7 @@ function timelineEventFromMessage(
     // its card does on the desktop, without what the app tells the member in it.
     content: notice ?? (compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
       ? message.content
-      : pendingParticipantContent(message.participantLabel)),
+      : runningReplyText(message.participantLabel)),
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),

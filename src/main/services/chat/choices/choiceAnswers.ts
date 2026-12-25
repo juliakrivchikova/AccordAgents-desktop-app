@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { choiceCardId, mentionCardId, pendingMentionsOf } from "../../../../shared/hubCards";
-import type {
-  ChatMessage, ChatParticipant, Conversation, RespondToChatChoiceRequest, RespondToChatMentionsRequest, StartReviewResult
+import {
+  CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatMessage, type ChatParticipant, type Conversation, type RespondToChatChoiceRequest, type RespondToChatMentionsRequest, type StartReviewResult
 } from "../../../../shared/types";
 import { chatMessageVisualThreadRootId } from "../../../../shared/chatParticipantRequestThreads";
 import {
@@ -14,8 +14,6 @@ import { emitChatRunFailure, emitProgress } from "../turns/replyMessages";
 import type { ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
-
-const CHAT_CUSTOM_CHOICE_OPTION_ID = "__custom__";
 
 export interface ChatChoiceExecutionGuard {
   /** The answer, as the native ledger names it (one card answer). */

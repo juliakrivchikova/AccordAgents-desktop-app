@@ -12,7 +12,7 @@ import { ChatDelegationRows } from "./chat-delegation-fold";
 import { ChatProviderMark } from "./chat-member-mark";
 import { ChatMessageItem } from "./chat-message-item";
 import { chatMessageCards } from "./chat-server-card";
-import { formatWorkedDuration } from "./chat-worked-row";
+import { formatWorkedDuration } from "../../../shared/timeWords";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;

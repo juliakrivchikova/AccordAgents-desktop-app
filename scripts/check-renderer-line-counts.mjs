@@ -3,7 +3,7 @@ import path from "node:path";
 import { REFACTOR_NOT_RAISE } from "./check-line-ratchets.mjs";
 
 const repoRoot = process.cwd();
-const rendererRoot = path.join(repoRoot, "src", "renderer");
+const roots = [path.join(repoRoot, "src", "renderer"), path.join(repoRoot, "src", "mobile")];
 const maxLines = 400;
 const extensions = new Set([".ts", ".tsx"]);
 const ignoredSegments = new Set(["assets"]);
@@ -32,7 +32,7 @@ function lineCount(contents) {
   return newlines + (contents.endsWith("\n") ? 0 : 1);
 }
 
-const oversized = collectFiles(rendererRoot)
+const oversized = roots.flatMap((root) => collectFiles(root))
   .map((file) => ({
     file,
     lines: lineCount(fs.readFileSync(file, "utf8"))
@@ -41,7 +41,7 @@ const oversized = collectFiles(rendererRoot)
   .sort((left, right) => right.lines - left.lines || left.file.localeCompare(right.file));
 
 if (oversized.length > 0) {
-  console.error(`Renderer files must stay at or below ${maxLines} lines:`);
+  console.error(`Renderer and phone app files must stay at or below ${maxLines} lines:`);
   for (const entry of oversized) {
     console.error(`  ${entry.lines.toString().padStart(4)} ${path.relative(repoRoot, entry.file)}`);
   }
@@ -49,4 +49,4 @@ if (oversized.length > 0) {
   process.exit(1);
 }
 
-console.log(`Renderer line-count guardrail passed (${maxLines} lines max).`);
+console.log(`Renderer and phone app line-count guardrail passed (${maxLines} lines max).`);

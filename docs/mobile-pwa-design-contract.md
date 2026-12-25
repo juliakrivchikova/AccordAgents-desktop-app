@@ -1,6 +1,6 @@
 # Mobile PWA Design Contract
 
-The mobile PWA must match `design_handoff/Mobile (packed).html` exactly at the component/geometry level. This is not an approximate visual reference.
+The phone app was written anew on 2026-12-25. Its look is its own now, not that of `design_handoff/Mobile (packed).html`: sizes and type are in `src/mobile/styles/phone.css` over the desktop's tokens, the parts are in `src/mobile/kit`, and `/parts.html` shows every part without data (`docs/code-structure.md`). The decisions below hold for it too, except where a section says what took their place.
 
 ## V1 Acceptance Scope
 
@@ -12,45 +12,24 @@ For v1, Mobile control is device-level access to the current desktop/app instanc
 
 The pairing/package architecture may keep future extension points for scoped chat invites and different participants, but those are not v1 acceptance behavior.
 
-The functional PWA uses the "Chat timeline" screen from the handoff as the paired-conversation default:
-
-- stage background `#eceef2`
-- phone frame `390px x 844px`, `44px` radius, white surface, border `#dcdee5`, and the same two-layer shadow
-- status bar height `52px`, `9:41` typography, signal and battery indicators
-- chat header padding `2px 16px 12px`, `44px` icon buttons, bottom border `#f0f1f4`
-- timeline padding `16px 18px 10px`, `20px` message gap
-- user bubble max width `82%`, background `#eceff3`, radius `18px 18px 6px 18px`, padding `11px 14px`
-- composer height `46px`, pill radius `23px`, input background `#f6f7f8`, border `#e7e9ee`, and circular `46px` send button
-
-Desktop/browser QA may show the phone frame centered. Narrow real-mobile viewports fill the viewport without the outer preview border/shadow, but the interior component geometry and typography stay the same.
-
 ## Chats header
 
-Decided by the User on 2026-09-15 (PWA polish round): the handoff's "New chat"
-button is not rendered. The phone cannot create a chat — that needs the desktop's
-member roster and a protocol the phone does not have — and a control that does
-nothing is worse than none. The "Search chats" button stays and filters the list
-the phone already holds (title, last sender, last message) without asking the
-desktop. The header geometry is otherwise the handoff's.
-
-Since 2026-10-29 the phone does start chats (New chat, as the computer's), and
-since 2026-11-01 the header's button is search again: see "Start screen, New
-chat and search" below.
+Search in the Chats header filters the list the phone already holds (title, last
+sender, last message) without asking the desktop (the User, 2026-09-15). It is a
+screen of its own since 2026-12-25: Back from a chat found there returns to the
+words searched for.
 
 ## Start screen, New chat and search (2026-11-01)
 
 Decided by the User on 2026-11-01, after Claude's app:
 
-- A fresh start of the app opens on New chat, not on the chat or tab that was
-  open last. Coming back to the app while it is still running is not a start
-  and keeps its place. A launch that says where to go — a tapped notification,
+- A fresh start of the app opens on the chats (since 2026-12-25; before that on
+  New chat), not on the chat or tab that was open last. Coming back to the app
+  while it is still running is not a start and keeps its place. A launch that says where to go — a tapped notification,
   a pairing code — goes there instead. A phone paired for one chat cannot start
   chats and still opens on that chat.
-- New chat has no bar and no back or cancel control: the round menu button at
-  its top left opens the chats (the Chats tab, leaving any open chat), and the
-  bar is there.
-- The bar's round button beside Chats · Settings is New chat (it was
-  search). Inside a chat it is there too, under the composer.
+- New chat is a screen over the chats, with Back and without the bar (since
+  2026-12-25). It is opened from the bar, beside Chats and Settings.
 - Search is the icon in the Chats header, so it is reachable only where the
   chats are listed; it filters what the phone holds, as before. Searching the
   messages inside chats is a separate, later change.
@@ -73,17 +52,17 @@ Decided by the User on 2026-11-01, after Claude's app:
 
 Decided by the User on 2026-11-01 (option B of the mockup): the chat's title
 opened the members sheet, but nothing on screen said so. The header now ends
-with a button showing people and how many members the chat has; it opens the
-same sheet, and the title still does too. It takes the header spacer's place;
-the send log's button, when there, sits before it.
+with a button that opens them. Since 2026-12-25 it is "Sessions" in a chat with a
+main session, with how many run, and "Members" with their number in one without;
+the title opens the chat's menu.
 
 ## Dark appearance
 
 Decided by the User on 2026-09-15 (PWA polish round): the PWA follows the phone's
 own appearance setting. Under `prefers-color-scheme: dark` the stylesheet restates
 its surface variables with the desktop's dark palette (`src/renderer/styles/app-theme.css`,
-`.dark`), so a chat looks the same on both. The light values stay the handoff's;
-component geometry and typography do not change between the two.
+`.dark`), so a chat looks the same on both. Geometry and typography do not change
+between the two.
 
 ## Members' avatars, hidden rows, folded projects (2026-09-18 parity round)
 
@@ -91,7 +70,7 @@ Avatars are the desktop's, by the desktop's own rule. `src/shared/chatAvatarCata
 is the one description of which picture a member shows (catalog id, provider,
 glyph or photo, the hashed default when nothing was chosen, a drawn avatar by
 id, the app mark for the chat assistant); the desktop renderer derives its
-options from it and the phone loads it verbatim as `mobile-shared.js`, with
+options from it and the phone is built with it, with
 every built-in avatar copied under its catalog id by the mobile build. A drawn
 avatar's bytes are asked of the User's server (`/v1/phone/avatar`); initials
 stand in until they arrive, as on the desktop. The phone never guesses a picture
@@ -114,14 +93,13 @@ are plain labels and every match is shown.
 The chat list's rows have carried no avatars since 2026-11-01; members' avatars
 are on their messages and in the members sheet.
 
-## Bottom bar and Settings (2026-09-19)
+## Bottom bar and Settings
 
-Decided by the User on 2026-09-19: the phone gets a bottom bar, option B of the
-proposal — a floating capsule with its tabs and search on its own round button
-beside it, as Slack does it. The bar shows on the home screens of a paired
-phone, and it steps aside while the chat search is open. The Chats header no
-longer carries the search button; the bar's button opens the chat search,
-switching to Chats first when another tab is open.
+The bar stands under Chats and Settings, the two root screens of a paired phone,
+and holds Chats, Settings and New chat. Since 2026-12-25 no other screen has it:
+inside a chat the room belongs to the composer, and Back leads out. It is away
+while the keyboard is up. A phone paired for one chat has no bar: Settings lies
+over its chat.
 
 **No Activity (2026-12-03).** The User removed Activity everywhere ("активности
 убрать везде"), on the phone as on the desktop: the bar holds Chats and
@@ -132,59 +110,30 @@ about (see "What the phone can vouch for" below). The icon's number is the count
 as before. A phone that still remembers the Activity tab, or a link that
 names it (`?tab=activity`), opens on Chats.
 
-Since 2026-11-01 the round button is New chat and search is back in the Chats
-header (see "Start screen, New chat and search").
+**Requests (2026-12-25).** What a member waits for stands in one line above the
+composer, "Review", and is answered in a sheet over the chat, with Cancel and
+Submit pinned under it; several are listed there. Once it is
+answered, the question stands under the message that asked it, in the thread when it
+was asked in a thread (the User, 2026-10-01). A tapped notification of a request opens the request.
 
-**Inside a chat (2026-09-20).** The 2026-09-19 decision had the bar gone inside
-a chat. The User changed it the next day, pointing at Slack: in a chat the bar
-is there too, below the composer, and it leaves only while the keyboard is up —
-with the keyboard open there is no room for it and it would sit on top of it.
-So inside a chat the bar is in the column under the composer rather than
-floating over the timeline, the composer gives up its own bottom safe-area room
-to the bar, and the bar is hidden exactly while the composer holds focus (the
-same test the height tracker uses for the keyboard, so the two cannot disagree).
-A reader who was at the latest message stays there when the bar comes and goes.
-A tab tapped inside a chat leaves the chat for that screen, the way the back
-button does, and leaves the chat's dialogs closed behind it. (Since 2026-11-01
-the bar's round button there is New chat, which leaves the chat too.) The chat's own dialogs — a
-picture at full size, the members sheet — take the bar with them while they are
-open; the live-reply view does not, because it is a screen of the chat rather
-than a dialog.
+Inside the sheet a choice is laid out as the desktop's is (the User, 2026-09-22):
+every option a row at full width with its description, the member's recommendation
+marked "Recommended" and picked up front, "Write your own answer" last. Picking
+only selects; Submit answers, so a tap made while scrolling cannot answer. A picked option can carry a note, behind "Add
+note". A pick or a note being typed survives the chat being drawn again, and an
+answer sent keeps them until the card is answered or withdrawn. An answer on its
+way shows at once what was answered ("Your answer: ...") and says nothing about
+how far it has got; once the chat on the server states it answered the card reads
+"Answered: ...". A failure, or that the answer can be given again, opens the card
+again and says so (the User, 2026-09-24).
 
-Cards a member is waiting on are in the chat itself and scroll with it, as on
-the desktop (the User, 2026-09-24: a strip of their own above the composer cut
-the cards off against the chat and read as a card going under the text). A
-choice stands under the message that asked it and nowhere else: in the thread
-when it was asked in a thread, further up when its message is further up in
-the history (the User, 2026-10-01: a question asked in a thread stood at the
-bottom of the main chat). Only what has no message, a permission, is the
-chat's last item.
-
-A choice card is laid out as the desktop's is (the User, 2026-09-22): every option a numbered row at full width with
-its description, the member's recommendation marked "Recommended" and picked
-up front, "Write your own answer" last; picking it opens its box under it, for
-the finger to tap, as the note's is (never focused from script). Picking only selects; Submit answers,
-so a tap made while scrolling cannot answer. A picked option can carry a note:
-its box opens right under the picked option, moves with the pick with its text
-kept, and is tapped like the composer (the User, 2026-09-24: folded behind "Add
-a note" and focused from script, it came up behind the iPhone's keyboard, typed
-out of sight; under the whole list it started below the fold). Cancel and
-Submit end the card, after every option, and scroll with it (the User,
-2026-09-24: pinned to the foot of a long choice they lay on top of the options).
-A pick or a note being typed survives the chat being drawn again, and an answer
-sent keeps them until the card is answered or withdrawn. An answer on its way
-folds the card at once to what was answered ("Your answer: …") and fades it a
-little, and says nothing about how far it has got; once the
-chat on the server states it answered the card reads "Answered: …" at full strength. A failure, or
-that the answer can be given again, still opens the card and says so (the User,
-2026-09-24). A message of the User's is shown the same way on every device
-(the User, 2026-10-29, replacing the words of agreements Д3 and Д5 of
-2026-10-28): faded until her server accepted it, then as any message, with
-only its time; a member's reply appearing under it is the sign that work
-started. Only a message the server refused says something: "Not taken by
-your server:" and the server's reason, in one line under it. The header does not report sends on their way: it says
-"Synced", or "Not connected" from a send that could reach nothing until a send
-gets through.
+A message of the User's is shown the same way on every device (the User,
+2026-10-29, replacing the words of agreements Д3 and Д5 of 2026-10-28): faded
+until her server accepted it, then as any message, with only its time; a member's
+reply appearing under it is the sign that work started. Two things are said
+besides: "Waiting to send" under one that has not gone out for a moment, with Stop
+where a member is asked (2026-12-25), and the server's reason under one it
+refused.
 
 **What the phone can vouch for (2026-09-21).** The phone is a replica fed by
 several channels — the live socket, the mailbox, the pages it asks for, a
@@ -246,8 +195,7 @@ Now:
 - Every failed try to send is written to the send log on the phone (agreement
   Д12): when, what (a message and a little of its text, a Stop, an answer),
   its chat, and why. The newest two hundred are kept. The log opens from the
-  chat's header — a warning button takes the place of the header's spacer
-  while something sent has not reached the server, or after a refusal not yet
+  chat's header — a warning button stands there while something sent has not reached the server, or after a refusal not yet
   looked at — and from Settings → This phone → Send log.
 - Sending twice in a row works: the second message is queued while the first
   is still going out, and goes out right behind it.
@@ -284,10 +232,8 @@ Now:
   while the app is open again two seconds after a try that got no answer,
   then twice as long each time up to half a minute. One try at a time; one that
   has not finished in two minutes no longer holds the queue back.
-- The timeline store is read by chat, through an index: applying one delivered
-  batch used to scan the whole store per row (2.5 s for forty rows on a store
-  of eight thousand, measured in Chrome), which is why messages arrived in
-  lumps and the live text stood still; it is about 0.1 s now.
+- What the phone keeps of a chat is its newest page, one record for each chat
+  (since 2026-12-25; before that a store of single messages).
 
 Settings holds only what the phone can do about itself: the pairing, message
 alerts (offered while undecided, otherwise described — iOS does not let a web

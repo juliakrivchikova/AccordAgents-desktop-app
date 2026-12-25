@@ -1,0 +1,49 @@
+import { XIcon } from "@phosphor-icons/react";
+import { useNav, usePhone } from "../app/nav";
+import { useNames } from "../app/use-names";
+import { useAct } from "../chat/use-act";
+import { useStore } from "../data/store";
+import { IconButton } from "../kit/button";
+import { ProviderMark } from "../kit/marks";
+import { StatusLine } from "../kit/status";
+import type { Chat } from "../protocol/chats";
+import { isKind } from "../queue/entry";
+import { removeNote } from "../queue/operations";
+import { placeOfReply } from "../view/alerts";
+import { actorIn } from "../view/names";
+import type { Row } from "../view/rows";
+import { clockOf } from "../view/time";
+import { useTimeUntil } from "./time-until";
+
+const PROBLEM_MS = 1_600;
+
+/** The note that a member's turn has ended: it leads to the reply, and she can take it away. */
+export const FinishedNote = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
+  const nav = useNav();
+  const { queue, rows } = usePhone();
+  const names = useNames();
+  const { busy, act } = useAct();
+  const { participantId, participantLabel } = row.finishedNote!;
+  const refused = useStore(queue.state, ({ entries }) => entries.filter((entry) => isKind(entry, "message.remove")).filter((entry) => entry.status === "refused" && entry.payload.messageId === row.id).at(-1));
+  const until = Date.parse(refused?.updatedAt ?? "") + PROBLEM_MS;
+  const hasProblem = until > useTimeUntil(until);
+  const member = chat.members?.find(({ id }) => id === participantId);
+  const who = actorIn(names, participantLabel);
+  return (
+    <div className="flex items-start rounded-ui-8 border border-ui-border">
+      <button type="button" onClick={() => nav.go(placeOfReply(chat, row, rows.get()))} className="flex min-h-11 min-w-0 flex-1 items-start gap-2 py-2.5 ps-2.5 text-start active:bg-ui-row-active">
+        {member && <span className="grid h-lh shrink-0 place-items-center text-label"><ProviderMark provider={member.kind} size={16} /></span>}
+        <span className="min-w-0 flex-1">
+          <span className="flex justify-between gap-x-3 text-label">
+            <span className="min-w-0 wrap-anywhere">{who ? `${who} finished answering` : "Finished answering"}</span>
+            <span className="shrink-0 text-caption text-quiet">{clockOf(row.createdAt)}</span>
+          </span>
+          {hasProblem
+            ? <StatusLine tone="danger">Could not dismiss: {refused?.lastError ?? "your server refused it."}</StatusLine>
+            : row.content && <span dir="auto" className="line-clamp-2 text-note text-ui-text-2 wrap-anywhere">{row.content}</span>}
+        </span>
+      </button>
+      <IconButton icon={XIcon} label="Dismiss note" busy={busy} onClick={() => act(removeNote(chat.id, row.id))} />
+    </div>
+  );
+};

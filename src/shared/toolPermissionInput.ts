@@ -11,6 +11,18 @@ export function keptToolInputText(text: string): string {
   return text.length > KEPT_TEXT_CHARS ? text.slice(0, KEPT_TEXT_CHARS) + CUT_MARK : text;
 }
 
+/** One thing a tool's request says. */
+export interface ToolPermissionField {
+  /** Absent for what it asks to do: the command, the page. */
+  name?: string;
+  text: string;
+  /** The request keeps only this part of the text, or of one inside it. */
+  cut?: true;
+}
+
+export const TOOL_INPUT_CUT_NOTICE = "Cut here. The rest is not shown, but it is part of the request.";
+const CUT_LINE = `\n[${TOOL_INPUT_CUT_NOTICE}]`;
+
 /**
  * What a Claude Code permission asks to do, as the phone's card shows it
  * before it is allowed: the desktop's card prints the same input as JSON. The
@@ -19,25 +31,31 @@ export function keptToolInputText(text: string): string {
  * request (a member's removal, a CLI's own approval), whose card says it in
  * its own words.
  */
-export function toolPermissionInputText(request: unknown): string {
+export function toolPermissionFields(request: unknown): ToolPermissionField[] {
   const asked = request as Partial<ChatToolPermissionRequest> | undefined;
-  if (asked?.kind !== "toolPermission" || typeof asked.toolName !== "string") return "";
+  if (asked?.kind !== "toolPermission" || typeof asked.toolName !== "string") return [];
   const page = browserPermissionPage(asked.toolName, asked.toolInput);
-  if (page) return page;
+  if (page) return [fieldOf(page)];
   const input = asked.toolInput;
-  if (!input || typeof input !== "object" || Array.isArray(input)) return input === undefined || input === null ? "" : valueText(input);
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input === undefined || input === null ? [] : [fieldOf(input)];
   const { command, ...rest } = input as Record<string, unknown>;
   return [
-    ...(command === undefined ? [] : [valueText(command)]),
-    ...Object.entries(rest).map(([name, value]) => `${name}: ${valueText(value)}`)
-  ].join("\n");
+    ...(command === undefined ? [] : [fieldOf(command)]),
+    ...Object.entries(rest).map(([name, value]) => ({ name, ...fieldOf(value) }))
+  ];
 }
 
-function valueText(value: unknown): string {
-  return typeof value === "string" ? shownText(value) : JSON.stringify(value, (_name, item) => typeof item === "string" ? shownText(item) : item, 2) ?? "";
+function fieldOf(value: unknown): ToolPermissionField {
+  if (typeof value === "string") return { text: value, ...(isCut(value) ? { cut: true as const } : {}) };
+  let cut = false;
+  const text = JSON.stringify(value, (_name, item) => {
+    if (typeof item !== "string" || !isCut(item)) return item;
+    cut = true;
+    return item + CUT_LINE;
+  }, 2) ?? "";
+  return { text, ...(cut ? { cut } : {}) };
 }
 
-function shownText(text: string): string {
-  const cut = text.length === KEPT_TEXT_CHARS + CUT_MARK.length && text.endsWith(CUT_MARK);
-  return cut ? `${text}\n[Cut here. The rest is not shown, but it is part of the request.]` : text;
+function isCut(text: string): boolean {
+  return text.length === KEPT_TEXT_CHARS + CUT_MARK.length && text.endsWith(CUT_MARK);
 }

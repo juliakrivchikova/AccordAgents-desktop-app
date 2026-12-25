@@ -19,7 +19,7 @@ import type {
   ChatUserQuestionAnswers, Conversation
 } from "./types";
 import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
-import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
+import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
 import {
   COMPACTION_CARD_CHAT_SCOPE,
   COMPACTION_CARD_COMPACT,
@@ -56,6 +56,9 @@ export interface MobileControlCard {
   /** What the desktop card shows under it, one line each: a CLI's command,
    *  its plan, the access it asks for, the files it changes. */
   details?: string;
+  /** The command a CLI asks to run, as its request keeps it: the summary or
+   *  the details hold it too, among other words. */
+  command?: string;
   requesterLabel?: string;
   /** The member that asked, by id (a permission it asked). */
   requesterParticipantId?: string;
@@ -391,6 +394,7 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
         : `${requester} needs approval before ${acpApprovalCli(request.method) ?? "Codex"} can continue`,
       summary: approval.summary || "",
       ...detailsOf(request, approval.summary || ""),
+      ...(request.command ? { command: request.command } : {}),
       requesterLabel: approval.requesterHandle ? `@${approval.requesterHandle}` : undefined,
       machineName: (approval as { machineName?: string }).machineName,
       options: cliChoices.map((choice) => ({ id: choice.id, label: choice.label, ...(choice.detail ? { description: choice.detail } : {}) })),
@@ -567,7 +571,7 @@ export function controlCardFromHubCard(
       : selfCompactionRequestOf(raised.approval)
         ? compactionCardEnding({ status: approve ? "approved" : "denied", approvalScope: card.answer?.scope === "chat" ? "chat" : "once" }).ended
         : chosen && chosen.label !== ALLOW.label && chosen.label !== DENY.label ? chosen.label : approve ? "Allowed" : "Denied";
-    const { optionAnswers: _answers, details: _details, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan,
+    const { optionAnswers: _answers, details: _details, command: _command, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan,
       questions: _questions, ...shown } = base;
     // Answered by the chat's main session (app_chat_answer_approval), not her.
     const by = (card.answer as { answeredBy?: unknown } | undefined)?.answeredBy;

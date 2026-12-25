@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.mobile.json",
+  "compilerOptions": {
+    "lib": ["DOM", "DOM.Iterable", "WebWorker", "ES2022"],
+    "types": ["vite/client", "node"]
+  },
+  "exclude": []
+}
