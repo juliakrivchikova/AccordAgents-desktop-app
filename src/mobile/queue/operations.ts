@@ -1,3 +1,4 @@
+import { accordClosedLine } from "../../shared/accordProgress";
 import { hubTurnMessageId, hubTurnOfRun, type HubConversationFields, type HubOp } from "../../shared/hubOps";
 import { newChatIntro, newChatMetadata } from "../../shared/newChat";
 import type { ChatMessage, ChatParticipant, ChatViewMode } from "../../shared/types";
@@ -81,6 +82,13 @@ export const answerCard = (card: Card, given: CardAnswer): NewEntry[] =>
   [written({ kind: "card.answer", payload: { cardId: card.id, cardKind: card.kind, ...answerOf(card, given) } }, card.conversationId)];
 
 export const removeNote = (conversationId: string, messageId: string): NewEntry[] => [written({ kind: "message.remove", payload: { messageId } }, conversationId)];
+
+/** Folds an Accord into the chat for every device: the line it leaves there, at the end as the chat stands now. */
+export const closeAccord = (conversationId: string, accord: { launchId: string; title: string }): NewEntry[] => {
+  const named = { eventId: crypto.randomUUID(), createdAt: new Date().toISOString() };
+  const message = accordClosedLine({ id: named.eventId, launchMessageId: accord.launchId, title: accord.title, createdAt: named.createdAt });
+  return [written({ kind: "message.system", payload: { message } }, conversationId, named)];
+};
 
 export const pinChat = (conversationId: string, pinned: boolean): NewEntry[] =>
   [written({ kind: "conversation.pin", payload: pinned ? { pinned, pinnedAt: new Date().toISOString() } : { pinned } }, conversationId)];

@@ -5,7 +5,7 @@ import type { ChatPage } from "../data/page";
 import { createStore, derive } from "../data/store";
 import type { TimelineEvent } from "../protocol/timeline";
 import type { NewEntry, QueueEntry } from "../queue/entry";
-import { sendMessage, startChat } from "../queue/operations";
+import { closeAccord, sendMessage, startChat } from "../queue/operations";
 import { rowsOf } from "./rows";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
@@ -14,6 +14,7 @@ const page = (minutes: number[], more: Partial<ChatPage> = {}): ChatPage => ({ c
 const kept = (entry: NewEntry, status: QueueEntry["status"], minute: number): QueueEntry =>
   ({ ...entry, conversationId: "c", createdAt: at(minute), updatedAt: at(minute), order: minute, status, attempts: 0, hub: true, ops: 3 });
 const written = (content: string, status: QueueEntry["status"], minute: number): QueueEntry[] => sendMessage({ id: "c", members: [] }, [], { content }).map((entry) => kept(entry, status, minute));
+const closing = (status: QueueEntry["status"]): QueueEntry[] => closeAccord("c", { launchId: "l", title: "Plan" }).map((entry) => kept(entry, status, 31));
 const started = startChat({ title: "New", participants: [] }, { content: "first" }).map((entry) => kept(entry, "acked", 2));
 
 const CASES: Array<{ name: string; page?: ChatPage; entries: QueueEntry[]; expected: string[] }> = [
@@ -21,7 +22,9 @@ const CASES: Array<{ name: string; page?: ChatPage; entries: QueueEntry[]; expec
   { name: "one refused stands at its own time", page: page([1, 5]), entries: written("no", "refused", 3), expected: ["m1", "no", "m5"] },
   { name: "or not at all while its time is not on the phone", page: page([4, 5], { before: "m4" }), entries: written("no", "refused", 3), expected: ["m4", "m5"] },
   { name: "without a page, what the server took before says nothing", entries: [...written("old", "acked", 2), ...written("new", "queued", 31)], expected: ["new"] },
-  { name: "but a chat started here is whole", entries: started, expected: ["first"] }
+  { name: "but a chat started here is whole", entries: started, expected: ["first"] },
+  { name: "an Accord she closes leaves its line at once", page: page([1, 5]), entries: closing("queued"), expected: ["m1", "m5", "Accord folded: Plan"] },
+  { name: "and none once her server refused it", page: page([1, 5]), entries: closing("refused"), expected: ["m1", "m5"] }
 ];
 for (const { name, page: held, entries, expected } of CASES) test(name, () => assert.deepEqual(rowsOf("c", held, undefined, entries).map((row) => row.content), expected));
 
