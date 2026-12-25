@@ -4,6 +4,8 @@ import { eventually } from "../phone-browser.mjs";
 export function newChat(page, { goToChats, shows, screen, closeLayer }) {
   page.teach({
     providerIn: (see, root) => ({ "Claude Code": "claude-code", Codex: "codex-cli", Antigravity: "gemini-cli", Grok: "grok-cli" })[see.all("[role=img]", root).map((node) => see.name(node))[0]],
+    /** Something under what she writes, or over it, says why the chat cannot start. */
+    saysWhyNot: (see) => see.all("[role=status], [role=alert]", see.front()).some((node) => !node.getAttribute("aria-label") && see.words(node)),
     /** The rows a list has under its name, each as [caption, value, ...]. */
     listed: (see, root) => [...(see.one("[role=group]", root)?.children ?? [])].filter((node) => see.shown(node)),
     /** What the sheet of New chat is at: a "list", the "parts" of who takes the chat, one "part" of them opened, or a "question". */
@@ -104,7 +106,15 @@ export function newChat(page, { goToChats, shows, screen, closeLayer }) {
       pick: (offer) => page.tap((see, name) => see.offer(name), offer),
       attach: (...files) => page.pickFiles(files, (see) => see.control("Attach files", see.front())),
       takeOff: (name) => page.tap((see, file) => see.control(`Remove ${file}`, see.front()), name),
-      start: () => page.tap((see) => see.control("Start chat", see.front())),
+      /** Taps Start chat; while it is off with its reason beside it there is nothing to tap. */
+      async start() {
+        const isOff = await eventually(() => page.run((see) => {
+          if (!see.control("Start chat", see.front()).disabled) return false;
+          if (!see.saysWhyNot()) throw new Error("Start chat is off without a reason");
+          return true;
+        }));
+        if (!isOff) await page.tap((see) => see.control("Start chat", see.front()));
+      },
       openProjects: async () => { await setupRow("Project"); await comesTo("list"); },
       openMembers: async () => { await setupRow("Members"); await comesTo("list"); },
       openModel: async () => { await setupRow(); await comesTo("parts"); },

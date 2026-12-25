@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { eventually, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
+import { byApp, eventually, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -116,7 +116,7 @@ test("FORK-1: a session forks to a new chat from the title's menu, from the last
     await titleForkSays(phone, /^Your computer has not told your server about its projects and members yet\./);
     await publish(hub);
     const read = forksOf("conv-main");
-    const options = { projects: [], members: [], mainSession: OFFERED_MAIN, fork: FORK };
+    const options = { projects: [], members: [], assistant: OFFERED_MAIN, mainSession: OFFERED_MAIN, fork: FORK };
     for (const [act, why] of [
       [() => gate.answer(read, { type: "mobile.new-chat", options }), "Your server does not fork chats from the phone yet. It will once AccordAgents on your computer has updated."],
       [() => gate.answer(read, { type: "mobile.new-chat", options, fork: { conversationId: "conv-main", title: "Login page" } }), "That member is no longer in its chat."],
@@ -285,7 +285,7 @@ test("FORK-3: a fork made or failed after she left leaves her where she is: the 
   letGo = await forkAndLeave();
   await phone.openChat("Other work");
   await phone.titleMenu.toggle();
-  await forkSays(phone, "Starting the new chat…");
+  await forkSays(phone, byApp("Starting the new chat…", MAKES));
   letGo();
   await made(2);
   await forkSays(phone, MAKES, "the menu she opened there forks this chat again");

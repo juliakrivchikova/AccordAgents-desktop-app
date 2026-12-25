@@ -1,7 +1,7 @@
 /** The list of chats and its search: sections and rows, pins, pull to refresh. */
 import { eventually } from "../phone-browser.mjs";
 
-export function chats(page, { goToChats, shows, screen }) {
+export function chats(page, { goToChats, shows, screen, closeLayer }) {
   page.teach({
     /** A chat's row in the list and in the search: its title stands before the time, its last words after. */
     chatRows: (see, root) => see.all("button", root).flatMap((node) => {
@@ -42,10 +42,14 @@ export function chats(page, { goToChats, shows, screen }) {
       if (await screen() !== "search") await goToChats();
       await page.tap((see, name) => see.chatRow(name), title);
       await shows("chat");
-      await eventually(() => page.run((see, name) => {
-        const heading = see.words(see.one("h1", see.front()));
-        if (heading !== name) throw new Error(`the chat is headed "${heading}"`);
-      }, title));
+      await eventually(async () => {
+        // One that waits for her opens with its first request over it: put aside, that waits above the composer.
+        if (await page.run((see) => see.covered())) await closeLayer();
+        await page.run((see, name) => {
+          const heading = see.words(see.one("h1", see.front()));
+          if (heading !== name) throw new Error(`the chat is headed "${heading}"`);
+        }, title);
+      });
       if (read) await eventually(() => page.run((see) => { if (!see.chatDrawn()) throw new Error("the chat is still being read"); }));
     },
     chats: {
@@ -102,7 +106,7 @@ export function chats(page, { goToChats, shows, screen }) {
       /** What stands where the chats would be, when none is there. */
       note: () => page.run((see) => (see.chatRows(see.front()).length ? "" : see.words(see.one("h2", see.front())?.parentElement))),
       /** Whether the list, or the open chat, shows that it is being read again. */
-      refreshing: () => page.run((see) => see.all("[role=status]", see.front()).some((node) => see.name(node) === "Refreshing")),
+      refreshing: () => page.run((see) => see.all("[role=status]", see.front()).some((node) => ["Refreshing", "Looking for new messages"].includes(see.name(node)))),
       /** The offer of alerts over the list, or why there are none here; "" while it has nothing to say. */
       alertsOffer: () => page.run((see) => see.all("button, p", see.front()).map((node) => see.words(node)).find((said) => /^(Enable message alerts|Alerts )/.test(said)) ?? ""),
       turnAlertsOn: () => page.tap((see) => see.control("Enable message alerts", see.front()))

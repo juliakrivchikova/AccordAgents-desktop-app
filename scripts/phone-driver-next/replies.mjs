@@ -12,6 +12,7 @@ export function replies(page) {
     parts: (see, article) => [
       ...see.blocks(article).flatMap(({ is, node }) => {
         if (is === "steps") { const fold = see.one("[aria-controls]", node); return [[fold && see.isNow(node) ? "now" : "steps", see.words(fold ?? node)]]; }
+        if (is === "cards") return see.recordsIn(node).map((record) => ["card", see.readRecord(record).title]);
         if (is === "tasks") return see.workRows(node).map(({ title }) => ["task", title]);
         return is === "words" || is === "notice" || is === "omitted" ? [[is, see.words(node)]] : [];
       }),

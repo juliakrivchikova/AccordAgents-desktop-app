@@ -2,7 +2,7 @@
 import { eventually } from "../phone-browser.mjs";
 import { drawSlowly } from "../phone-driver/aroundApp.mjs";
 
-export function chat(page, { shows, turnTo, closeLayer, back }) {
+export function chat(page, { shows, turnTo, closeLayer, back, scrollBy, tapThere }) {
   page.teach({
     log: (see) => see.one("[role=log]", see.front()),
     /** What stands in the chat in front, oldest first. */
@@ -17,6 +17,12 @@ export function chat(page, { shows, turnTo, closeLayer, back }) {
       while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
       return box;
     },
+    /** How far a finger has to move the chat to bring this into sight; 0 when it is there. */
+    outOfSight: (see, node) => {
+      if (!see.shown(node)) throw new Error("it is not in the chat");
+      const [box, room] = [node.getBoundingClientRect(), see.surface().getBoundingClientRect()];
+      return box.top < room.top ? room.top - box.top + 40 : box.bottom > room.bottom ? room.bottom - box.bottom - 40 : 0;
+    },
     /** Hers stands at the end of its row and leaves the start free, a member's takes the whole width. */
     isHers: (see, article) => {
       const [own, row] = [article.getBoundingClientRect(), article.parentElement.getBoundingClientRect()];
@@ -26,12 +32,15 @@ export function chat(page, { shows, turnTo, closeLayer, back }) {
     blocks: (see, article) => {
       const TEXT = "p, h4, ol, ul, table, pre, blockquote";
       return [...article.children].filter((node) => see.shown(node)).map((node, index) => {
+        if (see.recordsIn(node).length) return { is: "cards", node };
         if (see.one("[aria-controls]", node)) return { is: "steps", node };
         if (see.one("[role=group]", node)) return { is: "tasks", node };
         if (node.matches("button") || see.all("button", node).some((button) => /^(Open|Download) /.test(see.name(button)) && see.one("img, [role=status]", button))) return { is: "files", node };
         // A line of the app is a paragraph by itself, the words of a message are a box of paragraphs. A notice has its sign before it.
         if (node.matches("time")) return { is: "time", node };
         if (node.matches("p")) return { is: see.one("svg", node) ? "notice" : see.one("code", node) ? "picked" : /left out$/.test(see.words(node)) ? "omitted" : "steps", node };
+        // What she picked on a page: its tag and words, and under them its address.
+        if (node.children.length === 2 && /^<\w/.test(see.words(see.one("p > code:first-child", node)))) return { is: "picked", node };
         if (see.one(TEXT, node)) return { is: "words", node };
         return { is: index === 0 ? "head" : "other", node };
       });
@@ -69,35 +78,29 @@ export function chat(page, { shows, turnTo, closeLayer, back }) {
     },
     readMessage: (see, row) => {
       const article = see.one("article", row);
+      const answers = see.all("button", row).find((node) => /^\d+ repl/.test(see.words(node)));
+      const replies = answers ? { replies: see.words(answers) } : {};
       // A note, a card, a line of the app: all it says is its words.
       if (!article) {
         const accord = see.one("section[aria-label=Accord] h2", row);
-        return { from: "app", who: "", words: accord ? see.words(accord.parentElement).replace(see.words(accord.previousElementSibling), "").trim() : see.words(row), mark: "", faded: false, running: false };
+        return { from: "app", who: accord ? see.pieces(accord.previousElementSibling)[0] : "", words: accord ? see.words(accord.parentElement).replace(see.words(accord.previousElementSibling), "").trim() : see.words(row), mark: "", faded: false, running: false, ...replies };
       }
       const hers = see.isHers(article);
       const { who, state, mark } = hers ? { who: "", state: "" } : see.headOf(article);
       const why = see.one("[role=alert]", row);
       const own = () => see.words(see.one("time", article)) || (why ? see.pieces(why).filter((part) => part !== see.words(see.one("button", why))).join("") : "");
       const running = !hers && !see.one("time", article);
-      const stop = see.all("button", row).find((node) => /^(Stop|Stopping…)$/.test(see.name(node)));
-      const replies = see.all("button", row).find((node) => /^\d+ repl/.test(see.words(node)));
+      const stop = see.all("button", row).find((node) => /^(Stop|Stopping…)$/.test(see.words(node)));
       const pictures = see.all("button", article).filter((node) => /^Open /.test(see.name(node)) && node.style.aspectRatio);
       const attached = [...see.all("button", article).filter((node) => /^Download /.test(see.name(node))), ...see.blocks(article).filter(({ is }) => is === "picked").map(({ node }) => node)];
       return {
         from: hers ? "me" : "member", who, words: [see.wordsOf(article), see.words(see.one("[role=group][aria-label=Replied]", row)?.parentElement)].filter(Boolean).join(" "), mark: hers ? own() : running ? state : mark, faded: hers && see.isFaded(article), running,
-        ...(stop ? { stop: see.words(stop) } : {}), ...(replies ? { replies: see.words(replies) } : {}),
+        ...(stop ? { stop: see.words(stop) } : {}), ...replies,
         ...(pictures.length ? { pictures: pictures.filter((node) => see.one("img", node)?.naturalWidth).length } : {}),
         ...(attached.length ? { attached: attached.map((node) => see.words(node)) } : {})
       };
     }
   });
-  const scrollBy = async (points) => {
-    const { x, y } = await page.run((see) => {
-      const box = see.surface().getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    });
-    await page.touch({ x, y }, { move: { y: points } });
-  };
   /** Where a finger lands on a message so that it is the message it touches: its name, else its words. */
   const onMessage = (see, text) => {
     const article = see.one("article", see.message(text));
@@ -143,7 +146,7 @@ export function chat(page, { shows, turnTo, closeLayer, back }) {
         return { who: see.pieces(see.one("h2", sheet))[0], state: see.words(state), words: see.words(see.all("p", sheet).at(-1)), canStop: Boolean(see.control("Stop", sheet)) };
       }),
       stopLive: () => page.tap((see) => see.control("Stop", see.layer())),
-      showEarlier: () => page.tap((see) => see.control("Earlier messages", see.front())),
+      showEarlier: () => tapThere((see) => see.control("Earlier messages", see.front())),
       canShowEarlier: () => page.run((see) => Boolean(see.control("Earlier messages", see.front()))),
       jumpToLatest: () => page.tap((see) => see.control({ match: "^Latest" }, see.front())),
       /** Drags the messages with a finger: down (to older ones) by a positive number of points. */
@@ -175,7 +178,11 @@ export function chat(page, { shows, turnTo, closeLayer, back }) {
         await shows("picture");
       },
       /** A chip in a message's text or under it (a chat, a member, a document, a file), by what it says. */
-      openChip: (words, label) => page.tap((see, text, name) => see.control(name, see.message(text)), words, label),
+      async openChip(words, label) {
+        // With a menu open the first tap beside it only closes it.
+        if (await page.run((see) => see.layer()?.getAttribute("role") === "menu")) await closeLayer();
+        await page.tap((see, text, name) => see.control(name, see.message(text)), words, label);
+      },
       drawSlowly: () => drawSlowly(page),
       /** Waits until a message says this. */
       says: (words) => eventually(() => page.run((see, text) => { if (!see.message(text)) throw new Error(`no message says "${text}" yet`); }, words))

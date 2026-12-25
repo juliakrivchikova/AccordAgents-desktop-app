@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MAIN, accordOf, askedAndAnswered, asks, ledByMain, madeBefore, mine, note, reply, step, task } from "./phone-sessions-chat.mjs";
-import { eventually, member, minutesAgo, stays, withPhone } from "./phone-suite.mjs";
+import { byApp, eventually, member, minutesAgo, stays, withPhone } from "./phone-suite.mjs";
 
 /** The main session on Codex: every step is a line of its own. */
 const CODEX_MAIN = { ...MAIN, kind: "codex-cli" };
@@ -58,7 +58,7 @@ test("SESS-9: a running reply is headed by how long it works and shows one line,
     await phone.replies.toggle(0);
     await eventually(async () => assert.deepEqual((await phone.replies.folds())[0].rows, WORK_ROWS));
     await works(hub, "work", "", [...WORK, BUILD]);
-    await eventually(async () => assert.deepEqual((await phone.replies.folds())[0], { says: BUILD_ROW[1], opens: true, open: true, rows: [...WORK_ROWS, BUILD_ROW] }, "it grows while it is open"));
+    await eventually(async () => assert.deepEqual((await phone.replies.folds())[0], { says: byApp(BUILD_ROW[1], "7 steps"), opens: true, open: true, rows: [...WORK_ROWS, BUILD_ROW] }, "it grows while it is open"));
     await phone.replies.toggle(0);
     await eventually(async () => assert.deepEqual((await phone.replies.folds())[0].rows, []));
 
@@ -84,7 +84,7 @@ test("SESS-9: the time counts from when the run began, not from when its reply w
   ])), async ({ phone }) => {
     await eventually(async () => assert.match((await phone.replies.read()).head, /^Working for \d\d?s$/, "seconds, not the two minutes since it was made"));
     await phone.replies.toggle(0, "Two pages.");
-    await eventually(async () => assert.deepEqual((await phone.replies.folds("Two pages."))[0].rows, [["status", "Read 1 file, ran 1 shell command"], ["edit", "Update(src/login.css)"]]));
+    await eventually(async () => assert.deepEqual((await phone.replies.folds("Two pages."))[0].rows, [[byApp("status", ""), "Read 1 file, ran 1 shell command"], ["edit", "Update(src/login.css)"]]));
   });
 });
 
@@ -110,7 +110,8 @@ test("SESS-9: a turn her next message joined goes on: its earlier part folds its
 test("SESS-9: in the classic view a running reply says Thinking until its first step, then has the same line, and a step is never taken for its words", () => inChat("Work",
   (hub) => hub.createChat("work", madeBefore("Work", [], LOGIN, CODEX_MAIN)), async ({ phone, hub }) => {
     await partsBecome(phone, [["thinking", "Thinking"]]);
-    assert.deepEqual([(await phone.replies.read()).head, (await phone.chat.messages()).at(-1).mark], ["", "Running"]);
+    const last = (await phone.chat.messages()).at(-1);
+    assert.deepEqual([(await phone.replies.read()).head, byApp(last.mark, last.running)], ["", byApp("Running", true)]);
     const steps = [...WORK, BUILD];
     await works(hub, "work", "", steps, "c-run-main");
     await partsBecome(phone, [["now", BUILD_ROW[1]]]);
@@ -151,14 +152,14 @@ test("SESS-9: words and steps stand in the order they came, in either view: step
 
     await hub.updateMessages("order", [posted]);
     await works(hub, "order", `${text}\n\nThe build passed.`, turn);
-    await partsBecome(phone, [...before, ["steps", "1 step"], ["post", "Build started."], ["words", "The build passed."]]);
+    await partsBecome(phone, [...before, ["steps", "1 step"], [byApp("post", "words"), "Build started."], ["words", "The build passed."]]);
     assert.deepEqual((await phone.replies.folds()).map(({ open }) => open), [true, false, true], "what she opened stays open, the step that was in progress too");
 
     await phone.goToChats();
     await hub.updateMessages("old-order", madeBefore("", [], [posted]).messages);
     await works(hub, "old-order", text, turn, "c-run-main");
     await phone.openChat("Old order");
-    await partsBecome(phone, [...before, ["now", BUILD_ROW[1]], ["post", "Build started."]]);
+    await partsBecome(phone, [...before, ["now", BUILD_ROW[1]], [byApp("post", "words"), "Build started."]]);
 
     // A very long reply arrives with the steps of its newest blocks only.
     const paragraphs = Array.from({ length: 20 }, (_, at) => `Paragraph ${at}.\n\n`);
@@ -173,14 +174,14 @@ test("SESS-9: words and steps stand in the order they came, in either view: step
 test("SESS-10: a reply whose turn waits for her answer says so instead of how long it works, and works again once she has answered", () => inChat("Held",
   (hub) => hub.createChat("held", ledByMain("Held", [], LOGIN)), async ({ phone, hub }) => {
     const headed = (head) => eventually(async () => assert.match((await phone.replies.read()).head, head));
-    await headed(/^Working for \d+s$/);
+    await headed(/^Working for (\d+m )?\d+s$/);
     await hub.raiseApproval("held", {
       id: "store", conversationId: "held", requesterParticipantId: MAIN.id, requesterHandle: "main", requesterRoleConfigId: "main-session", toolName: "app_tool_permission", capability: "permissions.request", status: "pending", summary: "Which store?", createdAt: minutesAgo(0), updatedAt: minutesAgo(0),
       request: { kind: "toolPermission", toolName: "AskUserQuestion", userQuestion: { questions: [{ id: "q", question: "Which store?", options: [{ label: "SQLite" }, { label: "Files" }], multiSelect: false, allowsOther: true }] } }
     }, { participantId: MAIN.id });
     await headed(/^Waiting for you$/);
     await hub.settleCard("held", "store", { applied: true });
-    await headed(/^Working for \d+s$/);
+    await headed(/^Working for (\d+m )?\d+s$/);
   }));
 
 test("SESS-11: a finished reply keeps every text it wrote and folds each block of steps on its own", () => {
@@ -188,15 +189,15 @@ test("SESS-11: a finished reply keeps every text it wrote and folds each block o
   const RATE = "The rate is 1.08.";
   return inChat("Order", (hub) => hub.createChat("order", ledByMain("Order", [], [mine("u0", 30, "What is the rate?"), reply("r0", 29, MAIN, RATE, {
     sourceMessageId: "u0", workedMs: 9_000, processingTranscript: { content: written, capturedAt: minutesAgo(29) },
-    activityEvents: [step("command", "Running npm test", { detail: "npm test", after: 11 }), step("command", "Running npm run build", { detail: "npm run build", after: 25 })]
-  })])), async ({ phone }) => {
+    activityEvents: ["npm test", "npm run build", "npm run lint", "npm run e2e"].map((detail, at) => step("command", `Running ${detail}`, { detail, after: at < 2 ? 11 : 25 }))
+  })], CODEX_MAIN)), async ({ phone }) => {
     await eventually(async () => assert.equal((await phone.replies.read(RATE)).head, "Worked for 9s"));
-    const block = ["steps", "Ran 1 shell command"];
+    const block = ["steps", "2 steps"];
     const parts = [["words", "First text."], block, ["words", "Second text."], block, ["words", RATE]];
     assert.deepEqual(await partsOf(phone, RATE), parts);
     const opened = async () => (await phone.replies.folds(RATE)).map(({ open, rows }) => [open, rows.length]);
     assert.deepEqual(await opened(), [[false, 0], [false, 0]]);
-    for (const [at, expected] of [[0, [[true, 1], [false, 0]]], [1, [[true, 1], [true, 1]]], [0, [[false, 0], [true, 1]]]]) {
+    for (const [at, expected] of [[0, [[true, 2], [false, 0]]], [1, [[true, 2], [true, 2]]], [0, [[false, 0], [true, 2]]]]) {
       await phone.replies.toggle(at, RATE);
       await eventually(async () => assert.deepEqual(await opened(), expected));
     }
@@ -223,12 +224,13 @@ test("SESS-11: a card she answered stands in its turn where it was asked, runnin
     await phone.chat.says("Now building.");
     await eventually(async () => {
       const parts = await partsOf(phone);
-      assert.deepEqual([parts.map(([kind]) => kind), parts.filter(([kind]) => kind !== "steps" && kind !== "now")], [["words", "steps", "card", "words", "now"], [["words", "Working on it."], ["card", "Size"], ["words", "Now building."]]]);
+      assert.deepEqual([parts.map(([kind]) => kind), parts.filter(([kind]) => kind !== "steps" && kind !== "now")], [["words", "steps", "card", "words", "now"], [["words", "Working on it."], ["card", byApp("Size", "Pick a size")], ["words", "Now building."]]]);
     });
-    const done = [["words", "First text."], ["steps", "Ran 2 shell commands"], ["card", "Color"], ["words", "Second text."], ["steps", "Ran 1 shell command"], ["words", "Done."]];
+    const done = [["words", "First text."], ["steps", "Ran 2 shell commands"], ["card", byApp("Color", "Pick a color")], ["words", "Second text."], ["steps", "Ran 1 shell command"], ["words", "Done."]];
     await partsBecome(phone, done, "First text.");
-    await phone.replies.toggle(0, "First text.");
-    await eventually(async () => assert.deepEqual((await phone.replies.folds("First text.")).map(({ open, rows }) => [open, rows.length > 0]), [[true, true], [false, false]]));
+    // In the new app a line that says all its steps did has nothing to open.
+    if (byApp(true, false)) await phone.replies.toggle(0, "First text.");
+    await eventually(async () => assert.deepEqual((await phone.replies.folds("First text.")).map(({ open, rows }) => [open, rows.length > 0]), [byApp([true, true], [false, false]), [false, false]]));
     assert.deepEqual(await partsOf(phone, "First text."), done);
   });
 });
@@ -365,7 +367,7 @@ test("SESS-14: a scheduled task's post is one line that opens in place to all it
     await phone.scheduled.toggle(seen);
     await eventually(async () => assert.equal((await phone.scheduled.read(seen)).open, false));
 
-    assert.deepEqual((await phone.scheduled.read(waiting)).offers, ["Send this message now", "Take this message back"]);
+    assert.deepEqual((await phone.scheduled.read(waiting)).offers, byApp(["Send this message now", "Take this message back"], ["Send now", "Take back"]));
     const order = await messagesSay(phone);
     assert.ok(order.findIndex((words) => words.includes(waiting)) > order.indexOf("Working on it"), "it waits under the reply in progress");
   });
@@ -415,9 +417,9 @@ test("SESS-15: a notice about a task stands in the session of the member it woke
   });
 });
 
-const permission = (chat, requester, id, summary = `Grant @${requester.handle} shell access`) => ({
+const permission = (chat, requester, id, command) => ({
   id, conversationId: chat, requesterParticipantId: requester.id, requesterHandle: requester.handle, requesterRoleConfigId: requester.roleConfigId, toolName: "app_tool_permission", capability: "permissions.request", status: "pending",
-  request: { kind: "toolPermission", toolName: "Bash", toolInput: { command: "npm test" } }, summary, createdAt: minutesAgo(5), updatedAt: minutesAgo(5)
+  request: { kind: "toolPermission", toolName: "Bash", toolInput: { command: command ?? "npm test" } }, summary: command ? `Use Bash: ${command}` : `Grant @${requester.handle} shell access`, createdAt: minutesAgo(5), updatedAt: minutesAgo(5)
 });
 
 test("SESS-16: nobody goes by a handle: not in a failed reply, a task, a card, a note, the Accord or the chat list; a command on a card stays as written, and a classic chat keeps its handles", () => {
@@ -438,7 +440,7 @@ test("SESS-16: nobody goes by a handle: not in a failed reply, a task, a card, a
       await hub.createChat("noted", ledByMain("Noted chat", [drew], [mine("n1", 39, "Write it down"), note("n2", 38, "@main created artifact [Plan](#artifact:art-9) · v1", { appMessageSource: "app_artifact_note", artifactEventId: "e-2" })]));
       await hub.raiseApproval("login", permission("login", MAIN, "of-main"), { participantId: MAIN.id });
       await hub.raiseApproval("login", permission("login", drew, "of-drew"), { participantId: drew.id });
-      await hub.raiseApproval("login", permission("login", MAIN, "command", "Use Bash: echo @drew"), { participantId: MAIN.id });
+      await hub.raiseApproval("login", permission("login", MAIN, "command", "echo @drew"), { participantId: MAIN.id });
       await hub.raiseApproval("old-login", permission("old-login", MAIN, "old-card"), { participantId: MAIN.id });
     }
   }, async ({ phone }) => {
@@ -451,8 +453,9 @@ test("SESS-16: nobody goes by a handle: not in a failed reply, a task, a card, a
     await phone.chat.says("Stopped before it returned a response.");
     await eventually(async () => assert.deepEqual((await phone.cards.waiting()).map(({ who }) => who).sort(), ["", "", "Restyle the button"]));
     const cards = await phone.cards.waiting();
-    assert.ok(cards.some(({ title }) => title === "Use Bash: echo @drew"), "what is asked is never reworded");
-    const says = [...await messagesSay(phone), ...await phone.spoken(), ...cards.map((card) => card.says).filter((words) => !words.startsWith("Use Bash"))].join("\n");
+    const command = cards.find(({ title, says }) => byApp(title === "Use Bash: echo @drew", says.includes("echo @drew")));
+    assert.ok(command, "what is asked is never reworded");
+    const says = [...(await phone.chat.messages()).flatMap(({ who, words }) => [words, who]), ...await phone.spoken(), ...cards.filter((card) => card !== command).map((card) => card.says)].join("\n");
     assert.doesNotMatch(says, /@|\b(drew|ana)\b|main session|led by main/i);
     assert.match(says, /^Revised/m);
     assert.match(says, /gpt-5\.5 High\s*,\s*gpt-5\.5/, "an Accord's members go by the model they run on");

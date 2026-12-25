@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { PNG } from "pngjs";
-import { asked, eventually, member, minutesAgo, reads, withPhone, writes } from "./phone-suite.mjs";
+import { asked, byApp, eventually, member, minutesAgo, reads, withPhone, writes } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { HubClient } = require("../dist/main/main/services/hubClient.js");
@@ -65,7 +65,7 @@ test("TOUCH-1: with the keyboard up the first tap on a card lands, and the compo
 
   // It is up for a field of the card itself: Cancel, and Submit.
   await phone.cards.pick("Drop the old one?", "No");
-  await phone.cards.write("Drop the old one?", "Add a note", "never mind");
+  await phone.cards.write("Drop the old one?", byApp("Add a note", "Note"), "never mind");
   await barIs(phone, false);
   await phone.cards.cancel("Drop the old one?");
   await eventually(async () => assert.equal((await hub.card("drop")).answer?.cancel, true));
@@ -81,8 +81,8 @@ test("TOUCH-1: with the keyboard up the first tap on a card lands, and the compo
   await phone.composer.send("sent with a finger");
   await eventually(() => assert.equal(asked(hub, "message.create").length, 1));
   await composerIsFree(phone);
-  const { writing, words, button } = await phone.composer.read();
-  assert.deepEqual([writing, words, button], [false, "", undefined], "one line again, and the keyboard stays away");
+  const { writing, words, button, off } = await phone.composer.read();
+  assert.deepEqual([writing, words, button, off], [false, "", ...byApp([undefined, undefined], ["send", true])], "one line again, and the keyboard stays away");
   assert.deepEqual(asked(hub, "message.create").map(({ message }) => message.content), ["sent with a finger"]);
 }));
 
@@ -271,6 +271,8 @@ test("TOUCH-4: with the longest names no screen has to be moved sideways: the li
 
   await phone.openChat(`Wide ${NAME}`);
   assert.ok((await phone.fit.target({ match: "^Members" })).every((side) => side >= 44), "the button of the members is as big as a finger");
+  // The new app reads a picture once it comes near the screen.
+  while (!await phone.chat.inSight("The screen")) await phone.chat.scroll(300);
   await fits("a chat", async () => (await phone.chat.message("The screen")).pictures === 1 && (await phone.chat.message("npm run")).replies === "1 reply");
   await phone.composer.attach(PICTURE);
   await phone.composer.mention();
@@ -337,12 +339,17 @@ test("TOUCH-4: with the longest names no screen has to be moved sideways: what w
     await phone.openChat(`Ask ${NAME}`);
     await phone.machines.tapNotification();
     await fits("the cards that wait for her", async () => (await phone.cards.waiting()).length === 4);
-    await phone.cards.pick("Machine start", "Remove machine…");
-    await fits("the second question about a machine", async () => (await phone.cards.read("Machine start")).answers[0].label === "Remove");
+    const start = byApp("Machine start", `“${NAME}”`);
+    await phone.cards.pick(start, "Remove machine…");
+    await fits("the second question about a machine", async () => (await phone.cards.read(start)).answers[0].label === "Remove");
     await phone.cards.submit("Which way");
-    await phone.cards.pick("Bash: npm run", "Allow");
+    await phone.cards.pick(byApp("Bash: npm run", "wants to use Bash"), "Allow");
     await phone.alerts.gotIt("Urgent alert");
-    await fits("what became of them", async () => (await phone.cards.waiting()).length === 1 && (await phone.cards.inChat()).length === 3);
+    // Her Allow has nobody to apply it here: today it stands in the chat meanwhile, in the new app above the composer.
+    await fits("what became of them", async () => {
+      const counts = [(await phone.cards.waiting()).length, (await phone.cards.inChat()).length];
+      return String(counts) === String(byApp([1, 3], [2, 2]));
+    });
   });
 });
 

@@ -79,7 +79,7 @@ export function sessions(page, { turnTo, closeLayer }) {
         if (!sheet) return undefined;
         const accord = see.all("button", sheet).find((node) => see.pieces(node)[0] === "Accord");
         return {
-          accord: accord ? see.pieces(accord).slice(1).join(" · ") : "",
+          accord: accord ? see.pieces(accord).slice(1).join(" ") : "",
           agents: see.agentRows().map(({ node, stop, ...agent }) => agent),
           groups: see.all("button[aria-expanded]", sheet).map((node) => { const [name, count] = see.pieces(node); return { name, count, open: node.getAttribute("aria-expanded") === "true" }; }),
           says: see.words(sheet)
