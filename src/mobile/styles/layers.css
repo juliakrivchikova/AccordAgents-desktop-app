@@ -1,16 +1,24 @@
-/* How screens, sheets and menus come and go. The keyframes are the desktop's
-   (renderer/styles/motion.css): `from` or `to` the offset set here. */
-.phone-screen[data-move] {
+/* How screens, sheets and menus come and go. For all but the screens the
+   keyframes are the desktop's (renderer/styles/motion.css), which start from
+   the offset set here or end at it. */
+.phone-screen[data-move="in"] {
   animation: phone-screen-in var(--phone-duration-move) var(--ui-ease-out);
 }
 
 .phone-screen[data-move="out"] {
-  animation-direction: reverse;
-  animation-fill-mode: forwards;
+  animation: phone-screen-out var(--phone-duration-move) var(--ui-ease-out) forwards;
 }
 
 @keyframes phone-screen-in {
   from {
+    opacity: 0.6;
+    transform: translateX(24px);
+  }
+}
+
+/* A name of its own: the one that is over would not start again. */
+@keyframes phone-screen-out {
+  to {
     opacity: 0.6;
     transform: translateX(24px);
   }
