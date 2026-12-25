@@ -121,6 +121,10 @@ body {
   animation: phone-loading 1ms 10s forwards;
 }
 
+.phone-loading a {
+  text-decoration: underline;
+}
+
 @keyframes phone-loading {
   to { visibility: visible; }
 }
