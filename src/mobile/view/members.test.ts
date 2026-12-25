@@ -104,7 +104,7 @@ test("one her message waits for stands among those at work, has a Stop and is no
   const asked: Row = { id: "u", role: "you", content: "Go", status: "done", createdAt: at(39), turns: [{ runId: "run-2", participantId: "p-taylor", state: "requested" }] };
   const rows = sessions([...WORK, asked]);
   const taylor = rows.find(({ id }) => id === "p-taylor")!;
-  assert.deepEqual([taylor.status, taylor.group, taylor.time, taylor.stop?.turns.length, runningCount(rows)], ["asked", "current", undefined, 1, 1]);
+  assert.deepEqual([taylor.status, taylor.group, taylor.time, taylor.stop?.turns.map(({ runId }) => runId), runningCount(rows)], ["asked", "current", undefined, ["run-2"], 1]);
 });
 
 test("a row keeps its place and its fold until the sheet is closed; what works comes out of a fold and stays out", () => {
