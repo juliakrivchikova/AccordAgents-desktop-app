@@ -34,7 +34,7 @@ const ChatAlert = ({ chat, event }: { chat: Chat; event: AlertEvent }): JSX.Elem
           <span className="tabular-nums">{countdown ? `Call in ${countdown.text}` : lead}</span>
         </span>
       )}
-      title={<span dir="auto" className="line-clamp-1 narrow:line-clamp-2">{chat.title}</span>}
+      title={<span dir="auto" className="line-clamp-1">{chat.title}</span>}
       onClick={() => nav.go(placeOfAlert(chat.id, event))}
     />
   );

@@ -62,6 +62,7 @@ test("nobody answering is the worst news and still takes Got it", () => {
 
 test("after Got it the band says who reacted where, and the folded line says how it ended", () => {
   const acked = "2026-11-12T18:59:00.000Z";
+  assert.match(at(acked), /^\d\d:\d\d$/, "24 hours, as every time in the app");
   const telegram = { ...base, state: "acknowledged" as const, ackSource: "telegram" as const, ackedAt: acked, telegram: sent };
   assert.equal(main(urgentAlertStatus(telegram, "@taylor", now)), `Got it, you pressed it in Telegram at ${at(acked)}`);
   assert.equal(urgentAlertStatus(telegram, "@taylor", now).detail, "Sent to Telegram. No call was made.");

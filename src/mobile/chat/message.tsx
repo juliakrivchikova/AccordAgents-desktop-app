@@ -24,17 +24,19 @@ interface MessageProps {
   attributed?: boolean;
   /** At the start of its head line, where a name would stand: how long the turn takes. */
   head?: ReactNode;
+  /** The screen says over its messages what `head` says. */
+  isHeadAbove?: boolean;
   /** The tasks given in it: between what a finished turn did and its answer, and under what a running one has written. */
   tasks?: ReactNode;
 }
 
 /** One message: the start of an Accord, hers, a member's with its words and steps as they are written, or a line of the app. */
-export const Message = ({ row, chat, attributed = false, head, tasks }: MessageProps): JSX.Element => {
+export const Message = ({ row, chat, attributed = false, head, isHeadAbove, tasks }: MessageProps): JSX.Element => {
   if (row.role === "system") return <div className="text-note text-quiet"><MessageText chatId={chat.id} text={row.content} /></div>;
   const launch = launchOf(row);
   if (launch) return <AccordStart row={row} chat={chat} launch={launch} />;
   if (row.role === "you") return <Own row={row} chatId={chat.id} />;
-  return <Reply row={row} chat={chat} tasks={tasks} head={attributed ? <Author row={row} chat={chat} /> : head} />;
+  return <Reply row={row} chat={chat} tasks={tasks} isHeadAbove={isHeadAbove} head={attributed ? <Author row={row} chat={chat} /> : head} />;
 };
 
 /** Hers: subdued until her server has it. One it did not take has the reason under it, not a time. */
@@ -59,13 +61,13 @@ const Own = ({ row, chatId }: { row: Row; chatId: string }): JSX.Element => {
   );
 };
 
-const Reply = ({ row, chat, head, tasks }: MessageProps): JSX.Element => {
+const Reply = ({ row, chat, head, isHeadAbove, tasks }: MessageProps): JSX.Element => {
   const isRunning = row.status === "pending";
   const { openLive, isSilent } = useLive(row);
   const files = filesOf(row);
   return (
     <article aria-label={authorOf(row, chat)} className="flex flex-col gap-3 text-reading" onClick={isRunning ? (event) => { if (isOnRow(event)) openLive(); } : undefined}>
-      {(head || row.status === "error") && <MessageHead row={row}>{isSilent ? <span role="status">No live connection</span> : head}</MessageHead>}
+      {(head || row.status === "error") && <MessageHead row={row} isSaidAbove={isHeadAbove && !isSilent}>{isSilent ? <span role="status">No live connection</span> : head}</MessageHead>}
       <Steps row={row} chat={chat} tasks={tasks} />
       {files.length > 0 && <MessageFiles row={row} chatId={chat.id} files={files} />}
       <MessageLayer name="live" id={row.id}><LiveReply row={row} chat={chat} /></MessageLayer>

@@ -26,7 +26,7 @@ interface QueuedMessageProps {
   onToggle: () => void;
 }
 
-/** A message of hers that waits for a member to be done: faded, with what she can do about it one tap away. */
+/** A message of hers that waits for a member to be done: subdued, with what she can do about it one tap away. */
 export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, sendAll }, unknown, isOpen, onToggle }: QueuedMessageProps): JSX.Element => {
   const { queueEdit } = usePhone();
   const { busy, act } = useAct();
@@ -43,7 +43,7 @@ export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, s
   };
   return (
     <div className="flex flex-col items-end gap-1">
-      <div className="w-full opacity-75" onClick={(event) => { if (isOnRow(event)) onToggle(); }}><Message row={row} chat={chat} /></div>
+      <div className="w-full text-ui-text-2" onClick={(event) => { if (isOnRow(event)) onToggle(); }}><Message row={row} chat={chat} /></div>
       <button type="button" aria-expanded={isOpen} onClick={onToggle} className="relative text-caption text-quiet after:absolute after:-inset-x-2 after:-inset-y-3">
         {isRemoving ? "Removing…" : isLate ? <WaitingToSend /> : "Not taken yet"}
       </button>

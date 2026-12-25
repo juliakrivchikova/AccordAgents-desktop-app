@@ -1,6 +1,7 @@
 import { CalendarBlankIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import { usePhone } from "../app/nav";
 import { useStore } from "../data/store";
 import { CopyButton } from "../kit/copy";
@@ -16,14 +17,16 @@ import { answerOf, stateOf } from "../view/turn";
 
 interface MessageHeadProps {
   row: Row;
+  /** The screen says the same over its messages, while it has the room: until then this line is not there. */
+  isSaidAbove?: boolean;
   children: ReactNode;
 }
 
 /** The line over a member's message: who or how long, then how and when it ended, and Copy. */
-export const MessageHead = ({ row, children }: MessageHeadProps): JSX.Element => {
+export const MessageHead = ({ row, isSaidAbove = false, children }: MessageHeadProps): JSX.Element => {
   const answer = row.status === "pending" ? "" : answerOf(row);
   return (
-    <div className="flex min-h-8 flex-wrap items-center gap-2 text-caption text-quiet">
+    <div className={cn("flex min-h-8 flex-wrap items-center gap-2 text-caption text-quiet", isSaidAbove && "hidden compact:flex")}>
       <div className="flex min-w-1/2 flex-1 flex-wrap items-center gap-x-2">{children}</div>
       {row.stopped ? <span>Stopped</span> : row.status === "error" && <span className="flex items-center gap-2 text-ui-danger"><Dot tone="danger" />Error</span>}
       {row.status !== "pending" && <time dateTime={row.createdAt}>{clockOf(row.createdAt)}</time>}

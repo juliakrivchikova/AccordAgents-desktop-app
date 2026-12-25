@@ -1,11 +1,11 @@
-import { FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
+import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useNav, usePhone } from "../app/nav";
 import { Body, Header } from "../app/screen";
 import { useNames } from "../app/use-names";
 import { useStore } from "../data/store";
 import { useRead } from "../data/use-read";
-import { Button } from "../kit/button";
+import { Button, IconButton } from "../kit/button";
 import { Disclosure } from "../kit/disclosure";
 import { Empty, Loading, StatusLine } from "../kit/status";
 import type { Chat } from "../protocol/chats";
@@ -45,7 +45,7 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
   return (
     <>
       <Header title={reading.name} detail={wordsIn(names, reading.status)} failure={failure} refreshing={isRefreshing}
-        tools={versions.length > 1 && <Button variant="text" aria-label={`Version ${versions[0]!.number}, all versions`} onClick={() => nav.show({ name: "document-versions" })}>v{versions[0]!.number}</Button>} />
+        tools={versions.length > 1 && <IconButton icon={ClockCounterClockwiseIcon} label="Versions" onClick={() => nav.show({ name: "document-versions" })} />} />
       <Body onRefresh={read} refreshing={isRefreshing}>
         <div className="flex flex-col gap-4 px-4 py-3">
           <About document={found} chat={chat} />

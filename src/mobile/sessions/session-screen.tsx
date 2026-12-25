@@ -1,4 +1,3 @@
-import { StopIcon } from "@phosphor-icons/react";
 import { useContext, useEffect, useRef } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -14,7 +13,7 @@ import { useOpenChat } from "../chat/open-chat";
 import { Composer } from "../composer/composer";
 import type { Load } from "../data/load";
 import { useLast, useStore } from "../data/store";
-import { Button } from "../kit/button";
+import { Button, StopButton } from "../kit/button";
 import { Dot, ProviderMark, type Tone } from "../kit/marks";
 import { Empty, Loading } from "../kit/status";
 import { ChatMenu } from "../members/chat-menu";
@@ -49,7 +48,7 @@ const State = ({ memberId, state: { status, words, since } }: { memberId: string
         {status === "running" ? <Spinner size={14} className="shrink-0" /> : <Dot tone={tone} />}
         <span className="min-w-0">{said}{since && !stop?.isPressed && <> for <Elapsed since={since} /></>}</span>
       </span>
-      {stop && <Button variant="text" className="shrink-0" busy={stop.isPressed} onClick={stop.press}><StopIcon weight="fill" />Stop</Button>}
+      {stop && <StopButton busy={stop.isPressed} onClick={stop.press} />}
     </div>
   );
 };

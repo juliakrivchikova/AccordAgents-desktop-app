@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../shared/mainSessionView";
 import { useNav } from "../app/nav";
 import { Elapsed } from "../chat/message-head";
-import { Button } from "../kit/button";
+import { StopButton } from "../kit/button";
 import { Dot, ProviderMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
 import type { WorkRow } from "../view/session-items";
@@ -52,7 +52,7 @@ const Work = ({ row, chatId }: { row: WorkRow; chatId: string }): JSX.Element =>
         </>
       }
       onClick={() => nav.go({ kind: "session", chatId, memberId: row.memberId, messageId: row.messageId })}
-      action={stop && <Button variant="text" busy={stop.isPressed} aria-label={`Stop ${row.title}`} onClick={stop.press}>Stop</Button>}
+      action={stop && <StopButton busy={stop.isPressed} aria-label={`Stop ${row.title}`} onClick={stop.press} />}
     />
   );
 };

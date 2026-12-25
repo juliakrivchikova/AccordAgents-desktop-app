@@ -1,4 +1,4 @@
-import type { Icon } from "@phosphor-icons/react";
+import { StopIcon, type Icon } from "@phosphor-icons/react";
 import { forwardRef, type ComponentPropsWithoutRef } from "react";
 import { Button as DesktopButton } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -41,6 +41,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ variant = "o
   </DesktopButton>
 ));
 Button.displayName = "Button";
+
+/** Stop looks the same wherever it stands. */
+export const StopButton = ({ className, children = "Stop", ...props }: Omit<ButtonProps, "variant">): JSX.Element => (
+  <Button variant="text" className={cn("shrink-0 gap-1 px-2 whitespace-nowrap text-ui-danger", className)} {...props}><StopIcon weight="fill" className="size-3.5" />{children}</Button>
+);
 
 interface IconButtonProps extends Omit<ButtonProps, "children" | "aria-label"> {
   icon: Icon;

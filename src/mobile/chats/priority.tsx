@@ -18,12 +18,12 @@ const NextRequest = ({ listed, now }: { listed: ListedChat; now: number }): JSX.
     <Row
       start={<SignalMark signal="waiting" />}
       caption={first && (
-        <span className="flex justify-between gap-x-3 text-note text-ui-warning narrow:flex-wrap">
+        <span className="flex justify-between gap-x-3 text-note text-ui-warning">
           <span dir="auto" className="min-w-0 max-w-full truncate font-medium">{cardLabel(first, namesIn(chat))}</span>
           <time dateTime={first.createdAt} className="shrink-0">{formatCompactRelativeTime(first.createdAt, now)}</time>
         </span>
       )}
-      title={<span dir="auto" className="line-clamp-1 narrow:line-clamp-2">{chat.title}</span>}
+      title={<span dir="auto" className="line-clamp-1">{chat.title}</span>}
       onClick={() => enter(listed)}
     />
   );
