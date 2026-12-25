@@ -3,13 +3,14 @@ import type { Failure } from "../protocol/failures";
 import type { Database } from "../storage/database";
 import type { LocalStore } from "../storage/local";
 import { createStore, type ReadableStore } from "../data/store";
+import { actorIn, namesIn } from "../view/names";
 import { isOwed, type EntryKind, type NewEntry, type QueueEntry } from "./entry";
 
-/** The log keeps so many tries, the newest. */
+/** The log keeps so many, the newest. */
 export const KEPT_FAILURES = 200;
 const TEXT_MAX_CHARS = 80;
 
-/** One attempt that did not get through, as today's app keeps it. */
+/** Something that did not get through, in the record of today's app, which keeps one for every try. */
 export interface SendFailure {
   /** Given by the database as it is written. */
   id?: number;
@@ -22,27 +23,25 @@ export interface SendFailure {
   cause: Failure["cause"] | "refused";
   reason: string;
   attempt?: number;
+  /** The last try that failed this way. */
   at: string;
+  /** How many there were, and the first of them: absent where there was one. */
+  count?: number;
+  firstAt?: string;
   /** A chat that could not be started, once she had left the screen it was started from. */
   notStarted?: boolean;
 }
 
-/** Attempts of one thing that failed the same way one after another: one row of the log. */
-export interface SendFailureGroup extends SendFailure {
-  count: number;
-  firstAt: string;
-}
-
 export interface SendLog {
-  /** Newest first. */
+  /** The newest first, by the first try of each. */
   failures: ReadableStore<readonly SendFailure[]>;
   note(entry: NewEntry, failure: Pick<SendFailure, "cause" | "reason" | "attempt" | "notStarted">): void;
-  /** She opened the log: the header points at it no more, unless something still waits. */
+  /** The log is before her: the header points at it no more, unless something still waits. */
   markSeen(): void;
   seenAt: ReadableStore<string>;
 }
 
-type ChatOf = (conversationId: string) => Pick<Chat, "title" | "members"> | undefined;
+type ChatOf = (conversationId: string) => Chat | undefined;
 
 export const createSendLog = (deps: { database: Database; local: LocalStore; chatOf: ChatOf }): SendLog & { load(): Promise<void> } => {
   const failures = createStore<readonly SendFailure[]>([]);
@@ -51,7 +50,7 @@ export const createSendLog = (deps: { database: Database; local: LocalStore; cha
   return {
     failures,
     seenAt,
-    load: async () => failures.set((await deps.database.read(["sendFailures"], (transaction) => transaction.all("sendFailures"))).reverse()),
+    load: async () => failures.set((await deps.database.read(["sendFailures"], (transaction) => transaction.all("sendFailures"))).reduce(withTry, [])),
     note: (entry, failure) => {
       const chat = deps.chatOf(entry.conversationId);
       const text = textOf(entry, chat);
@@ -64,15 +63,17 @@ export const createSendLog = (deps: { database: Database; local: LocalStore; cha
         ...failure,
         at: new Date().toISOString()
       };
-      failures.set([record, ...failures.get()].slice(0, KEPT_FAILURES));
+      failures.set(withTry(failures.get(), record).slice(0, KEPT_FAILURES));
       // Nothing waits for it: a database in trouble must not hold the sending too.
       deps.database.write(["sendFailures"], async (transaction) => {
-        transaction.put("sendFailures", record);
-        const keys = await transaction.keys("sendFailures");
-        for (const key of keys.slice(0, -KEPT_FAILURES)) transaction.remove("sendFailures", key);
+        const rows = (await transaction.all("sendFailures")).reverse();
+        const next = withTry(rows, record);
+        next.filter((row) => !rows.includes(row)).forEach((row) => transaction.put("sendFailures", row));
+        next.slice(KEPT_FAILURES).forEach(({ id }) => transaction.remove("sendFailures", id!));
       }).catch((error: unknown) => console.warn("The send log was not written.", error));
     },
     markSeen: () => {
+      if (!unseenIn(failures.get(), seenAt.get())) return;
       const now = new Date().toISOString();
       seenAt.set(now);
       deps.local.write("sendLogSeenAt", now);
@@ -83,23 +84,20 @@ export const createSendLog = (deps: { database: Database; local: LocalStore; cha
 /** Why the header points at the log: something still fails to go, or she has not seen that something was not taken. */
 export const pointsAtLog = (entries: readonly QueueEntry[], failures: readonly SendFailure[], seenAt: string): "failing" | "not-started" | "refused" | undefined => {
   if (entries.some((entry) => isOwed(entry) && entry.failedAt)) return "failing";
-  const unseen = failures.find((failure) => failure.notStarted || failure.cause === "refused");
-  if (!unseen || unseen.at <= seenAt) return undefined;
-  return unseen.notStarted ? "not-started" : "refused";
+  const unseen = unseenIn(failures, seenAt);
+  return unseen && (unseen.notStarted ? "not-started" : "refused");
 };
 
-export const groupFailures = (failures: readonly SendFailure[]): SendFailureGroup[] => {
-  const groups: SendFailureGroup[] = [];
-  for (const failure of failures) {
-    const last = groups.at(-1);
-    if (last?.entryId && last.entryId === failure.entryId && last.reason === failure.reason) {
-      last.count += 1;
-      last.firstAt = failure.at;
-    } else {
-      groups.push({ ...failure, count: 1, firstAt: failure.at });
-    }
-  }
-  return groups;
+/** The newest one that will not go by itself, unless she has seen it. */
+const unseenIn = (failures: readonly SendFailure[], seenAt: string): SendFailure | undefined =>
+  failures.find((failure) => (failure.notStarted || failure.cause === "refused") && failure.at > seenAt);
+
+/** One more try. It joins an earlier one of the same thing that failed the same way, which stays where it stands: what still fails would push the refusals out, and move under her eyes. */
+const withTry = (rows: readonly SendFailure[], failed: SendFailure): SendFailure[] => {
+  const same = rows.find((row) => row.entryId !== undefined && row.entryId === failed.entryId && row.reason === failed.reason);
+  if (!same) return [failed, ...rows];
+  const joined = { ...same, ...failed, id: same.id, count: (same.count ?? 1) + (failed.count ?? 1), firstAt: same.firstAt ?? same.at };
+  return rows.map((row) => row === same ? joined : row);
 };
 
 const textOf = (entry: NewEntry, chat: ReturnType<ChatOf>): string => {
@@ -117,7 +115,7 @@ const textOf = (entry: NewEntry, chat: ReturnType<ChatOf>): string => {
       const { participantId } = entry.payload;
       const member = chat?.members?.find((item) => item.id === participantId);
       const action = entry.kind === "turn.stop" && entry.payload.sendNow ? "Send now" : "Stop";
-      return member ? `${action} @${member.handle}` : action;
+      return chat && member ? `${action} ${actorIn(namesIn(chat), `@${member.handle}`)}`.trim() : action;
     }
     case "turn.edit":
       return "Edit a queued message";

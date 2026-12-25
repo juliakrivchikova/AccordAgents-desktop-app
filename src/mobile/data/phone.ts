@@ -15,6 +15,7 @@ import { documentsOf, type ChatDocuments } from "../view/documents";
 import { releaseOf, type QueueEdit } from "../view/queue-edit";
 import { rowsOf, type Row } from "../view/rows";
 import { sessionsOf, type Sessions } from "../view/sessions";
+import { createAccount, type Account } from "./account";
 import { createAlerts, type Alerts } from "./alerts";
 import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
@@ -68,6 +69,8 @@ export interface Phone {
   sendLog: SendLog;
   /** The pushes of new messages to this phone. */
   messageAlerts: MessageAlerts;
+  /** What Settings shows of her server: her machines, the number of her alert calls. */
+  account: Account;
   /** The chat that is open now, or none. In front of her it is read; behind Settings only kept as she left it. */
   openChat(conversationId: string | undefined, isInFront?: boolean): void;
   stop(): void;
@@ -79,7 +82,8 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   const pairing = readPairing(local);
   if (!pairing) return undefined;
   const database = openDatabase(indexedDB, ["outbox", "meta", "sendFailures", "pages", "drafts"]);
-  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database), onLost });
+  let isOver = false;
+  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database), onLost, isOver: () => isOver });
   const isVisible = (): boolean => document.visibilityState !== "hidden";
   const entries = () => queue.state.get().entries;
   const chatOf = (conversationId: string): Chat | undefined => openChatOf(conversationId, chats.get(), data.opened.get()[conversationId]?.page, entries());
@@ -146,11 +150,12 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   const machineStarts = createMachineStarts({ server, isVisible });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
-  const messageAlerts = createMessageAlerts(server);
+  const messageAlerts = createMessageAlerts({ server, isVisible });
+  const account = createAccount({ server, isVisible, ofOneChat: pairing.scope.scope === "conversation" });
   const queueEdit = createStore<QueueEdit | undefined>(undefined);
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
-  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), data.stop, queue.stop];
+  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), account.start(), data.stop, queue.stop];
   // What she typed for a card goes with the card, in whichever chat it was asked.
   const startedAt = new Date().toISOString();
   const dropDoneDrafts = (): void => {
@@ -190,6 +195,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     forking: createStore(false),
     sendLog,
     messageAlerts,
+    account,
     openChat: (conversationId, isInFront = true) => {
       isOpenInFront = isInFront;
       if (conversationId !== data.openId.get()) {
@@ -200,6 +206,9 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
       }
       unread.markRead();
     },
-    stop: () => stops.forEach((stop) => stop())
+    stop: () => {
+      isOver = true;
+      stops.forEach((stop) => stop());
+    }
   };
 };

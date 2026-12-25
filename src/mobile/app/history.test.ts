@@ -34,7 +34,7 @@ const RELOADS: Array<{ name: string; root: Place; left: Place[]; begins: Place[]
 for (const { name, root, left, begins } of RELOADS) {
   test(`loaded anew, ${name}`, async () => {
     const tab = tabWith(wayTo(...left));
-    const nav = createNav(tab.browser, root, root.kind === "chat");
+    const nav = createNav(tab.browser, root, { goesOn: root.kind === "chat" });
     assert.deepEqual(nav.where.get().places, begins);
     await settled();
     await settled();

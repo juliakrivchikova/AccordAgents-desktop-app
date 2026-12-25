@@ -40,7 +40,7 @@ body {
   .phone-screen {
     position: absolute;
     inset: 0;
-    /* What it lifts within itself stays below the next screen. */
+    /* What it lifts over its own parts stays below a sheet. */
     isolation: isolate;
     display: flex;
     flex-direction: column;

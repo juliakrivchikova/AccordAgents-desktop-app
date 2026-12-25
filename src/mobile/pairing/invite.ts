@@ -1,3 +1,4 @@
+import { withoutEndSlashes } from "../../shared/hubDeviceClient";
 import { isAcceptableHubUrl } from "../../shared/hubProtocol";
 
 /** What a pairing code of the computer says: her server, and a word that lets one phone in. */
@@ -5,6 +6,8 @@ export interface Invite {
   hubUrl: string;
   hubId: string;
   token: string;
+  /** The link it came in, to try it once more. */
+  link: string;
 }
 
 /** The code in a link that was opened, pasted or scanned: `…/?pair=server#hub=…&t=…&id=…`. */
@@ -16,9 +19,9 @@ export const readInvite = (link: string): Invite | { problem: string } => {
     return { problem: "That link could not be read. Copy it again from the desktop app." };
   }
   const said = new URLSearchParams(hash.slice(1));
-  const [hubUrl, token, hubId] = [said.get("hub")?.replace(/\/+$/, ""), said.get("t"), said.get("id")];
+  const [hubUrl, token, hubId] = [withoutEndSlashes(said.get("hub") ?? ""), said.get("t"), said.get("id")];
   if (!hubUrl || !token || !hubId || !isAcceptableHubUrl(hubUrl)) return { problem: "That link does not contain pairing details." };
-  return { hubUrl, hubId, token };
+  return { hubUrl, hubId, token, link };
 };
 
 /** The links of the relay, which phones were paired with before, carried their secrets in these. */

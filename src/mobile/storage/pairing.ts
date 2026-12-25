@@ -40,15 +40,16 @@ export const signingIdentity = (database: Database): (() => Promise<HubDeviceIde
 /**
  * A key kept as text, as phones paired before 2026-10-31 have it, becomes one
  * that no script can read out: the same key, so nothing is paired again. The
- * text comes back when this browser could not keep the key in its new form.
+ * text comes back when this browser could not keep the key in its new form,
+ * and signs in any case.
  */
 const sealInPlace = async (database: Database, identity: HubDeviceIdentity): Promise<HubDeviceIdentity> => {
   const put = (next: HubDeviceIdentity): Promise<void> => database.write(["meta"], async (transaction) => {
-    const kept = await transaction.get("meta", "hub-identity");
+    const [kept, offered] = [await transaction.get("meta", "hub-identity"), await transaction.get("meta", "hub-identity-pending")];
     // Another tab may have paired meanwhile.
     if (kept && "deviceId" in kept && kept.deviceId === identity.deviceId) transaction.put("meta", { ...next, key: "hub-identity" });
-    // The same key again, of a pairing that ended long ago.
-    transaction.remove("meta", "hub-identity-pending");
+    // The same key again, of the pairing it is held by.
+    if (offered && "identity" in offered && offered.identity.deviceId === identity.deviceId) transaction.remove("meta", "hub-identity-pending");
   });
   try {
     await put(await sealHubDeviceIdentity(identity));
@@ -58,23 +59,34 @@ const sealInPlace = async (database: Database, identity: HubDeviceIdentity): Pro
     return stored;
   } catch (error) {
     console.warn("The key of this phone stays in the form it was kept in.", error);
-    await put(identity);
+    await put(identity).catch((again: unknown) => console.warn("Nor could it be written back.", again));
     return identity;
   }
 };
 
-/** Keeps the key and the pairing, for this page and for the push worker. `anew`: nothing of the server before is left. */
+/**
+ * Keeps the key and the pairing, for this page and for the push worker, or
+ * leaves all as it was. `anew`: nothing of the server before is left.
+ */
 export const keepPairing = async ({ database, local }: Stores, { identity, pairing, anew }: { identity: HubDeviceIdentity; pairing: Pairing; anew: boolean }): Promise<void> => {
   const { hubUrl, hubId, deviceId } = pairing;
-  await database.write(anew ? ALL_STORES : ["meta"], (transaction) => {
-    if (anew) ALL_STORES.forEach(transaction.clear);
-    transaction.put("meta", { ...identity, key: "hub-identity" });
-    transaction.put("meta", { hubUrl, hubId, deviceId, key: "hub-pairing" });
-    transaction.remove("meta", "hub-identity-pending");
-    transaction.remove("meta", "hub-identity-revoked");
-  });
+  const before = readPairing(local);
+  try {
+    await database.write(anew ? ALL_STORES : ["meta"], (transaction) => {
+      if (anew) ALL_STORES.forEach(transaction.clear);
+      transaction.put("meta", { ...identity, key: "hub-identity" });
+      transaction.put("meta", { hubUrl, hubId, deviceId, key: "hub-pairing" });
+      transaction.remove("meta", "hub-identity-pending");
+      transaction.remove("meta", "hub-identity-revoked");
+      // In here, so that the database keeps nothing of a pairing the page could not keep.
+      if (!local.write("pairing", pairing)) throw new Error("This phone's storage is full or blocked.");
+    });
+  } catch (error) {
+    if (before) local.write("pairing", before);
+    else local.remove("pairing");
+    throw error;
+  }
   if (anew) local.clear();
-  if (!local.write("pairing", pairing)) throw new Error("This phone's storage is full or blocked.");
   local.remove("pairedTheOldWay");
 };
 

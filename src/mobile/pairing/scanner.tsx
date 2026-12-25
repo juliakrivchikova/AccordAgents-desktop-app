@@ -12,11 +12,9 @@ interface ScanEvents {
 /** Looks through the rear camera until it reads a code. Returns how to stop, which lets the camera go. */
 const scan = (video: HTMLVideoElement, { onRead, onFailed }: ScanEvents): (() => void) => {
   let stream: MediaStream | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const stop = (): void => {
     stopped = true;
-    clearTimeout(timer);
     stream?.getTracks().forEach((track) => track.stop());
   };
   const fail = (reason: string): void => {
@@ -25,37 +23,37 @@ const scan = (video: HTMLVideoElement, { onRead, onFailed }: ScanEvents): (() =>
     onFailed(reason);
   };
 
-  const start = async (): Promise<void> => {
-    const [reader, camera] = await Promise.allSettled([import("jsqr"), navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })]);
-    if (camera.status === "fulfilled") stream = camera.value;
+  const look = async (): Promise<void> => {
+    const loading = import("jsqr").then((module) => module.default, () => undefined);
+    stream = await navigator.mediaDevices?.getUserMedia({ video: { facingMode: "environment" } }).catch(() => undefined);
+    // She cancelled while the phone asked whether the app may use the camera.
     if (stopped) return stop();
-    if (reader.status === "rejected") return fail("The QR reader did not load. Paste the link instead.");
     if (!stream) return fail("The camera could not be opened. Allow it for AccordAgents in your phone's settings and scan again, or paste the link instead.");
-
     video.srcObject = stream;
     await video.play();
+    const until = Date.now() + GIVES_UP_AFTER_MS;
+    const readCode = await loading;
+    if (!readCode) return fail("The QR reader did not load. Paste the link instead.");
+
     const canvas = document.createElement("canvas");
     const picture = canvas.getContext("2d", { willReadFrequently: true })!;
-    const until = Date.now() + GIVES_UP_AFTER_MS;
-    const look = (): void => {
-      if (stopped) return;
-      if (Date.now() > until) return fail("No code found. Scan again, or paste the link.");
+    while (!stopped && Date.now() < until) {
       if (video.readyState === video.HAVE_ENOUGH_DATA) {
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
         picture.drawImage(video, 0, 0);
         const { data, width, height } = picture.getImageData(0, 0, canvas.width, canvas.height);
-        const code = reader.value.default(data, width, height, { inversionAttempts: "dontInvert" });
+        const code = readCode(data, width, height, { inversionAttempts: "dontInvert" });
         if (code?.data) {
           stop();
           return onRead(code.data);
         }
       }
-      timer = setTimeout(look, LOOKS_EVERY_MS);
-    };
-    look();
+      await new Promise((resolve) => setTimeout(resolve, LOOKS_EVERY_MS));
+    }
+    fail("No code found. Scan again, or paste the link.");
   };
-  start().catch((error: unknown) => {
+  look().catch((error: unknown) => {
     console.warn("The scanner stopped.", error);
     fail("The camera stopped. Scan again, or paste the link.");
   });
