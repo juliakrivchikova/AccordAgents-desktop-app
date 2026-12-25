@@ -236,15 +236,26 @@ test("what the old app left waiting reaches the server once, and the chats are r
     await open("conv-long");
     await app.evaluate(`phone.data.readEarlier("conv-long")`);
     await until("the running answer", async () => (await rows()).find((row) => row.id === "long")?.status === "pending");
+    await until("it is kept on the phone", () => app.evaluate(`new Promise((resolve, reject) => {
+      const opening = indexedDB.open("accordagents-mobile-control");
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const asking = opening.result.transaction("pages").objectStore("pages").get("conv-long");
+        asking.onsuccess = () => { opening.result.close(); resolve(Boolean(asking.result?.events.some((event) => event.id === "long"))); };
+      };
+    })`));
     await app.send("Page.navigate", { url: "about:blank" });
     await hub.rewriteMessage("conv-long", reply("long", 199, MAIN, "All of it is done", { sourceMessageId: "l1", runId: `turn-l1-${MAIN.id}` }));
     await hub.finishTurn("conv-long", "l1", MAIN.id);
     // The page comes while the list held still says that turn runs.
     hub.setGate((request) => request.path === "/v1/phone/chats" ? { delayMs: 1_000 } : undefined);
-    await go("/harness.html", "phone");
-    await open("conv-long");
-    await until("its end", async () => (await rows()).find((row) => row.id === "long").content === "All of it is done");
-    hub.setGate(undefined);
+    try {
+      await go("/harness.html", "phone");
+      await open("conv-long");
+      await until("its end", async () => (await rows()).find((row) => row.id === "long")?.content === "All of it is done");
+    } finally {
+      hub.setGate(undefined);
+    }
   });
 
   await t.test("what the server refuses says why", async () => {

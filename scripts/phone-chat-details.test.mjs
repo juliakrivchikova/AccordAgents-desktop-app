@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { asked, eventually, member, minutesAgo, withPhone } from "./phone-suite.mjs";
+import { asked, eventually, member, minutesAgo, withPhone, writes } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -30,7 +30,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
   const step = (id, content, ago, launchId = "u-old") => note(id, content, ago, launchId ? { accordLaunchMessageId: launchId } : {});
   return withPhone({ async seed(hub) {
     await hub.createChat("conv-accord", { title: "Accord", participants: [TAYLOR, DREW], messages: [newer, older, mine("u-plain", "@taylor /accord please look at this", 58), reply("m-1", TAYLOR, "Starting.", 57)] });
-  } }, async ({ phone, hub, page }) => {
+  } }, async ({ phone, hub, gate, page }) => {
     await phone.openChat("Accord");
     const starts = [
       { subject: "Pick the launch shape.", on: "Keep it to one short round, as in the notes.", ledBy: "@taylor", with: ["@drew", "@gera"], time: clock(newer) },
@@ -77,23 +77,26 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
     await phone.accord.fold();
     await eventually(async () => assert.equal((await phone.accord.pinned()).says, "Launch shape v1, 1/3 signed", "folded, one line"));
 
+    // Her own copy of the line, and then the server's in its place.
+    const serverTakesIt = gate.hold(writes());
     await phone.accord.close();
     const line = (expected) => eventually(async () => {
       assert.equal(await phone.accord.pinned(), undefined);
       assert.deepEqual(await phone.accord.lines(), [{ title: "Launch shape", outcome: "v1, 1/3 signed", open: false, last: true, ...expected }]);
     });
     await line();
+    await phone.accord.toggleLine("Launch shape");
+    await line({ open: true });
+    serverTakesIt();
     const written = await eventually(async () => {
       const found = (await hub.storage.getConversation("conv-accord")).messages.find(({ metadata }) => metadata?.appMessageSource === "app_accord_closed");
       assert.ok(found, "the line is not on the server yet");
       return found;
     });
     assert.deepEqual([written.role, written.content, written.metadata.accordClosed], ["system", "Accord folded: Launch shape", { launchMessageId: "u-old", title: "Launch shape" }], "closed on every device");
-    await phone.accord.toggleLine("Launch shape");
-    await line({ open: true });
-    assert.equal((await phone.accord.stages()).length, 4);
     await hub.quiet();
     await line({ open: true });
+    assert.equal((await phone.accord.stages()).length, 4);
     await phone.accord.toggleLine("Launch shape");
     await line();
     await hub.addMessages("conv-accord", [step("n-7", `@drew signed ${SHAPE} v1 (2/3 signed)`, 43)]);
@@ -245,11 +248,14 @@ test("DET-3: a reference to a chat is that chat's title now, wherever it stands 
     await named(renamed);
     assert.equal(await phone.chat.fits(), true, "a long title does not make the chat scroll sideways");
     assert.equal(await page.run((see) => { getSelection().selectAllChildren(see.message("Посмотри")); return getSelection().toString().split("\n")[0]; }), `Посмотри ${renamed}`, "copied, the text has the title too");
-    await phone.titleMenu.toggle();
-    await eventually(async () => assert.ok(await phone.titleMenu.read()));
     await phone.chat.openChip("Посмотри", renamed);
     await eventually(async () => assert.equal(await phone.chat.title(), renamed));
     await phone.chat.says("Смотрю сертификаты.");
+    await phone.titleMenu.toggle();
+    await eventually(async () => assert.ok(await phone.titleMenu.read()));
+    // A tap in the chat would only close the menu.
+    await phone.notifications.tap({ chat: "conv-docs" });
+    await eventually(async () => assert.equal(await phone.chat.title(), "Документы"));
     assert.equal(await phone.titleMenu.read(), undefined, "the menu of the chat she left is gone with it");
   });
 });
@@ -334,7 +340,8 @@ test("DET-6: a member that waits for another says for whom, and its Stop ends ev
     await eventually(async () => assert.deepEqual(await worker(), ["Waiting for @helper", true], "of the task it was given first"));
     await phone.members.stop("@worker");
     await eventually(async () => assert.deepEqual(await worker(), ["Stopping…", false]));
-    await eventually(() => assert.deepEqual(asked(hub, "request.stop").map(({ requestMessageId, participantId }) => [requestMessageId, participantId]), [["task", WORKER.id], ["task-2", WORKER.id]]));
+    const taken = async () => (await hub.phoneOps("request.stop")).map(({ conversationId, effect }) => [conversationId, effect.requestMessageId, effect.participantId]);
+    await eventually(async () => assert.deepEqual(await taken(), [["conv-wait", "task", WORKER.id], ["conv-wait", "task-2", WORKER.id]], "the server has taken both"));
     await hub.updateMessages("conv-wait", [colour("interrupted", { status: "completed" }), size("interrupted", { status: "completed" })]);
     await eventually(async () => assert.deepEqual(await worker(), ["", false], "the tasks are over"));
   });

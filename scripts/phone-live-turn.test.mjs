@@ -25,16 +25,20 @@ function computerOf(hub, chat, members) {
     log: (event) => { if (event === "hub.phone.progress-error") troubles.push(event); }
   });
   publisher.noteConversation({ id: chat, metadata: { participants: members } });
+  const received = (words) => eventually(async () => {
+    const sent = (await hub.phoneOps("message.create")).map(({ effect }) => effect.message).find(({ content }) => content === words);
+    assert.ok(sent, `the server has not got "${words}"`);
+    return sent;
+  });
   return {
     troubles,
-    /** A member starts on what she sent, whoever it went to unless named: its reply, to be written, posted from and ended. */
+    /** Every member what she sent went to. */
+    wentTo: async (words) => (await received(words)).metadata.deliveryTargets,
+    /** A member what she sent went to, the first unless named, starts on it: its reply, to be written, posted from and ended. */
     async takes(words, who) {
-      const message = await eventually(async () => {
-        const sent = (await hub.phoneOps("message.create")).map(({ effect }) => effect.message).find(({ content }) => content === words);
-        assert.ok(sent, `the server has not got "${words}"`);
-        return sent;
-      });
-      const author = who || members.find(({ id }) => message.metadata.deliveryTargets.includes(id));
+      const message = await received(words);
+      const author = members.find((one) => message.metadata.deliveryTargets.includes(one.id) && (!who || one === who));
+      assert.ok(author, `"${words}" did not go to ${who ? `@${who.handle}` : "anybody"}`);
       const runId = hubTurnRunId(message.id, author.id);
       const row = reply(`${message.id}-${author.handle}`, 0, author, "", { status: "pending", metadata: { runId, sourceMessageId: message.id } });
       await hub.claimTurn(chat, message.id, author.id);
@@ -107,6 +111,7 @@ test("LIVE-1: what she sends is answered in one row that is written as it grows 
 
 test("LIVE-1: two members, or two turns, at once: the one that ends leaves the other writing, and each answer comes once", () => inTurnChat(async ({ phone, computer }) => {
   await phone.composer.send("@drew @taylor both of you");
+  assert.deepEqual((await computer.wentTo("@drew @taylor both of you")).sort(), [DREW.id, TAYLOR.id], "to both, and to nobody else");
   const drew = await computer.takes("@drew @taylor both of you", DREW);
   const taylor = await computer.takes("@drew @taylor both of you", TAYLOR);
   drew.writes("Drew is typing");
@@ -252,10 +257,10 @@ test("LIVE-3: a turn stays running and last through the messages its member post
   });
 });
 
-/** Ninety-five notes after a turn: it is on no page the phone reads by itself. */
-const notes = Array.from({ length: 95 }, (_, i) => reply(`n${String(i).padStart(3, "0")}`, 59 - i * 0.5, DREW, `Note ${i}.`, { metadata: { runId: `run-n${i}` } }));
-const writeNotes = async (hub, chat, from = 0) => {
-  for (let start = from; start < notes.length; start += 25) await hub.addMessages(chat, notes.slice(start, start + 25));
+/** Ninety-five notes after a turn: it is on no page the phone reads by itself. Made when the turn is: made with the file, they would come before it once a minute has passed. */
+const notesAfter = () => Array.from({ length: 95 }, (_, i) => reply(`n${String(i).padStart(3, "0")}`, 59 - i * 0.5, DREW, `Note ${i}.`, { metadata: { runId: `run-n${i}` } }));
+const writeNotes = async (hub, chat, notes) => {
+  for (let start = 0; start < notes.length; start += 25) await hub.addMessages(chat, notes.slice(start, start + 25));
 };
 
 test("LIVE-4: an hour-old turn buried under a busy chat is still running on the phone, opens from the members list, and ends where it stands", () => {
@@ -268,7 +273,7 @@ test("LIVE-4: an hour-old turn buried under a busy chat is still running on the 
       await hub.claimTurn("busy", ask.id, TAYLOR.id);
       // What a crash left "running" long ago, answering no open turn.
       await hub.addMessages("busy", [reply("dead", 600, DREW, "", { status: "pending", metadata: { runId: "dead-run", sourceMessageId: "long-gone" } }), long]);
-      await writeNotes(hub, "busy");
+      await writeNotes(hub, "busy", notesAfter());
     }
   }, async ({ phone, hub }) => {
     const running = async () => (await phone.members.list()).filter((one) => one.running).map(({ name }) => name);
@@ -300,6 +305,7 @@ test("LIVE-4: an hour-old turn buried under a busy chat is still running on the 
 
 test("LIVE-4: a buried reply the server has no turn for stays running too, and ends while its chat is closed", () => {
   const followUp = reply("follow-up", 60, TAYLOR, "", { status: "pending", metadata: { runId: "self-resumed-run" } });
+  const notes = notesAfter();
   return withPhone({
     height: 640,
     seed: (hub) => hub.createChat("follow", { title: "Follow-up", participants: [TAYLOR, DREW], createdAt: minutesAgo(90), messages: [mine("hello", 90, "hello")] })
@@ -308,7 +314,7 @@ test("LIVE-4: a buried reply the server has no turn for stays running too, and e
     // With more than the chat list carries: the phone has it only from the open chat.
     await hub.addMessages("follow", [followUp, ...notes.slice(0, 15)]);
     await eventually(async () => assert.deepEqual((await writing(phone)).map(({ who }) => who), ["@taylor"]));
-    await writeNotes(hub, "follow", 15);
+    await writeNotes(hub, "follow", notes.slice(15));
     await phone.chat.says("Note 94.");
     await stays(3_000, "the notes once took such a reply for a dead one", async () => assert.deepEqual((await writing(phone)).map(({ who }) => who), ["@taylor"]));
     await phone.goToChats();

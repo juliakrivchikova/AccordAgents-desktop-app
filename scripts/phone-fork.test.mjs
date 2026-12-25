@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { eventually, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
+import { eventually, member, minutesAgo, reads, stays, withPhone, writes } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -20,13 +20,14 @@ const BOX = underMain("box", { homeMachineId: "m-box" });
 
 const mine = (id, content, ago, to) => ({ id, role: "user", content, status: "done", createdAt: minutesAgo(ago), metadata: { deliveryTargets: to.map((one) => one.id) } });
 const reply = (id, who, content, ago, metadata) => ({ id, role: "participant", participantId: who.id, participantLabel: `@${who.handle}`, content, status: "done", createdAt: minutesAgo(ago), metadata });
-const ASKED = [mine("u1", "Fix the login page", 30, [MAIN]), reply("r1", MAIN, "I asked the members.", 29.5, { sourceMessageId: "u1", workedMs: 30_000 })];
+/** Written anew for each chat: its messages keep their order however long the file has been running. */
+const asked = () => [mine("u1", "Fix the login page", 30, [MAIN]), reply("r1", MAIN, "I asked the members.", 29.5, { sourceMessageId: "u1", workedMs: 30_000 })];
 const task = (who, prompt, replyMessageId) => ({ targetParticipantId: who.id, targetHandle: who.handle, prompt, status: replyMessageId ? "answered" : "running", createdAt: minutesAgo(28), updatedAt: minutesAgo(20), ...(replyMessageId ? { replyMessageId } : {}) });
-const TASKS = [task(DREW, "Restyle the login button", "drew-reply"), task(TAYLOR, "Run the login tests"), task(SAM, "Read the logs"), task(BOX, "Build it on the box", "box-reply")];
-const WORK = [
-  reply("req", MAIN, TASKS.map(({ targetHandle, prompt }) => `@${targetHandle} ${prompt}`).join("\n"), 28, { sourceMessageId: "u1", participantRequest: {
+const tasks = () => [task(DREW, "Restyle the login button", "drew-reply"), task(TAYLOR, "Run the login tests"), task(SAM, "Read the logs"), task(BOX, "Build it on the box", "box-reply")];
+const worked = (items = tasks()) => [
+  reply("req", MAIN, items.map(({ targetHandle, prompt }) => `@${targetHandle} ${prompt}`).join("\n"), 28, { sourceMessageId: "u1", participantRequest: {
     id: "batch-req", requesterParticipantId: MAIN.id, requesterHandle: "main", source: "mcp", resumeRequester: true, status: "running", depth: 1,
-    createdAt: minutesAgo(28), updatedAt: minutesAgo(28), triggerMessageId: "u1", items: TASKS
+    createdAt: minutesAgo(28), updatedAt: minutesAgo(28), triggerMessageId: "u1", items
   } }),
   // Its reply ended a turn and recorded where its session stood; what it posted later belongs to a turn still running.
   reply("drew-reply", DREW, "Restyled.", 20, { sourceMessageId: "req", workedMs: 60_000, sessionCut: { sessionId: "s-drew", at: "drew-assistant-1" } }),
@@ -87,7 +88,7 @@ test("FORK-1: a session forks to a new chat from the title's menu, from the last
   return withPhone({
     hub: { rosterDevices: [{ deviceId: box.originId, publicKeyDerBase64: box.publicKeyDerBase64, role: "machine", name: "Box", machineId: "m-box" }] },
     async seed(hub) {
-      await hub.createChat("conv-main", { title: "Login page", repoPath: "/Users/u/site", participants: [MAIN, DREW, TAYLOR, SAM, BOX], createdAt: minutesAgo(31), metadata: ledByMain, messages: [...ASKED, ...WORK] });
+      await hub.createChat("conv-main", { title: "Login page", repoPath: "/Users/u/site", participants: [MAIN, DREW, TAYLOR, SAM, BOX], createdAt: minutesAgo(31), metadata: ledByMain, messages: [...asked(), ...worked()] });
       await publish(hub);
     }
   }, async ({ phone, hub, gate }) => {
@@ -164,7 +165,7 @@ test("FORK-1: a session forks to a new chat from the title's menu, from the last
 
 test("FORK-1, the screen changes under the open menu: its fork is of the session on screen, never of the one before", () => withPhone({
   async seed(hub) {
-    await hub.createChat("conv-main", { title: "Login page", repoPath: "/Users/u/site", participants: [MAIN, DREW, TAYLOR, SAM, BOX], createdAt: minutesAgo(31), metadata: ledByMain, messages: [...ASKED, ...WORK] });
+    await hub.createChat("conv-main", { title: "Login page", repoPath: "/Users/u/site", participants: [MAIN, DREW, TAYLOR, SAM, BOX], createdAt: minutesAgo(31), metadata: ledByMain, messages: [...asked(), ...worked()] });
     await publish(hub, { ...FORK, localProviders: [{ kind: "claude-code", unavailable: "Claude Code requires sign-in." }, { kind: "codex-cli" }] });
   }
 }, async ({ phone }) => {
@@ -247,21 +248,21 @@ test("FORK-2: in a classic chat each member forks from a small action on its row
 });
 
 test("FORK-3: a fork made or failed after she left leaves her where she is: the new chat is in the list, a failure in the send log", () => withPhone({ async seed(hub) {
-  await hub.createChat("conv-main", { title: "Login page", repoPath: "/Users/u/site", participants: [MAIN], createdAt: minutesAgo(31), metadata: ledByMain, messages: ASKED });
+  await hub.createChat("conv-main", { title: "Login page", repoPath: "/Users/u/site", participants: [MAIN], createdAt: minutesAgo(31), metadata: ledByMain, messages: asked() });
   await hub.createChat("conv-other", { title: "Other work", repoPath: "/Users/u/site", participants: [MAIN], createdAt: minutesAgo(32), metadata: ledByMain,
     messages: [mine("o1", "Something else", 32, [MAIN]), reply("o2", MAIN, "Done.", 31.5, { sourceMessageId: "o1", workedMs: 10_000 })] });
   await publish(hub);
 } }, async ({ phone, hub, gate }) => {
-  /** Taps Fork in "Login page" and goes back to her chats while the server still holds what the fork reads; `letGo` lets it be made. */
+  /** Taps Fork in "Login page" and goes back to her chats while the server still holds what the fork reads, and the new chat, for the phone waits for the first only 4 s; `letGo` lets it be made. */
   const forkAndLeave = async () => {
     await phone.openChat("Login page");
     await phone.titleMenu.toggle();
     await forkSays(phone, MAKES);
-    const letGo = gate.hold(forksOf("conv-main"));
+    const holds = [forksOf("conv-main"), writes("conversation.create")].map(gate.hold);
     await phone.fork.take();
     await forkSays(phone, "Starting the new chat…");
     await phone.goToChats();
-    return letGo;
+    return () => holds.forEach((letGo) => letGo());
   };
   const made = (count) => eventually(async () => assert.equal((await onServer(hub, "Login page (fork)")).length, count));
   const marks = async () => (await listedForks(phone, "Login page (fork)")).map(({ mark }) => mark);
@@ -285,7 +286,7 @@ test("FORK-3: a fork made or failed after she left leaves her where she is: the 
   letGo = await forkAndLeave();
   await phone.openChat("Other work");
   await phone.titleMenu.toggle();
-  await forkSays(phone, MAKES);
+  await forkSays(phone, "Starting the new chat…", "one at a time, wherever she is");
   letGo();
   await made(2);
   await forkSays(phone, MAKES, "the menu she opened there forks this chat again");
@@ -308,10 +309,11 @@ test("FORK-3: a fork made or failed after she left leaves her where she is: the 
   await hub.addMessages(id, [reply("fork-reply", { id: metadata.mainSessionParticipantId, handle: "main" }, "Picked it up.", 0, { workedMs: 1_000 })]);
   await eventually(async () => assert.deepEqual(await marks(), ["unread", "none", "none"], "a reply in it is, as in any chat"));
 
-  letGo = await forkAndLeave();
   await phone.openChat("Other work");
   assert.equal(await phone.sendLog.offered(), undefined);
   const freeStorage = await phone.fillStorage("The phone's storage is full.");
+  letGo = await forkAndLeave();
+  await phone.openChat("Other work");
   letGo();
   await eventually(async () => assert.equal(await phone.sendLog.offered(), "Send log: a chat you started did not start"));
   await freeStorage();

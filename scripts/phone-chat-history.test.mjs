@@ -79,21 +79,27 @@ test("LIVE-6: a chat that cannot be read shows nothing of the one before it, and
   await phone.notifications.tap({ chat: "b" });
   await eventually(async () => assert.deepEqual([await phone.screen(), await phone.chat.title()], ["chat", "Chat B"], "the reply being read is closed with its chat"));
   await stays(1_000, "the refused read ends within moments", async () => {
-    assert.doesNotMatch((await wordsOf(phone)).join(), / A/);
-    assert.notEqual((await phone.composer.read()).button, "stop");
+    const messages = await phone.chat.messages();
+    assert.doesNotMatch(messages.map(({ words }) => words).join(), / A/);
+    assert.ok(messages.every(({ running, stop }) => !running && !stop), "and nothing of its turn");
   });
   readsAgain();
 
   await phone.goToChats();
   for (const [chat, id] of [["b", "b2"], ["a", "a2"], ["b", "b3"], ["a", "a3"]]) await hub.addMessages(chat, [reply(id, 0, DREW, `News ${id}`)]);
   await hub.updateMessages("a", [{ ...running("live", 0, DREW, "run-a"), status: "done", content: "Written in A" }]);
-  for (const opened of ["at once", "after a start"]) {
-    if (opened === "after a start") await phone.relaunch();
+  const eachHasItsOwn = async (why) => {
     for (const [title, words] of [["Chat A", ["Only in A", "Written in A", "News a2", "News a3"]], ["Chat B", ["Only in B", "News b2", "News b3"]]]) {
       await phone.openChat(title);
-      await eventually(async () => assert.deepEqual((await wordsOf(phone)).sort(), [...words].sort(), opened));
+      await eventually(async () => assert.deepEqual((await wordsOf(phone)).sort(), [...words].sort(), why));
     }
-  }
+  };
+  await eachHasItsOwn("at once");
+  const answersAgain = gate.drop(reads());
+  await phone.relaunch();
+  await eachHasItsOwn("after a start, as the phone kept them");
+  answersAgain();
+  await eachHasItsOwn("after a start, read again");
 }));
 
 test("LIVE-7: while the server does not answer, a chat opens after a start with what the phone kept, a reply in progress included", () => withPhone({

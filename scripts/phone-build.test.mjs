@@ -37,14 +37,18 @@ async function keptOffline() {
 }
 
 test("BUILD-1: the phone gets an app for its Home Screen: its manifest, its icon and every avatar a member can have", async () => {
-  const manifest = JSON.parse(await shipped("manifest.webmanifest", "utf8"));
+  const page = await shipped("index.html", "utf8");
+  const linked = (rel) => shipped(new RegExp(`<link rel="${rel}" href="([^"]+)"`).exec(page)[1]);
+  const manifest = JSON.parse(await linked("manifest"));
   assert.deepEqual([manifest.name, manifest.display, manifest.start_url], ["AccordAgents", "standalone", "."]);
   assert.deepEqual([manifest.background_color, manifest.theme_color], ["#eceef2", "#eceef2"], "opened over the app's own background, not over a flash of another");
-  for (const { src } of manifest.icons) assert.ok((await shipped(src)).length > 0, src);
+  // Android wants 192 at least for the Home Screen, and 512 for the start of the app.
+  assert.deepEqual(manifest.icons.map(({ src, sizes, type }) => [src, sizes, type]), [["assets/accordagents-mark.png", "512x512", "image/png"]]);
+  const mark = PNG.sync.read(await shipped(manifest.icons[0].src));
+  assert.deepEqual([mark.width, mark.height], [512, 512]);
 
   // iOS takes its own icon from the page, not from the manifest.
-  const page = await shipped("index.html", "utf8");
-  const icon = PNG.sync.read(await shipped(/<link rel="apple-touch-icon" href="([^"]+)"/.exec(page)[1]));
+  const icon = PNG.sync.read(await linked("apple-touch-icon"));
   const alpha = (x, y) => icon.data[(y * icon.width + x) * 4 + 3];
   assert.deepEqual([icon.width, icon.height, alpha(0, 90), alpha(90, 90)], [180, 180, 0, 255], "the mark alone, on nothing");
 
