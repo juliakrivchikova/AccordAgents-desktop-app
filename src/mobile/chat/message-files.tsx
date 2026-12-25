@@ -9,6 +9,7 @@ import { useStore } from "../data/store";
 import { saveFile } from "../kit/save-file";
 import type { Attachment } from "../protocol/timeline";
 import type { PendingFile } from "../queue/entry";
+import { sizeWords } from "../view/file-size";
 import type { Row } from "../view/rows";
 import { MessageLayer } from "./message-layer";
 import { FullPicture } from "./message-picture";
@@ -110,9 +111,6 @@ const usePicture = ({ file: { id }, chatId, messageId, place, sent }: FileProps,
   return mine ?? own ?? read;
 };
 
-/** "1.2 MB", "34 KB". */
-const sizeOf = (bytes: number): string => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
-
 /** A tap downloads it. What went wrong stands on it, and the next tap tries again. */
 const FileChip = ({ file, chatId, messageId, sent }: FileProps): JSX.Element => {
   const { server } = usePhone();
@@ -134,7 +132,7 @@ const FileChip = ({ file, chatId, messageId, sent }: FileProps): JSX.Element => 
       <span className="min-w-0">
         <span dir="auto" className="block truncate">{file.filename}</span>
         <span role="status" className="block text-caption text-quiet">
-          {state === "unavailable" ? "File unavailable" : state === "too-large" ? PROBLEMS["too-large"] : sizeOf(file.sizeBytes)}
+          {state === "unavailable" ? "File unavailable" : state === "too-large" ? PROBLEMS["too-large"] : sizeWords(file.sizeBytes)}
         </span>
       </span>
     </button>

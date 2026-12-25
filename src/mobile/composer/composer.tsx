@@ -1,18 +1,20 @@
 import { StopIcon } from "@phosphor-icons/react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
+import { Spinner } from "@/components/ui/spinner";
+import { extractChatMentions } from "../../shared/chatDeliveryPolicy";
 import { nativeGoalOf } from "../../shared/nativeGoalCommand";
 import { usePhone } from "../app/nav";
 import { Foot } from "../app/screen";
 import type { Draft, DraftPlace } from "../data/drafts";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
-import { StatusLine } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
-import type { NewEntry, Payloads } from "../queue/entry";
+import type { Payloads } from "../queue/entry";
 import { deliveryOf } from "../queue/message";
-import { sendMessage, stopRequest, stopTurn } from "../queue/operations";
-import { mainSessionOf, stopOf } from "../view/members";
+import { sendMessage } from "../queue/operations";
+import { useStop } from "../sessions/use-stop";
+import { mainSessionOf } from "../view/members";
 import { isChatRead } from "../view/rows";
 import { MessageField } from "./message-field";
 import { skillsStillNamed } from "./suggestions";
@@ -44,71 +46,62 @@ const messageIn = ({ text = "", skills = [], files = [] }: Draft, threadRootId: 
 
 /** Her message: words, files, mentions and commands, with Send, and Stop while the session it writes to runs. */
 export const Composer = ({ chat, to, autoFocus, onSent }: ComposerProps): JSX.Element | null => {
-  const { cards, data, drafts, queue, rows, server } = usePhone();
+  const { data, drafts, queue, rows, server } = usePhone();
   const { threadRootId, memberId } = to;
   const place = placeOf({ chat, to });
   const draft = useStore(drafts.all)[place];
-  const { entries } = useStore(queue.state);
   const main = mainSessionOf(chat);
   // A session is written to by its place, whatever "@" the text holds.
   const session = memberId ?? (threadRootId ? undefined : main);
-  // Whom words without a name are for is read from the messages before them: without those they would go to nobody.
+  const { entries } = useStore(queue.state);
   const isRead = useStore(data.opened, (all) => isChatRead(chat.id, all[chat.id]?.page, entries));
-  const held = useStore(cards);
-  const stop = useStore(rows, (all) => session ? stopOf({ chat, rows: all, cards: held, entries }, session, Date.now()) : undefined);
-  const isKeeping = useRef(false);
-  const [failure, setFailure] = useState<{ words: string; draft: Draft | undefined }>();
-
-  /** The server reads whom a message is for from its text, and knows neither threads nor sessions: it gets the names the phone has found. */
-  const askCommands = useCallback((query: string, text: string) => {
-    const { targets, unknownHandles } = deliveryOf(chat, rows.get(), messageIn({ text }, threadRootId, session));
-    const names = targets.flatMap((id) => chat.members?.find((member) => member.id === id)?.mentionHandle ?? []);
-    return server.composer(chat.id, query, unknownHandles.length > 0 || names.length === 0 ? text : names.map((name) => `@${name}`).join(" "));
-  }, [chat, rows, server, session, threadRootId]);
+  // Whom words without a name are for is read from the messages before them.
+  const isAddressed = session !== undefined || isRead || extractChatMentions(draft?.text ?? "").length > 0;
+  const stop = useStop(session);
+  const isSending = useRef(false);
+  const ask = useCallback((query: string, audience: string) => server.composer(chat.id, query, audience), [server, chat.id]);
 
   if (memberId && !chat.members?.some(({ id }) => id === memberId)) return null;
 
-  const keep = async (written: NewEntry[]): Promise<boolean> => {
-    // A second tap before it is on the disk is the same tap.
-    if (isKeeping.current) return false;
-    isKeeping.current = true;
-    try {
-      await queue.add(written);
-      return true;
-    } catch (error) {
-      setFailure({ words: `Not sent. ${failureOf(error).reason}`, draft });
-      return false;
-    } finally {
-      isKeeping.current = false;
-    }
+  const membersOf = (ids: readonly string[]) => ids.flatMap((id) => chat.members?.find((member) => member.id === id) ?? []);
+  /** The server knows neither threads nor sessions: it gets the names the phone has found. */
+  const audienceOf = (text: string): string => {
+    const { targets, unknownHandles } = deliveryOf(chat, rows.get(), messageIn({ text }, threadRootId, session));
+    return unknownHandles.length > 0 || targets.length === 0 ? text : membersOf(targets).map(({ mentionHandle }) => `@${mentionHandle}`).join(" ");
   };
   const send = async (): Promise<void> => {
+    // A second tap before it is on the disk is the same tap.
+    if (isSending.current) return;
     const payload = messageIn(draft ?? {}, threadRootId, session);
     const written = sendMessage(chat, rows.get(), payload);
-    const handles = written[0]!.hubDelivery!.targets.flatMap((id) => chat.members?.find((member) => member.id === id)?.handle ?? []);
-    const { refusal } = nativeGoalOf(payload.content, handles);
-    if (refusal) setFailure({ words: refusal, draft });
-    else if (await keep(written)) {
+    const { refusal } = nativeGoalOf(payload.content, membersOf(written[0]!.hubDelivery!.targets).map(({ handle }) => handle));
+    if (refusal) return drafts.change(place, { problem: refusal });
+    isSending.current = true;
+    try {
+      await queue.add(written);
       drafts.clear(place, draft);
       // The keyboard has nothing left to do, and would stand over the answer.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       onSent();
+    } catch (error) {
+      drafts.change(place, { problem: `Not sent. ${failureOf(error).reason}` });
+    } finally {
+      isSending.current = false;
     }
   };
   return (
     <Foot className="[@container_usable_(height<240px)]:py-0">
-      {failure && failure.draft === draft && <div className="pb-2"><StatusLine tone="danger">{failure.words}</StatusLine></div>}
       <MessageField
         place={place}
+        chatId={chat.id}
         label={threadRootId ? "Add a reply" : memberId ? "Message this member" : main ? "Ask anything" : "Message the room"}
         members={session ? undefined : chat.members}
-        commands={askCommands}
+        commands={{ audienceOf, ask }}
         autoFocus={autoFocus}
-        blocked={session || isRead ? undefined : ""}
-        tools={stop && session && (
-          <Button variant="text" className="gap-1 px-2 text-ui-danger" busy={stop.sent} aria-label={stop.sent ? "Stopping" : memberId ? "Stop this member" : "Stop"}
-            onClick={() => void keep([...stop.turns.flatMap((turn) => stopTurn(chat.id, { ...turn, memberStop: true })), ...stop.requests.flatMap((id) => stopRequest(chat.id, id, session))])}>
-            <StopIcon weight="fill" className="size-3.5" />Stop
+        blocked={isAddressed ? undefined : "This phone has not read this chat yet. Use @ to say who this is for."}
+        tools={stop && (
+          <Button variant="text" className="gap-1 px-2 text-ui-danger" disabled={stop.isPressed} aria-label={memberId && !stop.isPressed ? "Stop this member" : undefined} onClick={stop.press}>
+            {stop.isPressed ? <><Spinner />Stopping</> : <><StopIcon weight="fill" className="size-3.5" />Stop</>}
           </Button>
         )}
         onSend={() => void send()}

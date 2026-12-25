@@ -13,13 +13,17 @@ import { placesOf, type Where } from "./places";
 import { Stack, type ScreenOf } from "./stack";
 import { followUsableHeight } from "./usable-height";
 
+const KEEPS_KEYBOARD = "button, button *, [data-foot], [data-foot] :not(textarea, input)";
+
 /**
  * A press on a button leaves the keyboard up: otherwise the layout moves under
- * the finger and the tap lands nowhere. Focus moves with `mousedown`, and only
- * there: preventing `pointerdown` as well takes the click away in WebKit.
+ * the finger and the tap lands nowhere. So does one anywhere around the field
+ * at the foot: beside it, or on a Send that has nothing to send. Focus moves
+ * with `mousedown`, and only there: preventing `pointerdown` as well takes the
+ * click away in WebKit.
  */
 const keepKeyboard = (event: React.MouseEvent): void => {
-  if (typedField() && (event.target as Element).closest("button")) event.preventDefault();
+  if (typedField() && (event.target as Element).matches(KEEPS_KEYBOARD)) event.preventDefault();
 };
 
 const DOUBLE_TAP_MS = 350;

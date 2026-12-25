@@ -85,6 +85,18 @@ test("SEND-2: while the server is down a message only fades, each failed try is 
   assert.match(line.says, /^Everything you sent has reached your server\. Last failed try .*\d\d:\d\d\.$/);
 }));
 
+test("SEND-2: in a chat this phone has not read yet a message to a member she names is kept, and goes once the server is back", () => withPhone({
+  seed: (hub) => hub.createChat("marks", { title: "Marks", participants: [DREW, member("taylor")], messages: [mine("one", 9, "@taylor hello", [member("taylor")])] })
+}, async ({ phone, hub, gate }) => {
+  const answersAgain = gate.drop(everything);
+  await phone.openChat("Marks", { read: false });
+  await phone.composer.send("@drew are you there?");
+  answersAgain();
+  await phone.putAway();
+  await phone.comeBack();
+  await eventually(async () => assert.deepEqual((await messagesOf(hub, "marks")).at(-1).metadata.deliveryTargets, [DREW.id]));
+}));
+
 test("SEND-3: a message the server refuses says why and is not tried again", () => withPhone({
   seed: (hub) => hub.createChat("marks", { title: "Marks", participants: [DREW] })
 }, async ({ phone, hub, gate }) => {

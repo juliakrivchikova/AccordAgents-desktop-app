@@ -1,4 +1,5 @@
 import { CHAT_FILE_MAX_ATTACHMENTS, inferChatAttachmentMimeType, isRasterChatImageMimeType } from "../../shared/chatAttachments";
+import { base64Bytes } from "../../shared/sessionSnapshot";
 import type { PendingFile } from "../queue/entry";
 
 const MB = 1024 * 1024;
@@ -13,13 +14,11 @@ const JPEG_QUALITY = 0.9;
 
 type Held = readonly Pick<PendingFile, "dataBase64">[];
 
-const bytesOf = ({ dataBase64 }: Held[number]): number => Math.floor(dataBase64.length * 3 / 4);
-
 /** Why one more file of this size does not go with those already picked. */
 export const refusalOf = (bytes: number, held: Held): string | undefined => {
   if (held.length >= CHAT_FILE_MAX_ATTACHMENTS) return `A message takes up to ${CHAT_FILE_MAX_ATTACHMENTS} files.`;
   if (bytes > MAX_BYTES) return `A file can have up to ${MAX_BYTES / MB} MB.`;
-  if (held.reduce((sum, file) => sum + bytesOf(file), bytes) > MAX_TOGETHER) return `The files of a message can have up to ${MAX_TOGETHER / MB} MB together.`;
+  if (held.reduce((sum, file) => sum + base64Bytes(file.dataBase64), bytes) > MAX_TOGETHER) return `The files of a message can have up to ${MAX_TOGETHER / MB} MB together.`;
   return undefined;
 };
 
@@ -67,18 +66,19 @@ const put = async (file: File, { held, add }: Tray, serverRefusal: string | unde
   const refusal = isPicture(file) ? refusalOf(0, held()) : serverRefusal ?? refusalOf(file.size, held());
   if (refusal) return refusal;
   const ready: PendingFile = isPicture(file) ? await drawnPicture(file, typeOf(file)) : { kind: "file", dataBase64: await base64Of(file), mimeType: typeOf(file), filename: file.name };
-  const refusedNow = refusalOf(bytesOf(ready), held());
+  const refusedNow = refusalOf(base64Bytes(ready.dataBase64), held());
   if (!refusedNow) add(ready);
   return refusedNow;
 };
 
-/** Reads what she picked, one after another, and puts into the tray what can go. Returns which cannot and why, a line for each reason. */
+/** Reads what she picked, one after another, and puts into the tray what can go. Returns why the others cannot, a line for each reason, and which they are. */
 export const readPicked = async (picked: readonly File[], tray: Tray): Promise<string | undefined> => {
-  const refused = new Map<string, string[]>();
+  const refused: Array<{ reason: string; name: string }> = [];
   const serverRefusal = picked.every(isPicture) ? undefined : await tray.onlyPictures();
   for (const file of picked) {
-    const reason = await put(file, tray, serverRefusal).catch(() => "It could not be read.");
-    if (reason) refused.set(reason, [...refused.get(reason) ?? [], file.name]);
+    const reason = await put(file, tray, serverRefusal).catch(() => "This phone could not read it.");
+    if (reason) refused.push({ reason, name: file.name });
   }
-  return refused.size === 0 ? undefined : [...refused].map(([reason, names]) => `Not attached: ${names.join(", ")}. ${reason}`).join("\n");
+  const reasons = [...new Set(refused.map(({ reason }) => reason))];
+  return reasons.map((reason) => `${reason} Not attached: ${refused.filter((other) => other.reason === reason).map(({ name }) => name).join(", ")}.`).join("\n") || undefined;
 };

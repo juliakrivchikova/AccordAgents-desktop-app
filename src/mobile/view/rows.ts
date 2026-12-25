@@ -1,4 +1,5 @@
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
+import { base64Bytes } from "../../shared/sessionSnapshot";
 import { keepingWords, type LiveAnswers } from "../data/live";
 import { isRunning, type ChatPage } from "../data/page";
 import type { Chat } from "../protocol/chats";
@@ -116,7 +117,7 @@ const messageRow = (entry: OfKind<QueueEntry, "message.created">): Row => {
       kind: isPicture(file) ? "image" : "file",
       filename: file.filename ?? "photo",
       mimeType: file.mimeType,
-      sizeBytes: Math.floor(file.dataBase64.length * 3 / 4),
+      sizeBytes: base64Bytes(file.dataBase64),
       ...(file.width ? { width: file.width } : {}),
       ...(file.height ? { height: file.height } : {})
     })) } : {}),
