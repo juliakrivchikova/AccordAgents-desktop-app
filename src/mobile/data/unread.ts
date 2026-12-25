@@ -10,7 +10,7 @@ export interface Unread {
   ids: ReadableStore<readonly string[]>;
   /** A new list came: marks what moved while she was not looking at it, and forgets a chat that is not in it (archived, deleted). */
   noteList(previous: readonly Chat[] | undefined, next: readonly Chat[]): void;
-  /** The chat in front of her is read. */
+  /** Takes her mark off the chat she has in front of her: one opened behind a locked screen keeps it. */
   markRead(): void;
   /** Takes in what the push worker counted while the page was closed or in the background. */
   adoptWorkers(): Promise<void>;

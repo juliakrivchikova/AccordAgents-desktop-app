@@ -123,10 +123,3 @@ export function isTrustedDeviceRecord(value: unknown): value is TrustedDeviceRec
     && nonEmpty(record.addedAt)
     && (record.role === "desktop" || record.role === "phone" || record.role === "machine");
 }
-
-/** A device id is derived from its public key, so a record whose id does not
- *  match the key it carries is not the device it claims to be. */
-export function trustedDeviceIdMatchesKey(record: { deviceId: string; publicKeyDerBase64: string }, sha256Hex: (bytes: Uint8Array) => string): boolean {
-  const bytes = Uint8Array.from(Buffer.from(record.publicKeyDerBase64, "base64"));
-  return record.deviceId === `device-${sha256Hex(bytes).slice(0, 32)}`;
-}

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hubTurnRunId } from "../../shared/hubOps";
-import { turnOf } from "./operations";
+import type { TimelineEvent } from "../protocol/timeline";
+import { isUnmade, type NewEntry, type OfKind, type QueueEntry } from "./entry";
+import { handlesOf, messageOf, uploadFiles } from "./message";
+import { sendMessage, startChat, turnOf } from "./operations";
 
 const members = [{ id: "p-1" }, { id: "p-1-2" }];
 
@@ -11,4 +14,34 @@ test("a turn is known by its row, or by the name of its run", () => {
   assert.deepEqual(turnOf({ runId }, members), turn);
   assert.deepEqual(turnOf({ runId: "own", sourceMessageId: "m2", participantId: "p-1" }, members), { runId: "turn-own", rowRunId: "own", messageId: "m2", participantId: "p-1" });
   assert.equal(turnOf({ runId: "own" }, members), undefined);
+});
+
+test("a message that names nobody goes to whom she heard last, not to one who ended without a word", () => {
+  const drew = { id: "p-1", handle: "drew", mentionHandle: "drew", displayName: "@drew", roleLabel: "", kind: "claude-code" as const };
+  const said = (participantId: string, more: Partial<TimelineEvent>): TimelineEvent => ({ id: participantId, role: "participant", content: "", status: "done", createdAt: "", participantId, ...more });
+  const chat = { id: "c", members: [drew, { ...drew, id: "p-2", handle: "taylor" }] };
+  const [message] = sendMessage(chat, [said("p-1", { content: "Done." }), said("p-2", { hidden: true })], { content: "Go on" });
+  assert.deepEqual(message?.hubDelivery?.targets, ["p-1"]);
+});
+
+const withFile = (content: string, filename: string): OfKind<NewEntry, "message.created"> => ({
+  eventId: "e", conversationId: "c", createdAt: "", kind: "message.created", hubDelivery: { targets: ["p-1"], unknownHandles: [], resolved: true },
+  payload: { content, attachments: [{ kind: "file", dataBase64: "AA==", mimeType: "", filename }] }
+});
+
+test("a goal with a file stays a goal when its member is not known as it goes", () => {
+  const { metadata } = messageOf(withFile("/goal ship it", "plan.md"), handlesOf(undefined, ["p-1"]));
+  assert.ok(metadata?.nativeCommand);
+});
+
+test("a file the browser names no type for has the one of its name", async () => {
+  const server = { health: async () => ({ fileAttachmentsSupported: true }), upload: async () => ({}) } as unknown as Parameters<typeof uploadFiles>[0];
+  assert.equal((await uploadFiles(server, withFile("", "plan.md"))).fileAttachments[0]?.mimeType, "text/markdown");
+});
+
+test("a chat the server refused to make is not there to be read", () => {
+  const [create] = startChat({ title: "New", participants: [] });
+  const entries = (status: QueueEntry["status"]) => [{ ...create, status }] as QueueEntry[];
+  const { conversationId } = create ?? assert.fail();
+  assert.deepEqual([isUnmade(entries("refused"), conversationId), isUnmade(entries("acked"), conversationId)], [true, false]);
 });

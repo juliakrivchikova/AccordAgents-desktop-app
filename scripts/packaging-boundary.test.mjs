@@ -275,7 +275,7 @@ for (const platform of ["darwin", "win32"]) {
         ".env.local", ".env.production", "future-local-folder/private.txt",
         "dist-backup/chat.sqlite3", "node_modules-backup/data", "package.json.bak",
         "docs/example.md", "assets/icon.icns", "src/main/main.ts",
-        "dist/renderer-tests/example.js", "dist/main/main/services/chat.test.js",
+        "dist/renderer-tests/example.js", "dist/main/main/services/chat.test.js", "dist/phone/index.html",
         "dist/main-bundle/main/main.js", "dist/main-bundle-sourcemaps/main/main.js.map"
       ];
       const nodePty = [

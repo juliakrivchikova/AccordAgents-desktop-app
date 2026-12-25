@@ -28,11 +28,17 @@ const withPicture = (id: string): QueueEntry => {
   return { ...message, kind: "message.created", payload: { content: "x", attachments: [{ dataBase64: "AA==", mimeType: "image/png" }] } };
 };
 
+const answerTo = (id: string, approve: boolean): QueueEntry => {
+  const payload = { cardId: "card", cardKind: "permission" as const, answer: { approve }, label: "" };
+  return { ...entry(id), kind: "card.answer", payload, op: { opId: id, conversationId: "chat", kind: "card.answer", cardId: "card", answer: payload.answer } };
+};
+
 type Answer = (op: HubOp) => HubOpResult | Error;
 const take: Answer = (op) => ({ opId: op.opId, status: "accepted", seq: 1 });
 const range = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, index) => String(from + index));
 
-const CASES: Array<{ name: string; entries: QueueEntry[]; answer?: Answer; requests: string[][]; left?: Record<string, QueueEntry["status"]> }> = [
+type Meanwhile = (entries: QueueEntry[]) => QueueEntry[];
+const CASES: Array<{ name: string; entries: QueueEntry[]; answer?: Answer; whileUploading?: Meanwhile; requests: string[][]; left?: Record<string, QueueEntry["status"]> }> = [
   { name: "no more than 50 in a request", entries: range(1, 51).map((id) => entry(id)), requests: [range(1, 50), ["51"]] },
   { name: "no more than 8 MB in a request", entries: ["1", "2", "3"].map((id) => entry(id, { bytes: 3.9 * MEGABYTE })), requests: [["1", "2"], ["3"]] },
   { name: "one over 4 MB is refused here, the others go", entries: [entry("1"), entry("2", { bytes: 4 * MEGABYTE }), entry("3")], requests: [["1", "3"]], left: { 2: "refused" } },
@@ -45,6 +51,10 @@ const CASES: Array<{ name: string; entries: QueueEntry[]; answer?: Answer; reque
   { name: "a chat that is not made takes along all she did in it", entries: [start("1"), entry("2", { dependsOn: "1" }), entry("3")], requests: [["1"]],
     left: { 1: "refused", 2: "refused", 3: "refused" }, answer: (op) => ({ opId: op.opId, status: "rejected", reason: "No." }) },
   { name: "files go up only after what was ready before them", entries: [entry("1"), withPicture("2"), entry("3")], requests: [["1"], ["a file"], ["2", "3"]] },
+  { name: "a message taken back while its picture goes up is not sent", entries: [withPicture("1"), entry("2")], requests: [["a file"], ["2"]],
+    whileUploading: (entries) => entries.filter((item) => item.eventId !== "1") },
+  { name: "nor an answer she replaced while an earlier picture goes up", entries: [withPicture("1"), answerTo("2", true)], requests: [["a file"], ["1"], ["3"]], left: { 2: "superseded" },
+    whileUploading: (entries) => [...entries.map((item): QueueEntry => item.eventId === "2" ? { ...item, status: "superseded" } : item), answerTo("3", false)] },
   { name: "nothing written for another server", entries: [entry("1", { hubServer: "hers" }), entry("2")], requests: [["2"]], left: { 1: "refused" } },
   { name: "Send now goes the older way to a server that does not know it", requests: [["1"], ["1"]],
     entries: [{ ...entry("1"), op: { opId: "1", conversationId: "chat", kind: "turn.sendNow", runId: "turn-u1-p", messageId: "u1", participantId: "p" } }],
@@ -53,7 +63,7 @@ const CASES: Array<{ name: string; entries: QueueEntry[]; answer?: Answer; reque
     left: Object.fromEntries(range(1, 51).map((id) => [id, "queued"])), answer: () => new HubAnswerError(503, "") }
 ];
 
-const send = async (entries: QueueEntry[], answer: Answer, isStopped: (sent: string[][]) => boolean = () => false) => {
+const send = async (entries: QueueEntry[], answer: Answer, isStopped: (sent: string[][]) => boolean = () => false, whileUploading: Meanwhile = (all) => all) => {
   let kept = entries;
   const sent: string[][] = [];
   await sendOwed({
@@ -74,6 +84,7 @@ const send = async (entries: QueueEntry[], answer: Answer, isStopped: (sent: str
       },
       upload: async () => {
         sent.push(["a file"]);
+        kept = whileUploading(kept);
         return { type: "device.event.blob", blobHash: "sha256:0", byteLength: 1, fragments: 1 };
       },
       health: async () => assert.fail("only for a file that is no picture")
@@ -82,8 +93,8 @@ const send = async (entries: QueueEntry[], answer: Answer, isStopped: (sent: str
   return { sent, left: Object.fromEntries(kept.filter((item) => item.status !== "acked").map((item) => [item.eventId, item.status])) };
 };
 
-for (const { name, entries, answer = take, requests, left = {} } of CASES) {
-  test(name, async () => assert.deepEqual(await send(entries, answer), { sent: requests, left }));
+for (const { name, entries, answer = take, whileUploading, requests, left = {} } of CASES) {
+  test(name, async () => assert.deepEqual(await send(entries, answer, undefined, whileUploading), { sent: requests, left }));
 }
 
 test("once stopped, no further request goes", async () => {

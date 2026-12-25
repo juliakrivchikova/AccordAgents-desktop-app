@@ -5,6 +5,7 @@ import type { LocalStore } from "../storage/local";
 import { createStore, type ReadableStore } from "../data/store";
 import { actorIn, namesIn } from "../view/names";
 import { isOwed, type EntryKind, type NewEntry, type QueueEntry } from "./entry";
+import { isPicture } from "./message";
 
 /** The log keeps so many, the newest. */
 export const KEPT_FAILURES = 200;
@@ -35,11 +36,14 @@ export interface SendFailure {
 export interface SendLog {
   /** The newest first, by the first try of each. */
   failures: ReadableStore<readonly SendFailure[]>;
-  note(entry: NewEntry, failure: Pick<SendFailure, "cause" | "reason" | "attempt" | "notStarted">): void;
+  note(what: NewEntry | Unqueued, failure: Pick<SendFailure, "cause" | "reason" | "attempt" | "notStarted">): void;
   /** The log is before her: the header points at it no more, unless something still waits. */
   markSeen(): void;
   seenAt: ReadableStore<string>;
 }
+
+/** What did not come to an entry: a Stop whose turn the phone cannot name, a chat that could not be started. `text`: what it was, short. */
+export type Unqueued = Pick<SendFailure, "kind" | "conversationId" | "text">;
 
 type ChatOf = (conversationId: string) => Chat | undefined;
 
@@ -51,13 +55,14 @@ export const createSendLog = (deps: { database: Database; local: LocalStore; cha
     failures,
     seenAt,
     load: async () => failures.set((await deps.database.read(["sendFailures"], (transaction) => transaction.all("sendFailures"))).reduce(withTry, [])),
-    note: (entry, failure) => {
-      const chat = deps.chatOf(entry.conversationId);
-      const text = textOf(entry, chat);
+    note: (what, failure) => {
+      const { kind, conversationId } = what;
+      const chat = deps.chatOf(conversationId);
+      const text = "text" in what ? what.text : textOf(what, chat);
       const record: SendFailure = {
-        entryId: entry.eventId,
-        kind: entry.kind,
-        conversationId: entry.conversationId,
+        ...("eventId" in what ? { entryId: what.eventId } : {}),
+        kind,
+        conversationId,
         ...(chat?.title ? { chatTitle: chat.title } : {}),
         text: text.length > TEXT_MAX_CHARS ? `${text.slice(0, TEXT_MAX_CHARS - 1)}…` : text,
         ...failure,
@@ -106,7 +111,7 @@ const textOf = (entry: NewEntry, chat: ReturnType<ChatOf>): string => {
     case "message.created": {
       const words = entry.payload.content.replace(/\s+/g, " ").trim();
       if (words) return words;
-      return entry.payload.attachments?.some((file) => file.kind === "file") ? "An attachment" : "A picture";
+      return entry.payload.attachments?.every(isPicture) ? "A picture" : "An attachment";
     }
     case "message.system":
       return entry.payload.message.content;

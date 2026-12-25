@@ -7,7 +7,7 @@ import { memberOf, type Chat, type Member } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
 import { answerOf, type CardAnswer } from "./card-answer";
 import type { Act, NewEntry, OfKind, Payloads, TurnName } from "./entry";
-import { deliveryOf, messageOf, type UploadedFiles } from "./message";
+import { deliveryOf, handlesOf, messageOf, type UploadedFiles } from "./message";
 
 /*
  * Everything she can do to a chat, one builder each: give what it returns to
@@ -19,11 +19,11 @@ import { deliveryOf, messageOf, type UploadedFiles } from "./message";
 export const sendMessage = (
   chat: Pick<Chat, "id" | "members" | "mainSessionParticipantId">,
   events: readonly TimelineEvent[],
-  payload: Payloads["message.created"]
+  said: Payloads["message.created"]
 ): NewEntry[] => {
+  const payload = said.attachments ? { ...said, attachments: said.attachments.map((file) => ({ id: crypto.randomUUID(), ...file })) } : said;
   const delivery = deliveryOf(chat, events, payload);
-  const handles = (chat.members ?? []).filter((member) => delivery.targets.includes(member.id)).map((member) => member.handle);
-  const message = written({ kind: "message.created", payload }, chat.id, { hubDelivery: delivery }, handles);
+  const message = written({ kind: "message.created", payload }, chat.id, { hubDelivery: delivery }, handlesOf(chat.members, delivery.targets));
   return [message, ...delivery.unknownHandles.map((handle) => systemLine(chat.id, `No member named @${handle}.`, message, {
     threadId: message.eventId,
     parentMessageId: message.eventId,

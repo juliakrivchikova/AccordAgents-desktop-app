@@ -10,13 +10,12 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rm } from "node:fs/promises";
+import { cp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
-import { attachApp, launchChrome, member, openChat, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+import { attachApp, freePort, launchChrome, member, mobileRoot, openChat, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
 
-const SITE_PORT = 8471;
-const CDP_PORT = 9621;
+const CDP_PORT = await freePort();
 const MAIN = member("main", { id: "p-main", roleConfigId: "main-session" });
 const DREW = member("drew");
 const TAYLOR = member("taylor");
@@ -134,18 +133,20 @@ async function leaveOneOfEach(app) {
   await seen('#new-chat-members-button');
   await app.waitFor(`document.getElementById("new-chat-start").disabled === false || document.getElementById("new-chat-input").offsetParent !== null`, "New chat is open");
   await type("new-chat-input", "start with the login page");
-  await app.waitFor(`(document.getElementById("new-chat-start").click(), AccordAgentsMobile.listOutboxEntries().then((entries) => entries.some((entry) => entry.kind === "conversation.create")))`, "the new chat is kept");
+  await app.waitFor(`!document.getElementById("new-chat-start").disabled`, "she can start it");
+  await click("#new-chat-start");
+  await queued("conversation.create");
 }
 
 test("what today's app left waiting reaches the server once, and the chats are read, followed and shown", { timeout: 240_000 }, async (t) => {
   const hub = await startMobileHub();
   const harness = await build({ entryPoints: [path.resolve(import.meta.dirname, "../src/mobile/page/harness.test-helpers.ts")], bundle: true, format: "iife", target: "es2022", write: false });
-  const pages = { "/harness.html": ["text/html", "<!doctype html><title>AccordAgents</title><script src=\"/harness.js\"></script>"], "/harness.js": ["text/javascript", harness.outputFiles[0].text] };
-  const site = await serveMobileShell({ port: SITE_PORT, hubOrigins: [hub.base], intercept: (_req, res, url) => {
-    const page = pages[url.pathname];
-    if (page) res.writeHead(200, { "content-type": page[0] }).end(page[1]);
-    return Boolean(page);
-  } });
+  // Beside today's app, and so under the policy the site sends with every page.
+  const pages = await tempProfile("aa-phone-site-");
+  await cp(mobileRoot, pages, { recursive: true });
+  await writeFile(path.join(pages, "harness.html"), "<!doctype html><title>AccordAgents</title><script src=\"/harness.js\"></script>");
+  await writeFile(path.join(pages, "harness.js"), harness.outputFiles[0].text);
+  const site = await serveMobileShell({ hubOrigins: [hub.base], root: () => pages });
   const profile = await tempProfile("aa-phone-data-");
   const chrome = launchChrome({ port: CDP_PORT, profile, url: `${site.origin}/` });
   let app;
@@ -154,7 +155,7 @@ test("what today's app left waiting reaches the server once, and the chats are r
     chrome.kill("SIGKILL");
     await site.close();
     await hub.close();
-    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    for (const folder of [profile, pages]) await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
   const go = async (address, ready) => {
     await app.send("Page.navigate", { url: `${site.origin}${address}` });
@@ -199,12 +200,18 @@ test("what today's app left waiting reaches the server once, and the chats are r
     await app.evaluate("phone.queue.send()");
     await app.waitFor(`phone.queue.state.get().entries.every((entry) => entry.status !== "queued")`, "everything is answered", 30_000);
     assert.deepEqual((await entries()).filter((entry) => entry.status !== "acked").map((entry) => [entry.kind, entry.lastError]), []);
-    const arrived = hub.opsRequests.flatMap((request) => request.ops.map((op) => op.opId));
-    assert.deepEqual(arrived.sort(), left.map((entry) => entry.eventId).sort());
+    // In each chat in the order she did it, and a Send now as one: an older name of it would stop the turn.
+    const byChat = (one, other) => one[0].localeCompare(other[0]);
+    const arrived = hub.opsRequests.flatMap((request) => request.ops.map((op) => [op.conversationId, op.opId, op.kind === "turn.sendNow"]));
+    const did = left.sort((one, other) => one.order - other.order).map((entry) => [entry.conversationId, entry.eventId, entry.payload.sendNow === true]);
+    assert.deepEqual(arrived.sort(byChat), did.sort(byChat));
     const { messages } = await hub.storage.getConversation("conv-team");
     const sent = messages.find((message) => message.content === "@taylor and @nobody look at this");
     assert.deepEqual([sent.metadata.deliveryTargets, sent.metadata.imageAttachments.length], [[TAYLOR.id], 1]);
-    await until("her message is on the page and not twice", async () => (await rows()).filter((row) => row.id === sent.id && !row.sending).length === 1);
+    await until("her message is on the page and not twice", async () => {
+      const mine = (await rows()).filter((row) => row.id === sent.id);
+      return mine.length === 1 && !mine[0].sending;
+    });
   });
 
   await t.test("a page is read, the feed brings what changes, an answer shows as it is written", async () => {

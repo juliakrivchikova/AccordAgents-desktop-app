@@ -2,7 +2,8 @@ import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { failureOf, type Failure } from "../protocol/failures";
 import { createServer, type Server } from "../protocol/server";
-import { isOwed, startOf } from "../queue/entry";
+import { isUnmade, startOf } from "../queue/entry";
+import { handlesOf } from "../queue/message";
 import { createQueue, type Queue } from "../queue/queue";
 import { createSendLog, type SendLog } from "../queue/send-log";
 import { openDatabase, writeMeta } from "../storage/database";
@@ -53,7 +54,7 @@ export interface Phone {
   machineStarts: Omit<MachineStarts, "start">;
   folds: Folds;
   live: Live;
-  /** False while nothing the phone tries reaches the server. */
+  /** False while the server is not reached, and from a send that did not reach it until one does. */
   connected: Sync["connected"];
   outdated: Sync["outdated"];
   unread: Unread;
@@ -82,6 +83,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   const pairing = readPairing(local);
   if (!pairing) return undefined;
   const database = openDatabase(indexedDB, ["outbox", "meta", "sendFailures", "pages", "drafts"]);
+  const openedAt = new Date().toISOString();
   let isOver = false;
   const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database), onLost, isOver: () => isOver });
   const isVisible = (): boolean => document.visibilityState !== "hidden";
@@ -95,7 +97,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     isVisible,
     log: sendLog,
     hubServer: serverName(pairing),
-    handlesOf: (conversationId, ids) => (chatOf(conversationId)?.members ?? []).filter((member) => ids.includes(member.id)).map((member) => member.handle)
+    handlesOf: (conversationId, ids) => handlesOf(chatOf(conversationId)?.members, ids)
   });
   let isOpenInFront = true;
   const unread = createUnread({
@@ -113,10 +115,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     database,
     local,
     isVisible,
-    isUnsent: (conversationId) => {
-      const start = startOf(entries(), conversationId);
-      return start !== undefined && isOwed(start);
-    },
+    isUnsent: (conversationId) => isUnmade(entries(), conversationId),
     onList: (previous, next) => {
       unread.noteList(previous, next);
       // The worker names a chat in its notifications by these.
@@ -126,7 +125,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   });
   const live = createLive({ server, isVisible, openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
   const alerts = createAlerts(server);
-  const chats = derive([data.list, data.opened, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries()).map((one) => {
+  const chats = derive([data.list, data.opened, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries(), openedAt).map((one) => {
     const page = data.opened.get()[one.id]?.page;
     return {
       ...one,
@@ -137,7 +136,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   const chat = derive([data.openId, data.opened, chats, queue.state], () => chatOf(data.openId.get() ?? ""));
   const rows = derive([data.openId, data.opened, live.answers, queue.state, alerts.closed], () => {
     const id = data.openId.get() ?? "";
-    return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries()), alerts.closed.get());
+    return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries(), openedAt), alerts.closed.get());
   });
   const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
   const heardCards = (chatId: string): HeardCards | undefined => cardsOf(chatId, data.list.get(), data.opened.get()[chatId]?.page);
@@ -155,14 +154,13 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   const queueEdit = createStore<QueueEdit | undefined>(undefined);
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
-  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), account.start(), data.stop, queue.stop];
+  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, openedAt, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), account.start(), data.stop, queue.stop];
   // What she typed for a card goes with the card, in whichever chat it was asked.
-  const startedAt = new Date().toISOString();
   const dropDoneDrafts = (): void => {
     for (const [place, draft] of Object.entries(drafts.all.get())) {
       const heard = draft?.chatId === undefined ? undefined : heardCards(draft.chatId);
       // What was kept from the last time may be older than the card.
-      if (heard?.askedAt && heard.askedAt >= startedAt && isDone(place.slice("card:".length), heard.cards, entries())) drafts.clear(place as DraftPlace);
+      if (heard?.askedAt && heard.askedAt >= openedAt && isDone(place.slice("card:".length), heard.cards, entries())) drafts.clear(place as DraftPlace);
     }
   };
   stops.push(data.list.subscribe(dropDoneDrafts), data.opened.subscribe(dropDoneDrafts));

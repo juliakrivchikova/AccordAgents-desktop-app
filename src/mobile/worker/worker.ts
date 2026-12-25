@@ -61,7 +61,8 @@ const openFrom = async (data: NotificationData | undefined): Promise<void> => {
     const message: WorkerMessage = data?.action === "machine"
       ? { type: "accord-open-machine-starts" }
       : { type: "accord-open-chat", conversationId, messageId, threadRootId };
-    (await page.focus()).postMessage(message);
+    // Not every system gives the window it brought forward.
+    (await page.focus().catch(() => undefined) ?? page).postMessage(message);
     return;
   }
   const query = new URLSearchParams(conversationId

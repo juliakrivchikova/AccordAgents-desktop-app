@@ -51,7 +51,7 @@ test("a member her message waits for has not started, does not run, and is not w
 
 test("a message on its way can be stopped before the server has heard of it", () => {
   const [sent] = kept(sendMessage(TEAM, [], { content: "@lead go" }).map((entry) => ({ ...entry, createdAt: at(39) })), "queued");
-  const rows = rowsOf("c", undefined, undefined, [sent!]);
+  const rows = rowsOf("c", undefined, undefined, [sent!], at(0));
   assert.equal(rowOf(read(TEAM, rows, [sent!]), "lead").status, "asked");
   assert.deepEqual(stopOf({ chat: TEAM, rows, cards: [], entries: [sent!] }, "p-lead", NOW)?.turns, [{ runId: `turn-${sent!.eventId}-p-lead`, messageId: sent!.eventId, participantId: "p-lead" }]);
 });

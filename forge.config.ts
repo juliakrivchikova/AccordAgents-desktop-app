@@ -181,6 +181,7 @@ const config = {
       // outside the app (postPackage below).
       /^\/dist\/main-bundle(?:-sourcemaps)?(?:\/|$)/,
       /^\/dist\/gemini-mcp-proxy(?:\/|$)/,
+      /^\/dist\/phone(?:-tests)?(?:\/|$)/,
       /^\/dist\/renderer-tests(?:-|\/|$)/,
       /^\/dist\/codex-approval-renderer-test(?:\/|$)/,
       /^\/dist\/.*\.d\.ts$/,

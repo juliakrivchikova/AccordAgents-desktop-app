@@ -53,23 +53,18 @@ export const createDrafts = (database: Database): Drafts & { load(): Promise<voi
   const write = async (): Promise<void> => {
     if (writing) return;
     writing = true;
-    try {
-      while (unwritten.size > 0) {
-        const places = [...unwritten];
-        unwritten.clear();
-        await database.write(["drafts"], (transaction) => {
-          for (const place of places) {
-            const { files: _files, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
-            if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
-            else transaction.remove("drafts", place);
-          }
-        });
-      }
-    } catch (error) {
-      console.warn("A draft was not kept on this phone.", error);
-    } finally {
-      writing = false;
+    while (unwritten.size > 0) {
+      const places = [...unwritten];
+      unwritten.clear();
+      await database.write(["drafts"], (transaction) => {
+        for (const place of places) {
+          const { files: _files, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
+          if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
+          else transaction.remove("drafts", place);
+        }
+      }).catch((error: unknown) => console.warn("A draft was not kept on this phone.", error));
     }
+    writing = false;
   };
   const set = (place: DraftPlace, draft: Draft | undefined): void => {
     all.set({ ...all.get(), [place]: draft });

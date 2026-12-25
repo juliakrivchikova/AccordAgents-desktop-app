@@ -58,6 +58,8 @@ const answerTo = (cardId: string, entries: readonly QueueEntry[]): OfKind<QueueE
     .filter(({ payload, status }) => payload.cardId === cardId && status !== "superseded")
     .sort((left, right) => left.order - right.order).at(-1);
 
+const saidIn = ({ payload }: OfKind<QueueEntry, "card.answer">): string => payload.label ?? "sent";
+
 export const standingOf = (card: Card, entries: readonly QueueEntry[], now: number): Standing => {
   if (card.status === "answered") return card.waiting ? { kind: "waiting", words: card.outcome ?? "" } : { kind: "over" };
   const answer = answerTo(card.id, entries);
@@ -67,7 +69,7 @@ export const standingOf = (card: Card, entries: readonly QueueEntry[], now: numb
   if (refusal) return { kind: "open", failure: refusal.reason || NOT_ACCEPTED };
   if (answer.status === "refused") return { kind: "open", failure: answer.lastError ? `Not taken by your server: ${answer.lastError} ${AGAIN}` : NOT_ACCEPTED };
   const isLate = isOwed(answer) ? now - Date.parse(answer.createdAt) >= OWED_MS : now - Date.parse(answer.updatedAt) >= TAKEN_MS;
-  return isLate ? { kind: "open", failure: `Answer sent, but not applied yet. ${AGAIN}` } : { kind: "sent", answer: answer.payload.label };
+  return isLate ? { kind: "open", failure: `Answer sent, but not applied yet. ${AGAIN}` } : { kind: "sent", answer: saidIn(answer) };
 };
 
 const AGAIN = "You can answer again.";
@@ -79,7 +81,7 @@ export const standingAs = (id: string, cards: readonly Card[], entries: readonly
   if (card) return standingOf(card, entries, now);
   const answer = answerTo(id, entries);
   if (!answer || answer.status === "refused") return { kind: "gone" };
-  return { kind: isOwed(answer) ? "sent" : "gone", answer: answer.payload.label };
+  return { kind: isOwed(answer) ? "sent" : "gone", answer: saidIn(answer) };
 };
 
 /** Whether what she typed for a card can go: it is used, or the server names it no more. Until her own answer is applied it can be refused, and the card asks again, after a moment in which nothing names it. */

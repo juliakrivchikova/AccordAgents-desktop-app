@@ -107,3 +107,14 @@ for (const { name, error, tries } of [
   queue.stop();
   assert.equal(requests.length, tries);
 });
+
+test("and asks nothing more, however often she returns", async () => {
+  const { queue, requests } = open(() => Promise.reject(new HubAnswerError(401, `{"error":"This device is not on the hub's roster."}`)));
+  await queue.add(pinChat("chat", true));
+  // Also while the request that brings the word is on its way.
+  queue.send();
+  await settled();
+  queue.send();
+  await settled();
+  assert.equal(requests.length, 1);
+});

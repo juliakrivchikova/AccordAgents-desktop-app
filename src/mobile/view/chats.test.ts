@@ -4,7 +4,8 @@ import { mobileSnippet } from "../../shared/mobileChatRow";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
-import { filterChats, listChats, previewOf, searchChats, sectionsOf, signalOf } from "./chats";
+import { pinChat, sendMessage, startChat } from "../queue/operations";
+import { chatsOnScreen, filterChats, listChats, previewOf, searchChats, sectionsOf, signalOf } from "./chats";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
 const chat = (id: string, more: Partial<Chat> = {}): Chat => ({ id, title: id, group: "site", snippet: "Done.", updatedAt: at(1), running: false, participants: [], ...more });
@@ -79,4 +80,25 @@ test("a search looks through titles, projects and last words, and names a pinned
   assert.deepEqual([found(" RELEASE "), found("api"), found("taylor"), found("nothing")], [["site Release", "site Cart"], ["api Login"], ["api Login"], []]);
   const worded = list([chat("c", { ...sessions, who: "drew:", snippet: "Which one? user choice: - SQLite" })]);
   assert.deepEqual(["drew", "sqlite"].map((query) => searchChats(worded, query).length), [1, 1], "also by what its row does not show");
+});
+
+const site: Chat = { id: "c", title: "Site", group: "", snippet: "", updatedAt: at(1), running: false, participants: [] };
+const read = (askedAt?: string) => ({ chats: [site], load: { state: "idle" as const }, ...(askedAt ? { askedAt } : {}) });
+let order = 0;
+const queued = (entries: ReturnType<typeof startChat>, status: QueueEntry["status"], minute: number): QueueEntry[] =>
+  entries.map((entry) => ({ ...entry, createdAt: at(minute), updatedAt: at(minute), order: ++order, status, attempts: 0, hub: true, ops: 3 }));
+
+test("chats started here stand first, the newest on top, each with the words it began with, however the queue lies", () => {
+  const one = queued(startChat({ title: "One", participants: [] }, { content: "first" }), "queued", 5);
+  const id = one[0]?.conversationId ?? "";
+  const more = queued(sendMessage({ id, members: [] }, [], { content: "and more" }), "queued", 6);
+  const two = queued(startChat({ title: "Two", participants: [] }, { content: "second" }), "queued", 7);
+  const shown = chatsOnScreen(read(at(2)), [...more, ...one, ...two], at(0)).map(({ title, snippet }) => [title, snippet]);
+  assert.deepEqual(shown, [["Two", "second"], ["One", "first"], ["Site", ""]]);
+});
+
+test("a list of an unknown time is not changed by what the server took in an earlier visit", () => {
+  const pin = queued(pinChat("c", true), "acked", 5);
+  const pinned = (openedAt: string) => chatsOnScreen(read(), pin, openedAt)[0]?.pinned;
+  assert.deepEqual([pinned(at(6)), pinned(at(4))], [undefined, true]);
 });

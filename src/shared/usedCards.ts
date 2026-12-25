@@ -3,9 +3,6 @@ import type { ChatChoiceOption, ChatPendingChoice, ChatUserQuestionAnswers, Chat
 // A used card is one line (the User, 2026-11-16): what was asked, then who
 // asked and how it ended. The desktop and the phone say the same words.
 
-/** What an answer in her own words names in place of one of a choice's options. */
-export const CHAT_CUSTOM_CHOICE_OPTION_ID = "__custom__";
-
 export interface ChoiceOutcome {
   /** The option she picked, her own answer, or that nothing was sent. */
   text: string;

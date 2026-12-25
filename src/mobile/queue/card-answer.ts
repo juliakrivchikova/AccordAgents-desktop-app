@@ -1,6 +1,5 @@
 import { compactionAnswerForChat } from "../../shared/compactionCard";
-import type { ChatUserQuestionAnswers } from "../../shared/types";
-import { CHAT_CUSTOM_CHOICE_OPTION_ID } from "../../shared/usedCards";
+import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatUserQuestionAnswers } from "../../shared/types";
 import type { Card } from "../protocol/cards";
 import type { Payloads } from "./entry";
 
@@ -23,16 +22,14 @@ export type CardAnswer =
 type OptionAnswer = Extract<CardAnswer, { option: string }>;
 
 /** Her answer as the server takes it, and how it reads on the folded card and in the send log. */
-export const answerOf = (card: Card, given: CardAnswer): Pick<Payloads["card.answer"], "answer" | "label"> =>
+export const answerOf = (card: Card, given: CardAnswer): Required<Pick<Payloads["card.answer"], "answer" | "label">> =>
   ({ answer: card.kind === "choice" ? choiceAnswer(given) : permissionAnswer(card, given), label: labelOf(card, given) });
 
 const choiceAnswer = (given: CardAnswer): Record<string, unknown> => {
   if ("cancel" in given) return { cancel: true };
   if ("questionAnswers" in given) throw new Error("A choice has no questions to answer.");
-  return {
-    ...("option" in given ? { selectedOptionId: given.option } : { selectedOptionId: CHAT_CUSTOM_CHOICE_OPTION_ID, customAnswer: given.custom }),
-    ...(given.note === undefined ? {} : { note: given.note })
-  };
+  const picked = "option" in given ? { selectedOptionId: given.option } : { selectedOptionId: CHAT_CUSTOM_CHOICE_OPTION_ID, customAnswer: given.custom };
+  return { ...picked, ...(given.note === undefined ? {} : { note: given.note }) };
 };
 
 const permissionAnswer = (card: Card, given: CardAnswer): Record<string, unknown> => {

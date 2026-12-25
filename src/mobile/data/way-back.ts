@@ -12,8 +12,8 @@ const OUTCOME_MAX_CHARS = 200;
  * and writes them only so that after a way back an answered card is not open
  * again, and a chat the server has not made yet is in the list. Returns how to stop.
  */
-export const keepWayBack = (deps: { local: LocalStore; deviceId: string; list: ReadableStore<ChatList>; queue: ReadableStore<{ entries: readonly QueueEntry[] }> }): (() => void) => {
-  const marks = derive([deps.list, deps.queue], () => marksOf(deps.list.get(), deps.queue.get().entries, deps.deviceId));
+export const keepWayBack = (deps: { local: LocalStore; deviceId: string; openedAt: string; list: ReadableStore<ChatList>; queue: ReadableStore<{ entries: readonly QueueEntry[] }> }): (() => void) => {
+  const marks = derive([deps.list, deps.queue], () => marksOf(deps.list.get(), deps.queue.get().entries, deps));
   let written: Partial<WayBackMarks> = {};
   const write = (): void => {
     const next = marks.get();
@@ -26,12 +26,12 @@ export const keepWayBack = (deps: { local: LocalStore; deviceId: string; list: R
   return marks.subscribe(write);
 };
 
-const marksOf = (list: ChatList, entries: readonly QueueEntry[], deviceId: string): WayBackMarks => {
+const marksOf = (list: ChatList, entries: readonly QueueEntry[], { deviceId, openedAt }: { deviceId: string; openedAt: string }): WayBackMarks => {
   const answers = entries.filter((entry) => isKind(entry, "card.answer")).filter((entry) => entry.status !== "superseded").sort((left, right) => left.order - right.order);
   return {
     answeredCards: Object.fromEntries(answers.map(({ eventId, createdAt, payload: { cardId, label } }) =>
-      [cardId, { at: createdAt, eventId, operationId: eventId, outcome: label.length > OUTCOME_MAX_CHARS ? `${label.slice(0, OUTCOME_MAX_CHARS - 1)}…` : label }])),
-    startedChats: startedChats(list, entries).map((chat) => ({ ...chat, startedHere: true as const, deviceId })),
+      [cardId, { at: createdAt, eventId, operationId: eventId, ...(label ? { outcome: label.length > OUTCOME_MAX_CHARS ? `${label.slice(0, OUTCOME_MAX_CHARS - 1)}…` : label } : {}) }])),
+    startedChats: startedChats(list, entries, openedAt).map((chat) => ({ ...chat, startedHere: true as const, deviceId })),
     ownChats: entries.filter((entry) => entry.kind === "conversation.create" && entry.status !== "refused").map((entry) => entry.conversationId)
   };
 };

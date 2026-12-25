@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HubAnswerError, HubUnreachableError } from "../../shared/hubDeviceClient";
+import { createHubDeviceIdentity, HubAnswerError, HubUnreachableError } from "../../shared/hubDeviceClient";
 import { AnswerError, failureOf, LostKeyError, worthAnotherTry, type Failure } from "./failures";
+import { createServer } from "./server";
 
 const CASES: Array<{ name: string; error: unknown; cause: Failure["cause"]; again: boolean; reason?: string }> = [
   { name: "a chat the server does not have", error: new HubAnswerError(404, `{"ok":false,"error":"chat_not_found"}`), cause: "no-chat", again: false },
@@ -19,4 +20,31 @@ for (const { name, error, cause, again, reason } of CASES) test(name, () => {
   const failure = failureOf(error);
   assert.deepEqual([failure.cause, worthAnotherTry(failure)], [cause, again]);
   if (reason) assert.equal(failure.reason, reason);
+});
+
+for (const { name, body } of [
+  { name: "a connection that drops while the answer comes is asked again", body: new ReadableStream({ start: (stream) => stream.error(new TypeError("network error")) }) },
+  { name: "so is a page that came in the place of the answer", body: "<!doctype html>" }
+]) test(name, async () => {
+  const server = createServer({ hubUrl: "https://hub.test", identity: async () => assert.fail("asked without a signature"), fetch: async () => new Response(body) });
+  const failure = failureOf(await server.health().catch((error: unknown) => error));
+  assert.deepEqual([failure.cause, worthAnotherTry(failure)], ["network", true]);
+});
+
+test("a picture is up only by the server's own word", async () => {
+  const identity = await createHubDeviceIdentity();
+  const server = createServer({ hubUrl: "https://hub.test", identity: async () => identity, fetch: async () => new Response("<!doctype html>") });
+  assert.equal(failureOf(await server.upload(new Uint8Array([1])).catch((error: unknown) => error)).cause, "network");
+});
+
+test("an app put away while its request is being signed leaves none with the server", async () => {
+  const identity = await createHubDeviceIdentity();
+  const away = new AbortController();
+  let sent: AbortSignal | null | undefined;
+  const server = createServer({ hubUrl: "https://hub.test", identity: async () => (away.abort(), identity), fetch: async (_url, init) => {
+    sent = init?.signal;
+    return Response.json({});
+  } });
+  await server.changes(away.signal).catch(() => undefined);
+  assert.equal(sent?.aborted, true);
 });

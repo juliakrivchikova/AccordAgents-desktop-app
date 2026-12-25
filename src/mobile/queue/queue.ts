@@ -62,6 +62,9 @@ export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; s
 
   const run = async (): Promise<void> => {
     clearTimeout(timer);
+    const last = state.get().failure;
+    // Nothing goes from a phone that has to be paired again, however often she returns to the app.
+    if (last && needsPairing(last)) return;
     if (sending) {
       sendAgain = true;
       return;
@@ -71,10 +74,10 @@ export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; s
     do {
       sendAgain = false;
       failure = await attempt();
-    } while (sendAgain);
+    } while (sendAgain && !(failure && needsPairing(failure)));
     sending = false;
     const { entries } = state.get();
-    state.set(failure ? { entries, failure } : { entries });
+    if (failure !== last) state.set(failure ? { entries, failure } : { entries });
     if (stopped || !entries.some(isOwed) || (failure && needsPairing(failure))) return;
     pause = nextPause(pause);
     // An app in the background is not open: `send` tries as soon as it is back.

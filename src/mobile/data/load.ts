@@ -48,3 +48,12 @@ export const readInto = async <T>(read: Read<T>): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, pause));
   } while (read.load() === mine && read.isWanted());
 };
+
+/** The same, resolving with the first answer or failure: what is tried after it goes on by itself. */
+export const firstAnswer = <T>(read: Read<T>): Promise<void> => new Promise((resolve) => {
+  const show = (load: Load): void => {
+    read.show(load);
+    if (load.state !== "reading") resolve();
+  };
+  void readInto({ ...read, show }).then(resolve);
+});

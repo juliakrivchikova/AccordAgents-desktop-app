@@ -39,10 +39,6 @@ export const failureOf = (error: unknown): Failure => {
   if (error instanceof HubAnswerError) return refusalOf(error);
   if (error instanceof AnswerError) return { cause: "http", reason: error.message };
   if (error instanceof LostKeyError) return { cause: "unpaired", reason: LOST_KEY };
-  // The answer began and its rest did not come.
-  if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) {
-    return { cause: "timeout", reason: "Your server did not answer in time." };
-  }
   return { cause: "phone", reason: `This phone could not do it: ${error instanceof Error ? error.message : String(error)}` };
 };
 

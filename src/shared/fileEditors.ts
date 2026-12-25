@@ -62,7 +62,7 @@ export function isRepoFileOpenAction(value: unknown): value is RepoFileOpenActio
   return value === "panel" || isLocalFileOpenAction(value);
 }
 
-export function defaultRevealLabelForPlatform(platform: NodeJS.Platform): string {
+export function defaultRevealLabelForPlatform(platform: string): string {
   if (platform === "darwin") return "Reveal in Finder";
   if (platform === "win32") return "Show in File Explorer";
   return DEFAULT_REVEAL_LABEL;

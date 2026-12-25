@@ -420,25 +420,36 @@ export async function serveMobileShell({ port = 0, hubOrigins = [], intercept, r
     if (!policy || hubOrigins.length === 0) return headers;
     return { ...headers, "Content-Security-Policy": policy.replace(/connect-src ([^;]*)/, (_, value) => `connect-src ${value} ${hubOrigins.join(" ")}`) };
   };
+  const headers = new Map([[root(), loadMobileOriginHeaders(root())]]);
   const server = createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     if (intercept && await intercept(req, res, url)) return;
     const rel = url.pathname === "/" ? "/index.html" : url.pathname;
-    const file = path.join(root(), rel);
-    if (!file.startsWith(root())) {
+    const site = root();
+    const file = path.join(site, rel);
+    if (!file.startsWith(site)) {
       res.writeHead(403).end();
       return;
     }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream", ...widen(mobileOriginHeadersForPath(loadMobileOriginHeaders(root()), url.pathname)) });
+    const answer = async (status, name) => {
+      const body = await readFile(name);
+      res.writeHead(status, { "content-type": types[path.extname(name)] || "application/octet-stream", ...widen(mobileOriginHeadersForPath(headers.get(site), url.pathname)) });
       res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
+    };
+    if (!headers.has(site)) headers.set(site, loadMobileOriginHeaders(site));
+    // As the CDN does for a missing file: a build without a 404 page gets its own page back, as if it were the file.
+    await answer(200, file).catch(() => answer(404, path.join(site, "404.html"))).catch(() => answer(200, path.join(site, "index.html")));
   });
   const bound = await listen(server, port);
   return { server, origin: `http://127.0.0.1:${bound}`, port: bound, close: () => closeServer(server) };
+}
+
+/** A port nothing listens on, so that two worktrees can run the same test at once. */
+export async function freePort() {
+  const server = createServer();
+  const port = await listen(server, 0);
+  await closeServer(server);
+  return port;
 }
 
 /** Headless Chrome on its own profile and debugging port. */
