@@ -6,12 +6,14 @@
  * keyboard leaves.
  *
  * This is desktop Chrome with touch: the keyboard is a smaller visible part of
- * the page, and the swipe of iOS is the event it sends.
+ * the page, and the swipe of iOS is the event it sends. One that only an
+ * iPhone's engine gets wrong runs in Playwright's WebKit.
  */
 import assert from "node:assert/strict";
 import { cp, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import test, { after, before, beforeEach } from "node:test";
+import { webkit } from "playwright";
 import { build } from "vite";
 import { attachApp, launchChrome, serveMobileShell, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
 
@@ -324,4 +326,22 @@ test("a menu stays at its button when the phone is turned", async () => {
 test("the words of a link are copied with the rest", async () => {
   await openChat();
   assert.equal(await app.evaluate(`getSelection().selectAllChildren(document.querySelector("section:not([inert]) p")), getSelection().toString()`), "The numbers are in the July report, and the rest follows from them.");
+});
+
+test("a text that is replaced while it is read stays where it is, in an iPhone's engine", async () => {
+  const browser = await webkit.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
+    await page.goto(site.origin);
+    await page.getByRole("button", { name: "A document" }).click();
+    await page.getByText("Line 1 of version 1", { exact: true }).waitFor();
+    const text = page.locator("section:not(.invisible) .phone-scroll").last();
+    await text.evaluate((element) => { element.scrollTop = 400; });
+    await sleep(400);
+    await page.getByRole("button", { name: "New version" }).click();
+    await page.getByText("Line 1 of version 2", { exact: true }).waitFor();
+    assert.equal(await text.evaluate((element) => element.scrollTop), 400);
+  } finally {
+    await browser.close();
+  }
 });

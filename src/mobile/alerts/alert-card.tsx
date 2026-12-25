@@ -44,10 +44,12 @@ export const AlertState = ({ event: { urgentAlert: alert, participantLabel } }: 
   );
 };
 
-/** Its name and what happens now stay while a long message scrolls between them, unless the letters are too large for that. */
-const IN_SIGHT = "bg-ui-panel [@container_usable_(height>=15em)]:sticky";
-
-/** An alert that stands open: with a cross that closes it on every device, or while it waits above the composer with Got it. */
+/**
+ * An alert that stands open: with a cross that closes it on every device, or
+ * while it waits above the composer with Got it. There its name and what
+ * happens now stay while a long message scrolls between them, and while she
+ * types Got it shares a line with what happens: the message needs the room.
+ */
 export const AlertCard = ({ event }: { event: AlertEvent }): JSX.Element => {
   const { alerts } = usePhone();
   const alert = event.urgentAlert;
@@ -59,7 +61,7 @@ export const AlertCard = ({ event }: { event: AlertEvent }): JSX.Element => {
   const close = (): void => void alerts.close(alert);
   return (
     <section aria-label="Urgent alert" className={cn("overflow-clip rounded-ui-12 border bg-ui-panel", alarming ? "border-ui-danger" : "border-ui-border")}>
-      <div className={cn("flex min-h-11 items-center gap-2 px-3", awaits && `top-0 ${IN_SIGHT}`)}>
+      <div className={cn("flex min-h-11 items-center gap-2 px-3 py-1", awaits && "top-0 bg-ui-panel tall:sticky")}>
         <BellRingingIcon size={20} weight="fill" aria-hidden className={cn("shrink-0", alarming ? "text-ui-danger" : "text-ui-text-2")} />
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
           <h2 className={cn("text-heading", alarming && "text-ui-danger")}>Urgent alert</h2>
@@ -68,10 +70,10 @@ export const AlertCard = ({ event }: { event: AlertEvent }): JSX.Element => {
         {!awaits && <IconButton icon={XIcon} label="Close alert" busy={sending} className="-me-2" onClick={close} />}
       </div>
       <p dir="auto" className="whitespace-pre-wrap px-3 pb-2 text-body wrap-anywhere">{event.content}</p>
-      <div className={cn("flex flex-col gap-2 border-t border-ui-border-subtle px-3 pt-2 pb-3", awaits && `bottom-0 ${IN_SIGHT}`)}>
-        <AlertState event={event} />
-        {failure && <div className="wrap-anywhere"><StatusLine tone="danger">{failure}</StatusLine></div>}
-        {awaits && <Button variant="primary" className="w-full" busy={sending} onClick={close}>Got it</Button>}
+      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-ui-border-subtle px-3 pt-2 pb-3 keyboard:pb-2", awaits && "bottom-0 bg-ui-panel tall:sticky")}>
+        <div className="w-full keyboard:w-auto keyboard:flex-[1_1_10em]"><AlertState event={event} /></div>
+        {failure && <div className="w-full wrap-anywhere"><StatusLine tone="danger">{failure}</StatusLine></div>}
+        {awaits && <Button variant="primary" className="w-full keyboard:w-auto" busy={sending} onClick={close}>Got it</Button>}
       </div>
     </section>
   );

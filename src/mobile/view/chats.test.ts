@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mobileSnippet } from "../../shared/mobileChatRow";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
@@ -47,7 +48,9 @@ const PREVIEWS: Array<{ name: string; chat: Partial<Chat>; preview: { who?: stri
   { name: "a question after its sentence", chat: { who: "drew:", snippet: "Which **one**? user choice: - a - b" }, preview: { who: "drew", text: "Which one?" } },
   { name: "a question alone", chat: { who: "drew:", snippet: "user choice: - a - b" }, preview: { who: "drew", text: "Asked you a question" } },
   { name: "no handle beside a main session", chat: { ...sessions, who: "main:", snippet: "@drew is on it." }, preview: { text: "Check the forms is on it." } },
-  { name: "nor in the app's own line", chat: { ...sessions, who: "system:", snippet: "@drew revised Plan" }, preview: { text: "“Check the forms” revised Plan" } }
+  { name: "nor in the app's own line", chat: { ...sessions, who: "system:", snippet: "@drew revised Plan" }, preview: { text: "“Check the forms” revised Plan" } },
+  { name: "a document by its name", chat: { who: "system:", snippet: mobileSnippet("@drew signed [Plan](#artifact:a-1) v1 (1/2 signed)") }, preview: { text: "@drew signed Plan v1 (1/2 signed)" } },
+  { name: "also where the server cut its link", chat: { who: "system:", snippet: mobileSnippet("@drew revised [Retry plan for failed charges](#artifact:0b5a1d8e-5f0c-4b1e-9d57-2f6f3a1c9e11) · v2") }, preview: { text: "@drew revised Retry plan for failed charges" } }
 ];
 for (const { name, chat: more, preview } of PREVIEWS) test(`last words: ${name}`, () => assert.deepEqual(previewOf(chat("c", more)), preview));
 

@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, CaretDownIcon, GearSixIcon } from "@phosphor-icons/react";
-import { forwardRef, useContext, useImperativeHandle, useRef, type ReactNode, type RefObject } from "react";
+import { forwardRef, useContext, useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -88,6 +88,10 @@ export const Body = forwardRef<HTMLDivElement, BodyProps>(({ children, onRefresh
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref, () => scroller.current!, []);
+  // WebKit lays out `.phone-usable`, a size container, before it styles what is new in it. For that moment replaced text is
+  // gone, and the scroll is cut to what is left. So the place from before the drawing is put back after it.
+  const place = scroller.current?.scrollTop ?? 0;
+  useLayoutEffect(() => { if (place > 0 && scroller.current!.scrollTop !== place) scroller.current!.scrollTop = place; });
   usePull(scroller, content, onRefresh);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">

@@ -61,15 +61,15 @@ const AccordDock = ({ accord, chat }: { accord: Accord; chat: Chat }): JSX.Eleme
     folds.foldAccord(chat.id, launchId, open);
   };
   return (
-    <section aria-label="Accord" className={`${FRAME} flex max-h-[36cqh] flex-col overflow-clip`}>
-      <div className="flex shrink-0 items-center">
+    <section aria-label="Accord" className={`${FRAME} phone-scroll max-h-[36cqh]`}>
+      <div className={cn("top-0 flex items-center bg-ui-panel tall:sticky", open && "border-b border-ui-border-subtle")}>
         <button type="button" aria-expanded={open} className={HEAD} onClick={toggle}>
           <Head accord={accord} open={open} />
           <FoldCaret size={16} />
         </button>
         <IconButton icon={XIcon} label="Close Accord on every device" busy={busy} onClick={() => act(closeAccord(chat.id, { launchId, title }))} />
       </div>
-      {open && <div className="phone-scroll border-t border-ui-border-subtle p-3"><AccordSteps accord={accord} chat={chat} /></div>}
+      {open && <div className="p-3"><AccordSteps accord={accord} chat={chat} /></div>}
     </section>
   );
 };

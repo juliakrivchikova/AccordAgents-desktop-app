@@ -22,8 +22,8 @@ export const Record = ({ icon, title, outcome, open, onToggle, children }: Recor
   const line = (
     <>
       <span className="grid size-5 shrink-0 place-items-center">{icon}</span>
-      <span className="flex min-w-0 flex-1 items-center gap-x-2 narrow:block">
-        <span dir="auto" className={cn("block min-w-0 flex-1", open ? "wrap-anywhere" : "truncate")}>{title}</span>
+      <span className={cn("flex min-w-0 flex-1 items-center gap-x-2 narrow:block", open && "flex-wrap")}>
+        <span dir="auto" className={cn("block", open ? "max-w-full grow wrap-anywhere" : "min-w-0 flex-1 truncate")}>{title}</span>
         {text && <span className={cn("flex max-w-3/5 shrink-0 items-center gap-1.5 font-normal narrow:max-w-none", INKS[tone])}>{Mark && <Mark size={16} aria-hidden className="shrink-0" />}{text}</span>}
       </span>
     </>
