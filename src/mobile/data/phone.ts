@@ -20,6 +20,7 @@ import { createDrafts, type Drafts } from "./drafts";
 import { createFolds, type Folds } from "./folds";
 import { createLive, type Live } from "./live";
 import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
+import { createPictures, type Pictures } from "./pictures";
 import { createServerData, type ServerData } from "./server";
 import { derive, type ReadableStore } from "./store";
 import { createSync, type Sync } from "./sync";
@@ -50,6 +51,7 @@ export interface Phone {
   drafts: Drafts;
   catalog: Catalog;
   avatars: Avatars;
+  pictures: Pictures;
   queue: Queue;
   sendLog: SendLog;
   /** The pushes of new messages to this phone. */
@@ -144,6 +146,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     drafts,
     catalog: createCatalog(server, isVisible),
     avatars: createAvatars(server),
+    pictures: createPictures(server),
     queue,
     sendLog,
     messageAlerts,

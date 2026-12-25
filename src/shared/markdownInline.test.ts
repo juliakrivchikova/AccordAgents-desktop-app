@@ -162,3 +162,19 @@ test("a long line with many tokens parses to the same nodes as before", () => {
   assert.ok(line.length > 5_000);
   assert.deepStrictEqual(parseMarkdownInline(line, { recognizedCommand: "goal" }), oracleParse(line, { recognizedCommand: "goal" }));
 });
+
+test("words between stars are emphasis where it is asked for, a product or a file pattern never", () => {
+  const drawn = (line: string): string => parseMarkdownInline(line, { emphasis: true })
+    .map((node) => node.type === "emphasis" ? `<em>${node.children.map((child) => "text" in child ? child.text : child.type).join("")}</em>` : "text" in node ? node.text : node.type).join("");
+  const cases: Record<string, string> = {
+    "an *own* word, *two words*.": "an <em>own</em> word, <em>two words</em>.",
+    "*with `code`*": "<em>with code</em>",
+    "**bold** and *not bold*": "strong and <em>not bold</em>",
+    "2 * 3 * 4": "2 * 3 * 4",
+    "a*b*c": "a*b*c",
+    "*.ts, *.js": "*.ts, *.js",
+    "* one star": "* one star"
+  };
+  for (const [line, expected] of Object.entries(cases)) assert.equal(drawn(line), expected, line);
+  assert.deepEqual(parseMarkdownInline("*own*"), [{ type: "text", text: "*own*" }]);
+});
