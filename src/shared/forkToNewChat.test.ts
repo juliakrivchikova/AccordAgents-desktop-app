@@ -91,7 +91,7 @@ test("a computer from before Antigravity's forks: the phone says which of the tw
   const onMachine = (homeMachineId: string, machineSupport: "outdated" | "unknown") => forkToNewChatUnavailableReason({ participant: member({ kind: "gemini-cli", homeMachineId }), hasSession: true, machineSupport });
   const [here, onNew, onUnseen] = [reasonFor({ kind: "gemini-cli" }), reasonFor({ kind: "gemini-cli", homeMachineId: "m-new" }), reasonFor({ kind: "gemini-cli", homeMachineId: "m-unseen" })];
   assert.deepEqual([onNew, onUnseen], [onMachine("m-new", "outdated"), onMachine("m-unseen", "unknown")]);
-  assert.ok(here && here !== onNew && here !== onUnseen);
+  assert.equal(new Set([undefined, here, onNew, onUnseen]).size, 4, "each has another thing to do");
   assert.equal(reasonFor({}), undefined);
 });
 

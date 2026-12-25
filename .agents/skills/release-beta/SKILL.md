@@ -106,7 +106,8 @@ you could not find a task for. Where work stands is never kept as a memory note.
   re-run just that job (`gh run rerun <run-id> --job <job-id>`); re-running it never bumps a version.
   Deploy by hand per `docs/deploying-the-phone-app.md` only when its `Build and test the phone app` step
   passed, and in a stable run `Check the phone does not run a newer phone app` too: before those two
-  nothing says that this build may go out. When the tests failed, fix that first. When a stable run kept the phone's app (a
+  nothing says that this build may go out. When only `Check the site serves this build` failed, the
+  build is already out: look at the site first. When the tests failed, fix that first. When a stable run kept the phone's app (a
   warning at `Check the phone does not run a newer phone app`), a hand deploy from `main` is exactly
   the rollback it avoided: the changes reach the phone with the next beta.
 - If the published-download step fails, report the beta as defective immediately. Do not tell users to

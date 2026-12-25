@@ -64,7 +64,7 @@ export const handlesOf = (members: ReadonlyArray<Pick<Member, "id" | "handle">> 
 export const messageRefusal = (entries: readonly NewEntry[], members?: ReadonlyArray<Pick<Member, "id" | "handle">>): string | undefined => {
   const { payload, hubDelivery } = entries.find((entry) => entry.kind === "message.created")!;
   const targets = hubDelivery?.targets ?? [];
-  if (payload.skillMentions?.length && targets.length > 1) return "A selected skill runs on a single member. Mention exactly one member, or remove the skill.";
+  if (payload.skillMentions?.length && targets.length !== 1) return "A selected skill runs on a single member. Mention exactly one member, or remove the skill.";
   return nativeGoalOf(payload.content, handlesOf(members, targets)).refusal;
 };
 

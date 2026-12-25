@@ -1,4 +1,4 @@
-import { orderTimelineBottom, queuedBeforeReply, withoutRemovedMessages } from "../../shared/timelineBottom";
+import { orderTimelineBottom, overRunningReplies, queuedBeforeReply, withoutRemovedMessages } from "../../shared/timelineBottom";
 import { buildSessionsViewIndex, sessionsViewLane } from "../../shared/mainSession";
 import type { ChatMessage } from "../../shared/types";
 import { hubTurnOfRun, hubTurnRunId } from "../../shared/hubOps";
@@ -120,7 +120,9 @@ export const notesOf = ({ chat, rows, apart, entries, memberId, inThread = false
   // The turn a message waits for can have begun above the page.
   const all = withListed(rows, chat);
   const known = messagesOf(all, []);
-  const waiting = waitingMessagesOfAll(known);
+  // One that is over by what came after it is not what her message waits for.
+  const over = overRunningReplies(known);
+  const waiting = waitingMessagesOfAll(known.filter(({ id }) => !over.has(id)));
   const { queued } = userQueueOf(known);
   const unanswered = queuedBeforeReply(withoutRefused(rows, known), memberId);
   const { stopped, joined } = pressedIn(entries);

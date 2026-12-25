@@ -34,12 +34,13 @@ test("a goal with a file stays a goal when its member is not known as it goes", 
   assert.ok(metadata?.nativeCommand);
 });
 
-test("what one member alone can take is refused before it goes to two, in a chat and in a new one", () => {
+test("what one member alone can take is refused before it goes to two or to nobody, in a chat and in a new one", () => {
   const [drew, taylor] = ["drew", "taylor"].map((handle) => ({ id: handle, handle, mentionHandle: handle, displayName: handle, roleLabel: "", roleConfigId: "coder", kind: "codex-cli" as const }));
   const both = [drew!, taylor!];
   const skillMentions = [{ skillId: "accord" }] as Payloads["message.created"]["skillMentions"];
   const refusal = (content: string) => messageRefusal(sendMessage({ id: "c", members: both }, [], { content, skillMentions }), both);
   assert.match(refusal("@drew @taylor /accord")!, /runs on a single member/);
+  assert.match(refusal("@drwe /accord")!, /runs on a single member/);
   assert.equal(refusal("@drew /accord"), undefined);
   const goal = (content: string) => messageRefusal(startChat({ title: "New", participants: both }, { content }), both);
   assert.match(goal("@drew @taylor /goal review this")!, /exactly one/);

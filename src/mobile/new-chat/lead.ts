@@ -143,7 +143,7 @@ const modelPart = ({ provider, hers, start, wanted, home, cli }: Ground): LeadPa
   };
 };
 
-const effortPart = ({ provider, hers, start, wanted, home, cli }: Ground, model: string | undefined): LeadPart & { id?: ChatReasoningEffort; isKnown: boolean } => {
+const effortPart = ({ provider, hers, start, wanted, home, cli }: Ground, model: string | undefined): LeadPart & { id?: ChatReasoningEffort; isKnown: boolean; efforts: NewChatProviderOffer["efforts"] } => {
   // A machine's own default model may take others than the computer's.
   const runs = model ?? (home ? cli?.model : undefined);
   const efforts = provider.models.find(({ id }) => id === runs)?.efforts ?? provider.efforts;
@@ -157,6 +157,7 @@ const effortPart = ({ provider, hers, start, wanted, home, cli }: Ground, model:
     title: "Effort",
     id,
     isKnown: shown !== undefined,
+    efforts,
     value: shown ?? "Default",
     options: efforts.length === 0 ? [] : [
       { id: "", label: "Default", note: usual, chosen: !id, pick: { ...hers, reasoningEffort: undefined } },
@@ -229,7 +230,7 @@ export const leadSetup = (offered: Offered, project: string, picked?: LeadPick):
     mode: `${access.title}: ${access.value}${plan?.on ? `, ${plan.label}` : ""}, on ${home || gone ? machine.value : "this computer"}`,
     parts: [providerPart(ground), model, ...(effort.options.length > 0 ? [effort] : []), access, ...(gone || Object.keys(machines).length > 0 ? [machine] : [])],
     plan,
-    participant: newChatMainSessionFor(leadOf(options), providersOf(options), {
+    participant: newChatMainSessionFor(leadOf(options), [{ ...provider, efforts: effort.efforts }], {
       kind: provider.kind, hostId: provider.hostId, model: model.id, reasoningEffort: effort.id, access: access.id, plan: plan?.on, homeMachineId: home
     }),
     refusal: gone ? { words: `${gone} is no longer available. Choose where the chat runs.`, ofPlace: true }

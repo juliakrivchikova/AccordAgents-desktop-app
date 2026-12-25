@@ -281,8 +281,9 @@ test("an urgent alert stays in the chat's activity while it stands open, whateve
     createdAt: new Date(now + minute * 60_000).toISOString(), metadata });
   const alert = (id: string, minute: number, state: string) => drew(id, minute, { serverWriter: "server", urgentAlert: { id, state } });
   const events = phoneActivityEvents({ id: "alerting", kind: "chat", title: "A", createdAt: "", updatedAt: "", findings: [], metadata: {},
-    messages: [alert("closed", -4, "acknowledged"), alert("open", -3, "waiting"), drew("reply", -2), drew("last reply", -1)] } as unknown as Conversation, now);
+    messages: [alert("closed", -4, "acknowledged"), { ...alert("open", -3, "waiting"), content: "x".repeat(1_000) }, drew("reply", -2), drew("last reply", -1)] } as unknown as Conversation, now);
   assert.deepEqual(events.map(({ id }) => id), ["open", "last reply"]);
+  assert.equal(events[0].content.length, 1_000, "whole: the phone answers it from here");
 });
 
 test("a busy chat sends the phone its newest activity, never more than the cap", async () => {

@@ -157,7 +157,7 @@ const NotifiedRequest = ({ id, chat, requests, draw }: NotifiedRequestProps): JS
   const isHeard = useStore(data.opened, (opened) => opened[chat.id]?.newest.state === "idle");
   const [held, hold] = useState<string>();
   const { asking } = requests;
-  const found = id ? requests.card(id)?.id : asking.length === 1 ? asking[0]!.id : undefined;
+  const found = id ? requests.card(id)?.id : isHeard && asking.length === 1 ? asking[0]!.id : undefined;
   if (!held && found) hold(found);
   if (!held && !found && !isHeard && asking.length === 0) return <ClosedSheet title="Request" chat={chat} requests={requests} isReading />;
   return draw(held ?? found ?? (id || undefined));

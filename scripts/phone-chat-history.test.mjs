@@ -83,6 +83,10 @@ test("LIVE-6: a chat that cannot be read shows nothing of the one before it, and
     assert.doesNotMatch(messages.map(({ words }) => words).join(), / A/);
     assert.ok(messages.every(({ running, stop }) => !running && !stop), "and nothing of its turn");
   });
+  for (const time of ["first", "second"]) {
+    await phone.chat.readAgain();
+    await eventually(async () => assert.ok(await phone.chat.canReadAgain(), `the ${time} try that fails says so, and can be made again`));
+  }
   readsAgain();
 
   await phone.goToChats();

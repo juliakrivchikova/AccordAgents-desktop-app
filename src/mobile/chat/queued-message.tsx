@@ -8,6 +8,7 @@ import { Field } from "../kit/field";
 import type { Chat } from "../protocol/chats";
 import { editQueued, sendNow, stopTurn } from "../queue/operations";
 import { editState, releaseOf, type QueueEdit } from "../view/queue-edit";
+import { withListed } from "../view/rows";
 import type { Row } from "../view/rows";
 import type { Queued } from "../view/timeline";
 import { Message } from "./message";
@@ -72,7 +73,7 @@ export const QueueEditor = ({ edit, chat }: { edit: QueueEdit; chat: Chat }): JS
   const { text: words, elements } = splitPickedElements(edit.content);
   const [text, setText] = useState(words);
   const [isEmpty, setEmpty] = useState(false);
-  const stands = editState(edit, useStore(rows), useStore(queue.state).entries);
+  const stands = editState(edit, withListed(useStore(rows), chat), useStore(queue.state).entries);
   const isDone = stands === "done";
   const isRefused = typeof stands === "object";
   const isSaving = busy || (edit.saved !== undefined && !isRefused);

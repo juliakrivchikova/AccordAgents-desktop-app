@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { homeScreen } from "./phone-driver/lockScreen.mjs";
+import { ledByMain, MAIN, mine, task } from "./phone-sessions-chat.mjs";
 import { eventually, everything, member, minutesAgo, reads, stays, withPhone } from "./phone-suite.mjs";
 
 const DREW = member("drew");
@@ -118,6 +119,32 @@ test("PUSH-2: a tapped notification opens its chat on the reply, also over a liv
   await phone.lockScreen.tap("New message in Release notes");
   await landsOn("Last word before the archive.");
   assert.equal(await phone.chat.connection(), "Archived");
+}));
+
+test("PUSH-2: the notification of a question opens the question, also where a member asked it in its own session, with the app closed and in that session", () => withPhone({
+  ...homeScreen(),
+  seed: (hub) => hub.createChat("led", ledByMain("Release", [DREW], [
+    mine("ask", 9, "Release it."), reply("split", 8, "@drew write the notes", { participantId: MAIN.id, participantLabel: "@main", metadata: { sourceMessageId: "ask",
+      participantRequest: { id: "batch", requesterParticipantId: MAIN.id, requesterHandle: "main", source: "mcp", resumeRequester: true, status: "running", depth: 1, createdAt: minutesAgo(8), updatedAt: minutesAgo(8),
+        items: [task(DREW, "Write the notes", "running", 8)] } } })
+  ]))
+}, async ({ phone, hub }) => {
+  await turnAlertsOn(phone, hub);
+  const rings = async (id, question) => {
+    const asked = reply(`m-${id}`, 0, "It can go two ways.", { metadata: { pendingChoice: { id, title: question, question, options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }], status: "pending", askedAt: minutesAgo(0) } } });
+    await hub.addMessages("led", [asked]);
+    await hub.raiseChoice("led", asked);
+    await phone.lockScreen.ring();
+    await phone.lockScreen.tap("in Release");
+    await eventually(async () => assert.ok((await phone.cards.opened())?.says.includes(question), "the tap opens the question"));
+    await stays(800, "the chat leads on to the member's session under it", async () => assert.ok((await phone.cards.opened())?.says.includes(question)));
+    assert.equal(await phone.screen(), "inside a chat", "over the session it was asked in");
+  };
+  await phone.closeApp();
+  await rings("first", "Which size?");
+  await phone.cards.pick("Which size?", "Yes");
+  await phone.putAway();
+  await rings("second", "Which colour?");
 }));
 
 test("PUSH-2: a tap about a chat deleted since lands on the chats, with the app closed and open", () => withPhone({

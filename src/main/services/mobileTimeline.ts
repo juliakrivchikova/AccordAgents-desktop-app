@@ -341,7 +341,8 @@ export const PHONE_ACTIVITY_PER_CHAT = 8;
  * still going, each member's newest finished reply of the last week, the
  * reply a member's open question belongs to, and every urgent alert that
  * stands open, whatever its member wrote since. Members' messages only,
- * never hidden ones; text cut short, no pictures; the newest few.
+ * never hidden ones; text cut short, but an alert's whole: it is answered
+ * from here; no pictures; the newest few.
  */
 export function phoneActivityEvents(conversation: Conversation, now = Date.now()): MobileTimelineEvent[] {
   const threadRoots = chatParticipantRequestReplyRootMap(conversation);
@@ -371,7 +372,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     // which stays its finished one.
     const asking = (message.metadata?.pendingChoice as { status?: unknown } | undefined)?.status === "pending";
     if (status === "pending") pendingByRun.set(short.runId ?? short.id, short);
-    else if (short.urgentAlert && urgentAlertOpen(short.urgentAlert)) alerts.push(short);
+    else if (short.urgentAlert && urgentAlertOpen(short.urgentAlert)) alerts.push(event);
     else if (asking) askingByMember.set(member, short);
     else doneByMember.set(member, short);
   }

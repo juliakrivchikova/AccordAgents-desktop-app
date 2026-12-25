@@ -1,4 +1,5 @@
 import { useContext, useEffect, type Ref } from "react";
+import { leadOn } from "../app/history";
 import { ScreenContext, useNav, usePhone } from "../app/nav";
 import { MessageList, type MessageListHandle } from "../chat/message-list";
 import type { OpenChat } from "../chat/open-chat";
@@ -26,8 +27,10 @@ const useLanding = (chatId: string, messageId: string | undefined): string | und
   useEffect(() => {
     if (!memberId || !top) return;
     // Back from the session leads to the chat, which must not open it again.
-    nav.replace({ kind: "chat", chatId });
-    nav.go({ kind: "session", chatId, memberId, messageId });
+    leadOn(nav, () => {
+      nav.replace({ kind: "chat", chatId });
+      nav.go({ kind: "session", chatId, memberId, messageId });
+    });
   }, [nav, chatId, memberId, messageId, top]);
   return memberId ? undefined : messageId;
 };

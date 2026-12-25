@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useRef } from "react";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
+import { leadOn } from "../app/history";
 import { ScreenContext, useNav } from "../app/nav";
 import { ReadState } from "../app/read-state";
 import { Body, Dock, Header } from "../app/screen";
@@ -32,9 +33,9 @@ export const ThreadScreen = ({ chatId, rootId, messageId }: { chatId: string; ro
   const isNowhere = page !== undefined && rows.length > 0 && newest.state === "idle" && items.length === 0 && !isSeeking && !failed;
   useEffect(() => {
     // With a main session every message stands in its member's session, which the chat finds.
-    if (top && hasSessions) nav.open([{ kind: "chat", chatId, messageId: messageId ?? rootId }]);
+    if (top && hasSessions) leadOn(nav, () => nav.open([{ kind: "chat", chatId, messageId: messageId ?? rootId }]));
     // Too long ago, or not there any more: the chat at its end is the nearest to it.
-    else if (top && isNowhere) nav.open([{ kind: "chat", chatId }]);
+    else if (top && isNowhere) leadOn(nav, () => nav.open([{ kind: "chat", chatId }]));
   }, [hasSessions, isNowhere, top, nav, chatId, messageId, rootId]);
   if (!chat || hasSessions || items.length === 0) {
     return (

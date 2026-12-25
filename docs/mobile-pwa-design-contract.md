@@ -112,9 +112,9 @@ names it (`?tab=activity`), opens on Chats.
 
 **Requests (2026-12-25).** What a member waits for stands in one line above the
 composer, "Review", and is answered in a sheet over the chat, with Cancel and
-Submit pinned under it; several are listed there. The question also stands under
-the message that asked it, in the thread when it was asked in a thread (the User,
-2026-10-01). A tapped notification of a request opens the request.
+Submit pinned under it; several are listed there. Once it is
+answered, the question stands under the message that asked it, in the thread when it
+was asked in a thread (the User, 2026-10-01). A tapped notification of a request opens the request.
 
 Inside the sheet a choice is laid out as the desktop's is (the User, 2026-09-22):
 every option a row at full width with its description, the member's recommendation

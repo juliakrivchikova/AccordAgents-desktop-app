@@ -43,6 +43,8 @@ test("her queue: who waits for whom, and one button for all of it", () => {
   assert.equal(notes(BUSY, [], { memberId: "b" }).q3, undefined);
   assert.equal(notes(BUSY, [], { inThread: true }).q3?.waits?.[0]?.at, "behind");
   assert.deepEqual(notes(BUSY.slice(2), [], { chat: { members, activity: [BUSY[1]!] } }).q3?.queued, found.q3?.queued, "the running turn began above the page");
+  const left = [hers("q0", 0), { ...reply("q0", 0), id: "left running" }, row("ended", 1, { participantId: "a", runId: "run-later" })];
+  assert.deepEqual(notes([...left, ...BUSY]).q3?.queued, found.q3?.queued, "not an answer that was left running before a later one ended");
 });
 
 test("with a main session the chat's queue is what waits for it, a member's what waits for that one", () => {

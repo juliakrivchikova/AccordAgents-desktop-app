@@ -64,12 +64,10 @@ const openMachineStart = (nav: Nav): void => {
 /** She may be in the very session the message stands in: that screen looks for it, and leaves once it learns that it stands elsewhere. */
 const openNotice = (nav: Nav, notice: NoticeTarget): void => {
   const top = nav.where.get().places.at(-1);
+  const { places, layers } = wayOf(notice);
   if (top?.kind === "session" && top.chatId === notice.conversationId && notice.messageId) nav.replace({ ...top, messageId: notice.messageId });
-  else {
-    const { places, layers } = wayOf(notice);
-    nav.open(places);
-    layers.forEach(nav.show);
-  }
+  else nav.open(places);
+  layers.forEach(nav.show);
 };
 
 const useWaysIn = (nav: Nav): void => {

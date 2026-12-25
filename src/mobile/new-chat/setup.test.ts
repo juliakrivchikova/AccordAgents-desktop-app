@@ -41,10 +41,12 @@ test("the model and effort of her Settings stand before the list has them, until
   assert.deepEqual([usual.participant.model, usual.lead.model], [undefined, "GPT"], "Default is a choice too");
 });
 
-test("Default on a machine offers the efforts of the model that machine starts", () => {
+test("Default on a machine offers, and starts with, the efforts of the model that machine starts", () => {
   const providers = [{ ...CODEX, models: [{ id: "mini", label: "GPT mini", efforts: EFFORTS.slice(0, 1) }] }];
   const lead = leadOn({ kind: "codex-cli", model: undefined, homeMachineId: "box" }, { mainSessionProviders: providers, cliStart: { machines: { box: { "codex-cli": { model: "mini", modelLabel: "GPT mini" } } } } });
   assert.deepEqual(lead.part("effort")?.options.map(({ label }) => label), ["Default", "Low"]);
+  const more = leadOn({ kind: "codex-cli", model: undefined, reasoningEffort: "low", homeMachineId: "box" }, { mainSessionProviders: providers.map((offer) => ({ ...offer, efforts: EFFORTS.slice(1) })), cliStart: { machines: { box: { "codex-cli": { model: "mini" } } } } });
+  assert.deepEqual([more.participant.model, more.participant.reasoningEffort], [undefined, "low"], "also one the computer's own model does not take");
 });
 
 test("another provider starts from its own, at the place she chose, and an added one only on her computer", () => {

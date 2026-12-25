@@ -26,6 +26,13 @@ export interface Nav {
   startFrom(root: Place, pairedAt: string | undefined): void;
 }
 
+/** The app itself leads on to where a message stands: what lies over the screen, the request a notification opened, lies over the next one too. */
+export const leadOn = (nav: Nav, lead: () => void): void => {
+  const { layers } = nav.where.get();
+  lead();
+  layers.forEach(nav.show);
+};
+
 const depthOf = ({ places, layers }: Where): number => places.length + layers.length;
 
 const upTo = ({ places, layers }: Where, depth: number): Where =>

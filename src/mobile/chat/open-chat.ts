@@ -22,10 +22,10 @@ export interface OpenChat {
   /** Its messages were read, or it was started here: when there are none, it has none. */
   isKnown: boolean;
   newest: Load;
-  earlier?: { load: Load; read: () => void };
+  earlier?: { load: Load; read: () => Promise<void> };
   /** Pages above are being read for a message she came for. */
   isSeeking: boolean;
-  refresh: () => void;
+  refresh: () => Promise<void>;
 }
 
 const NOTHING: Pick<OpenChat, "chat" | "rows" | "apart"> = { rows: [], apart: {} };
@@ -47,7 +47,7 @@ export const useOpenChat = (chatId: string, ...sought: ReadonlyArray<string | un
   const { page, newest = IDLE, earlier = IDLE } = opened ?? {};
   const isStarted = useStore(queue.state, ({ entries }) => startOf(entries, chatId) !== undefined);
   useGone(isOpen && newest.state === "failed" && newest.failure.cause === "no-chat" && !isStarted ? newest.failure.reason : undefined);
-  const isSeeking = useSeek({ page, newest, earlier }, sought.join(" "), page !== undefined && chat !== undefined && isAbove(chat, page), () => data.readEarlier(chatId));
+  const isSeeking = useSeek({ page, newest, earlier }, sought.join(" "), page !== undefined && chat !== undefined && isAbove(chat, page), () => void data.readEarlier(chatId));
   return {
     chat,
     rows,

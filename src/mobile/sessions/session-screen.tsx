@@ -3,6 +3,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { SESSIONS_UNTITLED_MEMBER, type SessionsWorkStatus } from "../../shared/mainSessionView";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
+import { leadOn } from "../app/history";
 import { ScreenContext, useNav, usePhone } from "../app/nav";
 import { ReadState } from "../app/read-state";
 import { Body, Dock, Header } from "../app/screen";
@@ -13,6 +14,7 @@ import { MessageList, type MessageListHandle } from "../chat/message-list";
 import { useOpenChat } from "../chat/open-chat";
 import { Composer } from "../composer/composer";
 import { failureIn } from "../data/load";
+import { isRunning } from "../data/page";
 import { useLast, useStore } from "../data/store";
 import { StopButton } from "../kit/button";
 import { Dot, ProviderMark, type Tone } from "../kit/marks";
@@ -62,7 +64,7 @@ const useElsewhere = (chatId: string, messageId: string | undefined, isElsewhere
   const nav = useNav();
   const { top } = useContext(ScreenContext);
   useEffect(() => {
-    if (isElsewhere && top) nav.open([{ kind: "chat", chatId, messageId }]);
+    if (isElsewhere && top) leadOn(nav, () => nav.open([{ kind: "chat", chatId, messageId }]));
   }, [nav, chatId, messageId, isElsewhere, top]);
 };
 
@@ -71,7 +73,9 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
   const phone = usePhone();
   const title = useRef<HTMLDivElement>(null);
   const list = useRef<MessageListHandle>(null);
-  const { page, newest, earlier, refresh } = useOpenChat(chatId, messageId);
+  // What it writes now may have gone above the newest page.
+  const running = useStore(phone.chat, (chat) => chat?.id === chatId ? chat.activity?.find((answer) => isRunning(answer) && answer.participantId === memberId)?.id : undefined);
+  const { page, newest, earlier, refresh } = useOpenChat(chatId, messageId, running);
   const session = useLast(useStore(phone.sessions, (sessions) => {
     if (sessions?.chat.id !== chatId) return undefined;
     const member = sessions.members.get(memberId) ?? unknownMember(memberId);

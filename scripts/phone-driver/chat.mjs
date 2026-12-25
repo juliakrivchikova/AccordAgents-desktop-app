@@ -110,6 +110,9 @@ export function chat(page, { shows, turnTo, closeLayer, back, scrollBy, tapThere
   return {
     chat: {
       title: () => page.run((see) => see.words(see.one("h1", see.front()))),
+      /** A chat that could not be read offers to be read again. */
+      canReadAgain: () => page.run((see) => Boolean(see.control("Try again", see.front()))),
+      readAgain: () => page.tap((see) => see.control("Try again", see.front())),
       /** How the phone stands with the server, under the title: "Not connected", "Archived"; "Synced" while it has nothing of that to say. */
       connection: () => page.run((see) => see.pieces(see.one("header", see.front())).find((said) => /^(Not connected|Archived)/.test(said)) ?? "Synced"),
       /**

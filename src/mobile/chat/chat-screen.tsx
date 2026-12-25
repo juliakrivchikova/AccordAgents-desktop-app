@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
+import { leadOn } from "../app/history";
 import { ScreenContext, useNav } from "../app/nav";
 import { ReadState } from "../app/read-state";
 import { Body, Dock, Header } from "../app/screen";
@@ -34,7 +35,7 @@ export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; mes
   const target = useThreadOf(open, messageId);
   const [isPulled, setPulled] = useState(false);
   if (isPulled && newest.state !== "reading") setPulled(false);
-  const pulled = { ...open, refresh: () => { refresh(); setPulled(true); } };
+  const pulled = { ...open, refresh: () => { setPulled(true); return refresh(); } };
   const failed = failureIn(newest);
   const failure = isKnown && failed && !isUnreached(failed) ? { text: failed.reason, onRetry: refresh } : undefined;
   const unread = <Body><ReadState loading="Loading chat" failed="This chat could not be opened" load={newest} onRetry={refresh} /></Body>;
@@ -95,8 +96,10 @@ const useThreadOf = ({ chat, rows }: OpenChat, messageId: string | undefined): s
   const rootId = chat && !chat.mainSessionParticipantId ? rows.find((row) => row.id === messageId)?.threadRootId : undefined;
   useEffect(() => {
     if (!chatId || !rootId || !top) return;
-    nav.replace({ kind: "chat", chatId });
-    nav.go({ kind: "thread", chatId, rootId, messageId });
+    leadOn(nav, () => {
+      nav.replace({ kind: "chat", chatId });
+      nav.go({ kind: "thread", chatId, rootId, messageId });
+    });
   }, [nav, chatId, rootId, messageId, top]);
   return rootId ? undefined : messageId;
 };

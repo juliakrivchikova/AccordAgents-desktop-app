@@ -35,7 +35,7 @@ export interface ServerData {
   /** These two resolve once the server answered or could not: a read that failed is repeated by itself. */
   readList(): Promise<void>;
   readNewest(conversationId: string): Promise<void>;
-  readEarlier(conversationId: string): void;
+  readEarlier(conversationId: string): Promise<void>;
   stop(): void;
 }
 
@@ -219,11 +219,11 @@ export const createServerData = (deps: {
       show: (load) => chatList.set({ ...chatList.get(), load }),
       isWanted: isShown
     }),
-    readEarlier: (conversationId) => {
+    readEarlier: async (conversationId) => {
       const { page, earlier } = at(conversationId);
       const before = page?.before;
       if (!before || earlier.state === "reading") return;
-      void readInto({
+      await firstAnswer({
         ask: () => deps.server.pageBefore(conversationId, before),
         take: (answer) => {
           keep(withEarlier(at(conversationId).page ?? page, answer, before));
