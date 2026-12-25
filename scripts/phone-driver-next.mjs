@@ -15,6 +15,7 @@ import { finger } from "./phone-driver-next/finger.mjs";
 import { launch } from "./phone-driver-next/launch.mjs";
 import { members } from "./phone-driver-next/members.mjs";
 import { newChat } from "./phone-driver-next/newChat.mjs";
+import { replies } from "./phone-driver-next/replies.mjs";
 import { sessions } from "./phone-driver-next/sessions.mjs";
 import { settings } from "./phone-driver-next/settings.mjs";
 import { urgent } from "./phone-driver-next/urgent.mjs";
@@ -22,5 +23,5 @@ import { lockScreen } from "./phone-driver/lockScreen.mjs";
 
 export function phoneDriver(page, place) {
   const app = launch(page, place);
-  return Object.assign(app, ...[chats, chat, composer, newChat, members, sessions, details, urgent, settings, finger, lockScreen].map((area) => area(page, app)));
+  return Object.assign(app, ...[chats, chat, replies, composer, newChat, members, sessions, details, urgent, settings, finger, lockScreen].map((area) => area(page, app)));
 }

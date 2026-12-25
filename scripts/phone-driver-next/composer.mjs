@@ -17,8 +17,16 @@ export function composer(page) {
     files: (see, root) => see.all("[aria-label='Attached files'] button", root).map((node) => see.name(node).replace(/^Remove /, "")),
     /** What stops the member she writes to: beside Send, or in its place while there is nothing to send. */
     stops: (see) => see.control({ match: "^(Stop|Stop this member|Stopping)$" }, see.composer()),
-    sends: (see) => see.control("Send message", see.front())
+    sends: (see) => see.control("Send message", see.front()),
+    /** Her messages no member has taken yet: a line under each says so and opens what can be done about it. */
+    queueLine: (see, row) => see.all("button[aria-expanded]", row).find((node) => /^(Not taken yet|Removing…)$/.test(see.words(node))),
+    queued: (see) => see.rows().filter((row) => see.queueLine(row)),
+    sendsNow: (see, root) => see.control({ match: "^Send (\\d+ )?now$" }, root),
+    queuedRow: (see, words) => see.queued().find((row) => see.words(row).includes(words)),
+    /** Where one of them is rewritten in its place. */
+    editor: (see) => see.rows().find((row) => see.field("Edit your message", row))
   });
+  const onQueued = (words, label) => page.tap((see, text, name) => see.control(name, see.queuedRow(text)), words, label);
   const type = (text) => page.write(text, (see) => see.writes());
 
   return {
@@ -49,6 +57,37 @@ export function composer(page) {
       mention: () => page.tap((see) => see.control("Mention a member", see.front())),
       /** Takes one of what the composer offers for "@" or "/". */
       pick: (offer) => page.tap((see, name) => see.offer(name), offer)
+    },
+
+    queue: {
+      /** Her messages no member has taken yet, in their order. */
+      list: () => page.run((see) => see.queued().map((row) => {
+        const { words, faded, attached = [] } = see.readMessage(row);
+        const line = see.queueLine(row);
+        return { words, faded, controls: see.all("button", row).filter((node) => node !== line && !see.one("article", row).contains(node) && node !== see.sendsNow(row)).map((node) => see.name(node)), attached };
+      })),
+      /** A tap on one shows what can be done with it, another hides it. */
+      touch: (words) => page.tap((see, text) => see.blocks(see.one("article", see.queuedRow(text))).find(({ is }) => is === "words")?.node, words),
+      copy: (words) => onQueued(words, "Copy"),
+      edit: (words) => onQueued(words, "Edit"),
+      remove: (words) => onQueued(words, "Remove from queue"),
+      /** The button that sends the queue now: what it says and whether it can be pressed. Undefined when there is none. */
+      sendNowButton: () => page.run((see) => {
+        const button = see.sendsNow(see.log());
+        return button && { says: see.words(button), off: button.disabled };
+      }),
+      sendNow: () => page.tap((see) => see.sendsNow(see.log())),
+      /** The edit of a queued message where it stands: its text, what goes with it, what it offers and what is said there. */
+      editing: () => page.run((see) => {
+        const box = see.editor();
+        return box && {
+          words: see.one("textarea", box).value, attached: see.all("li", box).map((node) => see.words(node)), offers: see.all("button", box).filter((node) => !node.disabled).map((node) => see.words(node)),
+          says: see.all("p", box).map((node) => see.words(node)).join(" ")
+        };
+      }),
+      retype: (text) => page.write(text, (see) => see.one("textarea", see.editor())),
+      /** "Save", "Cancel", "Close" or "Copy" of the edit. */
+      press: (label) => page.tap((see, name) => see.control(name, see.editor()), label)
     }
   };
 }

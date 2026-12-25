@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChatSkillMention } from "../../shared/types";
-import { skillsStillNamed, tokenAt } from "./suggestions";
+import type { Member } from "../protocol/chats";
+import { membersNamed, skillsStillNamed, tokenAt } from "./suggestions";
 
 test("a token begins a word and ends at the caret", () => {
   const cases: Array<[string, ReturnType<typeof tokenAt>]> = [
@@ -14,6 +15,20 @@ test("a token begins a word and ends at the caret", () => {
     ["src/@x/y|", undefined]
   ];
   for (const [written, expected] of cases) assert.deepEqual(tokenAt(written.replace("|", ""), written.indexOf("|")), expected, written);
+});
+
+test("members are offered by any part of their handle or name, and stand in the message by the handle they are written to by", () => {
+  const taylor: Member = { id: "p-taylor", handle: "taylor-claude-engineer", mentionHandle: "taylor-claude-engineer", displayName: "@taylor-claude-engineer", roleLabel: "Software Engineer", kind: "claude-code" };
+  const assistant: Member = { id: "p-admin", handle: "admin", mentionHandle: "assistant", displayName: "Chat Assistant", roleLabel: "Administrator", kind: "codex-cli", isAssistant: true };
+  const cases: Array<[string, string[]]> = [
+    ["", ["@taylor-claude-engineer ", "@assistant "]],
+    ["TAY", ["@taylor-claude-engineer "]],
+    ["engineer", ["@taylor-claude-engineer "]],
+    ["chat", ["@assistant "]],
+    ["adm", ["@assistant "]],
+    ["nobody", []]
+  ];
+  for (const [query, expected] of cases) assert.deepEqual(membersNamed([taylor, assistant], query).map(({ words }) => words), expected, `@${query}`);
 });
 
 test("a skill goes with the message while its whole name stands in it", () => {

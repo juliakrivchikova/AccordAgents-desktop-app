@@ -33,10 +33,10 @@ export function settings(page, { closeLayer }) {
           if (!sheet) throw new Error("the send log did not open");
           return {
             summary: see.words(see.one("[role=status]", sheet)),
-            // The head of a try has its time, and the chat it was made in.
+            // The first line of a try has its time and the chat it was made in.
             tries: see.all("li", sheet).map((row) => {
-              const [, what, why, count] = [...row.children].map((part) => see.words(part));
-              return { when: see.words(see.one("time", row)), what, why, count: count ?? "" };
+              const [when, what, why, count = ""] = [...row.children].map((part) => see.words(part));
+              return { when, what, why, count };
             })
           };
         }));

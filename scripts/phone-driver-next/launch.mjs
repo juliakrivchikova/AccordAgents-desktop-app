@@ -24,11 +24,15 @@ export function launch(page, place) {
     field: (see, label, root) => see.all("input, textarea", root).find((node) => node.getAttribute("aria-label") === label || [...node.labels].some((one) => one.textContent.trim() === label))
   });
 
-  /** "new chat", "chats", "search", "settings", "chat", "inside a chat" (a thread, a member's session, the Accord), "document" or "pairing"; "a screen that failed" where the app could not draw it. */
+  /** "new chat", "chats", "search", "settings", "chat", "inside a chat" (a thread, a member's session, the Accord), "live reply", "picture", "document" or "pairing"; "a screen that failed" where the app could not draw it. */
   const screen = () => page.run((see) => {
     const front = see.front();
     if (see.words(see.one("h1", front)) === "Something went wrong") return "a screen that failed";
     const inside = { Thread: "inside a chat", Session: "inside a chat", Accord: "inside a chat" };
+    // Only two things over a chat are read like a screen: a reply as it is written, and a picture.
+    const over = see.layer();
+    if (over && /^(Writing…|Done|Stopped|Error)/.test(see.words(see.one("h2 [role=status]", over)))) return "live reply";
+    if (over && !see.one("h2", over) && see.one("img", over)) return "picture";
     const name = front.getAttribute("aria-label");
     return name ? inside[name] ?? name.toLowerCase() : "nothing yet";
   });
@@ -50,6 +54,7 @@ export function launch(page, place) {
   const heading = () => page.run((see) => see.words(see.one("h1", see.front())));
   /** One step back, by the button a person takes there. From Settings, a root itself, that is Chats in the bar. */
   const back = async () => {
+    if (await page.run((see) => Boolean(see.layer()))) return closeLayer();
     if (await onRoot() && await screen() === "settings") return toRoot("Chats");
     const from = await heading();
     await page.tap((see) => see.control({ match: "^(Back|Cancel)$" }, see.front()));
