@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "../styles/phone.css";
 import { App } from "../app/app";
 import { createNav } from "../app/history";
+import { homeOf } from "../app/places";
 import { openPhone } from "../data/phone";
 import { Button } from "../kit/button";
 import { Empty } from "../kit/status";
@@ -24,10 +25,9 @@ navigator.serviceWorker.register("service-worker.js")
   .catch((error: unknown) => console.warn("The app will not open without a connection, and no push will come.", error));
 
 const root = createRoot(document.getElementById("root")!);
-const nav = createNav(window, { kind: "chats" });
 
 openPhone().then(
-  (phone) => root.render(<StrictMode><App nav={nav} phone={phone} screenOf={screenOf} /></StrictMode>),
+  (phone) => root.render(<StrictMode><App nav={createNav(window, homeOf(phone?.pairing))} phone={phone} screenOf={screenOf} /></StrictMode>),
   (error: unknown) => {
     console.error("The phone's own storage did not open.", error);
     root.render(<Empty title="AccordAgents did not open" note="This phone did not let it read its storage." action={<Button onClick={() => location.reload()}>Try again</Button>} />);

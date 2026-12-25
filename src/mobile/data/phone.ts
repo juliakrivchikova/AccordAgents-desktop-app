@@ -6,10 +6,14 @@ import { createSendLog, type SendLog } from "../queue/send-log";
 import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, signingIdentity } from "../storage/pairing";
+import { withClosedAlerts } from "../view/alerts";
 import { chatsOnScreen, openChatOf } from "../view/chats";
+import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
+import { createAlerts, type Alerts } from "./alerts";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
+import { createFolds, type Folds } from "./folds";
 import { createLive, type Live } from "./live";
 import { createServerData, type ServerData } from "./server";
 import { derive, type ReadableStore } from "./store";
@@ -27,6 +31,10 @@ export interface Phone {
   /** The open chat, also one no list names any more, and its messages. */
   chat: ReadableStore<Chat | undefined>;
   rows: ReadableStore<readonly Row[]>;
+  /** Its documents and Accords, as those messages tell of them. */
+  documents: ReadableStore<ChatDocuments>;
+  alerts: Alerts;
+  folds: Folds;
   live: Live;
   /** False while nothing the phone tries reaches the server. */
   connected: Sync["connected"];
@@ -35,8 +43,8 @@ export interface Phone {
   catalog: Catalog;
   queue: Queue;
   sendLog: SendLog;
-  /** Opens a chat, or none, and takes its mark off. */
-  openChat(conversationId: string | undefined): void;
+  /** The chat that is open now, or none. In front of her it is read; behind Settings only kept as she left it. */
+  openChat(conversationId: string | undefined, isInFront?: boolean): void;
   stop(): void;
 }
 
@@ -60,10 +68,11 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     hubServer: `${pairing.hubId}@${new URL(pairing.hubUrl).origin}`,
     handlesOf: (conversationId, ids) => (chatOf(conversationId)?.members ?? []).filter((member) => ids.includes(member.id)).map((member) => member.handle)
   });
+  let isOpenInFront = true;
   const unread = createUnread({
     database,
     local,
-    reading: () => isVisible() ? data.openId.get() : undefined,
+    reading: () => isOpenInFront && isVisible() ? data.openId.get() : undefined,
     startedHere: (conversationId) => startOf(entries(), conversationId) !== undefined,
     badge: (count) => {
       // Refused without the permission to notify: then there is no number, as she chose.
@@ -87,12 +96,15 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     }
   });
   const live = createLive({ server, isVisible, openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
-  const chats = derive([data.list, queue.state], () => chatsOnScreen(data.list.get(), entries()));
+  const alerts = createAlerts(server);
+  const chats = derive([data.list, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries()).map((one) =>
+    one.activity ? { ...one, activity: withClosedAlerts(one.activity, alerts.closed.get()) } : one));
   const chat = derive([data.openId, data.opened, chats, queue.state], () => chatOf(data.openId.get() ?? ""));
-  const rows = derive([data.openId, data.opened, live.answers, queue.state], () => {
+  const rows = derive([data.openId, data.opened, live.answers, queue.state, alerts.closed], () => {
     const id = data.openId.get() ?? "";
-    return rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries());
+    return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries()), alerts.closed.get());
   });
+  const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
 
@@ -105,6 +117,9 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     chats,
     chat,
     rows,
+    documents,
+    alerts,
+    folds: createFolds(local),
     live,
     connected: sync.connected,
     unread,
@@ -112,9 +127,10 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     catalog: createCatalog(server, isVisible),
     queue,
     sendLog,
-    openChat: (conversationId) => {
-      data.open(conversationId);
-      if (conversationId) unread.markRead(conversationId);
+    openChat: (conversationId, isInFront = true) => {
+      isOpenInFront = isInFront;
+      if (conversationId !== data.openId.get()) data.open(conversationId);
+      unread.markRead();
     },
     stop: () => stops.forEach((stop) => stop())
   };

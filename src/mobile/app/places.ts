@@ -1,3 +1,4 @@
+import type { Pairing } from "../storage/local";
 import type { NoticeTarget } from "../worker/messages";
 
 /** Where she can be. An id says which one; `messageId` only where to look in it. */
@@ -14,7 +15,19 @@ export type Place =
   | { kind: "pairing" };
 
 /** The sheets, menus and pictures that open over a place. An area adds its own. */
-export type LayerName = "access-question" | "chat-actions" | "chat-menu" | "members" | "model" | "model-picker" | "picture" | "project" | "request" | "requests" | "send-log";
+export type LayerName =
+  | "access-question"
+  | "chat-actions"
+  | "chat-menu"
+  | "document-versions"
+  | "members"
+  | "model"
+  | "model-picker"
+  | "picture"
+  | "project"
+  | "request"
+  | "requests"
+  | "send-log";
 
 export interface OpenLayer {
   name: LayerName;
@@ -30,6 +43,13 @@ export interface Where {
 
 /** The same place, wherever in it she looks. */
 export const placeKey = (place: Place): string => JSON.stringify({ ...place, messageId: undefined });
+
+/** The chat a place belongs to: the one she reads there. */
+export const chatIdOf = (place: Place): string | undefined => "chatId" in place ? place.chatId : undefined;
+
+/** Where a phone begins: the chats, or the one chat it was paired for. */
+export const homeOf = (pairing: Pairing | undefined): Extract<Place, { kind: "chats" | "chat" }> =>
+  pairing?.scope.scope === "conversation" ? { kind: "chat", chatId: pairing.scope.conversationId } : { kind: "chats" };
 
 /** What a notification leads to; without a chat, the list. */
 export const placesOf = ({ conversationId, messageId, threadRootId }: NoticeTarget): Place[] => {

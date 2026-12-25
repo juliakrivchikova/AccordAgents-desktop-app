@@ -1,12 +1,12 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { Empty } from "../kit/status";
 import { Bar } from "./bar";
 import { Boundary } from "./boundary";
-import { ScreenContext, useNav } from "./nav";
-import { placeKey, type Place } from "./places";
+import { PhoneContext, ScreenContext, useNav } from "./nav";
+import { chatIdOf, placeKey, type Place } from "./places";
 import { Body, Header } from "./screen";
 
 export type ScreenOf = (place: Place) => JSX.Element;
@@ -71,6 +71,11 @@ const Failed = ({ onRetry, root }: { onRetry: () => void; root: boolean }): JSX.
   </>
 );
 
+/** What a screen reader says a screen is; its title is a chat's or a document's own. */
+const NAMES: Record<Place["kind"], string> = {
+  chats: "Chats", search: "Search", settings: "Settings", "new-chat": "New chat", chat: "Chat", thread: "Thread", session: "Session", document: "Document", accord: "Accord", pairing: "Pairing"
+};
+
 /** Focus goes to a new screen's title, and on return to the button that led away. Safari gives a tapped button no focus, so the tap says which one it was. */
 const useFocus = (active: boolean) => {
   const screen = useRef<HTMLElement>(null);
@@ -90,6 +95,7 @@ const Screen = ({ standing, screenOf, active, top, hidden, move, onLeft }: Scree
   return (
     <section
       ref={screen}
+      aria-label={NAMES[standing.place.kind]}
       className={cn("phone-screen", hidden && "invisible")}
       data-move={move}
       onClickCapture={onClickCapture}
@@ -111,6 +117,11 @@ export const Stack = ({ screenOf }: { screenOf: ScreenOf }): JSX.Element => {
   const [screens, setScreens] = useState(() => screensOf(places, still));
   if (screens.places !== places) setScreens(screensOf(places, still, screens));
   const { roots, top, move, leaving } = screens;
+  const phone = useContext(PhoneContext);
+  // A chat that Settings covers stays as she left it, and one she leaves keeps its words until it is gone.
+  const chatId = [top.place, ...(leaving ? [leaving.place] : []), ...places.slice().reverse()].map(chatIdOf).find(Boolean);
+  const isInFront = chatIdOf(top.place) !== undefined;
+  useLayoutEffect(() => phone?.openChat(chatId, isInFront), [phone, chatId, isInFront]);
   const standing = [...roots, ...places.slice(1).map((_, index) => standingAt(places, index + 1)), ...(leaving ? [leaving] : [])];
   return (
     <div className="phone-usable">

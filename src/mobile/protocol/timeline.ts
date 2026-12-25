@@ -4,6 +4,7 @@ import type {
 import type { PhoneLiveOrder, PhoneLivePiece, PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import type { PhoneActivityRow } from "../../shared/sessionsActivity";
 import type { ChatTurnFinishedNoteMetadata } from "../../shared/types";
+import type { UrgentAlertView } from "../../shared/urgentAlerts";
 import { asSent, count, isRecord, list, moment, name, oneOf, or, shape, words, yes, yesOrNo, type Reader } from "./read";
 
 /** One message of a chat. `liveStatus`: a running answer that has no words yet, its content only says where it stands. */
@@ -73,6 +74,8 @@ const readTask = shape<MobileTaskItem>({
   followUpReplyMessageIds: list(name)
 });
 
+export const readUrgentAlert: Reader<UrgentAlertView> = (value) => isRecord(value) && name(value.id) && Array.isArray(value.calls) ? asSent<UrgentAlertView>()(value) : undefined;
+
 const readEventFields = shape<TimelineEvent>({
   id: name,
   // A role or a state from a newer server: the message is shown as a member's, and as one that ended, never as one that works for ever.
@@ -99,7 +102,7 @@ const readEventFields = shape<TimelineEvent>({
   answersMessageId: name,
   turns: list(shape<MobileTimelineTurn>({ participantId: name, runId: name, state: oneOf("requested", "claimed", "stopped", "finished") }, {})),
   finishedNote: shape<ChatTurnFinishedNoteMetadata>({ messageId: name, participantId: name, participantLabel: or(words, "") }, {}),
-  urgentAlert: (value) => isRecord(value) && name(value.id) && Array.isArray(value.calls) ? asSent<NonNullable<TimelineEvent["urgentAlert"]>>()(value) : undefined,
+  urgentAlert: readUrgentAlert,
   accordLaunchMessageId: name,
   accordClosed: shape<NonNullable<TimelineEvent["accordClosed"]>>({ launchMessageId: name }, { title: name }),
   accordLaunch: shape<NonNullable<TimelineEvent["accordLaunch"]>>({ facilitator: name, members: or(list(name), []) }, {}),

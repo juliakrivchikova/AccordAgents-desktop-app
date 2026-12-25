@@ -8,6 +8,7 @@ import {
 } from "./answers";
 import { AnswerError } from "./failures";
 import type { Reader } from "./read";
+import { readUrgentAlert } from "./timeline";
 
 /** How long the server holds a request for changes open when it has none. */
 const CHANGES_WAIT_MS = 25_000;
@@ -68,7 +69,8 @@ export const createServer = (options: { hubUrl: string; identity: () => Promise<
     removeMachine: (deviceId: string) => post(readDone, MACHINE_STARTS_REMOVE_PATH, { deviceId }),
     artifact: (artifactId: string) => get(readArtifact, HUB_ARTIFACT_PATH, { artifactId }),
     artifactRevision: (artifactId: string, revision: string) => get(readRevision, HUB_ARTIFACT_PATH, { artifactId, revision }),
-    closeAlert: async (alertId: string): Promise<void> => void await alert({ action: "close", alertId }),
+    /** Got it, or the cross of one that waits for none. Resolves with the alert as it is then. */
+    closeAlert: async (alertId: string) => checked(readUrgentAlert, await alert({ action: "close", alertId })),
     /** The number her alert calls come from. */
     alertCallFrom: async () => checked(readCallFrom, await alert({ action: "phone.call-from" })),
     health: () => client.health(),
