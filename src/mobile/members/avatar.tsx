@@ -5,13 +5,13 @@ import { usePhone } from "../app/nav";
 import { useStore } from "../data/store";
 import type { Member } from "../protocol/chats";
 
-/** A member's picture, the one it has on the computer; its initials until a drawn one comes, and where there is none. */
-export const Avatar = ({ chatId, member, className }: { chatId: string; member: Member; className?: string }): JSX.Element => {
+/** A member's picture, the one it has on the computer; its initials until a drawn one comes, and where there is none. A drawn one is asked for by a chat it is in: without `chatId` it is there only if it was read before. */
+export const Avatar = ({ chatId, member, className }: { chatId?: string; member: Member; className?: string }): JSX.Element => {
   const { avatars } = usePhone();
   const { assetId, customAvatarId, initials, mediaMode, glyphKind } = resolveChatParticipantAvatar(member, member.displayName, { isAssistant: member.isAssistant });
   const drawnId = customAvatarId && `custom:${customAvatarId}`;
   const drawn = useStore(avatars.pictures, (pictures) => drawnId && pictures[drawnId]);
-  useEffect(() => drawnId ? avatars.follow(chatId, drawnId) : undefined, [avatars, chatId, drawnId]);
+  useEffect(() => chatId && drawnId ? avatars.follow(chatId, drawnId) : undefined, [avatars, chatId, drawnId]);
   const entry = chatAvatarCatalogEntry(assetId);
   // By its address in the site (scripts/phone-assets.mjs).
   const picture = drawn ?? (entry ? `assets/avatars/${chatAvatarAssetFileName(entry)}` : assetId && `assets/${assetId}.png`);

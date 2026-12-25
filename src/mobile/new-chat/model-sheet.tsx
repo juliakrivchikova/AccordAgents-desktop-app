@@ -45,9 +45,8 @@ export const ModelSheet = ({ setup, onPick }: ModelSheetProps): JSX.Element => {
 
 const SetupSheet = ({ setup: { provider, parts, plan }, onPick }: ModelSheetProps): JSX.Element => {
   const nav = useNav();
-  const row = ({ name, title, value, note, options }: LeadPart): JSX.Element => (
-    <Row key={name} caption={title} title={value} note={note}
-      onClick={options.length > 0 ? () => nav.show({ name: "model-picker", id: name }) : undefined} />
+  const row = ({ name, title, value, note }: LeadPart): JSX.Element => (
+    <Row key={name} caption={title} title={value} note={note} onClick={() => nav.show({ name: "model-picker", id: name })} />
   );
   const isPlace = ({ name }: LeadPart): boolean => name === "machine";
   return (
@@ -65,11 +64,11 @@ const PartSheet = ({ part: { title, note, options }, onPick }: { part: LeadPart;
   <Sheet title={title}>
     <Rows label={title}>
       {options.map((option) => (
-        <Row key={option.id} start={option.mark && <ProviderMark provider={option.mark} size={20} />} title={option.label} note={option.note} selected={option.chosen}
+        <Row key={option.id} start={option.mark && <ProviderMark provider={option.mark} size={20} />} title={option.label} note={option.note} selected={option.chosen} disabled={option.disabled}
           onClick={() => onPick(option)} />
       ))}
     </Rows>
-    {note && <p className="pt-3 text-note text-ui-text-2">{note}</p>}
+    {note && !options.some((option) => option.note === note) && <p className="pt-3 text-note text-ui-text-2">{note}</p>}
   </Sheet>
 );
 
@@ -79,13 +78,21 @@ interface AccessQuestionProps {
   onCancel: () => void;
 }
 
-/** The CLI's own question before a mode that never asks, in its words and with its buttons in its order. */
+/** The CLI's own question before a mode that never asks, in its words and with its buttons in its order. The first is the one its cursor starts on. */
 const AccessQuestion = ({ question: { title, body, confirm, cancel, cancelFirst }, onConfirm, onCancel }: AccessQuestionProps): JSX.Element => {
-  const yes = <Button key="yes" variant="primary" className="w-full" onClick={onConfirm}><Answer {...confirm} /></Button>;
-  const no = <Button key="no" className="w-full" onClick={onCancel}><Answer {...cancel} /></Button>;
-  return <Sheet title={title} footer={cancelFirst ? [no, yes] : [yes, no]}><p className="text-body">{body}</p></Sheet>;
+  const yes = { ...confirm, onClick: onConfirm };
+  const no = { ...cancel, onClick: onCancel };
+  return (
+    <Sheet title={title}>
+      <p className="text-body">{body}</p>
+      {/* After the warning, not over it: she has read it all when she reaches them. */}
+      <div className="grid gap-2 pt-4">
+        {(cancelFirst ? [no, yes] : [yes, no]).map(({ label, detail, onClick }, index) => (
+          <Button key={label} variant={index === 0 ? "primary" : "outline"} onClick={onClick}>
+            <span>{label}{detail && <span className="block text-note">{detail}</span>}</span>
+          </Button>
+        ))}
+      </div>
+    </Sheet>
+  );
 };
-
-const Answer = ({ label, detail }: ChatAccessConfirmation["confirm"]): JSX.Element => (
-  <span>{label}{detail && <span className="block text-note">{detail}</span>}</span>
-);

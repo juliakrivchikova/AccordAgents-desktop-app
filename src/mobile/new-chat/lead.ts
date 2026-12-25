@@ -26,6 +26,8 @@ export interface LeadOption {
   pick: LeadPick;
   /** The CLI's own question before it. */
   asks?: ChatAccessConfirmation;
+  /** It cannot be taken, and `note` says why. */
+  disabled?: boolean;
 }
 
 /** One thing to choose for the main session, a row that opens its options. */
@@ -34,8 +36,14 @@ export interface LeadPart {
   title: string;
   value: string;
   note?: string;
-  /** None: there is no choice, and `note` says why. */
   options: LeadOption[];
+}
+
+/** Why a chat cannot be started so. */
+export interface Refusal {
+  words: string;
+  /** Another project would do. */
+  ofProject?: true;
 }
 
 export interface LeadSetup {
@@ -50,8 +58,7 @@ export interface LeadSetup {
   plan?: { label: string; on: boolean; pick: LeadPick };
   /** What the chat is started with. */
   participant: ChatParticipant;
-  /** Why it cannot be started so. */
-  refusal?: string;
+  refusal?: Refusal;
 }
 
 /** Where the parts are worked out from. */
@@ -182,15 +189,15 @@ const hasProject = ({ members }: HubNewChatOptions, machineId: string, project: 
 
 const machinePart = ({ options, machines, provider, hers, home }: Ground, project: string): LeadPart => {
   const isHereOnly = runsOnThisComputerOnly(provider);
-  const noteOf = (id: string): string | undefined => hasProject(options, id, project) ? undefined : NOT_THERE;
+  const noteOf = (id: string): string | undefined => isHereOnly ? THIS_COMPUTER_ONLY_REASON : hasProject(options, id, project) ? undefined : NOT_THERE;
   return {
     name: "machine",
     title: "Runs on",
     value: home ? machines[home] : HERE,
     note: isHereOnly ? THIS_COMPUTER_ONLY_REASON : home && noteOf(home),
-    options: isHereOnly ? [] : [
+    options: [
       { id: "", label: HERE, chosen: !home, pick: { ...hers, homeMachineId: undefined } },
-      ...Object.entries(machines).map(([id, label]) => ({ id, label, note: noteOf(id), chosen: id === home, pick: { ...hers, homeMachineId: id } }))
+      ...Object.entries(machines).map(([id, label]) => ({ id, label, note: noteOf(id), chosen: id === home, disabled: isHereOnly, pick: { ...hers, homeMachineId: id } }))
     ]
   };
 };
@@ -213,6 +220,7 @@ export const leadSetup = (offered: Offered, project: string, picked?: LeadPick):
     participant: newChatMainSessionFor(leadOf(options), providersOf(options), {
       kind: provider.kind, hostId: provider.hostId, model: model.id, reasoningEffort: effort.id, access: access.id, plan: plan?.on, homeMachineId: home
     }),
-    refusal: home && !hasProject(options, home, project) ? `${machine.value} does not have this project. Choose a project it has, No project, or ${HERE}.` : undefined
+    refusal: home && !hasProject(options, home, project)
+      ? { words: `${machine.value} does not have this project. Choose a project it has, No project, or ${HERE}.`, ofProject: true } : undefined
   };
 };
