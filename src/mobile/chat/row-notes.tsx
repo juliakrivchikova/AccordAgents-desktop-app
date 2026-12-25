@@ -4,7 +4,7 @@ import { useDelayedFlag } from "@/components/ui/delayed";
 import { sessionsMemberTitle } from "../../shared/mainSessionView";
 import { useNav, usePhone } from "../app/nav";
 import { useStore } from "../data/store";
-import { Button } from "../kit/button";
+import { Button, StopButton } from "../kit/button";
 import { StatusLine } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import type { TurnName } from "../queue/entry";
@@ -12,6 +12,8 @@ import { sendNow, stopTurn } from "../queue/operations";
 import type { Row } from "../view/rows";
 import type { RowNote, Wait } from "../view/timeline";
 import { useAct, useStopAnswer } from "./use-act";
+
+const AT_END = "-my-2 last:-me-2";
 
 /** A small act of a row, as words at the end of its line. */
 const SmallAct = ({ label, disabled, onClick, children }: { label?: string; disabled?: boolean; onClick: () => void; children: ReactNode }): JSX.Element => (
@@ -28,7 +30,7 @@ const UnsentLine = ({ turns, chat }: { turns: readonly TurnName[]; chat: Chat })
   return (
     <div className="flex max-w-full flex-wrap items-center justify-end">
       <StatusLine><WaitingToSend /></StatusLine>
-      {turns.length > 0 && <SmallAct disabled={busy} onClick={() => act(turns.flatMap((turn) => stopTurn(chat.id, turn)))}>Stop</SmallAct>}
+      {turns.length > 0 && <StopButton className={AT_END} disabled={busy} onClick={() => act(turns.flatMap((turn) => stopTurn(chat.id, turn)))} />}
     </div>
   );
 };
@@ -51,13 +53,14 @@ const WaitLine = ({ wait, chat, isNamed }: { wait: Wait; chat: Chat; isNamed: bo
   const isBehind = at === "behind";
   const name = chat.mainSessionParticipantId ? sessionsMemberTitle(member) : member.displayName;
   const isLocked = busy || pressed;
+  const withdraw = (): void => void act(stopTurn(chat.id, turn));
   return (
     <div className="flex max-w-full flex-wrap items-center justify-end">
       <StatusLine>{!isBehind && isLocked ? "Stopping…" : wordsOf(wait, isWaking)}{isNamed && (isBehind ? ` by ${name}` : ` (${name})`)}</StatusLine>
       {now && <SmallAct disabled={isLocked} onClick={() => act(sendNow(chat.id, now.running, now.waiting))}>Send now</SmallAct>}
-      <SmallAct label={isNamed ? `${isBehind ? "Take back from" : "Stop"} ${name}` : undefined} disabled={isLocked} onClick={() => act(stopTurn(chat.id, turn))}>
-        {isBehind ? "Take back" : "Stop"}
-      </SmallAct>
+      {isBehind
+        ? <SmallAct label={isNamed ? `Take back from ${name}` : undefined} disabled={isLocked} onClick={withdraw}>Take back</SmallAct>
+        : <StopButton className={AT_END} aria-label={isNamed ? `Stop ${name}` : undefined} disabled={isLocked} onClick={withdraw} />}
     </div>
   );
 };
@@ -65,7 +68,7 @@ const WaitLine = ({ wait, chat, isNamed }: { wait: Wait; chat: Chat; isNamed: bo
 /** Stop of a running answer, in a chat without a main session. There the composer, the tasks and the members have it. */
 const StopAnswer = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
   const { isAsked, stop } = useStopAnswer(row, chat);
-  return <Button variant="text" className="-ms-3 -mb-3 self-start text-note" disabled={isAsked} onClick={stop}>{isAsked ? "Stopping…" : "Stop"}</Button>;
+  return <StopButton className="-ms-2 -mb-3 self-start" disabled={isAsked} onClick={stop}>{isAsked ? "Stopping…" : "Stop"}</StopButton>;
 };
 
 interface UnderRowProps {

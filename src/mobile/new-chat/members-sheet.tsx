@@ -25,7 +25,7 @@ export const MembersSheet = ({ options, onToggle }: MembersSheetProps): JSX.Elem
   return (
     <Layer name="members">
       {() => (
-        <Sheet title="Members" footer={<Button variant="primary" onClick={nav.close}>Done</Button>}>
+        <Sheet title="Members" footer={<Button onClick={nav.close}>Done</Button>}>
           <Options many label="Members">
             {options.map(({ id, member, about, checked, reason }) => (
               <Option key={id} checked={checked} disabled={reason !== undefined} onSelect={() => onToggle(id)}

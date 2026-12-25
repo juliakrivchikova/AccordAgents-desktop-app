@@ -36,6 +36,8 @@ const Turn = ({ item: { id, row, head, tasks, replied, by }, chat }: { item: Ite
       <Message
         row={row}
         chat={chat}
+        // How long a member works is said over its session, beside Stop.
+        isHeadAbove={head?.is === "working" && row.participantId !== chat.mainSessionParticipantId}
         head={(head || by || isEnded) && (
           <>
             {by && <ProviderMark provider={by} size={16} />}

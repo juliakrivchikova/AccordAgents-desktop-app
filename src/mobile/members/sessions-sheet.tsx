@@ -1,5 +1,6 @@
-import { ChecksIcon, UsersIcon } from "@phosphor-icons/react";
+import { UsersIcon } from "@phosphor-icons/react";
 import { useState } from "react";
+import { AccordMergeIcon } from "@/renderer/components/chat/accord-merge-icon";
 import { accordProgressStatus } from "../../shared/accordProgress";
 import { useNav, usePhone } from "../app/nav";
 import type { Place } from "../app/places";
@@ -16,7 +17,7 @@ import type { Accord } from "../view/documents";
 import { placesOf, type SessionRow } from "../view/members";
 import { wordsIn } from "../view/names";
 import { isChatRead } from "../view/rows";
-import { StopMember, WorkState, WorkTime } from "./work-state";
+import { StopMember, WorkState } from "./work-state";
 
 interface SessionsProps {
   chat: Chat;
@@ -59,8 +60,7 @@ const Sessions = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
           <Row
             start={provider && <ProviderMark provider={provider} size={16} />}
             title={<span dir="auto">{title}</span>}
-            note={<WorkState status={status} state={state} />}
-            value={time && <WorkTime time={time} />}
+            note={<WorkState status={status} state={state} time={time} />}
             onClick={() => open({ kind: "session", chatId: chat.id, memberId: id })}
             action={stop && <StopMember chatId={chat.id} memberId={id} name={title} stop={stop} />}
           />
@@ -74,7 +74,7 @@ const Sessions = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
     <div className="flex flex-col gap-3">
       {accord && (
         <Rows>
-          <Row start={<ChecksIcon size={20} aria-hidden />} caption="Accord" title={accord.progress.title} note={wordsIn(names, accordProgressStatus(accord.progress))} onClick={() => open({ kind: "accord", chatId: chat.id, launchId: accord.launchId })} />
+          <Row start={<AccordMergeIcon className="size-5" />} caption="Accord" title={accord.progress.title} note={wordsIn(names, accordProgressStatus(accord.progress))} onClick={() => open({ kind: "accord", chatId: chat.id, launchId: accord.launchId })} />
         </Rows>
       )}
       {current.length > 0 && list("Agents", current)}

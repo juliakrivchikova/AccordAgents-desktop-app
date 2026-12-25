@@ -36,8 +36,13 @@ export const SearchScreen = (): JSX.Element => {
       </header>
       <KeepPlace scroller={scroller} of={query}>
         <Body ref={scroller} onRefresh={refresh} refreshing={isRefreshing}>
-          <div className={trouble ? "px-4 py-3" : "px-4 py-3 text-caption text-quiet compact:hidden"}>
-            {trouble || `Search includes titles, projects and previews from the ${MOBILE_CHAT_LIST_LIMIT} latest chats and pins.`}
+          <div className={trouble ? "px-4 py-3" : "px-4 py-3 text-caption text-quiet compact:py-2"}>
+            {trouble || (
+              <>
+                <span className="compact:hidden">Search includes titles, projects and previews from the {MOBILE_CHAT_LIST_LIMIT} latest chats and pins.</span>
+                <span className="hidden compact:inline">{MOBILE_CHAT_LIST_LIMIT} latest chats and pins</span>
+              </>
+            )}
           </div>
           {listed.length === 0 ? <NoChats list={list} failure={failure} onRetry={refresh} />
             : found.length === 0 && <Empty icon={MagnifyingGlassIcon} title={`No matches for “${query.trim()}”`} note="Try a different title or project." />}

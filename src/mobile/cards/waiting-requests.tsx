@@ -80,7 +80,7 @@ export const WaitingRequests = ({ chat, memberId }: WaitingRequestsProps): JSX.E
             <div className="flex divide-x divide-ui-border rounded-ui-8 border border-ui-border bg-ui-panel">
               <Button variant="text" className="min-w-0 flex-1 justify-start gap-2 px-3 py-2 text-note text-ui-text" onClick={() => review(first.id)}>
                 <SignalMark signal="waiting" />
-                <span className="min-w-0 flex-1 truncate text-start">{first.label}</span>
+                <span className="line-clamp-2 min-w-0 flex-1 text-start">{first.label}</span>
                 <span className="font-medium text-ui-link">Review</span>
               </Button>
               {items.length > 1 && (
