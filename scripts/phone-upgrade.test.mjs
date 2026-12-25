@@ -84,6 +84,8 @@ for (const engine of [chromium, webkit]) {
 
     let left;
     await step("today's app is left with all that can wait", async () => {
+      // It misses what is written between its first look at the list and its first question for changes.
+      await until("today's app listens", () => hub.requests.filter(({ path }) => path === "/v1/phone/changes").length >= 2);
       await hub.writeMessage("news", reply("news-2", 0, "Something new"));
       await until("the chat is marked", async () => (await today.unread()).includes("news"));
       await today.openChat("team");

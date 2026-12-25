@@ -6,11 +6,13 @@
  * The new build is driven through `/harness.html`, a page of the same address
  * with the app's data and no screen (src/mobile/page/harness.test-helpers.ts).
  */
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { after } from "node:test";
 import { build } from "esbuild";
-import { mobileRoot, openChat, serveMobileShell, sleep } from "./mobile-hub-fixture.mjs";
+import { mobileRoot, openChat, serveMobileShell, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
 import { buildOldPhoneApp } from "./old-phone-app.mjs";
+import { takeTurns } from "./phone-driver/lockScreen.mjs";
 
 const PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -47,9 +49,10 @@ export async function startPhone({ engine, hub }) {
     else if (page) res.writeHead(200, { "content-type": page[0] }).end(page[1]);
     return down || Boolean(page);
   } });
+  // Kept on the disk, as a phone keeps it: from memory alone WebKit loses all of it whenever its own process fails.
+  const storage = await tempProfile("aa-phone-builds-");
   // The smaller Chromium Playwright starts by itself shows no notifications.
-  const browser = await engine.launch(engine.name() === "chromium" ? { channel: "chromium" } : {});
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const context = await engine.launchPersistentContext(storage, { ...(engine.name() === "chromium" ? { channel: "chromium" } : {}), viewport: { width: 390, height: 844 } });
   const faults = [];
   let page;
   const app = {
@@ -61,6 +64,8 @@ export async function startPhone({ engine, hub }) {
       await page.goto(url);
     }
   };
+  /** In the app's worker; only Chrome's engine lets a test in. */
+  const inWorker = (run) => context.serviceWorkers().at(-1).evaluate(run);
   const phone = {
     app,
     origin: site.origin,
@@ -105,15 +110,22 @@ export async function startPhone({ engine, hub }) {
     allowNotifications: () => context.grantPermissions(["notifications"], { origin: site.origin }),
     /** The push service wakes the worker; only Chrome's engine lets a test do it. */
     async push() {
+      await inWorker(takeTurns);
       const chrome = await context.newCDPSession(page);
       const registered = new Promise((resolve) => chrome.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => registrations.filter((one) => !one.isDeleted).forEach(resolve)));
       await chrome.send("ServiceWorker.enable");
       await chrome.send("ServiceWorker.deliverPushMessage", { origin: site.origin, registrationId: (await registered).registrationId, data: "sync" });
       await chrome.detach();
     },
+    /** What stands on the lock screen, and the chat each is about. */
+    async notifications() {
+      await inWorker(takeTurns);
+      return inWorker(async () => (await self.registration.getNotifications()).map(({ body, data }) => ({ body, chat: data.conversationId })));
+    },
     async close() {
-      await browser.close();
+      await context.close();
       await site.close();
+      await rm(storage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   };
   return phone;

@@ -14,6 +14,7 @@ import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { attachApp, freePort, launchChrome, member, mobileRoot, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
 import { buildOldPhoneApp } from "./old-phone-app.mjs";
+import { takeTurns } from "./phone-driver/lockScreen.mjs";
 
 const WebSocket = createRequire(import.meta.url)("ws");
 const CDP_PORT = await freePort();
@@ -37,6 +38,9 @@ async function inWorker(expression) {
   if (error || result.exceptionDetails) throw new Error(JSON.stringify(error || result.exceptionDetails));
   return result.result.value;
 }
+
+/** What stands on the lock screen, as `see` reads each. */
+const shown = (see = "({ tag, body, data }) => ({ tag, body, data })") => inWorker(`(${takeTurns})(), self.registration.getNotifications().then((all) => all.map(${see}))`);
 
 /** A tap on the notification with this tag; the address of the window it opened, if it opened one. */
 const tap = (tag) => inWorker(`(async () => {
@@ -71,10 +75,11 @@ test("the new worker takes over, opens the app offline and shows what a push is 
     await old.remove();
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
-  const shown = () => app.evaluate(`navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((all) => all.map(({ tag, body, data }) => ({ tag, body, data })))`);
-  const clearShown = () => app.evaluate(`navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((all) => all.forEach((one) => one.close()))`);
   let registrationId;
-  const push = () => app.send("ServiceWorker.deliverPushMessage", { origin: site.origin, registrationId, data: "sync" });
+  const push = async () => {
+    await inWorker(`(${takeTurns})()`);
+    await app.send("ServiceWorker.deliverPushMessage", { origin: site.origin, registrationId, data: "sync" });
+  };
   const until = async (what, check) => {
     for (let tries = 0; tries < 100; tries += 1) {
       const found = await check();
@@ -144,7 +149,7 @@ test("the new worker takes over, opens the app offline and shows what a push is 
   });
 
   await t.test("a push while the server is slow still shows something, and names the chat once it can", async () => {
-    await clearShown();
+    await shown("(one) => one.close()");
     await hub.quiet();
     hub.setGate((request) => request.path !== "/v1/phone/notices" ? { drop: true } : request.method === "GET" ? { delayMs: 4_500 } : undefined);
     await hub.raiseApproval("conv-a", approval("perm-1", "conv-a"), { participantId: DREW.id });
