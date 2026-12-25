@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { PhoneLivePiece } from "../../shared/liveReplyOrder";
 import type { Card } from "../protocol/cards";
 import type { Chat, Member } from "../protocol/chats";
 import type { Row } from "./rows";
 import { mainItems, memberItems, splitAnswer, type SessionItem } from "./session-items";
-import { sessionHolding, sessionState, sessionsOf, stoppableOf } from "./sessions";
+import { sessionHolding, sessionState, sessionsOf } from "./sessions";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
 const member = (handle: string, kind: Member["kind"]): Member => ({ id: `${handle}-id`, handle, kind, mentionHandle: `@${handle}`, displayName: handle, roleLabel: "" });
@@ -22,6 +23,7 @@ const asks = (minute: number, who: Member, items: Task[], more: Partial<Row> = {
   reply(minute, who, items.map((item) => `@${item.targetHandle} ${item.prompt}`).join("\n"),
     { runId: `m${minute}`, participantRequest: { id: `b${minute}`, requesterParticipantId: who.id, requesterHandle: who.handle, resumeRequester: true, items }, ...more });
 const card = (who: Member, minute: number): Card => ({ id: "card", kind: "permission", status: "pending", requesterParticipantId: who.id, holdsTurn: true, createdAt: at(minute) }) as Card;
+const used = (who: Member, minute: number, sourceMessageId: string): Card => ({ ...card(who, minute), id: `used${minute}`, status: "answered", used: {}, sourceMessageId });
 const open = (rows: Row[], cards: Card[] = [], chat = CHAT) => sessionsOf(chat, rows, cards)!;
 const short = (item: SessionItem): string => [item.is, item.id, "head" in item && item.head?.is, "tasks" in item && item.tasks?.map((row) => `${row.title}: ${row.status}`).join(), "replied" in item && item.replied?.line].filter(Boolean).join(" ");
 
@@ -35,47 +37,71 @@ const REPLIES: Array<{ name: string; rows: Row[]; cards?: Card[]; expected: stri
     rows: [mine(2, "Go"), reply(3, MAIN, "", { sourceMessageId: "u2", status: "pending" })] },
   { name: "a turn her next message joined has no time of its own, and no row where it said nothing", expected: ["row u1", "turn m2", "row u4", "turn m5 worked"],
     rows: [mine(1, "Go"), reply(2, MAIN, "Looking", { turnContinues: true }), reply(3, MAIN, "", { turnContinues: true }), mine(4, "And this"), reply(5, MAIN, "Done", { workedMs: 5 })] },
-  { name: "a member's messages are not in the chat, an answer to a member is one row, with its turn where that did more", expected: ["replied m3 Blue", "turn m5 worked Green"],
+  { name: "a member's messages are not in the chat, and of an answer to a member its first line", expected: ["turn m3 worked Blue", "turn m5 worked Green"],
     rows: [asks(2, DREW, [task(2, MAIN, "Which shade?")]), reply(3, MAIN, "Blue\nas before", { sourceMessageId: "m2" }), reply(4, DREW, "Thanks"),
       reply(5, MAIN, "Green", { sourceMessageId: "m2", workedMs: 5, activity: [STEP] })] },
-  { name: "where its machine stands is said before the first step, and never as words", expected: ["turn m1 preparing", "turn m2 working"],
+  { name: "a task whose turn has no row stands by itself", expected: ["row u1", "tasks m3 Restyle: running"],
+    rows: [mine(1, "Go"), reply(2, MAIN, "", { sourceMessageId: "u1", hidden: true }), asks(3, MAIN, [task(3, DREW, "Restyle")], { sourceMessageId: "u1" })] },
+  { name: "what a member asked her stands in the chat too, where it was asked, also while that turn goes on", cards: [used(DREW, 3, "m2"), used(MAIN, 5, "m5"), card(DREW, 3)],
+    expected: ["tasks m1 Restyle: waiting", "asked used3", "row u4", "turn m5 worked"],
+    rows: [asks(1, MAIN, [task(1, DREW, "Restyle")]), reply(2, DREW, "", { sourceMessageId: "m1", status: "pending" }), mine(4, "And?"), reply(5, MAIN, "Soon", { sourceMessageId: "u4", workedMs: 5 })] },
+  { name: "where its machine stands is said before the first step, and never as words", expected: ["turn m1 said", "turn m2 working"],
     rows: [reply(1, MAIN, "Preparing the workspace", { status: "pending", liveStatus: true, runId: "a" }), reply(2, MAIN, "@main is running...", { status: "pending", liveStatus: true, runId: "a" })] }
 ];
-for (const { name, rows, cards, expected } of REPLIES) test(name, () => assert.deepEqual(mainItems(open(rows, cards)).map(short), expected));
+for (const { name, rows, cards, expected } of REPLIES) test(name, () => assert.deepEqual(mainItems(open(rows, cards?.filter(({ status }) => status === "pending")), cards ?? []).map(short), expected));
 
 test("a task above the newest page ends as its member's own answer says, and not by what the member asked or said meanwhile", () => {
-  const stateAfter = (...rows: Row[]) => short(mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle")]), ...rows]))[0]!);
+  const itemAfter = (...rows: Row[]) => mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle")]), ...rows]), [])[0]!;
+  const stateAfter = (...rows: Row[]) => short(itemAfter(...rows));
   assert.equal(stateAfter(reply(2, DREW, "Restyled", { sourceMessageId: "m1" })), "tasks m1 Restyle: done");
-  assert.equal(stateAfter(reply(2, DREW, "No quota", { sourceMessageId: "m1", status: "error" })), "tasks m1 Restyle: failed");
+  const failed = itemAfter(reply(2, DREW, "No quota", { sourceMessageId: "m1", status: "error" }));
+  assert.deepEqual([short(failed), "tasks" in failed && failed.tasks?.[0]?.line], ["tasks m1 Restyle: failed", "No quota"]);
   assert.equal(stateAfter(reply(2, DREW, "Half", { sourceMessageId: "m1", status: "error", stopped: true })), "tasks m1 Restyle: stopped");
   assert.equal(stateAfter(asks(2, DREW, [task(2, MAIN, "Which shade?")], { sourceMessageId: "m1" })), "tasks m1 Restyle: running");
   assert.equal(stateAfter(reply(2, DREW, "I asked", { sourceMessageId: "m1", requestAnswer: { requestMessageId: "m1", state: "interim", waitingOn: ["m3"] } })), "tasks m1 Restyle: running");
+});
+
+test("a tap on a task leads to its answer once that has a row, and her Stop of the task is not there for an answer to its member", () => {
+  const rowsOf = (more?: Partial<Row>) => mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle", { replyMessageId: "m2" })]),
+    ...(more ? [reply(2, DREW, "", { sourceMessageId: "m1", ...more })] : []), asks(3, DREW, [task(3, MAIN, "Which shade?")]), reply(4, MAIN, "Bl", { sourceMessageId: "m3", status: "pending" })]), [])
+    .flatMap((item) => [...("tasks" in item && item.tasks ? item.tasks : []), ...("replied" in item && item.replied ? [item.replied] : [])]);
+  const landing = (more?: Partial<Row>) => rowsOf(more)[0]?.messageId;
+  assert.deepEqual([landing({ status: "pending" }), landing({ status: "pending", queued: true }), landing({ hidden: true }), landing()], ["m2", "m1", "m1", "m2"]);
+  assert.deepEqual(rowsOf({ status: "pending" }).map((row) => [row.status, row.canStop]), [["running", true], ["running", undefined]]);
 });
 
 test("a member's session has its task folded, what it asked without the main session's name, and the answer by the main session's mark", () => {
   const sessions = open([asks(1, MAIN, [task(1, DREW, "Restyle"), task(1, TAYLOR, "Test")]), mine(2, "Keep the colour", DREW), asks(3, DREW, [task(3, MAIN, "Which shade?")]),
     reply(4, MAIN, "Blue", { sourceMessageId: "m3" }), asks(5, TAYLOR, [task(5, DREW, "Is it done?", { titled: false })]), reply(6, DREW, "Yes", { sourceMessageId: "m5" })]);
   assert.deepEqual(memberItems(sessions, DREW.id).map((item) => [item.is, item.row.content, "from" in item ? item.from : undefined, "by" in item ? item.by : undefined]), [
-    ["assignment", "Restyle\n@taylor Test", undefined, undefined], ["row", "Keep the colour", undefined, undefined], ["turn", "Which shade?", undefined, undefined],
+    ["assignment", "Restyle", undefined, undefined], ["row", "Keep the colour", undefined, undefined], ["turn", "Which shade?", undefined, undefined],
     ["turn", "Blue", undefined, "claude-code"], ["assignment", "Is it done?", "Test", undefined], ["turn", "Yes", undefined, undefined]
   ]);
   assert.equal(sessions.members.get(DREW.id)?.title, "Restyle", "a task without a title of its own does not rename it");
   assert.deepEqual(["u2", "m3", "m4", "m1", "nowhere"].map((id) => sessionHolding(sessions, id)), [DREW.id, DREW.id, DREW.id, undefined, undefined]);
 });
 
-test("a member that left keeps its name and mark and has nothing to stop; one that waits for its own request is stopped by it", () => {
+test("each member reads its own part of a task given to several, and all of it where the parts cannot be told apart", () => {
+  const given = (content: string) => (who: Member) => memberItems(open([asks(1, MAIN, [task(1, DREW, "Restyle it"), task(1, TAYLOR, "Test it")], { content })]), who.id)[0]?.row.content;
+  const text = "@drew Restyle it\n@taylor will test it.\n@taylor Test it\non two phones";
+  assert.deepEqual([DREW, TAYLOR].map(given(text)), ["Restyle it\n@taylor will test it.", "Test it\non two phones"]);
+  assert.equal(given("@drew Restyle it, and @taylor tests")(DREW), "Restyle it, and @taylor tests");
+});
+
+test("a member that left keeps its name and mark; one that waits for its own request says for whom", () => {
   const left = open([asks(1, MAIN, [task(1, TAYLOR, "Test", { targetKind: "codex-cli", status: "answered" })])], [], { ...CHAT, members: [MAIN, DREW] }).members.get(TAYLOR.id)!;
   assert.deepEqual([left.title, left.kind, left.member], ["Test", "codex-cli", undefined]);
   const waits = open([asks(1, MAIN, [task(1, TAYLOR, "Test", { replyMessageId: "m2" })]), reply(2, TAYLOR, "I asked", { sourceMessageId: "m1", requestAnswer: { requestMessageId: "m1", state: "interim", waitingOn: ["m3"] } }),
     asks(3, TAYLOR, [task(3, DREW, "Which shade?")], { participantRequest: { id: "b3", requesterParticipantId: TAYLOR.id, requesterHandle: "taylor", resumeRequester: true, servesRequestId: "m1", items: [task(3, DREW, "Which shade?")] } as Row["participantRequest"] })]);
-  assert.deepEqual([sessionState(waits, waits.members.get(TAYLOR.id)!).words, stoppableOf(waits, TAYLOR.id)], ["Waiting for “Which shade?”", { turns: [], requestIds: ["m1"] }]);
+  assert.equal(sessionState(waits, waits.members.get(TAYLOR.id)!).words, "Waiting for “Which shade?”");
 });
 
 test("of an answer being written only what follows its newest step is the answer", () => {
   const written = "Looking.\n\nUse blue.";
-  const row = (pieces: unknown[], more: Partial<Row> = {}) => reply(1, MAIN, written, { status: "pending", activityOrder: { len: written.length, pieces } as Row["activityOrder"], ...more });
+  const steps: PhoneLivePiece = { key: 1, steps: 1, rows: [STEP] };
+  const row = (pieces: PhoneLivePiece[], more: Partial<Row> = {}) => reply(1, MAIN, written, { status: "pending", activityOrder: { len: written.length, pieces }, ...more });
   const parts = (split: ReturnType<typeof splitAnswer>) => [split.before.content, split.answer];
-  assert.deepEqual(parts(splitAnswer(row([{ text: [0, 10] }, { steps: [] }, { text: [10, 19] }]))), ["Looking.\n\n", "Use blue."]);
-  assert.deepEqual(parts(splitAnswer(row([{ text: [0, 19] }, { steps: [] }]))), [written, ""]);
+  assert.deepEqual(parts(splitAnswer(row([{ text: [0, 10] }, steps, { text: [10, 19] }]))), ["Looking.\n\n", "Use blue."]);
+  assert.deepEqual(parts(splitAnswer(row([{ text: [0, 19] }, steps]))), [written, ""]);
   assert.deepEqual(parts(splitAnswer(row([], { status: "done" }))), ["", written]);
 });

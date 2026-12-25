@@ -32,28 +32,27 @@ const wordsOf = ({ status, line }: WorkRow): string | undefined => line ?? (stat
 
 const Work = ({ row, chatId }: { row: WorkRow; chatId: string }): JSX.Element => {
   const nav = useNav();
-  const { status, since, durationMs } = row;
-  const memberStop = useStop(row.memberId);
-  const stop = status === "running" || status === "waiting" ? memberStop : undefined;
-  const words = stop?.stopping ? "Stopping…" : wordsOf(row);
+  const stop = useStop(row.canStop ? row.memberId : undefined);
+  const { status, since, durationMs, followUpLine } = row;
   return (
     <Row
       start={row.kind && <ProviderMark provider={row.kind} size={16} />}
       title={<span dir="auto">{row.title}</span>}
-      value={
-        <span className="flex h-lh items-center gap-2 tabular-nums">
-          {since ? <Elapsed since={since} /> : durationMs !== undefined && lengthOf(durationMs)}
-          <StatusMark status={status} />
-        </span>
-      }
-      note={(words || row.followUpLine) && (
+      note={
         <>
-          {words && <span dir="auto" className={cn("line-clamp-2", row.lineMuted && "text-quiet")}>{words}</span>}
-          {row.followUpLine && <span dir="auto" className="line-clamp-2">{row.followUpLine}</span>}
+          {/* Why it failed is said nowhere else: it is not cut. */}
+          <span className={cn("block", status !== "failed" && "line-clamp-2")}>
+            <span className="me-1 inline-flex items-center gap-1.5 align-top text-quiet tabular-nums">
+              <span className="flex h-lh items-center"><StatusMark status={status} /></span>
+              {since ? <Elapsed since={since} /> : durationMs !== undefined && lengthOf(durationMs)}
+            </span>{" "}
+            <span dir="auto" className={cn(row.lineMuted && "text-quiet")}>{stop?.isPressed ? "Stopping…" : wordsOf(row)}</span>
+          </span>
+          {followUpLine && <span dir="auto" className="line-clamp-2">{followUpLine}</span>}
         </>
-      )}
+      }
       onClick={() => nav.go({ kind: "session", chatId, memberId: row.memberId, messageId: row.messageId })}
-      action={stop && <Button variant="text" busy={stop.stopping} aria-label={`Stop ${row.title}`} onClick={stop.stop}>Stop</Button>}
+      action={stop && <Button variant="text" busy={stop.isPressed} aria-label={`Stop ${row.title}`} onClick={stop.press}>Stop</Button>}
     />
   );
 };

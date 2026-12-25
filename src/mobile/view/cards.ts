@@ -72,7 +72,7 @@ export const waitingElsewhere = (chatId: string | undefined, chats: readonly Cha
     .flatMap((chat) => openCards(chat.pendingCards ?? [], entries, now).map((card) => ({ chat, card })));
 
 /** Answered, cancelled or expired, and kept with what was asked. */
-const isRecord = (card: Card): boolean => card.status === "answered" && !card.waiting && (card.kind === "choice" || card.used !== undefined);
+export const isRecord = (card: Card): boolean => card.status === "answered" && !card.waiting && (card.kind === "choice" || card.used !== undefined);
 
 /** The records that stand under a message: those its turn does not hold among its steps. */
 export const recordsOf = (row: Row, cards: readonly Card[]): Card[] => {

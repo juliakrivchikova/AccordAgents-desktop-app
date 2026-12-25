@@ -1,31 +1,29 @@
 import { usePhone } from "../app/nav";
+import { useAct } from "../chat/use-act";
 import { useStore } from "../data/store";
-import { useToast } from "../kit/toast";
-import { stopRequest, stopTurn, turnOf } from "../queue/operations";
-import { isStopping, stoppableOf } from "../view/sessions";
+import { stopRequest, stopTurn } from "../queue/operations";
+import { stopOf } from "../view/members";
 
-/** Her Stop of a member. Undefined while it has nothing to stop. */
-export const useStop = (memberId: string): { stopping: boolean; stop: () => void } | undefined => {
-  const phone = usePhone();
-  const say = useToast();
-  const chat = useStore(phone.sessions, (sessions) => sessions?.chat);
-  const work = useStore(phone.sessions, (sessions) => sessions && stoppableOf(sessions, memberId));
-  const stopping = useStore(phone.queue.state, ({ entries }) => work !== undefined && isStopping(entries, work));
-  if (!chat || !work || work.turns.length + work.requestIds.length === 0) return undefined;
+export interface Stop {
+  /** She has pressed it, and what it stops has not ended yet. */
+  isPressed: boolean;
+  press: () => void;
+}
+
+/** Her Stop of a member. Undefined while it has nothing to stop, and for one that has left. */
+export const useStop = (memberId: string | undefined): Stop | undefined => {
+  const { chat: open, rows, queue } = usePhone();
+  const { busy, act } = useAct();
+  const chat = useStore(open);
+  const entries = useStore(queue.state, (state) => state.entries);
+  const member = memberId && chat?.members?.find(({ id }) => id === memberId);
+  const stop = useStore(rows, (all) => chat && member ? stopOf({ chat, rows: all, entries }, member.id, Date.now()) : undefined);
+  if (!chat || !member || !stop) return undefined;
   return {
-    stopping,
-    stop: () => {
-      const entries = work.turns.flatMap((row) => {
-        const turn = turnOf(row, chat.members ?? []);
-        if (turn) return stopTurn(chat.id, { ...turn, memberStop: true });
-        stopTurn(chat.id, { runId: row.runId ?? "", messageId: "", participantId: memberId }).forEach((entry) => phone.sendLog.note(entry, {
-          cause: "phone",
-          reason: "This phone does not know which message this run answers, so it could not name it to your server."
-        }));
-        return [];
-      });
-      phone.queue.add([...entries, ...work.requestIds.flatMap((requestId) => stopRequest(chat.id, requestId, memberId))])
-        .catch(() => say("This phone could not keep your Stop. Try again."));
-    }
+    isPressed: busy || stop.sent,
+    press: () => act([
+      ...stop.turns.flatMap((turn) => stopTurn(chat.id, { ...turn, memberStop: true })),
+      ...stop.requests.flatMap((requestId) => stopRequest(chat.id, requestId, member.id))
+    ])
   };
 };

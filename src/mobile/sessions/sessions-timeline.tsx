@@ -52,8 +52,9 @@ const useLanding = (chatId: string, messageId: string | undefined): string | und
 
 /** The body of a chat with a main session: her messages, the main session's replies with their steps, the tasks it gave. */
 export const SessionsTimeline = ({ chat, messageId, list }: SessionsTimelineProps): JSX.Element => {
-  const { sessions } = usePhone();
-  const items = useStore(sessions, (state) => state?.chat.id === chat.id ? mainItems(state) : NONE);
+  const { sessions, cards } = usePhone();
+  const held = useStore(cards);
+  const items = useStore(sessions, (state) => state?.chat.id === chat.id ? mainItems(state, held) : NONE);
   const landOn = useLanding(chat.id, messageId);
   const reading = useReading(chat.id);
   return <MessageList items={items} keyOf={(item) => item.id} draw={(item) => <Item item={item} chat={chat} />} landOn={landOn} handle={list} {...reading.list} />;

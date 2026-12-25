@@ -26,10 +26,8 @@ export const TurnHead = ({ head, fold }: TurnHeadProps): JSX.Element => {
   switch (head.is) {
     case "working":
       return <Running>Working for <Elapsed since={head.since} /></Running>;
-    case "preparing":
-      return <Running>{head.words}</Running>;
-    case "compacting":
-      return <Running>Compacting</Running>;
+    case "said":
+      return <Running>{head.words}{head.since && <span className="text-quiet"> <Elapsed since={head.since} /></span>}</Running>;
     case "waiting":
       return <span className="flex items-center gap-2 text-ui-warning"><Dot tone="warning" />Waiting for you</span>;
     case "worked": {
@@ -38,7 +36,7 @@ export const TurnHead = ({ head, fold }: TurnHeadProps): JSX.Element => {
       return (
         // A finger's height without the line growing to it.
         <button type="button" aria-expanded={fold.open} onClick={fold.onToggle}
-          className="relative flex items-center gap-1.5 text-start font-medium tabular-nums active:opacity-60 after:absolute after:-inset-x-2 after:-inset-y-3">
+          className="relative flex items-center gap-1.5 text-start font-medium tabular-nums active:opacity-60 after:absolute after:-inset-x-2 after:-inset-y-3.5">
           {words}<FoldCaret size={14} />
         </button>
       );

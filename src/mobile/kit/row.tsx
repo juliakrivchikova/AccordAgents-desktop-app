@@ -22,7 +22,7 @@ interface RowProps {
   value?: ReactNode;
   /** One of a list that closes on the tap: the chosen one is tinted and has a check. */
   selected?: boolean;
-  /** Tapping the row. It gets a chevron unless it is a choice. */
+  /** Tapping the row. It gets a chevron unless it is a choice, or a button stands there. */
   onClick?: () => void;
   /** A button of its own at the end of the row, outside the row's own tap. Goes below where it leaves the text no room. */
   action?: ReactNode;
@@ -42,7 +42,7 @@ export const Row = ({ title, caption, note, start, value, selected, onClick, act
         {note && <Note>{note}</Note>}
       </span>
       {selected && <CheckIcon size={20} aria-hidden className="shrink-0" />}
-      {onClick && selected === undefined && <CaretRightIcon size={16} aria-hidden className="shrink-0 text-ui-text-2" />}
+      {onClick && selected === undefined && !action && <CaretRightIcon size={16} aria-hidden className="shrink-0 text-ui-text-2" />}
     </>
   );
   const look = cn("flex min-h-11 min-w-0 grow basis-[9rem] items-center gap-3 p-3 text-start", selected && "bg-ui-select text-ui-select-fg");
