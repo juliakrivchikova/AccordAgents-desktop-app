@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Chat, Member } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
-import { stopRequest, stopTurn } from "../queue/operations";
-import { inPlace, membersOf, runningCount, type ChatMembers, type MemberRow, type SessionRow } from "./members";
-import type { Row } from "./rows";
+import { sendMessage, stopRequest, stopTurn } from "../queue/operations";
+import { inPlace, membersOf, runningCount, stopOf, type ChatMembers, type MemberRow, type SessionRow } from "./members";
+import { rowsOf, type Row } from "./rows";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
 const NOW = Date.parse(at(40));
@@ -46,6 +46,21 @@ test("a turn her message asked for runs before its first row, and not for ever",
   const asked = (minute: number): Row => ({ id: "u", role: "you", content: "Go", status: "done", createdAt: at(minute), turns: [{ runId: "run", participantId: "p-lead", state: "requested" }] });
   assert.deepEqual([rowOf(read(TEAM, [asked(39)]), "lead").status, rowOf(read(TEAM, [asked(5)]), "lead").status], ["running", "idle"]);
   assert.equal(rowOf(read(TEAM, [asked(39), by("lead", 39, { runId: "run", sourceMessageId: "u" })]), "lead").status === "running", false);
+});
+
+test("a message on its way can be stopped before the server has heard of it", () => {
+  const [sent] = kept(sendMessage(TEAM, [], { content: "@lead go" }).map((entry) => ({ ...entry, createdAt: at(39) })), "queued");
+  const rows = rowsOf("c", undefined, undefined, [sent!]);
+  assert.deepEqual(stopOf({ chat: TEAM, rows, entries: [sent!] }, "p-lead", NOW)?.turns, [{ runId: `turn-${sent!.eventId}-p-lead`, messageId: sent!.eventId, participantId: "p-lead" }]);
+});
+
+test("after a Stop only what came since is left to stop", () => {
+  const hers = (minute: number): Row => ({ id: `u${minute}`, role: "you", content: "Go", status: "done", createdAt: at(minute), turns: [{ runId: `turn-u${minute}-p-lead`, participantId: "p-lead", state: "requested" }] });
+  const running = [hers(30), by("lead", 31, { status: "pending", runId: "turn-u30-p-lead", sourceMessageId: "u30" })];
+  const stops = kept(stopTurn("c", { runId: "turn-u30-p-lead", messageId: "u30", participantId: "p-lead", memberStop: true }), "queued");
+  const left = (rows: Row[]) => stopOf({ chat: TEAM, rows, entries: stops }, "p-lead", NOW);
+  assert.deepEqual(left(running), { turns: [], requests: [], sent: true });
+  assert.deepEqual(left([...running, hers(35)])?.turns.map(({ messageId }) => messageId), ["u35"]);
 });
 
 const LED = chat([member("main"), member("drew"), member("taylor")], { mainSessionParticipantId: "p-main", chatView: "sessions" });

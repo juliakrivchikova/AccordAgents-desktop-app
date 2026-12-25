@@ -23,8 +23,8 @@ export type StoredDraft = Omit<Draft, "files"> & { key: DraftPlace };
 export interface Drafts {
   all: ReadableStore<Partial<Record<DraftPlace, Draft>>>;
   change(place: DraftPlace, change: Partial<Draft>): void;
-  /** What was typed there is sent, and kept in the queue. */
-  clear(place: DraftPlace): void;
+  /** What was typed there is sent, and kept in the queue. With `sent` what she has added while it was being kept stays, for the next message. */
+  clear(place: DraftPlace, sent?: Draft): void;
 }
 
 export const createDrafts = (database: Database): Drafts & { load(): Promise<void> } => {
@@ -63,7 +63,13 @@ export const createDrafts = (database: Database): Drafts & { load(): Promise<voi
   return {
     all,
     change: (place, change) => set(place, { ...all.get()[place], ...change }),
-    clear: (place) => set(place, undefined),
+    clear: (place, sent) => {
+      const now = all.get()[place];
+      if (!sent || !now || now === sent) return set(place, undefined);
+      const { text = "", files = [] } = now;
+      const { text: sentText = "", files: sentFiles = [] } = sent;
+      set(place, { ...now, text: text.startsWith(sentText) ? text.slice(sentText.length) : text, files: files.filter((file) => !sentFiles.includes(file)) });
+    },
     load: async () => {
       const stored = await database.read(["drafts"], (transaction) => transaction.all("drafts"));
       all.set(Object.fromEntries(stored.map(({ key, ...draft }) => [key, draft])));

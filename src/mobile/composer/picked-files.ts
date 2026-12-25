@@ -1,0 +1,84 @@
+import { CHAT_FILE_MAX_ATTACHMENTS, inferChatAttachmentMimeType, isRasterChatImageMimeType } from "../../shared/chatAttachments";
+import type { PendingFile } from "../queue/entry";
+
+const MB = 1024 * 1024;
+const MAX_BYTES = 4 * MB;
+/** All of a message goes to her server in one request. */
+const MAX_TOGETHER = 8 * MB;
+/** Unpacked in memory it is many times larger, and iOS closes a page that takes too much. */
+const MAX_PICTURE_BYTES = 12 * MB;
+/** The models make anything larger smaller before they look at it. */
+const MAX_EDGE_PX = 2576;
+const JPEG_QUALITY = 0.9;
+
+type Held = readonly Pick<PendingFile, "dataBase64">[];
+
+const bytesOf = ({ dataBase64 }: Held[number]): number => Math.floor(dataBase64.length * 3 / 4);
+
+/** Why one more file of this size does not go with those already picked. */
+export const refusalOf = (bytes: number, held: Held): string | undefined => {
+  if (held.length >= CHAT_FILE_MAX_ATTACHMENTS) return `A message takes up to ${CHAT_FILE_MAX_ATTACHMENTS} files.`;
+  if (bytes > MAX_BYTES) return `A file can have up to ${MAX_BYTES / MB} MB.`;
+  if (held.reduce((sum, file) => sum + bytesOf(file), bytes) > MAX_TOGETHER) return `The files of a message can have up to ${MAX_TOGETHER / MB} MB together.`;
+  return undefined;
+};
+
+const dataUrlOf = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result as string);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+const base64Of = async (blob: Blob): Promise<string> => (await dataUrlOf(blob)).split(",")[1] ?? "";
+
+/** Drawn anew: the right way up, since models read no EXIF, and no larger than they can use. Only a JPEG stays one, PNG keeps sharp text and what is transparent. */
+const drawnPicture = async (file: File, sourceType: string): Promise<PendingFile> => {
+  const picture = new Image();
+  // The page's policy shows no picture by a `blob:` address.
+  picture.src = await dataUrlOf(file);
+  await picture.decode();
+  const scale = Math.min(1, MAX_EDGE_PX / Math.max(picture.naturalWidth, picture.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(picture.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
+  canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  const [mimeType, extension] = sourceType === "image/jpeg" ? ["image/jpeg", "jpg"] : ["image/png", "png"];
+  const drawn = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mimeType, JPEG_QUALITY));
+  if (!drawn) throw new Error("The picture could not be drawn.");
+  return { dataBase64: await base64Of(drawn), mimeType, filename: `${file.name.replace(/\.\w+$/, "")}.${extension}`, width: canvas.width, height: canvas.height };
+};
+
+const typeOf = (file: File): string => inferChatAttachmentMimeType(file.name, file.type);
+const isPicture = (file: File): boolean => isRasterChatImageMimeType(typeOf(file));
+
+interface Tray {
+  /** What is in it at this moment: she takes files off while others are read. */
+  held: () => readonly PendingFile[];
+  add: (file: PendingFile) => void;
+  /** Why her server takes nothing but pictures, if so. */
+  onlyPictures: () => Promise<string | undefined>;
+}
+
+/** Returns why it does not go, if so. */
+const put = async (file: File, { held, add }: Tray, serverRefusal: string | undefined): Promise<string | undefined> => {
+  if (isPicture(file) && file.size > MAX_PICTURE_BYTES) return `A picture can have up to ${MAX_PICTURE_BYTES / MB} MB.`;
+  // A picture is measured as it goes, smaller than it was; anything else before it is read.
+  const refusal = isPicture(file) ? refusalOf(0, held()) : serverRefusal ?? refusalOf(file.size, held());
+  if (refusal) return refusal;
+  const ready: PendingFile = isPicture(file) ? await drawnPicture(file, typeOf(file)) : { kind: "file", dataBase64: await base64Of(file), mimeType: typeOf(file), filename: file.name };
+  const refusedNow = refusalOf(bytesOf(ready), held());
+  if (!refusedNow) add(ready);
+  return refusedNow;
+};
+
+/** Reads what she picked, one after another, and puts into the tray what can go. Returns which cannot and why, a line for each reason. */
+export const readPicked = async (picked: readonly File[], tray: Tray): Promise<string | undefined> => {
+  const refused = new Map<string, string[]>();
+  const serverRefusal = picked.every(isPicture) ? undefined : await tray.onlyPictures();
+  for (const file of picked) {
+    const reason = await put(file, tray, serverRefusal).catch(() => "It could not be read.");
+    if (reason) refused.set(reason, [...refused.get(reason) ?? [], file.name]);
+  }
+  return refused.size === 0 ? undefined : [...refused].map(([reason, names]) => `Not attached: ${names.join(", ")}. ${reason}`).join("\n");
+};
