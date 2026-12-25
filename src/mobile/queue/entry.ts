@@ -3,6 +3,8 @@ import type { ChatMessage, ChatSkillMention, ChatViewMode } from "../../shared/t
 
 /** A picture or a file that waits to go up with its message. */
 export interface PendingFile {
+  /** Named as she sends it, and the same on the server's copy: what she sees does not turn into another picture. An earlier app gave none. */
+  id?: string;
   kind?: "file";
   dataBase64: string;
   mimeType: string;
@@ -32,7 +34,8 @@ export interface Payloads {
   "turn.stop": TurnName & { rowRunId?: string; memberStop?: true; sendNow?: true; waitingRunId?: string };
   "turn.edit": TurnName & { editId: string; action: "hold" | "save" | "cancel"; content?: string };
   "request.stop": { requestMessageId: string; participantId: string };
-  "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label: string };
+  /** `label`: what she chose, in words; an answer from before 1.11.4, converted by today's app, has none. */
+  "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label?: string };
   "message.remove": { messageId: string };
   "conversation.pin": { pinned: boolean; pinnedAt?: string };
   "conversation.view": { view: ChatViewMode };
@@ -69,7 +72,8 @@ export type NewEntry = Act & {
  * One operation of hers, in the shape the old app keeps: that app, after a way
  * back, sends what this one left, and this one what it left. `queued`: the
  * server has not answered yet; `acked`: taken; `refused`: not taken, for good;
- * `superseded`: she answered the same card again before it went.
+ * `superseded`: before it went, she answered the same card again or took the
+ * message back.
  */
 export type QueueEntry = NewEntry & {
   order: number;
@@ -93,6 +97,19 @@ export const isKind = <K extends EntryKind>(entry: QueueEntry, kind: K): entry i
 
 export const isOwed = (entry: QueueEntry): boolean => entry.status === "queued";
 
+/** What the phone keeps of an answer that goes nowhere any more: how it read. Its content can be a secret or the code of a sign-in. */
+export const withoutSecrets = (entry: QueueEntry): QueueEntry => {
+  if (isOwed(entry) || !isKind(entry, "card.answer")) return entry;
+  const { op: _, ...kept } = entry;
+  return { ...kept, payload: { ...kept.payload, answer: {} } };
+};
+
 /** How a chat began, if it was on this phone and in the last week. */
 export const startOf = (entries: readonly QueueEntry[], conversationId: string): OfKind<QueueEntry, "conversation.create"> | undefined =>
   entries.filter((entry) => isKind(entry, "conversation.create")).find((entry) => entry.conversationId === conversationId);
+
+/** A chat started here that the server does not have: not yet, or not at all, when it refused to make it. */
+export const isUnmade = (entries: readonly QueueEntry[], conversationId: string): boolean => {
+  const start = startOf(entries, conversationId);
+  return start !== undefined && start.status !== "acked";
+};

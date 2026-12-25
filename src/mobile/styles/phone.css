@@ -9,11 +9,12 @@
 @import "./fonts.css";
 @import "./page.css";
 @import "./layers.css" layer(components);
+@import "./text.css" layer(components);
 @import "./drawn-phone.css";
 
 @source "../**/*.{ts,tsx}";
 @source not "../**/*.{test,test-helpers}.{ts,tsx}";
-@source "../../components/ui/{button,fold,loading-bar,skeleton,spinner}.tsx";
+@source "../../components/ui/{button,fold,loading-bar,progress-bar,skeleton,spinner}.tsx";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -34,6 +35,13 @@
 
 @custom-variant short {
   @container usable (height < 400px) {
+    @slot;
+  }
+}
+
+/* In letters too: high enough for a head or a foot that stays while the rest of its card scrolls. */
+@custom-variant tall {
+  @container usable (height >= 18em) {
     @slot;
   }
 }

@@ -1,5 +1,6 @@
 /** An open chat: its header, its messages, a thread, a reply read as it is written, pictures. */
 import { eventually } from "../phone-browser.mjs";
+import { drawSlowly } from "./aroundApp.mjs";
 
 export function chat(page, { shows, turnTo, back }) {
   page.teach({
@@ -103,14 +104,7 @@ export function chat(page, { shows, turnTo, back }) {
       },
       /** A chip in a message's text or under it (a chat, a member, a document, a file), by what it says. */
       openChip: (words, label) => page.tap((see, text, name) => see.control(name, see.message(text)), words, label),
-      /** A phone slow at drawing: every time it writes under a message costs 25 ms, a long chat drawn anew costs seconds. */
-      drawSlowly: () => page.run(() => {
-        const { get } = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
-        Object.defineProperty(Intl.DateTimeFormat.prototype, "format", { configurable: true, get() {
-          const format = get.call(this);
-          return (date) => { for (const end = performance.now() + 25; performance.now() < end;); return format(date); };
-        } });
-      }),
+      drawSlowly: () => drawSlowly(page),
       /** Waits until a message says this. */
       says: (words) => eventually(() => page.run((see, text) => { if (!see.message(text)) throw new Error(`no message says "${text}" yet`); }, words))
     }

@@ -26,16 +26,20 @@ const runtimeCustomProperties = new Set([
 ]);
 /** A page's `theme-color` is read before any stylesheet, so it is a plain color. */
 const themeColorMeta = /<meta name="theme-color"[^>]*>/g;
-const customPropertyDefinitions = new Set();
-const customPropertyUsages = [];
 const violations = [];
 
 if (fs.existsSync(appViewsFile)) {
   violations.push(`${relative(appViewsFile)}: legacy app-views.css must not exist`);
 }
 
-for (const folder of [rendererRoot, path.join(root, "src", "mobile")]) scan(folder);
-validateCssVariables();
+// The two apps load their styles apart: a property only one of them defines is nothing in the other. The theme is in both.
+const desktop = { definitions: new Set(), usages: [] };
+const phone = { definitions: new Set(), usages: [] };
+scan(rendererRoot, desktop);
+scan(path.join(root, "src", "mobile"), phone);
+for (const file of [themeFile, path.join(rendererRoot, "styles", "motion.css")]) collectCustomProperties(file, fs.readFileSync(file, "utf8"), phone);
+validateCssVariables(desktop);
+validateCssVariables(phone);
 
 if (violations.length > 0) {
   console.error("Renderer and phone app style guardrails failed:");
@@ -47,31 +51,32 @@ if (violations.length > 0) {
 
 console.log("Renderer and phone app style guardrails passed.");
 
-function scan(directory) {
+function scan(directory, app) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const filePath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
       if (!ignoredDirectories.has(entry.name)) {
-        scan(filePath);
+        scan(filePath, app);
       }
       continue;
     }
     if (!entry.isFile()) {
       continue;
     }
-    inspectFile(filePath);
+    inspectFile(filePath, app);
   }
 }
 
-function inspectFile(filePath) {
+function inspectFile(filePath, app) {
   const extension = path.extname(filePath);
   if (ignoredExtensions.has(extension) || !textExtensions.has(extension)) {
     return;
   }
-  const source = fs.readFileSync(filePath, "utf8").replace(themeColorMeta, (meta) => " ".repeat(meta.length));
+  const text = fs.readFileSync(filePath, "utf8");
+  const source = extension === ".html" ? text.replace(themeColorMeta, (meta) => " ".repeat(meta.length)) : text;
   const isThemeFile = path.resolve(filePath) === path.resolve(themeFile);
   if (extension === ".css") {
-    collectCustomProperties(filePath, source);
+    collectCustomProperties(filePath, source, app);
   }
   addMatches(filePath, source, /app-views(?:\.css)?/g, "legacy app-views reference");
   if (!isThemeFile) {
@@ -79,26 +84,26 @@ function inspectFile(filePath) {
   }
 }
 
-function collectCustomProperties(filePath, source) {
+function collectCustomProperties(filePath, source, app) {
   const definitionPattern = /--[a-zA-Z0-9_-]+(?=\s*:)/g;
   let definition = definitionPattern.exec(source);
   while (definition) {
-    customPropertyDefinitions.add(definition[0]);
+    app.definitions.add(definition[0]);
     definition = definitionPattern.exec(source);
   }
 
   const usagePattern = /var\((--[a-zA-Z0-9_-]+)/g;
   let usage = usagePattern.exec(source);
   while (usage) {
-    customPropertyUsages.push({ filePath, name: usage[1], index: usage.index });
+    app.usages.push({ filePath, name: usage[1], index: usage.index });
     usage = usagePattern.exec(source);
   }
 }
 
-function validateCssVariables() {
+function validateCssVariables({ definitions, usages }) {
   const reported = new Set();
-  for (const usage of customPropertyUsages) {
-    if (customPropertyDefinitions.has(usage.name) || runtimeCustomProperties.has(usage.name)) {
+  for (const usage of usages) {
+    if (definitions.has(usage.name) || runtimeCustomProperties.has(usage.name)) {
       continue;
     }
     const key = `${usage.filePath}:${usage.name}`;

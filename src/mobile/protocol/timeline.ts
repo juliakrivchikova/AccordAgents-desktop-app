@@ -4,7 +4,8 @@ import type {
 import type { PhoneLiveOrder, PhoneLivePiece, PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import type { PhoneActivityRow } from "../../shared/sessionsActivity";
 import type { ChatTurnFinishedNoteMetadata } from "../../shared/types";
-import { asSent, count, isRecord, list, moment, name, oneOf, or, shape, words, yes, yesOrNo, type Reader } from "./read";
+import type { UrgentAlertCall, UrgentAlertView } from "../../shared/urgentAlerts";
+import { asSent, count, isRecord, list, moment, name, oneOf, or, providerKind, shape, words, yes, yesOrNo, type Reader } from "./read";
 
 /** One message of a chat. `liveStatus`: a running answer that has no words yet, its content only says where it stands. */
 export type TimelineEvent = MobileTimelineEvent & { liveStatus?: true };
@@ -62,15 +63,33 @@ const readTask = shape<MobileTaskItem>({
   targetHandle: or(words, ""),
   prompt: or(words, ""),
   title: or(words, ""),
-  titled: or(yesOrNo, false),
+  // A server from before does not say it.
+  titled: or(yesOrNo, true),
   status: name as Reader<MobileTaskItem["status"]>,
   createdAt: or(moment, "")
 }, {
   updatedAt: moment,
   replyMessageId: name,
   error: name,
-  targetKind: oneOf("claude-code", "codex-cli", "gemini-cli", "grok-cli"),
+  targetKind: providerKind,
   followUpReplyMessageIds: list(name)
+});
+
+/** A state of an alert, or of its call, that only a newer server knows passes: the card then says that this app cannot show it. */
+export const readUrgentAlert: Reader<UrgentAlertView> = shape<UrgentAlertView>({
+  id: name,
+  state: name as Reader<UrgentAlertView["state"]>,
+  createdAt: or(moment, ""),
+  calls: or(list(shape<UrgentAlertCall>({ attempt: or(count, 1), startedAt: or(moment, ""), status: name as Reader<UrgentAlertCall["status"]> }, { endedAt: moment, error: name })), []),
+  phone: or(yesOrNo, false),
+  callMode: or(oneOf("keypad", "answer"), "answer")
+}, {
+  telegram: shape<NonNullable<UrgentAlertView["telegram"]>>({}, { sentAt: moment, error: name }),
+  callAt: moment,
+  ackedAt: moment,
+  ackSource: oneOf("telegram", "call", "app"),
+  closedAt: moment,
+  unsent: shape<NonNullable<UrgentAlertView["unsent"]>>({ reason: or(oneOf("unreachable", "outdated", "refused"), "unreachable"), retrying: or(yesOrNo, false) }, { message: name })
 });
 
 const readEventFields = shape<TimelineEvent>({
@@ -99,11 +118,11 @@ const readEventFields = shape<TimelineEvent>({
   answersMessageId: name,
   turns: list(shape<MobileTimelineTurn>({ participantId: name, runId: name, state: oneOf("requested", "claimed", "stopped", "finished") }, {})),
   finishedNote: shape<ChatTurnFinishedNoteMetadata>({ messageId: name, participantId: name, participantLabel: or(words, "") }, {}),
-  urgentAlert: (value) => isRecord(value) && name(value.id) && Array.isArray(value.calls) ? asSent<NonNullable<TimelineEvent["urgentAlert"]>>()(value) : undefined,
+  urgentAlert: readUrgentAlert,
   accordLaunchMessageId: name,
   accordClosed: shape<NonNullable<TimelineEvent["accordClosed"]>>({ launchMessageId: name }, { title: name }),
   accordLaunch: shape<NonNullable<TimelineEvent["accordLaunch"]>>({ facilitator: name, members: or(list(name), []) }, {}),
-  compaction: shape<NonNullable<TimelineEvent["compaction"]>>({ participantId: name }, { cli: oneOf("claude-code", "codex-cli", "gemini-cli", "grok-cli") }),
+  compaction: shape<NonNullable<TimelineEvent["compaction"]>>({ participantId: name }, { cli: providerKind }),
   taskNotice: shape<NonNullable<TimelineEvent["taskNotice"]>>({ participantId: name }, {}),
   addressees: list(name),
   queueEdit: (value) => isRecord(value) && name(value.editId) && isRecord(value.states) ? asSent<NonNullable<TimelineEvent["queueEdit"]>>()(value) : undefined,

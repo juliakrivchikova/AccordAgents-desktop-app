@@ -2,13 +2,12 @@ import { useEffect, useState } from "react";
 import { ListChecksIcon, PencilLineIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
-import type { ChatPendingChoice } from "../../../shared/types";
+import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatPendingChoice } from "../../../shared/types";
 import { choiceOutcome, usedChoiceView } from "../../../shared/usedCards";
 import { useCardSettleClass } from "./chat-answered-cards";
 import { ChatUsedCardBody } from "./chat-used-card-body";
 import { ChatCardRow } from "./chat-card-row";
 import { ChatCardField } from "./chat-card-field";
-import { CHAT_CUSTOM_CHOICE_OPTION_ID } from "./chat-conversation-data";
 import { formatChatTime } from "./chat-format";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 

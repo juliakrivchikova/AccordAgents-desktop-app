@@ -1,6 +1,6 @@
 // The phone app: the page by Vite, its push worker by esbuild, into dist/mobile.
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -37,12 +37,16 @@ if (startScript > MAX_START_SCRIPT_KB) {
   throw new Error(`The phone app needs ${startScript.toFixed(1)} KB of script to start; the limit is ${MAX_START_SCRIPT_KB} KB. Load later what the first screen does not show.`);
 }
 
-// What the worker keeps for a start without a connection. Named by what is in
-// it, so that no build is served from the cache of another; sorted, because Vite
+// What the worker keeps for a start without a connection. Sorted, because Vite
 // gives the pictures in any order and the same app must make the same worker.
 const files = [...output.map((file) => file.fileName).filter((fileName) => fileName !== "index.html"), "theme.js", "manifest.webmanifest", "apple-touch-icon.png", "assets/accordagents-mark.png"].sort();
+// The cache is named by everything the build holds: avatars and logos come into
+// it when they are shown, under addresses that stay the same.
 const hash = createHash("sha256");
-for (const file of ["index.html", ...files]) hash.update(file).update(await readFile(path.join(target, file)));
+for (const entry of (await readdir(target, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
+  .map((entry) => path.relative(target, path.join(entry.parentPath, entry.name)).split(path.sep).join("/")).sort()) {
+  hash.update(entry).update(await readFile(path.join(target, entry)));
+}
 const { metafile } = await bundle({ entryPoints: [path.join(source, "service-worker.js")],
   outfile: path.join(target, "service-worker.js"), bundle: true, metafile: true, absWorkingDir: repoRoot,
   // Readable: the release finds ASSET_VERSION in it.

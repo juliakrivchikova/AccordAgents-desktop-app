@@ -1,0 +1,105 @@
+import { ArrowUpRightIcon, ChatCircleIcon, FileTextIcon, type Icon } from "@phosphor-icons/react";
+import { memo, useMemo, type ReactNode } from "react";
+import { Markdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
+import { sessionsMentionPieces } from "../../shared/mainSessionView";
+import { useNav, usePhone } from "../app/nav";
+import type { Place } from "../app/places";
+import { useStore } from "../data/store";
+import { ProviderMark } from "../kit/marks";
+import { memberNamed } from "../view/sessions";
+import { CodeBlock, TableFrame } from "./message-code";
+
+const INLINE = { emphasis: true, keepsAddresses: true };
+
+interface MessageTextProps {
+  chatId: string;
+  text: string;
+  /** A document's: a handle in it stays a handle. */
+  asWritten?: boolean;
+}
+
+/** Words with their Markdown, as members write them, in the size of the text around them. While another message is written these are not drawn again. */
+export const MessageText = memo(({ chatId, text, asWritten = false }: MessageTextProps): JSX.Element => <Markdown content={text} parts={useParts(chatId, !asWritten && text.includes("@"))} />);
+MessageText.displayName = "MessageText";
+
+const useParts = (chatId: string, hasHandles: boolean): MarkdownParts => {
+  const { sessions } = usePhone();
+  const names = useStore(sessions, (state) => hasHandles && state
+    ? { main: state.main.handle.toLowerCase(), members: [...state.members.values()].map(({ handle }) => handle.toLowerCase()) }
+    : undefined);
+  return useMemo(() => ({
+    code: (content, language) => <CodeBlock text={content} language={language} />,
+    table: (table) => <TableFrame>{table}</TableFrame>,
+    piece: (piece) => <Piece piece={piece} chatId={chatId} />,
+    mentions: names && ((words) => sessionsMentionPieces(words, (handle) => names.members.includes(handle), (handle) => handle === names.main)),
+    inline: INLINE,
+    dir: "auto"
+  }), [chatId, names]);
+};
+
+const Piece = ({ piece, chatId }: { piece: MarkdownPiece; chatId: string }): JSX.Element => {
+  switch (piece.type) {
+    case "code":
+      return <code dir="ltr">{piece.text}</code>;
+    case "command":
+      return <>/{piece.command}</>;
+    case "mention":
+      return <Mention handle={piece.handle} chatId={chatId} />;
+    case "chatLink":
+      return <ChatLink to={piece.conversationId} label={piece.label} chatId={chatId} />;
+    case "messageLink":
+      return <Way to={{ kind: "chat", chatId, messageId: piece.messageId }}>{piece.label ?? "a message"}</Way>;
+    case "artifactLink":
+      return <Way to={{ kind: "document", chatId, documentId: piece.artifactId }} icon={FileTextIcon}>{piece.label ?? "Document"}</Way>;
+    // It lies on the computer: there is nothing here to open, and INLINE leaves it as written.
+    case "fileLink":
+      return <>{piece.label}</>;
+    case "externalLink":
+      return <WebLink url={piece.url} label={piece.label} />;
+  }
+};
+
+/** Its arrow never starts a line: it holds on to the last letter. */
+const WebLink = ({ url, label }: { url: string; label: string }): JSX.Element => {
+  const last = [...label].at(-1) ?? "";
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="font-medium text-ui-link active:opacity-60">
+      {label.slice(0, label.length - last.length)}<span className="whitespace-nowrap">{last}<ArrowUpRightIcon size={14} aria-hidden className="ms-0.5 inline" /></span>
+    </a>
+  );
+};
+
+interface WayProps {
+  to: Place;
+  icon?: Icon;
+  start?: ReactNode;
+  children: ReactNode;
+}
+
+/** A way inside the app, in the middle of a text. */
+const Way = ({ to, icon: Mark, start, children }: WayProps): JSX.Element => {
+  const nav = useNav();
+  return (
+    <button type="button" className="phone-way" onClick={() => nav.go(to)}>
+      {Mark && <Mark size={16} aria-hidden />}{start}{children}
+    </button>
+  );
+};
+
+/** By the title it has now. Only its words where there is nothing to open: the chat on the screen, or one this phone does not list. */
+const ChatLink = ({ to, label, chatId }: { to: string; label: string; chatId: string }): JSX.Element => {
+  const title = useStore(usePhone().chats, (chats) => chats.find((chat) => chat.id === to)?.title);
+  if (to === chatId || title === undefined) return <>{label}</>;
+  return <Way to={{ kind: "chat", chatId: to }} icon={ChatCircleIcon}>{title}</Way>;
+};
+
+/** Where a main session leads the chat a member is its task and opens its session; elsewhere its handle. */
+const Mention = ({ handle, chatId }: { handle: string; chatId: string }): JSX.Element => {
+  const member = useStore(usePhone().sessions, (sessions) => sessions && memberNamed(sessions, handle));
+  if (!member) return <span className="font-medium">@{handle}</span>;
+  return (
+    <Way to={{ kind: "session", chatId, memberId: member.id, messageId: member.messageId }} start={member.kind && <ProviderMark provider={member.kind} size={16} />}>
+      {member.title}
+    </Way>
+  );
+};

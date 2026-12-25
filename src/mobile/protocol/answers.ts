@@ -1,6 +1,6 @@
 import type { HubNotice } from "../../main/services/hubStorage";
 import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactState, HubOpResult } from "../../shared/hubOps";
-import type { HubMachineStatus, HubNewChatOptions, HubPhoneForkSource } from "../../shared/hubProtocol";
+import { isHubPhoneScope, type HubMachineStatus, type HubNewChatOptions, type HubPhoneCertificate, type HubPhoneEnrollResponse, type HubPhoneForkSource } from "../../shared/hubProtocol";
 import type { MachineStartRequestView } from "../../shared/machineDiskKey";
 import type { ChatSkillMention } from "../../shared/types";
 import type { UrgentAlertCallFrom } from "../../shared/urgentAlerts";
@@ -141,16 +141,26 @@ export const SEEN_PATH = "/v1/phone/seen";
 
 export const readNotices = shape<NoticesAnswer>({ notices: or(list(readNotice), []), head: or(count, 0), seen: or(count, 0) }, {});
 
+/** This phone is on the server's list now. */
+export const readEnrolled = shape<HubPhoneEnrollResponse>({
+  ok: yes,
+  hubId: name,
+  deviceId: name,
+  scope: (value) => isHubPhoneScope(value) ? value : undefined,
+  certificate: asSent<HubPhoneCertificate>(),
+  protocol: count
+}, {});
+
 /** The server did what was asked and has nothing to add. */
 export const readDone: Reader<true> = (value) => isRecord(value) ? yes(value.ok) : undefined;
 
 export const readWake = shape<{ started: boolean; message: string }>({ started: yesOrNo, message: or(words, "") }, {});
 
 /** The alerts answer a refusal, too, as something that went well (HubAlertResult). */
-export const readAlert: Reader<{ value: unknown } | { refused: string }> = (value) => {
+export const readAlert: Reader<{ value: unknown } | { refused: string; code?: string }> = (value) => {
   if (!isRecord(value)) return undefined;
   if (value.ok === true) return { value: value.value };
-  return isRecord(value.error) ? { refused: name(value.error.message) ?? "No reason was given." } : undefined;
+  return isRecord(value.error) ? { refused: name(value.error.message) ?? "No reason was given.", code: name(value.error.code) } : undefined;
 };
 
 export const readCallFrom = shape<UrgentAlertCallFrom>({}, { from: name });

@@ -20,18 +20,21 @@ interface LayerProps {
  */
 export const Layer = ({ name, children }: LayerProps): JSX.Element => {
   const nav = useNav();
-  const { top } = useContext(ScreenContext);
+  const { top, cover } = useContext(ScreenContext);
   const { layers, still } = useStore(nav.where);
   const open = top && layers.some((layer) => layer.name === name);
   // It leaves with what it showed last.
   const [shown, setShown] = useState<readonly OpenLayer[]>([]);
   if (open && shown !== layers) setShown(layers);
+  // Opened again while it still leaves, it begins anew.
+  const [opening, setOpening] = useState({ open, count: 0 });
+  if (opening.open !== open) setOpening({ open, count: opening.count + Number(open) });
   const own = shown.findIndex((layer) => layer.name === name);
   const layer = shown[own];
   const step = shown.length - own - 1;
   return (
-    <Overlay open={open} still={still} step={step} onClose={nav.close} onBack={nav.back}>
-      <Boundary fallback={(retry) => (
+    <Overlay open={open} still={still} step={step} cover={cover} onClose={nav.close} onBack={nav.back}>
+      <Boundary key={opening.count} fallback={(retry) => (
         <Sheet title="Something went wrong">
           <Empty title="This did not open" action={<Button onClick={retry}>Try again</Button>} />
         </Sheet>

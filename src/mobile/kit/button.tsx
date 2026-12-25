@@ -5,7 +5,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 /** `primary` fills with violet: the one action a surface exists for, never a way to somewhere. */
-export type ButtonVariant = "primary" | "outline" | "text" | "danger";
+type ButtonVariant = "primary" | "outline" | "text" | "danger";
 
 const LOOKS: Record<ButtonVariant, { variant: "default" | "outline" | "ghost"; className?: string }> = {
   primary: { variant: "default", className: "active:bg-ui-primary-hover disabled:bg-ui-muted" },
@@ -14,7 +14,7 @@ const LOOKS: Record<ButtonVariant, { variant: "default" | "outline" | "ghost"; c
   danger: { variant: "outline", className: "border-ui-border-strong text-ui-danger active:bg-ui-row-hover" }
 };
 
-export interface ButtonProps extends ComponentPropsWithoutRef<"button"> {
+interface ButtonProps extends ComponentPropsWithoutRef<"button"> {
   variant?: ButtonVariant;
   /** Its operation runs: it takes no taps, keeps its width and its name. */
   busy?: boolean;
@@ -27,7 +27,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ variant = "o
     type="button"
     size="touch"
     variant={LOOKS[variant].variant}
-    className={cn("disabled:text-ui-text-2 disabled:opacity-100", LOOKS[variant].className, className)}
+    className={cn("disabled:text-ui-text-2 disabled:opacity-100", busy && "relative", LOOKS[variant].className, className)}
     disabled={disabled || busy}
     aria-busy={busy || undefined}
     {...props}
@@ -42,16 +42,16 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ variant = "o
 ));
 Button.displayName = "Button";
 
-export interface IconButtonProps extends Omit<ButtonProps, "children" | "aria-label"> {
+interface IconButtonProps extends Omit<ButtonProps, "children" | "aria-label"> {
   icon: Icon;
   /** Says what it does: nothing else on it does. */
   label: string;
   weight?: "regular" | "fill";
 }
 
-/** 44 by 44 with an icon of 20. */
+/** 44 by 44 with an icon of 20, in the main ink. */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({ icon: Icon, label, weight, variant = "text", className, ...props }, ref) => (
-  <Button ref={ref} variant={variant} aria-label={label} className={cn("size-11 shrink-0 p-0", className)} {...props}>
+  <Button ref={ref} variant={variant} aria-label={label} className={cn("size-11 shrink-0 p-0", variant === "text" && "text-ui-text", className)} {...props}>
     <Icon weight={weight} />
   </Button>
 ));

@@ -7,16 +7,21 @@
  *   node --test --test-force-exit --test-timeout 120000 scripts/phone-send.test.mjs
  * One scenario of it: add --test-name-pattern "SEND-2".
  * PHONE_SHOTS=<folder> keeps a picture of the screen a scenario failed on.
- * PHONE_APP=next takes the driver of the new app; the other one knows only the old page, which is gone.
  */
 import path from "node:path";
 import { mobileRoot, serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
 import { eventually, startPhoneBrowser } from "./phone-browser.mjs";
 
-const { phoneDriver } = await import(process.env.PHONE_APP === "next" ? "./phone-driver-next.mjs" : "./phone-driver.mjs");
+// The old page is no longer built, so its driver (phone-driver.mjs) has nothing to drive. Goes when the new one takes its name.
+const next = true;
+const { phoneDriver } = await import(next ? "./phone-driver-next.mjs" : "./phone-driver.mjs");
 export { phoneDriver };
 /** The built app the scenarios run on. */
 export const appRoot = mobileRoot;
+/** The screen a paired phone starts on when nothing says where to go. */
+export const FIRST_SCREEN = next ? "chats" : "new chat";
+/** From a fresh start to New chat, which today's app starts on. */
+export const toNewChat = (phone) => (FIRST_SCREEN === "new chat" ? undefined : phone.newChat.open());
 
 export { member } from "./mobile-hub-fixture.mjs";
 export { eventually, stays } from "./phone-browser.mjs";

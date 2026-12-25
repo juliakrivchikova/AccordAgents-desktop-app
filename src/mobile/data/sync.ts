@@ -1,9 +1,11 @@
+import { HUB_PHONE_PROTOCOL_VERSION } from "../../shared/hubProtocol";
 import type { ChangesAnswer } from "../protocol/answers";
 import { failureOf, isUnreached, needsPairing, nextPause } from "../protocol/failures";
 import type { Server } from "../protocol/server";
 import type { Queue } from "../queue/queue";
+import { onForeground } from "./foreground";
 import type { ServerData } from "./server";
-import { createStore, type ReadableStore } from "./store";
+import { createStore, derive, type ReadableStore } from "./store";
 import type { Unread } from "./unread";
 import { onWorkerMessage } from "./worker";
 
@@ -13,27 +15,33 @@ const SEEN_EVERY_MS = 10_000;
 
 export interface Sync {
   connected: ReadableStore<boolean>;
+  /** Her server's program is older than this app works with. Asked at each return until it is not. */
+  outdated: ReadableStore<boolean>;
   /** Reads everything, then goes on reading what changes while the app is in front. Returns how to stop. */
   start(): () => void;
 }
 
 export const createSync = (deps: {
-  server: Pick<Server, "changes" | "notices" | "markSeen">;
+  server: Pick<Server, "changes" | "health" | "notices" | "markSeen">;
   data: ServerData;
   queue: Queue;
   unread: Unread;
   isVisible(): boolean;
 }): Sync => {
-  const connected = createStore(true);
+  /** The changes get through. */
+  const heard = createStore(navigator.onLine);
+  const outdated = createStore(false);
+  let isCurrent = false;
   /** Where in the server's order of changes this phone is. */
   let place: ChangesAnswer | undefined;
-  let round = 0;
+  /** Ends with the app put away: the server counts a phone whose request it holds as one she looks at, and does not ring it. */
+  let round = new AbortController();
   let seenAt = 0;
 
-  const read = (conversationId: string | undefined): void => {
-    deps.data.readList();
-    if (conversationId) deps.data.readNewest(conversationId);
+  /** Resolves once both were answered, or failed: a read that failed is repeated by itself. */
+  const read = async (conversationId: string | undefined): Promise<void> => {
     void markSeen();
+    await Promise.all([deps.data.readList(), conversationId && deps.data.readNewest(conversationId)]);
   };
 
   /** What she can see now does not ring on her phone later. */
@@ -49,85 +57,86 @@ export const createSync = (deps: {
   };
 
   const follow = async (): Promise<void> => {
-    const mine = ++round;
+    round.abort();
+    round = new AbortController();
+    const { signal } = round;
     // The place first, then the data: what changes between the two is told again, not lost.
-    place ??= await deps.server.changes().catch(() => undefined);
-    if (mine !== round) return;
-    read(deps.data.openId.get());
+    place ??= await deps.server.changes(signal).catch(() => undefined);
+    if (signal.aborted) return;
+    void read(deps.data.openId.get());
     let pause = 0;
     // The first answer, and the first after a failure, has to come at once: it is what says the server is there.
     let hold = false;
-    while (mine === round) {
+    while (!signal.aborted) {
       try {
-        const answer = await deps.server.changes(place, hold);
+        const answer = await deps.server.changes(signal, place, hold);
         // The app was away meanwhile, and another round has begun.
-        if (mine !== round) return;
+        if (signal.aborted) return;
         pause = 0;
         hold = true;
-        connected.set(true);
+        heard.set(true);
         const open = deps.data.openId.get();
         const anything = !place || answer.reset;
-        // A read that fails is repeated by itself: the place moves on.
-        if (anything || answer.conversationIds.length > 0) read(anything || answer.conversationIds.some((id) => id === open) ? open : undefined);
         place = answer;
+        // What changes meanwhile is told after it, all at once: a busy chat never has more than one of each on its way.
+        if (anything || answer.conversationIds.length > 0) await read(anything || answer.conversationIds.some((id) => id === open) ? open : undefined);
         if (answer.retryAfterMs > 0) await wait(Math.min(PATIENCE_MAX_MS, answer.retryAfterMs));
       } catch (error) {
-        if (mine !== round) return;
+        if (signal.aborted) return;
         const failure = failureOf(error);
-        // This server will not tell: a return to the app reads everything anyway.
-        if (needsPairing(failure) || failure.status === 401 || failure.status === 403 || failure.status === 404) return;
+        // This server will not tell: a return to the app reads everything anyway. Why (the phone was removed, say) stands with the list.
+        if (needsPairing(failure) || failure.status === 401 || failure.status === 403 || failure.status === 404) return void deps.data.readList();
         hold = false;
         // The first one is often only a connection that died while the phone slept.
-        if (pause > 0 && isUnreached(failure)) connected.set(false);
+        if (pause > 0 && isUnreached(failure)) heard.set(false);
         pause = nextPause(pause);
         await wait(pause);
       }
     }
   };
 
-  const goOn = (): void => {
-    if (!deps.isVisible()) {
-      round += 1;
-      return;
+  const checkProgram = async (): Promise<void> => {
+    try {
+      isCurrent = (await deps.server.health()).protocol >= HUB_PHONE_PROTOCOL_VERSION;
+      outdated.set(!isCurrent);
+    } catch {
+      // No answer says nothing about its age.
     }
+  };
+
+  const goOn = (): void => {
+    if (!deps.isVisible()) return round.abort();
+    if (!isCurrent) void checkProgram();
     deps.queue.send();
     void follow();
   };
   const comeBack = (): void => {
     goOn();
     if (!deps.isVisible()) return;
-    const open = deps.data.openId.get();
-    if (open) deps.unread.markRead(open);
-    void deps.unread.adoptWorkers();
+    // What the worker counted first: her own marks are written over its copy.
+    void deps.unread.adoptWorkers().then(deps.unread.markRead);
   };
 
+  const lose = (): void => heard.set(false);
+
   return {
-    connected,
+    connected: derive([heard, deps.queue.state], () => {
+      const { failure } = deps.queue.state.get();
+      return heard.get() && !(failure && isUnreached(failure));
+    }),
+    outdated,
     start: () => {
-      const restored = (event: PageTransitionEvent): void => {
-        if (event.persisted) comeBack();
-      };
-      let unsent = false;
-      const unsubscribe = deps.queue.state.subscribe(() => {
-        const { failure } = deps.queue.state.get();
-        const unreached = failure !== undefined && isUnreached(failure);
-        if (unreached !== unsent) connected.set(!unreached);
-        unsent = unreached;
-      });
-      document.addEventListener("visibilitychange", comeBack);
-      window.addEventListener("pageshow", restored);
-      window.addEventListener("online", comeBack);
+      const stopReturning = onForeground(comeBack);
+      window.addEventListener("offline", lose);
       const stopHearing = onWorkerMessage((message) => {
         if (message.type === "accord-unread-changed") void deps.unread.adoptWorkers();
       });
       goOn();
       return () => {
-        round += 1;
+        round.abort();
         stopHearing();
-        unsubscribe();
-        document.removeEventListener("visibilitychange", comeBack);
-        window.removeEventListener("pageshow", restored);
-        window.removeEventListener("online", comeBack);
+        stopReturning();
+        window.removeEventListener("offline", lose);
       };
     }
   };

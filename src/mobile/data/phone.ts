@@ -1,18 +1,33 @@
+import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
+import { failureOf, type Failure } from "../protocol/failures";
 import { createServer, type Server } from "../protocol/server";
-import { isOwed, startOf } from "../queue/entry";
+import { isUnmade, startOf } from "../queue/entry";
+import { handlesOf } from "../queue/message";
 import { createQueue, type Queue } from "../queue/queue";
 import { createSendLog, type SendLog } from "../queue/send-log";
 import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
-import { readPairing, signingIdentity } from "../storage/pairing";
+import { readPairing, serverName, signingIdentity } from "../storage/pairing";
+import { withClosedAlerts } from "../view/alerts";
+import { cardsOf, isDone, openCards, recordsOf, type CardRecords, type HeardCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
+import { documentsOf, type ChatDocuments } from "../view/documents";
+import { releaseOf, type QueueEdit } from "../view/queue-edit";
 import { rowsOf, type Row } from "../view/rows";
+import { sessionsOf, type Sessions } from "../view/sessions";
+import { createAccount, type Account } from "./account";
+import { createAlerts, type Alerts } from "./alerts";
+import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
-import { createDrafts, type Drafts } from "./drafts";
+import { createDrafts, type DraftPlace, type Drafts } from "./drafts";
+import { createFolds, type Folds } from "./folds";
 import { createLive, type Live } from "./live";
+import { createMachineStarts, type MachineStarts } from "./machine-starts";
+import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
+import { createPictures, type Pictures } from "./pictures";
 import { createServerData, type ServerData } from "./server";
-import { derive, type ReadableStore } from "./store";
+import { createStore, derive, type ReadableStore, type Store } from "./store";
 import { createSync, type Sync } from "./sync";
 import { createUnread, type Unread } from "./unread";
 import { keepWayBack } from "./way-back";
@@ -27,26 +42,50 @@ export interface Phone {
   /** The open chat, also one no list names any more, and its messages. */
   chat: ReadableStore<Chat | undefined>;
   rows: ReadableStore<readonly Row[]>;
+  /** Its documents and Accords, as those messages tell of them. */
+  documents: ReadableStore<ChatDocuments>;
+  alerts: Alerts;
+  /** Its main session, the other members and their tasks, as those messages and her open cards tell of them. Undefined for a chat without a main session. */
+  sessions: ReadableStore<Sessions | undefined>;
+  /** Its cards: those that ask her, those that wait to be applied, and the used ones. */
+  cards: ReadableStore<readonly Card[]>;
+  /** The used ones, where they stand in the chat. */
+  records: ReadableStore<CardRecords>;
+  machineStarts: Omit<MachineStarts, "start">;
+  folds: Folds;
   live: Live;
-  /** False while nothing the phone tries reaches the server. */
+  /** False while the server is not reached, and from a send that did not reach it until one does. */
   connected: Sync["connected"];
+  outdated: Sync["outdated"];
   unread: Unread;
   drafts: Drafts;
   catalog: Catalog;
+  avatars: Avatars;
+  pictures: Pictures;
   queue: Queue;
+  /** Her edit of a message in her queue, one in the whole app. Leaving the chat ends it: the members wait for her until then. */
+  queueEdit: Store<QueueEdit | undefined>;
+  /** A new chat is being made of a member's session: one at a time, wherever it was started. */
+  forking: Store<boolean>;
   sendLog: SendLog;
-  /** Opens a chat, or none, and takes its mark off. */
-  openChat(conversationId: string | undefined): void;
+  /** The pushes of new messages to this phone. */
+  messageAlerts: MessageAlerts;
+  /** What Settings shows of her server: her machines, the number of her alert calls. */
+  account: Account;
+  /** The chat that is open now, or none. In front of her it is read; behind Settings only kept as she left it. */
+  openChat(conversationId: string | undefined, isInFront?: boolean): void;
   stop(): void;
 }
 
-/** Undefined: this phone is not paired yet. */
-export const openPhone = async (): Promise<Phone | undefined> => {
+/** Undefined: this phone is not paired yet. `onLost`: nothing gets through any more until it is paired anew; may be told more than once. */
+export const openPhone = async (onLost: (failure: Failure) => void): Promise<Phone | undefined> => {
   const local = openLocalStore(localStorage);
   const pairing = readPairing(local);
   if (!pairing) return undefined;
   const database = openDatabase(indexedDB, ["outbox", "meta", "sendFailures", "pages", "drafts"]);
-  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database) });
+  const openedAt = new Date().toISOString();
+  let isOver = false;
+  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database), onLost, isOver: () => isOver });
   const isVisible = (): boolean => document.visibilityState !== "hidden";
   const entries = () => queue.state.get().entries;
   const chatOf = (conversationId: string): Chat | undefined => openChatOf(conversationId, chats.get(), data.opened.get()[conversationId]?.page, entries());
@@ -57,13 +96,14 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     database,
     isVisible,
     log: sendLog,
-    hubServer: `${pairing.hubId}@${new URL(pairing.hubUrl).origin}`,
-    handlesOf: (conversationId, ids) => (chatOf(conversationId)?.members ?? []).filter((member) => ids.includes(member.id)).map((member) => member.handle)
+    hubServer: serverName(pairing),
+    handlesOf: (conversationId, ids) => handlesOf(chatOf(conversationId)?.members, ids)
   });
+  let isOpenInFront = true;
   const unread = createUnread({
     database,
     local,
-    reading: () => isVisible() ? data.openId.get() : undefined,
+    reading: () => isOpenInFront && isVisible() ? data.openId.get() : undefined,
     startedHere: (conversationId) => startOf(entries(), conversationId) !== undefined,
     badge: (count) => {
       // Refused without the permission to notify: then there is no number, as she chose.
@@ -75,10 +115,7 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     database,
     local,
     isVisible,
-    isUnsent: (conversationId) => {
-      const start = startOf(entries(), conversationId);
-      return start !== undefined && isOwed(start);
-    },
+    isUnsent: (conversationId) => isUnmade(entries(), conversationId),
     onList: (previous, next) => {
       unread.noteList(previous, next);
       // The worker names a chat in its notifications by these.
@@ -87,17 +124,48 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     }
   });
   const live = createLive({ server, isVisible, openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
-  const chats = derive([data.list, queue.state], () => chatsOnScreen(data.list.get(), entries()));
+  const alerts = createAlerts(server);
+  const chats = derive([data.list, data.opened, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries(), openedAt).map((one) => {
+    const page = data.opened.get()[one.id]?.page;
+    return {
+      ...one,
+      ...(one.activity ? { activity: withClosedAlerts(one.activity, alerts.closed.get()) } : {}),
+      ...(page ? { pendingCards: cardsOf(one.id, data.list.get(), page)?.cards.filter(({ status }) => status === "pending") } : {})
+    };
+  }));
   const chat = derive([data.openId, data.opened, chats, queue.state], () => chatOf(data.openId.get() ?? ""));
-  const rows = derive([data.openId, data.opened, live.answers, queue.state], () => {
+  const rows = derive([data.openId, data.opened, live.answers, queue.state, alerts.closed], () => {
     const id = data.openId.get() ?? "";
-    return rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries());
+    return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries(), openedAt), alerts.closed.get());
   });
+  const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
+  const heardCards = (chatId: string): HeardCards | undefined => cardsOf(chatId, data.list.get(), data.opened.get()[chatId]?.page);
+  const cards = derive([data.openId, data.opened, data.list], () => heardCards(data.openId.get() ?? "")?.cards ?? []);
+  const records = derive([cards], () => recordsOf(cards.get()));
+  const sessions = derive([chat, rows, documents, cards, queue.state], () => {
+    const open = chat.get();
+    return open && sessionsOf(open, rows.get(), openCards(cards.get(), entries()), documents.get().apart);
+  });
+  const machineStarts = createMachineStarts({ server, isVisible });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
+  const messageAlerts = createMessageAlerts({ server, isVisible });
+  const account = createAccount({ server, isVisible, ofOneChat: pairing.scope.scope === "conversation" });
+  const queueEdit = createStore<QueueEdit | undefined>(undefined);
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
-  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), data.stop, queue.stop];
+  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, openedAt, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), account.start(), data.stop, queue.stop];
+  // What she typed for a card goes with the card, in whichever chat it was asked.
+  const dropDoneDrafts = (): void => {
+    for (const [place, draft] of Object.entries(drafts.all.get())) {
+      const heard = draft?.chatId === undefined ? undefined : heardCards(draft.chatId);
+      // What was kept from the last time may be older than the card.
+      if (heard?.askedAt && heard.askedAt >= openedAt && isDone(place.slice("card:".length), heard.cards, entries())) drafts.clear(place as DraftPlace);
+    }
+  };
+  stops.push(data.list.subscribe(dropDoneDrafts), data.opened.subscribe(dropDoneDrafts));
+  // Only a phone paired for everything is asked about machines.
+  if (pairing.scope.scope === "device") stops.push(machineStarts.start());
   return {
     pairing,
     server,
@@ -105,17 +173,40 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     chats,
     chat,
     rows,
+    documents,
+    sessions,
+    alerts,
+    cards,
+    records,
+    machineStarts,
+    folds: createFolds(local),
     live,
     connected: sync.connected,
+    outdated: sync.outdated,
     unread,
     drafts,
     catalog: createCatalog(server, isVisible),
+    avatars: createAvatars(server, sync.connected),
+    pictures: createPictures(server, sync.connected),
     queue,
+    queueEdit,
+    forking: createStore(false),
     sendLog,
-    openChat: (conversationId) => {
-      data.open(conversationId);
-      if (conversationId) unread.markRead(conversationId);
+    messageAlerts,
+    account,
+    openChat: (conversationId, isInFront = true) => {
+      isOpenInFront = isInFront;
+      if (conversationId !== data.openId.get()) {
+        data.open(conversationId);
+        const release = releaseOf(queueEdit.get());
+        queueEdit.set(undefined);
+        if (release.length > 0) queue.add(release).catch((error: unknown) => release.forEach((entry) => sendLog.note(entry, failureOf(error))));
+      }
+      unread.markRead();
     },
-    stop: () => stops.forEach((stop) => stop())
+    stop: () => {
+      isOver = true;
+      stops.forEach((stop) => stop());
+    }
   };
 };

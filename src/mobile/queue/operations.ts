@@ -1,3 +1,4 @@
+import { accordClosedLine } from "../../shared/accordProgress";
 import { hubTurnMessageId, hubTurnOfRun, type HubConversationFields, type HubOp } from "../../shared/hubOps";
 import { newChatIntro, newChatMetadata } from "../../shared/newChat";
 import type { ChatMessage, ChatParticipant, ChatViewMode } from "../../shared/types";
@@ -6,7 +7,7 @@ import { memberOf, type Chat, type Member } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
 import { answerOf, type CardAnswer } from "./card-answer";
 import type { Act, NewEntry, OfKind, Payloads, TurnName } from "./entry";
-import { deliveryOf, messageOf, type UploadedFiles } from "./message";
+import { deliveryOf, handlesOf, messageOf, type UploadedFiles } from "./message";
 
 /*
  * Everything she can do to a chat, one builder each: give what it returns to
@@ -18,11 +19,11 @@ import { deliveryOf, messageOf, type UploadedFiles } from "./message";
 export const sendMessage = (
   chat: Pick<Chat, "id" | "members" | "mainSessionParticipantId">,
   events: readonly TimelineEvent[],
-  payload: Payloads["message.created"]
+  said: Payloads["message.created"]
 ): NewEntry[] => {
+  const payload = said.attachments ? { ...said, attachments: said.attachments.map((file) => ({ id: crypto.randomUUID(), ...file })) } : said;
   const delivery = deliveryOf(chat, events, payload);
-  const handles = (chat.members ?? []).filter((member) => delivery.targets.includes(member.id)).map((member) => member.handle);
-  const message = written({ kind: "message.created", payload }, chat.id, { hubDelivery: delivery }, handles);
+  const message = written({ kind: "message.created", payload }, chat.id, { hubDelivery: delivery }, handlesOf(chat.members, delivery.targets));
   return [message, ...delivery.unknownHandles.map((handle) => systemLine(chat.id, `No member named @${handle}.`, message, {
     threadId: message.eventId,
     parentMessageId: message.eventId,
@@ -81,6 +82,13 @@ export const answerCard = (card: Card, given: CardAnswer): NewEntry[] =>
   [written({ kind: "card.answer", payload: { cardId: card.id, cardKind: card.kind, ...answerOf(card, given) } }, card.conversationId)];
 
 export const removeNote = (conversationId: string, messageId: string): NewEntry[] => [written({ kind: "message.remove", payload: { messageId } }, conversationId)];
+
+/** Folds an Accord into the chat for every device: the line it leaves there, at the end as the chat stands now. */
+export const closeAccord = (conversationId: string, accord: { launchId: string; title: string }): NewEntry[] => {
+  const named = { eventId: crypto.randomUUID(), createdAt: new Date().toISOString() };
+  const message = accordClosedLine({ id: named.eventId, launchMessageId: accord.launchId, title: accord.title, createdAt: named.createdAt });
+  return [written({ kind: "message.system", payload: { message } }, conversationId, named)];
+};
 
 export const pinChat = (conversationId: string, pinned: boolean): NewEntry[] =>
   [written({ kind: "conversation.pin", payload: pinned ? { pinned, pinnedAt: new Date().toISOString() } : { pinned } }, conversationId)];

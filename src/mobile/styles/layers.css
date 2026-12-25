@@ -1,12 +1,12 @@
-/* How screens, sheets and menus come and go. The keyframes are the desktop's
-   (renderer/styles/motion.css): `from` or `to` the offset set here. */
-.phone-screen[data-move] {
+/* How screens, sheets and menus come and go. For all but the screens the
+   keyframes are the desktop's (renderer/styles/motion.css), which start from
+   the offset set here or end at it. */
+.phone-screen[data-move="in"] {
   animation: phone-screen-in var(--phone-duration-move) var(--ui-ease-out);
 }
 
 .phone-screen[data-move="out"] {
-  animation-direction: reverse;
-  animation-fill-mode: forwards;
+  animation: phone-screen-out var(--phone-duration-move) var(--ui-ease-out) forwards;
 }
 
 @keyframes phone-screen-in {
@@ -16,15 +16,24 @@
   }
 }
 
+/* A name of its own: the one that is over would not start again. */
+@keyframes phone-screen-out {
+  to {
+    opacity: 0.6;
+    transform: translateX(24px);
+  }
+}
+
 .phone-scrim,
-.phone-sheet {
+.phone-sheet,
+.phone-picture {
   --ui-motion-x: 0px;
   --ui-motion-y: 0px;
   --ui-motion-scale: 1;
   animation: ui-enter var(--phone-duration-move) var(--ui-ease-out);
 }
 
-:is(.phone-scrim, .phone-sheet)[data-state="closed"] {
+:is(.phone-scrim, .phone-sheet, .phone-picture)[data-state="closed"] {
   animation: ui-exit var(--phone-duration-move) var(--ui-ease-out) forwards;
 }
 
@@ -33,6 +42,14 @@
   position: fixed;
   inset: 0;
   background: var(--ui-overlay);
+}
+
+.phone-picture {
+  --ui-motion-y: 24px;
+  position: fixed;
+  inset: 0;
+  background: var(--ui-bg);
+  transition: translate var(--phone-duration-move) var(--ui-ease-out);
 }
 
 .phone-sheet {
@@ -86,7 +103,7 @@
 }
 
 /* It stands there already, or iOS's own picture has just moved it. */
-:is(.phone-scrim, .phone-sheet, .phone-menu)[data-still] {
+:is(.phone-scrim, .phone-sheet, .phone-picture, .phone-menu)[data-still] {
   animation: none;
 }
 

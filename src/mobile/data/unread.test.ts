@@ -20,6 +20,16 @@ const CASES: Array<{ name: string; before: Chat; now: Chat; news: boolean }> = [
 ];
 for (const { name, before, now, news } of CASES) test(name, () => assert.deepEqual(movedSince([before], [now], () => false), news ? ["c"] : []));
 
+test("a chat opened behind a locked screen keeps its mark until she looks", () => {
+  let reading: string | undefined;
+  const unread = createUnread({ database: memoryDatabase(), local: memoryLocal({ unread: ["c"] }), reading: () => reading, startedHere: () => false, badge: () => undefined });
+  unread.markRead();
+  const locked = unread.ids.get();
+  reading = "c";
+  unread.markRead();
+  assert.deepEqual([locked, unread.ids.get()], [["c"], []]);
+});
+
 test("a chat no list names any more has no mark", () => {
   const counts: number[] = [];
   const unread = createUnread({ database: memoryDatabase(), local: memoryLocal({ unread: ["c", "gone"] }), reading: () => undefined, startedHere: () => false, badge: (count) => counts.push(count) });

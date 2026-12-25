@@ -11,6 +11,8 @@ export default defineConfig({
   // answered with the app's page), the manifest (its addresses count from its own) and theme.js, which
   // runs before the first picture and so is no module.
   publicDir: "public",
+  // Of its own: in the shared one this server and the desktop's would throw out each other's.
+  cacheDir: path.resolve(__dirname, "out/vite-phone"),
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

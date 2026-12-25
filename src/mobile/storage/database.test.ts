@@ -11,3 +11,25 @@ test("a database that never answers is given up on after two minutes", async (t)
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(ended, "given up");
 });
+
+test("work that breaks off after its first record leaves nothing", async () => {
+  let isAborted = false;
+  const transaction = {
+    objectStore: () => ({ put: () => undefined }),
+    abort: () => {
+      isAborted = true;
+      setImmediate(() => transaction.onabort?.());
+    }
+  } as { onabort?(): void; objectStore(): unknown; abort(): void };
+  const connection = { version: 8, objectStoreNames: { contains: () => true }, transaction: () => transaction, close: () => undefined };
+  const factory = { open: () => {
+    const request = { result: connection } as unknown as IDBOpenDBRequest;
+    queueMicrotask(() => request.onsuccess?.(new Event("success")));
+    return request;
+  } } as unknown as IDBFactory;
+  await assert.rejects(openDatabase(factory, ["meta"]).write(["meta"], (kept) => {
+    kept.put("meta", { key: "chatTitles", titles: {} });
+    throw new Error("the second cannot be kept");
+  }), /second/);
+  assert.equal(isAborted, true);
+});

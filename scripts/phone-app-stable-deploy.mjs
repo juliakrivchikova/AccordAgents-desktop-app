@@ -9,7 +9,8 @@ import { pathToFileURL } from "node:url";
 const WORKER = "src/mobile/service-worker.js";
 /** What the phone app is built from; scripts/build-phone.mjs refuses to build it from anything else in the repository. */
 export const PHONE_APP_SOURCES = [
-  "src/mobile", "src/shared", "src/components/ui", "src/lib/utils.ts", "src/renderer/assets", "src/renderer/styles",
+  "src/mobile", "src/shared", "src/components/ui", "src/components/content/markdown.tsx", "src/lib/utils.ts",
+  "src/renderer/assets", "src/renderer/styles", "src/renderer/components/chat/accord-merge-icon.tsx",
   "vite.mobile.config.mts", "scripts/build-phone.mjs", "scripts/phone-assets.mjs"
 ];
 

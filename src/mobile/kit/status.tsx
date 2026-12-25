@@ -9,7 +9,7 @@ import { Dot, type Tone } from "./marks";
 export const FIRST_LOAD_DELAY_MS = 350;
 
 /** A read of which nobody knows yet what it brings. Where the shape is known, draw kit Skeletons in a <Delayed>. */
-export const Loading = ({ label }: { label: string }): JSX.Element => (
+export const Loading = ({ label }: { label: ReactNode }): JSX.Element => (
   <Delayed delayMs={FIRST_LOAD_DELAY_MS}>
     <div role="status" className="m-auto flex items-center gap-2 p-6 text-note text-ui-text-2"><Spinner />{label}</div>
   </Delayed>

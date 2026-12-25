@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.mobile.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"]
+  },
+  "exclude": ["src/mobile/worker"]
+}

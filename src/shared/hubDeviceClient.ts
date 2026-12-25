@@ -95,7 +95,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function base64ToBytes(value: string): Uint8Array {
+export function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
@@ -208,24 +208,49 @@ export async function enrollHubPhone(options: {
     enrolledAt: new Date().toISOString()
   };
   const signature = bytesToBase64(await sign(options.identity, hubPhoneEnrollmentSigningText(enrollment)));
-  const response = await reach(options.fetchImpl ?? fetch, `${trimmed(options.hubUrl)}/v1/phone/enroll`, {
+  const response = await reach(options.fetchImpl ?? fetch, `${withoutEndSlashes(options.hubUrl)}/v1/phone/enroll`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token: options.token, enrollment, signature }),
     signal: AbortSignal.timeout(20_000)
   });
-  const text = await response.text();
-  if (!response.ok) throw new HubAnswerError(response.status, text);
-  return JSON.parse(text) as HubPhoneEnrollResponse;
+  if (!response.ok) throw new HubAnswerError(response.status, await response.text().catch(() => ""));
+  return bodyOf(response);
 }
 
-function trimmed(url: string): string {
-  return url.replace(/\/+$/, "");
+/** An address without the slashes at its end. Not by an expression: a run of slashes in the middle of a hostile link would hold the phone for seconds. */
+export function withoutEndSlashes(url: string): string {
+  let end = url.length;
+  while (url[end - 1] === "/") end -= 1;
+  return url.slice(0, end);
 }
 
-async function reach(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+/** `AbortSignal.any` came to phones only with iOS 17.4. */
+const endedBy = (timeoutMs: number, stop?: AbortSignal): AbortSignal => {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  // One that has already ended tells nobody any more.
+  if (!stop || stop.aborted) return stop ?? timeout;
+  const either = new AbortController();
+  // `stop` outlives many requests: each lets go of it at its own timeout at the latest.
+  for (const signal of [timeout, stop]) signal.addEventListener("abort", () => either.abort(signal.reason), { signal: either.signal });
+  return either.signal;
+};
+
+const reach = (fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> => reached(() => fetchImpl(url, init));
+
+/** The connection can also drop while the answer comes, or something before the server (a proxy's page) can answer in its place. */
+const bodyOf = async <T>(response: Response): Promise<T> => {
+  const text = await reached(() => response.text());
   try {
-    return await fetchImpl(url, init);
+    return JSON.parse(text) as T;
+  } catch {
+    throw new HubUnreachableError("The server could not be reached: something else answered at its address");
+  }
+};
+
+async function reached<T>(ask: () => Promise<T>): Promise<T> {
+  try {
+    return await ask();
   } catch (error) {
     const name = (error as { name?: unknown } | undefined)?.name;
     const timedOut = name === "TimeoutError" || name === "AbortError";
@@ -239,10 +264,10 @@ export function createHubDeviceClient(options: {
   identity: () => Promise<Pick<HubDeviceIdentity, "deviceId"> & HubSigningKey>;
   fetchImpl?: typeof fetch;
 }) {
-  const base = trimmed(options.hubUrl);
+  const base = withoutEndSlashes(options.hubUrl);
   const fetchImpl = (): typeof fetch => options.fetchImpl ?? fetch.bind(globalThis);
 
-  async function request(method: string, pathWithQuery: string, body?: Uint8Array | string, init: { timeoutMs?: number; contentType?: string } = {}): Promise<Response> {
+  async function request(method: string, pathWithQuery: string, body?: Uint8Array | string, init: { timeoutMs?: number; stop?: AbortSignal; contentType?: string } = {}): Promise<Response> {
     const identity = await options.identity();
     const authorization = await signHubRequestWeb(identity, { method, pathWithQuery, body: body ?? "" });
     const response = await reach(fetchImpl(), `${base}${pathWithQuery}`, {
@@ -250,7 +275,7 @@ export function createHubDeviceClient(options: {
       headers: { authorization, ...(init.contentType ? { "content-type": init.contentType } : {}) },
       ...(body !== undefined ? { body: body as never } : {}),
       cache: "no-store",
-      signal: AbortSignal.timeout(init.timeoutMs ?? 20_000)
+      signal: endedBy(init.timeoutMs ?? 20_000, init.stop)
     } as RequestInit);
     if (!response.ok) throw new HubAnswerError(response.status, await response.text().catch(() => ""));
     return response;
@@ -270,18 +295,18 @@ export function createHubDeviceClient(options: {
     async health(): Promise<HubHealth> {
       const response = await reach(fetchImpl(), `${base}/v1/health`, { cache: "no-store", signal: AbortSignal.timeout(15_000) } as RequestInit);
       if (!response.ok) throw new HubAnswerError(response.status, await response.text().catch(() => ""));
-      return response.json() as Promise<HubHealth>;
+      return bodyOf(response);
     },
-    async getJson<T = unknown>(path: string, params?: Record<string, string | number | undefined | null>, init?: { timeoutMs?: number }): Promise<T> {
-      return (await request("GET", query(path, params), undefined, init)).json() as Promise<T>;
+    async getJson<T = unknown>(path: string, params?: Record<string, string | number | undefined | null>, init?: { timeoutMs?: number; stop?: AbortSignal }): Promise<T> {
+      return bodyOf(await request("GET", query(path, params), undefined, init));
     },
     async postJson<T = unknown>(path: string, body: unknown, init?: { timeoutMs?: number }): Promise<T> {
-      return (await request("POST", path, JSON.stringify(body), { ...init, contentType: "application/json" })).json() as Promise<T>;
+      return bodyOf(await request("POST", path, JSON.stringify(body), { ...init, contentType: "application/json" }));
     },
     /** Writes operations to the server; it answers each one (accepted, a
      *  duplicate of one it already took, or rejected with its reason). */
     async postOps(ops: HubOp[], init?: { timeoutMs?: number }): Promise<HubOpsResponse> {
-      return (await request("POST", HUB_OPS_PATH, JSON.stringify({ ops }), { contentType: "application/json", timeoutMs: init?.timeoutMs ?? 30_000 })).json() as Promise<HubOpsResponse>;
+      return bodyOf(await request("POST", HUB_OPS_PATH, JSON.stringify({ ops }), { contentType: "application/json", timeoutMs: init?.timeoutMs ?? 30_000 }));
     },
     /** Puts bytes on the server as a body named by its hash. */
     async uploadBlob(bytes: Uint8Array): Promise<HubBlobReference> {
@@ -293,17 +318,17 @@ export function createHubDeviceClient(options: {
       };
       for (let index = 0; index < reference.fragments; index += 1) {
         const part = bytes.subarray(index * HUB_CLIENT_BLOB_FRAGMENT_BYTES, Math.min(bytes.length, (index + 1) * HUB_CLIENT_BLOB_FRAGMENT_BYTES));
-        await request("PUT", hubBlobFragmentPath(reference, index), part, { contentType: "application/octet-stream", timeoutMs: 60_000 });
+        await bodyOf(await request("PUT", hubBlobFragmentPath(reference, index), part, { contentType: "application/octet-stream", timeoutMs: 60_000 }));
       }
       return reference;
     },
     async registerPushSubscription(subscription: unknown): Promise<void> {
-      await request("POST", "/v1/push-subscription", JSON.stringify({ subscription }), { contentType: "application/json" });
+      await bodyOf(await request("POST", "/v1/push-subscription", JSON.stringify({ subscription }), { contentType: "application/json" }));
     },
     async vapidKey(): Promise<string> {
       const response = await reach(fetchImpl(), `${base}/v1/push/vapid`, { cache: "no-store", signal: AbortSignal.timeout(15_000) } as RequestInit);
       if (!response.ok) throw new HubAnswerError(response.status, "");
-      const body = await response.json() as { publicKey?: string };
+      const body = await bodyOf<{ publicKey?: string }>(response);
       if (!body.publicKey) throw new Error("The server has no push key.");
       return body.publicKey;
     }

@@ -1,4 +1,4 @@
-import { chatAttachmentExtension, isRasterChatImageMimeType, normalizeChatFileFilename, sanitizeChatAttachmentExtension } from "../../shared/chatAttachments";
+import { chatAttachmentExtension, inferChatAttachmentMimeType, isRasterChatImageMimeType, normalizeChatFileFilename, sanitizeChatAttachmentExtension } from "../../shared/chatAttachments";
 import { CHAT_DELIVERY_POLICY_OPTIONS, chatParticipantForMentionHandle, resolveChatDeliveryTargets } from "../../shared/chatDeliveryPolicy";
 import { compactCommandText } from "../../shared/compactCommand";
 import { base64ToBytes } from "../../shared/hubDeviceClient";
@@ -36,7 +36,8 @@ export const deliveryOf = (
     conversation: {
       ...NAMELESS,
       id: chat.id,
-      messages: events.map(asMessage),
+      // A hidden one is not the last word she sees.
+      messages: events.filter((event) => !event.hidden).map(asMessage),
       metadata: { participants, ...(chat.mainSessionParticipantId ? { mainSessionParticipantId: chat.mainSessionParticipantId } : {}) }
     },
     participants,
@@ -66,7 +67,11 @@ const asMessage = (event: TimelineEvent): ChatMessage => ({
   }
 });
 
-/** Her message as the server keeps it. `handles`: of the members it goes to, which a goal's text leaves out. */
+/** The handle of each of these members, in their order; empty for one the phone does not know now, as after a restart without a connection. */
+export const handlesOf = (members: readonly Member[] | undefined, ids: readonly string[]): string[] =>
+  ids.map((id) => members?.find((member) => member.id === id)?.handle ?? "");
+
+/** Her message as the server keeps it. `handles`: of the members it goes to, one for each, which a goal's text leaves out. */
 export const messageOf = (entry: MessageEntry, handles: readonly string[], files?: UploadedFiles): ChatMessage => {
   const { content, threadRootId, skillMentions } = entry.payload;
   const { nativeCommand } = nativeGoalOf(content, handles);
@@ -84,19 +89,23 @@ export const messageOf = (entry: MessageEntry, handles: readonly string[], files
   return { id: entry.eventId, role: "user", content, createdAt: entry.createdAt, status: "done", metadata };
 };
 
-const isPicture = (file: PendingFile): file is PendingFile & { mimeType: ChatImageMimeType } => file.kind !== "file" && isRasterChatImageMimeType(file.mimeType);
+/** The server shows only some pictures as pictures; a photo of another kind goes as a file. */
+export const isPicture = (file: PendingFile): file is PendingFile & { mimeType: ChatImageMimeType } => file.kind !== "file" && isRasterChatImageMimeType(file.mimeType);
+
+/** Why her server takes nothing but pictures, if so: an older one would lose the file and keep the message. */
+export const onlyPicturesReason = async (server: Pick<Server, "health">): Promise<string | undefined> =>
+  (await server.health()).fileAttachmentsSupported === true ? undefined
+    : "Your server runs an older program that cannot store attached files yet. Update your server on your computer and try again.";
 
 /** Puts a message's files on the server, one by one, each as a body the message then names. */
 export const uploadFiles = async (server: Pick<Server, "health" | "upload">, entry: MessageEntry): Promise<UploadedFiles> => {
   const files = entry.payload.attachments ?? [];
-  // An older server would lose the file and keep the message.
-  if (!files.every(isPicture) && (await server.health()).fileAttachmentsSupported !== true) {
-    throw new Error("Your server runs an older program that cannot store attached files yet. Update your server on your computer and try again.");
-  }
+  const refusal = files.every(isPicture) ? undefined : await onlyPicturesReason(server);
+  if (refusal) throw new Error(refusal);
   const uploaded: UploadedFiles = { imageAttachments: [], fileAttachments: [] };
   for (const file of files) {
     const bytes = base64ToBytes(file.dataBase64);
-    const id = crypto.randomUUID();
+    const id = file.id ?? crypto.randomUUID();
     const kept = {
       id,
       sizeBytes: bytes.length,
@@ -107,9 +116,11 @@ export const uploadFiles = async (server: Pick<Server, "health" | "upload">, ent
       const extension = sanitizeChatAttachmentExtension(undefined, file.mimeType);
       uploaded.imageAttachments.push({ ...kept, mimeType: file.mimeType, filename: file.filename || `photo.${extension}`, width: file.width ?? 0, height: file.height ?? 0, storageKey: `attachments/${id}.${extension}` });
     } else {
-      const filename = normalizeChatFileFilename(file.filename, file.mimeType, uploaded.fileAttachments.length);
+      // A browser names no type for many files (`.md`, `.log`).
+      const mimeType = inferChatAttachmentMimeType(file.filename, file.mimeType);
+      const filename = normalizeChatFileFilename(file.filename, mimeType, uploaded.fileAttachments.length);
       const extension = chatAttachmentExtension(file.filename);
-      uploaded.fileAttachments.push({ ...kept, mimeType: file.mimeType, filename, storageKey: extension ? `attachments/${id}.${extension}` : `attachments/${id}` });
+      uploaded.fileAttachments.push({ ...kept, mimeType, filename, storageKey: extension ? `attachments/${id}.${extension}` : `attachments/${id}` });
     }
   }
   return uploaded;

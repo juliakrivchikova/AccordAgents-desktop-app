@@ -4,12 +4,12 @@
     "composite": false,
     "target": "ES2022",
     "lib": ["DOM", "DOM.Iterable", "ES2022"],
-    "types": ["vite/client", "node"],
+    "types": ["vite/client"],
     "noUnusedLocals": true
   },
   "include": [
     "src/mobile/**/*.ts",
     "src/mobile/**/*.tsx"
   ],
-  "exclude": ["src/mobile/worker"]
+  "exclude": ["src/mobile/worker", "src/mobile/**/*.test.ts", "src/mobile/**/*.test.tsx", "src/mobile/**/*.test-helpers.ts"]
 }

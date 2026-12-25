@@ -1,10 +1,12 @@
 import { readChat, type Chat } from "../protocol/chats";
-import { list, moment } from "../protocol/read";
+import { isRecord, list, moment, type Reader } from "../protocol/read";
 import type { Server } from "../protocol/server";
+import type { TimelineEvent } from "../protocol/timeline";
 import type { Database } from "../storage/database";
 import type { LocalStore } from "../storage/local";
-import { IDLE, readInto, type Load } from "./load";
-import { runningAbove, withEarlier, withMessage, withNewest, type ChatPage } from "./page";
+import { openAlerts, type AlertEvent } from "../view/alerts";
+import { firstAnswer, IDLE, readInto, type Load } from "./load";
+import { aboveNewest, isRunning, withEarlier, withEvent, withMessage, withNewest, type ChatPage } from "./page";
 import { createStore, keepSame, type ReadableStore } from "./store";
 
 export interface ChatList {
@@ -29,11 +31,15 @@ export interface ServerData {
   /** The chat on screen, under whatever stands over it. */
   openId: ReadableStore<string | undefined>;
   open(conversationId: string | undefined): void;
-  readList(): void;
-  readNewest(conversationId: string): void;
+  /** These two resolve once the server answered or could not: a read that failed is repeated by itself. */
+  readList(): Promise<void>;
+  readNewest(conversationId: string): Promise<void>;
   readEarlier(conversationId: string): void;
   stop(): void;
 }
+
+/** Today's app keeps an open chat that no list names any more among the listed ones, marked so. */
+const readKept: Reader<Chat> = (value) => isRecord(value) && value.unlisted === true ? undefined : readChat(value);
 
 const UNREAD: OpenedChat = { newest: IDLE, earlier: IDLE };
 
@@ -42,11 +48,11 @@ export const createServerData = (deps: {
   database: Database;
   local: LocalStore;
   isVisible(): boolean;
-  /** Started here, and the server has not made it yet: there is nothing to read. */
+  /** Started here, and the server has not made it: there is nothing to read. */
   isUnsent(conversationId: string): boolean;
   onList(previous: readonly Chat[] | undefined, next: readonly Chat[]): void;
 }): ServerData => {
-  const chatList = createStore<ChatList>({ chats: list(readChat)(deps.local.read("chatList")), askedAt: moment(deps.local.read("chatListAt")), load: IDLE });
+  const chatList = createStore<ChatList>({ chats: list(readKept)(deps.local.read("chatList")), askedAt: moment(deps.local.read("chatListAt")), load: IDLE });
   const opened = createStore<Readonly<Record<string, OpenedChat>>>({});
   const openId = createStore<string | undefined>(undefined);
   /** The messages being asked for one by one. */
@@ -61,6 +67,8 @@ export const createServerData = (deps: {
   const listed = (conversationId: string): Chat | undefined => chatList.get().chats?.find((chat) => chat.id === conversationId);
 
   const keep = (read: ChatPage): void => {
+    // Closed: the phone may belong to another server by now.
+    if (stopped) return;
     const chat = listed(read.conversationId);
     const page = chat ? keepSame(read, { ...read, chat: atRest(chat) }) : read;
     set(page.conversationId, { page });
@@ -70,44 +78,83 @@ export const createServerData = (deps: {
 
   /** What an opened chat showed the last time, until its server answers. */
   const recall = async (conversationId: string): Promise<void> => {
-    const page = await deps.database.read(["pages"], (transaction) => transaction.get("pages", conversationId));
-    if (page && !at(conversationId).page) set(conversationId, { page });
+    const kept = await deps.database.read(["pages"], (transaction) => transaction.get("pages", conversationId));
+    if (!kept) return;
+    const { page } = at(conversationId);
+    if (!page) return set(conversationId, { page: kept });
+    // A server quicker than the phone's own database: what she read earlier still stands above its page.
+    keep(withNewest(kept, conversationId, page, page.askedAt));
+    readEnds(conversationId);
   };
 
   /**
-   * An answer above the newest page ends without a word of it there: each is
-   * read by itself once the list does not name it running any more. Asked
-   * after every page and every list, whichever comes first.
+   * Alerts that are not over and that a chat of the list does not name: of
+   * each member it has only the last words. They stay with the chat until
+   * their own message says that they are over.
+   */
+  const unnamedAlerts = ({ id, activity = [] }: Chat): AlertEvent[] => {
+    if (!readsOneMessage) return [];
+    const named = new Set(activity.map((event) => event.id));
+    const known = openAlerts([...listed(id)?.activity ?? [], ...at(id).page?.events ?? []]).filter((event) => !named.has(event.id));
+    return [...new Map(known.map((event) => [event.id, event])).values()];
+  };
+  const withAlerts = (chat: Chat): Chat => {
+    const unnamed = unnamedAlerts(chat);
+    return unnamed.length > 0 ? { ...chat, activity: [...unnamed, ...chat.activity ?? []] } : chat;
+  };
+  const setListed = (conversationId: string, change: (chat: Chat) => Chat): void => {
+    const held = chatList.get();
+    chatList.set({ ...held, chats: held.chats?.map((chat) => chat.id === conversationId ? change(chat) : chat) });
+  };
+
+  const takeMessage = (conversationId: string, id: string, event: TimelineEvent | undefined): void => {
+    const { page } = at(conversationId);
+    const read = page && withMessage(page, id, event);
+    if (read && read !== page) keep(read);
+    setListed(conversationId, (chat) => keepSame(chat, chat.activity ? { ...chat, activity: withEvent(chat.activity, id, event) } : chat));
+  };
+
+  /** One message by itself, where no page and no list tells of its change. */
+  const readMessage = (conversationId: string, id: string): void => {
+    if (!readsOneMessage || asking.has(id)) return;
+    let load = IDLE;
+    asking.add(id);
+    void readInto({
+      ask: () => deps.server.message(conversationId, id),
+      take: (answer) => {
+        readsOneMessage = answer.known;
+        if (answer.known) takeMessage(conversationId, id, answer.event);
+      },
+      load: () => load,
+      show: (next) => {
+        load = next;
+      },
+      isWanted: isShown
+    }).finally(() => asking.delete(id));
+  };
+
+  /**
+   * An answer above the newest page ends, and an alert there is over, without
+   * a word of it in that page: each is read by itself, an answer once the list
+   * does not name it running any more. Asked after every page and every list,
+   * whichever comes first.
    */
   const readEnds = (conversationId: string): void => {
     const { page } = at(conversationId);
-    if (!page || !readsOneMessage) return;
+    if (!page) return;
     const running = new Set(listed(conversationId)?.activity?.filter((event) => event.status === "pending").map((event) => event.id));
-    for (const id of runningAbove(page).filter((item) => !running.has(item) && !asking.has(item))) {
-      let load = IDLE;
-      asking.add(id);
-      void readInto({
-        ask: () => deps.server.message(conversationId, id),
-        take: (answer) => {
-          readsOneMessage = answer.known;
-          const now = at(conversationId).page;
-          if (answer.known && now) keep(withMessage(now, id, answer.event));
-        },
-        load: () => load,
-        show: (next) => {
-          load = next;
-        },
-        isWanted: () => isShown() && openId.get() === conversationId
-      }).finally(() => asking.delete(id));
-    }
+    const above = aboveNewest(page);
+    const unsettled = [...above.filter((event) => isRunning(event) && !running.has(event.id)), ...openAlerts(above)];
+    unsettled.forEach(({ id }) => readMessage(conversationId, id));
   };
 
-  const readNewest = (conversationId: string): void => {
+  const readNewest = async (conversationId: string): Promise<void> => {
     if (deps.isUnsent(conversationId)) return;
-    void readInto({
+    await firstAnswer({
       ask: () => deps.server.newestPage(conversationId),
       take: (answer, askedAt) => {
         keep(withNewest(at(conversationId).page, conversationId, answer, askedAt));
+        setListed(conversationId, withAlerts);
         readEnds(conversationId);
       },
       load: () => at(conversationId).newest,
@@ -118,8 +165,9 @@ export const createServerData = (deps: {
 
   const takeList = (answer: Chat[], askedAt: string): void => {
     const held = chatList.get();
-    if (held.askedAt && held.askedAt > askedAt) return;
-    const chats = keepSame(held.chats, answer);
+    if (stopped || (held.askedAt && held.askedAt > askedAt)) return;
+    const unnamed = answer.flatMap((chat) => unnamedAlerts(chat).map((event) => ({ chatId: chat.id, id: event.id })));
+    const chats = keepSame(held.chats, answer.map(withAlerts));
     const open = openId.get();
     const { page } = at(open ?? "");
     // Its row goes with this list (archived, say): kept beside the page while it is still here.
@@ -128,6 +176,7 @@ export const createServerData = (deps: {
     deps.onList(held.chats, chats);
     // The largest part goes first when the phone has no room; the list itself is what an offline start needs.
     if (deps.local.write("chatList", chats) || deps.local.write("chatList", chats.map(({ activity: _, ...chat }) => chat))) deps.local.write("chatListAt", askedAt);
+    unnamed.forEach(({ chatId, id }) => readMessage(chatId, id));
     if (open) readEnds(open);
   };
 
@@ -140,9 +189,9 @@ export const createServerData = (deps: {
       openId.set(conversationId);
       if (!conversationId) return;
       if (!at(conversationId).page) recall(conversationId).catch((error: unknown) => console.warn("The kept chat was not read.", error));
-      readNewest(conversationId);
+      void readNewest(conversationId);
     },
-    readList: () => void readInto({
+    readList: () => firstAnswer({
       ask: () => deps.server.chats(),
       take: takeList,
       load: () => chatList.get().load,
@@ -155,7 +204,10 @@ export const createServerData = (deps: {
       if (!before || earlier.state === "reading") return;
       void readInto({
         ask: () => deps.server.pageBefore(conversationId, before),
-        take: (answer) => keep(withEarlier(at(conversationId).page ?? page, answer, before)),
+        take: (answer) => {
+          keep(withEarlier(at(conversationId).page ?? page, answer, before));
+          readEnds(conversationId);
+        },
         load: () => at(conversationId).earlier,
         show: (next) => set(conversationId, { earlier: next }),
         // She asks again by scrolling.

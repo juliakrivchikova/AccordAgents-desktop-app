@@ -1,3 +1,4 @@
+import { failureOf, worthAnotherTry } from "../protocol/failures";
 import type { Server } from "../protocol/server";
 import type { TimelineEvent } from "../protocol/timeline";
 import { isRunning, type ChatPage } from "./page";
@@ -21,16 +22,19 @@ export interface Live {
 export const createLive = (deps: { server: Pick<Server, "progress">; openPage(): ChatPage | undefined; isVisible(): boolean }): Live => {
   const answers = createStore<LiveAnswers | undefined>(undefined);
   let asking = false;
+  /** The server would not answer about this one: it is asked again once the chat was read anew. */
+  let refused: ChatPage | undefined;
   const ask = async (): Promise<void> => {
     const page = deps.openPage();
-    if (asking || !page?.events.some(isRunning) || !deps.isVisible()) return;
+    if (asking || !page?.events.some(isRunning) || page === refused || !deps.isVisible()) return;
     asking = true;
     const askedAt = new Date().toISOString();
     try {
       const frame = await deps.server.progress(page.conversationId);
       answers.set(withFrame(answers.get(), { conversationId: page.conversationId, events: frame, askedAt }, page));
-    } catch {
+    } catch (error) {
       // The words heard so far stay; the next one comes in a moment.
+      if (!worthAnotherTry(failureOf(error))) refused = page;
     } finally {
       asking = false;
     }

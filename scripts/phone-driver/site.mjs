@@ -1,10 +1,18 @@
 /** The site the app comes from, as Cloudflare Pages serves it, with deploys of the next build and without a network. */
 import { eventually } from "../phone-browser.mjs";
 
-/** Today a build differs from the one before by its mark: in its worker, and in the address of each file its page asks for. */
-function nextBuild(text, number) {
+/** The new app's scripts and styles are named by what is in them. */
+const NAMED = /-[\w-]{8}\.(?:js|css)$/;
+
+/** The next build of the new app has other names for them, in its page, its worker and in one another, and another hash of them all in its worker. Today's has another mark in its worker and in the address of each file its page asks for. */
+function nextBuild(text, number, inAssets) {
+  const again = `-and-${number}`;
+  // The scripts in assets name one another without the folder.
+  const names = inAssets ? /((?:assets|\.)\/[\w.-]+-[\w-]{8})(\.(?:js|css))\b/g : /(assets\/[\w.-]+-[\w-]{8})(\.(?:js|css))\b/g;
+  const next = text.replace(/(hash: "[0-9a-f]{16})"/, `$1${again}"`).replace(names, `$1${again}$2`);
+  if (next !== text) return next;
   const [, mark] = /ASSET_VERSION = "([^"]+)"/.exec(text) || /mobile-app\.js\?v=([^"]+)"/.exec(text) || [];
-  return mark ? text.replaceAll(mark, `${mark}-and-${number}`) : text;
+  return mark ? text.replaceAll(mark, `${mark}${again}`) : text;
 }
 
 /** Give `intercept` to withPhone. */
@@ -22,11 +30,21 @@ export function pagesSite() {
         res.writeHead(308, { location: `/${url.search}` }).end();
         return true;
       }
+      const inAssets = url.pathname.startsWith("/assets/");
+      if (deploys && inAssets && /\.(?:js|css)$/.test(url.pathname)) {
+        const own = url.pathname.replace(`-and-${deploys}.`, ".");
+        // What the page of an earlier deploy asks for is not on the site any more.
+        if (own === url.pathname && NAMED.test(own)) {
+          res.writeHead(404).end("not found");
+          return true;
+        }
+        url.pathname = own;
+      }
       const end = res.end.bind(res);
       if (/\/$|\.(js|css|webmanifest)$/.test(url.pathname)) {
         // The worker also says which deploy it came with, whatever build it is of.
         const says = req.headers["service-worker"] ? `\nself.addEventListener("message", ({ data, ports }) => { if (data === "which deploy?") ports[0].postMessage(${deploys}); });\n` : "";
-        res.end = (body) => end(`${deploys ? nextBuild(String(body), deploys) : body}${says}`);
+        res.end = (body) => end(`${deploys ? nextBuild(String(body), deploys, inAssets) : body}${says}`);
       }
       return false;
     },

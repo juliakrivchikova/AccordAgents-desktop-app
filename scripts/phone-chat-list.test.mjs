@@ -1,7 +1,7 @@
 /** Where the phone starts and how she gets around; the list of chats: its sections, marks, pins, folds, search and refresh. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { eventually, member, minutesAgo, reads, stays, withPhone, writes } from "./phone-suite.mjs";
+import { FIRST_SCREEN, eventually, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const TAYLOR = member("taylor");
@@ -28,12 +28,13 @@ const twoChats = async (hub) => {
 };
 const bothListed = (phone) => eventually(async () => assert.deepEqual(titles(await section(phone, "Recents")), ["Beta bugs", "Alpha plans"]));
 
-test("LIST-1: a fresh start opens New chat, its menu opens the chats, and only what says where to go opens elsewhere", () => withPhone({
+test("LIST-1: a fresh start opens the first screen, New chat leads back to the chats, and only what says where to go opens elsewhere", () => withPhone({
   seed: twoChats
 }, async ({ phone, hub }) => {
   assert.equal(await phone.screen(), "chats", "paired from a code, the phone shows the chats it just read");
   await phone.openChat("Alpha plans");
   await phone.relaunch();
+  await toNewChat(phone);
   await eventually(async () => assert.equal((await phone.newChat.read()).project, "site", "with what the computer offers"));
   await phone.back();
   await phone.shows("chats");
@@ -86,17 +87,17 @@ test("LIST-1: a fresh start opens New chat, its menu opens the chats, and only w
   await phone.notifications.openApp({ chat: "conv-beta" });
   await phone.shows("chat");
   await heading(phone, "Beta bugs");
-  await stays(1_000, "a start opens New chat once the app is up", async () => assert.equal(await phone.screen(), "chat"));
+  await stays(1_000, "a start opens its first screen once the app is up", async () => assert.equal(await phone.screen(), "chat"));
   await phone.reopen();
-  await phone.shows("new chat");
+  await phone.shows(FIRST_SCREEN);
 
   await phone.notifications.openAppByOldActivity();
   await phone.shows("chats");
   await bothListed(phone);
-  await stays(1_000, "a start opens New chat once the app is up", async () => assert.equal(await phone.screen(), "chats"));
+  await stays(1_000, "a start opens its first screen once the app is up", async () => assert.equal(await phone.screen(), "chats"));
   assert.doesNotMatch(await phone.words(), /activity/i, "there is no Activity to land on");
   await phone.reopen();
-  await phone.shows("new chat");
+  await phone.shows(FIRST_SCREEN);
 }));
 
 test("LIST-2: a phone paired for one chat starts in it and offers no New chat", () => withPhone({ seed: twoChats }, async ({ phone, page }) => {
@@ -108,7 +109,7 @@ test("LIST-2: a phone paired for one chat starts in it and offers no New chat", 
   }, "accordagents.mobile.hub.v1", "accordagents.mobile.activeConversationId.v1", "conv-alpha");
   await phone.relaunch("chat");
   await heading(phone, "Alpha plans");
-  await stays(1_000, "a start opens New chat once the app is up", async () => assert.equal(await phone.screen(), "chat"));
+  await stays(1_000, "a start opens its first screen once the app is up", async () => assert.equal(await phone.screen(), "chat"));
   assert.equal(await phone.newChat.canStart(), false);
 }));
 
@@ -211,7 +212,7 @@ test("LIST-3, folds: a folded project stays folded after a start, says how many 
   await eventually(async () => assert.deepEqual(await project(), folded));
   assert.deepEqual((await project("other")).titles, ["Gamma notes"]);
   await phone.relaunch();
-  await phone.back();
+  await phone.goToChats();
   await eventually(async () => assert.deepEqual(await project(), folded));
 
   await phone.chats.search("beta");

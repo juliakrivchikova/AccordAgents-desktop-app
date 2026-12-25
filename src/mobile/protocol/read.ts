@@ -1,3 +1,6 @@
+import { isChatProviderKind } from "../../shared/chatProviders";
+import type { ChatProviderKind } from "../../shared/types";
+
 /**
  * How an answer of the server becomes the phone's own data. The server is a
  * separate program, older or newer than this app: a field this app does not
@@ -27,6 +30,8 @@ export const yes: Reader<true> = (value) => value === true ? true : undefined;
 export const yesOrNo: Reader<boolean> = (value) => typeof value === "boolean" ? value : undefined;
 
 export const oneOf = <T extends string>(...known: readonly T[]): Reader<T> => (value) => known.find((item) => item === value);
+
+export const providerKind: Reader<ChatProviderKind> = (value) => isChatProviderKind(value) ? value : undefined;
 
 /** A record of the server's own types, taken as it is: only its being a record is checked. */
 export const asSent = <T extends object>(): Reader<T> => (value) => isRecord(value) ? value as T : undefined;

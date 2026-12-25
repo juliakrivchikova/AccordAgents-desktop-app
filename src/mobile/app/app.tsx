@@ -1,18 +1,66 @@
 import { BatteryHighIcon, CellSignalFullIcon, WifiHighIcon } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { MACHINE_START } from "../data/machine-starts";
 import type { Phone } from "../data/phone";
 import { onWorkerMessage } from "../data/worker";
 import { OverlayRoot } from "../kit/overlay";
 import { ToastProvider } from "../kit/toast";
+import { typedField } from "../kit/typing";
+import type { NoticeTarget } from "../worker/messages";
 import type { Nav } from "./history";
 import { NavContext, PhoneContext } from "./nav";
-import { placesOf } from "./places";
+import { placesOf, type Where } from "./places";
 import { Stack, type ScreenOf } from "./stack";
-import { followUsableHeight, typedField } from "./usable-height";
+import { followUsableHeight } from "./usable-height";
 
-/** A press on a button leaves the keyboard up: without it the layout moves under the finger and the tap lands nowhere. */
-const keepKeyboard = (event: React.SyntheticEvent): void => {
+/**
+ * A press on a button leaves the keyboard up: otherwise the layout moves under
+ * the finger and the tap lands nowhere. Focus moves with `mousedown`, and only
+ * there: preventing `pointerdown` as well takes the click away in WebKit.
+ */
+const keepKeyboard = (event: React.MouseEvent): void => {
   if (typedField() && (event.target as Element).closest("button")) event.preventDefault();
+};
+
+const DOUBLE_TAP_MS = 350;
+/** A finger's width. */
+const SAME_SPOT_PX = 44;
+
+/**
+ * The second tap of a double one was meant for what stood there before the
+ * first: it approves nothing in a sheet that has just come up under the
+ * finger, and sends nothing below one that has just closed. Two taps on Back
+ * are two steps.
+ */
+const useDoubleTap = (nav: Nav) => {
+  const last = useRef<{ x: number; y: number; time: number; where: Where }>();
+  return (event: React.MouseEvent): void => {
+    const { clientX: x, clientY: y, timeStamp: time } = event;
+    const where = nav.where.get();
+    const { current: first } = last;
+    const isRepeated = first && time - first.time < DOUBLE_TAP_MS && Math.hypot(x - first.x, y - first.y) < SAME_SPOT_PX;
+    const isStale = isRepeated && first.where !== where && where.places.length >= first.where.places.length;
+    // A third tap means no more than the second.
+    last.current = { x, y, time, where: isStale ? first.where : where };
+    if (!isStale) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+};
+
+/** A machine asks to be started: over the chat she has open, else on New chat. */
+const openMachineStart = (nav: Nav): void => {
+  const top = nav.where.get().places.at(-1)!;
+  if (["chat", "thread", "session", "new-chat"].includes(top.kind)) nav.close();
+  else nav.open([{ kind: "new-chat" }]);
+  nav.show({ name: "requests", id: MACHINE_START });
+};
+
+/** She may be in the very session the message stands in: that screen looks for it, and leaves once it learns that it stands elsewhere. */
+const openNotice = (nav: Nav, notice: NoticeTarget): void => {
+  const top = nav.where.get().places.at(-1);
+  if (top?.kind === "session" && top.chatId === notice.conversationId && notice.messageId) nav.replace({ ...top, messageId: notice.messageId });
+  else nav.open(placesOf(notice));
 };
 
 const useWaysIn = (nav: Nav): void => {
@@ -22,7 +70,18 @@ const useWaysIn = (nav: Nav): void => {
     };
     window.addEventListener("keydown", escape);
     const stop = onWorkerMessage((message) => {
-      if (message.type === "accord-open-chat") nav.open(placesOf(message));
+      switch (message.type) {
+        case "accord-open-chat":
+          return openNotice(nav, message);
+        case "accord-open-machine-starts":
+          return openMachineStart(nav);
+        // About data, which hears them itself (data/sync.ts).
+        case "accord-machine-starts":
+        case "accord-unread-changed":
+          return;
+        default:
+          return message satisfies never;
+      }
     });
     return () => {
       window.removeEventListener("keydown", escape);
@@ -35,7 +94,7 @@ const useWaysIn = (nav: Nav): void => {
 const DrawnPhone = (): JSX.Element => (
   <div aria-hidden className="phone-drawn">
     <span className="text-row font-semibold">9:41</span>
-    <span className="flex items-center gap-1"><CellSignalFullIcon size={18} weight="fill" /><WifiHighIcon size={18} weight="bold" /><BatteryHighIcon size={24} weight="fill" /></span>
+    <span className="flex items-center gap-1"><CellSignalFullIcon size={18} weight="bold" /><WifiHighIcon size={18} weight="bold" /><BatteryHighIcon size={24} weight="fill" /></span>
   </div>
 );
 
@@ -44,20 +103,23 @@ interface AppProps {
   /** Undefined while this phone is not paired. */
   phone: Phone | undefined;
   screenOf: ScreenOf;
+  /** Stands in place of all screens and what lies over them: pairing. */
+  instead?: ReactNode;
 }
 
-export const App = ({ nav, phone, screenOf }: AppProps): JSX.Element => {
+export const App = ({ nav, phone, screenOf, instead }: AppProps): JSX.Element => {
   const app = useRef<HTMLDivElement>(null);
   const [overlays, setOverlays] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => followUsableHeight(app.current!), []);
+  const dropDoubleTap = useDoubleTap(nav);
   useWaysIn(nav);
   return (
-    <div ref={app} className="phone" onPointerDownCapture={keepKeyboard} onMouseDownCapture={keepKeyboard}>
+    <div ref={app} className="phone" onMouseDownCapture={keepKeyboard} onClickCapture={dropDoubleTap}>
       <NavContext.Provider value={nav}>
         <PhoneContext.Provider value={phone}>
           <OverlayRoot.Provider value={overlays}>
             <ToastProvider>
-              <Stack screenOf={screenOf} />
+              {instead ? <div className="phone-usable"><section aria-label="Pairing" className="phone-screen">{instead}</section></div> : <Stack key={phone?.pairing.pairedAt} screenOf={screenOf} />}
               <div ref={setOverlays} />
             </ToastProvider>
           </OverlayRoot.Provider>

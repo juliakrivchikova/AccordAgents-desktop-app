@@ -31,14 +31,21 @@ export const createStore = <T>(initial: T): Store<T> => {
 /** A value worked out of other stores, anew only after one of them changed, and with its unchanged parts being the same objects. */
 export const derive = <T>(sources: ReadonlyArray<ReadableStore<unknown>>, compute: () => T): ReadableStore<T> => {
   let last: { from: unknown[]; value: T } | undefined;
+  const get = (): T => {
+    const from = sources.map((source) => source.get());
+    if (!last || from.some((value, index) => !Object.is(value, last?.from[index]))) last = { from, value: keepSame(last?.value, compute()) };
+    return last.value;
+  };
   return {
-    get: () => {
-      const from = sources.map((source) => source.get());
-      if (!last || from.some((value, index) => !Object.is(value, last?.from[index]))) last = { from, value: keepSame(last?.value, compute()) };
-      return last.value;
-    },
+    get,
     subscribe: (listener) => {
-      const stops = sources.map((source) => source.subscribe(listener));
+      let known = get();
+      const stops = sources.map((source) => source.subscribe(() => {
+        const now = get();
+        if (Object.is(now, known)) return;
+        known = now;
+        listener();
+      }));
       return () => stops.forEach((stop) => stop());
     }
   };
@@ -52,13 +59,23 @@ export const derive = <T>(sources: ReadonlyArray<ReadableStore<unknown>>, comput
 export function useStore<T>(store: ReadableStore<T>): T;
 export function useStore<T, S>(store: ReadableStore<T>, select: (value: T) => S): S;
 export function useStore<T, S>(store: ReadableStore<T>, select?: (value: T) => S): T | S {
-  const last = useRef<T | S>();
+  const last = useRef<{ from: T; select: typeof select; value: T | S }>();
   return useSyncExternalStore(store.subscribe, () => {
-    const value = store.get();
-    last.current = select ? keepSame(last.current, select(value)) : value;
-    return last.current as T | S;
+    const from = store.get();
+    // React asks several times for one drawing, and must be given the same.
+    if (!last.current || !Object.is(last.current.from, from) || last.current.select !== select) {
+      last.current = { from, select, value: select ? keepSame(last.current?.value, select(from)) : from };
+    }
+    return last.current.value;
   });
 }
+
+/** What was last there. The stores of the open chat say nothing of the one it was opened over, whose screen still stands. */
+export const useLast = <T>(value: T | undefined): T | undefined => {
+  const last = useRef(value);
+  if (value !== undefined) last.current = value;
+  return last.current;
+};
 
 /**
  * `next`, with everything in it that equals its counterpart in `last` being
