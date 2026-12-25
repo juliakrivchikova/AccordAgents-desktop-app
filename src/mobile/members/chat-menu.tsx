@@ -9,7 +9,7 @@ import { useFork, type ForkRun } from "./fork";
 
 interface ChatMenuProps {
   chat: Chat;
-  anchor: RefObject<HTMLButtonElement>;
+  anchor: RefObject<HTMLElement>;
   /** The member whose session is open; without it the main session. */
   memberId?: string;
 }

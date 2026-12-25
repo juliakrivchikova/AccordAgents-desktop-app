@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, CaretDownIcon, GearSixIcon } from "@phosphor-icons/react";
-import { forwardRef, useContext, useRef, type ReactNode, type RefObject } from "react";
+import { forwardRef, useContext, useImperativeHandle, useRef, type ReactNode, type RefObject } from "react";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -8,7 +8,7 @@ import { IconButton } from "../kit/button";
 import { FIRST_LOAD_DELAY_MS, StatusLine } from "../kit/status";
 import { usePull } from "../kit/touch";
 import { PhoneContext, ScreenContext, useNav } from "./nav";
-import { homeOf } from "./places";
+import { homeOf, type LayerName } from "./places";
 
 const CONNECTED = createStore(true);
 const CURRENT = createStore(false);
@@ -19,12 +19,12 @@ interface HeaderProps {
   start?: ReactNode;
   /** The second line: a model and a project, a scope. A failure or a lost connection takes its place. */
   detail?: ReactNode;
-  /** The last read that failed, said in place of `detail`. */
+  /** The last read that failed, said in place of `detail` on one line: the head keeps its height. */
   failure?: { text: string; onRetry?: () => void };
   /** Pass it on a screen that can refresh, true while it does: the mark's place is kept. */
   refreshing?: boolean;
-  /** The title is a button and opens a <Menu>. */
-  menu?: { anchor: RefObject<HTMLButtonElement>; open: boolean; onOpen: () => void };
+  /** The title is a button and opens this layer: a <Menu> that takes the same `anchor`. */
+  menu?: { anchor: RefObject<HTMLDivElement>; layer: LayerName };
   /** Icon buttons at the end. */
   tools?: ReactNode;
   /** Under the title and above the line: filters, a scope. */
@@ -40,8 +40,9 @@ export const Header = ({ title, start, detail, failure, refreshing, menu, tools,
   const root = first && !onlyChat;
   const connected = useStore(phone?.connected ?? CONNECTED);
   const outdated = useStore(phone?.outdated ?? CURRENT);
+  const isMenuOpen = useStore(nav.where, ({ layers }) => layers.some(({ name }) => name === menu?.layer));
   const problem = failure
-    ? <StatusLine tone="danger" action={failure.onRetry && { label: "Try again", onClick: failure.onRetry }}>{failure.text}</StatusLine>
+    ? <StatusLine tone="danger" action={failure.onRetry && { label: "Try again", onClick: failure.onRetry }}><span className="block truncate">{failure.text}</span></StatusLine>
     : !connected ? <StatusLine tone="warning">Not connected</StatusLine>
     : first && outdated && <StatusLine tone="warning">Update AccordAgents on your computer</StatusLine>;
   return (
@@ -49,19 +50,19 @@ export const Header = ({ title, start, detail, failure, refreshing, menu, tools,
       <div className={cn("flex min-h-13 items-center py-1 pe-2 short:min-h-11 short:py-0", root ? "gap-2 ps-4" : "ps-2")}>
         {onlyChat && <IconButton icon={GearSixIcon} label="Settings" onClick={() => nav.go({ kind: "settings" })} />}
         {!first && <IconButton icon={ArrowLeftIcon} label="Back" onClick={nav.back} />}
-        <div className={cn("relative min-w-0 flex-1", root && "flex flex-wrap items-center gap-x-3", !root && "ps-1")}>
+        <div ref={menu?.anchor} className={cn("relative flex min-h-11 min-w-0 flex-1", root ? "flex-wrap items-center gap-x-3" : "flex-col justify-center ps-1")}>
           {start}
           <h1 tabIndex={-1} dir={root ? undefined : "auto"} className={cn("outline-none", root ? "text-page" : "text-heading")}>
             {menu ? (
               // The whole block is its touch area; Try again lies above it.
-              <button ref={menu.anchor} type="button" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.onOpen}
-                className="group flex max-w-full items-center gap-1.5 text-start after:absolute after:-inset-y-1 after:inset-x-0">
+              <button type="button" aria-haspopup="menu" aria-expanded={isMenuOpen} onClick={() => nav.show({ name: menu.layer })}
+                className="group flex max-w-full items-center gap-1.5 text-start after:absolute after:inset-0">
                 <span className="line-clamp-2 text-balance keyboard:line-clamp-1">{title}</span>
                 <CaretDownIcon size={14} aria-hidden className="shrink-0 transition-transform duration-120 group-aria-expanded:rotate-180" />
               </button>
             ) : <span className="line-clamp-2">{title}</span>}
           </h1>
-          {problem ? <div className="relative z-1 w-fit">{problem}</div>
+          {problem ? <div className={cn("relative z-1 w-fit max-w-full", root && "min-w-0 flex-[1_1_9em]")}>{problem}</div>
             : detail && <div className="text-caption text-quiet compact:hidden">{detail}</div>}
         </div>
         {refreshing !== undefined && <span className="mx-2 size-4 shrink-0">{refreshing && <Spinner label="Refreshing" />}</span>}
@@ -84,12 +85,14 @@ interface BodyProps {
 
 /** The one part of a screen that scrolls. The ref is what scrolls. */
 export const Body = forwardRef<HTMLDivElement, BodyProps>(({ children, onRefresh, refreshing, loading }, ref) => {
+  const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const pull = usePull(content, onRefresh);
+  useImperativeHandle(ref, () => scroller.current!, []);
+  usePull(scroller, content, onRefresh);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {loading && <LoadingBar label={loading} delayMs={FIRST_LOAD_DELAY_MS} />}
-      <div ref={ref} className={cn("phone-scroll flex-1", onRefresh && "overscroll-none")} {...pull}>
+      <div ref={scroller} className={cn("phone-scroll flex-1", onRefresh && "overscroll-none")}>
         <div ref={content} className={cn("phone-scrolled flex flex-col", refreshing && "phone-refreshing")}>{children}</div>
       </div>
     </div>

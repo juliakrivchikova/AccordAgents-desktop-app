@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { usePresence } from "@/components/ui/use-presence";
+import { cn } from "@/lib/utils";
 
 /** Where what lies over the screens is put. */
 export const OverlayRoot = createContext<HTMLElement | null>(null);
@@ -9,8 +10,12 @@ interface OverlayContextValue {
   open: boolean;
   /** Pickers opened over the sheet that stand in its place. */
   step: number;
+  /** Closes all of it. */
   onClose: () => void;
+  /** Takes one step off. */
   onBack: () => void;
+  /** Says that something lies over the screen, and answers with how to say that it is gone. */
+  cover: () => () => void;
   /** The element whose way out is waited for. */
   panel: RefObject<HTMLDivElement>;
   /** Whether it has already come in, so what takes its place just stands there. */
@@ -27,31 +32,25 @@ export const useOverlay = (): OverlayContextValue => {
   return overlay;
 };
 
-/** How such a part moves: spread it on every element that comes and goes with it. */
+/** How such a part moves: spread it on every element that comes and goes with it. The screen below takes no tap while there is one. */
 export const useOverlayMotion = () => {
-  const { open, arrived, still } = useOverlay();
+  const { open, arrived, still, cover } = useOverlay();
+  useLayoutEffect(cover, [cover]);
   const [stands] = useState(() => still || arrived.current === true);
   return { "data-state": open ? "open" : "closed", "data-still": (open ? stands : still) || undefined } as const;
 };
 
-interface OverlayProps {
-  open: boolean;
-  still?: boolean;
-  step?: number;
-  /** Closes all of it. */
-  onClose: () => void;
-  /** Takes one step off. */
-  onBack: () => void;
+interface OverlayProps extends Pick<OverlayContextValue, "open" | "still" | "step" | "onClose" | "onBack" | "cover"> {
   children: ReactNode;
 }
 
-/** Holds its content while it is open and until it has left. The screens below are inert meanwhile (app/stack.tsx), so focus stays inside. */
-export const Overlay = ({ open, still = false, step = 0, onClose, onBack, children }: OverlayProps): JSX.Element | null => {
+/** Holds its content while it is open and until it has left. The screens below are inert while it draws something (app/stack.tsx), so focus stays inside. */
+export const Overlay = ({ open, still, step, onClose, onBack, cover, children }: OverlayProps): JSX.Element | null => {
   const root = useContext(OverlayRoot);
   const { mounted, ref: panel } = usePresence<HTMLDivElement>(open);
   const arrived = useRef(false);
   useEffect(() => { arrived.current = open; }, [open]);
-  const value = useMemo(() => ({ open, still, step, onClose, onBack, panel, arrived }), [open, still, step, onClose, onBack, panel]);
+  const value = useMemo(() => ({ open, still, step, onClose, onBack, cover, panel, arrived }), [open, still, step, onClose, onBack, cover, panel]);
   if (!mounted || !root) return null;
   return createPortal(
     <OverlayContext.Provider value={value}><div {...(open ? {} : { inert: "" })}>{children}</div></OverlayContext.Provider>,
@@ -63,5 +62,5 @@ export const Overlay = ({ open, still = false, step = 0, onClose, onBack, childr
 export const Scrim = ({ clear = false }: { clear?: boolean }): JSX.Element => {
   const { onClose } = useOverlay();
   const motion = useOverlayMotion();
-  return <div className={clear ? "fixed inset-0" : "phone-scrim"} onClick={onClose} {...motion} />;
+  return <div className={cn("touch-none", clear ? "fixed inset-0" : "phone-scrim")} onClick={onClose} {...motion} />;
 };

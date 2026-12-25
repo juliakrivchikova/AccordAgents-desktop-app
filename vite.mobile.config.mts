@@ -8,6 +8,8 @@ export default defineConfig({
   root: path.resolve(__dirname, "src/mobile/page"),
   base: "./",
   publicDir: false,
+  // Of its own: in the shared one this server and the desktop's would throw out each other's.
+  cacheDir: path.resolve(__dirname, "out/vite-phone"),
   plugins: [
     react(),
     tailwindcss(),
