@@ -71,6 +71,11 @@ const Failed = ({ onRetry, root }: { onRetry: () => void; root: boolean }): JSX.
   </>
 );
 
+/** What a screen reader says a screen is; its title is a chat's or a document's own. */
+const NAMES: Record<Place["kind"], string> = {
+  chats: "Chats", search: "Search", settings: "Settings", "new-chat": "New chat", chat: "Chat", thread: "Thread", session: "Session", document: "Document", accord: "Accord", pairing: "Pairing"
+};
+
 /** Focus goes to a new screen's title, and on return to the button that led away. Safari gives a tapped button no focus, so the tap says which one it was. */
 const useFocus = (active: boolean) => {
   const screen = useRef<HTMLElement>(null);
@@ -90,6 +95,7 @@ const Screen = ({ standing, screenOf, active, top, hidden, move, onLeft }: Scree
   return (
     <section
       ref={screen}
+      aria-label={NAMES[standing.place.kind]}
       className={cn("phone-screen", hidden && "invisible")}
       data-move={move}
       onClickCapture={onClickCapture}
