@@ -34,7 +34,7 @@ export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, s
   const isLocked = busy || isRemoving;
   const { text } = splitPickedElements(row.content);
   const startEdit = async (): Promise<void> => {
-    const edit: QueueEdit = { editId: crypto.randomUUID(), chatId: chat.id, messageId: row.id, turns, content: row.content };
+    const edit: QueueEdit = { editId: crypto.randomUUID(), chatId: chat.id, messageId: row.id, turns, asked, content: row.content };
     const release = releaseOf(queueEdit.get());
     // Before it is kept: iOS brings the keyboard only for what appears with the tap.
     queueEdit.set(edit);
@@ -92,9 +92,10 @@ export const QueueEditor = ({ edit, chat }: { edit: QueueEdit; chat: Chat }): JS
     if (!content) setEmpty(true);
     else if (await act(editQueued(chat.id, edit.turns, { editId: edit.editId, action: "save", content })) && queueEdit.get() === edit) queueEdit.set({ ...edit, saved: content });
   };
-  const end = (alsoAsked: ReturnType<typeof stopTurn> = []): void => {
+  /** Let go of first: a stopped turn takes no word about its edit any more, and would hold back what she sent after it. */
+  const end = (next: ReturnType<typeof stopTurn> = []): void => {
     queueEdit.set(undefined);
-    act([...alsoAsked, ...releaseOf(edit)]);
+    act([...releaseOf(edit), ...next]);
   };
   return (
     <div className="flex flex-col gap-2">
@@ -117,7 +118,7 @@ export const QueueEditor = ({ edit, chat }: { edit: QueueEdit; chat: Chat }): JS
           </>
         ) : (
           <>
-            {isEmpty && <Button variant="danger" onClick={() => end(edit.turns.flatMap((turn) => stopTurn(chat.id, turn)))}>Remove from queue</Button>}
+            {isEmpty && <Button variant="danger" onClick={() => end(edit.asked.flatMap((turn) => stopTurn(chat.id, turn)))}>Remove from queue</Button>}
             <Button variant="text" disabled={isSaving} onClick={() => end()}>Cancel</Button>
             <Button variant="primary" disabled={isSaving} onClick={save}>{isSaving ? "Saving…" : "Save"}</Button>
           </>

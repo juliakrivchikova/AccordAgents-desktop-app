@@ -16,5 +16,5 @@ interface CardRowProps {
 export const CardRow = ({ row, chat, cardId }: CardRowProps): JSX.Element | null => {
   const cards = useStore(usePhone().records, (records) => cardId === undefined ? recordsUnder(row, records) : cardId in records.named ? [records.named[cardId]!] : []);
   if (cards.length === 0) return null;
-  return <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 py-1.5">{cards.map((card) => <CardRecord key={card.id} card={card} chat={chat} />)}</div>;
+  return <div data-own-tap className="grid grid-cols-[minmax(0,1fr)] gap-1.5 py-1.5">{cards.map((card) => <CardRecord key={card.id} card={card} chat={chat} />)}</div>;
 };

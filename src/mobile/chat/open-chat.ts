@@ -83,12 +83,12 @@ const isAbove = ({ mainSessionParticipantId: mainId, activity = [] }: Chat, { ev
   (mainId !== undefined && !events.some(({ participantId }) => participantId === mainId)) ||
   activity.some((answer) => isRunning(answer) && !answer.threadRootId && (!mainId || answer.participantId === mainId) && !events.some(({ id }) => id === answer.id));
 
-/** `sought`: ids, a space between them. Reads page after page while one of them, or what the chat opens with, is missing; says whether it still does. A read that failed ends it until she reads on herself. */
+/** `sought`: ids, a space between them. Reads page after page while one of them, or what the chat opens with, is missing; says whether it still does. A read of its own that failed ends it until she reads on herself. */
 const useSeek = ({ page, newest, earlier }: { page?: ChatPage; newest: Load; earlier: Load }, sought: string, isCut: boolean, read: () => void): boolean => {
   const asked = useRef({ sought, pages: 0 });
   const isMissing = page?.before !== undefined && (isCut || sought.split(" ").some((id) => id !== "" && !page.events.some((event) => event.id === id)));
   if (asked.current.sought !== sought || !isMissing) asked.current = { sought, pages: 0 };
-  const isNext = isMissing && asked.current.pages < SOUGHT_PAGES && newest.state === "idle" && earlier.state === "idle";
+  const isNext = isMissing && asked.current.pages < SOUGHT_PAGES && newest.state === "idle" && (earlier.state === "idle" || (earlier.state === "failed" && asked.current.pages === 0));
   useEffect(() => {
     if (!isNext) return;
     asked.current.pages += 1;

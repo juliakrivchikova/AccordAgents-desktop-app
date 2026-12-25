@@ -11,6 +11,8 @@ export interface QueueEdit {
   chatId: string;
   messageId: string;
   turns: readonly TurnName[];
+  /** All it asked for, those no device has taken yet too: removing it stops them. */
+  asked: readonly TurnName[];
   /** What it says now, with its page elements. */
   content: string;
   /** Set once she has saved. */

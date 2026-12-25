@@ -24,8 +24,6 @@ interface FileProps {
   file: Attachment;
   chatId: string;
   messageId: string;
-  /** Which of the message's files it is. The server's copy of a message she sent names them anew, in the same order. */
-  place: number;
   /** Its content, while the message that carries it is on its way. */
   sent?: PendingFile;
 }
@@ -33,15 +31,14 @@ interface FileProps {
 /** The pictures and files of a message. */
 export const MessageFiles = ({ row, chatId, files }: FilesProps): JSX.Element => {
   const parts = files.map((file): FileProps => {
-    const place = row.attachments?.indexOf(file) ?? 0;
-    return { file, chatId, messageId: row.id, place, sent: row.sending?.payload.attachments?.[place] };
+    return { file, chatId, messageId: row.id, sent: row.sending?.payload.attachments?.[row.attachments?.indexOf(file) ?? 0] };
   });
   const pictures = parts.filter(({ file }) => file.kind !== "file");
   const others = parts.filter(({ file }) => file.kind === "file");
   return (
     <>
-      {pictures.length > 0 && <div className="flex flex-wrap items-start gap-2">{pictures.map((part) => <MessagePicture key={part.place} isAlone={pictures.length === 1} {...part} />)}</div>}
-      {others.map((part) => <FileChip key={part.place} {...part} />)}
+      {pictures.length > 0 && <div className="flex flex-wrap items-start gap-2">{pictures.map((part) => <MessagePicture key={part.file.id} isAlone={pictures.length === 1} {...part} />)}</div>}
+      {others.map((part) => <FileChip key={part.file.id} {...part} />)}
     </>
   );
 };
@@ -59,7 +56,7 @@ const PROBLEMS = {
 
 /** It keeps its place from the start: nothing below it moves when it comes. A small one is not blown up. */
 const MessagePicture = ({ isAlone, ...part }: FileProps & { isAlone: boolean }): JSX.Element => {
-  const { file: { filename, width, height }, messageId, place } = part;
+  const { file: { filename, width, height }, messageId } = part;
   const nav = useNav();
   const frame = useRef<HTMLButtonElement>(null);
   const picture = usePicture(part, frame);
@@ -68,7 +65,7 @@ const MessagePicture = ({ isAlone, ...part }: FileProps & { isAlone: boolean }):
   const problem = picture && ("problem" in picture ? picture.problem : url ? undefined : "unavailable");
   const own = width && height ? width / height : 4 / 3;
   const ratio = Math.min(LONGEST, Math.max(1 / LONGEST, own));
-  const id = `${messageId} ${place}`;
+  const id = `${messageId} ${part.file.id}`;
   return (
     <>
       <button ref={frame} type="button" disabled={!url} aria-label={`Open ${filename}`} onClick={() => nav.show({ name: "picture", id })}
@@ -86,16 +83,14 @@ const MessagePicture = ({ isAlone, ...part }: FileProps & { isAlone: boolean }):
 const NEAR = "600px";
 
 /** One she has just sent is on this phone, and stays when the server has it; any other is read when it comes near the screen. */
-const usePicture = ({ file: { id }, chatId, messageId, place, sent }: FileProps, frame: RefObject<Element>): Picture | undefined => {
+const usePicture = ({ file: { id }, chatId, messageId, sent }: FileProps, frame: RefObject<Element>): Picture | undefined => {
   const { pictures } = usePhone();
-  const ownId = `${messageId} ${place}`;
   const mine = useMemo(() => sent && { url: `data:${sent.mimeType};base64,${sent.dataBase64}` }, [sent]);
-  const own = useStore(pictures.held, (held) => held[ownId]);
-  const read = useStore(pictures.held, (held) => held[id]);
-  const isHere = own !== undefined || mine !== undefined;
-  useEffect(() => { if (mine) pictures.keep(ownId, mine.url); }, [pictures, ownId, mine]);
+  const held = useStore(pictures.held, (all) => all[id]);
+  const isMine = mine !== undefined;
+  useEffect(() => { if (mine) pictures.keep(id, mine.url); }, [pictures, id, mine]);
   useEffect(() => {
-    if (isHere) return;
+    if (isMine) return;
     let stop: (() => void) | undefined;
     const sight = new IntersectionObserver(([entry]) => {
       stop?.();
@@ -106,8 +101,8 @@ const usePicture = ({ file: { id }, chatId, messageId, place, sent }: FileProps,
       sight.disconnect();
       stop?.();
     };
-  }, [pictures, chatId, messageId, id, isHere, frame]);
-  return mine ?? own ?? read;
+  }, [pictures, chatId, messageId, id, isMine, frame]);
+  return mine ?? held;
 };
 
 /** "1.2 MB", "34 KB". */

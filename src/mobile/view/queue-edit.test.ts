@@ -13,7 +13,7 @@ const reply = (messageId: string, more: Partial<Row> = {}): Row =>
   ({ id: `to ${messageId}`, role: "participant", content: "", status: "pending", createdAt: NOW, participantId: "a", sourceMessageId: messageId, runId: hubTurnRunId(messageId, "a"), ...more });
 const BUSY = [hers("q1"), reply("q1"), hers("q2"), reply("q2", { queued: true })];
 
-const edit: QueueEdit = { editId: "e", chatId: "c", messageId: "q2", turns: [turn("q2")], content: "q2" };
+const edit: QueueEdit = { editId: "e", chatId: "c", messageId: "q2", turns: [turn("q2")], asked: [turn("q2")], content: "q2" };
 const answered = (states: Record<string, string>, reason?: string): Row[] => BUSY.map((each) => each.id === "q2" ? { ...each, queueEdit: { editId: "e", states, ...(reason ? { reason } : {}) } as Row["queueEdit"] } : each);
 const refusal = (reason: string): QueueEntry[] => editQueued("c", edit.turns, { editId: "e", action: "hold" })
   .map((entry) => ({ ...entry, updatedAt: NOW, order: 1, status: "refused", attempts: 1, hub: true, ops: 3, lastError: reason }));
