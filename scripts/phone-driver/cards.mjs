@@ -97,7 +97,7 @@ export function cards(page, { closeLayer, request }) {
     const next = see.control({ match: "^Next: " }, see.sheet());
     return see.words(see.sheet()).replace(next ? see.words(next) : "", "").includes(words);
   }, about);
-  /** Her last answer goes away by itself once it is applied: then there is nothing to open. */
+  /** Opens her last answer. It goes away by itself once it is applied, also from under her finger: then nothing opens. */
   const openLastAnswer = async () => {
     let before;
     const at = await eventually(async () => {
@@ -107,8 +107,13 @@ export function cards(page, { closeLayer, request }) {
       if (!settled) throw new Error(`no finger could reach her last answer: ${spot.why || "it kept moving"}`);
       return spot;
     });
-    if (!at.gone) await page.touch(at);
-    return !at.gone;
+    if (at.gone) return false;
+    await page.touch(at);
+    return eventually(() => page.run((see) => {
+      if (see.sheet() && see.heading()) return true;
+      if (see.lastAnswer()) throw new Error("the sheet of her last answer does not open");
+      return false;
+    }));
   };
   const openList = async () => {
     await atSheet((see) => see.allRequests());
@@ -145,7 +150,6 @@ export function cards(page, { closeLayer, request }) {
       await close();
     }
     if (ways.answered && await openLastAnswer()) {
-      await opened();
       if (await visit()) return true;
       await close();
     }

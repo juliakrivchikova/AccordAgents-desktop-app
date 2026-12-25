@@ -23,11 +23,8 @@ export function chat(page, { shows, turnTo, closeLayer, back, scrollBy, tapThere
       const [box, room] = [node.getBoundingClientRect(), see.surface().getBoundingClientRect()];
       return box.top < room.top ? room.top - box.top + 40 : box.bottom > room.bottom ? room.bottom - box.bottom - 40 : 0;
     },
-    /** Hers stands at the end of its row and leaves the start free, a member's takes the whole width. */
-    isHers: (see, article) => {
-      const [own, row] = [article.getBoundingClientRect(), article.parentElement.getBoundingClientRect()];
-      return own.left - row.left > row.right - own.right + 8;
-    },
+    /** Hers goes by "You", a member's by its author. */
+    isHers: (see, article) => /^You(, on its way)?$/.test(see.name(article)),
     /** What a member's message is made of, in order: the line over it, its words, its folded steps, notices of the app, tasks, pictures and files. */
     blocks: (see, article) => {
       const TEXT = "p, h4, ol, ul, table, pre, blockquote";
@@ -167,12 +164,8 @@ export function chat(page, { shows, turnTo, closeLayer, back, scrollBy, tapThere
         const surface = see.surface().getBoundingClientRect();
         return Boolean(box) && box.bottom > surface.top + 8 && box.top < surface.bottom - 8;
       }, words),
-      /** Whether the chat was opened at this message, and shows which one it is: it alone stands on a ground of its own. */
-      pointedAt: (words) => page.run((see, text) => {
-        const ground = (row) => getComputedStyle(row).backgroundColor;
-        const row = see.message(text);
-        return Boolean(row) && see.rows().filter((other) => ground(other) === ground(row)).length === 1;
-      }, words),
+      /** Whether the chat was opened at this message, and shows which one it is. */
+      pointedAt: (words) => page.run((see, text) => see.message(text)?.getAttribute("aria-current") === "true", words),
       async openPicture(words) {
         await page.tap((see, text) => see.all("button", see.message(text)).find((node) => /^Open /.test(see.name(node)) && see.one("img", node)?.naturalWidth), words);
         await shows("picture");

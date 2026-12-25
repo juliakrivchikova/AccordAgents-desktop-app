@@ -363,8 +363,8 @@ test("SEND-8: a queued message is edited where it stands, held by its member's c
 
     await phone.queue.edit("Then its tests");
     await eventually(() => assert.equal(edits("hold").length, edits("cancel").length + 3));
-    await phone.sessions.sheet.open();
-    await phone.sessions.sheet.pick("@drew");
+    await phone.sidePanel.open();
+    await phone.sidePanel.openAgent("Agent");
     await eventually(() => assert.equal(edits("cancel").at(-1).editId, edits("hold").at(-1).editId, "and when she leaves for another session"));
   });
 });
