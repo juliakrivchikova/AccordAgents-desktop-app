@@ -1,0 +1,92 @@
+import { ArrowLeftIcon, CaretDownIcon } from "@phosphor-icons/react";
+import { forwardRef, useContext, useRef, type ReactNode, type RefObject } from "react";
+import { LoadingBar } from "@/components/ui/loading-bar";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
+import { createStore, useStore } from "../data/store";
+import { IconButton } from "../kit/button";
+import { FIRST_LOAD_DELAY_MS, StatusLine } from "../kit/status";
+import { usePull } from "../kit/touch";
+import { PhoneContext, ScreenContext, useNav } from "./nav";
+
+const CONNECTED = createStore(true);
+
+interface HeaderProps {
+  title: ReactNode;
+  /** The second line: a model and a project, a scope. A failure or a lost connection takes its place. */
+  detail?: ReactNode;
+  /** The last read that failed, said in place of `detail`. */
+  failure?: { text: string; onRetry?: () => void };
+  /** Pass it on a screen that can refresh, true while it does: the mark's place is kept. */
+  refreshing?: boolean;
+  /** The title is a button and opens a <Menu>. */
+  menu?: { anchor: RefObject<HTMLButtonElement>; open: boolean; onOpen: () => void };
+  /** Icon buttons at the end. */
+  tools?: ReactNode;
+  /** Under the title and above the line: filters, a scope. */
+  children?: ReactNode;
+}
+
+/** The head of every screen. It says itself that the server is not reached, and has Back where there is something below. */
+export const Header = ({ title, detail, failure, refreshing, menu, tools, children }: HeaderProps): JSX.Element => {
+  const nav = useNav();
+  const { root } = useContext(ScreenContext);
+  const connected = useStore(useContext(PhoneContext)?.connected ?? CONNECTED);
+  const problem = failure
+    ? <StatusLine tone="danger" action={failure.onRetry && { label: "Try again", onClick: failure.onRetry }}>{failure.text}</StatusLine>
+    : !connected && <StatusLine tone="warning">Not connected</StatusLine>;
+  return (
+    <header className="shrink-0 touch-none border-b border-ui-border bg-ui-bg">
+      <div className={cn("flex min-h-13 items-center py-1 pe-2 short:min-h-11 short:py-0", root ? "gap-2 ps-4" : "ps-2")}>
+        {!root && <IconButton icon={ArrowLeftIcon} label="Back" onClick={nav.back} />}
+        <div className={cn("relative min-w-0 flex-1", root && "flex flex-wrap items-center gap-x-3", !root && "ps-1")}>
+          <h1 tabIndex={-1} dir={root ? undefined : "auto"} className={cn("outline-none", root ? "text-page" : "text-heading")}>
+            {menu ? (
+              // The whole block is its touch area; Try again lies above it.
+              <button ref={menu.anchor} type="button" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.onOpen}
+                className="group flex max-w-full items-center gap-1.5 text-start after:absolute after:-inset-y-1 after:inset-x-0">
+                <span className="line-clamp-2 text-balance keyboard:line-clamp-1">{title}</span>
+                <CaretDownIcon size={14} aria-hidden className="shrink-0 transition-transform duration-120 group-aria-expanded:rotate-180" />
+              </button>
+            ) : <span className="line-clamp-2">{title}</span>}
+          </h1>
+          {problem ? <div className="relative z-1 w-fit">{problem}</div>
+            : detail && <div className="text-caption text-quiet compact:hidden">{detail}</div>}
+        </div>
+        {refreshing !== undefined && <span className="mx-2 size-4 shrink-0">{refreshing && <Spinner label="Refreshing" />}</span>}
+        {tools}
+      </div>
+      {children}
+    </header>
+  );
+};
+
+interface BodyProps {
+  children: ReactNode;
+  /** Pulling down at the top calls it. */
+  onRefresh?: () => void;
+  /** What stands here is being read again: it stays, and breathes. */
+  refreshing?: boolean;
+  /** Names a read that something is waiting for ("Loading chat"): a line at the top edge, once it lasts. */
+  loading?: string;
+}
+
+/** The one part of a screen that scrolls. The ref is what scrolls. */
+export const Body = forwardRef<HTMLDivElement, BodyProps>(({ children, onRefresh, refreshing, loading }, ref) => {
+  const content = useRef<HTMLDivElement>(null);
+  const pull = usePull(content, onRefresh);
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {loading && <LoadingBar label={loading} delayMs={FIRST_LOAD_DELAY_MS} />}
+      <div ref={ref} className={cn("phone-scroll flex-1", onRefresh && "overscroll-none")} {...pull}>
+        <div ref={content} className={cn("phone-scrolled flex flex-col", refreshing && "phone-refreshing")}>{children}</div>
+      </div>
+    </div>
+  );
+});
+Body.displayName = "Body";
+
+/** What stays below the scrolling part and above the keyboard: a composer, a dock. */
+export const Foot = ({ children, className }: { children: ReactNode; className?: string }): JSX.Element => (
+  <div className={cn("shrink-0 touch-none bg-ui-bg px-4 py-2", className)}>{children}</div>
+);

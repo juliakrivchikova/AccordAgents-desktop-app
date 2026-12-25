@@ -6,7 +6,11 @@ import { extendTailwindMerge } from "tailwind-merge"
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["ui-11", "ui-12", "ui-13", "ui-14", "ui-16", "ui-20"],
+      text: [
+        "ui-11", "ui-12", "ui-13", "ui-14", "ui-16", "ui-20",
+        // The phone's roles (src/mobile/styles/phone.css).
+        "page", "heading", "body", "row", "reading", "answer", "label", "note", "caption", "small", "literal", "command"
+      ],
       radius: ["ui-4", "ui-6", "ui-8", "ui-12"],
       shadow: ["ui-sm", "ui-md", "ui-lg"],
       ease: ["ui-out", "ui-in-out"]

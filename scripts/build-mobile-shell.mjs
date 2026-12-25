@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { copyPhoneAssets } from "./phone-assets.mjs";
+import { oldPhoneStyles } from "./phone-source.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..");
@@ -20,15 +21,7 @@ await cp(source, target, { recursive: true, filter: async (from) => from === sou
 await build({ entryPoints: [path.join(appSource, "main.js")],
   outfile: path.join(target, "mobile-app.js"), bundle: true,
   format: "iife", platform: "browser", target: "es2022", charset: "utf8" });
-// Its styles, in the order they override each other.
-const styles = [
-  "base", "chats", "chat-header", "messages", "artifact-notes", "member-chips", "accord", "finished-notes", "message-text", "composer",
-  "waiting", "pairing", "stream-view", "artifact-view", "control-cards", "choice-cards", "chat-search", "refresh", "members-sheet",
-  "new-chat", "new-chat-options", "send-log", "images", "folded-cards", "dock", "settings", "urgent-alerts",
-  "sessions-view", "member-session", "provider-logos", "title-menu", "members-sheet-fork", "sessions-accord",
-  "sessions-progress", "sessions-working", "cards-kept"
-];
-const styleTexts = await Promise.all(styles.map((name) => readFile(path.join(styleSource, `${name}.css`), "utf8")));
+const styleTexts = await Promise.all(oldPhoneStyles.map((name) => readFile(path.join(styleSource, `${name}.css`), "utf8")));
 await writeFile(path.join(target, "mobile-app.css"), styleTexts.join("\n"));
 // How the phone and its service worker talk to the User's server: signed
 // requests, its own signed events, bodies by hash. The same bytes every other

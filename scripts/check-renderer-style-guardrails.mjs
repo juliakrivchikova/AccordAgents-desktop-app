@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { phoneSourceFolders } from "./phone-source.mjs";
+import { isOldPhoneFile, phoneSourceFolders } from "./phone-source.mjs";
 
 const root = process.cwd();
 const rendererRoot = path.join(root, "src", "renderer");
@@ -57,7 +57,7 @@ function scan(directory) {
       }
       continue;
     }
-    if (!entry.isFile()) {
+    if (!entry.isFile() || isOldPhoneFile(root, filePath)) {
       continue;
     }
     inspectFile(filePath);

@@ -21,6 +21,8 @@ const copied = ["_headers", "manifest.webmanifest", "apple-touch-icon.png"];
 for (const file of copied) await cp(path.join(source, file), path.join(target, file));
 // Without this page the site answers a missing file with the app's own page.
 await cp(path.join(source, "page/404.html"), path.join(target, "404.html"));
+// Runs before the first picture, so it is no module and Vite leaves it alone.
+await cp(path.join(source, "page/theme.js"), path.join(target, "theme.js"));
 
 const chunks = new Map(output.filter((file) => file.type === "chunk").map((file) => [file.fileName, file]));
 const startsWith = (fileName, found = new Set()) => {
@@ -38,7 +40,7 @@ if (startScript > MAX_START_SCRIPT_KB) {
 
 // What the worker keeps for a start without a connection. Named by what is in
 // it, so that no build is served from the cache of another.
-const files = [...output.map((file) => file.fileName).filter((fileName) => fileName !== "index.html"), "manifest.webmanifest", "apple-touch-icon.png", "assets/accordagents-mark.png"];
+const files = [...output.map((file) => file.fileName).filter((fileName) => fileName !== "index.html"), "theme.js", "manifest.webmanifest", "apple-touch-icon.png", "assets/accordagents-mark.png"];
 const hash = createHash("sha256");
 for (const file of ["index.html", ...files]) hash.update(file).update(await readFile(path.join(target, file)));
 await bundle({ entryPoints: [path.join(source, "worker/service-worker.js")],

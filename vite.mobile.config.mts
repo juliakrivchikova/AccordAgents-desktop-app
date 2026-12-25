@@ -8,7 +8,12 @@ export default defineConfig({
   root: path.resolve(__dirname, "src/mobile/page"),
   base: "./",
   publicDir: false,
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    // Added after Vite has read the page: it would warn that it cannot bundle what must run before every module.
+    { name: "theme-first", transformIndexHtml: () => [{ tag: "script", attrs: { src: "theme.js" }, injectTo: "head-prepend" }] }
+  ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src")

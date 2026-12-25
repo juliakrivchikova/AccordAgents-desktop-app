@@ -1,0 +1,58 @@
+import type { Icon } from "@phosphor-icons/react";
+import { forwardRef, type ComponentPropsWithoutRef } from "react";
+import { Button as DesktopButton } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
+
+/** `primary` fills with violet: the one action a surface exists for, never a way to somewhere. */
+export type ButtonVariant = "primary" | "outline" | "text" | "danger";
+
+const LOOKS: Record<ButtonVariant, { variant: "default" | "outline" | "ghost"; className?: string }> = {
+  primary: { variant: "default", className: "active:bg-ui-primary-hover disabled:bg-ui-muted" },
+  outline: { variant: "outline", className: "border-ui-border-strong active:bg-ui-row-hover" },
+  text: { variant: "ghost", className: "text-ui-text-2 active:bg-ui-row-hover" },
+  danger: { variant: "outline", className: "border-ui-border-strong text-ui-danger active:bg-ui-row-hover" }
+};
+
+export interface ButtonProps extends ComponentPropsWithoutRef<"button"> {
+  variant?: ButtonVariant;
+  /** Its operation runs: it takes no taps, keeps its width and its name. */
+  busy?: boolean;
+}
+
+/** Every button of the phone: 44 high at least, its label wraps, an icon in it is 20. */
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ variant = "outline", busy = false, disabled, className, children, ...props }, ref) => (
+  <DesktopButton
+    ref={ref}
+    type="button"
+    size="touch"
+    variant={LOOKS[variant].variant}
+    className={cn("disabled:text-ui-text-2 disabled:opacity-100", LOOKS[variant].className, className)}
+    disabled={disabled || busy}
+    aria-busy={busy || undefined}
+    {...props}
+  >
+    {busy ? (
+      <>
+        <span className="contents text-transparent">{children}</span>
+        <Spinner className="absolute text-ui-text-2" />
+      </>
+    ) : children}
+  </DesktopButton>
+));
+Button.displayName = "Button";
+
+export interface IconButtonProps extends Omit<ButtonProps, "children" | "aria-label"> {
+  icon: Icon;
+  /** Says what it does: nothing else on it does. */
+  label: string;
+  weight?: "regular" | "fill";
+}
+
+/** 44 by 44 with an icon of 20. */
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({ icon: Icon, label, weight, variant = "text", className, ...props }, ref) => (
+  <Button ref={ref} variant={variant} aria-label={label} className={cn("size-11 shrink-0 p-0", className)} {...props}>
+    <Icon weight={weight} />
+  </Button>
+));
+IconButton.displayName = "IconButton";

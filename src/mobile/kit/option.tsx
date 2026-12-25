@@ -1,0 +1,73 @@
+import { CheckIcon } from "@phosphor-icons/react";
+import { createContext, useContext, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+const ManyContext = createContext(false);
+
+interface OptionsProps {
+  /** The question they answer. */
+  label: string;
+  /** More than one can be chosen: checkboxes instead of radios. */
+  many?: boolean;
+  children: ReactNode;
+}
+
+/** The answers of a form. Choosing sends nothing. Pick from a list that closes on the tap with `Row selected`. */
+export const Options = ({ label, many = false, children }: OptionsProps): JSX.Element => (
+  <div role={many ? "group" : "radiogroup"} aria-label={label} className="-mx-1.5 grid gap-0.5">
+    <ManyContext.Provider value={many}>{children}</ManyContext.Provider>
+  </div>
+);
+
+interface OptionProps {
+  title: ReactNode;
+  /** A word after the title: "Recommended". */
+  badge?: string;
+  note?: ReactNode;
+  checked: boolean;
+  onSelect: () => void;
+  disabled?: boolean;
+}
+
+export const Option = ({ title, badge, note, checked, onSelect, disabled }: OptionProps): JSX.Element => {
+  const many = useContext(ManyContext);
+  return (
+    <button type="button" role={many ? "checkbox" : "radio"} aria-checked={checked} disabled={disabled} onClick={onSelect}
+      className={cn("flex min-h-11 w-full gap-2.5 rounded-ui-8 px-2 py-2.5 text-start active:bg-ui-row-active disabled:text-ui-text-2", checked && "bg-ui-select")}>
+      <span aria-hidden className={cn(
+        "mt-0.75 grid size-4.5 shrink-0 place-items-center border border-ui-text-3 bg-ui-bg",
+        many ? "rounded-ui-4" : "rounded-full",
+        checked && (many ? "border-ui-primary bg-ui-primary text-ui-primary-fg" : "border-5 border-ui-primary bg-ui-primary-fg")
+      )}>
+        {many && checked && <CheckIcon size={14} weight="bold" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="text-row">{title}</span>
+        {badge && <span className="ms-2 text-caption font-medium text-ui-link">{badge}</span>}
+        {note && <span className="mt-0.5 block text-note text-ui-text-2">{note}</span>}
+      </span>
+    </button>
+  );
+};
+
+interface SwitchProps {
+  title: ReactNode;
+  note?: ReactNode;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  disabled?: boolean;
+}
+
+/** On or off at once, with nothing to submit. */
+export const Switch = ({ title, note, on, onChange, disabled }: SwitchProps): JSX.Element => (
+  <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)}
+    className="flex min-h-11 w-full items-center gap-3 p-3 text-start active:bg-ui-row-active disabled:text-ui-text-2">
+    <span className="min-w-0 flex-1">
+      <span className="block text-row">{title}</span>
+      {note && <span className="mt-0.5 block text-note text-ui-text-2">{note}</span>}
+    </span>
+    <span aria-hidden className={cn("flex h-6 w-10 shrink-0 rounded-full p-0.5", on ? "justify-end bg-ui-primary" : "bg-ui-muted")}>
+      <span className="phone-knob size-5 rounded-full" />
+    </span>
+  </button>
+);
