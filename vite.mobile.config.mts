@@ -5,15 +5,13 @@ import { defineConfig } from "vite";
 
 /** The page of the phone app; scripts/build-phone.mjs builds it together with the push worker. */
 export default defineConfig({
-  root: path.resolve(__dirname, "src/mobile/page"),
+  root: path.resolve(__dirname, "src/mobile"),
   base: "./",
-  publicDir: false,
-  plugins: [
-    react(),
-    tailwindcss(),
-    // Added after Vite has read the page: it would warn that it cannot bundle what must run before every module.
-    { name: "theme-first", transformIndexHtml: () => [{ tag: "script", attrs: { src: "theme.js" }, injectTo: "head-prepend" }] }
-  ],
+  // Goes to the site as it is, under its own name: the policy, 404.html (without it a missing file is
+  // answered with the app's page), the manifest (its addresses count from its own) and theme.js, which
+  // runs before the first picture and so is no module.
+  publicDir: "public",
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src")
@@ -22,7 +20,7 @@ export default defineConfig({
   build: {
     // iOS 16.4 is the first that brings a push to a web app.
     target: ["safari16.4", "chrome120"],
-    outDir: path.resolve(__dirname, "dist/phone"),
+    outDir: path.resolve(__dirname, "dist/mobile"),
     emptyOutDir: true,
     cssCodeSplit: false,
     // The site's policy takes a picture from a file or a `data:` address, a font only from a file.

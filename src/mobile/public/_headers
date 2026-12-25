@@ -30,6 +30,3 @@
 
 /service-worker.js
   Cache-Control: public, max-age=0, must-revalidate
-
-/mobile-app.js
-  Cache-Control: public, max-age=0, must-revalidate

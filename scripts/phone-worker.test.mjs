@@ -1,6 +1,6 @@
 /**
- * The new phone app put on the address of today's one, as an update puts it
- * there: the worker takes over a page of today's app that is still open, the
+ * The new phone app put on the address of the old one, as an update puts it
+ * there: the worker takes over a page of the old app that is still open, the
  * new page starts under the shipped headers and later without a connection,
  * and a push tells what happened in both. Real hub, real builds, real headers.
  *
@@ -10,8 +10,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
-import { rm } from "node:fs/promises";
-import { attachApp, launchChrome, member, mobileRoot, pairPage, phoneRoot, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+import { readdir, rm } from "node:fs/promises";
+import path from "node:path";
+import { attachApp, launchChrome, member, mobileRoot, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+import { buildOldPhoneApp } from "./old-phone-app.mjs";
 
 const WebSocket = createRequire(import.meta.url)("ws");
 const SITE_PORT = 8472;
@@ -53,7 +55,8 @@ const tap = (tag) => inWorker(`(async () => {
 
 test("the new worker takes over, opens the app offline and shows what a push is about", { timeout: 180_000 }, async (t) => {
   const hub = await startMobileHub();
-  let root = mobileRoot;
+  const old = await buildOldPhoneApp();
+  let root = old.root;
   const site = await serveMobileShell({ port: SITE_PORT, hubOrigins: [hub.base], root: () => root });
   const profile = await tempProfile("aa-phone-worker-");
   const chrome = launchChrome({ port: CDP_PORT, profile, url: `${site.origin}/` });
@@ -63,6 +66,7 @@ test("the new worker takes over, opens the app offline and shows what a push is 
     chrome.kill("SIGKILL");
     await site.close();
     await hub.close();
+    await old.remove();
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
   const shown = () => app.evaluate(`navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((all) => all.map(({ tag, body, data }) => ({ tag, body, data })))`);
@@ -89,18 +93,21 @@ test("the new worker takes over, opens the app offline and shows what a push is 
   await app.send("ServiceWorker.enable", {});
   registrationId = (await registrations).registrations.find((entry) => !entry.isDeleted).registrationId;
 
-  await t.test("a page of today's app, still open, hears the new worker", async () => {
-    root = phoneRoot;
+  await t.test("a page of the old app, still open, hears the new worker and finds its pictures", async () => {
+    root = mobileRoot;
     await app.evaluate("navigator.serviceWorker.ready.then((registration) => registration.update()).then(() => true)");
     await app.waitFor(`caches.keys().then((names) => names.length === 1 && names[0].startsWith("accordagents-phone-"))`, "only the new files are kept");
     hub.setGate(onlyNotices);
     await hub.writeMessage("conv-b", reply("b-2", "News"));
     await push();
-    await app.waitFor(`AccordAgentsMobile.loadUnreadConversationIds().includes("conv-b")`, "today's page marks the chat");
+    await app.waitFor(`AccordAgentsMobile.loadUnreadConversationIds().includes("conv-b")`, "the old page marks the chat");
     assert.deepEqual(await shown(), [{ tag: "accordagents-chat-conv-b", body: "New message in Beta", data: { action: "open", conversationId: "conv-b", messageId: "b-2" } }]);
     hub.setGate(undefined);
     await tap("accordagents-chat-conv-b");
-    await app.waitFor(`document.getElementById("message-list").dataset.conversationId === "conv-b"`, "today's page opens the chat of the notification");
+    await app.waitFor(`document.getElementById("message-list").dataset.conversationId === "conv-b"`, "the old page opens the chat of the notification");
+    const pictures = (await readdir(path.join(old.root, "assets"), { recursive: true })).filter((name) => name.endsWith(".png"));
+    assert.ok(pictures.length > 0);
+    assert.deepEqual(await app.evaluate(`Promise.all(${JSON.stringify(pictures)}.map((name) => fetch("./assets/" + name).then((answer) => answer.ok ? [] : [name]))).then((gone) => gone.flat())`), []);
   });
 
   await t.test("the new page starts under the shipped policy, and without a connection", async () => {
@@ -113,8 +120,9 @@ test("the new worker takes over, opens the app offline and shows what a push is 
     assert.deepEqual(await app.evaluate("refused"), []);
     assert.equal(await app.evaluate(`fetch("/assets/of-another-build.js").then((response) => response.status)`), 404);
     await site.close();
-    await app.send("Page.navigate", { url: `${site.origin}/?open=conv-a` });
-    await app.waitFor(`location.search === "?open=conv-a" && Boolean(${script}) && import(${script}).then(() => true)`, "the page and its script come from the phone");
+    // The address is used once and leaves the bar. The chat it opens is not the one the next push is about: that one has to stay unread.
+    await app.send("Page.navigate", { url: `${site.origin}/?open=conv-b` });
+    await app.waitFor(`Boolean(${script}) && import(${script}).then(() => true)`, "the page and its script come from the phone");
   });
 
   await t.test("a push while the server is slow still shows something, and names the chat once it can", async () => {

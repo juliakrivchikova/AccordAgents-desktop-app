@@ -1,6 +1,6 @@
-// The phone app: the page by Vite, its push worker by esbuild, into dist/phone.
+// The phone app: the page by Vite, its push worker by esbuild, into dist/mobile.
 import { createHash } from "node:crypto";
-import { cp, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -13,16 +13,10 @@ const MAX_START_SCRIPT_KB = 230;
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = path.join(repoRoot, "src/mobile");
-const target = path.join(repoRoot, "dist/phone");
+const target = path.join(repoRoot, "dist/mobile");
 
 const { output } = await buildPage({ configFile: path.join(repoRoot, "vite.mobile.config.mts"), logLevel: "warn" });
 await copyPhoneAssets(target);
-const copied = ["_headers", "manifest.webmanifest", "apple-touch-icon.png"];
-for (const file of copied) await cp(path.join(source, file), path.join(target, file));
-// Without this page the site answers a missing file with the app's own page.
-await cp(path.join(source, "page/404.html"), path.join(target, "404.html"));
-// Runs before the first picture, so it is no module and Vite leaves it alone.
-await cp(path.join(source, "page/theme.js"), path.join(target, "theme.js"));
 
 const chunks = new Map(output.filter((file) => file.type === "chunk").map((file) => [file.fileName, file]));
 const startsWith = (fileName, found = new Set()) => {
@@ -43,11 +37,11 @@ if (startScript > MAX_START_SCRIPT_KB) {
 const files = [...output.map((file) => file.fileName).filter((fileName) => fileName !== "index.html"), "theme.js", "manifest.webmanifest", "apple-touch-icon.png", "assets/accordagents-mark.png"];
 const hash = createHash("sha256");
 for (const file of ["index.html", ...files]) hash.update(file).update(await readFile(path.join(target, file)));
-await bundle({ entryPoints: [path.join(source, "worker/service-worker.js")],
+await bundle({ entryPoints: [path.join(source, "service-worker.js")],
   outfile: path.join(target, "service-worker.js"), bundle: true,
   // Readable: the release finds ASSET_VERSION in it.
   minify: false,
   format: "iife", platform: "browser", target: "es2022", charset: "utf8",
   define: { SHELL: JSON.stringify({ hash: hash.digest("hex").slice(0, 16), files: files.map((file) => `./${file}`) }) } });
 
-console.log(`dist/phone: ${startScript.toFixed(1)} KB of script to start.`);
+console.log(`dist/mobile: ${startScript.toFixed(1)} KB of script to start.`);
