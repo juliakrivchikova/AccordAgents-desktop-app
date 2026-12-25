@@ -178,8 +178,11 @@ test("a screen opened again is a new one, also while the one she has just left i
   await tap("Back");
   await app.waitFor(`document.querySelector("section").inert === false`, "the list takes taps", 1_000);
   await tapAt(await middleOf("A chat"));
+  // The one on its way out has the same title, and the list a field of the same name.
+  const opened = `section[aria-label="Chat"]:not([inert])`;
+  await app.waitFor(`Boolean(document.querySelector(${JSON.stringify(opened)}))`, "the chat is open again", 3_000);
   await shows(CHAT);
-  assert.equal(await measure("section:not([inert]) textarea", "element.value"), "");
+  assert.equal(await measure(`${opened} textarea`, "element.value"), "");
 });
 
 test("a tab takes the place of the other: there is nothing to go back to between them", async () => {

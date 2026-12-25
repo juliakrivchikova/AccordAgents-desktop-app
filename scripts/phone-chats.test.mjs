@@ -23,11 +23,14 @@ const withChats = async (engine, run) => {
     }
     const context = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true, serviceWorkers: "block" });
     const page = await context.newPage();
+    const failures = [];
+    page.on("pageerror", (error) => failures.push(error));
     await page.goto((await hub.invite()).url(site.origin));
     await page.getByRole("button", { name: "Pair", exact: true }).tap();
     await page.getByText("Recents").waitFor();
     await hub.quiet();
     await run({ hub, context, page });
+    assert.deepEqual(failures, [], "nothing failed in the app meanwhile");
   } finally {
     await browser.close();
     await site.close();
@@ -37,7 +40,7 @@ const withChats = async (engine, run) => {
 
 /** A finger lies on the list, or has left it. */
 const finger = (page, name, fingers) => page.evaluate(([list, type, count]) => {
-  document.querySelector(list).dispatchEvent(Object.assign(new Event(type), { touches: Array.from({ length: count }) }));
+  document.querySelector(list).dispatchEvent(Object.assign(new Event(type), { touches: Array.from({ length: count }, () => ({ clientX: 200, clientY: 400 })) }));
 }, [LIST, name, fingers]);
 
 for (const engine of [chromium, webkit]) {
@@ -56,8 +59,10 @@ for (const engine of [chromium, webkit]) {
     assert.ok(Math.abs(await top() - before) <= 1, `it moved from ${before} to ${await top()}`);
 
     await finger(page, "touchstart", 1);
+    const told = page.waitForResponse(async (answer) => new URL(answer.url()).pathname === "/v1/phone/chats" && (await answer.text()).includes("News of 27."));
     await hub.addMessages("c27", [reply("n27", 0, "News of 27.")]);
-    await sleep(1_500);
+    await told;
+    await sleep(500);
     assert.equal(await page.getByText("News of 27.").count(), 0, "nothing changes under her finger");
     await finger(page, "touchend", 0);
     await page.getByText("News of 27.").first().waitFor({ state: "attached" });

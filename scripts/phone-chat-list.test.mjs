@@ -1,7 +1,7 @@
 /** Where the phone starts and how she gets around; the list of chats: its sections, marks, pins, folds, search and refresh. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { eventually, FIRST_SCREEN, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
+import { eventually, everything, FIRST_SCREEN, member, minutesAgo, reads, stays, toNewChat, withPhone, writes } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const TAYLOR = member("taylor");
@@ -47,6 +47,10 @@ test("LIST-1: a fresh start opens the first screen, New chat leads back to the c
   await bothListed(phone);
   await phone.chats.search("alpha");
   await phone.openChat("Alpha plans");
+  await phone.back();
+  await phone.shows("search");
+  assert.deepEqual((await phone.chats.sections()).flatMap(titles), ["Alpha plans"], "Back leads to what she found");
+  await phone.openChat("Alpha plans");
   await phone.openSettings();
   await phone.back();
   await bothListed(phone);
@@ -84,10 +88,12 @@ test("LIST-1: a fresh start opens the first screen, New chat leads back to the c
   await phone.openSettings();
   await phone.relaunch();
 
+  const startIsUsed = async () => assert.equal(new URL(await phone.pairing.address()).search, "", "what a notification asked for is used once");
   await phone.notifications.openApp({ chat: "conv-beta" });
   await phone.shows("chat");
   await heading(phone, "Beta bugs");
   await stays(1_000, "a start opens its first screen once the app is up", async () => assert.equal(await phone.screen(), "chat"));
+  await startIsUsed();
   await phone.reopen();
   await phone.shows(FIRST_SCREEN);
 
@@ -96,6 +102,7 @@ test("LIST-1: a fresh start opens the first screen, New chat leads back to the c
   await bothListed(phone);
   await stays(1_000, "a start opens its first screen once the app is up", async () => assert.equal(await phone.screen(), "chats"));
   assert.doesNotMatch(await phone.words(), /activity/i, "there is no Activity to land on");
+  await startIsUsed();
   await phone.reopen();
   await phone.shows(FIRST_SCREEN);
 }));
@@ -110,7 +117,13 @@ test("LIST-2: a phone paired for one chat starts in it and offers no New chat", 
   await phone.relaunch("chat");
   await heading(phone, "Alpha plans");
   await stays(1_000, "a start opens its first screen once the app is up", async () => assert.equal(await phone.screen(), "chat"));
-  assert.equal(await phone.newChat.canStart(), false);
+  const offers = (...names) => page.run((see, wanted) => wanted.filter((name) => see.control(name, see.front())), names);
+  assert.deepEqual(await offers("Back", "Chats", "New chat", "Settings"), ["Settings"], "there is nothing under it");
+  await page.tap((see) => see.control("Settings", see.front()));
+  await phone.shows("settings");
+  assert.deepEqual(await offers("Back", "Chats", "New chat"), ["Back"], "only the way back to the chat");
+  await phone.back();
+  await heading(phone, "Alpha plans");
 }));
 
 const manyChats = async (hub) => {
@@ -308,12 +321,12 @@ test("LIST-5: chats are found by title, project, who wrote last and what they sa
   await phone.openChat("Alpha planning");
   await hub.quiet();
   await phone.putAway();
+  const before = [asks("chats"), asks("timeline")];
   await hub.addMessages("alpha", [reply("a3", 0, DREW, "Written while she was away.")]);
-  const before = asks("chats");
-  await stays(5_000, "only after a real absence has the phone let go of its wait for news", () => undefined);
+  await stays(5_000, "only after a real absence has the phone let go of its wait for news", () => assert.deepEqual([asks("chats"), asks("timeline")], before, "put away, it asks for nothing"));
   await phone.comeBack();
   await eventually(async () => {
-    assert.ok(asks("chats") > before, "asked at once, not at the next tick of a timer");
+    assert.ok(asks("chats") > before[0], "asked at once, not at the next tick of a timer");
     assert.equal(await phone.chat.connection(), "Synced");
     await phone.chat.message("Written while she was away.");
   }, { timeoutMs: 5_000 });
@@ -336,7 +349,8 @@ test("LIST-6: a chat opened and left before its messages arrive is not marked un
   letThrough();
   await eventually(() => assert.ok(page.doneAt, "the messages arrived after she left"));
   await stays(1_500, "what arrived is stored and judged a moment later", async () => assert.deepEqual(await marksOf(phone, "Open and leave"), ["none", "none"]));
-  await phone.loseSignal();
+  gate.drop(everything);
+  await phone.relaunch();
   await phone.openChat("Open and leave", { read: false });
   await phone.chat.says("Done: the build is green.");
 }));

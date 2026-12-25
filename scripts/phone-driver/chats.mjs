@@ -13,10 +13,11 @@ export function chats(page, { goToChats, shows, screen, closeLayer }) {
         range[start ? "setStartAfter" : "setEndBefore"](time);
         return range.toString().replace(/\s+/g, " ").trim();
       };
-      const sign = see.one("[role=img], [role=status]", node);
+      // One that means something has a name; any other picture is one too many here.
+      const signs = see.all("[role=img], [role=status], img", node).map((sign) => ({ Running: "running", "Waiting for you": "waiting", Unread: "unread", "Urgent alert": "urgent" })[see.name(sign)] ?? (see.name(sign) || "a picture"));
       // The one that waits for her first of all: what it asks stands over its title.
       const above = see.aboveSections(node);
-      return [{ node, title: beside(above), last: beside(!above), time: see.words(time), mark: { Running: "running", "Waiting for you": "waiting", Unread: "unread", "Urgent alert": "urgent" }[sign && see.name(sign)] ?? "none" }];
+      return [{ node, title: beside(above), last: beside(!above), time: see.words(time), mark: signs.join(" and ") || "none" }];
     }),
     /** Whether a row stands over all sections, in none of them. */
     aboveSections: (see, node) => {
@@ -53,7 +54,7 @@ export function chats(page, { goToChats, shows, screen, closeLayer }) {
       if (read) await eventually(() => page.run((see) => { if (!see.chatDrawn()) throw new Error("the chat is still being read"); }));
     },
     chats: {
-      /** Sections as they stand, each with its rows, first what stands over them all, under no name: `mark` is "running", "waiting", "unread", "urgent" or "none". What was found stands under projects that do not fold. */
+      /** Sections as they stand, each with its rows, first what stands over them all, under no name: `mark` is all the signs beside it: "running", "waiting", "unread", "urgent" or "none". What was found stands under projects that do not fold. */
       sections: () => page.run((see) => {
         const rows = (root) => see.chatRows(root).map(({ node, ...row }) => row);
         const folding = see.all("button[aria-expanded]", see.front()).map((head) => {
