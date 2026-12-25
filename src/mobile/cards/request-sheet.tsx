@@ -3,12 +3,16 @@ import { useState, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { signInReturnAddress } from "../../shared/connectorSignIn";
 import { sessionsViewSummaryText, type SessionsViewNames } from "../../shared/sessionsViewText";
-import { useNav } from "../app/nav";
+import { useNav, usePhone } from "../app/nav";
+import { ReadState } from "../app/read-state";
+import { useNames } from "../app/use-names";
 import type { Draft } from "../data/drafts";
+import { IDLE } from "../data/load";
+import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { ProviderMark } from "../kit/marks";
 import { Sheet, type Reading } from "../kit/sheet";
-import { Empty, Loading, StatusLine } from "../kit/status";
+import { Empty, StatusLine } from "../kit/status";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { sentence } from "../protocol/failures";
@@ -20,7 +24,6 @@ import { visible } from "../view/visible";
 import { NoteButton } from "./picks";
 import { RequestBody } from "./request-body";
 import { useCardDraft, type ChangeDraft } from "./use-card-draft";
-import { useNames } from "../app/use-names";
 import type { Requests } from "./use-requests";
 
 interface RequestSheetProps {
@@ -219,10 +222,15 @@ interface ClosedSheetProps {
 
 /** A request of which nothing is left to show: done, answered on another device, or taken back. */
 export const ClosedSheet = ({ title, chat, requests, answer, isReading = false }: ClosedSheetProps): JSX.Element => {
+  const { data } = usePhone();
   const names = useNames(chat);
+  const load = useStore(data.opened, (opened) => chat && opened[chat.id]?.newest) ?? IDLE;
+  const read = async (): Promise<void> => {
+    if (chat) await data.readNewest(chat.id);
+  };
   return (
     <Sheet title={title} footer={<BackToChat isInChat={chat !== undefined} />}>
-      {isReading ? <Loading label="Reading the request" /> : (
+      {isReading ? <ReadState loading="Reading the request" failed="The request could not be read" load={load} onRetry={read} /> : (
         <>
           <Empty title={answer ? "This request is done" : "Nothing to answer here"} note={answer ? `Your answer: ${visible(sessionsViewSummaryText(answer, names))}` : GONE} />
           <NextRequest requests={requests} names={names} isReady />

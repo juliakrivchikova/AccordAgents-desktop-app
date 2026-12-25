@@ -120,7 +120,8 @@ const answersIn = (messages: readonly ChatMessage[]): Answers => new Map(message
  * Tasks as they stand now. A message above the newest page is not read again,
  * so the task it gave would run for ever: the member's own answer to it is
  * newer and says how it ended. Not while the member waits for her, nor while
- * that answer waits for requests of its own: a later one ends the task.
+ * that answer waits for requests of its own, or goes on after a message that
+ * joined it: a later one ends the task.
  */
 export const withTaskEnds = (messages: readonly ChatMessage[], waiting: ReadonlySet<string>, answers = answersIn(messages)): ChatMessage[] => {
   const byId = new Map(messages.map((message) => [message.id, message]));
@@ -128,8 +129,8 @@ export const withTaskEnds = (messages: readonly ChatMessage[], waiting: Readonly
     if (item.status !== "running" || waiting.has(item.targetParticipantId)) return item;
     const last = answers.get(answerKey(requestId, item.targetParticipantId));
     const answer = last?.metadata?.requestAnswer ? last : byId.get(item.replyMessageId ?? "") ?? last;
-    const { requestAnswer: mark, terminalReason } = answer?.metadata ?? {};
-    if (!answer || answer.status === "pending" || mark?.state === "interim") return item;
+    const { requestAnswer: mark, terminalReason, turnContinues } = answer?.metadata ?? {};
+    if (!answer || answer.status === "pending" || turnContinues || mark?.state === "interim") return item;
     const ended = { ...item, replyMessageId: answer.id };
     if (mark?.state !== "ended" && answer.status !== "error") return { ...ended, status: "answered" };
     const isCut = mark?.state === "ended" ? mark.reason !== "failed" : terminalReason === "user-stopped";

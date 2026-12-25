@@ -21,7 +21,7 @@ import { useOpenChat } from "./open-chat";
 export const ThreadScreen = ({ chatId, rootId, messageId }: { chatId: string; rootId: string; messageId?: string }): JSX.Element => {
   const nav = useNav();
   const { top } = useContext(ScreenContext);
-  const { chat, rows, apart, page, newest, earlier, isSeeking, refresh } = useOpenChat(chatId, rootId, messageId);
+  const { chat, rows, apart, page, newest, earlier, isSeeking, refresh } = useOpenChat(chatId, [rootId, messageId]);
   const list = useRef<MessageListHandle>(null);
   const composer = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLDivElement>(null);

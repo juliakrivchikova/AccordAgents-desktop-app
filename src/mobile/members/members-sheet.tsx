@@ -17,8 +17,12 @@ export const MembersSheet = ({ chat, rows }: { chat: Chat; rows: readonly Member
   const nav = useNav();
   const [forkOf, setForkOf] = useState<string>();
   const open = ({ messageId, threadRootId }: NonNullable<MemberRow["opens"]>): void => {
-    if (threadRootId) nav.go({ kind: "thread", chatId: chat.id, rootId: threadRootId, messageId });
-    else nav.replace({ kind: "chat", chatId: chat.id, messageId });
+    const isInThread = nav.where.get().places.at(-1)?.kind === "thread";
+    const place = { chatId: chat.id, messageId };
+    // From a thread too, Back leads to the chat, and from the chat out of it.
+    if (threadRootId) (isInThread ? nav.replace : nav.go)({ kind: "thread", rootId: threadRootId, ...place });
+    else if (isInThread) nav.open([{ kind: "chat", ...place }]);
+    else nav.replace({ kind: "chat", ...place });
   };
   return (
     <Sheet title={rows.length === 0 ? "Members" : rows.length === 1 ? "1 member" : `${rows.length} members`}>

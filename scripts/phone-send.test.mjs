@@ -331,7 +331,10 @@ test("SEND-7: her messages no member has taken yet stand faded in a queue: each 
   await phone.queue.touch("Never mind the header");
   await phone.queue.remove("Never mind the header");
   await eventually(() => assert.deepEqual(asked(hub, "turn.stop").map(({ messageId, participantId }) => [messageId, participantId]), [["u5", MAIN.id]]));
-  await eventually(async () => assert.ok((await hub.turn("u5", MAIN.id)).stopRequestedAt, "its member's computer is told"));
+  await eventually(async () => {
+    const { stopRequestedAt, memberStop } = await hub.turn("u5", MAIN.id);
+    assert.deepEqual([Boolean(stopRequestedAt), Boolean(memberStop)], [true, false], "its member's computer is told, and that the message is taken back");
+  });
   // Its member's computer takes it out of the chat.
   await hub.ops(["q4", "u5"].map((messageId) => ({ opId: hub.nextOpId(), kind: "message.remove", conversationId: "queued", messageId })));
   await eventually(async () => assert.deepEqual((await phone.chat.messages()).slice(-2).map(({ words }) => words), queue.slice(0, 2), "gone from the chat"));

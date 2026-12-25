@@ -159,7 +159,7 @@ const NotifiedRequest = ({ id, chat, requests, draw }: NotifiedRequestProps): JS
   const { asking } = requests;
   const found = id ? requests.card(id)?.id : isHeard && asking.length === 1 ? asking[0]!.id : undefined;
   if (!held && found) hold(found);
-  if (!held && !found && !isHeard && asking.length === 0) return <ClosedSheet title="Request" chat={chat} requests={requests} isReading />;
+  if (!held && !found && !isHeard && (id || asking.length === 0)) return <ClosedSheet title="Request" chat={chat} requests={requests} isReading />;
   return draw(held ?? found ?? (id || undefined));
 };
 

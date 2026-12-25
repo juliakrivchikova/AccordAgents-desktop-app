@@ -70,6 +70,7 @@ test("a task above the newest page ends as its member's own answer says, and not
   assert.equal(stateAfter(reply(2, DREW, "Half", { sourceMessageId: "m1", status: "error", stopped: true })), "tasks m1 Restyle: stopped");
   assert.equal(stateAfter(asks(2, DREW, [task(2, MAIN, "Which shade?")], { sourceMessageId: "m1" })), "tasks m1 Restyle: running");
   assert.equal(stateAfter(reply(2, DREW, "I asked", { sourceMessageId: "m1", requestAnswer: { requestMessageId: "m1", state: "interim", waitingOn: ["m3"] } })), "tasks m1 Restyle: running");
+  assert.equal(stateAfter(reply(2, DREW, "Half of it", { sourceMessageId: "m1", turnContinues: true })), "tasks m1 Restyle: running", "nor by the part before her message joined the turn");
 });
 
 test("nor by the reply it waited for others with, once it has given its answer", () => {

@@ -26,7 +26,7 @@ import { useOpenChat, type OpenChat } from "./open-chat";
 
 /** A chat: its head, its messages, and what stands above the keyboard. */
 export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; messageId?: string; compose?: boolean }): JSX.Element => {
-  const open = useOpenChat(chatId, messageId);
+  const open = useOpenChat(chatId, [messageId]);
   const { chat, page, newest, refresh, isKnown } = open;
   const list = useRef<MessageListHandle>(null);
   const title = useRef<HTMLDivElement>(null);

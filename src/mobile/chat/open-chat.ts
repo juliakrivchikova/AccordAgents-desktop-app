@@ -34,9 +34,9 @@ const NOTHING: Pick<OpenChat, "chat" | "rows" | "apart"> = { rows: [], apart: {}
  * The chat of a screen. One chat is open at a time (app/stack.tsx says which):
  * a screen that lies under another chat keeps what it showed. `sought`: the
  * messages it was opened for; the pages up to them are read, so that there is
- * no hole between them and the end.
+ * no hole between them and the end. `memberId`: whose session it is.
  */
-export const useOpenChat = (chatId: string, ...sought: ReadonlyArray<string | undefined>): OpenChat => {
+export const useOpenChat = (chatId: string, sought: ReadonlyArray<string | undefined>, memberId?: string): OpenChat => {
   const phone = usePhone();
   const { data, queue } = phone;
   const isOpen = useStore(data.openId) === chatId;
@@ -47,7 +47,7 @@ export const useOpenChat = (chatId: string, ...sought: ReadonlyArray<string | un
   const { page, newest = IDLE, earlier = IDLE } = opened ?? {};
   const isStarted = useStore(queue.state, ({ entries }) => startOf(entries, chatId) !== undefined);
   useGone(isOpen && newest.state === "failed" && newest.failure.cause === "no-chat" && !isStarted ? newest.failure.reason : undefined);
-  const isSeeking = useSeek({ page, newest, earlier }, sought.join(" "), page !== undefined && chat !== undefined && isAbove(chat, page), () => void data.readEarlier(chatId));
+  const isSeeking = useSeek({ page: isOpen ? page : undefined, newest, earlier }, sought.join(" "), page !== undefined && chat !== undefined && isAbove(chat, page, memberId), () => void data.readEarlier(chatId));
   return {
     chat,
     rows,
@@ -78,9 +78,11 @@ const useGone = (reason: string | undefined): void => {
  * away: an answer that still runs, and with a main session every word of its
  * own, for the members' stand in their sessions.
  */
-const isAbove = ({ mainSessionParticipantId: mainId, activity = [] }: Chat, { events }: ChatPage): boolean =>
-  (mainId !== undefined && !events.some(({ participantId }) => participantId === mainId)) ||
-  activity.some((answer) => isRunning(answer) && !answer.threadRootId && (!mainId || answer.participantId === mainId) && !events.some(({ id }) => id === answer.id));
+const isAbove = ({ mainSessionParticipantId: mainId, activity = [] }: Chat, { events }: ChatPage, memberId = mainId): boolean => {
+  const from = events[0]?.createdAt ?? "";
+  return (mainId !== undefined && memberId === mainId && !events.some(({ participantId }) => participantId === mainId)) ||
+    activity.some((answer) => isRunning(answer) && (memberId ? answer.participantId === memberId : !answer.threadRootId) && answer.createdAt <= from && !events.some(({ id }) => id === answer.id));
+};
 
 /** `sought`: ids, a space between them. Reads page after page while one of them, or what the chat opens with, is missing; says whether it still does. A read of its own that failed ends it until she reads on herself. */
 const useSeek = ({ page, newest, earlier }: { page?: ChatPage; newest: Load; earlier: Load }, sought: string, isCut: boolean, read: () => void): boolean => {

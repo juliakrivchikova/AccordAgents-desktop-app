@@ -92,6 +92,15 @@ export async function startPhone({ engine, hub }) {
     },
     /** The worker of the build the site serves has taken over, and cleared the other's files. */
     updated: () => app.waitFor(`caches.keys().then((names) => names.length === 1 && names[0].startsWith(${JSON.stringify(deployed.files)}))`, `only ${deployed.files}'s files are kept`),
+    /** The open app has kept that the server took these: closed before that, it would send them again. */
+    keptAsTaken: (ids) => app.waitFor(`new Promise((resolve, reject) => {
+      const opening = indexedDB.open("accordagents-mobile-control");
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const asking = opening.result.transaction("outbox").objectStore("outbox").getAll();
+        asking.onsuccess = () => { opening.result.close(); resolve(!asking.result.some((entry) => entry.status === "queued" && ${JSON.stringify(ids)}.includes(entry.eventId))); };
+      };
+    })`, "what the server took is kept as taken"),
     siteIsDown(is) { down = is; },
     allowNotifications: () => context.grantPermissions(["notifications"], { origin: site.origin }),
     /** The push service wakes the worker; only Chrome's engine lets a test do it. */

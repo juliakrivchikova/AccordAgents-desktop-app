@@ -65,6 +65,7 @@ for (const engine of [chromium, webkit]) {
     /** All of it reached the server and was taken, each once. */
     const arrivesOnce = async (ids) => {
       await until("all of it arrives", () => ids.every((id) => arrived().some(([one]) => one === id)), 45_000);
+      await phone.keptAsTaken(ids);
       takenOnce(ids);
       sent.push(...ids);
     };

@@ -14,7 +14,6 @@ import { MessageList, type MessageListHandle } from "../chat/message-list";
 import { useOpenChat } from "../chat/open-chat";
 import { Composer } from "../composer/composer";
 import { failureIn } from "../data/load";
-import { isRunning } from "../data/page";
 import { useLast, useStore } from "../data/store";
 import { StopButton } from "../kit/button";
 import { Dot, ProviderMark, type Tone } from "../kit/marks";
@@ -73,9 +72,7 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
   const phone = usePhone();
   const title = useRef<HTMLDivElement>(null);
   const list = useRef<MessageListHandle>(null);
-  // What it writes now may have gone above the newest page.
-  const running = useStore(phone.chat, (chat) => chat?.id === chatId ? chat.activity?.find((answer) => isRunning(answer) && answer.participantId === memberId)?.id : undefined);
-  const { page, newest, earlier, refresh } = useOpenChat(chatId, messageId, running);
+  const { page, newest, earlier, refresh } = useOpenChat(chatId, [messageId], memberId);
   const session = useLast(useStore(phone.sessions, (sessions) => {
     if (sessions?.chat.id !== chatId) return undefined;
     const member = sessions.members.get(memberId) ?? unknownMember(memberId);

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { eventually, member, minutesAgo, reads, stays, withPhone, writes } from "./phone-suite.mjs";
+import { eventually, member, minutesAgo, reads, SLOW_ANSWERS, slowAnswers, stays, withPhone, writes } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
@@ -247,22 +247,24 @@ test("FORK-2: in a classic chat each member forks from a small action on its row
   });
 });
 
-test("FORK-3: a fork made or failed after she left leaves her where she is: the new chat is in the list, a failure in the send log", () => withPhone({ async seed(hub) {
+test("FORK-3: a fork made or failed after she left leaves her where she is: the new chat is in the list, a failure in the send log", () => withPhone({ onEveryPage: SLOW_ANSWERS, async seed(hub) {
   await hub.createChat("conv-main", { title: "Login page", repoPath: "/Users/u/site", participants: [MAIN], createdAt: minutesAgo(31), metadata: ledByMain, messages: asked() });
   await hub.createChat("conv-other", { title: "Other work", repoPath: "/Users/u/site", participants: [MAIN], createdAt: minutesAgo(32), metadata: ledByMain,
     messages: [mine("o1", "Something else", 32, [MAIN]), reply("o2", MAIN, "Done.", 31.5, { sourceMessageId: "o1", workedMs: 10_000 })] });
   await publish(hub);
-} }, async ({ phone, hub, gate }) => {
-  /** Taps Fork in "Login page" and goes back to her chats while the server still holds what the fork reads, and the new chat, for the phone waits for the first only 4 s; `letGo` lets it be made. */
+} }, async ({ phone, hub, page }) => {
+  const late = slowAnswers(page);
+  /** Taps Fork in "Login page" and goes back to her chats while what the fork reads is still on its way; `letGo` lets it be made. */
   const forkAndLeave = async () => {
     await phone.openChat("Login page");
     await phone.titleMenu.toggle();
     await forkSays(phone, MAKES);
-    const holds = [forksOf("conv-main"), writes("conversation.create")].map(gate.hold);
+    await late.start("forkOf=conv-main");
     await phone.fork.take();
+    await late.given();
     await forkSays(phone, "Starting the new chat…");
     await phone.goToChats();
-    return () => holds.forEach((letGo) => letGo());
+    return late.letGo;
   };
   const made = (count) => eventually(async () => assert.equal((await onServer(hub, "Login page (fork)")).length, count));
   const marks = async () => (await listedForks(phone, "Login page (fork)")).map(({ mark }) => mark);
@@ -276,7 +278,7 @@ test("FORK-3: a fork made or failed after she left leaves her where she is: the 
   await phone.openChat("Other work");
   await phone.composer.type("typed meanwhile");
   assert.equal((await onServer(hub, "Login page (fork)")).length, 0, "she left before it was made");
-  letGo();
+  await letGo();
   await made(1);
   await stays(800, "the new chat would open right after it is made", async () => {
     const { words, writing } = await phone.composer.read();
@@ -287,7 +289,7 @@ test("FORK-3: a fork made or failed after she left leaves her where she is: the 
   await phone.openChat("Other work");
   await phone.titleMenu.toggle();
   await forkSays(phone, "Starting the new chat…", "one at a time, wherever she is");
-  letGo();
+  await letGo();
   await made(2);
   await forkSays(phone, MAKES, "the menu she opened there forks this chat again");
   await stays(800, "the new chat would open right after it is made", async () => {
@@ -300,7 +302,7 @@ test("FORK-3: a fork made or failed after she left leaves her where she is: the 
   assert.deepEqual(await marks(), ["none", "none"], "a chat she made is not news to her");
 
   letGo = await forkAndLeave();
-  letGo();
+  await letGo();
   await made(3);
   await stays(800, "the new chat would open right after it is made", async () => assert.equal(await phone.screen(), "chats"));
   await readAgain();
@@ -314,7 +316,7 @@ test("FORK-3: a fork made or failed after she left leaves her where she is: the 
   const freeStorage = await phone.fillStorage("The phone's storage is full.");
   letGo = await forkAndLeave();
   await phone.openChat("Other work");
-  letGo();
+  await letGo();
   await eventually(async () => assert.equal(await phone.sendLog.offered(), "Send log: a chat you started did not start"));
   await freeStorage();
   assert.equal(await phone.chat.title(), "Other work");
