@@ -469,17 +469,18 @@ jobs:
             --commit-hash "$sha" --commit-message "Release workflow ${GITHUB_RUN_ID} at ${sha}"
 
       # Ask the address the phone uses, not the deploy output. The worker names
-      # every built file and a hash of them all; the page is what a phone opens.
+      # every built file and a hash of them all. The page is not compared byte
+      # for byte, the CDN may add to it: it has to start this build's script.
       - name: Check the site serves this build
         if: steps.stable.outcome == 'skipped' || steps.stable.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           expected_worker="$(shasum -a 256 dist/mobile/service-worker.js | cut -d' ' -f1)"
-          expected_page="$(shasum -a 256 dist/mobile/index.html | cut -d' ' -f1)"
+          entry="$(grep -oE 'assets/index-[^"]+\.js' dist/mobile/index.html)"
           for attempt in $(seq 1 20); do
             worker="$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/service-worker.js?check=$GITHUB_RUN_ID-$attempt" | shasum -a 256 | cut -d' ' -f1 || true)"
-            page="$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/?check=$GITHUB_RUN_ID-$attempt" | shasum -a 256 | cut -d' ' -f1 || true)"
-            if [ "$worker" = "$expected_worker" ] && [ "$page" = "$expected_page" ]; then
+            page="$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/?check=$GITHUB_RUN_ID-$attempt" || true)"
+            if [ "$worker" = "$expected_worker" ] && [[ "$page" == *"$entry"* ]]; then
               echo "$SITE serves this build ($(grep -o 'ASSET_VERSION = "[^"]*"' dist/mobile/service-worker.js))."
               exit 0
             fi

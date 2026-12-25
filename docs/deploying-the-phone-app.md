@@ -58,11 +58,12 @@ Do not trust the deploy output. Ask the domain the phone actually uses:
 
 ```bash
 curl -s https://mobile.accordagents.com/service-worker.js | grep ASSET_VERSION
-curl -s https://mobile.accordagents.com/ | diff - dist/mobile/index.html && echo "this build"
+curl -s https://mobile.accordagents.com/ | grep -o 'assets/index-[^"]*\.js'
+grep -o 'assets/index-[^"]*\.js' dist/mobile/index.html
 ```
 
-The page names its scripts and styles by what is in them, so the same page is
-the same app. The phone takes a new app when the worker's file changes, and the
+The page names its scripts and styles by what is in them, so the same name is
+the same app. The page itself can differ: the CDN may add to it. The phone takes a new app when the worker's file changes, and the
 build writes a hash of all built files into it: its cache needs no version.
 
 `ASSET_VERSION` in `src/mobile/service-worker.js` says which phone app that is,
