@@ -52,7 +52,7 @@ const wentTo = (hub, words) => eventually(() => {
   return message.metadata.deliveryTargets ?? [];
 });
 
-test("SESS-1: the main timeline is her and the main session: the tasks of a turn are folded in its reply, each with its state, result and time", () => onLoginPage(async ({ phone, hub }) => {
+test("SESS-1: the main timeline is her and the main session: the tasks of a turn are folded in its reply, each with its state, result and time", () => onLoginPage(async ({ phone, hub, page }) => {
   const text = `I split this: ${BUTTON} restyles it, Login tests tests it and ${LOGS} reads the logs. Ask main or @nobody. See ${BUTTON}, ask Login tests now, npm i @types/node and @main; mail me@drew.dev, @drew/pkg or Summarise the old report.`;
   const messages = await said(phone);
   assert.deepEqual(messages.map(([from, words]) => [from, words.slice(0, 22)]), [
@@ -83,6 +83,8 @@ test("SESS-1: the main timeline is her and the main session: the tasks of a turn
   ]);
   assert.match(tasks[0].time, /^\d+m \d+s$/, "counts up");
   assert.equal(tasks[1].time, "23m 0s", "how long it took");
+  await page.tap((see, name) => see.control(`Stop ${name}`, see.message("I split this")), LOGS);
+  await eventually(() => assert.deepEqual(asked(hub, "turn.stop").map(({ participantId, messageId }) => [participantId, messageId]), [[SAM.id, "req"]]));
 
   await hub.rewriteMessage("login", reply("drew-run", 3, DREW, "Restyled the button.", { runId: "run-drew", sourceMessageId: "req" }));
   await eventually(async () => {
@@ -153,6 +155,7 @@ test("SESS-3: the side panel has the Accord, who works now with a Stop, and fold
   await phone.sidePanel.openAgent("Summarise the old report");
   assert.deepEqual(await said(phone), [["member", "The old report is about logins."]]);
   assert.deepEqual([(await phone.sessions.read()).about, (await phone.sessions.read()).canStop, await phone.composer.read()], ["Removed from the chat", false, undefined], "read, and nothing written there");
+  assert.equal((await phone.sessions.read()).task, "Summarise the old report");
   await phone.chat.back();
   await eventually(async () => assert.equal((await phone.composer.read()).hint, "Ask anything"));
 }));
@@ -333,6 +336,7 @@ test("SESS-7: the running Accord is one quiet line above the composer and opens 
   const says = await phone.accord.read();
   assert.match(says, /Button colour/);
   assert.doesNotMatch(says, /@[A-Za-z]/, "its members by their tasks");
+  assert.equal((await phone.accord.stages()).length, 4, "how far it is");
   await phone.chat.back();
   await phone.chat.says("Rome.");
 }));

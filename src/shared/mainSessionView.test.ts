@@ -4,8 +4,8 @@ import test from "node:test";
 import {
   buildSessionsViewIndex,
   isMainSessionTaskMessage,
-  isMainTimelineMessage,
   isSessionsHiddenTurnFinishedNote,
+  mainTimelineMessages,
   memberSessionMessages,
   sessionsAnsweredMemberOf,
   sessionsCompactionLineOf,
@@ -22,9 +22,11 @@ import {
   latestTaskByMember,
   memberCardMessages,
   memberRunningSince,
+  openMemberCardMessages,
   sessionsMemberRows,
   sessionsMemberActivity,
   sessionsMemberStatus,
+  sessionsTaskGroupLabel,
   sessionsTaskReplyLine,
   sessionsTaskRunningSince,
   sessionsDelegationSummary,
@@ -47,9 +49,6 @@ import {
 } from "./mainSessionView";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem } from "./types";
-
-const mainTimelineMessages = (messages: readonly ChatMessage[], index: Parameters<typeof isMainTimelineMessage>[1]): ChatMessage[] =>
-  messages.filter((message) => isMainTimelineMessage(message, index));
 
 const at = (minute: number): string => `2026-11-20T10:${String(minute).padStart(2, "0")}:00.000Z`;
 const member = (id: string, handle: string): ChatParticipant =>
@@ -113,6 +112,20 @@ test("a member's session holds its task, its replies, its questions with the mai
   assert.deepEqual(memberSessionMessages(messages, "p-gera", index).map((entry) => entry.id), ["tasks", "gera-reply"]);
 });
 
+test("a member's open card stays on the main timeline", () => {
+  const messages = chat();
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.deepEqual(openMemberCardMessages(messages, index).map((entry) => entry.id), ["taylor-choice"]);
+  const answered = messages.map((entry) => entry.id === "taylor-choice"
+    ? { ...entry, metadata: { pendingChoice: { ...entry.metadata!.pendingChoice!, status: "selected" as const } } }
+    : entry);
+  assert.deepEqual(openMemberCardMessages(answered, index), [], "an answered card goes back to the member's session");
+  const mention = message("gera-mention", "participant", 10, { participantId: "p-gera", content: "@taylor can you check?", metadata: { pendingMentions: [{ targetParticipantId: "p-taylor", targetHandle: "taylor", status: "pending" }] } });
+  assert.deepEqual(openMemberCardMessages([...answered, mention], index).map((entry) => entry.id), ["gera-mention"], "so does a mention approval");
+  const onServer = { ...mention, metadata: { ...mention.metadata, serverCard: { cardId: "mention:gera-mention", state: "answered" as const, answer: {}, answeredAt: at(11), machineName: "the machine" } } };
+  assert.deepEqual(openMemberCardMessages([...answered, onServer], index), [], "answered on her server, it waits for the machine in the member's session");
+});
+
 test("a member's choice stands on the main timeline waiting and answered, as in its session (the User, 2026-12-18: «Всё в обоих»)", () => {
   const messages = chat();
   const index = buildSessionsViewIndex(messages, "p-main");
@@ -125,10 +138,6 @@ test("a member's choice stands on the main timeline waiting and answered, as in 
     ? { ...entry, metadata: { pendingChoice: { ...entry.metadata!.pendingChoice!, status: "cancelled" as const } } }
     : entry);
   assert.deepEqual(memberCardMessages(cancelled, index).map((entry) => entry.id), ["taylor-choice"], "closed without an answer too");
-  const mention = message("gera-mention", "participant", 10, { participantId: "p-gera", content: "@taylor can you check?", metadata: { pendingMentions: [{ targetParticipantId: "p-taylor", targetHandle: "taylor", status: "pending" }] } });
-  assert.deepEqual(memberCardMessages([...messages, mention], index).map((entry) => entry.id), ["taylor-choice", "gera-mention"], "so does a mention approval");
-  const onServer = { ...mention, metadata: { ...mention.metadata, serverCard: { cardId: "mention:gera-mention", state: "answered" as const, answer: {}, answeredAt: at(11), machineName: "the machine" } } };
-  assert.deepEqual(memberCardMessages([...messages, onServer], index).map((entry) => entry.id), ["taylor-choice"], "answered on her server, it waits for the machine in the member's session");
   const mainChoice = message("main-choice", "participant", 12, { participantId: "p-main", content: "Pick one", metadata: { pendingChoice: messages.find((entry) => entry.id === "taylor-choice")!.metadata!.pendingChoice! } });
   assert.deepEqual(memberCardMessages([...messages, mainChoice], index).map((entry) => entry.id), ["taylor-choice"], "the main session's own choice is its message, not a member's card");
   assert.deepEqual(memberCardMessages(messages.filter((entry) => entry.id !== "taylor-choice"), index), [], "a member's message with no card is not here");
@@ -238,6 +247,11 @@ test("no turn-finished note is on the main timeline of the sessions view, the ma
   assert.equal(isSessionsHiddenTurnFinishedNote(messages[0]!), false);
   const main = mainTimelineMessages(messages, index).map((entry) => entry.id);
   assert.ok(!main.includes("note-main") && !main.includes("note-gera"));
+});
+
+test("a task card with several tasks counts the running ones, and never says members", () => {
+  assert.equal(sessionsTaskGroupLabel(["running", "done", "running"]), "3 tasks · 2 running");
+  assert.equal(sessionsTaskGroupLabel(["done", "failed"]), "2 tasks");
 });
 
 test("a scheduled task's wake-up of one member is part of that member's session, a wake-up of the main session stays on the timeline", () => {

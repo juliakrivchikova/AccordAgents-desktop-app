@@ -207,7 +207,7 @@ export type SessionsViewLane =
  * - The main session's message: on the main timeline (its request messages
  *   become task cards there), except its answer to a member's request, which
  *   is part of that member's session; the main timeline shows that answer as
- *   a "Replied" row (isMainTimelineMessage, sessionsAnsweredMemberOf). Its
+ *   a "Replied" row (mainTimelineMessages, sessionsAnsweredMemberOf). Its
  *   reply to the User stays there whole, whatever else it answered.
  * - Another member's message: in its own session.
  * - The line a compaction of a member left: in that member's session (the
@@ -383,6 +383,11 @@ export function isMainTimelineMemberChanges(message: ChatMessage, index: Session
  *  timeline (the User, 2026-11-27). The desktop and the phone use this. */
 function isMainTimelineAlertCard(message: ChatMessage): boolean {
   return urgentAlertOfMessage(message) !== undefined;
+}
+
+/** The messages on the main timeline of the sessions view, in order. */
+export function mainTimelineMessages(messages: readonly ChatMessage[], index: SessionsViewIndex): ChatMessage[] {
+  return messages.filter((message) => isMainTimelineMessage(message, index));
 }
 
 /** Where each of the main session's tasks is shown on the main timeline of

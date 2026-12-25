@@ -126,6 +126,11 @@ test("NEW-1: a chat starts in the project chosen, with the members chosen or nam
   await phone.goToChats();
   await hub.quiet();
   await eventually(async () => assert.deepEqual(await listed(phone), ["start with the login page", "Old"], "once, though both the phone and the server know it"));
+  await phone.newChat.open();
+  await eventually(async () => {
+    const { words, attached, members: picked } = await phone.newChat.read();
+    assert.deepEqual([words, attached, picked], ["", 0, "Members: Chat Assistant"], "the next one starts empty");
+  });
 }));
 
 test("NEW-1, a picture alone: it is enough to start a chat, named after it, for the Chat Assistant", () => onNewChat({ offer: CLASSIC }, async ({ phone, hub }) => {

@@ -241,4 +241,7 @@ test("PUSH-5: the number on the icon is the chats with news, and the chat on the
   await phone.relaunch();
   await phone.openChat("Beta");
   await showsNumber(2);
+  await phone.openChat("Gamma");
+  await phone.openChat("Delta");
+  await showsNumber(0);
 }));

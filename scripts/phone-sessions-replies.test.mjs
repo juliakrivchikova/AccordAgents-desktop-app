@@ -201,6 +201,7 @@ test("SESS-11: a finished reply keeps every text it wrote and folds each block o
       await eventually(async () => assert.deepEqual(await opened(), expected));
     }
     assert.deepEqual(await partsOf(phone, RATE), parts, "every text where it was");
+    assert.equal((await phone.sessions.work(RATE)).foldable, false, "how long it worked opens nothing: each block does");
   });
 });
 

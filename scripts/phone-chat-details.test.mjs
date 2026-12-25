@@ -30,7 +30,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
   const step = (id, content, ago, launchId = "u-old") => note(id, content, ago, launchId ? { accordLaunchMessageId: launchId } : {});
   return withPhone({ async seed(hub) {
     await hub.createChat("conv-accord", { title: "Accord", participants: [TAYLOR, DREW], messages: [newer, older, mine("u-plain", "@taylor /accord please look at this", 58), reply("m-1", TAYLOR, "Starting.", 57)] });
-  } }, async ({ phone, hub }) => {
+  } }, async ({ phone, hub, page }) => {
     await phone.openChat("Accord");
     const starts = [
       { subject: "Pick the launch shape.", on: "Keep it to one short round, as in the notes.", ledBy: "@taylor", with: ["@drew", "@gera"], time: clock(newer) },
@@ -44,6 +44,12 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
     await hub.addMessages("conv-accord", [reply("m-2", TAYLOR, "Asked @drew.", 56, { threadId: "u-new", parentMessageId: "u-new", chatThreadRootId: "u-new" })]);
     await eventually(async () => assert.match((await phone.chat.message("Pick the launch shape.")).replies, /1 reply/));
     assert.deepEqual(await phone.accord.starts(), starts);
+    await phone.chat.openChip("Pick the launch shape.", "the notes");
+    await phone.shows("document");
+    await phone.back();
+    await page.tap((see) => see.one("h2", see.message("Old wording")));
+    await phone.shows("inside a chat");
+    await phone.back();
 
     await hub.addMessages("conv-accord", [
       step("n-1", `@taylor created draft collection ${SHAPE} · Drafts 0/3`, 50), step("n-2", `@taylor submitted a draft to ${SHAPE} · Submitted`, 49),
@@ -55,6 +61,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
     const stages = async () => (await phone.accord.stages()).map(({ label, state }) => [label, state]);
     assert.deepEqual(await stages(), [["Drafts", "active"], ["Publish", "todo"], ["Signatures", "todo"], ["Accord reached", "todo"]]);
     assert.deepEqual((await phone.accord.stages())[0].who, [["@taylor", true], ["@drew", false]], "who has drafted and who has not");
+    assert.doesNotMatch((await phone.chat.message("Old wording")).words, /Drafts|Publish/, "its steps stand above the composer, not on its start too");
     const onlyTheOther = () => eventually(async () =>
       assert.deepEqual((await phone.documents.notes()).map(({ about }) => about.split(" ")[0]), ["Notes"], "an Accord's steps are on its card, not in the chat; a document of no Accord is told of there"));
     await onlyTheOther();
@@ -221,7 +228,7 @@ test("DET-3: a reference to a chat is that chat's title now, wherever it stands 
         activityEvents: [{ id: "s-1", sequence: 1, kind: "command", label: "Running npm test", detail: "npm test", createdAt: minutesAgo(17), afterContentLength: EARLIER.length }] }),
       { id: "s-1", role: "script", participantLabel: "Watcher", content: "Нашёл: [пуши](#chat:conv-push).", status: "done", createdAt: minutesAgo(16), metadata: { scriptName: "Watcher", threadId: "s-1", deliveryTargets: [CLAUDE.id] } }
     ] });
-  } }, async ({ phone, hub }) => {
+  } }, async ({ phone, hub, page }) => {
     await phone.openChat("Спросить");
     await phone.chat.says("Нашёл");
     await phone.scheduled.toggle("Нашёл");
@@ -237,6 +244,7 @@ test("DET-3: a reference to a chat is that chat's title now, wherever it stands 
     await hub.changeChat("conv-push", [{ type: "conversation.updated", title: renamed }]);
     await named(renamed);
     assert.equal(await phone.chat.fits(), true, "a long title does not make the chat scroll sideways");
+    assert.equal(await page.run((see) => { getSelection().selectAllChildren(see.message("Посмотри")); return getSelection().toString().split("\n")[0]; }), `Посмотри ${renamed}`, "copied, the text has the title too");
     await phone.titleMenu.toggle();
     await eventually(async () => assert.ok(await phone.titleMenu.read()));
     await phone.chat.openChip("Посмотри", renamed);

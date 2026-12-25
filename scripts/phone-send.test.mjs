@@ -274,6 +274,7 @@ test("SEND-7: her messages no member has taken yet stand faded in a queue: each 
   await eventually(async () => assert.deepEqual((await phone.queue.list())[0].controls, ["Copy message", "Edit", "Remove from queue"]));
   await phone.queue.copy("And the signup page");
   assert.equal(await phone.clipboard(), "And the signup page");
+  assert.deepEqual((await phone.queue.list()).map(({ controls }) => controls.length), [3, 0, 0], "of that one only");
   await phone.queue.touch("And the signup page");
   await eventually(async () => assert.deepEqual((await phone.queue.list())[0].controls, []));
 
@@ -314,6 +315,7 @@ test("SEND-8: a queued message is edited where it stands, held by its member's c
 
     await phone.queue.edit("And the sign-up page");
     await eventually(async () => assert.deepEqual([(await phone.queue.editing())?.words, edits("hold").map(({ messageId, participantId }) => [messageId, participantId])], ["And the sign-up page", [["u2", MAIN.id]]]));
+    assert.deepEqual([(await phone.queue.editing()).offers, (await phone.queue.list()).length], [["Cancel", "Save"], 1], "in its place, not beside it");
     await phone.queue.retype("And the signup page, with the new logo");
     await phone.queue.press("Save");
     await eventually(() => assert.deepEqual(edits("save").map(({ messageId, content }) => [messageId, content]), [["u2", "And the signup page, with the new logo"]]));
@@ -339,6 +341,11 @@ test("SEND-8: a queued message is edited where it stands, held by its member's c
     await phone.queue.retype("Then its tests");
     await phone.queue.press("Save");
     await eventually(() => assert.equal(edits("save").at(-1).content, withPickedElements("Then its tests", picked)));
+    await hub.answerEdit("edit", "u3", MAIN.id, edits("save").at(-1).editId, "saved", { content: withPickedElements("Then its tests", picked) });
+    await eventually(async () => assert.equal(await phone.queue.editing(), undefined));
+    await phone.queue.edit("Then its tests");
+    await phone.queue.press("Cancel");
+    await eventually(() => assert.equal(edits("cancel").at(-1)?.editId, edits("hold").at(-1).editId, "its member goes on"));
   });
 });
 

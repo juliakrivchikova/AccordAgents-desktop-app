@@ -31,7 +31,8 @@ async function fillServer(hub) {
 }
 
 for (const engine of [chromium, webkit]) {
-  const skip = existsSync(engine.executablePath()) ? false : `Playwright's ${engine.name()} is not installed`;
+  // CI installs the engines itself (release.yml): without one there it fails instead of proving nothing.
+  const skip = process.env.CI || existsSync(engine.executablePath()) ? false : `Playwright's ${engine.name()} is not installed`;
   test(`in ${engine.name()} a phone in use survives the update, the way back and the update again`, { skip, timeout: 120_000 }, async (t) => {
     const hub = await startMobileHub();
     const phone = await startPhone({ engine, hub });

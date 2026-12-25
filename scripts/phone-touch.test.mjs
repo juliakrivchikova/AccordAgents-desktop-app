@@ -166,6 +166,10 @@ test("TOUCH-3: the @ button offers the members without taking the keyboard away,
   await offers([]);
   const { words, writing } = await phone.composer.read();
   assert.deepEqual([words, writing, await phone.keyboard.caret()], ["Draft @drew-codex-engineer text", true, "Draft @drew-codex-engineer ".length]);
+
+  await page.key("a", { commands: ["selectAll"] });
+  await phone.composer.mention();
+  await eventually(async () => assert.equal((await phone.composer.read()).words, "@", "in place of what she had selected"));
   assert.equal(await left(), 0, "the keyboard stayed up all along");
 }));
 
