@@ -6,8 +6,11 @@ import { createSendLog, type SendLog } from "../queue/send-log";
 import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, signingIdentity } from "../storage/pairing";
+import { withClosedAlerts } from "../view/alerts";
 import { chatsOnScreen, openChatOf } from "../view/chats";
+import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
+import { createAlerts, type Alerts } from "./alerts";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
 import { createFolds, type Folds } from "./folds";
@@ -28,12 +31,15 @@ export interface Phone {
   /** The open chat, also one no list names any more, and its messages. */
   chat: ReadableStore<Chat | undefined>;
   rows: ReadableStore<readonly Row[]>;
+  /** Its documents and Accords, as those messages tell of them. */
+  documents: ReadableStore<ChatDocuments>;
+  alerts: Alerts;
+  folds: Folds;
   live: Live;
   /** False while nothing the phone tries reaches the server. */
   connected: Sync["connected"];
   unread: Unread;
   drafts: Drafts;
-  folds: Folds;
   catalog: Catalog;
   queue: Queue;
   sendLog: SendLog;
@@ -90,12 +96,15 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     }
   });
   const live = createLive({ server, isVisible, openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
-  const chats = derive([data.list, queue.state], () => chatsOnScreen(data.list.get(), entries()));
+  const alerts = createAlerts(server);
+  const chats = derive([data.list, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries()).map((one) =>
+    one.activity ? { ...one, activity: withClosedAlerts(one.activity, alerts.closed.get()) } : one));
   const chat = derive([data.openId, data.opened, chats, queue.state], () => chatOf(data.openId.get() ?? ""));
-  const rows = derive([data.openId, data.opened, live.answers, queue.state], () => {
+  const rows = derive([data.openId, data.opened, live.answers, queue.state, alerts.closed], () => {
     const id = data.openId.get() ?? "";
-    return rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries());
+    return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries()), alerts.closed.get());
   });
+  const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
 
@@ -108,11 +117,13 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     chats,
     chat,
     rows,
+    documents,
+    alerts,
+    folds: createFolds(local),
     live,
     connected: sync.connected,
     unread,
     drafts,
-    folds: createFolds(local),
     catalog: createCatalog(server, isVisible),
     queue,
     sendLog,

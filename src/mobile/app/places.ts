@@ -15,7 +15,19 @@ export type Place =
   | { kind: "pairing" };
 
 /** The sheets, menus and pictures that open over a place. An area adds its own. */
-export type LayerName = "access-question" | "chat-actions" | "chat-menu" | "members" | "model" | "model-picker" | "picture" | "project" | "request" | "requests" | "send-log";
+export type LayerName =
+  | "access-question"
+  | "chat-actions"
+  | "chat-menu"
+  | "document-versions"
+  | "members"
+  | "model"
+  | "model-picker"
+  | "picture"
+  | "project"
+  | "request"
+  | "requests"
+  | "send-log";
 
 export interface OpenLayer {
   name: LayerName;
