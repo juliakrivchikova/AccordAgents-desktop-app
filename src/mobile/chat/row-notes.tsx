@@ -2,7 +2,8 @@ import { ArrowRightIcon, ClockIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { sessionsMemberTitle } from "../../shared/mainSessionView";
-import { useNav } from "../app/nav";
+import { useNav, usePhone } from "../app/nav";
+import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { StatusLine } from "../kit/status";
 import type { Chat } from "../protocol/chats";
@@ -37,20 +38,22 @@ export const UnknownNames = ({ names }: { names: readonly string[] }): JSX.Eleme
   <>{names.map((name) => <p key={name} className="self-end text-note text-quiet">No member named @{name}.</p>)}</>
 );
 
-const wordsOf = ({ at, member }: Wait): string => {
+const wordsOf = ({ at, member }: Wait, isWaking: boolean): string => {
   if (at === "behind") return "Not taken yet";
-  return member.homeMachineId ? `Waiting for ${member.homeMachineName ?? "its machine"}…` : "Waiting for your computer to start it…";
+  if (!member.homeMachineId) return "Waiting for your computer to start it…";
+  return `${isWaking ? "Waking" : "Waiting for"} ${member.homeMachineName ?? "its machine"}…`;
 };
 
 const WaitLine = ({ wait, chat, isNamed }: { wait: Wait; chat: Chat; isNamed: boolean }): JSX.Element => {
   const { busy, act } = useAct();
   const { turn, at, member, now, pressed } = wait;
+  const isWaking = useStore(usePhone().account.state, (account) => account?.machines.some(({ machineId, waking }) => waking && machineId === member.homeMachineId) ?? false);
   const isBehind = at === "behind";
   const name = chat.mainSessionParticipantId ? sessionsMemberTitle(member) : member.displayName;
   const isLocked = busy || pressed;
   return (
     <div className="flex max-w-full flex-wrap items-center justify-end">
-      <StatusLine>{!isBehind && isLocked ? "Stopping…" : wordsOf(wait)}{isNamed && (isBehind ? ` by ${name}` : ` (${name})`)}</StatusLine>
+      <StatusLine>{!isBehind && isLocked ? "Stopping…" : wordsOf(wait, isWaking)}{isNamed && (isBehind ? ` by ${name}` : ` (${name})`)}</StatusLine>
       {now && <SmallAct disabled={isLocked} onClick={() => act(sendNow(chat.id, now.running, now.waiting))}>Send now</SmallAct>}
       <SmallAct label={isNamed ? `${isBehind ? "Take back from" : "Stop"} ${name}` : undefined} disabled={isLocked} onClick={() => act(stopTurn(chat.id, turn))}>
         {isBehind ? "Take back" : "Stop"}
