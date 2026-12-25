@@ -9,6 +9,7 @@
 @import "./fonts.css";
 @import "./page.css";
 @import "./layers.css" layer(components);
+@import "./text.css" layer(components);
 @import "./drawn-phone.css";
 
 @source "../**/*.{ts,tsx}";

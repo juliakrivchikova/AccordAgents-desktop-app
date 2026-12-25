@@ -10,7 +10,8 @@ export interface Unread {
   ids: ReadableStore<readonly string[]>;
   /** A new list came: marks what moved while she was not looking at it, and forgets a chat that is not in it (archived, deleted). */
   noteList(previous: readonly Chat[] | undefined, next: readonly Chat[]): void;
-  markRead(conversationId: string): void;
+  /** The chat in front of her is read. */
+  markRead(): void;
   /** Takes in what the push worker counted while the page was closed or in the background. */
   adoptWorkers(): Promise<void>;
 }
@@ -47,8 +48,9 @@ export const createUnread = (deps: UnreadDeps): Unread => {
       const marked = keepSame(ids.get(), withAdded(previous ? movedSince(previous, next, deps.startedHere) : []).filter((id) => listed.has(id)));
       if (marked !== ids.get()) keepSoon(marked);
     },
-    markRead: (conversationId) => {
-      if (ids.get().includes(conversationId)) keepSoon(ids.get().filter((id) => id !== conversationId));
+    markRead: () => {
+      const read = ids.get().filter((id) => id !== deps.reading());
+      if (read.length < ids.get().length) keepSoon(read);
     },
     adoptWorkers: async () => {
       try {

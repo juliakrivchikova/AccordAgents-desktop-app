@@ -1,3 +1,4 @@
+import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
 import { keepingWords, type LiveAnswers } from "../data/live";
 import { isRunning, type ChatPage } from "../data/page";
 import type { TimelineEvent } from "../protocol/timeline";
@@ -12,7 +13,8 @@ export type Row = TimelineEvent & { sending?: OfKind<QueueEntry, "message.create
  * messages the page cannot have yet, each at its own moment. Hidden messages
  * are among them, marked: the shared rules (which message a member has taken,
  * which waits) read them. The lines the queue sends for the computer (a chat's
- * first line, a name that is no member) are not: no timeline shows them. What
+ * first line, a name that is no member) are not: no timeline shows them. The
+ * line of an Accord she closed is, unless her server refused it. What
  * sets the bottom of a chat in order (shared orderTimelineBottom) is the
  * chat screen's to apply.
  */
@@ -55,12 +57,23 @@ const withQueue = (events: readonly TimelineEvent[], conversationId: string, pag
   const begins = page?.before ? page.events[0]?.createdAt ?? "" : "";
   const refused = hers.filter((entry) => entry.status === "refused" && entry.createdAt >= begins);
   const known = new Set(events.map((event) => event.id));
-  const added = [...pending, ...refused].filter((entry) => isKind(entry, "message.created")).filter((entry) => !known.has(entry.eventId)).map(messageRow);
+  const added = [
+    ...[...pending, ...refused].filter((entry) => isKind(entry, "message.created")).map(messageRow),
+    ...pending.filter((entry) => isKind(entry, "message.system")).flatMap(closingRow)
+  ].filter((row) => !known.has(row.id));
   return [...events.filter((event) => !removed.has(event.id)), ...added].sort(byMoment);
 };
 
 /** Rows of one moment keep the order they come in. */
 const byMoment = (left: { createdAt: string }, right: { createdAt: string }): number => left.createdAt.localeCompare(right.createdAt);
+
+/** Under the id the server's copy will have: the row stays the same row when that comes. */
+const closingRow = ({ createdAt, payload: { message } }: OfKind<QueueEntry, "message.system">): Row[] => {
+  const launchMessageId = accordClosedLaunchId(message);
+  return launchMessageId
+    ? [{ id: message.id, role: "system", content: message.content, status: "done", createdAt, accordClosed: { launchMessageId, title: accordClosedLineTitle(message) } }]
+    : [];
+};
 
 const messageRow = (entry: OfKind<QueueEntry, "message.created">): Row => {
   const { content, threadRootId, attachments } = entry.payload;

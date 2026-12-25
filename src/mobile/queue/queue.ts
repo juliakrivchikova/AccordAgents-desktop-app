@@ -1,7 +1,7 @@
 import { createStore, type ReadableStore } from "../data/store";
 import { failureOf, needsPairing, nextPause, type Failure } from "../protocol/failures";
 import type { Database } from "../storage/database";
-import { isKind, isOwed, type NewEntry, type QueueEntry } from "./entry";
+import { isKind, isOwed, withoutSecrets, type NewEntry, type QueueEntry } from "./entry";
 import { sendOwed, type SendDeps } from "./send";
 
 const SENT_KEPT_MS = 7 * 24 * 60 * 60_000;
@@ -40,7 +40,7 @@ export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; s
     const changed = await deps.database.write(["outbox"], async (transaction) => {
       const kept = await transaction.get("outbox", eventId);
       if (!kept || !isOwed(kept)) return kept;
-      const next = { ...apply(kept), updatedAt: new Date().toISOString() };
+      const next = withoutSecrets({ ...apply(kept), updatedAt: new Date().toISOString() });
       transaction.put("outbox", next);
       return next;
     });
@@ -122,7 +122,7 @@ export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; s
       const answered = new Set(written.flatMap((entry) => isKind(entry, "card.answer") ? entry.payload.cardId : []));
       // An answer to the same card that has not gone yet: only the later one counts.
       const replaced = entries.filter((entry) => isOwed(entry) && isKind(entry, "card.answer") && answered.has(entry.payload.cardId))
-        .map((entry): QueueEntry => ({ ...entry, status: "superseded" }));
+        .map((entry): QueueEntry => withoutSecrets({ ...entry, status: "superseded" }));
       const changed = [...replaced, ...written];
       await deps.database.write(["outbox"], (transaction) => changed.forEach((entry) => transaction.put("outbox", entry)));
       show(changed);

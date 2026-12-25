@@ -19,7 +19,7 @@ import type {
   ChatUserQuestionAnswers, Conversation
 } from "./types";
 import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
-import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
+import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
 import {
   COMPACTION_CARD_CHAT_SCOPE,
   COMPACTION_CARD_COMPACT,

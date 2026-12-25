@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { UrgentAlerts } from "../alerts/urgent-alerts";
-import { useNav, usePhone } from "../app/nav";
+import { usePhone } from "../app/nav";
 import { Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { Composer } from "../composer/composer";
@@ -10,28 +10,30 @@ import { ChatMenu } from "../members/chat-menu";
 import { MembersButton } from "../members/members-button";
 import { SessionsTimeline } from "../sessions/sessions-timeline";
 import { SendLogButton } from "../settings/send-log-button";
+import { mainSessionOf } from "../view/members";
 import { ChatRow } from "./chat-row";
 import { MessageList, type MessageListHandle } from "./message-list";
 
-export const ChatScreen = ({ chatId, messageId }: { chatId: string; messageId?: string }): JSX.Element => {
-  const nav = useNav();
+export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; messageId?: string; compose?: boolean }): JSX.Element => {
   const phone = usePhone();
   const chat = useStore(phone.chat);
-  const rows = useStore(phone.rows);
+  const { apart } = useStore(phone.documents);
+  const rows = useStore(phone.rows, (all) => all.filter((row) => !(row.id in apart)));
   const list = useRef<MessageListHandle>(null);
-  const title = useRef<HTMLButtonElement>(null);
-  useEffect(() => phone.openChat(chatId), [phone, chatId]);
+  const title = useRef<HTMLDivElement>(null);
   if (chat?.id !== chatId) return <Header title="Chat" />;
+  // Under the title: the commands of a main session, else the members.
+  const under = mainSessionOf(chat) ? "chat-menu" : "members";
   return (
     <>
-      <Header title={chat.title} menu={{ anchor: title, open: false, onOpen: () => nav.show({ name: "chat-menu" }) }} tools={<><SendLogButton /><MembersButton chat={chat} /></>} />
+      <Header title={chat.title} menu={{ anchor: title, layer: under }} tools={<><SendLogButton /><MembersButton chat={chat} /></>} />
       {chat.mainSessionParticipantId
         ? <SessionsTimeline chat={chat} messageId={messageId} list={list} />
         : <MessageList items={rows} keyOf={(row) => row.id} draw={(row) => <ChatRow row={row} chat={chat} />} landOn={messageId} handle={list} />}
       <UrgentAlerts chatId={chat.id} />
       <AccordLine chat={chat} />
       <WaitingRequests chat={chat} />
-      <Composer chat={chat} to={{}} onSent={() => list.current?.toEnd()} />
+      <Composer chat={chat} to={{}} autoFocus={compose} onSent={() => list.current?.toEnd()} />
       <ChatMenu chat={chat} anchor={title} />
     </>
   );

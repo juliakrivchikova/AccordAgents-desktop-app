@@ -1,3 +1,4 @@
+import { AlertRow } from "../alerts/alert-row";
 import { FinishedNote } from "../alerts/finished-note";
 import { CardRow } from "../cards/card-row";
 import { AccordRow } from "../documents/accord-line";
@@ -18,6 +19,8 @@ export const ChatRow = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element =>
       return <DocumentNote row={row} chat={chat} />;
     case "accord":
       return <AccordRow row={row} chat={chat} />;
+    case "alert":
+      return <AlertRow row={row} chat={chat} />;
     case "finished":
       return <FinishedNote row={row} chat={chat} />;
   }

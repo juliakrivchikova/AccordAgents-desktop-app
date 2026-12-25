@@ -27,19 +27,19 @@ export interface Draft {
   secrets?: Readonly<Record<string, string>>;
   /** A card's box "for the rest of the chat". */
   chatScope?: boolean;
-  /** Where a sign-in landed. */
+  /** Where a sign-in landed: it holds the code of that sign-in, so it is never written either. */
   signInUrl?: string;
   /** Kept until the app is closed: pictures and files are too big to write at every key. */
   files?: PendingFile[];
 }
 
-export type StoredDraft = Omit<Draft, "files" | "secrets"> & { key: DraftPlace };
+export type StoredDraft = Omit<Draft, "files" | "secrets" | "signInUrl"> & { key: DraftPlace };
 
 export interface Drafts {
   all: ReadableStore<Partial<Record<DraftPlace, Draft>>>;
   change(place: DraftPlace, change: Partial<Draft>): void;
-  /** What was typed there is sent, and kept in the queue. */
-  clear(place: DraftPlace): void;
+  /** What was typed there is sent, and kept in the queue. With `sent` what she has added while it was being kept stays, for the next message. */
+  clear(place: DraftPlace, sent?: Draft): void;
 }
 
 export const createDrafts = (database: Database): Drafts & { load(): Promise<void> } => {
@@ -57,7 +57,7 @@ export const createDrafts = (database: Database): Drafts & { load(): Promise<voi
         unwritten.clear();
         await database.write(["drafts"], (transaction) => {
           for (const place of places) {
-            const { files: _files, secrets: _secrets, ...draft } = all.get()[place] ?? {};
+            const { files: _files, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
             if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
             else transaction.remove("drafts", place);
           }
@@ -78,7 +78,13 @@ export const createDrafts = (database: Database): Drafts & { load(): Promise<voi
   return {
     all,
     change: (place, change) => set(place, { ...all.get()[place], ...change }),
-    clear: (place) => set(place, undefined),
+    clear: (place, sent) => {
+      const now = all.get()[place];
+      if (!sent || !now || now === sent) return set(place, undefined);
+      const { text = "", files = [] } = now;
+      const { text: sentText = "", files: sentFiles = [] } = sent;
+      set(place, { ...now, text: text.startsWith(sentText) ? text.slice(sentText.length) : text, files: files.filter((file) => !sentFiles.includes(file)) });
+    },
     load: async () => {
       const stored = await database.read(["drafts"], (transaction) => transaction.all("drafts"));
       all.set(Object.fromEntries(stored.map(({ key, ...draft }) => [key, draft])));

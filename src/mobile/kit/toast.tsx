@@ -1,17 +1,17 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { usePresence } from "@/components/ui/use-presence";
 
 const SHOWN_MS = 2300;
 
 const ToastContext = createContext<(text: string) => void>(() => undefined);
 
-/** Says that something small is done and needs nothing more ("Copied"). Never the only word about a failure. */
+/** Says that something small is done and needs nothing more. Never the only word about a failure that keeps her from going on. */
 export const useToast = (): (text: string) => void => useContext(ToastContext);
 
 export const ToastProvider = ({ children }: { children: ReactNode }): JSX.Element => {
   const [toast, setToast] = useState<{ text: string; open: boolean }>({ text: "", open: false });
   const { mounted, ref } = usePresence<HTMLDivElement>(toast.open);
-  const say = useMemo(() => (text: string): void => setToast({ text, open: true }), []);
+  const say = useCallback((text: string): void => setToast({ text, open: true }), []);
   useEffect(() => {
     if (!toast.open) return;
     const timer = setTimeout(() => setToast((last) => ({ ...last, open: false })), SHOWN_MS);

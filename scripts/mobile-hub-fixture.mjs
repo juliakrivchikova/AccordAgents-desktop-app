@@ -29,7 +29,6 @@ import path from "node:path";
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(import.meta.dirname, "..");
-const distMain = (file) => path.join(repoRoot, "dist/main", file);
 const { loadMobileOriginHeaders, mobileOriginHeadersForPath } = require("./mobile-origin-headers.cjs");
 
 export const mobileRoot = path.join(repoRoot, "dist/mobile");
@@ -69,9 +68,11 @@ export function member(handle, extra = {}) {
 
 /**
  * Starts the hub. `options.port` fixes the address phones reach it at (the
- * pass-through's); `options.fetchImpl` stands in for the push service and AWS.
+ * pass-through's); `options.fetchImpl` stands in for the push service and AWS;
+ * `options.dist` is the compiled main build of another release, whose server then runs.
  */
 export async function startMobileHub(options = {}) {
+  const distMain = (file) => path.join(options.dist || path.join(repoRoot, "dist/main"), file);
   const { composeHub } = require(distMain("hub/main.js"));
   const { StorageService } = require(distMain("main/services/storage.js"));
   const { createDeviceIdentity } = require(distMain("main/services/deviceIdentity.js"));

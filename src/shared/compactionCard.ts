@@ -1,4 +1,4 @@
-import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "./appMcpToolContracts";
+import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "./appMcpToolContracts/toolNames";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatSelfCompactionRequest } from "./types";
 
 /**

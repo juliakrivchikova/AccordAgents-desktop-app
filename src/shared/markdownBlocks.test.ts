@@ -95,3 +95,20 @@ test("quotes nested past the limit stay as written instead of running out of sta
   assert.ok(depth > 1 && depth <= 16, `depth ${depth}`);
   assert.equal(current?.type, "paragraph");
 });
+
+test("what only looks like a heading, a table or a quote's end is read for what it is", () => {
+  const text = (...lines: string[]): MarkdownBlock => ({ type: "paragraph", lines });
+  const table = (headers: string[], ...rows: string[][]): MarkdownBlock => ({ type: "table", headers, rows });
+  const rows: [what: string, content: string, blocks: MarkdownBlock[]][] = [
+    ["a number sign without a space is text", "#2015 is a number", [text("#2015 is a number")]],
+    ["a heading still waiting for its words is text", "Plan:\n### ", [text("Plan:", "### ")]],
+    ["a row shorter than the header is filled, a longer one is cut", "| a | b | c |\n|---|---|---|\n| 1 | 2 |\n| 1 | 2 | 3 | 4 |", [table(["a", "b", "c"], ["1", "2", ""], ["1", "2", "3"])]],
+    ["an escaped pipe stays in its cell", "| a \\| b | c |\n|---|---|", [table(["a | b", "c"])]],
+    ["without its row of dashes it is text", "| a | b |\n| c | d |", [text("| a | b |", "| c | d |")]],
+    ["one column is text", "| a |\n| --- |", [text("| a |", "| --- |")]],
+    ["a cell keeps its <br>, in code too", "| one<br>two | `a<br>b` |\n|---|---|", [table(["one<br>two", "`a<br>b`"])]],
+    ["a quote ends at a heading", "> said\n## Next", [{ type: "quote", blocks: [text("said")] }, { type: "heading", level: 2, text: "Next" }]],
+    ["a quote ends at a table", "> said\n| a | b |\n|---|---|", [{ type: "quote", blocks: [text("said")] }, table(["a", "b"])]]
+  ];
+  for (const [what, content, blocks] of rows) assert.deepEqual(markdownBlocks(content), blocks, what);
+});

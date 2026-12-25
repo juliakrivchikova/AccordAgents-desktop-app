@@ -6,8 +6,9 @@ import {
   NOTICES_PATH, readAlert, readArtifact, readCallFrom, readChanges, readChatList, readComposer, readDone, readMachines, readMachineStarts, readMedia, readMessage,
   readNewChat, readNotices, readOpResults, readPage, readProgress, readRevision, readWake, SEEN_PATH, type ChangesAnswer
 } from "./answers";
-import { AnswerError } from "./failures";
+import { AnswerError, failureOf, needsPairing, type Failure } from "./failures";
 import type { Reader } from "./read";
+import { readUrgentAlert } from "./timeline";
 
 /** How long the server holds a request for changes open when it has none. */
 const CHANGES_WAIT_MS = 25_000;
@@ -19,8 +20,20 @@ const COMPOSER_DRAFT_MAX_CHARS = 2_000;
  * Every call either resolves with a checked answer or rejects: `failureOf`
  * says why, in words for her.
  */
-export const createServer = (options: { hubUrl: string; identity: () => Promise<HubDeviceIdentity>; fetch?: typeof fetch }) => {
+export const createServer = (options: {
+  hubUrl: string;
+  identity: () => Promise<HubDeviceIdentity>;
+  fetch?: typeof fetch;
+  /** Told at the first request that shows it, whoever asked: only a new pairing helps this phone. */
+  onLost?: (failure: Failure) => void;
+}) => {
   const client = createHubDeviceClient({ hubUrl: options.hubUrl, identity: options.identity, fetchImpl: options.fetch });
+
+  const heard = <T>(answer: Promise<T>): Promise<T> => answer.catch((error: unknown) => {
+    const failure = failureOf(error);
+    if (needsPairing(failure)) options.onLost?.(failure);
+    throw error;
+  });
 
   const checked = <T>(read: Reader<T>, answer: unknown): T => {
     const found = read(answer);
@@ -28,8 +41,8 @@ export const createServer = (options: { hubUrl: string; identity: () => Promise<
     return found;
   };
   const get = async <T>(read: Reader<T>, path: string, query: Record<string, string | number | undefined> = {}, timeoutMs?: number): Promise<T> =>
-    checked(read, await client.getJson(path, query, { timeoutMs }));
-  const post = async <T>(read: Reader<T>, path: string, body: unknown): Promise<T> => checked(read, await client.postJson<unknown>(path, body));
+    checked(read, await heard(client.getJson(path, query, { timeoutMs })));
+  const post = async <T>(read: Reader<T>, path: string, body: unknown): Promise<T> => checked(read, await heard(client.postJson<unknown>(path, body)));
   const alert = async (request: HubAlertRequest): Promise<unknown> => {
     const answer = await post(readAlert, HUB_ALERTS_PATH, request);
     if ("refused" in answer) throw new AnswerError(answer.refused);
@@ -49,8 +62,8 @@ export const createServer = (options: { hubUrl: string; identity: () => Promise<
     /** What `/` offers in a chat for the draft as it stands. */
     composer: (conversationId: string, query: string, draft: string) =>
       get(readComposer, "/v1/phone/composer", { conversationId, query, content: draft.slice(0, COMPOSER_DRAFT_MAX_CHARS) }),
-    newChat: (fork?: { conversationId: string; participantId: string }) =>
-      get(readNewChat, "/v1/phone/new-chat", fork ? { forkOf: fork.conversationId, participantId: fork.participantId } : {}),
+    newChat: (fork?: { conversationId: string; participantId: string }, timeoutMs?: number) =>
+      get(readNewChat, "/v1/phone/new-chat", fork ? { forkOf: fork.conversationId, participantId: fork.participantId } : {}, timeoutMs),
     attachment: (conversationId: string, messageId: string, attachmentId: string) =>
       get(readMedia, "/v1/phone/attachment", { conversationId, messageId, attachmentId }),
     avatar: (conversationId: string, avatarId: string) => get(readMedia, "/v1/phone/avatar", { conversationId, avatarId }),
@@ -68,15 +81,16 @@ export const createServer = (options: { hubUrl: string; identity: () => Promise<
     removeMachine: (deviceId: string) => post(readDone, MACHINE_STARTS_REMOVE_PATH, { deviceId }),
     artifact: (artifactId: string) => get(readArtifact, HUB_ARTIFACT_PATH, { artifactId }),
     artifactRevision: (artifactId: string, revision: string) => get(readRevision, HUB_ARTIFACT_PATH, { artifactId, revision }),
-    closeAlert: async (alertId: string): Promise<void> => void await alert({ action: "close", alertId }),
+    /** Got it, or the cross of one that waits for none. Resolves with the alert as it is then. */
+    closeAlert: async (alertId: string) => checked(readUrgentAlert, await alert({ action: "close", alertId })),
     /** The number her alert calls come from. */
     alertCallFrom: async () => checked(readCallFrom, await alert({ action: "phone.call-from" })),
     health: () => client.health(),
     pushKey: () => client.vapidKey(),
-    subscribeToPush: (subscription: PushSubscriptionJSON) => client.registerPushSubscription(subscription),
+    subscribeToPush: (subscription: PushSubscriptionJSON) => heard(client.registerPushSubscription(subscription)),
     /** Only the queue sends operations and bytes: everything she does goes through it. */
-    sendOps: async (ops: HubOp[]) => checked(readOpResults, await client.postOps(ops)),
-    upload: (bytes: Uint8Array) => client.uploadBlob(bytes)
+    sendOps: async (ops: HubOp[]) => checked(readOpResults, await heard(client.postOps(ops))),
+    upload: (bytes: Uint8Array) => heard(client.uploadBlob(bytes))
   };
 };
 

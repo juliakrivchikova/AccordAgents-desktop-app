@@ -30,6 +30,11 @@ interface LocalValues extends WayBackMarks {
   sendLogSeenAt: string;
   foldedGroups: readonly string[];
   accordDock: Record<string, unknown>;
+  /** A pairing through her computer's relay, which phones had before they were paired with a server. */
+  relayPairing: unknown;
+  relayCursor: unknown;
+  /** That pairing was taken off this phone, and it has not been paired since. */
+  pairedTheOldWay: "1";
 }
 
 const NAMES: Record<keyof LocalValues, string> = {
@@ -42,17 +47,25 @@ const NAMES: Record<keyof LocalValues, string> = {
   accordDock: "accordagents.accordDock.v1",
   answeredCards: "accordagents.mobile.controlCardSent.v1",
   startedChats: "accordagents.mobile.startedChats.v1",
-  ownChats: "accordagents.mobile.ownChats.v1"
+  ownChats: "accordagents.mobile.ownChats.v1",
+  relayPairing: "accordagents.mobile.pairing.v1",
+  relayCursor: "accordagents.mobile.mailboxCursor.v1",
+  pairedTheOldWay: "accordagents.mobile.oldPairingCleared.v1"
 };
+
+const PREFIX = "accordagents.";
 
 export interface LocalStore {
   /** What is kept, not checked: another version of the app may have written it. */
   read(name: keyof LocalValues): unknown;
   /** False when the phone would not keep it (its few megabytes are full): the screen goes on from memory. */
   write<K extends keyof LocalValues>(name: K, value: LocalValues[K]): boolean;
+  remove(name: keyof LocalValues): void;
+  /** Everything but the pairing, whichever version of the app kept it. */
+  clear(): void;
 }
 
-export const openLocalStore = (storage: { getItem(name: string): string | null; setItem(name: string, value: string): void }): LocalStore => ({
+export const openLocalStore = (storage: { getItem(name: string): string | null; setItem(name: string, value: string): void; removeItem(name: string): void }): LocalStore => ({
   read: (name) => {
     const kept = storage.getItem(NAMES[name]);
     try {
@@ -69,5 +82,7 @@ export const openLocalStore = (storage: { getItem(name: string): string | null; 
     } catch {
       return false;
     }
-  }
+  },
+  remove: (name) => storage.removeItem(NAMES[name]),
+  clear: () => Object.keys(storage).filter((name) => name.startsWith(PREFIX) && name !== NAMES.pairing).forEach((name) => storage.removeItem(name))
 });
