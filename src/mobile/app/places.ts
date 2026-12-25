@@ -1,3 +1,4 @@
+import type { Pairing } from "../storage/local";
 import type { NoticeTarget } from "../worker/messages";
 
 /** Where she can be. An id says which one; `messageId` only where to look in it. */
@@ -10,8 +11,7 @@ export type Place =
   | { kind: "thread"; chatId: string; rootId: string; messageId?: string }
   | { kind: "session"; chatId: string; memberId: string; messageId?: string }
   | { kind: "document"; chatId: string; documentId: string }
-  | { kind: "accord"; chatId: string }
-  | { kind: "pairing" };
+  | { kind: "accord"; chatId: string };
 
 /** The sheets, menus and pictures that open over a place. An area adds its own. */
 export type LayerName = "chat-actions" | "chat-menu" | "members" | "model" | "model-picker" | "picture" | "project" | "request" | "requests" | "send-log";
@@ -30,6 +30,10 @@ export interface Where {
 
 /** The same place, wherever in it she looks. */
 export const placeKey = (place: Place): string => JSON.stringify({ ...place, messageId: undefined });
+
+/** Where a phone begins: the chats, or the one chat it was paired for. */
+export const homeOf = (pairing: Pairing | undefined): Extract<Place, { kind: "chats" | "chat" }> =>
+  pairing?.scope.scope === "conversation" ? { kind: "chat", chatId: pairing.scope.conversationId } : { kind: "chats" };
 
 /** What a notification leads to; without a chat, the list. */
 export const placesOf = ({ conversationId, messageId, threadRootId }: NoticeTarget): Place[] => {

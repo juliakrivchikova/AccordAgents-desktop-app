@@ -1,5 +1,5 @@
 import { BatteryHighIcon, CellSignalFullIcon, WifiHighIcon } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Phone } from "../data/phone";
 import { onWorkerMessage } from "../data/worker";
 import { OverlayRoot } from "../kit/overlay";
@@ -44,9 +44,11 @@ interface AppProps {
   /** Undefined while this phone is not paired. */
   phone: Phone | undefined;
   screenOf: ScreenOf;
+  /** Stands in place of all screens and what lies over them: pairing. */
+  instead?: ReactNode;
 }
 
-export const App = ({ nav, phone, screenOf }: AppProps): JSX.Element => {
+export const App = ({ nav, phone, screenOf, instead }: AppProps): JSX.Element => {
   const app = useRef<HTMLDivElement>(null);
   const [overlays, setOverlays] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => followUsableHeight(app.current!), []);
@@ -57,7 +59,7 @@ export const App = ({ nav, phone, screenOf }: AppProps): JSX.Element => {
         <PhoneContext.Provider value={phone}>
           <OverlayRoot.Provider value={overlays}>
             <ToastProvider>
-              <Stack screenOf={screenOf} />
+              {instead ? <div className="phone-usable"><div className="phone-screen">{instead}</div></div> : <Stack key={phone?.pairing.pairedAt} screenOf={screenOf} />}
               <div ref={setOverlays} />
             </ToastProvider>
           </OverlayRoot.Provider>

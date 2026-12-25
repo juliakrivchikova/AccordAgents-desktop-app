@@ -20,6 +20,8 @@ export interface Nav {
   replace(place: Place): void;
   /** As a start does: the root, then these over it. A tab names its own root. */
   open(places: readonly Place[], root?: Place): void;
+  /** A phone that was paired just now begins here, and this is its root from now on. */
+  startFrom(root: Place): void;
 }
 
 const depthOf = ({ places, layers }: Where): number => places.length + layers.length;
@@ -51,7 +53,8 @@ const whereIn = (state: unknown): Where | undefined => {
  * The screen changes at once and the browser's entries follow: `history.go`
  * answers later, and a tap must not wait for it.
  */
-export const createNav = (browser: Window, root: Place): Nav => {
+export const createNav = (browser: Window, firstRoot: Place): Nav => {
+  let root = firstRoot;
   const start = readStart(browser.location.href);
   const restored = start.places ? undefined : whereIn(browser.history.state);
   const where = createStore<Shown>({ ...restored ?? from(root, start.places ?? []), still: false });
@@ -110,6 +113,10 @@ export const createNav = (browser: Window, root: Place): Nav => {
     },
     close: () => move({ places: present().places, layers: [] }),
     replace: (place) => move({ places: [...present().places.slice(0, -1), place], layers: [] }),
-    open: (places, at = root) => move(from(at, places))
+    open: (places, at = root) => move(from(at, places)),
+    startFrom: (place) => {
+      root = place;
+      move(from(root, []));
+    }
   };
 };

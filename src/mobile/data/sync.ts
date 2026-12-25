@@ -1,3 +1,4 @@
+import { HUB_PHONE_PROTOCOL_VERSION } from "../../shared/hubProtocol";
 import type { ChangesAnswer } from "../protocol/answers";
 import { failureOf, isUnreached, needsPairing, nextPause } from "../protocol/failures";
 import type { Server } from "../protocol/server";
@@ -13,18 +14,22 @@ const SEEN_EVERY_MS = 10_000;
 
 export interface Sync {
   connected: ReadableStore<boolean>;
+  /** Her server's program is older than this app works with. Asked at each return until it is not. */
+  outdated: ReadableStore<boolean>;
   /** Reads everything, then goes on reading what changes while the app is in front. Returns how to stop. */
   start(): () => void;
 }
 
 export const createSync = (deps: {
-  server: Pick<Server, "changes" | "notices" | "markSeen">;
+  server: Pick<Server, "changes" | "health" | "notices" | "markSeen">;
   data: ServerData;
   queue: Queue;
   unread: Unread;
   isVisible(): boolean;
 }): Sync => {
   const connected = createStore(true);
+  const outdated = createStore(false);
+  let isCurrent = false;
   /** Where in the server's order of changes this phone is. */
   let place: ChangesAnswer | undefined;
   let round = 0;
@@ -85,11 +90,21 @@ export const createSync = (deps: {
     }
   };
 
+  const checkProgram = async (): Promise<void> => {
+    try {
+      isCurrent = (await deps.server.health()).protocol >= HUB_PHONE_PROTOCOL_VERSION;
+      outdated.set(!isCurrent);
+    } catch {
+      // No answer says nothing about its age.
+    }
+  };
+
   const goOn = (): void => {
     if (!deps.isVisible()) {
       round += 1;
       return;
     }
+    if (!isCurrent) void checkProgram();
     deps.queue.send();
     void follow();
   };
@@ -103,6 +118,7 @@ export const createSync = (deps: {
 
   return {
     connected,
+    outdated,
     start: () => {
       const restored = (event: PageTransitionEvent): void => {
         if (event.persisted) comeBack();

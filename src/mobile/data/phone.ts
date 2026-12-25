@@ -1,16 +1,18 @@
 import type { Chat } from "../protocol/chats";
+import type { Failure } from "../protocol/failures";
 import { createServer, type Server } from "../protocol/server";
 import { isOwed, startOf } from "../queue/entry";
 import { createQueue, type Queue } from "../queue/queue";
 import { createSendLog, type SendLog } from "../queue/send-log";
 import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
-import { readPairing, signingIdentity } from "../storage/pairing";
+import { readPairing, serverName, signingIdentity } from "../storage/pairing";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { rowsOf, type Row } from "../view/rows";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
 import { createLive, type Live } from "./live";
+import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
 import { createServerData, type ServerData } from "./server";
 import { derive, type ReadableStore } from "./store";
 import { createSync, type Sync } from "./sync";
@@ -30,23 +32,25 @@ export interface Phone {
   live: Live;
   /** False while nothing the phone tries reaches the server. */
   connected: Sync["connected"];
+  outdated: Sync["outdated"];
   unread: Unread;
   drafts: Drafts;
   catalog: Catalog;
   queue: Queue;
   sendLog: SendLog;
+  alerts: MessageAlerts;
   /** Opens a chat, or none, and takes its mark off. */
   openChat(conversationId: string | undefined): void;
   stop(): void;
 }
 
-/** Undefined: this phone is not paired yet. */
-export const openPhone = async (): Promise<Phone | undefined> => {
+/** Undefined: this phone is not paired yet. `onLost`: nothing gets through any more until it is paired anew; may be told more than once. */
+export const openPhone = async (onLost: (failure: Failure) => void): Promise<Phone | undefined> => {
   const local = openLocalStore(localStorage);
   const pairing = readPairing(local);
   if (!pairing) return undefined;
   const database = openDatabase(indexedDB, ["outbox", "meta", "sendFailures", "pages", "drafts"]);
-  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database) });
+  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database), onLost });
   const isVisible = (): boolean => document.visibilityState !== "hidden";
   const entries = () => queue.state.get().entries;
   const chatOf = (conversationId: string): Chat | undefined => openChatOf(conversationId, chats.get(), data.opened.get()[conversationId]?.page, entries());
@@ -57,7 +61,7 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     database,
     isVisible,
     log: sendLog,
-    hubServer: `${pairing.hubId}@${new URL(pairing.hubUrl).origin}`,
+    hubServer: serverName(pairing),
     handlesOf: (conversationId, ids) => (chatOf(conversationId)?.members ?? []).filter((member) => ids.includes(member.id)).map((member) => member.handle)
   });
   const unread = createUnread({
@@ -95,9 +99,10 @@ export const openPhone = async (): Promise<Phone | undefined> => {
   });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
+  const alerts = createMessageAlerts(server);
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
-  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), data.stop, queue.stop];
+  const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), alerts.start(), data.stop, queue.stop];
   return {
     pairing,
     server,
@@ -107,11 +112,13 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     rows,
     live,
     connected: sync.connected,
+    outdated: sync.outdated,
     unread,
     drafts,
     catalog: createCatalog(server, isVisible),
     queue,
     sendLog,
+    alerts,
     openChat: (conversationId) => {
       data.open(conversationId);
       if (conversationId) unread.markRead(conversationId);

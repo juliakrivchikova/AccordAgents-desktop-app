@@ -5,7 +5,8 @@ import type { LocalStore } from "../storage/local";
 import { createStore, type ReadableStore } from "../data/store";
 import { isOwed, type EntryKind, type NewEntry, type QueueEntry } from "./entry";
 
-const KEPT = 200;
+/** The log keeps so many tries, the newest. */
+export const KEPT_FAILURES = 200;
 const TEXT_MAX_CHARS = 80;
 
 /** One attempt that did not get through, as today's app keeps it. */
@@ -63,12 +64,12 @@ export const createSendLog = (deps: { database: Database; local: LocalStore; cha
         ...failure,
         at: new Date().toISOString()
       };
-      failures.set([record, ...failures.get()].slice(0, KEPT));
+      failures.set([record, ...failures.get()].slice(0, KEPT_FAILURES));
       // Nothing waits for it: a database in trouble must not hold the sending too.
       deps.database.write(["sendFailures"], async (transaction) => {
         transaction.put("sendFailures", record);
         const keys = await transaction.keys("sendFailures");
-        for (const key of keys.slice(0, -KEPT)) transaction.remove("sendFailures", key);
+        for (const key of keys.slice(0, -KEPT_FAILURES)) transaction.remove("sendFailures", key);
       }).catch((error: unknown) => console.warn("The send log was not written.", error));
     },
     markSeen: () => {

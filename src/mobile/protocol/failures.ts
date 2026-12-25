@@ -61,7 +61,8 @@ export const worthAnotherTry = (failure: Failure): boolean =>
 /** How long to wait before the next try, after `last` before this one: every wait twice as long as the one before it. */
 export const nextPause = (last: number, { first, longest } = { first: 2_000, longest: 30_000 }): number => last === 0 ? first : Math.min(longest, last * 2);
 
-const saidIn = (body: string): string => {
+/** The server's own words about a refusal. */
+export const saidIn = (body: string): string => {
   try {
     const parsed = JSON.parse(body) as { error?: unknown } | null;
     return typeof parsed?.error === "string" ? parsed.error : "";
