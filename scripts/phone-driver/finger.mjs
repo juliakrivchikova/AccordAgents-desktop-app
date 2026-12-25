@@ -12,9 +12,19 @@ export function finger(page, { request }) {
         await request.aside();
         return screen.fit.composerFree();
       },
+      /** Whether a request says more than its sheet can show at once. */
+      scrolls: (about) => request.look(about, (see) => {
+        const room = see.scroller(see.answers(see.sheet())[0]);
+        return room.scrollHeight > room.clientHeight + 1;
+      }),
       /** Controls of a request that lie over one another on its sheet, by what they say. */
       overlaps: (about) => request.look(about, (see) => {
-        const controls = see.all("button, textarea, input", see.sheet()).map((node) => ({ says: see.name(node), box: node.getBoundingClientRect() }));
+        const controls = see.all("button, textarea, input", see.sheet()).map((node) => {
+          const { left, right, top, bottom } = node.getBoundingClientRect();
+          // What is scrolled out of its list lies over nothing.
+          const room = see.scroller(node)?.getBoundingClientRect() ?? { top, bottom };
+          return { says: see.name(node), box: { left, right, top: Math.max(top, room.top), bottom: Math.min(bottom, room.bottom) } };
+        }).filter(({ box }) => box.bottom > box.top);
         const over = (one, other) => one.left < other.right - 1 && other.left < one.right - 1 && one.top < other.bottom - 1 && other.top < one.bottom - 1;
         return controls.flatMap(({ says, box }, at) => controls.slice(at + 1).filter((other) => over(box, other.box)).map((other) => `${says} / ${other.says}`));
       }),

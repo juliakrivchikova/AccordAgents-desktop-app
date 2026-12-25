@@ -4,8 +4,8 @@ import { eventually } from "../phone-browser.mjs";
 export function newChat(page, { goToChats, shows, screen, closeLayer }) {
   page.teach({
     providerIn: (see, root) => ({ "Claude Code": "claude-code", Codex: "codex-cli", Antigravity: "gemini-cli", Grok: "grok-cli" })[see.all("[role=img]", root).map((node) => see.name(node))[0]],
-    /** Something under what she writes, or over it, says why the chat cannot start. */
-    saysWhyNot: (see) => see.all("[role=status], [role=alert]", see.front()).some((node) => !node.getAttribute("aria-label") && see.words(node)),
+    /** Something under what she writes, or over it, says why the chat cannot start: not the header, which tells of the connection, nor a file that is still being read. */
+    saysWhyNot: (see) => see.all("[role=status], [role=alert]", see.front()).some((node) => !node.getAttribute("aria-label") && !node.closest("header, [aria-label='Attached files']") && see.words(node)),
     /** The rows a list has under its name, each as [caption, value, ...]. */
     listed: (see, root) => [...(see.one("[role=group]", root)?.children ?? [])].filter((node) => see.shown(node)),
     /** What the sheet of New chat is at: a "list", the "parts" of who takes the chat, one "part" of them opened, or a "question". */
@@ -77,7 +77,7 @@ export function newChat(page, { goToChats, shows, screen, closeLayer }) {
 
   return {
     newChat: {
-      canStart: () => page.run((see) => Boolean(see.control("New chat", see.one("nav", see.front()) ?? document.createElement("nav")))),
+      canStart: () => page.run((see) => Boolean(see.control("New chat", see.one("nav", see.front())))),
       /** From the bar of a root screen: a chat is left first. */
       async open() {
         if (!["chats", "settings"].includes(await screen())) await goToChats();

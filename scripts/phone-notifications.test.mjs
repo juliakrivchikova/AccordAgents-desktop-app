@@ -40,7 +40,7 @@ test("PUSH-1: a push names each chat once and what happened there, never the wor
   await hub.addMessages("release-notes", [reply("r1", 1, "Another secret."), reply("r2", 0, "And one more.")]);
   await phone.lockScreen.ring();
   await eventually(async () => assert.deepEqual(await bodies(phone), ["AccordAgents: Approval needed in Worker QA", "AccordAgents: New message in Release notes"]));
-  assert.equal(await phone.iconNumber(), 2);
+  await eventually(async () => assert.equal(await phone.iconNumber(), 2));
   const [{ deviceId }] = await hub.phones();
   await eventually(async () => assert.equal(await hub.storage.hub().phoneSeenNotice(deviceId), await hub.storage.hub().noticeHead(), "the server knows it was shown, and does not ring for it again"));
 
@@ -58,11 +58,11 @@ test("PUSH-1: rung while the server is slow, the phone shows something within 4 
   await phone.closeApp();
   await hub.addMessages("worker-qa", [reply("w1", 0, "A secret word.")]);
   const answers = gate.hold(reads("notices"));
-  const rungAt = Date.now();
   await phone.lockScreen.ring();
+  const rungAt = Date.now();
   await eventually(async () => assert.deepEqual(await bodies(phone), ["AccordAgents: Open AccordAgents to sync updates."]));
-  // iOS takes the subscription from an app that shows nothing for a push.
-  assert.ok(Date.now() - rungAt < 5_000, `it took ${Date.now() - rungAt} ms`);
+  // iOS takes the subscription from an app that shows nothing for a push. One that waited for the server would show this after 8 seconds, when it gives up.
+  assert.ok(Date.now() - rungAt < 6_500, `it took ${Date.now() - rungAt} ms`);
   answers();
   await eventually(async () => assert.deepEqual(await bodies(phone), ["AccordAgents: New message in Worker QA"], "the named one takes its place"));
 }));
@@ -159,7 +159,7 @@ test("PUSH-3: a start that cannot reach the server keeps the subscription it has
   const first = await phone.rungAt();
   assert.equal(posts(hub), 1);
 
-  // The server's key is what a new subscription needs: once it was asked for in vain, the start is over.
+  // The server's key is what a new subscription needs. Asked for in vain, it is asked for again after 2 seconds.
   const keyAsked = () => hub.requests.filter(({ method, path }) => method === "GET" && path === "/v1/push/vapid").length;
   const inVain = async (act) => {
     const before = keyAsked();
@@ -170,8 +170,10 @@ test("PUSH-3: a start that cannot reach the server keeps the subscription it has
   };
   let answersAgain = await inVain(() => phone.relaunch());
   await stays(500, "the subscription could be given up after the failed read", async () => assert.equal(await phone.rungAt(), first));
-  answersAgain();
   assert.deepEqual([await registered(hub), posts(hub)], [[first], 1]);
+  // Closed, so that it is the next start that makes the new one, not another try of this one.
+  await phone.closeApp();
+  answersAgain();
 
   await phone.relaunch();
   await eventually(async () => assert.equal(posts(hub), 2));
@@ -214,7 +216,7 @@ test("PUSH-5: the number on the icon is the chats with news, and the chat on the
   async seed(hub) {
     for (const title of ["Alpha", "Beta", "Gamma", "Delta"]) await chatOn(hub, title);
   }
-}, async ({ phone, hub }) => {
+}, async ({ phone, hub, gate }) => {
   await turnAlertsOn(phone, hub);
   const showsNumber = (number) => eventually(async () => assert.equal(await phone.iconNumber(), number));
   assert.equal(await phone.iconNumber(), 0);
@@ -224,11 +226,13 @@ test("PUSH-5: the number on the icon is the chats with news, and the chat on the
   await hub.addMessages("gamma", [reply("g1", 0, "News.")]);
   await showsNumber(2);
 
-  // A push about the very chat she reads: the worker cannot know, the app takes it back.
+  // A push about the very chat she reads, before the server has heard that she sees it: the worker cannot know, the app takes it back.
+  const tellsSeen = gate.hold(({ method, path }) => method === "POST" && path === "/v1/phone/seen");
   await hub.addMessages("alpha", [reply("a1", 0, "Read as it came.")]);
   await phone.chat.says("Read as it came.");
   await phone.lockScreen.ring();
   await eventually(async () => assert.ok((await bodies(phone)).includes("AccordAgents: New message in Alpha")));
+  tellsSeen();
   await showsNumber(2);
   await stays(500, "the worker's own count comes with the push", async () => assert.equal(await phone.iconNumber(), 2));
 

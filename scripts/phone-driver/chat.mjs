@@ -11,12 +11,13 @@ export function chat(page, { shows, turnTo, closeLayer, back, scrollBy, tapThere
     message: (see, words) => see.rows().findLast((row) => see.words(row).includes(words)),
     /** Something of it is drawn, or the words that nothing is there. */
     chatDrawn: (see) => see.rows().length > 0 || Boolean(see.one("h2", see.front())),
-    /** What of the chat a finger moves. */
-    surface: (see) => {
-      let box = see.log();
+    /** What a finger moves to scroll this. */
+    scroller: (see, node) => {
+      let box = node;
       while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
       return box;
     },
+    surface: (see) => see.scroller(see.log()),
     /** How far a finger has to move the chat to bring this into sight; 0 when it is there. */
     outOfSight: (see, node) => {
       if (!see.shown(node)) throw new Error("it is not in the chat");
@@ -86,7 +87,8 @@ export function chat(page, { shows, turnTo, closeLayer, back, scrollBy, tapThere
       const { who, state, mark } = hers ? { who: "", state: "" } : see.headOf(article);
       const why = see.one("[role=alert]", row);
       const own = () => see.words(see.one("time", article)) || (why ? see.pieces(why).filter((part) => part !== see.words(see.one("button", why))).join("") : "");
-      const running = !hers && !see.one("time", article);
+      // A part of a turn that went on further down has neither a time nor a line over it. In a member's session the header has that line.
+      const running = !hers && !see.one("time", article) && (see.front().getAttribute("aria-label") === "Session" || see.blocks(article).some(({ is }) => is === "head"));
       const stop = see.all("button", row).find((node) => /^(Stop|Stopping…)$/.test(see.words(node)));
       const pictures = see.all("button", article).filter((node) => /^Open /.test(see.name(node)) && node.style.aspectRatio);
       const attached = [...see.all("button", article).filter((node) => /^Download /.test(see.name(node))), ...see.blocks(article).filter(({ is }) => is === "picked").map(({ node }) => node)];

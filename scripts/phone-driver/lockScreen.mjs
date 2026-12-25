@@ -21,7 +21,8 @@ export function homeScreen({ address = "https://fcm.googleapis.com/fcm/send/" } 
       return { endpoint, expirationTime: null, toJSON: () => ({ endpoint, keys: { p256dh: "p256dh", auth: "auth" } }), unsubscribe: async () => { keep({ held: undefined }); return true; } };
     };
     PushManager.prototype.getSubscription = async () => (kept().held ? subscription() : null);
-    PushManager.prototype.subscribe = async () => { const made = kept().made + 1; keep({ made, held: made }); return subscription(); };
+    // As a push service does: another one only once the one it gave was given back.
+    PushManager.prototype.subscribe = async () => { const { made, held } = kept(); if (!held) keep({ made: made + 1, held: made + 1 }); return subscription(); };
     Object.defineProperty(Notification, "permission", { get: () => (kept().allowed ? "granted" : "default") });
     Notification.requestPermission = async () => { keep({ allowed: true }); return "granted"; };
     (${paintIcon})(navigator);
@@ -84,21 +85,23 @@ export function lockScreen(page, { home, comeBack }) {
           const shown = await notifications();
           if (!shown.some(({ title, body }) => `${title} ${body}`.includes(words))) throw new Error(`no notification says "${words}": ${JSON.stringify(shown)}`);
         });
-        const opened = await inWorker(async (said) => {
+        const { address, isAsked } = await inWorker(async (said) => {
           const notification = (await self.registration.getNotifications()).find(({ title, body }) => `${title} ${body}`.includes(said));
           const event = new NotificationEvent("notificationclick", { notification });
           const work = [];
           let address;
-          // Only a finger lets a worker bring a page in front or open one: the phone does both below.
+          let isAsked = false;
+          // Only a finger lets a worker bring a page in front or open one: the phone does both below, when it is asked to.
           event.waitUntil = (one) => { work.push(one); };
-          WindowClient.prototype.focus = async function () { return this; };
+          WindowClient.prototype.focus = async function () { isAsked = true; return this; };
           self.clients.openWindow = async (url) => { address = new URL(url, self.registration.scope).href; return null; };
           self.dispatchEvent(event);
           await Promise.all(work);
-          return address;
+          return { address, isAsked };
         }, words);
-        if (opened) await page.startAt(opened);
-        else await comeBack();
+        if (address) return page.startAt(address);
+        if (!isAsked) throw new Error(`a tap on "${words}" leaves her where she is: the worker neither opens the app nor asks for it in front`);
+        await comeBack();
       }
     },
     /** The number on the app's icon: 0 while there is none. */

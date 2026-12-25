@@ -132,7 +132,7 @@ test("the new worker takes over, opens the app offline and shows what a push is 
     siteAway = true;
     // Not the chat the next push is about, which has to stay unread.
     await goTo("/?open=conv-b", "the page and its script come from the phone");
-    await sleep(500);
+    await app.waitFor(`[...document.querySelectorAll("section:not([inert]) h1")].some((title) => title.innerText.trim() === "Beta")`, "the app opens the chat of the notification");
     assert.deepEqual(await app.evaluate("troubles"), []);
     siteAway = false;
     const opened = new Date().toISOString();
@@ -161,8 +161,11 @@ test("the new worker takes over, opens the app offline and shows what a push is 
   });
 
   await t.test("with no page open the server hears what was shown, and a tap opens the chat at its message", async () => {
-    hub.setGate(undefined);
     await app.send("Page.navigate", { url: "about:blank" });
+    // The page and the push before end first: either could still tell the server what was seen.
+    await until("no page is open", () => inWorker(`self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((pages) => pages.length === 0)`));
+    await hub.quiet();
+    hub.setGate(undefined);
     const from = Date.now();
     await hub.writeMessage("conv-b", reply("b-3", "Later news"));
     await push();
