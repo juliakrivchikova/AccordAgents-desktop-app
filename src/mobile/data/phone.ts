@@ -6,8 +6,8 @@ import { isUnmade, startOf } from "../queue/entry";
 import { handlesOf } from "../queue/message";
 import { createQueue, type Queue } from "../queue/queue";
 import { createSendLog, type SendLog } from "../queue/send-log";
-import { openDatabase, writeMeta } from "../storage/database";
-import { openLocalStore, type Pairing } from "../storage/local";
+import { writeMeta, type Database } from "../storage/database";
+import type { LocalStore, Pairing } from "../storage/local";
 import { readPairing, serverName, signingIdentity } from "../storage/pairing";
 import { withClosedAlerts } from "../view/alerts";
 import { cardsOf, isDone, openCards, recordsOf, type CardRecords, type HeardCards } from "../view/cards";
@@ -22,7 +22,7 @@ import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type DraftPlace, type Drafts } from "./drafts";
 import { createFolds, type Folds } from "./folds";
-import { createLive, type Live } from "./live";
+import { createLive } from "./live";
 import { createMachineStarts, type MachineStarts } from "./machine-starts";
 import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
 import { createPictures, type Pictures } from "./pictures";
@@ -53,7 +53,6 @@ export interface Phone {
   records: ReadableStore<CardRecords>;
   machineStarts: Omit<MachineStarts, "start">;
   folds: Folds;
-  live: Live;
   /** False while the server is not reached, and from a send that did not reach it until one does. */
   connected: Sync["connected"];
   outdated: Sync["outdated"];
@@ -78,11 +77,9 @@ export interface Phone {
 }
 
 /** Undefined: this phone is not paired yet. `onLost`: nothing gets through any more until it is paired anew; may be told more than once. */
-export const openPhone = async (onLost: (failure: Failure) => void): Promise<Phone | undefined> => {
-  const local = openLocalStore(localStorage);
+export const openPhone = async ({ database, local }: { database: Database; local: LocalStore }, onLost: (failure: Failure) => void): Promise<Phone | undefined> => {
   const pairing = readPairing(local);
   if (!pairing) return undefined;
-  const database = openDatabase(indexedDB, ["outbox", "meta", "sendFailures", "pages", "drafts"]);
   const openedAt = new Date().toISOString();
   let isOver = false;
   const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database), onLost, isOver: () => isOver });
@@ -110,6 +107,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
       (count > 0 ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => undefined);
     }
   });
+  let mirrored: readonly Chat[] | undefined;
   const data: ServerData = createServerData({
     server,
     database,
@@ -118,6 +116,8 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     isUnsent: (conversationId) => isUnmade(entries(), conversationId),
     onList: (previous, next) => {
       unread.noteList(previous, next);
+      if (next === mirrored) return;
+      mirrored = next;
       // The worker names a chat in its notifications by these.
       writeMeta(database, "chatTitles", { titles: Object.fromEntries(next.map((chat) => [chat.id, chat.title])) })
         .catch((error: unknown) => console.warn("The titles were not mirrored for the push worker.", error));
@@ -144,7 +144,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
   const records = derive([cards], () => recordsOf(cards.get()));
   const sessions = derive([chat, rows, documents, cards, queue.state], () => {
     const open = chat.get();
-    return open && sessionsOf(open, rows.get(), openCards(cards.get(), entries()), documents.get().apart);
+    return open && sessionsOf(open, rows.get(), openCards(cards.get(), entries(), Date.now()), documents.get().apart);
   });
   const machineStarts = createMachineStarts({ server, isVisible });
   const sync = createSync({ server, data, queue, unread, isVisible });
@@ -180,7 +180,6 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     records,
     machineStarts,
     folds: createFolds(local),
-    live,
     connected: sync.connected,
     outdated: sync.outdated,
     unread,

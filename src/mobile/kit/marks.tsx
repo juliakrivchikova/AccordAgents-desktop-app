@@ -5,6 +5,7 @@ import antigravity from "@/renderer/assets/antigravity-logo.png";
 import claude from "@/renderer/assets/claude-avatar.png";
 import codex from "@/renderer/assets/codex-cli.svg";
 import grok from "@/renderer/assets/grok-logo.png";
+import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
 import type { ChatProviderKind } from "../../shared/types/providers";
 
 export type Tone = "quiet" | "accent" | "success" | "warning" | "danger";
@@ -38,11 +39,11 @@ export const SignalMark = ({ signal }: { signal: Signal }): JSX.Element => {
   }
 };
 
-const PROVIDERS: Record<ChatProviderKind, { name: string; file: string; cut?: string }> = {
-  "claude-code": { name: "Claude Code", file: claude, cut: "bg-(--brand-anthropic)" },
-  "codex-cli": { name: "Codex", file: codex },
-  "gemini-cli": { name: "Antigravity", file: antigravity },
-  "grok-cli": { name: "Grok", file: grok, cut: "bg-current" }
+const PROVIDERS: Record<ChatProviderKind, { file: string; cut?: string }> = {
+  "claude-code": { file: claude, cut: "bg-(--brand-anthropic)" },
+  "codex-cli": { file: codex },
+  "gemini-cli": { file: antigravity },
+  "grok-cli": { file: grok, cut: "bg-current" }
 };
 
 /** 14 in a chat's header, 16 on members and tasks, 18 on requests, 20 in New chat. */
@@ -50,9 +51,9 @@ type ProviderMarkSize = 14 | 16 | 18 | 20;
 
 /** A provider's own mark. `cut`: the file is only a shape, cut out of a color. */
 export const ProviderMark = ({ provider, size }: { provider: ChatProviderKind; size: ProviderMarkSize }): JSX.Element => {
-  const { name, file, cut } = PROVIDERS[provider];
+  const { file, cut } = PROVIDERS[provider];
   const picture = `url("${file}") center / contain no-repeat`;
-  return <span role="img" aria-label={name} className={cn("inline-block shrink-0", cut)} style={{ width: size, height: size, ...(cut ? { mask: picture, WebkitMask: picture } : { background: picture }) }} />;
+  return <span role="img" aria-label={PLAN_USAGE_CLI_NAMES[provider]} className={cn("inline-block shrink-0", cut)} style={{ width: size, height: size, ...(cut ? { mask: picture, WebkitMask: picture } : { background: picture }) }} />;
 };
 
 /** By its address in the site (scripts/phone-assets.mjs): the worker keeps that copy for its notifications. */

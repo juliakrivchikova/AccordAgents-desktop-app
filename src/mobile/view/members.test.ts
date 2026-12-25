@@ -47,9 +47,9 @@ const LEADS: Array<{ name: string; rows: Row[]; opens: MemberRow["opens"] }> = [
 for (const { name, rows, opens } of LEADS) test(`a tap on a member leads to ${name}`, () => assert.deepEqual(rowOf(read(TEAM, rows), "lead").opens, opens));
 
 test("a member her message waits for has not started, does not run, and is not waited for for ever", () => {
-  const asked = (minute: number): Row => ({ id: "u", role: "you", content: "Go", status: "done", createdAt: at(minute), turns: [{ runId: "run", participantId: "p-lead", state: "requested" }] });
+  const asked = (minute: number): Row => ({ id: "u", role: "you", content: "Go", status: "done", createdAt: at(minute), turns: [{ runId: "turn-u-p-lead", participantId: "p-lead", state: "requested" }] });
   assert.deepEqual([rowOf(read(TEAM, [asked(39)]), "lead").status, rowOf(read(TEAM, [asked(5)]), "lead").status], ["asked", "idle"]);
-  const taken = (status: Row["status"]) => rowOf(read(TEAM, [asked(39), by("lead", 39, { status, runId: "run", sourceMessageId: "u" })]), "lead").status;
+  const taken = (status: Row["status"]) => rowOf(read(TEAM, [asked(39), by("lead", 39, { status, runId: "turn-u-p-lead", sourceMessageId: "u" })]), "lead").status;
   assert.deepEqual([taken("pending"), taken("done")], ["running", "idle"]);
 });
 
@@ -75,7 +75,7 @@ test("a member an older server names by its handle alone is known by its message
   assert.deepEqual(rows.map(({ member: { id, displayName, kind }, status, opens }) => [id, displayName, kind, status, opens?.messageId]), [["p-lead", "@Lead", undefined, "running", "lead-1"], ["worker", "@worker", undefined, "idle", undefined]]);
 });
 
-const LED = chat([member("main"), member("drew"), member("taylor")], { mainSessionParticipantId: "p-main", chatView: "sessions" });
+const LED = chat([member("main"), member("drew"), member("taylor")], { mainSessionParticipantId: "p-main" });
 const sessions = (rows: Row[], entries: QueueEntry[] = [], cards: NonNullable<Chat["pendingCards"]> = [], of = LED): SessionRow[] => sessionRowsOf({ chat: of, rows, cards, entries }, "p-main", NOW);
 const WORK = [asks("main", "drew", 1, "running", { id: "one" }), asks("main", "taylor", 2, "answered", { id: "two" }), asks("main", "gone", 3, "answered", { id: "three" }), by("drew", 4, { status: "pending", runId: "run", sourceMessageId: "one" })];
 

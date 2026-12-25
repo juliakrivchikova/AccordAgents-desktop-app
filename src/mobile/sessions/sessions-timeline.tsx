@@ -1,6 +1,7 @@
 import { useContext, useEffect, type Ref } from "react";
 import { ScreenContext, useNav, usePhone } from "../app/nav";
 import { MessageList, type MessageListHandle } from "../chat/message-list";
+import type { OpenChat } from "../chat/open-chat";
 import { useLast, useStore } from "../data/store";
 import type { Chat } from "../protocol/chats";
 import { mainItems, type SessionItem } from "../view/session-items";
@@ -9,20 +10,8 @@ import { Item } from "./session-item";
 
 const NONE: readonly SessionItem[] = [];
 
-/** What a list of this chat needs to read on. */
-export const useReading = (chatId: string) => {
-  const { data } = usePhone();
-  const opened = useStore(data.opened, (chats) => chats[chatId]);
-  return {
-    opened,
-    list: {
-      earlier: opened?.page?.before ? { load: opened.earlier, read: () => data.readEarlier(chatId) } : undefined,
-      onRefresh: () => data.readNewest(chatId)
-    }
-  };
-};
-
 interface SessionsTimelineProps {
+  open: OpenChat;
   chat: Chat;
   messageId?: string;
   list: Ref<MessageListHandle>;
@@ -44,11 +33,10 @@ const useLanding = (chatId: string, messageId: string | undefined): string | und
 };
 
 /** The body of a chat with a main session: her messages, the main session's replies with their steps, the tasks it gave. */
-export const SessionsTimeline = ({ chat, messageId, list }: SessionsTimelineProps): JSX.Element => {
+export const SessionsTimeline = ({ open: { earlier, refresh }, chat, messageId, list }: SessionsTimelineProps): JSX.Element => {
   const { sessions, cards } = usePhone();
   const held = useStore(cards);
   const items = useLast(useStore(sessions, (state) => state?.chat.id === chat.id ? mainItems(state, held) : undefined)) ?? NONE;
   const landOn = useLanding(chat.id, messageId);
-  const reading = useReading(chat.id);
-  return <MessageList items={items} keyOf={(item) => item.id} draw={(item) => <Item item={item} chat={chat} />} landOn={landOn} handle={list} {...reading.list} />;
+  return <MessageList items={items} keyOf={(item) => item.id} draw={(item) => <Item item={item} chat={chat} />} earlier={earlier} landOn={landOn} onRefresh={refresh} handle={list} />;
 };

@@ -15,9 +15,9 @@ import path from "node:path";
 import test, { after, before, beforeEach } from "node:test";
 import { webkit } from "playwright";
 import { build } from "vite";
-import { attachApp, launchChrome, serveMobileShell, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
+import { attachApp, freePort, launchChrome, serveMobileShell, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
 
-const CDP_PORT = 9623;
+const CDP_PORT = await freePort();
 const WIDTH = 393;
 const HEIGHT = 852;
 const repoRoot = path.resolve(import.meta.dirname, "..");

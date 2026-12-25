@@ -85,4 +85,4 @@ const hasTurnEnded = (before: Chat, now: Chat): boolean => {
 };
 
 /** A server from before 1.11.23 names no last message: its `updatedAt` moves with everything. */
-const lastMovedAt = (chat: Chat): string => chat.lastMessageAt ?? chat.updatedAt;
+export const lastMovedAt = (chat: Chat): string => chat.lastMessageAt ?? chat.updatedAt;

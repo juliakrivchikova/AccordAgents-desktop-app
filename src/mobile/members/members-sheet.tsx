@@ -23,9 +23,9 @@ export const MembersSheet = ({ chat, rows }: { chat: Chat; rows: readonly Member
   return (
     <Sheet title={rows.length === 0 ? "Members" : rows.length === 1 ? "1 member" : `${rows.length} members`}>
       {rows.length === 0 ? <Empty icon={UsersIcon} title="No members in this chat yet" /> : (
-        <Rows>
+        <Rows label="Members" isList>
           {rows.map(({ member, status, state, stop, opens }) => (
-            <div key={member.id}>
+            <div key={member.id} role="listitem">
               <Row
                 start={<Avatar chatId={chat.id} member={member} />}
                 title={<span className="flex flex-wrap items-baseline gap-x-2"><span className="min-w-0 wrap-anywhere">{member.displayName}</span>{status !== "idle" && <WorkState status={status} state={state} />}</span>}

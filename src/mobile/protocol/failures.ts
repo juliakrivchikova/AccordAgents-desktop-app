@@ -51,8 +51,11 @@ const refusalOf = ({ status, body }: HubAnswerError): Failure => {
   // Two answers are codes, not sentences (src/hub/hubPhone.ts).
   if (said === "chat_not_found") return { cause: "no-chat", reason: "This chat is not on your server.", status };
   if (said === "phone_scope_missing") return { cause: "http", reason: "Your server was not told what this phone may see. Pair it again from your computer.", status };
-  return { cause: "http", reason: said ? `Your server answered ${status}: ${said}` : `Your server answered ${status}.`, status };
+  return { cause: "http", reason: said ? `Your server answered ${status}: ${sentence(said)}` : `Your server answered ${status}.`, status };
 };
+
+/** Words that are not ours, before ours: closed as a sentence. */
+export const sentence = (words: string): string => /[.?!…]$/.test(words) ? words : `${words}.`;
 
 /** No answer came at all. */
 export const isUnreached = ({ cause }: Failure): boolean => cause === "network" || cause === "timeout";

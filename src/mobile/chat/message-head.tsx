@@ -9,6 +9,7 @@ import { useNow } from "../kit/now";
 import { Avatar } from "../members/avatar";
 import type { Chat } from "../protocol/chats";
 import { openCards } from "../view/cards";
+import { authorOf, bare } from "../view/names";
 import type { Row } from "../view/rows";
 import { clockOf, lengthOf } from "../view/time";
 import { answerOf, stateOf } from "../view/turn";
@@ -33,13 +34,14 @@ export const MessageHead = ({ row, children }: MessageHeadProps): JSX.Element =>
 
 /** Who wrote it and how its turn stands, where members are named by their handles. */
 export const Author = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
-  const member = chat.members?.find(({ id }) => id === row.participantId);
+  const name = authorOf(row, chat);
+  // One that has left the chat is known by the name on its message.
+  const member = chat.members?.find(({ id }) => id === row.participantId) ?? { id: row.participantId ?? name, handle: bare(name), displayName: name };
   return (
     <>
       <span className="flex min-w-0 items-center gap-2">
-        {member && <Avatar chatId={chat.id} member={member} className="size-6 text-small" />}
-        {row.script && <CalendarBlankIcon size={16} aria-hidden className="shrink-0" />}
-        <span dir="auto" className="min-w-0 truncate text-label text-ui-text">{row.participantLabel ?? member?.displayName ?? "Agent"}</span>
+        {row.script ? <CalendarBlankIcon size={16} aria-hidden className="shrink-0" /> : <Avatar chatId={chat.id} member={member} className="size-6 text-small" />}
+        <span dir="auto" className="min-w-0 truncate text-label text-ui-text">{name}</span>
       </span>
       {row.status === "pending" ? <Running row={row} /> : row.workedMs !== undefined && <span>Worked for {lengthOf(row.workedMs)}</span>}
     </>
@@ -49,17 +51,14 @@ export const Author = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => 
 const Running = ({ row }: { row: Row }): JSX.Element => {
   const phone = usePhone();
   const cards = useStore(phone.cards);
-  const waits = useStore(phone.queue.state, ({ entries }) => openCards(cards, entries).some((card) => card.holdsTurn && card.requesterParticipantId === row.participantId));
-  if (waits) return <span className="flex items-center gap-2 text-ui-warning"><Dot tone="warning" />Waiting for you</span>;
+  const waits = useStore(phone.queue.state, ({ entries }) => openCards(cards, entries, Date.now()).some((card) => card.holdsTurn && card.requesterParticipantId === row.participantId));
+  if (waits) return <WaitingForYou />;
   if (row.queued) return <span>Queued</span>;
   const state = stateOf(row);
   return (
-    <span className="flex min-w-0 items-center gap-2 text-ui-link">
-      <Spinner size={14} className="shrink-0" />
-      <span className="min-w-0">
-        {state.is === "said" ? state.words : state.is === "thinking" ? <>Thinking <Elapsed since={state.since} write={minutesOf} /></> : <>Working for <Elapsed since={state.since} write={lengthOf} /></>}
-      </span>
-    </span>
+    <Working>
+      {state.is === "said" ? state.words : state.is === "thinking" ? <>Thinking <Elapsed since={state.since} write={minutesOf} /></> : <>Working for <Elapsed since={state.since} /></>}
+    </Working>
   );
 };
 
@@ -69,7 +68,14 @@ const minutesOf = (ms: number): string => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
+/** What goes on, in words. */
+export const Working = ({ children }: { children: ReactNode }): JSX.Element => (
+  <span className="flex min-w-0 items-center gap-2 text-ui-link"><Spinner size={14} className="shrink-0" /><span className="min-w-0">{children}</span></span>
+);
+
+export const WaitingForYou = (): JSX.Element => <span className="flex items-center gap-2 text-ui-warning"><Dot tone="warning" />Waiting for you</span>;
+
 /** A time that runs. A reader is not told of every second. */
-const Elapsed = ({ since, write }: { since: string; write: (ms: number) => string }): JSX.Element => (
-  <span aria-live="off" className="tabular-nums">{write(useNow(1000) - Date.parse(since))}</span>
+export const Elapsed = ({ since, write = lengthOf }: { since: string; write?: (ms: number) => string }): JSX.Element => (
+  <span aria-live="off" className="whitespace-nowrap tabular-nums">{write(useNow(1000) - Date.parse(since))}</span>
 );

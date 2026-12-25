@@ -2,7 +2,7 @@ import type { ChatPage } from "../data/page";
 import type { ChatList } from "../data/server";
 import { markdownInlinePlainText } from "../../shared/markdownInline";
 import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
-import { sessionsMentionText, sessionsViewReplyText, sessionsViewText } from "../../shared/sessionsViewText";
+import { sessionsMentionText, sessionsViewReplyText } from "../../shared/sessionsViewText";
 import type { ChatParticipant } from "../../shared/types";
 import type { Signal } from "../kit/marks";
 import type { Card } from "../protocol/cards";
@@ -10,7 +10,7 @@ import { memberOf, type Chat } from "../protocol/chats";
 import { isKind, startOf, type OfKind, type QueueEntry } from "../queue/entry";
 import { openAlerts, type AlertEvent } from "./alerts";
 import { openCards } from "./cards";
-import { namesIn } from "./names";
+import { namesIn, wordsIn } from "./names";
 import { notYetIn } from "./waiting";
 
 /** Chats started here that this list cannot name yet, the newest first. */
@@ -56,8 +56,7 @@ const startedChat = (create: OfKind<QueueEntry, "conversation.create">, entries:
     running: false,
     participants: participants.slice(0, 4).map((participant) => `@${participant.handle}`),
     members: participants.map(memberOf),
-    ...(metadata.mainSessionParticipantId ? { mainSessionParticipantId: metadata.mainSessionParticipantId as string } : {}),
-    ...(metadata.chatView ? { chatView: metadata.chatView as Chat["chatView"] } : {})
+    ...(metadata.mainSessionParticipantId ? { mainSessionParticipantId: metadata.mainSessionParticipantId as string } : {})
   };
 };
 
@@ -177,9 +176,9 @@ export const previewOf = (chat: Chat): { who?: string; text: string } => {
   const names = namesIn(chat);
   if (who === "you") return { who: "You", text: chat.snippet };
   if (who === "system") {
-    // The desktop parts the facts of such a line with middle dots, the phone with commas. The server's cut can end inside the link to a document.
-    const line = chat.snippet.replaceAll(" · ", ", ").replace(/\[([^\]]*)(?:$|\]\([^)]*(?:\)|$))/g, "$1");
-    return { text: sessionsViewText(line, names) };
+    // The server's cut can end inside the link to a document.
+    const line = chat.snippet.replace(/\[([^\]]*)(?:$|\]\([^)]*(?:\)|$))/g, "$1");
+    return { text: wordsIn(names, line) };
   }
   // The server's cut has the lines of a question on one line with the words before it.
   const text = markdownInlinePlainText(chat.snippet.replace(/\s*user choice\s*:.*$/i, "").trim()) || "Asked you a question";

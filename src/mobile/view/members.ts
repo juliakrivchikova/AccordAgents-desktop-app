@@ -1,4 +1,3 @@
-import { hubTurnRunId } from "../../shared/hubOps";
 import type { ChatParticipantRosterStatus } from "../../shared/chatParticipantStatus";
 import { chatViewFor, sessionsFormerMembers } from "../../shared/mainSession";
 import {
@@ -18,7 +17,8 @@ import { openCards } from "./cards";
 import { messagesOf } from "./message";
 import { bare } from "./names";
 import { withListed, type Row } from "./rows";
-import { withTaskEnds } from "./sessions";
+import { placeOf, withTaskEnds } from "./sessions";
+import { isAwaited, notBegunIn, pressedIn } from "./timeline";
 
 /** What this phone holds of an open chat. */
 interface OpenChat {
@@ -107,38 +107,22 @@ export const placesOf = (held: Places, rows: readonly SessionRow[]): Places => {
 
 const isAtWork = (status: WorkStatus): boolean => status === "running" || status === "waiting" || status === "asked";
 
-/** Where it runs. */
-const machineOf = (member: ListedMember): string => member.homeMachineId ? member.homeMachineName ?? "Another machine" : member.cloudRun ? "Cloud run" : "This computer";
-
 /** Its role, its program and where it runs. Undefined where only its handle is known. */
 export const memberDetail = (member: ListedMember): string | undefined =>
-  member.kind && [member.roleLabel, PLAN_USAGE_CLI_NAMES[member.kind], machineOf(member)].filter(Boolean).join(", ");
+  member.kind && [member.roleLabel, PLAN_USAGE_CLI_NAMES[member.kind], placeOf(member)].filter(Boolean).join(", ");
 
 export const listedMembers = (chat: Chat): readonly ListedMember[] => chat.members?.length ? chat.members : chat.participants.map((name) => {
   const handle = name.trim().replace(/^@/, "");
   return { id: handle, handle, displayName: `@${handle}` };
 });
 
-/** A turn her message asked for is waited for so long: its member's device may never come back. */
-const ASKED_KEPT_MS = 30 * 60_000;
-
-/** Turns her messages ask for of which no row speaks yet: the member's device has not taken them, or the message itself is still on its way. */
-const askedTurns = (rows: readonly Row[], now: number): TurnName[] => {
-  const begun = new Set(rows.map((row) => row.runId));
-  const turnsOf = (row: Row): Array<Pick<TurnName, "runId" | "participantId">> => {
-    if (row.turns) return now - Date.parse(row.createdAt) < ASKED_KEPT_MS ? row.turns.filter((turn) => turn.state === "requested") : [];
-    if (!row.sending || row.sending.status === "refused") return [];
-    return (row.addressees ?? []).map((participantId) => ({ runId: hubTurnRunId(row.id, participantId), participantId }));
-  };
-  return rows.flatMap((row) => turnsOf(row).filter(({ runId }) => !begun.has(runId)).map(({ runId, participantId }) => ({ runId, participantId, messageId: row.id })));
-};
-
 const workIn = ({ chat, rows: onPage, cards, entries }: OpenChat, now: number) => {
   const rows = withListed(onPage, chat);
-  const waiting = openCards(cards, entries);
+  const waiting = openCards(cards, entries, now);
   const plain = messagesOf(rows, waiting);
   const activity = sessionsMemberActivity(plain);
-  const asked = askedTurns(rows, now);
+  const asked = rows.filter((row) => isAwaited(row, now)).flatMap(notBegunIn(rows));
+  const { stopped } = pressedIn(entries);
 
   const status = new Map<string, ChatParticipantRosterStatus>();
   for (const { participantId, metadata } of plain) if (participantId && metadata?.pendingChoice) status.set(participantId, "pending");
@@ -155,10 +139,8 @@ const workIn = ({ chat, rows: onPage, cards, entries }: OpenChat, now: number) =
     const turns = [...new Map([...running, ...asked.filter((turn) => turn.participantId === id)].map((turn) => [turn.runId, turn])).values()];
     const requests = waits.get(id)?.requestMessageIds ?? [];
     if (turns.length + requests.length === 0) return undefined;
-    const stops = entries.filter((entry) => entry.conversationId === chat.id && entry.status !== "refused");
-    const stoppedRuns = new Set(stops.flatMap((entry) => isKind(entry, "turn.stop") && !entry.payload.sendNow ? entry.payload.runId : []));
-    const stoppedRequests = new Set(stops.flatMap((entry) => isKind(entry, "request.stop") && entry.payload.participantId === id ? entry.payload.requestMessageId : []));
-    const left = { turns: turns.filter(({ runId }) => !stoppedRuns.has(runId)), requests: requests.filter((request) => !stoppedRequests.has(request)) };
+    const stoppedRequests = new Set(entries.flatMap((entry) => isKind(entry, "request.stop") && entry.status !== "refused" && entry.payload.participantId === id ? entry.payload.requestMessageId : []));
+    const left = { turns: turns.filter(({ runId }) => !stopped.has(runId)), requests: requests.filter((request) => !stoppedRequests.has(request)) };
     return { ...left, sent: left.turns.length + left.requests.length === 0 };
   };
   /** Her message that waits for one that does nothing is what there is to say of it. */

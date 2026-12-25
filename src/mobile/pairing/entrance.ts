@@ -68,7 +68,7 @@ export const createEntrance = ({ database, local, nav, phoneName }: { database: 
     openedAs = readPairing(local)?.pairedAt;
     try {
       const form = await formInstead();
-      const phone = form ? undefined : await openPhone((failure) => close(phone, failure));
+      const phone = form ? undefined : await openPhone({ database, local }, (failure) => close(phone, failure));
       if (mine === opening) state.set(phone ? { at: "app", phone } : form ?? { at: "form" });
       else phone?.stop();
     } catch (error) {

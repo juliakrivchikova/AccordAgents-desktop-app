@@ -8,6 +8,7 @@ import { ScreenContext, useNav, usePhone } from "../app/nav";
 import { Body, Dock, Header } from "../app/screen";
 import { WaitingRequests } from "../cards/waiting-requests";
 import { ChatNotes } from "../chat/chat-notes";
+import { Elapsed } from "../chat/message-head";
 import { MessageList, type MessageListHandle } from "../chat/message-list";
 import { useOpenChat } from "../chat/open-chat";
 import { Composer } from "../composer/composer";
@@ -23,7 +24,6 @@ import { SendLogButton } from "../settings/send-log-button";
 import { memberItems } from "../view/session-items";
 import { sessionHolding, sessionState, type SessionMember, type SessionState } from "../view/sessions";
 import { Item } from "./session-item";
-import { Elapsed } from "./turn-head";
 import { useStop } from "./use-stop";
 
 const TONES: Record<SessionsWorkStatus, { tone: Tone; ink: string }> = {

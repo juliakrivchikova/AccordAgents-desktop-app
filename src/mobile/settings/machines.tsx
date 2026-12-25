@@ -1,11 +1,11 @@
 import { useState } from "react";
 import type { HubMachineStatus } from "../../shared/hubProtocol";
+import { formatCompactRelativeTime } from "../../shared/timeWords";
 import { usePhone } from "../app/nav";
 import { Button } from "../kit/button";
 import { useNow } from "../kit/now";
 import { Row } from "../kit/row";
 import { failureOf } from "../protocol/failures";
-import { shortAge } from "../view/time";
 import { SettingsGroup } from "./settings-group";
 
 /** What came of her tap on Wake, until the server knows something newer of the machine. */
@@ -21,7 +21,7 @@ const stateOf = ({ waking, wakeError, lastSeenAt }: HubMachineStatus, now: numbe
   if (waking) return "Starting… It appears once its runtime connects.";
   if (wakeError) return wakeError;
   if (!lastSeenAt) return "Asleep? Wake it to keep working.";
-  const age = shortAge(lastSeenAt, now);
+  const age = formatCompactRelativeTime(lastSeenAt, now);
   return age === "now" ? "Last seen just now." : `Last seen ${age} ago.`;
 };
 

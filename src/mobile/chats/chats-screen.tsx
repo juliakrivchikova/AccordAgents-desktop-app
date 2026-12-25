@@ -1,5 +1,6 @@
 import { ChecksIcon, ClockCounterClockwiseIcon, FolderIcon, MagnifyingGlassIcon, PushPinIcon, type Icon } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { MOBILE_CHAT_LIST_LIMIT } from "../../shared/mobileChatRow";
 import { Bar } from "../app/bar";
 import { useNav, usePhone } from "../app/nav";
 import { Body, Header } from "../app/screen";
@@ -16,9 +17,6 @@ import { KeepPlace } from "./keep-place";
 import { NoChats } from "./no-chats";
 import { Priority } from "./priority";
 import { useChats } from "./use-chats";
-
-/** A server lists this many chats and, beyond them, only pins (MOBILE_CHAT_LIST_LIMIT). */
-const LISTED_CHATS = 100;
 
 const ICONS: Record<ChatSection["kind"], Icon> = { pinned: PushPinIcon, recents: ClockCounterClockwiseIcon, project: FolderIcon };
 
@@ -59,7 +57,7 @@ const Everything = ({ listed, now }: { listed: readonly ListedChat[]; now: numbe
       {sectionsOf(listed, folded).map((section) => (
         <Section key={section.key} section={section} folded={folded.includes(section.key)} onToggle={() => folds.toggleGroup(section.key)} now={now} />
       ))}
-      {listed.length >= LISTED_CHATS && <p className="px-4 py-3 text-caption text-quiet">The {LISTED_CHATS} latest chats and all pins</p>}
+      {listed.length >= MOBILE_CHAT_LIST_LIMIT && <p className="px-4 py-3 text-caption text-quiet">The {MOBILE_CHAT_LIST_LIMIT} latest chats and all pins</p>}
     </>
   );
 };

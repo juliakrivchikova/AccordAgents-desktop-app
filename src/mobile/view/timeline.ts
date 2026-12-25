@@ -91,8 +91,17 @@ export interface RowNote {
   replies?: number;
 }
 
-/** Her message is not said to wait for a device longer than this: the device may never come back. */
-const DEVICE_WAIT_MS = 30 * 60_000;
+/** A turn her message asked for is waited for so long: its member's device may never come back. */
+const ASKED_KEPT_MS = 30 * 60_000;
+
+/** A message still on this phone waits for as long as it takes. */
+export const isAwaited = ({ turns, createdAt }: Row, now: number): boolean => !turns || now - Date.parse(createdAt) < ASKED_KEPT_MS;
+
+/** The turns a message of hers asks for of which no row speaks yet: the member's device has not taken them, or the message itself is still on its way. */
+export const notBegunIn = (rows: readonly Row[]): (row: Row) => TurnName[] => {
+  const begun = new Set(rows.map((row) => row.runId && hubTurnOfRun(row.runId)));
+  return (row) => requestedOf(row).filter((turn) => !begun.has(turn.runId));
+};
 
 interface NotesInput {
   chat: Pick<Chat, "members" | "mainSessionParticipantId">;
@@ -120,8 +129,7 @@ export const notesOf = ({ chat, rows, apart, entries, memberId, inThread = false
       { runId: hubTurnOfRun(wait.behind.runId), messageId: "", participantId: wait.participantId },
     waiting: nameOf(messageId, wait)
   };
-  const begun = new Set(rows.map((row) => row.runId && hubTurnOfRun(row.runId)));
-  const notBegun = (row: Row): TurnName[] => requestedOf(row).filter((turn) => !begun.has(turn.runId));
+  const notBegun = notBegunIn(rows);
 
   const main = chat.mainSessionParticipantId;
   const lanes = main && !memberId ? buildSessionsViewIndex(messages, main) : undefined;
@@ -140,7 +148,7 @@ export const notesOf = ({ chat, rows, apart, entries, memberId, inThread = false
 
   const waitsUnder = (row: Row): Wait[] => {
     const behind = waitsFor(row.id).map((wait) => ({ turn: nameOf(row.id, wait), at: "behind" as const, now: nowOf(row.id, wait) }));
-    const asked = now - Date.parse(row.createdAt) > DEVICE_WAIT_MS ? [] : notBegun(row).filter(isAbout).map((turn) => ({ turn, at: "device" as const }));
+    const asked = isAwaited(row, now) ? notBegun(row).filter(isAbout).map((turn) => ({ turn, at: "device" as const })) : [];
     return [...behind, ...asked].flatMap((wait) => {
       const member = members.get(wait.turn.participantId);
       return member ? [{ ...wait, member, pressed: stopped.has(wait.turn.runId) || joined.has(wait.turn.runId) }] : [];
@@ -174,7 +182,7 @@ const requestedOf = ({ id, role, turns, addressees, sending }: Row): TurnName[] 
 };
 
 /** What she has pressed that her server did not refuse: the turns she stops, and the waiting ones she lets join a running turn. */
-const pressedIn = (entries: readonly QueueEntry[]): { stopped: ReadonlySet<string>; joined: ReadonlySet<string> } => {
+export const pressedIn = (entries: readonly QueueEntry[]): { stopped: ReadonlySet<string>; joined: ReadonlySet<string> } => {
   const pressed = entries.filter((entry) => isKind(entry, "turn.stop")).filter((entry) => entry.status !== "refused").map((entry) => entry.payload);
   return {
     stopped: new Set(pressed.filter((turn) => !turn.sendNow).map((turn) => turn.runId)),

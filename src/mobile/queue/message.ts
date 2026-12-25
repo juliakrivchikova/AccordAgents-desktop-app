@@ -9,6 +9,7 @@ import { USAGE_DEFAULT_MEMBER_ROLE_ID } from "../../shared/usageSignals";
 import type { Chat, Member } from "../protocol/chats";
 import type { Server } from "../protocol/server";
 import type { TimelineEvent } from "../protocol/timeline";
+import { messagesOf } from "../view/message";
 import type { Delivery, NewEntry, OfKind, Payloads, PendingFile } from "./entry";
 
 type MessagePayload = Payloads["message.created"];
@@ -37,7 +38,7 @@ export const deliveryOf = (
       ...NAMELESS,
       id: chat.id,
       // A hidden one is not the last word she sees.
-      messages: events.filter((event) => !event.hidden).map(asMessage),
+      messages: messagesOf(events.filter((event) => !event.hidden), []),
       metadata: { participants, ...(chat.mainSessionParticipantId ? { mainSessionParticipantId: chat.mainSessionParticipantId } : {}) }
     },
     participants,
@@ -54,18 +55,6 @@ const NAMELESS = { kind: "chat", title: "", createdAt: "", updatedAt: "", findin
 const roleOf = (member: Member, mainSessionId: string | undefined): string =>
   member.id === mainSessionId ? MAIN_SESSION_ROLE_ID
     : member.roleConfigId ?? (member.isAssistant ? CHAT_DELIVERY_POLICY_OPTIONS.administratorRoleId : USAGE_DEFAULT_MEMBER_ROLE_ID);
-
-const asMessage = (event: TimelineEvent): ChatMessage => ({
-  id: event.messageId ?? event.id,
-  role: event.role === "you" ? "user" : event.role,
-  content: event.content,
-  createdAt: event.createdAt,
-  ...(event.participantId ? { participantId: event.participantId } : {}),
-  metadata: {
-    ...(event.threadId ? { threadId: event.threadId } : {}),
-    ...(event.threadRootId ? { chatThreadRootId: event.threadRootId } : {})
-  }
-});
 
 /** The handle of each of these members, in their order; empty for one the phone does not know now, as after a restart without a connection. */
 export const handlesOf = (members: readonly Member[] | undefined, ids: readonly string[]): string[] =>

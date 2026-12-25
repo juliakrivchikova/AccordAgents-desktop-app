@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { CliImportThread } from "../../../shared/types";
-import { formatCompactRelativeTime } from "../../app/compact-relative-time";
+import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 import { isImportable, isRecentlyUpdated, threadKey, type CliImportProject } from "./cli-import-groups";
 

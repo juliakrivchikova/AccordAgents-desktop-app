@@ -28,6 +28,7 @@ const STANDINGS: Array<{ name: string; card?: Card; entries: QueueEntry[]; minut
   { name: "her server took it: an hour", entries: [answer({ status: "acked", updatedAt: at(20) })], minute: 79, kind: "sent" },
   { name: "nobody applied it in that hour", entries: [answer({ status: "acked", updatedAt: at(20) })], minute: 80, kind: "open", why: /not applied/ },
   { name: "her server refused it", entries: [answer({ status: "refused", lastError: "Not now." })], kind: "open", why: /Not now\./ },
+  { name: "her server refused it without a full stop", entries: [answer({ status: "refused", lastError: "Not now" })], kind: "open", why: /Not now\. You/ },
   { name: "the member's device refused it", card: card({ refusedAnswers }), entries: [answer({ status: "acked" })], kind: "open", why: /Selected option was not found\./ },
   { name: "a refusal of an answer before this one", card: card({ refusedAnswers }), entries: [answer({ status: "acked" }), answer({ eventId: "second", order: 2 })], kind: "sent" },
   { name: "answered elsewhere before her answer came", card: card(waiting), entries: [answer()], kind: "waiting" },
@@ -102,6 +103,7 @@ const COMMANDS: Array<{ name: string; card: Card; shows: [command: unknown, note
   { name: "in the details", card: cli({ summary: "Grok wants to: Execute date", command: "echo `date`", details: "echo `date`\nWorking directory: /tmp" }), shows: [{ text: "echo `date`" }, "Grok wants to: Execute date", "Working directory: /tmp"] },
   { name: "cut", card: cli({ summary: `Codex wants to run: ${long}`, command: long }), shows: [{ text: long, cut: true }, undefined, undefined] },
   { name: "from an older server", card: cli({ summary: "Codex wants to run: git push @drew" }), shows: [{ text: "git push @drew" }, undefined, undefined] },
+  { name: "that turns its text around: as it runs, and nothing hidden in the words beside it", card: cli({ command: "rm \u202Etxt.a", details: "Reason: \u202Eb" }), shows: [{ text: "rm \u202Etxt.a" }, undefined, "Reason: \\u202Eb"] },
   { name: "of an approval that runs none", card: cli({ summary: "Codex asks for permission.", details: "Network target: a.example" }), shows: [undefined, "Codex asks for permission.", undefined] }
 ];
 for (const { name, card: asked, shows } of COMMANDS) {

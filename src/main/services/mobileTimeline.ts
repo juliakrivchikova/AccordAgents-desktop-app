@@ -31,6 +31,7 @@ import {
 } from "../../shared/chatParticipantRequestThreads";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 import { isChatProviderKind } from "../../shared/chatProviders";
+import { runningReplyText } from "../../shared/runningReply";
 import { noticedParticipantId, serverNoticeUserText } from "../../shared/serverNotices";
 
 /**
@@ -446,10 +447,6 @@ function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, mes
   return message.role === "participant" || !messageIsHiddenOnPhone(conversation, message);
 }
 
-function pendingParticipantContent(participantLabel?: string): string {
-  return participantLabel?.trim() ? `${participantLabel.trim()} is running...` : "Running...";
-}
-
 export function timelineAttachmentsFromMessage(message: ChatMessage): MobileTimelineAttachment[] {
   const result: MobileTimelineAttachment[] = [];
   const images = message.metadata?.imageAttachments;
@@ -581,7 +578,7 @@ function timelineEventFromMessage(
     // its card does on the desktop, without what the app tells the member in it.
     content: notice ?? (compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
       ? message.content
-      : pendingParticipantContent(message.participantLabel)),
+      : runningReplyText(message.participantLabel)),
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),

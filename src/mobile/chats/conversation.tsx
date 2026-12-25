@@ -1,9 +1,11 @@
 import { PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { formatCompactRelativeTime } from "../../shared/timeWords";
 import { Layer } from "../app/layer";
 import { useNav, usePhone } from "../app/nav";
 import { useStore } from "../data/store";
+import { lastMovedAt } from "../data/unread";
 import { Button } from "../kit/button";
 import { SignalMark } from "../kit/marks";
 import { Sheet } from "../kit/sheet";
@@ -15,7 +17,6 @@ import { pinChat } from "../queue/operations";
 import { cardLabel } from "../view/cards";
 import { previewOf, signalOf, type ListedChat } from "../view/chats";
 import { namesIn } from "../view/names";
-import { shortAge } from "../view/time";
 import { useEnter } from "./use-chats";
 
 interface ConversationProps {
@@ -42,7 +43,7 @@ export const Conversation = ({ listed, now, asking = false }: ConversationProps)
   const nav = useNav();
   const enter = useEnter();
   const signal = signalOf(listed);
-  const moved = chat.lastMessageAt ?? chat.updatedAt;
+  const moved = lastMovedAt(chat);
   const hold = useLongPress(() => {
     navigator.vibrate?.(10);
     nav.show({ name: "chat-actions", id: chat.id });
@@ -53,7 +54,7 @@ export const Conversation = ({ listed, now, asking = false }: ConversationProps)
       <span className="me-3 min-w-0 flex-1 border-t border-ui-border-subtle py-2 group-first:border-transparent">
         <span className="flex items-baseline gap-2">
           <span dir="auto" className={cn("min-w-0 flex-1 truncate text-row", unread && "font-semibold")}>{chat.title}</span>
-          <time dateTime={moved} className="shrink-0 text-caption text-quiet">{shortAge(moved, now)}</time>
+          <time dateTime={moved} className="shrink-0 text-caption text-quiet">{formatCompactRelativeTime(moved, now)}</time>
         </span>
         <span dir="auto" className="mt-0.5 block truncate text-note text-ui-text-2">{asking ? <Asked listed={listed} /> : <LastWords chat={chat} />}</span>
         {pinRefused && <span className="mt-0.5 block text-note text-ui-danger">{pinRefused}</span>}

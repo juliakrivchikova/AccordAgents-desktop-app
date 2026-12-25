@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { SparkleIcon } from "@phosphor-icons/react";
+import { formatWorkedDuration } from "../../../shared/timeWords";
 
 export function WorkedRow({ workedMs }: { workedMs: number }): JSX.Element {
   return (
@@ -10,20 +11,6 @@ export function WorkedRow({ workedMs }: { workedMs: number }): JSX.Element {
       </div>
     </div>
   );
-}
-
-export function formatWorkedDuration(workedMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor(workedMs / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-  if (minutes > 0) {
-    return `${minutes}m ${seconds}s`;
-  }
-  return `${seconds}s`;
 }
 
 /** Whole seconds since `startedAt`, counting up every second. */

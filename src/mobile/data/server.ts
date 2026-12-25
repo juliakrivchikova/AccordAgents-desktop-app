@@ -4,6 +4,7 @@ import type { Server } from "../protocol/server";
 import type { TimelineEvent } from "../protocol/timeline";
 import type { Database } from "../storage/database";
 import type { LocalStore } from "../storage/local";
+import { createWrites } from "../storage/writes";
 import { openAlerts, type AlertEvent } from "../view/alerts";
 import { firstAnswer, IDLE, readInto, type Load } from "./load";
 import { aboveNewest, isRunning, withEarlier, withEvent, withMessage, withNewest, type ChatPage } from "./page";
@@ -57,6 +58,8 @@ export const createServerData = (deps: {
   const openId = createStore<string | undefined>(undefined);
   /** The messages being asked for one by one. */
   const asking = new Set<string>();
+  /** The list as it lies on the phone. */
+  let keptList = chatList.get().chats;
   let readsOneMessage = true;
   let stopped = false;
 
@@ -66,20 +69,32 @@ export const createServerData = (deps: {
     opened.set({ ...opened.get(), [conversationId]: { ...at(conversationId), ...change } });
   const listed = (conversationId: string): Chat | undefined => chatList.get().chats?.find((chat) => chat.id === conversationId);
 
-  const keep = (read: ChatPage): void => {
+  /** The pages as they lie on the phone. A page asked for again and found the same is not written again. */
+  const written = new Map<string, ChatPage>();
+  const write = createWrites<string>(async (ids) => {
+    const pages = ids.flatMap((id) => at(id).page ?? []).filter((page) => {
+      const last = written.get(page.conversationId);
+      return !last || keepSame(last, { ...page, askedAt: last.askedAt }) !== last;
+    });
     // Closed: the phone may belong to another server by now.
+    if (stopped || pages.length === 0) return;
+    await deps.database.write(["pages"], (transaction) => pages.forEach((page) => transaction.put("pages", page)));
+    pages.forEach((page) => written.set(page.conversationId, page));
+  }, "The chat was not kept for a start without a connection.");
+
+  const keep = (read: ChatPage): void => {
     if (stopped) return;
     const chat = listed(read.conversationId);
     const page = chat ? keepSame(read, { ...read, chat: atRest(chat) }) : read;
     set(page.conversationId, { page });
-    deps.database.write(["pages"], (transaction) => transaction.put("pages", page))
-      .catch((error: unknown) => console.warn("The chat was not kept for a start without a connection.", error));
+    write(page.conversationId);
   };
 
   /** What an opened chat showed the last time, until its server answers. */
   const recall = async (conversationId: string): Promise<void> => {
     const kept = await deps.database.read(["pages"], (transaction) => transaction.get("pages", conversationId));
     if (!kept) return;
+    if (!written.has(conversationId)) written.set(conversationId, kept);
     const { page } = at(conversationId);
     if (!page) return set(conversationId, { page: kept });
     // A server quicker than the phone's own database: what she read earlier still stands above its page.
@@ -104,14 +119,14 @@ export const createServerData = (deps: {
   };
   const setListed = (conversationId: string, change: (chat: Chat) => Chat): void => {
     const held = chatList.get();
-    chatList.set({ ...held, chats: held.chats?.map((chat) => chat.id === conversationId ? change(chat) : chat) });
+    chatList.set({ ...held, chats: keepSame(held.chats, held.chats?.map((chat) => chat.id === conversationId ? change(chat) : chat)) });
   };
 
   const takeMessage = (conversationId: string, id: string, event: TimelineEvent | undefined): void => {
     const { page } = at(conversationId);
     const read = page && withMessage(page, id, event);
     if (read && read !== page) keep(read);
-    setListed(conversationId, (chat) => keepSame(chat, chat.activity ? { ...chat, activity: withEvent(chat.activity, id, event) } : chat));
+    setListed(conversationId, (chat) => chat.activity ? { ...chat, activity: withEvent(chat.activity, id, event) } : chat);
   };
 
   /** One message by itself, where no page and no list tells of its change. */
@@ -175,7 +190,8 @@ export const createServerData = (deps: {
     chatList.set({ ...held, chats, askedAt });
     deps.onList(held.chats, chats);
     // The largest part goes first when the phone has no room; the list itself is what an offline start needs.
-    if (deps.local.write("chatList", chats) || deps.local.write("chatList", chats.map(({ activity: _, ...chat }) => chat))) deps.local.write("chatListAt", askedAt);
+    if (chats !== keptList && (deps.local.write("chatList", chats) || deps.local.write("chatList", chats.map(({ activity: _, ...chat }) => chat)))) keptList = chats;
+    if (chats === keptList) deps.local.write("chatListAt", askedAt);
     unnamed.forEach(({ chatId, id }) => readMessage(chatId, id));
     if (open) readEnds(open);
   };

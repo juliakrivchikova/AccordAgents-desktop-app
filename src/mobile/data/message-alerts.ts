@@ -1,6 +1,7 @@
 import { base64ToBytes } from "../../shared/hubDeviceClient";
 import { failureOf, isUnreached, type Failure } from "../protocol/failures";
 import type { Server } from "../protocol/server";
+import { onForeground } from "./foreground";
 import { IDLE, readInto, type Load } from "./load";
 import { createStore, type ReadableStore } from "./store";
 import { workerReady } from "./worker";
@@ -116,10 +117,10 @@ export const createMessageAlerts = ({ server, isVisible }: { server: Pick<Server
     },
     start: () => {
       followHerChoice();
-      document.addEventListener("visibilitychange", followHerChoice);
+      const stopForeground = onForeground(followHerChoice);
       return () => {
         isStopped = true;
-        document.removeEventListener("visibilitychange", followHerChoice);
+        stopForeground();
       };
     }
   };

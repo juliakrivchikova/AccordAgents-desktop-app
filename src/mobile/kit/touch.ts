@@ -117,6 +117,9 @@ export const pullTo = (element: HTMLElement, distance: number): void => {
   element.style.translate = distance > 0 ? `0 ${distance}px` : "";
 };
 
+/** How far it stands from its place now, also on its way back. */
+export const pulledBy = (element: HTMLElement): number => Number.parseFloat(getComputedStyle(element).translate.split(" ")[1] ?? "0");
+
 /** Pulling a list down from its very top reads it anew. `content` moves with the finger, and is `data-armed` once letting go would do it. */
 export const usePull = (scroller: RefObject<HTMLElement>, content: RefObject<HTMLElement>, onRefresh: (() => void) | undefined): void =>
   useDownDrag(scroller, onRefresh && {

@@ -1,6 +1,9 @@
 import { IDLE, readInto, type Load } from "./load";
 import type { ReadableStore } from "./store";
 
+/** One can be megabytes: a chat of many would have iOS end the app. */
+const KEPT_MAX = 24;
+
 interface Followed<T> {
   isHeld(): boolean;
   ask(): Promise<T>;
@@ -21,7 +24,12 @@ export const createFollows = (connected: ReadableStore<boolean>, pauses: { first
   const count = (id: string, by: 1 | -1): void => void drawn.set(id, (drawn.get(id) ?? 0) + by);
   const isDrawn = (id: string): boolean => (drawn.get(id) ?? 0) > 0;
   return {
-    isDrawn,
+    /** `held` with one more. The oldest of them make room, those that are drawn now excepted. */
+    withOne: <T>(held: Readonly<Record<string, T>>, id: string, one: T): Record<string, T> => {
+      const others = Object.entries(held).filter(([other]) => other !== id);
+      const spare = others.map(([other]) => other).filter((other) => !isDrawn(other)).slice(0, Math.max(0, others.length + 1 - KEPT_MAX));
+      return Object.fromEntries([...others.filter(([other]) => !spare.includes(other)), [id, one]]);
+    },
     /** Returns how to stop. */
     follow: <T>(id: string, { isHeld, ask, take, onMissed }: Followed<T>): (() => void) => {
       const read = (): void => {

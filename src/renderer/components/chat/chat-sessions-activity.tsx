@@ -11,7 +11,8 @@ import { ChatSessionsActivityRows, ChatSessionsRunFold } from "./chat-activity-r
 import { ChatInterimPostBlock } from "./chat-interim-posts";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import { ChatPlanCard } from "./chat-plan-card";
-import { formatWorkedDuration, useStreamingElapsedSeconds } from "./chat-worked-row";
+import { formatWorkedDuration } from "../../../shared/timeWords";
+import { useStreamingElapsedSeconds } from "./chat-worked-row";
 
 /**
  * A reply's work in the sessions view, as T3 Code shows a turn in progress

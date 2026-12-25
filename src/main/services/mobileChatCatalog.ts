@@ -4,7 +4,7 @@ import { chatMessageHiddenFromTimeline } from "../../shared/chatParticipantReque
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
 import { serverNoticeUserText } from "../../shared/serverNotices";
-import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
+import { MOBILE_CHAT_LIST_LIMIT, mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 import { chatActivityIso, chatLastMessageAt } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
@@ -14,13 +14,11 @@ import type { NewChatProviderOffer } from "../../shared/newChat";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import { phoneActivityEvents, timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelinePage } from "./mobileTimeline";
 
-export { mobileChatGroupLabel, mobileSnippet };
+export { MOBILE_CHAT_LIST_LIMIT, mobileChatGroupLabel, mobileSnippet };
 
 /** The phone's chat list and a chat's page, built from the server's copy of
  *  the chats, so the phone shows the same thing the desktop does. */
 
-/** Chats the phone lists, newest first. */
-export const MOBILE_CHAT_LIST_LIMIT = 100;
 /** The newest messages read per listed chat for its last line. */
 export const MOBILE_CHAT_LIST_SNIPPET_WINDOW = 10;
 /** Messages per page of a chat. */

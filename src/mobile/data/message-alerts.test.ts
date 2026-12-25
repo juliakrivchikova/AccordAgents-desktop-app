@@ -17,7 +17,7 @@ const phoneWith = (t: TestContext, { permission = "default", subscribed = false 
   };
   const Notification = { permission, requestPermission: async () => { Notification.permission = "granted"; } };
   const globals = {
-    window: { Notification, PushManager: {} }, Notification, document: { addEventListener: () => undefined, removeEventListener: () => undefined },
+    window: Object.assign(new EventTarget(), { Notification, PushManager: {} }), Notification, document: new EventTarget(),
     navigator: { serviceWorker: { ready: Promise.resolve({ pushManager }) } }
   };
   for (const [name, value] of Object.entries(globals)) {

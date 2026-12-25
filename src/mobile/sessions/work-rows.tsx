@@ -3,12 +3,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../shared/mainSessionView";
 import { useNav } from "../app/nav";
+import { Elapsed } from "../chat/message-head";
 import { Button } from "../kit/button";
 import { Dot, ProviderMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
 import type { WorkRow } from "../view/session-items";
 import { lengthOf } from "../view/time";
-import { Elapsed } from "./turn-head";
 import { useStop } from "./use-stop";
 
 const StatusMark = ({ status }: Pick<WorkRow, "status">): JSX.Element => {

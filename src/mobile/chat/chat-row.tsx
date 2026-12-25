@@ -47,8 +47,6 @@ export const ChatRow = memo(({ row, chat, inThread }: ChatRowProps): JSX.Element
   switch (kindOf(row)) {
     case "message":
       return <MessageRow row={row} chat={chat} inThread={inThread} />;
-    case "request":
-      return <CardRow row={row} chat={chat} />;
     case "document":
       return <DocumentNote row={row} chat={chat} />;
     case "accord":

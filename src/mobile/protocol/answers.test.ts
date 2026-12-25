@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runningReplyText } from "../../shared/runningReply";
 import { readAlert, readChatList, readMachineStarts, readMessage, readNewChat, readNotices, readOpResults, readPage } from "./answers";
 
 const AT = "2026-12-25T10:00:00.000Z";
@@ -51,5 +52,5 @@ for (const { name, read, answer, expected } of CASES) test(name, () => assert.de
 test("a running answer without words says so, with words it does not", () => {
   const running = { ...message, status: "pending", participantLabel: "@drew" };
   const read = (content: string) => readPage({ events: [{ ...running, content }] })?.events[0]?.liveStatus;
-  assert.deepEqual([read("@drew is running..."), read("Running..."), read("Half an ans")], [true, true, undefined]);
+  assert.deepEqual([read(runningReplyText("@drew")), read(runningReplyText()), read("Half an ans")], [true, true, undefined]);
 });

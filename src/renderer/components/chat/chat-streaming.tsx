@@ -2,7 +2,8 @@ import { memo, useContext, useMemo } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { formatChatTime } from "./chat-format";
-import { formatWorkedDuration, useStreamingElapsedSeconds } from "./chat-worked-row";
+import { formatWorkedDuration } from "../../../shared/timeWords";
+import { useStreamingElapsedSeconds } from "./chat-worked-row";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import {
   chatActivityEventsForSegment,
