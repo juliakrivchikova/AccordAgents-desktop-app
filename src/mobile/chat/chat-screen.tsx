@@ -24,31 +24,27 @@ import { useOpenChat, type OpenChat } from "./open-chat";
 /** A chat: its head, its messages, and what stands above the keyboard. */
 export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; messageId?: string; compose?: boolean }): JSX.Element => {
   const open = useOpenChat(chatId, messageId);
-  const { chat, rows, page, newest, refresh } = open;
+  const { chat, page, newest, refresh, isKnown } = open;
   const list = useRef<MessageListHandle>(null);
   const title = useRef<HTMLDivElement>(null);
   const hasSessions = chat?.mainSessionParticipantId !== undefined;
   const menu = hasSessions ? "chat-menu" : "members";
   const target = useThreadOf(open, messageId);
-  const failure = newest.state === "failed" && !isUnreached(newest.failure) ? { text: newest.failure.reason, onRetry: refresh } : undefined;
-  if (!chat || (!page && rows.length === 0)) {
-    return (
-      <>
-        <Header title={chat?.title ?? "Chat"} />
-        <Body>{newest.state === "failed" ? <Empty title="This chat could not be opened" note={newest.failure.reason} action={<Button onClick={refresh}>Try again</Button>} /> : <Loading label="Loading chat" />}</Body>
-      </>
-    );
-  }
+  const failure = isKnown && newest.state === "failed" && !isUnreached(newest.failure) ? { text: newest.failure.reason, onRetry: refresh } : undefined;
+  const unread = <Body>{newest.state === "failed" ? <Empty title="This chat could not be opened" note={newest.failure.reason} action={<Button onClick={refresh}>Try again</Button>} /> : <Loading label="Loading chat" />}</Body>;
+  if (!chat) return <><Header title="Chat" />{unread}</>;
   return (
     <ChatNotes chatId={chatId}>
       <Header title={chat.title} detail={page?.archived ? "Archived" : <About chat={chat} />} failure={failure}
         menu={{ anchor: title, layer: menu }}
         tools={<><SendLogButton /><MembersButton chat={chat} /></>} />
-      <Checking on={newest.state === "reading"}>
-        {hasSessions
-          ? <SessionsTimeline chat={chat} messageId={messageId} list={list} />
-          : <ClassicList open={open} chat={chat} landOn={target} list={list} />}
-      </Checking>
+      {!isKnown ? unread : (
+        <Checking on={newest.state === "reading"}>
+          {hasSessions
+            ? <SessionsTimeline chat={chat} messageId={messageId} list={list} />
+            : <ClassicList open={open} chat={chat} landOn={target} list={list} />}
+        </Checking>
+      )}
       <UrgentAlerts chatId={chat.id} />
       <AccordLine chat={chat} />
       <WaitingRequests chat={chat} />
@@ -78,9 +74,8 @@ interface ClassicListProps {
   list: React.Ref<MessageListHandle>;
 }
 
-const ClassicList = ({ open: { rows, earlier, refresh }, chat, landOn, list }: ClassicListProps): JSX.Element => {
-  const items = useMemo(() => chatRowsOf(rows).filter((row) => !row.threadRootId || row.finishedNote), [rows]);
-  if (items.length === 0 && !earlier) return <Body onRefresh={refresh}><Empty title="No messages yet" /></Body>;
+const ClassicList = ({ open: { rows, apart, earlier, refresh }, chat, landOn, list }: ClassicListProps): JSX.Element => {
+  const items = useMemo(() => chatRowsOf(rows, apart).filter((row) => !row.threadRootId), [rows, apart]);
   return <MessageList items={items} keyOf={(row) => row.id} draw={(row) => <ChatRow row={row} chat={chat} />} earlier={earlier} landOn={landOn} onRefresh={refresh} handle={list} />;
 };
 
@@ -89,7 +84,7 @@ const useThreadOf = ({ chat, rows }: OpenChat, messageId: string | undefined): s
   const nav = useNav();
   const { top } = useContext(ScreenContext);
   const chatId = chat?.id;
-  const rootId = chat && !chat.mainSessionParticipantId ? rows.find((row) => row.id === messageId && !row.finishedNote)?.threadRootId : undefined;
+  const rootId = chat && !chat.mainSessionParticipantId ? rows.find((row) => row.id === messageId)?.threadRootId : undefined;
   useEffect(() => {
     if (!chatId || !rootId || !top) return;
     nav.replace({ kind: "chat", chatId });

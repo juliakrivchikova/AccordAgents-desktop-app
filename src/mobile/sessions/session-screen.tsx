@@ -10,7 +10,7 @@ import { ChatNotes } from "../chat/chat-notes";
 import { MessageList, type MessageListHandle } from "../chat/message-list";
 import { Composer } from "../composer/composer";
 import type { Load } from "../data/load";
-import { useStore } from "../data/store";
+import { useLast, useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { Dot, ProviderMark, type Tone } from "../kit/marks";
 import { Empty, Loading } from "../kit/status";
@@ -61,11 +61,11 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
   const title = useRef<HTMLDivElement>(null);
   const list = useRef<MessageListHandle>(null);
   const { opened, list: reading } = useReading(chatId);
-  const session = useStore(phone.sessions, (sessions) => {
+  const session = useLast(useStore(phone.sessions, (sessions) => {
     if (sessions?.chat.id !== chatId) return undefined;
     const member = sessions.members.get(memberId) ?? unknownMember(memberId);
     return { chat: sessions.chat, member, state: sessionState(sessions, member), items: memberItems(sessions, memberId) };
-  });
+  }));
   if (!session || (!opened?.page && !session.member.member)) return <><Header title="Session" /><Body><Unread load={opened?.newest} onRetry={reading.onRefresh} /></Body></>;
   const { chat, member, state, items } = session;
   const isHere = member.member !== undefined;

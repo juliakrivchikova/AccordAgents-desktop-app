@@ -123,10 +123,22 @@ export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; s
       // An answer to the same card that has not gone yet: only the later one counts.
       const replaced = entries.filter((entry) => isOwed(entry) && isKind(entry, "card.answer") && answered.has(entry.payload.cardId))
         .map((entry): QueueEntry => ({ ...entry, status: "superseded" }));
-      const changed = [...replaced, ...written];
+      // A message she takes back from everyone it is for before it has gone does not go, nor does its line about a name in it. Her
+      // Stops go all the same: an attempt whose answer never came may have brought it there.
+      const takenBack = entries.filter((entry) => isOwed(entry) && isKind(entry, "message.created") && isTakenBack(entry, [...entries, ...written])).map((entry) => entry.eventId);
+      const withdrawn = entries.filter((entry) => isOwed(entry) && [entry.eventId, entry.dependsOn].some((id) => id !== undefined && takenBack.includes(id)))
+        .map((entry): QueueEntry => ({ ...entry, status: "superseded" }));
+      const changed = [...replaced, ...withdrawn, ...written];
       await deps.database.write(["outbox"], (transaction) => changed.forEach((entry) => transaction.put("outbox", entry)));
       show(changed);
       send();
     }
   };
+};
+
+/** Not by a Stop of the member itself, which leaves it her messages. */
+const isTakenBack = ({ eventId, hubDelivery }: QueueEntry, entries: readonly QueueEntry[]): boolean => {
+  const stopped = new Set(entries.filter((entry) => isKind(entry, "turn.stop")).filter(({ status, payload }) => status !== "refused" && payload.messageId === eventId && !payload.sendNow && !payload.memberStop)
+    .map(({ payload }) => payload.participantId));
+  return stopped.size > 0 && Boolean(hubDelivery?.targets.every((id) => stopped.has(id)));
 };

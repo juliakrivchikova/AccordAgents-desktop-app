@@ -60,6 +60,13 @@ export function useStore<T, S>(store: ReadableStore<T>, select?: (value: T) => S
   });
 }
 
+/** What was last there. The stores of the open chat say nothing of the one it was opened over, whose screen still stands. */
+export const useLast = <T>(value: T | undefined): T | undefined => {
+  const last = useRef(value);
+  if (value !== undefined) last.current = value;
+  return last.current;
+};
+
 /**
  * `next`, with everything in it that equals its counterpart in `last` being
  * that very object: a row that did not change stays the same row, and is not

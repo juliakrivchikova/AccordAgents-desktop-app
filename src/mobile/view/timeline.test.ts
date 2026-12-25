@@ -3,9 +3,9 @@ import test from "node:test";
 import { hubTurnRunId } from "../../shared/hubOps";
 import type { Member } from "../protocol/chats";
 import type { NewEntry, QueueEntry } from "../queue/entry";
-import { editQueued, sendMessage, sendNow, stopTurn } from "../queue/operations";
+import { sendMessage, sendNow, stopTurn } from "../queue/operations";
 import type { Row } from "./rows";
-import { chatRowsOf, editState, notesOf, type QueueEdit } from "./timeline";
+import { chatRowsOf, notesOf } from "./timeline";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
 const members = ["a", "b"].map((id): Member => ({ id, handle: id, mentionHandle: id, displayName: `@${id}`, roleLabel: "", kind: "claude-code" }));
@@ -16,7 +16,13 @@ const reply = (messageId: string, minute: number, more: Partial<Row> = {}, parti
   row(`to ${messageId}`, minute, { status: "pending", participantId, sourceMessageId: messageId, runId: hubTurnRunId(messageId, participantId), ...more });
 const kept = ([entry]: NewEntry[], status: QueueEntry["status"] = "queued", lastError?: string): QueueEntry =>
   ({ ...entry!, updatedAt: at(9), order: 9, status, attempts: 0, hub: true, ops: 3, ...(lastError ? { lastError } : {}) });
-const notes = (rows: Row[], entries: QueueEntry[] = [], more: Partial<Parameters<typeof notesOf>[0]> = {}) => notesOf({ chat: { members }, rows, entries, now: Date.parse(at(9)), ...more });
+const notes = (rows: Row[], entries: QueueEntry[] = [], more: Partial<Parameters<typeof notesOf>[0]> = {}) => notesOf({ chat: { members }, rows, apart: {}, entries, now: Date.parse(at(9)), ...more });
+
+/** A message of hers as the phone keeps it. */
+const sent = (id: string, minute: number, status: QueueEntry["status"], content = id): Row => {
+  const entry = kept(sendMessage({ id: "c", members }, [], { content }), status);
+  return hers(id, minute, { sending: { ...entry, eventId: id } as Row["sending"], addressees: entry.hubDelivery!.targets });
+};
 
 const BUSY = [hers("q1", 1, { placedAt: at(1) }), reply("q1", 2), hers("q2", 3), reply("q2", 3, { queued: true }), hers("q3", 4), reply("q3", 4, { queued: true })];
 
@@ -24,9 +30,10 @@ const ORDER: Array<{ name: string; rows: Row[]; expected: string[] }> = [
   { name: "an answer being written stands under later ones, and what nobody took under it", rows: [...BUSY, row("later", 5)], expected: ["q1", "later", "to q1", "q2", "q3"] },
   { name: "one message is one row", rows: [row("x", 1), row("x", 1)], expected: ["x"] },
   { name: "hidden messages and compactions have no row", rows: [row("x", 1, { hidden: true }), row("y", 2, { role: "system", compaction: {} as Row["compaction"] }), row("z", 3)], expected: ["z"] },
-  { name: "a turn another member's request waits for keeps its row", rows: [row("ask", 1, { participantId: "b" }), reply("ask", 2, { queued: true })], expected: ["ask", "to ask"] }
+  { name: "a turn another member's request waits for keeps its row", rows: [row("ask", 1, { participantId: "b" }), reply("ask", 2, { queued: true })], expected: ["ask", "to ask"] },
+  { name: "one her server refused waits for nobody: it stays at its moment", rows: [...BUSY.slice(0, 2), sent("no", 2, "refused"), row("later", 5)], expected: ["q1", "no", "later", "to q1"] }
 ];
-for (const { name, rows, expected } of ORDER) test(name, () => assert.deepEqual(chatRowsOf(rows).map(({ id }) => id), expected));
+for (const { name, rows, expected } of ORDER) test(name, () => assert.deepEqual(chatRowsOf(rows, {}).map(({ id }) => id), expected));
 
 test("her queue: who waits for whom, and one button for all of it", () => {
   const found = notes(BUSY);
@@ -65,27 +72,24 @@ const WAITS: Array<{ name: string; rows: Row[]; minute?: number; expected?: stri
   { name: "or its answer is here", rows: [hers("m", 1, asked("requested")), reply("m", 2)] },
   { name: "not for a member that left", rows: [hers("m", 1, asked("requested", ["gone", "b"]))], expected: ["b device"] },
   { name: "one member took it, the other is busy", rows: [hers("q", 0, { addressees: ["b"] }), reply("q", 1, {}, "b"), hers("m", 1, { addressees: ["a", "b"] }), reply("m", 2), { ...reply("m", 2, { queued: true }, "b"), id: "b waits" }], expected: ["b behind"] },
-  { name: "before the server has it, for the phone", rows: [hers("m", 1, { sending: kept(sendMessage({ id: "c", members }, [], { content: "m" })) as Row["sending"] })], expected: ["a unsent"] }
+  { name: "nor before the server has it", rows: [sent("m", 1, "queued", "@a m")] }
 ];
 for (const { name, rows, minute = 9, expected } of WAITS) test(name, () => assert.deepEqual(notes(rows, [], { now: Date.parse(at(minute)) }).m?.waits?.map((wait) => `${wait.member.id} ${wait.at}`), expected));
+
+test("one still on the phone is taken back from everyone it is for, however old it is, and names whom it did not find", () => {
+  const rows = [sent("m", 1, "queued", "@a and @b and @nobody")];
+  const { unsent, unknown } = notes(rows, [rows[0]!.sending!], { now: Date.parse(at(59)) }).m!;
+  assert.deepEqual([unsent, unknown], [[turn("m"), turn("m", "b")], ["nobody"]]);
+});
+
+test("Remove asks every member that has not begun, an edit those it waits for", () => {
+  const rows = [hers("q1", 1, { placedAt: at(1) }), reply("q1", 2), hers("m", 3, { ...asked("requested", ["b"]), addressees: ["a", "b"] }), reply("m", 3, { queued: true })];
+  const { turns, asked: all } = notes(rows).m!.queued!;
+  assert.deepEqual([turns, all], [[turn("m")], [turn("m"), turn("m", "b")]]);
+  assert.equal(notes(rows, [kept(stopTurn("c", turn("m")))]).m?.queued?.isRemoving, false);
+});
 
 test("a note that a member finished is no reply in a thread", () => {
   const inThread = { threadRootId: "root" };
   assert.equal(notes([row("root", 1), row("r1", 2, inThread), row("n", 3, { ...inThread, role: "system", finishedNote: {} as Row["finishedNote"] })]).root?.replies, 1);
 });
-
-const edit: QueueEdit = { editId: "e", messageId: "q2", turns: [turn("q2")], content: "q2" };
-const answered = (states: Record<string, string>, reason?: string): Row[] => BUSY.map((each) => each.id === "q2" ? { ...each, queueEdit: { editId: "e", states, ...(reason ? { reason } : {}) } as Row["queueEdit"] } : each);
-const refusal = (reason: string): QueueEntry[] => [kept(editQueued("c", edit.turns, { editId: "e", action: "hold" }), "refused", reason)];
-const TOO_LATE = { refused: "It was already taken as it was: copy your edit to send it again." };
-const EDITS: Array<{ name: string; edit?: QueueEdit; rows: Row[]; entries?: QueueEntry[]; expected: ReturnType<typeof editState> }> = [
-  { name: "an edit is open while the message waits", rows: BUSY, expected: "open" },
-  { name: "too late once a member has taken it", rows: BUSY.map((each) => each.id === "to q2" ? { ...each, queued: undefined } : each), expected: TOO_LATE },
-  { name: "or says so itself", rows: answered({ a: "refused" }, "This message was already taken."), expected: TOO_LATE },
-  { name: "another reason is the server's own", rows: answered({ a: "refused" }, "Not now."), expected: { refused: "Not now." } },
-  { name: "an older server names what to do", rows: BUSY, entries: refusal("Unknown operation kind."), expected: { refused: "Your server's program is older than this phone's: update it to edit queued messages here." } },
-  { name: "saving goes on until the message says it", edit: { ...edit, saved: "new" }, rows: BUSY, expected: "open" },
-  { name: "a saved one is done", edit: { ...edit, saved: "new" }, rows: answered({ a: "saved" }), expected: "done" },
-  { name: "also when it is told by its words", edit: { ...edit, saved: "new" }, rows: BUSY.map((each) => each.id === "q2" ? { ...each, content: "new" } : each), expected: "done" }
-];
-for (const { name, edit: hersNow = edit, rows, entries = [], expected } of EDITS) test(name, () => assert.deepEqual(editState(hersNow, rows, entries), expected));

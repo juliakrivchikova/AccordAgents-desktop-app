@@ -6,24 +6,32 @@ const AT_END_PX = 8;
 const AWAY_PX = 80;
 /** A message she came for stands so far below the header. */
 const LANDING_PX = 8;
+/** Around what she types in, as kit/typing.ts leaves. */
+const TYPING_PX = 8;
 /** A list that has not moved for so long is at rest. */
 const REST_MS = 120;
 
-/** Where she reads: at the end, or at a row, which stays so far below the upper edge. */
-type Place = { at: "end" } | { at: "row"; row: Element; top: number };
+/**
+ * Where she reads: at the end, or at a row, which stays so far below the upper
+ * edge. `for`: not where she scrolled to, but the message she came for, until
+ * she touches the list, or the one she types in, for as long as she does.
+ */
+type Place = { at: "end" } | { at: "row"; row: HTMLElement; top: number; for?: "landing" | "typing" };
 
 export interface Reading {
   /** After every change of what stands in the list or of its height: puts her back where she reads. */
   keep(): void;
   toEnd(glide?: boolean): void;
-  land(row: Element): void;
+  land(row: HTMLElement): void;
   stop(): void;
 }
 
 /**
  * The one rule of a chat's scrolling. At the end she stays at the end, and only
  * her own scrolling leaves it: a tap does not. Elsewhere the first row she sees
- * stays where it is, whatever comes, goes or grows around it.
+ * stays where it is, whatever comes, goes or grows around it. The one she types
+ * in stands whole above the keyboard, its buttons too; where the room is too low
+ * for that, its field.
  *
  * Nothing is written while a finger or its momentum moves the list: iOS ends a
  * flick at the smallest write (lists/iphone.md). What came above her meanwhile
@@ -31,6 +39,7 @@ export interface Reading {
  */
 export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(isAway: boolean): void; touch(): void }): Reading => {
   let place: Place = { at: "end" };
+  /** The last position the list was seen at. */
   let known = 0;
   let owed = 0;
   let isTouched = false;
@@ -41,7 +50,7 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
   const left = (): number => list.scrollHeight - list.clientHeight - list.scrollTop;
   const write = (by: number): void => { list.scrollTop += by; };
 
-  const firstSeen = (): Element | undefined => {
+  const firstSeen = (): HTMLElement | undefined => {
     const { children } = rows;
     let from = 0;
     let to = children.length;
@@ -50,19 +59,36 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
       if (children[middle]!.getBoundingClientRect().bottom - list.getBoundingClientRect().top > 0) to = middle;
       else from = middle + 1;
     }
-    return children[from];
+    return children[from] as HTMLElement | undefined;
+  };
+  const rowTypedIn = (): HTMLElement | undefined => {
+    const field = typedField();
+    return field && rows.contains(field) ? [...rows.children].find((row): row is HTMLElement => row.contains(field)) : undefined;
   };
   const placeNow = (): Place => {
-    // What she types in stays under her finger, also at the end.
-    const typed = typedField();
-    const row = typed && rows.contains(typed) ? [...rows.children].find((child) => child.contains(typed)) : left() > AT_END_PX ? firstSeen() : undefined;
+    const typed = rowTypedIn();
+    if (typed) return { at: "row", row: typed, top: topOf(typed), for: "typing" };
+    const row = left() > AT_END_PX ? firstSeen() : undefined;
     return row ? { at: "row", row, top: topOf(row) } : { at: "end" };
   };
+  const goalOf = ({ row, top, for: what }: Extract<Place, { at: "row" }>): number => {
+    const field = what === "typing" ? typedField()?.getBoundingClientRect() : undefined;
+    if (!field) return top;
+    const room = list.clientHeight;
+    const above = row.getBoundingClientRect().top;
+    const lowest = field.height + 2 * TYPING_PX <= room ? TYPING_PX - (field.top - above) : room - (field.bottom - above);
+    return Math.min(top, Math.max(room - row.offsetHeight - TYPING_PX, lowest));
+  };
+  const tellAway = (): void => on.away(place.at === "row" && place.for !== "typing" && left() > AWAY_PX);
 
   const keep = (): void => {
-    if (place.at === "row" && !place.row.isConnected) place = placeNow();
-    const by = place.at === "end" ? left() : topOf(place.row) - place.top;
     const isMoving = isTouched || moving !== undefined;
+    if (place.at === "row") {
+      const isOver = !place.row.isConnected || (place.for === "typing" && place.row !== rowTypedIn());
+      // What stood below her may have gone: then she is at the end.
+      if (isOver || (!place.for && !isMoving && left() <= AT_END_PX)) place = placeNow();
+    }
+    const by = place.at === "end" ? left() : topOf(place.row) - goalOf(place);
     if (Math.abs(by) >= 1) {
       if (!isMoving) write(by);
       else if (place.at === "row") {
@@ -71,7 +97,7 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
       }
     }
     if (!isMoving) known = list.scrollTop;
-    on.away(place.at === "row" && left() > AWAY_PX);
+    tellAway();
   };
   const rest = (): void => {
     moving = undefined;
@@ -95,26 +121,26 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
     for (const name of names.split(" ")) list.addEventListener(name, hear, { passive: true, signal: heard.signal });
   };
   listen("scroll", () => {
-    // The echo of a write of ours says nothing of her.
-    if (moving === undefined && Math.abs(list.scrollTop - known) < 1) return;
+    // The echo of a write of ours says nothing of her, nor one that the list's own height brought: the rows may have grown since.
+    const isStill = Math.abs(list.scrollTop - known) < 1;
+    if (isStill && moving === undefined) return;
     move(REST_MS);
-    if (isGliding) return;
+    if (isStill || isGliding) return;
+    known = list.scrollTop;
     place = placeNow();
-    on.away(place.at === "row" && left() > AWAY_PX);
+    tellAway();
   });
   listen("touchstart wheel pointerdown", (event) => {
     if (event.type === "touchstart") isTouched = true;
     isGliding = false;
+    if (place.at === "row" && place.for) place = placeNow();
     on.touch();
   });
   listen("touchend touchcancel", (event) => {
     isTouched = (event as TouchEvent).touches.length > 0;
     if (!isTouched && moving === undefined) rest();
   });
-  listen("focusin", () => { place = placeNow(); });
-  listen("focusout", () => {
-    if (left() <= AWAY_PX) place = { at: "end" };
-  });
+  listen("focusin focusout", () => { place = placeNow(); });
   // Rows also grow without the list being drawn, and the keyboard takes its height.
   const sizes = new ResizeObserver(keep);
   sizes.observe(list);
@@ -134,7 +160,7 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
       }
     },
     land: (row) => {
-      place = { at: "row", row, top: LANDING_PX };
+      place = { at: "row", row, top: LANDING_PX, for: "landing" };
       keep();
     },
     stop: () => {

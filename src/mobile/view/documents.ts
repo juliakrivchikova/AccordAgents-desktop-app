@@ -49,8 +49,8 @@ export const documentsOf = (rows: readonly Row[], closedOnServer: readonly strin
   const closings = rows.flatMap((row) => row.accordClosed ? [{ id: row.id, launchId: row.accordClosed.launchMessageId }] : []);
   const closed = new Set([...closedOnServer, ...closings.map(({ launchId }) => launchId)]);
   const repeated = closings.filter(({ launchId }, index) => closings.findIndex((line) => line.launchId === launchId) !== index);
-  const started = [...launches.map(({ id }) => id), ...notes.flatMap(({ accordLaunchMessageId }) => accordLaunchMessageId ?? [])];
-  const accords = started.flatMap((launchId) => accordOfLaunch(launches, notes, launchId) ?? []);
+  const started = new Set([...launches.map(({ id }) => id), ...notes.flatMap(({ accordLaunchMessageId }) => accordLaunchMessageId ?? [])]);
+  const accords = [...started].flatMap((launchId) => accordOfLaunch(launches, notes, launchId) ?? []);
   // An Accord from before its notes named it keeps them in the chat, and nothing stands for it.
   const newest = notes.some(({ accordLaunchMessageId }) => accordLaunchMessageId) ? dockedAccordFrom(launches, notes) : undefined;
   const apart = [...accordFoldedNoteKeys(notes), ...repeated.map(({ id }) => id), ...waitingAlerts(rows).map(({ id }) => id)];

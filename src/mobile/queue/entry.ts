@@ -69,7 +69,8 @@ export type NewEntry = Act & {
  * One operation of hers, in the shape today's app keeps: that app, after a way
  * back, sends what this one left, and this one what it left. `queued`: the
  * server has not answered yet; `acked`: taken; `refused`: not taken, for good;
- * `superseded`: she answered the same card again before it went.
+ * `superseded`: before it went, she answered the same card again or took the
+ * message back.
  */
 export type QueueEntry = NewEntry & {
   order: number;

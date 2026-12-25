@@ -6,22 +6,30 @@ import type { NewEntry } from "../queue/entry";
 
 const NAMELESS = "This phone does not know which message this answer belongs to, so it could not name it to your server.";
 
-/** Something she does here, from the tap until the phone has kept it. What cannot be kept or named gives its button back and is in the send log. */
-export const useAct = (): { busy: boolean; act: (entries: NewEntry[]) => void } => {
+/** Something she does here, from the tap until the phone has kept it: `act` says whether it has. What cannot be kept or named gives its button back and is in the send log. */
+export const useAct = (): { busy: boolean; act: (entries: readonly NewEntry[]) => Promise<boolean> } => {
   const { queue, sendLog } = usePhone();
   const say = useToast();
   const [busy, setBusy] = useState(false);
-  const refuse = (entries: NewEntry[], reason: string): void => {
+  const refuse = (entries: readonly NewEntry[], reason: string): void => {
     entries.forEach((entry) => sendLog.note(entry, { cause: "phone", reason }));
     say(reason);
   };
-  const act = (entries: NewEntry[]): void => {
+  const act = async (entries: readonly NewEntry[]): Promise<boolean> => {
     const nameless = entries.filter((entry) => entry.kind === "turn.stop" && !entry.payload.messageId);
     const named = entries.filter((entry) => !nameless.includes(entry));
     if (nameless.length > 0) refuse(nameless, NAMELESS);
-    if (named.length === 0) return;
+    if (named.length === 0) return nameless.length === 0;
     setBusy(true);
-    queue.add(named).catch((error: unknown) => refuse(named, failureOf(error).reason)).finally(() => setBusy(false));
+    try {
+      await queue.add(named);
+      return true;
+    } catch (error) {
+      refuse(named, failureOf(error).reason);
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
   return { busy, act };
 };

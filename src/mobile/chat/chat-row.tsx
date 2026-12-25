@@ -1,14 +1,15 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { AlertRow } from "../alerts/alert-row";
 import { FinishedNote } from "../alerts/finished-note";
-import { useNav } from "../app/nav";
+import { useNav, usePhone } from "../app/nav";
 import { CardRow } from "../cards/card-row";
+import { useStore } from "../data/store";
 import { AccordRow } from "../documents/accord-line";
 import { DocumentNote } from "../documents/document-note";
 import type { Chat } from "../protocol/chats";
 import { kindOf } from "../view/kind";
 import type { Row } from "../view/rows";
-import { useNote, useQueueEdit } from "./chat-notes";
+import { useNote } from "./chat-notes";
 import { Message } from "./message";
 import { QueuedMessage, QueueEditor } from "./queued-message";
 import { UnderRow } from "./row-notes";
@@ -24,9 +25,11 @@ interface ChatRowProps {
 const MessageRow = ({ row, chat, inThread }: ChatRowProps): JSX.Element => {
   const nav = useNav();
   const note = useNote(row.id);
-  const { edit } = useQueueEdit(row.id);
+  const edit = useStore(usePhone().queueEdit, (open) => open?.messageId === row.id ? open : undefined);
+  // Here, so that they still stand open after an edit in between.
+  const [hasActs, setActs] = useState(false);
   if (edit) return <QueueEditor key={edit.editId} edit={edit} chat={chat} />;
-  if (note?.queued) return <QueuedMessage row={row} chat={chat} queued={note.queued} />;
+  if (note?.queued) return <QueuedMessage row={row} chat={chat} queued={note.queued} unknown={note.unknown} isOpen={hasActs} onToggle={() => setActs(!hasActs)} />;
   const isClassic = !chat.mainSessionParticipantId;
   const hasThread = isClassic && !inThread && row.role !== "system" && row.status !== "pending" && !row.sending;
   const open = hasThread ? (): void => nav.go({ kind: "thread", chatId: chat.id, rootId: row.threadRootId ?? row.id }) : undefined;
