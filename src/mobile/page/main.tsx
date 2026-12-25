@@ -5,12 +5,11 @@ import { App } from "../app/app";
 import { createNav } from "../app/history";
 import { homeOf } from "../app/places";
 import { useStore } from "../data/store";
-import { Button } from "../kit/button";
-import { Empty } from "../kit/status";
+import { registerWorker } from "../data/worker";
 import { createEntrance } from "../pairing/entrance";
 import { takeInvite } from "../pairing/invite";
 import { phoneNameFrom } from "../pairing/pair";
-import { PairingScreen } from "../pairing/pairing-screen";
+import { DidNotOpen, PairingScreen } from "../pairing/pairing-screen";
 import { ALL_STORES, openDatabase } from "../storage/database";
 import { openLocalStore } from "../storage/local";
 import { readPairing } from "../storage/pairing";
@@ -28,14 +27,15 @@ window.addEventListener("vite:preloadError", (event) => {
   location.reload();
 });
 
-navigator.serviceWorker.register("service-worker.js")
+registerWorker()
   .catch((error: unknown) => console.warn("The app will not open without a connection, and no push will come.", error));
 
 const openPage = async (): Promise<() => JSX.Element> => {
   // Before anything reads the address, or another program sees it.
   const invite = takeInvite(window);
   const local = openLocalStore(localStorage);
-  const nav = createNav(window, homeOf(readPairing(local)));
+  const pairing = readPairing(local);
+  const nav = createNav(window, homeOf(pairing), pairing?.pairedAt);
   const entrance = createEntrance({ database: openDatabase(indexedDB, ALL_STORES), local, nav, phoneName: phoneNameFrom(navigator.userAgent) });
   await entrance.start(invite);
   return () => {
@@ -52,6 +52,6 @@ openPage().then(
   (Page) => root.render(<StrictMode><Page /></StrictMode>),
   (error: unknown) => {
     console.error("The phone's own storage did not open.", error);
-    root.render(<Empty title="AccordAgents did not open" note="This phone did not let it read its storage." action={<Button onClick={() => location.reload()}>Try again</Button>} />);
+    root.render(<DidNotOpen />);
   }
 );

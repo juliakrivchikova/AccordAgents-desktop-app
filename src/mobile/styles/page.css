@@ -38,6 +38,8 @@ body {
 .phone-screen {
   position: absolute;
   inset: 0;
+  /* What it lifts over its own parts stays below a sheet. */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   background: var(--ui-bg);

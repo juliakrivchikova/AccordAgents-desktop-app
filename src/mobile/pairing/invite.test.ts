@@ -20,7 +20,7 @@ const LINKS: Array<{ name: string; link: string; invite?: typeof HERS }> = [
 
 for (const { name, link, invite } of LINKS) test(`${name} is ${invite ? "read" : "refused"}`, () => {
   const read = readInvite(link);
-  if (invite) assert.deepEqual(read, invite);
+  if (invite) assert.deepEqual(read, { ...invite, link });
   else assert.ok("problem" in read);
 });
 
@@ -31,6 +31,6 @@ test("the code leaves the address, and what else it says stays", () => {
     const invite = takeInvite({ location: { href }, history } as unknown as Window);
     return { address, invite };
   };
-  assert.deepEqual(addressAfter(code("https://hers.example")), { address: APP, invite: HERS });
+  assert.deepEqual(addressAfter(code("https://hers.example")), { address: APP, invite: { ...HERS, link: code("https://hers.example") } });
   assert.deepEqual(addressAfter(`${APP}?rid=r&route=m&cap=c&open=chat-1#k=secret`), { address: `${APP}?open=chat-1`, invite: undefined });
 });

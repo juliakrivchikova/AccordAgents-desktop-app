@@ -20,8 +20,8 @@ export interface Nav {
   replace(place: Place): void;
   /** As a start does: the root, then these over it. A tab names its own root. */
   open(places: readonly Place[], root?: Place): void;
-  /** A phone that was paired just now begins here, and this is its root from now on. */
-  startFrom(root: Place): void;
+  /** A phone that was paired just now begins here, and this is its root from now on. `pairedAt` names the pairing: no entry of another one opens a place again. */
+  startFrom(root: Place, pairedAt: string | undefined): void;
 }
 
 const depthOf = ({ places, layers }: Where): number => places.length + layers.length;
@@ -39,9 +39,9 @@ const sharedDepth = (one: Where, other: Where): number => {
 const from = (root: Place, places: readonly Place[]): Where =>
   ({ places: places[0] && placeKey(places[0]) === placeKey(root) ? places : [root, ...places], layers: [] });
 
-const whereIn = (state: unknown): Where | undefined => {
-  const where = (state as { where?: Where } | null)?.where;
-  return where?.places?.length ? where : undefined;
+const whereIn = (state: unknown, pairedAt: string | undefined): Where | undefined => {
+  const kept = state as { where?: Where; pairedAt?: string } | null;
+  return kept?.where?.places?.length && kept.pairedAt === pairedAt ? kept.where : undefined;
 };
 
 /**
@@ -53,16 +53,17 @@ const whereIn = (state: unknown): Where | undefined => {
  * The screen changes at once and the browser's entries follow: `history.go`
  * answers later, and a tap must not wait for it.
  */
-export const createNav = (browser: Window, firstRoot: Place): Nav => {
+export const createNav = (browser: Window, firstRoot: Place, firstPairedAt?: string): Nav => {
   let root = firstRoot;
+  let pairedAt = firstPairedAt;
   const start = readStart(browser.location.href);
-  const restored = start.places ? undefined : whereIn(browser.history.state);
+  const restored = start.places ? undefined : whereIn(browser.history.state, pairedAt);
   const where = createStore<Shown>({ ...restored ?? from(root, start.places ?? []), still: false });
   let entry = restored ?? upTo(where.get(), 1);
   let travelling = false;
 
   const write = (how: "pushState" | "replaceState", next: Where): void => {
-    browser.history[how]({ where: next }, "");
+    browser.history[how]({ where: next, pairedAt }, "");
     entry = next;
   };
 
@@ -88,18 +89,20 @@ export const createNav = (browser: Window, firstRoot: Place): Nav => {
   };
 
   browser.addEventListener("popstate", (event) => {
-    const reached = whereIn(event.state);
-    if (!reached) return;
-    entry = reached;
+    if (!event.state) return;
+    const reached = whereIn(event.state, pairedAt);
+    if (reached) entry = reached;
+    // Of a pairing that is no more: its chats are on another server.
+    else write("replaceState", from(root, []));
     if (travelling) {
       travelling = false;
       settle();
       return;
     }
-    where.set(keepSame(where.get(), { ...reached, still: event.hasUAVisualTransition }));
+    where.set(keepSame(where.get(), { ...entry, still: event.hasUAVisualTransition }));
   });
 
-  browser.history.replaceState({ where: entry }, "", start.address);
+  browser.history.replaceState({ where: entry, pairedAt }, "", start.address);
   settle();
 
   const present = (): Where => where.get();
@@ -114,8 +117,9 @@ export const createNav = (browser: Window, firstRoot: Place): Nav => {
     close: () => move({ places: present().places, layers: [] }),
     replace: (place) => move({ places: [...present().places.slice(0, -1), place], layers: [] }),
     open: (places, at = root) => move(from(at, places)),
-    startFrom: (place) => {
+    startFrom: (place, since) => {
       root = place;
+      pairedAt = since;
       move(from(root, []));
     }
   };

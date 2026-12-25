@@ -1,11 +1,12 @@
 import { QrCodeIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { Body } from "../app/screen";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { Field } from "../kit/field";
 import { Logo } from "../kit/marks";
-import { StatusLine } from "../kit/status";
+import { Empty, StatusLine } from "../kit/status";
 import { serverName } from "../storage/pairing";
 import type { Entrance, EntranceState } from "./entrance";
 import { Scanner } from "./scanner";
@@ -14,10 +15,11 @@ type At<K extends EntranceState["at"]> = Extract<EntranceState, { at: K }>;
 
 const focused = (heading: HTMLElement | null): void => heading?.focus({ preventScroll: true });
 
-const Card = ({ title, children }: { title: string; children: ReactNode }): JSX.Element => (
+/** `typing`: has a field, for which the few lines over the keyboard are. */
+const Card = ({ title, typing = false, children }: { title: string; typing?: boolean; children: ReactNode }): JSX.Element => (
   <Body>
-    <div className="m-auto grid w-full max-w-100 gap-4 px-6 py-10 compact:py-4">
-      <Logo size={40} />
+    <div className={cn("m-auto grid w-full max-w-100 gap-4 px-6 py-10 compact:py-4", typing && "keyboard:py-4")}>
+      <span className={cn("contents", typing && "keyboard:hidden")}><Logo size={40} /></span>
       <h1 ref={focused} tabIndex={-1} className="text-page outline-none">{title}</h1>
       {children}
     </div>
@@ -28,8 +30,8 @@ const Text = ({ children }: { children: ReactNode }): JSX.Element => <p classNam
 
 const Host = ({ of }: { of: { hubUrl: string } }): JSX.Element => <strong dir="ltr" className="font-semibold text-ui-text">{new URL(of.hubUrl).host}</strong>;
 
-const PairingForm = ({ entrance, note, error }: { entrance: Entrance } & Omit<At<"form">, "at">): JSX.Element => {
-  const [link, setLink] = useState("");
+const PairingForm = ({ entrance, form: { note, link: tried = "", error } }: { entrance: Entrance; form: At<"form"> }): JSX.Element => {
+  const [link, setLink] = useState(tried);
   const [scanning, setScanning] = useState(false);
   const [scanFailed, setScanFailed] = useState<string>();
   const read = (text: string): void => {
@@ -45,16 +47,16 @@ const PairingForm = ({ entrance, note, error }: { entrance: Entrance } & Omit<At
     setScanning(true);
   };
   return (
-    <Card title={note ? "Pair this phone again" : "Pair this phone"}>
+    <Card title={note ? "Pair this phone again" : "Pair this phone"} typing>
       {note && <p role="alert" className="text-body">{note}</p>}
       {scanning
         ? <Scanner onRead={read} onFailed={(reason) => { setScanning(false); setScanFailed(reason); }} />
-        : <Text>Scan the code from your computer (Settings → Device Pairing) to connect this phone. An installed app has its own storage, so it pairs separately from the browser.</Text>}
+        : <div className="keyboard:hidden"><Text>Scan the code from your computer (Settings → Device Pairing) to connect this phone. An installed app has its own storage, so it pairs separately from the browser.</Text></div>}
       {scanning
         ? <Button onClick={() => setScanning(false)}>Cancel</Button>
         : <Button onClick={scan}><QrCodeIcon />{scanFailed ? "Scan again" : "Scan QR code"}</Button>}
       {scanFailed && <StatusLine tone="danger">{scanFailed}</StatusLine>}
-      <Field label="Pairing link" kind="link" value={link} onChange={(text) => { setScanning(false); setLink(text); }} onEnter={() => read(link)} error={scanFailed ? undefined : error} />
+      <Field label="Pairing link" kind="link" value={link} onChange={(text) => { setScanning(false); setLink(text); }} onEnter={() => read(link)} error={!scanFailed && link === tried ? error : undefined} />
       <Button variant="primary" onClick={() => read(link)}>Pair this device</Button>
     </Card>
   );
@@ -89,6 +91,11 @@ const Question = ({ entrance, asked: { invite, current, working } }: { entrance:
   );
 };
 
+/** This phone did not let the app read what it keeps there. */
+export const DidNotOpen = (): JSX.Element => (
+  <Empty title="AccordAgents did not open" note="This phone did not let it read its storage." action={<Button onClick={() => location.reload()}>Try again</Button>} />
+);
+
 /** Stands in place of the app while this phone is not paired, and while a code asks to pair it. */
 export const PairingScreen = ({ entrance }: { entrance: Entrance }): JSX.Element | null => {
   const now = useStore(entrance.state);
@@ -96,16 +103,21 @@ export const PairingScreen = ({ entrance }: { entrance: Entrance }): JSX.Element
     case "app":
       return null;
     case "form":
-      return <PairingForm entrance={entrance} note={now.note} error={now.error} />;
+      return <PairingForm entrance={entrance} form={now} />;
     case "question":
       return <Question entrance={entrance} asked={now} />;
     case "failed":
       return (
         <Card title="This phone was not paired">
           <p role="alert" className="text-body">{now.reason}</p>
-          <Text>It is still paired with your server at <Host of={now.current} />, and its chats stay as they were.</Text>
-          <Button onClick={() => void entrance.dismiss()}>Back to chats</Button>
+          {now.current && <Text>It is still paired with your server at <Host of={now.current} />, and its chats stay as they were.</Text>}
+          <div className="grid gap-2">
+            {now.again && <Button variant="primary" onClick={() => void entrance.pair()}>Try again</Button>}
+            <Button onClick={() => void entrance.dismiss()}>Back to chats</Button>
+          </div>
         </Card>
       );
+    case "broken":
+      return <DidNotOpen />;
   }
 };

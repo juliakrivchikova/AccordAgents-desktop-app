@@ -26,13 +26,20 @@ export const createServer = (options: {
   fetch?: typeof fetch;
   /** Told at the first request that shows it, whoever asked: only a new pairing helps this phone. */
   onLost?: (failure: Failure) => void;
+  /** The phone was closed: what is answered from then on reaches nothing, or it would land among what the next pairing keeps. */
+  isOver?: () => boolean;
 }) => {
   const client = createHubDeviceClient({ hubUrl: options.hubUrl, identity: options.identity, fetchImpl: options.fetch });
 
-  const heard = <T>(answer: Promise<T>): Promise<T> => answer.catch((error: unknown) => {
-    const failure = failureOf(error);
-    if (needsPairing(failure)) options.onLost?.(failure);
-    throw error;
+  const heard = <T>(answer: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+    const unlessOver = <A>(tell: (said: A) => void) => (said: A): void => {
+      if (!options.isOver?.()) tell(said);
+    };
+    answer.then(unlessOver(resolve), unlessOver((error: unknown) => {
+      const failure = failureOf(error);
+      if (needsPairing(failure)) options.onLost?.(failure);
+      reject(error);
+    }));
   });
 
   const checked = <T>(read: Reader<T>, answer: unknown): T => {
@@ -45,7 +52,7 @@ export const createServer = (options: {
   const post = async <T>(read: Reader<T>, path: string, body: unknown): Promise<T> => checked(read, await heard(client.postJson<unknown>(path, body)));
   const alert = async (request: HubAlertRequest): Promise<unknown> => {
     const answer = await post(readAlert, HUB_ALERTS_PATH, request);
-    if ("refused" in answer) throw new AnswerError(answer.refused);
+    if ("refused" in answer) throw new AnswerError(answer.refused, answer.code);
     return answer.value;
   };
 
@@ -86,7 +93,7 @@ export const createServer = (options: {
     /** The number her alert calls come from. */
     alertCallFrom: async () => checked(readCallFrom, await alert({ action: "phone.call-from" })),
     health: () => client.health(),
-    pushKey: () => client.vapidKey(),
+    pushKey: () => heard(client.vapidKey()),
     subscribeToPush: (subscription: PushSubscriptionJSON) => heard(client.registerPushSubscription(subscription)),
     /** Only the queue sends operations and bytes: everything she does goes through it. */
     sendOps: async (ops: HubOp[]) => checked(readOpResults, await heard(client.postOps(ops))),

@@ -1,14 +1,16 @@
+import { useContext, useEffect } from "react";
 import { Bar } from "../app/bar";
-import { usePhone } from "../app/nav";
+import { ScreenContext, useNav, usePhone } from "../app/nav";
 import { Body, Header } from "../app/screen";
 import type { AlertsState, MessageAlerts } from "../data/message-alerts";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { Row } from "../kit/row";
+import { isOwed } from "../queue/entry";
 import { AlertCalls } from "./alert-calls";
 import { Machines } from "./machines";
-import { SendLogLayer, useOpenSendLog } from "./send-log";
-import { thingsHaveNotArrived, thingsOwed, timeOfTry } from "./send-log-words";
+import { SendLogLayer } from "./send-log";
+import { timeOfTry, whatArrived } from "./send-log-words";
 import { SettingsGroup } from "./settings-group";
 
 const PairingRow = (): JSX.Element => {
@@ -21,36 +23,47 @@ const PairingRow = (): JSX.Element => {
 };
 
 const SendLogRow = (): JSX.Element => {
+  const nav = useNav();
   const { queue, sendLog } = usePhone();
-  const openLog = useOpenSendLog();
-  const owed = useStore(queue.state, ({ entries }) => thingsOwed(entries));
-  const last = useStore(sendLog.failures, ([newest]) => newest?.at);
-  const note = owed > 0 ? `${thingsHaveNotArrived(owed)}; it is tried again while the app is open.`
-    : last ? `Everything you sent has reached your server. Last failed try ${timeOfTry(last)}.`
-    : "Nothing failed to send.";
-  return <Row title="Send log" note={note} action={<Button className="me-2" onClick={openLog}>View</Button>} />;
+  const { entries } = useStore(queue.state);
+  const failures = useStore(sendLog.failures);
+  const last = failures.reduce((latest, { at }) => at > latest ? at : latest, "");
+  const note = failures.length === 0 && entries.every((entry) => !isOwed(entry)) ? "Nothing failed to send." : `${whatArrived(entries, failures)}${last ? ` Last failed try ${timeOfTry(last)}.` : ""}`;
+  return <Row title="Send log" note={note} action={<Button className="me-2" onClick={() => nav.show({ name: "send-log" })}>View</Button>} />;
 };
 
-const alertsWords = (state: AlertsState): string => {
-  switch (state.is) {
+const alertsWords = ({ is, renewal }: AlertsState): string => {
+  const failed = typeof renewal === "object" ? renewal.reason : undefined;
+  switch (is) {
     case "off":
-      return "When a member replies or needs you.";
+    case "turning-on":
+      if (failed) return `Not on yet. ${failed}`;
+      return is === "off" ? "When a member replies or needs you." : "Turning on message alerts…";
     case "denied":
       return "Off. Turn them on for AccordAgents in your phone's settings, under Notifications.";
     case "unsupported":
     case "refused":
       return "Not available in this browser. Messages still arrive when you open the app.";
     case "on":
-      if (state.renewal === "running") return "Reconnecting this phone to alerts…";
-      if (state.renewal === "done") return "On, and reconnected to this phone just now.";
-      return state.renewal ? `On, but reconnecting did not go through. ${state.renewal.reason}` : "On. You hear about replies and questions while the app is closed.";
+      if (renewal === "running") return "Reconnecting this phone to alerts…";
+      if (renewal === "done") return "On, and reconnected to this phone just now.";
+      return failed ? `On, but reconnecting did not go through. ${failed}` : "On. You hear about replies and questions while the app is closed.";
   }
 };
 
-const alertsAction = (state: AlertsState, alerts: MessageAlerts): JSX.Element | undefined => {
-  if (state.is === "off") return <Button className="me-2" onClick={() => void alerts.turnOn()}>Turn on</Button>;
-  if (state.is === "on") return <Button className="me-2" busy={state.renewal === "running"} onClick={() => void alerts.reconnect()}>Reconnect</Button>;
-  return undefined;
+const alertsAction = ({ is, renewal }: AlertsState, alerts: MessageAlerts): JSX.Element | undefined => {
+  const failed = typeof renewal === "object";
+  switch (is) {
+    case "off":
+    case "turning-on":
+      return <Button className="me-2" busy={is === "turning-on" && !failed} onClick={() => void alerts.turnOn()}>{failed ? "Try again" : "Turn on"}</Button>;
+    case "on":
+      return <Button className="me-2" busy={renewal === "running"} onClick={alerts.reconnect}>Reconnect</Button>;
+    case "denied":
+    case "unsupported":
+    case "refused":
+      return undefined;
+  }
 };
 
 const AlertsSetting = (): JSX.Element => {
@@ -61,7 +74,12 @@ const AlertsSetting = (): JSX.Element => {
 
 /** What this phone can change about itself, and nothing more: everything else is set on the computer. */
 export const SettingsScreen = (): JSX.Element => {
-  const { pairing } = usePhone();
+  const { account } = usePhone();
+  const { top } = useContext(ScreenContext);
+  const { machines = [], callFrom } = useStore(account.state) ?? {};
+  useEffect(() => {
+    if (top) account.read();
+  }, [account, top]);
   return (
     <>
       <Header title="Settings" />
@@ -73,10 +91,9 @@ export const SettingsScreen = (): JSX.Element => {
           </SettingsGroup>
           <SettingsGroup label="Notifications">
             <AlertsSetting />
-            <AlertCalls />
+            {callFrom && <AlertCalls number={callFrom} />}
           </SettingsGroup>
-          {/* A phone paired for one chat asks for nothing of the whole account. */}
-          {pairing.scope.scope === "device" && <Machines />}
+          <Machines machines={machines} />
         </div>
       </Body>
       <Bar current="settings" />

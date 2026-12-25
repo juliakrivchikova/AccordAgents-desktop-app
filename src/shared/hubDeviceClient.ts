@@ -209,7 +209,7 @@ export async function enrollHubPhone(options: {
     enrolledAt: new Date().toISOString()
   };
   const signature = bytesToBase64(await sign(options.identity, hubPhoneEnrollmentSigningText(enrollment)));
-  const response = await reach(options.fetchImpl ?? fetch, `${trimmed(options.hubUrl)}/v1/phone/enroll`, {
+  const response = await reach(options.fetchImpl ?? fetch, `${withoutEndSlashes(options.hubUrl)}/v1/phone/enroll`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token: options.token, enrollment, signature }),
@@ -220,8 +220,11 @@ export async function enrollHubPhone(options: {
   return JSON.parse(text) as HubPhoneEnrollResponse;
 }
 
-function trimmed(url: string): string {
-  return url.replace(/\/+$/, "");
+/** An address without the slashes at its end. Not by an expression: a run of slashes in the middle of a hostile link would hold the phone for seconds. */
+export function withoutEndSlashes(url: string): string {
+  let end = url.length;
+  while (url[end - 1] === "/") end -= 1;
+  return url.slice(0, end);
 }
 
 async function reach(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
@@ -240,7 +243,7 @@ export function createHubDeviceClient(options: {
   identity: () => Promise<Pick<HubDeviceIdentity, "deviceId"> & HubSigningKey>;
   fetchImpl?: typeof fetch;
 }) {
-  const base = trimmed(options.hubUrl);
+  const base = withoutEndSlashes(options.hubUrl);
   const fetchImpl = (): typeof fetch => options.fetchImpl ?? fetch.bind(globalThis);
 
   async function request(method: string, pathWithQuery: string, body?: Uint8Array | string, init: { timeoutMs?: number; contentType?: string } = {}): Promise<Response> {
