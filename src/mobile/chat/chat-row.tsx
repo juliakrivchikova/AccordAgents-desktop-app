@@ -12,7 +12,7 @@ import { Message } from "./message";
 export const ChatRow = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
   switch (kindOf(row)) {
     case "message":
-      return <Message row={row} chat={chat} attributed={!chat.mainSessionParticipantId} />;
+      return <><Message row={row} chat={chat} attributed={!chat.mainSessionParticipantId} /><CardRow row={row} chat={chat} /></>;
     case "request":
       return <CardRow row={row} chat={chat} />;
     case "document":

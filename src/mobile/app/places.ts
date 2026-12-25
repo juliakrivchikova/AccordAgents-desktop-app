@@ -25,7 +25,7 @@ export type LayerName =
   | "model-picker"
   | "picture"
   | "project"
-  | "request"
+  | "request-words"
   | "requests"
   | "send-log";
 

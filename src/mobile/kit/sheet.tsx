@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./button";
 import { Scrim, useOverlay, useOverlayMotion } from "./overlay";
@@ -8,6 +8,9 @@ import { isAtTop, pullTo, useDownDrag } from "./touch";
 const CLOSE_PX = 64;
 /** So many lines of the content are always to be seen: below that the title scrolls with it. */
 const LEAST_LINES = 4;
+
+/** How far each step of a sheet was scrolled. */
+export type Reading = MutableRefObject<number[]>;
 
 interface SheetProps {
   title: ReactNode;
@@ -20,6 +23,8 @@ interface SheetProps {
   footer?: ReactNode;
   /** As tall as the screen allows from the start: a plan. */
   fill?: boolean;
+  /** Kept by who opens it, to be found where it was read after it was closed. */
+  reading?: Reading;
 }
 
 /**
@@ -50,24 +55,25 @@ const useTight = (hasFooter: boolean, body: RefObject<HTMLElement>) => {
 };
 
 /** Each step of a sheet begins at its title; Back to an earlier one finds it where it was read. */
-const useSteps = (step: number) => {
+const useSteps = (step: number, reading: Reading | undefined) => {
   const title = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const read = useRef<number[]>([]);
+  const own = useRef<number[]>([]);
+  const read = reading ?? own;
   useLayoutEffect(() => {
     const scroller = body.current!;
     scroller.scrollTop = read.current[step] ?? 0;
     read.current.length = step;
     if (!scroller.contains(document.activeElement)) title.current?.focus({ preventScroll: true });
-  }, [step]);
+  }, [read, step]);
   return { title, body, keep: (): void => { read.current[step] = body.current!.scrollTop; } };
 };
 
 /** A decision, a picker or a short look at the thing on the screen. Stands in a <Layer>. */
-export const Sheet = ({ title, children, start, tools, footer, fill = false }: SheetProps): JSX.Element => {
+export const Sheet = ({ title, children, start, tools, footer, fill = false, reading }: SheetProps): JSX.Element => {
   const { open, panel, step, onClose, onBack } = useOverlay();
   const motion = useOverlayMotion();
-  const { title: heading, body, keep } = useSteps(step);
+  const { title: heading, body, keep } = useSteps(step, reading);
   const { head, foot, tight } = useTight(Boolean(footer), body);
   const onScroll = (): void => {
     keep();

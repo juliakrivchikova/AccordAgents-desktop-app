@@ -1,3 +1,4 @@
+import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { Failure } from "../protocol/failures";
 import { createServer, type Server } from "../protocol/server";
@@ -8,7 +9,7 @@ import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, serverName, signingIdentity } from "../storage/pairing";
 import { withClosedAlerts } from "../view/alerts";
-import { openCards } from "../view/cards";
+import { answerTo, cardsOf, openCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
@@ -19,6 +20,7 @@ import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
 import { createFolds, type Folds } from "./folds";
 import { createLive, type Live } from "./live";
+import { createMachineStarts, type MachineStarts } from "./machine-starts";
 import { createMessageAlerts, type MessageAlerts } from "./message-alerts";
 import { createPictures, type Pictures } from "./pictures";
 import { createServerData, type ServerData } from "./server";
@@ -42,6 +44,9 @@ export interface Phone {
   alerts: Alerts;
   /** Its main session, the other members and their tasks, as those messages and her open cards tell of them. Undefined for a chat without a main session. */
   sessions: ReadableStore<Sessions | undefined>;
+  /** Its cards: those that ask her, those that wait to be applied, and the records of used ones. */
+  cards: ReadableStore<readonly Card[]>;
+  machineStarts: Omit<MachineStarts, "start">;
   folds: Folds;
   live: Live;
   /** False while nothing the phone tries reaches the server. */
@@ -118,16 +123,27 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries()), alerts.closed.get());
   });
   const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
-  const sessions = derive([chat, rows, documents, data.opened, queue.state], () => {
-    const open = chat.get();
-    return open && sessionsOf(open, rows.get(), openCards(data.opened.get()[open.id]?.page?.cards ?? [], entries()), documents.get().apart);
+  const cards = derive([data.openId, data.opened, data.list], () => {
+    const id = data.openId.get() ?? "";
+    return cardsOf(id, data.list.get(), data.opened.get()[id]?.page);
   });
+  const sessions = derive([chat, rows, documents, cards, queue.state], () => {
+    const open = chat.get();
+    return open && sessionsOf(open, rows.get(), openCards(cards.get(), entries()), documents.get().apart);
+  });
+  const machineStarts = createMachineStarts({ server, isVisible });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
   const messageAlerts = createMessageAlerts(server);
 
   await Promise.all([queue.load(), sendLog.load(), drafts.load(), unread.adoptWorkers()]);
   const stops = [keepWayBack({ local, deviceId: pairing.deviceId, list: data.list, queue: queue.state }), live.start(), sync.start(), messageAlerts.start(), data.stop, queue.stop];
+  // What she typed for a card that has ended goes, but not while the answer she gave with it is remembered: refused, it comes back with it.
+  stops.push(cards.subscribe(() => {
+    for (const { id, status } of cards.get()) if (status === "answered" && drafts.all.get()[`card:${id}`] && !answerTo(id, entries())) drafts.clear(`card:${id}`);
+  }));
+  // Only a phone paired for everything is asked about machines.
+  if (pairing.scope.scope === "device") stops.push(machineStarts.start());
   return {
     pairing,
     server,
@@ -138,6 +154,8 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     documents,
     sessions,
     alerts,
+    cards,
+    machineStarts,
     folds: createFolds(local),
     live,
     connected: sync.connected,
