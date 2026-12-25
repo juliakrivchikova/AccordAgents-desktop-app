@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { homeScreen } from "./phone-driver/lockScreen.mjs";
 import { eventually, member, minutesAgo, toNewChat, withPhone } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
@@ -248,7 +249,6 @@ test("MACHINE-1: a machine's start waits for her yes on New chat, says where it 
     await phone.relaunch();
     await toNewChat(phone);
     const card = await startCard(phone);
-    if (false) assert.match(card.who, /^cloud-box .*Remote VM$/);
     assert.match(card.says, new RegExp(`Confirm the start of “cloud-box”\\? The disk opens only after confirmation\\. Remote VM\\. Requested at ${TIME} from ::1\\. From a new network \\(last time 127\\.0\\.0\\.1\\)`));
     assert.deepEqual(card.answers.map(({ label, about }) => [label, about]), [["Confirm the start", undefined], ["Remove machine…", "Erases its disk. The server stops releasing its key."]]);
 
@@ -256,7 +256,7 @@ test("MACHINE-1: a machine's start waits for her yes on New chat, says where it 
     await hub.composed.server.noteInstance("i-1");
     await hub.composed.server.noteInstance(undefined);
     await phone.cards.pick(START, "Confirm the start");
-    await eventually(async () => assert.equal((await phone.cards.read(START)).why, `${"Your server answered 423: "}The server waits for its owner's computer before it releases disk keys.`));
+    await eventually(async () => assert.equal((await phone.cards.read(START)).why, "Your server answered 423: The server waits for its owner's computer before it releases disk keys."));
     await hub.call("PUT", "/v1/roster", { devices: [{ deviceId: hub.owner.originId, publicKeyDerBase64: hub.owner.publicKeyDerBase64, role: "desktop", name: "Mac" }, box.device] });
     assert.equal((await box.asksToStart(fromElsewhere)).state, "waiting-owner", "a refused yes starts nothing");
     await phone.cards.pick(START, "Confirm the start");
@@ -319,21 +319,34 @@ test("MACHINE-2: over a chat a machine's start stands after the chat's own cards
   });
 });
 
-test("MACHINE-3: a tapped notification of a machine's start shows its card over the open chat, or on New chat where none is open", () => {
+test("MACHINE-3: a tapped notification of a machine's start shows its card over the open chat, or on New chat where none is open or the app was closed", () => {
   const box = machine("cloud-box");
   return withPhone({
+    ...homeScreen(),
     hub: { rosterDevices: [box.device] },
     seed: (hub) => hub.createChat("work", { title: "Work", participants: [DREW] })
   }, async ({ phone, hub }) => {
+    const opensIt = async (screen) => {
+      await phone.shows(screen);
+      await eventually(async () => {
+        const opened = await phone.cards.opened();
+        assert.deepEqual([opened?.title, opened && labels(opened)], ["Confirm the start of “cloud-box”?", ["Confirm the start", "Remove machine…"]], "the tap itself opens the card");
+      });
+    };
     await box.bringKey(hub.base);
+    await phone.closeApp();
     await box.asksToStart(hub.base);
+    await phone.lockScreen.ring();
+    await phone.lockScreen.tap(START);
+    await opensIt("new chat");
     await phone.goToChats();
     await phone.machines.tapNotification();
-    await phone.shows("new chat");
+    await opensIt("new chat");
     await startCard(phone);
     await phone.openChat("Work");
     await startCard(phone);
     await phone.machines.tapNotification();
+    await opensIt("chat");
     await eventually(async () => assert.deepEqual([await phone.screen(), (await phone.cards.waiting()).length], ["chat", 1]));
     await phone.cards.pick(START, "Confirm the start");
     await phone.cards.gone(START);

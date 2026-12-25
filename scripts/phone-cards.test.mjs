@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { asked, eventually, everything, member, minutesAgo, reads, withPhone, writes } from "./phone-suite.mjs";
+import { homeScreen } from "./phone-driver/lockScreen.mjs";
+import { asked, eventually, everything, member, minutesAgo, withPhone, writes } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 const GERA = member("gera");
@@ -129,7 +130,7 @@ test("CARD-2: in a chat with a main session its card names nobody, and a member'
 
 test("CARD-4: Claude Code's plan is its own card, read whole before it is approved, with the CLI's own answers", () => {
   const plan = (id, title) => cliAsks(id, DREW, "Ready to code?", { agentMode: "plan", toolName: "ExitPlanMode", planApproval: { plan: `# ${title}\n\n1. Write **hello.txt** with \`hi\`.\n2. Run the tests.` } });
-  return inChat({ cards: [plan("yes", "Add hello.txt"), plan("no", "Add a second file")] }, async ({ phone, hub }) => {
+  return inChat({ ...homeScreen(), cards: [plan("yes", "Add hello.txt"), plan("no", "Add a second file")] }, async ({ phone, hub }) => {
     const card = await phone.cards.read("Add hello.txt");
     for (const words of [...["@drew wrote a plan"], "Claude has written up a plan and is ready to execute. Would you like to proceed?"]) assert.ok(card.says.includes(words), words);
     assert.deepEqual(card.plan, { points: ["Write hello.txt with hi.", "Run the tests."], bold: ["hello.txt"] });
@@ -154,10 +155,15 @@ test("CARD-4: Claude Code's plan is its own card, read whole before it is approv
     await eventually(async () => assert.deepEqual(await answerOf(hub, "no"), { approve: false, planDecision: { optionId: "no", feedback: "Split it into two steps." } }));
 
     await phone.goToChats();
+    await phone.putAway();
     await raise(hub, plan("tapped", "Add a third file"));
-    await phone.notifications.tap({ chat: "cards" });
+    await phone.lockScreen.ring();
+    await phone.lockScreen.tap("Approval needed in Cards");
     await phone.shows("chat");
-    await eventually(async () => assert.equal((await phone.cards.read("Add a third file")).answers.length, 3, "the tap opens the plan to be read"));
+    await eventually(async () => {
+      const opened = await phone.cards.opened();
+      assert.deepEqual([opened?.says.includes("Add a third file"), opened?.answers.length], [true, 3], "the tap opens the plan to be read");
+    });
     await hub.quiet();
     assert.equal(await answerOf(hub, "tapped"), undefined, "and approves nothing");
   });
@@ -170,7 +176,7 @@ test("CARD-5: a CLI's own questions are one card, answered together or cancelled
   ] } });
   const color = "Which color do you prefer?";
   const fruits = "Which fruits do you like?";
-  return inChat({ cards: [questions("answered", color), questions("cancelled", "Which color for the icon?")] }, async ({ phone, hub }) => {
+  return inChat({ ...homeScreen(), cards: [questions("answered", color), questions("cancelled", "Which color for the icon?")] }, async ({ phone, hub }) => {
     const card = await phone.cards.read(color);
     assert.deepEqual(card.questions.map(({ asks: question, answers }) => [question, answers.map(({ label }) => label)]),
       [[color, ["Blue", "Red", "Write your own answer"]], [fruits, ["Apple", "Banana", "Write your own answer"]]]);
@@ -192,10 +198,12 @@ test("CARD-5: a CLI's own questions are one card, answered together or cancelled
     await phone.cards.cancel("Which color for the icon?");
     await eventually(async () => assert.deepEqual(await answerOf(hub, "cancelled"), { approve: false }));
 
-    await phone.goToChats();
+    await phone.closeApp();
     await raise(hub, questions("tapped", "Which color for the page?"));
-    await phone.notifications.tap({ chat: "cards" });
-    await eventually(async () => assert.equal((await phone.cards.read("Which color for the page?")).questions.length, 2));
+    await phone.lockScreen.ring();
+    await phone.lockScreen.tap("Approval needed in Cards");
+    await phone.shows("chat");
+    await eventually(async () => assert.deepEqual((await phone.cards.opened())?.questions.map(({ asks: question }) => question), ["Which color for the page?", fruits], "the tap opens the questions, also with the app closed"));
   });
 });
 
@@ -287,21 +295,16 @@ test("CARD-7: an answer that was not accepted opens its card again with the reas
       await phone.cards.submit("Which name?");
       await eventually(given);
     };
-    /**
-     * Answers, and her computer refuses at once, before the phone has read
-     * that the server took the answer. (Later than that, today's phone opens
-     * the card without the reason and without her words: a fault.)
-     */
+    /** Answers, and her computer refuses once the phone has read that the server took the answer. */
     const answerAndBeRefused = async (times, reason) => {
-      const readsAgain = gate.hold(reads());
       await answer();
       const { opId } = await eventually(async () => {
         const answers = await hub.phoneOps("card.answer");
         assert.equal(answers.length, times, "each answer is one of its own");
         return answers.at(-1);
       });
+      await eventually(async () => assert.ok(!(await phone.cards.read("the third one")).faded, "the phone has not read that the answer was taken"));
       await refuse({ operationId: opId, ...(reason ? { reason } : {}) });
-      readsAgain();
     };
 
     await phone.cards.pick("Which name?", "Write your own answer");
@@ -320,10 +323,7 @@ test("CARD-7: an answer that was not accepted opens its card again with the reas
     // Kept by the phone to be tried again: still on its way, with no request under way.
     gate.drop(writes());
     await answer();
-    // Read between its closing and its asking again, the card is a new one to today's phone, as above.
-    const readsAgain = gate.hold(reads());
     await refuse({ operationId: "from-another-device", reason: "Too late." });
-    readsAgain();
     await wordsArrive({ phone, hub }, "one");
     await given();
   });

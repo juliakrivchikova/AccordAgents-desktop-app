@@ -1,8 +1,7 @@
 /**
  * What a finger and an eye find on any screen of any page: the keyboard and
- * the caret, and whether all of a screen can be seen and touched. The drivers
- * of both apps share it, and each teaches `message`, `card`, `waitingCards`
- * and `composer` for its own page.
+ * the caret, and whether all of a screen can be seen and touched. The page's
+ * own driver teaches `message` and `composer`.
  */
 export function anyScreen(page) {
   return {
@@ -13,6 +12,17 @@ export function anyScreen(page) {
       async watch() {
         await page.run(() => { globalThis.keyboardLeft = 0; document.addEventListener("focusout", () => { globalThis.keyboardLeft += 1; }); });
         return () => page.run(() => globalThis.keyboardLeft);
+      },
+      /** From now on every tap is counted that takes the keyboard away before it has landed: on the iPhone what she taps slides from under her finger then. Gives the function that says how many. */
+      async watchTaps() {
+        await page.run(() => {
+          let isDown = false;
+          globalThis.keyboardSlipped = 0;
+          addEventListener("mousedown", () => { isDown = true; }, true);
+          addEventListener("click", () => { isDown = false; }, true);
+          addEventListener("focusout", ({ target }) => { if (isDown && target.matches("input, textarea")) globalThis.keyboardSlipped += 1; }, true);
+        });
+        return () => page.run(() => globalThis.keyboardSlipped);
       },
       /** The caret in the field that has it, as so many characters before it. */
       caret: () => page.run(() => document.activeElement.selectionStart),
@@ -62,18 +72,7 @@ export function anyScreen(page) {
       /** How far from the top of the screen a message stands. */
       place: (words) => page.run((see, text) => see.message(text).getBoundingClientRect().top, words),
       /** How big a control is under a finger, by its name: [width, height]. */
-      target: (name) => page.run((see, called) => { const { width, height } = see.control(called).getBoundingClientRect(); return [width, height]; }, name),
-      /** Controls of a card that lie over one another, by what they say. */
-      overlaps: (about) => page.run((see, words) => {
-        const controls = see.all("button, textarea, input", see.card(words)).map((node) => ({ says: see.name(node), box: node.getBoundingClientRect() }));
-        const over = (one, other) => one.left < other.right - 1 && other.left < one.right - 1 && one.top < other.bottom - 1 && other.top < one.bottom - 1;
-        return controls.flatMap(({ says, box }, at) => controls.slice(at + 1).filter((other) => over(box, other.box)).map((other) => `${says} / ${other.says}`));
-      }, about),
-      /** How much of the screen's height the cards take that wait above the composer, from 0 to 1. */
-      waitingShare: () => page.run((see) => {
-        const boxes = see.waitingCards().map((card) => card.parentElement.getBoundingClientRect());
-        return Math.max(0, ...boxes.map(({ height }) => height)) / innerHeight;
-      })
+      target: (name) => page.run((see, called) => { const { width, height } = see.control(called).getBoundingClientRect(); return [width, height]; }, name)
     }
   };
 }

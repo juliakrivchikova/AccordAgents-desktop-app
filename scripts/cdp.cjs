@@ -27,10 +27,11 @@ async function attach({
   host = DEFAULT_HOST,
   port = DEFAULT_PORT,
   title = DEFAULT_TITLE,
+  id,
   timeoutMs = 10000
 } = {}) {
   const targets = await getJson("/json", { host, port, timeoutMs });
-  const page = targets.find((t) => t.type === "page" && t.title === title);
+  const page = targets.find((t) => t.type === "page" && (id ? t.id === id : t.title === title));
   if (!page) throw new Error("AccordAgents page not found among CDP targets");
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {

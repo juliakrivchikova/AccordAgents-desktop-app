@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { homeScreen } from "./phone-driver/lockScreen.mjs";
 import { asked, eventually, minutesAgo, stays, withPhone } from "./phone-suite.mjs";
 
 const require = createRequire(import.meta.url);
@@ -112,6 +113,7 @@ async function withDesktop(scenario) {
   let desktop;
   try {
     await withPhone({
+      ...homeScreen(),
       async seed(hub) {
         desktop = await startDesktop(hub, dir);
         await eventually(async () => assert.equal((await hub.storage.listConversations()).length, 1, "her computer has not brought the chat to the server yet"));
@@ -186,12 +188,15 @@ test("CARD-3: a permission of Claude Code shows the whole request before it is a
   }
 
   await phone.goToChats();
+  await phone.putAway();
   const refused = desktop.asksAsClaude("Bash", { command: "git push --force" }, "refused");
-  await eventually(async () => assert.equal((await hub.storage.hubOps().openCards(CHAT)).length, 1, "the question is not on the server yet"));
+  await eventually(async () => assert.ok((await hub.storage.hubOps().openCards(CHAT)).some(({ state, card }) => state === "pending" && JSON.stringify(card).includes("git push --force")), "the question is not on the server yet"));
   const before = asked(hub, "card.answer").length;
-  await phone.notifications.tap({ chat: CHAT });
+  await phone.lockScreen.ring();
+  await phone.lockScreen.tap("Approval needed in CLI approvals");
   await phone.shows("chat");
-  await eventually(async () => assert.equal(await phone.requests.read("git push --force"), "git push --force"));
+  await eventually(async () => assert.match((await phone.cards.opened())?.says ?? "", /git push --force/, "the tap opens the request"));
+  assert.equal(await phone.requests.read("git push --force"), "git push --force");
   await stays(700, "an answer the tap itself gave would still be on its way", () => assert.equal(asked(hub, "card.answer").length, before));
   await phone.cards.pick("git push --force", "Deny");
   assert.equal((await answered(refused, "Deny")).behavior, "deny");

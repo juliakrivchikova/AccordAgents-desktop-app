@@ -43,12 +43,16 @@ const EYES = {
   shown: (see, node) => Boolean(node) && node.getClientRects().length > 0 && node.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
   /** The words on the screen, spaces evened out. */
   words: (see, node) => (node && see.shown(node) ? node.innerText.replace(/\s+/g, " ").trim() : ""),
-  all: (see, selector, root) => [...(root || document).querySelectorAll(selector)].filter((node) => see.shown(node)),
-  one: (see, selector, root) => see.all(selector, root)[0],
+  /** On all of the page, or in the thing given as `scope`: one that is not there holds nothing, and what stands elsewhere is not taken for it. */
+  all: (see, selector, ...scope) => {
+    const [root] = scope.length ? scope : [document];
+    return root ? [...root.querySelectorAll(selector)].filter((node) => see.shown(node)) : [];
+  },
+  one: (see, selector, ...scope) => see.all(selector, ...scope)[0],
   /** What a screen reader calls it. */
   name: (see, node) => (node.getAttribute("aria-label") || node.innerText || node.getAttribute("title") || "").replace(/\s+/g, " ").trim(),
   /** A control by its name or the words on it, a string whole or a pattern given as { match }. */
-  control: (see, name, root) => see.all("button, a, [role=button], [role=menuitem], [role=option], [role=radio], [role=checkbox]", root)
+  control: (see, name, ...scope) => see.all("button, a, [role=button], [role=menuitem], [role=option], [role=radio], [role=checkbox]", ...scope)
     .find((node) => [see.name(node), see.words(node)].some((said) => (typeof name === "string" ? said === name : new RegExp(name.match).test(said)))),
   /** Where a finger lands on it, or why it cannot. */
   spot: (see, node) => {
@@ -215,8 +219,9 @@ export async function startPhoneBrowser({ width = 390, height = 844, onEveryPage
       port,
       /** A page nothing has been opened on yet, seen and touched as an iPhone's. */
       async newPage(from) {
-        if (from) await from.send("Target.createTarget", { url: "about:blank" });
-        const cdp = await attachApp({ port, title: "about:blank" });
+        // By its id: a closed app and another one in front are blank pages too.
+        const { targetId } = from ? await from.send("Target.createTarget", { url: "about:blank" }) : {};
+        const cdp = await attachApp({ port, title: "about:blank", id: targetId });
         await cdp.send("Page.enable");
         await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 3, mobile: true });
         await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });

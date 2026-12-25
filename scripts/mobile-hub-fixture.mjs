@@ -460,12 +460,12 @@ export function launchChrome({ port, profile, url, width = 390, height = 844, ar
   ], { stdio: "ignore" });
 }
 
-/** A page of the app, attached over CDP, with the waits every harness uses. */
-export async function attachApp({ port, title = "AccordAgents", attempts = 60 }) {
+/** A page of the app, by its title or the id of its target, attached over CDP, with the waits every harness uses. */
+export async function attachApp({ port, title = "AccordAgents", id, attempts = 60 }) {
   const { attach } = require("./cdp.cjs");
   let app;
   for (let index = 0; index < attempts && !app; index += 1) {
-    try { app = await attach({ port, title }); } catch { await sleep(250); }
+    try { app = await attach({ port, title, id }); } catch { await sleep(250); }
   }
   if (!app) throw new Error(`could not attach to the app on port ${port}`);
   const raw = app.evaluate;

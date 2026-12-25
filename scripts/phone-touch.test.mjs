@@ -19,6 +19,8 @@ const DREW = member("drew");
 const TAYLOR = member("taylor");
 
 const says = (id, minutes, content, { from = DREW, ...metadata } = {}) => ({ id, role: "participant", participantId: from.id, participantLabel: `@${from.handle}`, content, status: "done", createdAt: minutesAgo(minutes), metadata });
+const mine = (id, minutes, content, metadata = {}) => ({ id, role: "user", content, status: "done", createdAt: minutesAgo(minutes), metadata });
+const writing = (id, from, content, metadata) => ({ ...says(id, 1, content, { from, ...metadata }), status: "pending" });
 /** A member's message that ends in a choice. */
 const asks = (id, minutes, question, extra = {}) => says(`m-${id}`, minutes, "It can go two ways.", {
   pendingChoice: { id, title: question, question, options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }], status: "pending", askedAt: minutesAgo(minutes), ...extra } });
@@ -43,7 +45,6 @@ const composerIsFree = (phone) => eventually(async () => {
   assert.equal(await phone.keyboard.field(), undefined, "the keyboard is still up");
   assert.equal(await phone.fit.composerFree(), true, "something lies over the composer");
 });
-const barIs = (phone, there) => eventually(async () => assert.equal(Boolean(await phone.bar.read()), there, there ? "the bar did not come back" : "the bar still takes the keyboard's room"));
 
 test("TOUCH-1: with the keyboard up the first tap on a card lands, and the composer is free again once it has; Send sends once and puts the keyboard away", () => inChat({
   messages: [asks("which", 4, "Which one?"), asks("drop", 3, "Drop the old one?"), asks("name", 2, "Which name?")]
@@ -51,14 +52,16 @@ test("TOUCH-1: with the keyboard up the first tap on a card lands, and the compo
   const answerTo = (id, expected) => eventually(async () => assert.deepEqual((await hub.card(id)).answer, expected));
   await composerIsFree(phone);
 
-  // The keyboard is up for the composer: an option, then Submit.
+  const slipped = await phone.keyboard.watchTaps();
+  const noneSlipped = async (what) => assert.equal(await slipped(), 0, `${what}: the keyboard goes before the tap has landed`);
+
+  // The keyboard is up for the composer: the way to the requests, an option, then Submit.
   await phone.composer.type("");
-  await barIs(phone, false);
   await phone.cards.pick("Which one?", "Yes");
+  await noneSlipped("the way to a request");
   await eventually(async () => assert.equal((await phone.cards.read("Which one?")).answers[0].picked, true));
   await composerIsFree(phone);
   await phone.composer.type("");
-  await barIs(phone, false);
   await phone.cards.submit("Which one?");
   await answerTo("which", { selectedOptionId: "yes" });
   await composerIsFree(phone);
@@ -66,19 +69,20 @@ test("TOUCH-1: with the keyboard up the first tap on a card lands, and the compo
   // It is up for a field of the card itself: Cancel, and Submit.
   await phone.cards.pick("Drop the old one?", "No");
   await phone.cards.write("Drop the old one?", "Note", "never mind");
-  await barIs(phone, false);
   await phone.cards.cancel("Drop the old one?");
+  await noneSlipped("Cancel");
   await eventually(async () => assert.equal((await hub.card("drop")).answer?.cancel, true));
   await composerIsFree(phone);
   await phone.cards.pick("Which name?", "Write your own answer");
   await phone.cards.write("Which name?", "Your answer", "the third one");
-  await barIs(phone, false);
   await phone.cards.submit("Which name?");
+  await noneSlipped("Submit");
   await answerTo("name", { selectedOptionId: "__custom__", customAnswer: "the third one" });
   await composerIsFree(phone);
 
   // The composer folds under the finger that is still on Send: the tap must not fall on the field.
   await phone.composer.send("sent with a finger");
+  await noneSlipped("Send");
   await eventually(() => assert.equal(asked(hub, "message.create").length, 1));
   await composerIsFree(phone);
   const { writing, words, button, off } = await phone.composer.read();
@@ -90,31 +94,37 @@ const LONG = "A long description, so the card grows past the height it is allowe
 /** Safari on the iPhone does not hold the page still by itself when something lands above what is read, as Chrome does. */
 const AS_IN_SAFARI = `addEventListener("DOMContentLoaded", () => { const sheet = new CSSStyleSheet(); sheet.replaceSync("* { overflow-anchor: none !important; }"); document.adoptedStyleSheets.push(sheet); });`;
 
-test("TOUCH-2: a field that a pick opens on a long card comes into sight, and the field she types in stays where it is while messages land", () => inChat({
+test("TOUCH-2: a field that a pick opens on a long card comes into sight, and the field in the chat she types in stays where it is while messages land", () => inChat({
   onEveryPage: AS_IN_SAFARI,
   messages: [
     ...Array.from({ length: 30 }, (_, index) => says(`filler-${index}`, 90 - index, `Message ${index}, long enough to take a line or two on the screen of a phone.`)),
-    asks("long", 5, "Which way?", { options: [1, 2, 3, 4].map((index) => ({ id: `way-${index}`, label: `Way ${index}`, description: LONG })) })
+    asks("long", 5, "Which way?", { options: [1, 2, 3, 4, 5, 6, 7, 8].map((index) => ({ id: `way-${index}`, label: `Way ${index}`, description: LONG })) }),
+    mine("u1", 4, "Do the first part"), writing("r1", DREW, "", { runId: "run-1", sourceMessageId: "u1" }),
+    mine("u2", 3, "And then the second"), writing("r2", DREW, "", { runId: "run-2", sourceMessageId: "u2", turnQueued: true })
   ]
 }, async ({ phone, hub }) => {
   const field = async () => (await phone.cards.read("Which way?")).fields[0];
   assert.ok(await phone.fit.waitingShare() < 0.6, "the card leaves the chat its room");
   assert.deepEqual(await phone.fit.overlaps("Which way?"), [], "Cancel and Submit come after the options, not over them");
+  assert.equal(await phone.fit.scrolls("Which way?"), true, "the card is no longer than its sheet: a field that opens is in sight by itself");
   await phone.cards.pick("Which way?", "Write your own answer");
   await eventually(async () => assert.deepEqual(await field(), { name: "Your answer", hint: (await field()).hint, words: "", typing: false, inSight: true }, "in sight, waiting for her finger"));
   assert.ok(await phone.chat.atLatest(), "the chat behind it did not move");
 
-  await phone.cards.write("Which way?", "Your answer", "Take the");
-  await barIs(phone, false);
+  await phone.queue.touch("And then the second");
+  await phone.queue.edit("And then the second");
+  await phone.queue.retype("And then the");
   const place = await phone.keyboard.field();
   const left = await phone.keyboard.watch();
-  // One lands at the end; another, of a turn that began long ago, in the middle of what is above.
-  await arrives({ phone, hub }, says("new", 0, "Something new at the end."));
-  await arrives({ phone, hub }, says("late", 60.5, "A long turn has ended.", { from: TAYLOR }));
-  // And one goes. (Today's phone keeps it on its screen: a fault, so nothing here holds it.)
-  await hub.ops([{ opId: hub.nextOpId(), kind: "message.remove", conversationId: "touch", messageId: "filler-3" }]);
-  await hub.quiet();
-  assert.deepEqual([await left(), (await field()).words], [0, "Take the"], "she can type on");
+  // One lands under it, sent from her computer and waiting as well; another, of a turn that began long ago, in the middle of what is above.
+  await hub.addMessages("touch", [mine("u3", 0, "Something new at the end."), writing("r3", DREW, "", { runId: "run-3", sourceMessageId: "u3", turnQueued: true })]);
+  await phone.chat.says("Something new at the end.");
+  await arrives({ phone, hub }, says("late", 70.5, "A long turn has ended.", { from: TAYLOR }));
+  // And one above goes.
+  await phone.chat.message("Message 25,");
+  await hub.ops([{ opId: hub.nextOpId(), kind: "message.remove", conversationId: "touch", messageId: "filler-25" }]);
+  await eventually(async () => assert.ok((await phone.chat.messages()).every(({ words }) => !words.includes("Message 25,")), "a removed message still stands there"));
+  assert.deepEqual([await left(), (await phone.queue.editing()).words], [0, "And then the"], "she can type on");
   assert.ok(Math.abs(await phone.keyboard.field() - place) <= 1, `the field moved from ${place} to ${await phone.keyboard.field()}`);
 }));
 
@@ -219,14 +229,12 @@ const WORDS = "a title much longer than any phone is wide, but made of words";
 const HANDLES = ["the-member-with-the-longest-name", "drew-who-tests-the-login-in-full"];
 const [ANNA, BORIS] = HANDLES.map((handle, index) => member(handle, { kind: ["claude-code", "codex-cli"][index] }));
 const launch = (from, subject) => `@${from} /accord\n\nSubject:\n${subject}\n\nSelected accord members: ${HANDLES.join(", ")}.\nRun the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. The app has enabled request-members permission for you in this chat; the user can revoke it from your member controls.`;
-const mine = (id, minutes, content, metadata = {}) => ({ id, role: "user", content, status: "done", createdAt: minutesAgo(minutes), metadata });
 const box = () => {
   const { originId, publicKeyDerBase64 } = createDeviceIdentity(minutesAgo(0));
   return { deviceId: originId, publicKeyDerBase64, role: "machine", name: NAME, machineId: NAME };
 };
 /** What the app itself says in a chat about a member. */
 const tells = (id, minutes, from, content, metadata) => ({ ...says(id, minutes, content, { from, ...metadata }), role: "system" });
-const writing = (id, from, content, metadata) => ({ ...says(id, 1, content, { from, ...metadata }), status: "pending" });
 const ledTo = (launchId) => ({ appMessageSource: "app_artifact_note", artifactEventId: `e-${launchId}`, accordLaunchMessageId: launchId });
 /** Everything here wears the longest names there can be, on the narrowest iPhone; `fits(where, there)` holds the screen in front to its width once what it is about is `there`. */
 const narrow = ({ paired = true, machine, seed }, scenario) => withPhone({
@@ -276,7 +284,11 @@ test("TOUCH-4: with the longest names no screen has to be moved sideways: the li
   await phone.openChat(`Wide ${NAME}`);
   assert.ok((await phone.fit.target({ match: "^Members" })).every((side) => side >= 44), "the button of the members is as big as a finger");
   // The new app reads a picture once it comes near the screen.
-  while (!await phone.chat.inSight("The screen")) await phone.chat.scroll(300);
+  await eventually(async () => {
+    if (await phone.chat.inSight("The screen")) return;
+    await phone.chat.scroll(300);
+    throw new Error("the picture does not come into sight");
+  });
   await fits("a chat", async () => (await phone.chat.message("The screen")).pictures === 1 && (await phone.chat.message("npm run")).replies === "1 reply");
   await phone.composer.attach(PICTURE);
   await phone.composer.mention();
@@ -342,10 +354,13 @@ test("TOUCH-4: with the longest names no screen has to be moved sideways: what w
     await hub.call("POST", "/v3/alerts", { action: "raise", conversationId: "ask", participantId: ANNA.id, text: `${NAME} ${NAME}`, requestId: "r1" });
     await phone.openChat(`Ask ${NAME}`);
     await phone.machines.tapNotification();
+    // Each request on its own sheet, the alert, which has none, in the chat.
+    const sheetsFit = async (...expected) => assert.deepEqual((await phone.cards.waiting()).map((card) => card.fits), expected, "a sheet is wider than the screen");
     await fits("the cards that wait for her", async () => (await phone.cards.waiting()).length === 4);
+    await sheetsFit(undefined, true, true, true);
     const start = `“${NAME}”`;
     await phone.cards.pick(start, "Remove machine…");
-    await fits("the second question about a machine", async () => (await phone.cards.read(start)).answers[0].label === "Remove");
+    await fits("the second question about a machine", async () => { const { answers, fits: isWhole } = await phone.cards.read(start); return answers[0].label === "Remove" && isWhole; });
     await phone.cards.submit("Which way");
     await phone.cards.pick("wants to use Bash", "Allow");
     await phone.alerts.gotIt("Urgent alert");
@@ -354,6 +369,7 @@ test("TOUCH-4: with the longest names no screen has to be moved sideways: what w
       const counts = [(await phone.cards.waiting()).length, (await phone.cards.inChat()).length];
       return String(counts) === String([2, 2]);
     });
+    await sheetsFit(true, true);
   });
 });
 
@@ -397,7 +413,6 @@ test("TOUCH-5: what stands in the composer is left alone while a card above it i
   messages: [asks("which", 4, "Which one?", { allowsCustomAnswer: false })]
 }, async ({ phone, hub }) => {
   await phone.composer.type("a draft");
-  await barIs(phone, false);
   await phone.cards.pick("Which one?", "Yes");
   await phone.cards.submit("Which one?");
   await eventually(async () => assert.deepEqual((await hub.card("which")).answer, { selectedOptionId: "yes" }));
@@ -406,9 +421,8 @@ test("TOUCH-5: what stands in the composer is left alone while a card above it i
   await phone.composer.type("");
   await phone.goToChats();
 
-  await barIs(phone, true);
+  await eventually(async () => assert.ok(await phone.bar.read(), "the bar did not come back"));
   await phone.chats.search("Tou");
-  await barIs(phone, false);
   await phone.openChat("Touch");
   await composerIsFree(phone);
 }));

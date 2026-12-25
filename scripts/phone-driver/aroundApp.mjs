@@ -29,7 +29,8 @@ export function aroundApp(page, { site }) {
       await eventually(() => page.run(() => { if (!document.hidden) throw new Error("the app is still in front"); }));
     },
     async comeBack() {
-      await page.cdp.send("Target.closeTarget", { targetId: otherApp });
+      if (otherApp) await page.cdp.send("Target.closeTarget", { targetId: otherApp });
+      otherApp = undefined;
       await page.cdp.send("Page.bringToFront");
       await page.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
       await eventually(() => page.run(() => { if (document.hidden) throw new Error("the app is not in front"); }));

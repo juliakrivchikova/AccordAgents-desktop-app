@@ -35,20 +35,17 @@ export function cards(page, { closeLayer, request }) {
       return label && label.getBoundingClientRect().width > 1 ? see.words(label) : node.placeholder;
     },
     cardField: (see, name, of) => see.all("textarea, input", see.question(of)).find((node) => see.fieldName(node) === name || [...node.labels].some((one) => one.textContent === name)),
-    readPart: (see, part) => {
-      const sheet = see.sheet().getBoundingClientRect();
-      return {
-        answers: see.answers(part).map((node) => {
-          const [label, ...more] = see.answerWords(node);
-          const about = more.filter((said) => said !== "Recommended").join(" ");
-          return { label, off: node.disabled, ...(node.hasAttribute("aria-checked") ? { picked: node.getAttribute("aria-checked") === "true" } : {}), ...(more.includes("Recommended") ? { recommended: true } : {}), ...(about ? { about } : {}) };
-        }),
-        fields: see.all("textarea, input", part).map((node) => {
-          const box = node.getBoundingClientRect();
-          return { name: see.fieldName(node), hint: node.placeholder, words: node.value, typing: document.activeElement === node, inSight: box.top >= sheet.top - 1 && box.bottom <= Math.min(sheet.bottom, innerHeight) + 1 };
-        })
-      };
-    },
+    readAnswers: (see, nodes) => nodes.map((node) => {
+      const [label, ...more] = see.answerWords(node);
+      const about = more.filter((said) => said !== "Recommended").join(" ");
+      return { label, off: node.disabled, ...(node.hasAttribute("aria-checked") ? { picked: node.getAttribute("aria-checked") === "true" } : {}), ...(more.includes("Recommended") ? { recommended: true } : {}), ...(about ? { about } : {}) };
+    }),
+    readFields: (see, part) => see.all("textarea, input", part).map((node) => {
+      // What it is scrolled in ends above the buttons of a sheet.
+      const [box, room] = [node, see.scroller(node.parentElement)].map((one) => one.getBoundingClientRect());
+      return { name: see.fieldName(node), hint: node.placeholder, words: node.value, typing: document.activeElement === node, inSight: box.top >= Math.max(room.top, 0) - 1 && box.bottom <= Math.min(room.bottom, innerHeight) + 1 };
+    }),
+    readPart: (see, part) => ({ answers: see.readAnswers(see.answers(part)), fields: see.readFields(part) }),
     /** The request on the open sheet. */
     readRequest: (see) => {
       const sheet = see.sheet();
@@ -74,7 +71,11 @@ export function cards(page, { closeLayer, request }) {
     recordsIn: (see, root) => see.all("button[aria-expanded]", root).filter((node) => /(^|, )\d\d:\d\d$/.test(see.words(node)) && see.pieces(node).length === 2 && !node.closest("[role=group]")).map((node) => node.parentElement),
     records: (see) => see.recordsIn(see.log()),
     record: (see, about) => see.records().find((node) => see.words(node).includes(about)),
-    readRecord: (see, node) => ({ title: see.pieces(node)[0], says: see.words(node), answers: [], fields: [], open: see.one("[aria-expanded]", node).getAttribute("aria-expanded") === "true" })
+    readRecord: (see, node) => {
+      const line = see.one("[aria-expanded]", node);
+      const answers = see.all("button:not(p button)", node).filter((button) => button !== line);
+      return { title: see.pieces(node)[0], says: see.words(node), answers: see.readAnswers(answers), fields: see.readFields(node), open: line.getAttribute("aria-expanded") === "true" };
+    }
   });
 
   /** What she does on a sheet of requests, as against all else. */
@@ -208,6 +209,8 @@ export function cards(page, { closeLayer, request }) {
        * bold in it, `open` where a folded one can be unfolded.
        */
       read,
+      /** The one whose sheet is open now, read as it stands, with no tap: what a notification opened. Undefined where none is. */
+      opened: () => page.run((see) => (see.sheet() && !see.listedRequests().length ? see.readRequest() : undefined)),
       /** Picks an answer, or gives it at once where a tap is the answer. `of` names the question on a card with several. */
       async pick(about, answer, { of } = {}) {
         await at(about);

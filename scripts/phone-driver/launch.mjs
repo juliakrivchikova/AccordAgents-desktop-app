@@ -41,7 +41,7 @@ export function launch(page, place) {
       return found;
     },
     /** A field by its label. */
-    field: (see, label, root) => see.all("input, textarea", root).find((node) => node.getAttribute("aria-label") === label || [...node.labels].some((one) => one.textContent.trim() === label))
+    field: (see, label, ...scope) => see.all("input, textarea", ...scope).find((node) => node.getAttribute("aria-label") === label || [...node.labels].some((one) => one.textContent.trim() === label))
   });
 
   /** "new chat", "chats", "search", "settings", "chat", "inside a chat" (a thread, a member's session, the Accord), "live reply", "picture", "document" or "pairing"; "a screen that failed" where the app could not draw it. */
@@ -173,7 +173,9 @@ export function launch(page, place) {
     },
     /** Closed and opened again from the Home Screen: nothing it held in memory is left. It starts on its chats. What she did last is on the disk by then: no hand is as fast. */
     async relaunch(startsOn = "chats") {
-      await page.run(async () => {
+      await page.run(async (see, app) => {
+        // Closed already: a blank page has no disk of the app.
+        if (location.origin !== app) return;
         const found = (await indexedDB.databases()).map(({ name }) => name);
         await Promise.all(found.map((name) => new Promise((resolve, reject) => {
           const opening = indexedDB.open(name);
@@ -184,7 +186,7 @@ export function launch(page, place) {
             waiting.oncomplete = () => resolve(base.close());
           };
         })));
-      });
+      }, new URL(around.home).origin);
       await page.startAt(around.home);
       await shows(startsOn);
     },
