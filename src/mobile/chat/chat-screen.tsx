@@ -1,0 +1,38 @@
+import { useEffect, useRef } from "react";
+import { UrgentAlerts } from "../alerts/urgent-alerts";
+import { useNav, usePhone } from "../app/nav";
+import { Header } from "../app/screen";
+import { WaitingRequests } from "../cards/waiting-requests";
+import { Composer } from "../composer/composer";
+import { useStore } from "../data/store";
+import { AccordLine } from "../documents/accord-line";
+import { ChatMenu } from "../members/chat-menu";
+import { MembersButton } from "../members/members-button";
+import { SessionsTimeline } from "../sessions/sessions-timeline";
+import { SendLogButton } from "../settings/send-log-button";
+import { ChatRow } from "./chat-row";
+import { MessageList, type MessageListHandle } from "./message-list";
+
+export const ChatScreen = ({ chatId, messageId }: { chatId: string; messageId?: string }): JSX.Element => {
+  const nav = useNav();
+  const phone = usePhone();
+  const chat = useStore(phone.chat);
+  const rows = useStore(phone.rows);
+  const list = useRef<MessageListHandle>(null);
+  const title = useRef<HTMLButtonElement>(null);
+  useEffect(() => phone.openChat(chatId), [phone, chatId]);
+  if (chat?.id !== chatId) return <Header title="Chat" />;
+  return (
+    <>
+      <Header title={chat.title} menu={{ anchor: title, open: false, onOpen: () => nav.show({ name: "chat-menu" }) }} tools={<><SendLogButton /><MembersButton chat={chat} /></>} />
+      {chat.mainSessionParticipantId
+        ? <SessionsTimeline chat={chat} messageId={messageId} list={list} />
+        : <MessageList items={rows} keyOf={(row) => row.id} draw={(row) => <ChatRow row={row} chat={chat} />} landOn={messageId} handle={list} />}
+      <UrgentAlerts chatId={chat.id} />
+      <AccordLine chat={chat} />
+      <WaitingRequests chat={chat} />
+      <Composer chat={chat} to={{}} onSent={() => list.current?.toEnd()} />
+      <ChatMenu chat={chat} anchor={title} />
+    </>
+  );
+};

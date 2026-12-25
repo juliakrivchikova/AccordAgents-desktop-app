@@ -204,6 +204,28 @@ save, and push a snapshot through `onConversationSnapshot`.
 property of its module's `…State` object. Styles override each other in the
 order the build script lists them.
 
+Its successor in TypeScript stands beside it in `src/mobile` until it replaces
+it. `npm run build:phone` puts it into `dist/phone`: the page by Vite
+(`vite.mobile.config.mts`), the push worker by esbuild, with the page's built
+files listed in the worker for a start without a connection.
+
+- `protocol/`: what the phone asks of the server and how each answer is read.
+  A field, a kind or a row this app does not know never breaks the rest.
+- `storage/`: the database, described once for the page and the worker, and what
+  is kept in localStorage. Names and shapes are the ones on phones today.
+- `queue/`: everything the User does on the phone, one builder for each
+  operation, kept on the phone until the server answers; and the send log.
+- `data/`: what the server said and what is being written now, the unread marks
+  and the drafts. `phone.ts` puts it all together; a screen gets a `Phone`.
+  `way-back.ts` writes the marks today's app keeps beside its queue, for a
+  return to that app.
+- `view/`: pure functions from that data to what a screen draws.
+- `worker/`: the service worker. `page/`: the page's entry.
+
+`npm run test:phone-rules` runs the tests that need no browser. `npm run
+test:phone` builds everything and also runs it over a phone left by today's app,
+against a real hub.
+
 ## Tests and guards
 
 - A test of a part reaches it through `test/<service>Parts.ts` in the service's

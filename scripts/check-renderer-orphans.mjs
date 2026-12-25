@@ -1,16 +1,25 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isOldPhoneFile, phoneSourceFolders } from "./phone-source.mjs";
 
 const root = process.cwd();
 const srcRoot = path.join(root, "src");
 const rendererRoot = path.join(srcRoot, "renderer");
+const phoneRoot = path.join(srcRoot, "mobile");
 const appRoots = [
   rendererRoot,
-  path.join(srcRoot, "components")
+  path.join(srcRoot, "components"),
+  ...phoneSourceFolders(root)
 ];
 const entrypoints = [
   path.join(rendererRoot, "App.tsx"),
-  path.join(rendererRoot, "styles", "app.css")
+  path.join(rendererRoot, "styles", "app.css"),
+  path.join(phoneRoot, "page", "main.tsx"),
+  path.join(phoneRoot, "page", "theme.js"),
+  // The phone app is written area by area: a part of its kit that no screen
+  // uses yet is seen here. Goes with the last area.
+  path.join(phoneRoot, "page", "parts.test-helpers.tsx"),
+  path.join(phoneRoot, "worker", "service-worker.js")
 ];
 const extensions = [".ts", ".tsx", ".js", ".jsx", ".css"];
 const extensionSet = new Set(extensions);
@@ -38,18 +47,19 @@ while (stack.length > 0) {
 const appFiles = sourceFiles.filter((filePath) =>
   appRoots.some((appRoot) => filePath.startsWith(`${appRoot}${path.sep}`))
   && !/\.(?:test|test-helpers|spec)\.[^.]+$/.test(filePath)
+  && !isOldPhoneFile(root, filePath)
 );
 const unreachable = appFiles.filter((filePath) => !reachable.has(filePath)).sort();
 
 if (unreachable.length > 0) {
-  console.error("Renderer orphan file check failed:");
+  console.error("Renderer and phone app orphan file check failed:");
   for (const filePath of unreachable) {
     console.error(`- ${relative(filePath)}`);
   }
   process.exit(1);
 }
 
-console.log("Renderer orphan file check passed.");
+console.log("Renderer and phone app orphan file check passed.");
 
 function walk(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

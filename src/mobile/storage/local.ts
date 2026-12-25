@@ -1,0 +1,73 @@
+import type { Chat } from "../protocol/chats";
+import type { HubPhoneScope } from "../../shared/hubProtocol";
+
+/** The server this phone is paired with, under the name and in the shape every version of the app has used. */
+export interface Pairing {
+  hubUrl: string;
+  hubId: string;
+  deviceId: string;
+  scope: HubPhoneScope;
+  pairedAt: string;
+  protocol: number;
+}
+
+/** What the version of the app before this one reads beside the queue. This one only writes it (data/way-back.ts). */
+export interface WayBackMarks {
+  /** The answer she gave to each card. */
+  answeredCards: Record<string, { at: string; eventId: string; operationId: string; outcome: string }>;
+  /** The chats started here that no list of the server has named yet, as the list shows them. */
+  startedChats: ReadonlyArray<Chat & { startedHere: true; deviceId: string }>;
+  ownChats: readonly string[];
+}
+
+/** What the page keeps in localStorage. The names are the ones on phones today: a way back finds its marks. */
+interface LocalValues extends WayBackMarks {
+  pairing: Pairing;
+  chatList: readonly Chat[];
+  /** When the server was asked for that list, by this phone's clock. */
+  chatListAt: string;
+  unread: readonly string[];
+  sendLogSeenAt: string;
+  foldedGroups: readonly string[];
+  accordDock: Record<string, unknown>;
+}
+
+const NAMES: Record<keyof LocalValues, string> = {
+  pairing: "accordagents.mobile.hub.v1",
+  chatList: "accordagents.mobile.chatList.v1",
+  chatListAt: "accordagents.mobile.chatListAt.v1",
+  unread: "accordagents.mobile.unreadConversationIds.v1",
+  sendLogSeenAt: "accordagents.mobile.sendLogSeenAt.v1",
+  foldedGroups: "accordagents.mobile.collapsedChatGroups.v1",
+  accordDock: "accordagents.accordDock.v1",
+  answeredCards: "accordagents.mobile.controlCardSent.v1",
+  startedChats: "accordagents.mobile.startedChats.v1",
+  ownChats: "accordagents.mobile.ownChats.v1"
+};
+
+export interface LocalStore {
+  /** What is kept, not checked: another version of the app may have written it. */
+  read(name: keyof LocalValues): unknown;
+  /** False when the phone would not keep it (its few megabytes are full): the screen goes on from memory. */
+  write<K extends keyof LocalValues>(name: K, value: LocalValues[K]): boolean;
+}
+
+export const openLocalStore = (storage: { getItem(name: string): string | null; setItem(name: string, value: string): void }): LocalStore => ({
+  read: (name) => {
+    const kept = storage.getItem(NAMES[name]);
+    try {
+      return kept === null ? undefined : JSON.parse(kept) as unknown;
+    } catch {
+      // A moment is kept as bare text, not as JSON.
+      return kept;
+    }
+  },
+  write: (name, value) => {
+    try {
+      storage.setItem(NAMES[name], typeof value === "string" ? value : JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+});

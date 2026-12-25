@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.renderer.json",
+  "compilerOptions": {
+    "composite": false,
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "types": ["vite/client", "node"],
+    "noUnusedLocals": true
+  },
+  "include": [
+    "src/mobile/**/*.ts",
+    "src/mobile/**/*.tsx"
+  ],
+  "exclude": ["src/mobile/worker"]
+}

@@ -1,0 +1,72 @@
+import type { PendingFile } from "../queue/entry";
+import type { ChatSkillMention } from "../../shared/types";
+import type { Database } from "../storage/database";
+import { createStore, type ReadableStore } from "./store";
+
+/** Where something is being typed. */
+export type DraftPlace = "new-chat" | `chat:${string}` | `thread:${string}` | `session:${string}` | `card:${string}`;
+
+/** What she typed or picked and has not sent. */
+export interface Draft {
+  text?: string;
+  skills?: ChatSkillMention[];
+  /** A card's: the options picked, her note beside them, and where a sign-in landed. */
+  picks?: Record<string, string[]>;
+  note?: string;
+  signInUrl?: string;
+  /** Kept until the app is closed: pictures and files are too big to write at every key. */
+  files?: PendingFile[];
+}
+
+export type StoredDraft = Omit<Draft, "files"> & { key: DraftPlace };
+
+export interface Drafts {
+  all: ReadableStore<Partial<Record<DraftPlace, Draft>>>;
+  change(place: DraftPlace, change: Partial<Draft>): void;
+  /** What was typed there is sent, and kept in the queue. */
+  clear(place: DraftPlace): void;
+}
+
+export const createDrafts = (database: Database): Drafts & { load(): Promise<void> } => {
+  const all = createStore<Partial<Record<DraftPlace, Draft>>>({});
+  const unwritten = new Set<DraftPlace>();
+  let writing = false;
+
+  // One write at a time, always of what stands there now: a slow one never puts old words over new ones.
+  const write = async (): Promise<void> => {
+    if (writing) return;
+    writing = true;
+    try {
+      while (unwritten.size > 0) {
+        const places = [...unwritten];
+        unwritten.clear();
+        await database.write(["drafts"], (transaction) => {
+          for (const place of places) {
+            const { files: _, ...draft } = all.get()[place] ?? {};
+            if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
+            else transaction.remove("drafts", place);
+          }
+        });
+      }
+    } catch (error) {
+      console.warn("A draft was not kept on this phone.", error);
+    } finally {
+      writing = false;
+    }
+  };
+  const set = (place: DraftPlace, draft: Draft | undefined): void => {
+    all.set({ ...all.get(), [place]: draft });
+    unwritten.add(place);
+    void write();
+  };
+
+  return {
+    all,
+    change: (place, change) => set(place, { ...all.get()[place], ...change }),
+    clear: (place) => set(place, undefined),
+    load: async () => {
+      const stored = await database.read(["drafts"], (transaction) => transaction.all("drafts"));
+      all.set(Object.fromEntries(stored.map(({ key, ...draft }) => [key, draft])));
+    }
+  };
+};

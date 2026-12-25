@@ -1,0 +1,93 @@
+/* The page and what holds for everything on it. What each line answers on a
+   real iPhone is measured in docs/design/mobile-redesign/lists/iphone.md. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  /* The band under the clock takes this color: the header's. */
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: 400 var(--text-body) / 1.5 var(--font-body);
+  font-synthesis: style;
+  overflow-wrap: anywhere;
+}
+
+.phone {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ui-bg);
+  /* How much of the app the keyboard covers (app/usable-height.ts). iOS counts
+     the strip of the home indicator into it, so the larger one, not the sum. */
+  --keyboard: 0px;
+  --foot: max(var(--keyboard), var(--safe-bottom));
+}
+
+/* A box of its own for each screen and for what lies over it. Nothing around
+   the scrim may be one: it would keep the scrim off the clock. */
+.phone-usable {
+  position: absolute;
+  inset: var(--safe-top) var(--safe-right) var(--foot) var(--safe-left);
+  container: usable / size;
+}
+
+.phone-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-bg);
+}
+
+/* With the keyboard up only this may move under a finger. A pixel more than
+   fits lets it take the drag even when there is nothing to scroll. */
+.phone-scroll {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+  touch-action: pan-y;
+  scrollbar-width: none;
+}
+
+.phone-scrolled {
+  min-height: calc(100% + 1px);
+}
+
+.phone :is(button, a) {
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.phone :is(button, a, input, textarea):focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+
+/* The ring is the violet of the button itself: a white one inside it. */
+.phone [data-variant="default"]:focus-visible {
+  outline-color: var(--ui-primary-fg);
+  outline-offset: -4px;
+}
+
+.phone time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Loops stop, everything else is there at once. An animation still ends, which is how a sheet learns that it may go. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
