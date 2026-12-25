@@ -1,5 +1,5 @@
 import { CalendarBlankIcon } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { sessionsDelegationSummary, SESSIONS_REPLIED_SUMMARY } from "../../shared/mainSessionView";
 import { usePhone } from "../app/nav";
 import { CardRow } from "../cards/card-row";
@@ -22,8 +22,6 @@ const useFold = (id: string): { open: boolean; onToggle: () => void } => {
 
 const Tasks = ({ rows, chat }: { rows: readonly WorkRow[]; chat: Chat }): JSX.Element => <WorkRows label={sessionsDelegationSummary(rows.length)} rows={rows} chatId={chat.id} />;
 
-const Replied = ({ row, chat }: { row: WorkRow; chat: Chat }): JSX.Element => <WorkRows label={SESSIONS_REPLIED_SUMMARY} rows={[row]} chatId={chat.id} />;
-
 type ItemOf<K extends SessionItem["is"]> = Extract<SessionItem, { is: K }>;
 
 const Turn = ({ item: { id, row, head, tasks, replied, by }, chat }: { item: ItemOf<"turn">; chat: Chat }): JSX.Element => {
@@ -43,7 +41,7 @@ const Turn = ({ item: { id, row, head, tasks, replied, by }, chat }: { item: Ite
         tasks={tasks && (!isFolded || fold.open) && <Tasks rows={tasks} chat={chat} />}
       />
       <CardRow row={row} chat={chat} />
-      {replied && <Replied row={replied} chat={chat} />}
+      {replied && <WorkRows label={SESSIONS_REPLIED_SUMMARY} rows={[replied]} chatId={chat.id} />}
     </div>
   );
 };
@@ -68,18 +66,18 @@ const Folded = ({ item: { id, row, preview }, chat, icon, detail }: FoldedProps)
       </span>
     </>
   );
-  return <Disclosure still label={label} {...fold}><Message row={row} chat={chat} /></Disclosure>;
+  return <Disclosure still label={label} {...fold}><div className="border-s-2 border-ui-border ps-3"><Message row={row} chat={chat} /></div></Disclosure>;
 };
 
 /** One item of a chat with a main session or of a member's session. */
-export const Item = ({ item, chat }: { item: SessionItem; chat: Chat }): JSX.Element => {
+export const Item = memo(({ item, chat }: { item: SessionItem; chat: Chat }): JSX.Element => {
   switch (item.is) {
     case "turn":
       return <Turn item={item} chat={chat} />;
     case "tasks":
       return <Tasks rows={item.tasks} chat={chat} />;
-    case "replied":
-      return <><CardRow row={item.row} chat={chat} /><Replied row={item.replied} chat={chat} /></>;
+    case "asked":
+      return <CardRow row={item.row} chat={chat} cardId={item.cardId} />;
     case "script":
       return <Folded item={item} chat={chat} icon={<CalendarBlankIcon size={16} aria-hidden className="shrink-0" />} detail={[item.name, clockOf(item.row.createdAt)].filter(Boolean).join(", ")} />;
     case "assignment":
@@ -89,4 +87,5 @@ export const Item = ({ item, chat }: { item: SessionItem; chat: Chat }): JSX.Ele
     case "row":
       return <ChatRow row={item.row} chat={chat} />;
   }
-};
+});
+Item.displayName = "Item";

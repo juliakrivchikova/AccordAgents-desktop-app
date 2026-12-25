@@ -101,6 +101,8 @@ export const waitingElsewhere = (chatId: string | undefined, chats: readonly Cha
   chats.filter(({ id }) => id !== chatId).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
     .flatMap((chat) => openCards(chat.pendingCards ?? [], entries, now).map((card) => ({ chat, card })));
 
+/** Answered, cancelled or expired, and kept with what was asked. */
+export const isRecord = (card: Card): boolean => card.status === "answered" && !card.waiting && (card.kind === "choice" || card.used !== undefined);
 /** The used cards of a chat, kept with what was asked: by the message that asked each, and each by its own name. */
 export interface CardRecords {
   asked: Readonly<Record<string, readonly Card[]>>;
@@ -108,7 +110,7 @@ export interface CardRecords {
 }
 
 export const recordsOf = (cards: readonly Card[]): CardRecords => {
-  const used = cards.filter((card) => card.status === "answered" && !card.waiting && (card.kind === "choice" || card.used !== undefined)).sort(inAskedOrder);
+  const used = cards.filter(isRecord).sort(inAskedOrder);
   const asked: Record<string, Card[]> = {};
   for (const card of used) if (card.sourceMessageId) (asked[card.sourceMessageId] ??= []).push(card);
   return { asked, named: Object.fromEntries(used.map((card) => [card.id, card])) };

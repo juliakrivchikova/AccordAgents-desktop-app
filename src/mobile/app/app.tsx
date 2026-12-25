@@ -6,6 +6,7 @@ import { onWorkerMessage } from "../data/worker";
 import { OverlayRoot } from "../kit/overlay";
 import { ToastProvider } from "../kit/toast";
 import { typedField } from "../kit/typing";
+import type { NoticeTarget } from "../worker/messages";
 import type { Nav } from "./history";
 import { NavContext, PhoneContext } from "./nav";
 import { placesOf, type Where } from "./places";
@@ -55,6 +56,13 @@ const openMachineStart = (nav: Nav): void => {
   nav.show({ name: "requests", id: MACHINE_START });
 };
 
+/** She may be in the very session the message stands in: that screen looks for it, and leaves once it learns that it stands elsewhere. */
+const openNotice = (nav: Nav, notice: NoticeTarget): void => {
+  const top = nav.where.get().places.at(-1);
+  if (top?.kind === "session" && top.chatId === notice.conversationId && notice.messageId) nav.replace({ ...top, messageId: notice.messageId });
+  else nav.open(placesOf(notice));
+};
+
 const useWaysIn = (nav: Nav): void => {
   useEffect(() => {
     const escape = (event: KeyboardEvent): void => {
@@ -64,7 +72,7 @@ const useWaysIn = (nav: Nav): void => {
     const stop = onWorkerMessage((message) => {
       switch (message.type) {
         case "accord-open-chat":
-          return nav.open(placesOf(message));
+          return openNotice(nav, message);
         case "accord-open-machine-starts":
           return openMachineStart(nav);
         // About data, which hears them itself (data/sync.ts).

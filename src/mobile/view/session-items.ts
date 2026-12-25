@@ -1,30 +1,33 @@
 import type { PhoneLiveOrder } from "../../shared/liveReplyOrder";
 import {
-  isMainSessionTaskMessage, mainTimelineMessages, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsTaskPlacement, withoutLeadingMention
+  isMainSessionTaskMessage, isMainTimelineMessage, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsTaskPlacement, withoutLeadingMention
 } from "../../shared/mainSession";
 import { firstTextLine, sessionsReplyEntry, sessionsTaskEntries, SESSIONS_UNTITLED_MEMBER, type SessionsTaskEntry } from "../../shared/mainSessionView";
 import { sessionsMentionText, sessionsViewReplyText, sessionsViewText } from "../../shared/sessionsViewText";
-import type { ChatMessage, ChatProviderKind } from "../../shared/types";
-import { isWaitingReply } from "../../shared/waitingMessages";
+import type { ChatMessage, ChatParticipantRequestItem, ChatProviderKind } from "../../shared/types";
+import type { Card } from "../protocol/cards";
+import { isRecord } from "./cards";
 import { kindOf } from "./kind";
 import type { Row } from "./rows";
 import { taskLanding, type Sessions } from "./sessions";
 import { inOrder } from "./timeline";
+import { stateOf, writtenIn } from "./turn";
 
 /** A task the main session gave, or its answer to a member: one row that opens the member's session there. */
 export interface WorkRow extends Omit<SessionsTaskEntry, "item"> {
   id: string;
   memberId: string;
   kind?: ChatProviderKind;
+  /** The member is at work on it, and her Stop here stops that member. */
+  canStop?: boolean;
 }
 
 /** What stands over a turn: how long it runs or ran, or why it does not go on. */
 export type TurnHead =
   | { is: "working"; since: string }
   | { is: "waiting" }
-  | { is: "compacting" }
-  /** Where its machine stands before the first step. */
-  | { is: "preparing"; words: string }
+  /** Its context is compacted, or where its machine stands before the first step; then also how long it takes. */
+  | { is: "said"; words: string; since?: string }
   /** An older server does not say for how long. */
   | { is: "worked"; ms: number | undefined };
 
@@ -33,8 +36,8 @@ export type SessionItem = { id: string; row: Row } & (
   | { is: "turn"; head?: TurnHead; tasks?: readonly WorkRow[]; replied?: WorkRow; by?: ChatProviderKind }
   /** Tasks whose turn is not among these messages. */
   | { is: "tasks"; tasks: readonly WorkRow[] }
-  /** An answer to a member by a turn that did nothing else. */
-  | { is: "replied"; replied: WorkRow }
+  /** A used card of a member. */
+  | { is: "asked"; cardId: string }
   /** What a scheduled script wrote. */
   | { is: "script"; name: string; preview: string }
   | { is: "compaction"; words: string }
@@ -44,16 +47,26 @@ export type SessionItem = { id: string; row: Row } & (
   | { is: "row" }
 );
 
-/** The chat itself: her messages, the main session's answers and what it handed out. */
-export const mainItems = (sessions: Sessions): SessionItem[] => {
-  const shown = mainTimelineMessages(sessions.messages, sessions.index);
-  const { tasksByReplyId, placedTaskIds } = sessionsTaskPlacement(shown, sessions.index);
+/** The chat itself: her messages, the main session's answers, what it handed out, and what she decided for its members. */
+export const mainItems = (sessions: Sessions, cards: readonly Card[]): SessionItem[] => {
+  const { rows, messagesById, index, main } = sessions;
+  const shown = rows.map((row) => messagesById.get(row.id)!).filter((message) => isMainTimelineMessage(message, index));
+  const { tasksByReplyId, placedTaskIds } = sessionsTaskPlacement(shown, index);
   return itemsOf(sessions, shown.filter((message) => !placedTaskIds.has(message.id)), (row, message) => {
-    if (isMainSessionTaskMessage(message, sessions.index)) return { is: "tasks", tasks: tasksOf(sessions, message) };
-    if (row.participantId !== sessions.main.id) return { is: "row" };
+    if (isMainSessionTaskMessage(message, index)) return { is: "tasks", tasks: tasksOf(sessions, message) };
+    if (row.participantId !== main.id) return { is: "row" };
     const tasks = tasksByReplyId.get(message.id)?.flatMap((task) => tasksOf(sessions, task));
-    const memberId = sessionsAnsweredMemberOf(message, sessions.index);
+    const memberId = sessionsAnsweredMemberOf(message, index);
     return memberId ? repliedTurn(sessions, row, message, memberId, tasks) : turn(sessions, row, tasks);
+  }, askedIn(sessions, cards));
+};
+
+/** The members' turns are in their sessions; what they asked her stands here too, where it was asked, once she has answered. */
+const askedIn = ({ rows, messagesById, index }: Sessions, cards: readonly Card[]): SessionItem[] => {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return cards.filter(isRecord).flatMap(({ id, sourceMessageId = "", createdAt }) => {
+    const row = byId.get(sourceMessageId);
+    return row && !isMainTimelineMessage(messagesById.get(row.id)!, index) ? [{ is: "asked", id, cardId: id, row: { ...row, id, createdAt } }] : [];
   });
 };
 
@@ -62,11 +75,11 @@ export const memberItems = (sessions: Sessions, memberId: string): SessionItem[]
   itemsOf(sessions, memberSessionMessages(sessions.messages, memberId, sessions.index), (row, message) => {
     const batch = message.metadata?.participantRequest;
     const given = batch && batch.requesterParticipantId !== memberId ? batch.items.find((item) => item.targetParticipantId === memberId) : undefined;
-    if (given) {
+    if (batch && given) {
       return {
         is: "assignment",
-        row: { ...row, content: withoutLeadingMention(row.content, given.targetHandle) },
-        from: sessions.members.get(batch?.requesterParticipantId ?? "")?.title,
+        row: { ...row, content: partOf(row.content, batch.items, given) },
+        from: sessions.members.get(batch.requesterParticipantId)?.title,
         preview: sessionsMentionText(firstTextLine(given.prompt), sessions.names)
       };
     }
@@ -74,15 +87,33 @@ export const memberItems = (sessions: Sessions, memberId: string): SessionItem[]
     return row.participantId === sessions.main.id ? { ...item, by: sessions.main.kind } : item;
   });
 
+/**
+ * A request holds the tasks of all it asks in one text, each behind its
+ * member's handle. This member's part of it; all of it where the parts cannot
+ * be told by their first lines.
+ */
+const partOf = (text: string, items: readonly ChatParticipantRequestItem[], wanted: ChatParticipantRequestItem): string => {
+  const starts: number[] = [];
+  for (const { targetHandle, prompt } of items) {
+    const mark = `@${targetHandle} `;
+    let at = text.indexOf(mark, starts.at(-1));
+    while (at >= 0 && !((at === 0 || text[at - 1] === "\n") && firstTextLine(text.slice(at + mark.length)) === prompt)) at = text.indexOf(mark, at + 1);
+    if (at < 0) return withoutLeadingMention(text, wanted.targetHandle);
+    starts.push(at);
+  }
+  const place = items.indexOf(wanted);
+  return withoutLeadingMention(text.slice(starts[place], starts[place + 1]).trimEnd(), wanted.targetHandle);
+};
+
 type Drawn<T = SessionItem> = T extends SessionItem ? Omit<T, "id" | "row"> & { row?: Row } : never;
 
-/** `answer` says what a member's own message is; the rest is the same in the chat and in a session. */
-const itemsOf = (sessions: Sessions, shown: readonly ChatMessage[], answer: (row: Row, message: ChatMessage) => Drawn): SessionItem[] => {
+/** `answer` says what a member's own message is; the rest is the same in the chat and in a session. `more`: what stands among them and is no message. */
+const itemsOf = (sessions: Sessions, shown: readonly ChatMessage[], answer: (row: Row, message: ChatMessage) => Drawn, more: readonly SessionItem[] = []): SessionItem[] => {
   const messages = new Map(shown.map((message) => [message.id, message]));
-  return inOrder(sessions.rows, sessions.messages).flatMap((row) => {
+  const others = new Map(more.map((item) => [item.id, item]));
+  return inOrder([...sessions.rows, ...more.map((item) => item.row)], sessions.messages).flatMap((row) => {
     const message = messages.get(row.id);
-    // One that waits for its member's turn has no row: her message says so.
-    if (!message || row.hidden || isWaitingReply(message)) return [];
+    if (!message) return others.get(row.id) ?? [];
     const drawn = row.role === "participant" && !row.script && kindOf(row) === "message" ? answer(asRead(sessions, row), message) : otherOf(sessions, row, message);
     return drawn && !isEmptyPart(drawn, row) ? [{ row, ...drawn, id: row.id }] : [];
   });
@@ -117,20 +148,18 @@ const didNothing = ({ activity, interimPosts, workedOrder }: Row): boolean => !a
 const turn = (sessions: Sessions, row: Row, tasks?: readonly WorkRow[]): Extract<Drawn, { is: "turn" }> =>
   ({ is: "turn", row: row.liveStatus ? { ...row, content: "" } : row, head: headOf(sessions, row, tasks !== undefined), tasks });
 
-/** "@drew is running...", "Thinking": they say no more than that it works. */
-const SAYS_NOTHING = /^(thinking|running)\b|is running\.\.\.$/i;
-
-const headOf = ({ waiting, activity, names }: Sessions, row: Row, hasTasks: boolean): TurnHead | undefined => {
+/** `always`: a finished turn has a head also where the server did not say how long it took. */
+const headOf = ({ waiting, activity, names }: Sessions, row: Row, always: boolean): TurnHead | undefined => {
   if (row.status !== "pending") {
     // The turn went on under her next message, which has its time.
-    return row.turnContinues || (row.workedMs === undefined && !hasTasks) ? undefined : { is: "worked", ms: row.workedMs };
+    return row.turnContinues || (row.workedMs === undefined && !always) ? undefined : { is: "worked", ms: row.workedMs };
   }
   if (row.queued) return undefined;
   const memberId = row.participantId ?? "";
   if (waiting.has(memberId) && activity.runningReply.get(memberId)?.id === row.id) return { is: "waiting" };
-  if (row.compacting) return { is: "compacting" };
-  if (row.liveStatus && row.content && !row.activity?.length && !SAYS_NOTHING.test(row.content)) return { is: "preparing", words: sessionsViewText(row.content, names) };
-  return { is: "working", since: row.startedAt ?? row.createdAt };
+  const state = stateOf(row);
+  const since = row.startedAt ?? row.createdAt;
+  return state.is === "said" ? { is: "said", words: sessionsViewText(state.words, names), since: row.compacting ? undefined : since } : { is: "working", since };
 };
 
 const tasksOf = (sessions: Sessions, request: ChatMessage): WorkRow[] => {
@@ -145,7 +174,8 @@ const tasksOf = (sessions: Sessions, request: ChatMessage): WorkRow[] => {
     id: `${request.id} ${position}`,
     memberId: item.targetParticipantId,
     messageId: taskLanding(sessions, request.id, item),
-    kind: members.get(item.targetParticipantId)?.kind
+    kind: members.get(item.targetParticipantId)?.kind,
+    canStop: entry.status === "running" || entry.status === "waiting"
   }));
 };
 
@@ -155,8 +185,7 @@ const repliedTurn = (sessions: Sessions, row: Row, message: ChatMessage, memberI
   const member = sessions.members.get(memberId);
   const entry = sessionsReplyEntry({ ...message, content: answer }, { id: memberId, title: member?.title ?? SESSIONS_UNTITLED_MEMBER, kind: member?.kind },
     appWords(sessions), (text) => sessionsMentionText(text, sessions.names));
-  const replied = entry && { ...entry, id: `${row.id} replied`, memberId };
-  return replied && !tasks && row.status !== "pending" && didNothing(row) ? { is: "replied", replied } : { ...turn(sessions, row, tasks), row: before, replied };
+  return { is: "turn", row: before, head: headOf(sessions, row, true), tasks, replied: entry && { ...entry, id: `${row.id} replied`, memberId } };
 };
 
 const appWords = ({ names }: Sessions) => (text: string): string => sessionsViewText(text, names);
@@ -164,7 +193,7 @@ const appWords = ({ names }: Sessions) => (text: string): string => sessionsView
 /** A finished turn's words are its answer. Of one being written, those after its newest step or card: the ones before are the turn's. */
 export const splitAnswer = (row: Row): { before: Row; answer: string } => {
   const { activityOrder: order, ...rest } = row;
-  const written = row.liveStatus ? "" : row.content.replace(/\r\n/g, "\n");
+  const written = writtenIn(row);
   if (row.status !== "pending" || !order || order.len !== written.length) return { before: { ...rest, content: "" }, answer: written };
   const steps = order.pieces.map((piece) => "text" in piece).lastIndexOf(false) + 1;
   const first = order.pieces[steps];
