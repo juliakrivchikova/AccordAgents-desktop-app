@@ -7,14 +7,17 @@ import { cliProviderMetadata } from "../../shared/cliReadiness";
 import type { CliStartDefaults } from "../../shared/cliStartDefaults";
 import type { HubNewChatOptions } from "../../shared/hubProtocol";
 import { mainSessionProviderKey } from "../../shared/mainSessionProviders";
-import { newChatLeadStart, newChatMainSessionFor, newChatMemberFitsProject, type NewChatMainSessionChoice as LeadPick, type NewChatProviderOffer } from "../../shared/newChat";
+import { newChatLeadStart, newChatMainSessionFor, newChatMemberFitsProject, type NewChatMainSessionChoice, type NewChatProviderOffer } from "../../shared/newChat";
 import type { ChatParticipant, ChatProviderKind, ChatReasoningEffort } from "../../shared/types";
 import type { NewChatAnswer } from "../protocol/answers";
 
 /** The answer of a computer that offers something. */
 export type Offered = Extract<NewChatAnswer, { options: HubNewChatOptions }>;
 
-export type { LeadPick };
+export interface LeadPick extends NewChatMainSessionChoice {
+  /** As the machine was called when she chose it: it may be gone from the next offer. */
+  machineName?: string;
+}
 
 export interface LeadOption {
   id: string;
@@ -44,6 +47,8 @@ export interface Refusal {
   words: string;
   /** Another project would do. */
   ofProject?: true;
+  /** Another place would do. */
+  ofPlace?: true;
 }
 
 export interface LeadSetup {
@@ -71,12 +76,15 @@ interface Ground extends Offered {
   wanted: LeadPick;
   /** The machine it runs on; without it her computer. */
   home?: string;
+  /** The machine she chose and is offered no more, by name. The chat runs nowhere until she chooses again. */
+  gone?: string;
   /** What the CLI's own config there starts it with. */
   cli?: CliStartDefaults;
 }
 
 const HERE = "This computer";
 const NOT_THERE = "Does not have this project";
+const GONE = "No longer available";
 
 /** The member every new chat starts with: its main session, or the assistant of a computer from before it. */
 export const leadOf = ({ mainSession, assistant }: HubNewChatOptions): ChatParticipant => mainSession ?? assistant;
@@ -98,7 +106,8 @@ const groundOf = (offered: Offered, picked: LeadPick | undefined): Ground => {
   const start = newChatLeadStart(lead, provider);
   const wanted = { ...start, ...hers };
   const home = wanted.homeMachineId !== undefined && wanted.homeMachineId in machines ? wanted.homeMachineId : undefined;
-  return { ...offered, provider, hers, start, wanted, home, cli: home ? options.cliStart?.machines[home]?.[provider.kind] : provider.start };
+  const isGone = hers.homeMachineId !== undefined && !(hers.homeMachineId in machines) && !runsOnThisComputerOnly(provider);
+  return { ...offered, provider, hers, start, wanted, home, gone: isGone ? hers.machineName ?? "The machine" : undefined, cli: home ? options.cliStart?.machines[home]?.[provider.kind] : provider.start };
 };
 
 const providerPart = ({ options, provider, hers }: Ground): LeadPart => ({
@@ -108,7 +117,7 @@ const providerPart = ({ options, provider, hers }: Ground): LeadPart => ({
   options: providersOf(options).map((offer) => {
     const { kind, hostId, label } = offer;
     // Another provider starts from its own; the place she chose stays, where that one can run there.
-    const place = "homeMachineId" in hers && !runsOnThisComputerOnly(offer) ? { homeMachineId: hers.homeMachineId } : {};
+    const place = "homeMachineId" in hers && !runsOnThisComputerOnly(offer) ? { homeMachineId: hers.homeMachineId, machineName: hers.machineName } : {};
     const chosen = mainSessionProviderKey(offer) === mainSessionProviderKey(provider);
     return { id: mainSessionProviderKey(offer), label, mark: kind, chosen, pick: chosen ? hers : { kind, hostId, ...place } };
   })
@@ -187,17 +196,18 @@ const hasProject = ({ members }: HubNewChatOptions, machineId: string, project: 
   return !there || newChatMemberFitsProject(there, project);
 };
 
-const machinePart = ({ options, machines, provider, hers, home }: Ground, project: string): LeadPart => {
+const machinePart = ({ options, machines, provider, hers, home, gone }: Ground, project: string): LeadPart => {
   const isHereOnly = runsOnThisComputerOnly(provider);
   const noteOf = (id: string): string | undefined => isHereOnly ? THIS_COMPUTER_ONLY_REASON : hasProject(options, id, project) ? undefined : NOT_THERE;
   return {
     name: "machine",
     title: "Runs on",
-    value: home ? machines[home] : HERE,
-    note: isHereOnly ? THIS_COMPUTER_ONLY_REASON : home && noteOf(home),
+    value: gone ?? (home ? machines[home] : HERE),
+    note: gone ? GONE : isHereOnly ? THIS_COMPUTER_ONLY_REASON : home && noteOf(home),
     options: [
-      { id: "", label: HERE, chosen: !home, pick: { ...hers, homeMachineId: undefined } },
-      ...Object.entries(machines).map(([id, label]) => ({ id, label, note: noteOf(id), chosen: id === home, disabled: isHereOnly, pick: { ...hers, homeMachineId: id } }))
+      ...(gone ? [{ id: hers.homeMachineId!, label: gone, note: GONE, chosen: true, disabled: true, pick: hers }] : []),
+      { id: "", label: HERE, chosen: !home && !gone, pick: { ...hers, homeMachineId: undefined, machineName: undefined } },
+      ...Object.entries(machines).map(([id, label]) => ({ id, label, note: noteOf(id), chosen: id === home, disabled: isHereOnly, pick: { ...hers, homeMachineId: id, machineName: label } }))
     ]
   };
 };
@@ -205,7 +215,7 @@ const machinePart = ({ options, machines, provider, hers, home }: Ground, projec
 /** The main session as a new chat would start it now: what she chose, over her computer's Settings, over the CLI's own config where it runs. */
 export const leadSetup = (offered: Offered, project: string, picked?: LeadPick): LeadSetup => {
   const ground = groundOf(offered, picked);
-  const { machines, options, provider, home } = ground;
+  const { machines, options, provider, home, gone } = ground;
   const model = modelPart(ground);
   const effort = effortPart(ground, model.id);
   const { plan, ...access } = accessPart(ground);
@@ -214,13 +224,14 @@ export const leadSetup = (offered: Offered, project: string, picked?: LeadPick):
     provider,
     model: model.value,
     effort: effort.isKnown ? effort.value : undefined,
-    mode: `${access.title}: ${access.value}${plan?.on ? `, ${plan.label}` : ""}, on ${home ? machine.value : "this computer"}`,
-    parts: [providerPart(ground), model, ...(effort.options.length > 0 ? [effort] : []), access, ...(Object.keys(machines).length > 0 ? [machine] : [])],
+    mode: `${access.title}: ${access.value}${plan?.on ? `, ${plan.label}` : ""}, on ${home || gone ? machine.value : "this computer"}`,
+    parts: [providerPart(ground), model, ...(effort.options.length > 0 ? [effort] : []), access, ...(gone || Object.keys(machines).length > 0 ? [machine] : [])],
     plan,
     participant: newChatMainSessionFor(leadOf(options), providersOf(options), {
       kind: provider.kind, hostId: provider.hostId, model: model.id, reasoningEffort: effort.id, access: access.id, plan: plan?.on, homeMachineId: home
     }),
-    refusal: home && !hasProject(options, home, project)
-      ? { words: `${machine.value} does not have this project. Choose a project it has, No project, or ${HERE}.`, ofProject: true } : undefined
+    refusal: gone ? { words: `${gone} is no longer available. Choose where the chat runs.`, ofPlace: true }
+      : home && !hasProject(options, home, project)
+        ? { words: `${machine.value} does not have this project. Choose a project it has, No project, or ${HERE}.`, ofProject: true } : undefined
   };
 };

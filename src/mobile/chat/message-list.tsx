@@ -1,6 +1,7 @@
 import { ArrowDownIcon } from "@phosphor-icons/react";
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/utils";
+import { useNav } from "../app/nav";
 import { Body } from "../app/screen";
 import type { Load } from "../data/load";
 import { Button } from "../kit/button";
@@ -34,23 +35,22 @@ export const MessageList = <T,>({ items, keyOf, draw, earlier, whole, landOn, on
   const reading = useRef<Reading>();
   const [isAway, setAway] = useState(false);
   const [first, setFirst] = useState<First | undefined>(whole ? "all" : undefined);
-  const [touched, setTouched] = useState<string>();
-  const sought = landOn !== undefined && touched !== landOn ? landOn : undefined;
+  const nav = useNav();
 
   const keys = items.map(keyOf);
-  const start = firstDrawn(keys, first, sought);
+  const start = firstDrawn(keys, first, landOn);
   const begins = keys[start];
   if (first !== "all" && begins !== undefined && (first?.key !== begins || first.index !== start)) setFirst({ key: begins, index: start });
 
   const touch = useRef<() => void>(() => undefined);
-  touch.current = () => setTouched(landOn);
+  touch.current = () => { if (landOn !== undefined) nav.landed(); };
   useLayoutEffect(() => {
     const follow = followReading(list.current!, rows.current!, { away: setAway, touch: () => touch.current() });
     reading.current = follow;
     return follow.stop;
   }, []);
   useLayoutEffect(() => {
-    if (sought && target.current) reading.current?.land(target.current);
+    if (landOn && target.current) reading.current?.land(target.current);
     else reading.current?.keep();
   });
   const toEnd = (glide: boolean): void => {
@@ -76,10 +76,10 @@ export const MessageList = <T,>({ items, keyOf, draw, earlier, whole, landOn, on
         <div ref={rows} role="log" aria-live="off" aria-label="Messages" className="flow-root px-4 pt-4">
           {items.slice(start).map((item, index) => {
             const key = keys[start + index]!;
-            const isTarget = key === sought;
+            const isTarget = key === landOn;
             return (
               // Contained: a spinner in one of 2,000 rows would have the browser go over all of them on every frame.
-              <div key={key} ref={isTarget ? target : undefined} className={cn("contain-layout not-empty:mb-4 compact:not-empty:mb-2", isTarget && "-mx-2 rounded-ui-8 bg-ui-select px-2")}>
+              <div key={key} ref={isTarget ? target : undefined} aria-current={isTarget || undefined} className={cn("contain-layout not-empty:mb-4 compact:not-empty:mb-2", isTarget && "-mx-2 rounded-ui-8 bg-ui-select px-2")}>
                 {draw(item, start + index)}
               </div>
             );

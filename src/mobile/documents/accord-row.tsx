@@ -39,7 +39,7 @@ export const ClosedAccord = ({ row, chat }: { row: Row; chat: Chat }): JSX.Eleme
   const accord = useStore(documents, ({ accords }) => accords[launchMessageId]);
   const open = useStore(folds.opened, (opened) => opened[row.id] === true);
   return (
-    <Record icon={<AccordMergeIcon />} title={accord?.progress.title ?? title ?? "Accord"}
+    <Record icon={<span role="img" aria-label="Accord"><AccordMergeIcon /></span>} title={accord?.progress.title ?? title ?? "Accord"}
       outcome={accord && { text: wordsIn(names, accordLineOutcome(accord.progress)), tone: accord.progress.reached ? "success" : "quiet" }}
       open={open} onToggle={() => folds.toggle(row.id)}>
       {accord && <AccordSteps accord={accord} chat={chat} />}

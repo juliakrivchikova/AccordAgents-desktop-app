@@ -41,7 +41,7 @@ export const ChatScreen = ({ chatId, messageId, compose }: { chatId: string; mes
       {!isKnown ? unread : (
         <Checking on={newest.state === "reading"}>
           {hasSessions
-            ? <SessionsTimeline chat={chat} messageId={messageId} list={list} />
+            ? <SessionsTimeline open={open} chat={chat} messageId={messageId} list={list} />
             : <ClassicList open={open} chat={chat} landOn={target} list={list} />}
         </Checking>
       )}

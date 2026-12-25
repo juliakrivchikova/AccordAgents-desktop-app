@@ -1,7 +1,9 @@
 import { MEMBER_DEFAULT_EFFORT_LABEL } from "../../shared/memberEffectiveRuntime";
+import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
 import { sessionsViewLabel, sessionsViewNamesOf, sessionsViewText, type SessionsViewNames } from "../../shared/sessionsViewText";
 import { ARTIFACT_USER_MEMBER, type ChatMessage, type ChatParticipant } from "../../shared/types";
 import type { Chat, Member } from "../protocol/chats";
+import type { Row } from "./rows";
 
 /** A handle as handles are compared. */
 export const bare = (handle: string): string => handle.trim().replace(/^@/, "").toLowerCase();
@@ -13,6 +15,14 @@ export const memberNamed = (chat: Chat, handle: string): Member | undefined =>
 /** How a chat with a main session names its members: by their tasks, never by a handle. Undefined in a chat that uses handles. `messages` name those that have left it too. */
 export const namesIn = (chat: Chat, messages?: readonly ChatMessage[]): SessionsViewNames | undefined =>
   sessionsViewNamesOf({ metadata: { mainSessionParticipantId: chat.mainSessionParticipantId, participants: chat.members as Partial<ChatParticipant>[] | undefined }, messages });
+
+/** Whose a message is. In a chat that uses no handles a member's is its program's. */
+export const authorOf = ({ role, script, participantId, participantLabel }: Row, { members, mainSessionParticipantId }: Chat): string => {
+  if (role === "you") return "You";
+  const member = members?.find(({ id }) => id === participantId);
+  if (mainSessionParticipantId && !script) return member ? PLAN_USAGE_CLI_NAMES[member.kind] : "Agent";
+  return participantLabel ?? member?.displayName ?? "Agent";
+};
 
 /** Who did something, for a line that begins with it. Empty for the main session: nothing names it. */
 export const actorIn = (names: SessionsViewNames | undefined, label: string): string => names && label.startsWith("@") ? sessionsViewLabel(label, names) : label;

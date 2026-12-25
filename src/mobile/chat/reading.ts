@@ -1,3 +1,4 @@
+import { pulledBy } from "../kit/touch";
 import { typedField } from "../kit/typing";
 
 /** So near the end she is at it. More would throw a reader who has scrolled up a little back down. */
@@ -11,12 +12,20 @@ const TYPING_PX = 8;
 /** A list that has not moved for so long is at rest. */
 const REST_MS = 120;
 
+/** Something in the list that stays so far below the upper edge. */
+interface Mark {
+  part: Element;
+  top: number;
+}
+
 /**
- * Where she reads: at the end, or at a row, which stays so far below the upper
- * edge. `for`: not where she scrolled to, but the message she came for, until
- * she touches the list, or the one she types in, for as long as she does.
+ * Where she reads: at the end, or at a row. `marks`: that row last, and before
+ * it what of it stands at the upper edge, the smallest first: a turn that ends
+ * takes away some of its parts, and what is left of them holds her place.
+ * `for`: not where she scrolled to, but the message she came for, until she
+ * touches the list, or the one she types in, for as long as she does.
  */
-type Place = { at: "end" } | { at: "row"; row: HTMLElement; top: number; for?: "landing" | "typing" };
+type Place = { at: "end" } | { at: "row"; marks: readonly Mark[]; for?: "landing" | "typing" };
 
 export interface Reading {
   /** After every change of what stands in the list or of its height: puts her back where she reads. */
@@ -46,49 +55,65 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
   let isGliding = false;
   let moving: ReturnType<typeof setTimeout> | undefined;
 
-  const topOf = (row: Element): number => row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  /** A pull moves all that stands in the list and scrolls nothing. */
+  const edge = (): number => list.getBoundingClientRect().top + pulledBy(rows.parentElement!);
+  const topOf = (part: Element): number => part.getBoundingClientRect().top - edge();
   const left = (): number => list.scrollHeight - list.clientHeight - list.scrollTop;
   const write = (by: number): void => { list.scrollTop += by; };
 
-  const firstSeen = (): HTMLElement | undefined => {
-    const { children } = rows;
+  const firstSeen = ({ children }: Element): Element | undefined => {
+    const upper = edge();
     let from = 0;
     let to = children.length;
     while (from < to) {
       const middle = (from + to) >> 1;
-      if (children[middle]!.getBoundingClientRect().bottom - list.getBoundingClientRect().top > 0) to = middle;
+      if (children[middle]!.getBoundingClientRect().bottom > upper) to = middle;
       else from = middle + 1;
     }
-    return children[from] as HTMLElement | undefined;
+    return children[from];
   };
-  const rowTypedIn = (): HTMLElement | undefined => {
+  const marksIn = (part: Element): Mark[] => {
+    const top = topOf(part);
+    const inner = top < 0 ? firstSeen(part) : undefined;
+    return [...inner ? marksIn(inner) : [], { part, top }];
+  };
+  const rowTypedIn = (): Element | undefined => {
     const field = typedField();
-    return field && rows.contains(field) ? [...rows.children].find((row): row is HTMLElement => row.contains(field)) : undefined;
+    return field && rows.contains(field) ? [...rows.children].find((row) => row.contains(field)) : undefined;
   };
   const placeNow = (): Place => {
     const typed = rowTypedIn();
-    if (typed) return { at: "row", row: typed, top: topOf(typed), for: "typing" };
-    const row = left() > AT_END_PX ? firstSeen() : undefined;
-    return row ? { at: "row", row, top: topOf(row) } : { at: "end" };
+    if (typed) return { at: "row", marks: [{ part: typed, top: topOf(typed) }], for: "typing" };
+    const row = left() > AT_END_PX ? firstSeen(rows) : undefined;
+    return row ? { at: "row", marks: marksIn(row) } : { at: "end" };
   };
-  const goalOf = ({ row, top, for: what }: Extract<Place, { at: "row" }>): number => {
-    const field = what === "typing" ? typedField()?.getBoundingClientRect() : undefined;
+  /** Of what holds her place the smallest that still stands there. */
+  const markOf = ({ marks }: Extract<Place, { at: "row" }>): Mark | undefined => marks.find(({ part }) => part.isConnected);
+  const goalOf = ({ part, top }: Mark, isTypedIn: boolean): number => {
+    const field = isTypedIn ? typedField()?.getBoundingClientRect() : undefined;
     if (!field) return top;
     const room = list.clientHeight;
-    const above = row.getBoundingClientRect().top;
+    const { top: above, height } = part.getBoundingClientRect();
     const lowest = field.height + 2 * TYPING_PX <= room ? TYPING_PX - (field.top - above) : room - (field.bottom - above);
-    return Math.min(top, Math.max(room - row.offsetHeight - TYPING_PX, lowest));
+    return Math.min(top, Math.max(room - height - TYPING_PX, lowest));
   };
   const tellAway = (): void => on.away(place.at === "row" && place.for !== "typing" && left() > AWAY_PX);
+
+  /** How far the list has to go to stand where she reads. */
+  const strayed = (): number => {
+    const mark = place.at === "row" ? markOf(place) : undefined;
+    return mark ? topOf(mark.part) - goalOf(mark, place.at === "row" && place.for === "typing") : left();
+  };
 
   const keep = (): void => {
     const isMoving = isTouched || moving !== undefined;
     if (place.at === "row") {
-      const isOver = !place.row.isConnected || (place.for === "typing" && place.row !== rowTypedIn());
-      // What stood below her may have gone: then she is at the end.
-      if (isOver || (!place.for && !isMoving && left() <= AT_END_PX)) place = placeNow();
+      const isOver = !markOf(place) || (place.for === "typing" && place.marks[0]!.part !== rowTypedIn());
+      if (isOver) place = placeNow();
+      // What stood below her has gone. A list that lost something above her is cut to its end as well, but not where she reads.
+      else if (!place.for && !isMoving && left() - strayed() <= AT_END_PX) place = { at: "end" };
     }
-    const by = place.at === "end" ? left() : topOf(place.row) - goalOf(place);
+    const by = strayed();
     if (Math.abs(by) >= 1) {
       if (!isMoving) write(by);
       else if (place.at === "row") {
@@ -160,7 +185,7 @@ export const followReading = (list: HTMLElement, rows: HTMLElement, on: { away(i
       }
     },
     land: (row) => {
-      place = { at: "row", row, top: LANDING_PX, for: "landing" };
+      place = { at: "row", marks: [{ part: row, top: LANDING_PX }], for: "landing" };
       keep();
     },
     stop: () => {

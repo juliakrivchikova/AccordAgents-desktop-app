@@ -2,9 +2,16 @@ import { CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
+interface RowsProps {
+  children: ReactNode;
+  label?: string;
+  /** Of people or things to be counted: each child is a `listitem`. */
+  isList?: boolean;
+}
+
 /** Rows that belong together, in one frame with hairlines between them. */
-export const Rows = ({ children, label }: { children: ReactNode; label?: string }): JSX.Element => (
-  <div role={label ? "group" : undefined} aria-label={label} className="divide-y divide-ui-border-subtle overflow-clip rounded-ui-12 border border-ui-border bg-ui-panel">{children}</div>
+export const Rows = ({ children, label, isList = false }: RowsProps): JSX.Element => (
+  <div role={isList ? "list" : label ? "group" : undefined} aria-label={label} className="divide-y divide-ui-border-subtle overflow-clip rounded-ui-12 border border-ui-border bg-ui-panel">{children}</div>
 );
 
 /** What stands under the title of a row, an option, a command. */

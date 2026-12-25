@@ -11,10 +11,12 @@ import { Sheet, type Reading } from "../kit/sheet";
 import { Empty, Loading, StatusLine } from "../kit/status";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
+import { sentence } from "../protocol/failures";
 import type { CardAnswer } from "../queue/card-answer";
 import { answerLabel, approves, askerOf, cardLabel, requesterOf, type Standing, startingOption, textOf } from "../view/cards";
 import { givenBy, picksOf } from "../view/picks";
 import { clockOf } from "../view/time";
+import { visible } from "../view/visible";
 import { NoteButton } from "./picks";
 import { RequestBody } from "./request-body";
 import { useCardDraft, type ChangeDraft } from "./use-card-draft";
@@ -133,7 +135,7 @@ const Answers = ({ card, draft, names, onChange, onGive }: AnswersProps): JSX.El
         <Button key={id} variant={id === starting ? "primary" : "outline"} disabled={isWaitingForAddress(id)} onClick={(event) => choose(id, event)}
           className={cn("text-answer", (approves(card, id) || description) && "w-full", description && "flex-col gap-0.5")}>
           {answerLabel(card, label, names)}
-          {description && <span className={cn("text-note", id !== starting && "text-ui-text-2")}>{description}</span>}
+          {description && <span className={cn("text-note", id !== starting && "text-ui-text-2")}>{visible(description)}</span>}
         </Button>
       ))}
       {cancel}
@@ -155,7 +157,7 @@ interface OutcomeProps {
 /** What came of it, in one line: her answer from the tap on, then what the server says. */
 const Outcome = ({ card, asked, names, standing }: OutcomeProps): JSX.Element => {
   // An approved change is called so by the card itself: "Removal approved".
-  const title = card.title === asked.title ? "" : `${sessionsViewSummaryText(card.title, names)}. `;
+  const title = card.title === asked.title ? "" : `${sentence(sessionsViewSummaryText(card.title, names))} `;
   const answer = answerIn(standing);
   const given = answer && `Your answer: ${answerLabel(card, answer, names)}`;
   const words = {

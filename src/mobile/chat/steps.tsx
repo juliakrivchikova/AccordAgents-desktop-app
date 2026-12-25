@@ -90,7 +90,7 @@ const ICONS: Record<PhoneActivityRow["kind"], Icon> = {
 
 const Named = ({ step: { kind, text } }: { step: PhoneActivityRow }): JSX.Element => {
   const Mark = ICONS[kind];
-  return <><Mark size={16} aria-hidden className="shrink-0" /><span dir="auto" className="truncate">{text}</span></>;
+  return <><Mark size={16} role="img" aria-label={kind} className="shrink-0" /><span dir="auto" className="truncate">{text}</span></>;
 };
 
 /** Several steps of a kind are one line that says so itself, without a mark. */
@@ -98,7 +98,7 @@ const Step = ({ step: { kind, text, folded } }: { step: PhoneActivityRow }): JSX
   const Mark = ICONS[kind];
   return (
     <p className={cn("flex items-start gap-2 text-note", kind === "warning" ? "text-ui-warning" : "text-ui-text-2")}>
-      {!folded && <span className="flex h-lh items-center"><Mark size={16} aria-hidden /></span>}
+      {!folded && <span className="flex h-lh items-center"><Mark size={16} role="img" aria-label={kind} /></span>}
       <span dir="auto" className="min-w-0">{text}</span>
     </p>
   );

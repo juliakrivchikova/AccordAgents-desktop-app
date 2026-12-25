@@ -13,7 +13,7 @@ import { isWaitingReply } from "../../shared/waitingMessages";
 import type { Card } from "../protocol/cards";
 import type { Chat, Member } from "../protocol/chats";
 import { messagesOf } from "./message";
-import { namesIn } from "./names";
+import { bare, namesIn } from "./names";
 import { withListed, type Row } from "./rows";
 
 /** Another member of a chat with a main session. Its task names it there. */
@@ -149,9 +149,8 @@ export const taskLanding = ({ messagesById, answers }: Pick<Sessions, "messagesB
 
 /** Whom an `@handle` in a text means, for the chip that stands for it. Undefined: the main session, or nobody here. */
 export const memberNamed = (sessions: Sessions, handle: string): (SessionMember & { messageId?: string }) | undefined => {
-  const wanted = handle.replace(/^@/, "").toLowerCase();
   // One in the chat stands behind a removed one of the same handle.
-  const member = [...sessions.members.values()].filter((candidate) => candidate.handle.toLowerCase() === wanted).at(-1);
+  const member = [...sessions.members.values()].filter((candidate) => bare(candidate.handle) === bare(handle)).at(-1);
   const task = member && sessions.tasks.get(member.id);
   return member && { ...member, messageId: task && taskLanding(sessions, task.messageId, task.item) };
 };
@@ -192,5 +191,6 @@ const wordsOf = (status: SessionsWorkStatus, own?: string): Pick<SessionState, "
 const detailOf = ({ kind, runtime, participant }: Member): string =>
   sessionsMemberDetail({ provider: PLAN_USAGE_CLI_NAMES[kind], model: runtime?.model ?? participant?.model, effort: runtime?.effort, mode: runtime?.mode }, ", ");
 
-const placeOf = ({ homeMachineId, homeMachineName, cloudRun }: Member): string =>
+/** Where it runs. */
+export const placeOf = ({ homeMachineId, homeMachineName, cloudRun }: Partial<Member>): string =>
   homeMachineId ? homeMachineName ?? "Another machine" : cloudRun ? "Cloud run" : "This computer";

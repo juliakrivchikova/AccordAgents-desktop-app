@@ -18,6 +18,8 @@ export interface Nav {
   close(): void;
   /** Another place instead of the present one: Back does not return to it. */
   replace(place: Place): void;
+  /** She has seen the message the place was opened at: another way to it leads there again. */
+  landed(): void;
   /** As a start does: the root, then these over it. A tab names its own root. */
   open(places: readonly Place[], root?: Place): void;
   /** A phone that was paired just now begins here, and this is its root from now on. `pairedAt` names the pairing: no entry of another one opens a place again. */
@@ -131,6 +133,11 @@ export const createNav = (browser: Window, firstRoot: Place, { pairedAt: firstPa
     },
     close: () => move({ places: present().places, layers: [] }),
     replace,
+    landed: () => {
+      const { places, layers } = present();
+      const place = places.at(-1)!;
+      if ("messageId" in place && place.messageId) move({ places: [...places.slice(0, -1), { ...place, messageId: undefined }], layers });
+    },
     open: (places, at = root) => move(from(at, places)),
     startFrom: (place, since) => {
       root = place;

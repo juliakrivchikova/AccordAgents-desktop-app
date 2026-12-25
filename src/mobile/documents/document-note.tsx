@@ -25,7 +25,7 @@ export const DocumentNote = ({ row, chat }: { row: Row; chat: Chat }): JSX.Eleme
   return (
     <Rows>
       <Line
-        start={<FileTextIcon size={20} aria-hidden />}
+        start={<FileTextIcon size={20} role="img" aria-label="Document" />}
         caption={<span className="wrap-anywhere">{who ? `${who} ${did}` : did.charAt(0).toUpperCase() + did.slice(1)}</span>}
         title={<span dir="auto" className="wrap-anywhere">{label}</span>}
         value={<span className="text-caption text-quiet">{clockOf(row.createdAt)}</span>}

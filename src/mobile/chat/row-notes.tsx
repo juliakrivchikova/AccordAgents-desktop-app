@@ -7,10 +7,10 @@ import { Button } from "../kit/button";
 import { StatusLine } from "../kit/status";
 import type { Chat } from "../protocol/chats";
 import type { TurnName } from "../queue/entry";
-import { sendNow, stopTurn, turnOf } from "../queue/operations";
+import { sendNow, stopTurn } from "../queue/operations";
 import type { Row } from "../view/rows";
 import type { RowNote, Wait } from "../view/timeline";
-import { useAct } from "./use-act";
+import { useAct, useStopAnswer } from "./use-act";
 
 /** A small act of a row, as words at the end of its line. */
 const SmallAct = ({ label, disabled, onClick, children }: { label?: string; disabled?: boolean; onClick: () => void; children: ReactNode }): JSX.Element => (
@@ -60,10 +60,8 @@ const WaitLine = ({ wait, chat, isNamed }: { wait: Wait; chat: Chat; isNamed: bo
 };
 
 /** Stop of a running answer, in a chat without a main session. There the composer, the tasks and the members have it. */
-const StopAnswer = ({ row, chat, isStopping }: { row: Row; chat: Chat; isStopping?: boolean }): JSX.Element => {
-  const { busy, act } = useAct();
-  const stop = (): Promise<boolean> => act(stopTurn(chat.id, turnOf(row, chat.members ?? []) ?? { runId: row.runId ?? "", messageId: "", participantId: row.participantId ?? "" }));
-  const isAsked = busy || isStopping;
+const StopAnswer = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
+  const { isAsked, stop } = useStopAnswer(row, chat);
   return <Button variant="text" className="-ms-3 -mb-3 self-start text-note" disabled={isAsked} onClick={stop}>{isAsked ? "Stopping…" : "Stop"}</Button>;
 };
 
@@ -80,7 +78,7 @@ export const UnderRow = ({ row, chat, note, onOpen }: UnderRowProps): JSX.Elemen
   const nav = useNav();
   const isClassic = !chat.mainSessionParticipantId;
   const isLate = useIsLate(row);
-  const { unsent, waits, unknown, replies, isStopping } = note ?? {};
+  const { unsent, waits, unknown, replies } = note ?? {};
   return (
     <>
       {row.sending?.status === "refused" && (
@@ -91,7 +89,7 @@ export const UnderRow = ({ row, chat, note, onOpen }: UnderRowProps): JSX.Elemen
       {isLate && unsent && <UnsentLine turns={unsent} chat={chat} />}
       {unknown && <UnknownNames names={unknown} />}
       {waits?.map((wait) => <WaitLine key={wait.turn.runId} wait={wait} chat={chat} isNamed={wait.member.id !== chat.mainSessionParticipantId && (wait.at !== "behind" || (row.addressees?.length ?? 0) > 1)} />)}
-      {isClassic && row.role === "participant" && row.status === "pending" && row.runId && !row.queued && <StopAnswer row={row} chat={chat} isStopping={isStopping} />}
+      {isClassic && row.role === "participant" && row.status === "pending" && row.runId && !row.queued && <StopAnswer row={row} chat={chat} />}
       {onOpen && (replies ? (
         <Button variant="text" className="-ms-3 -mb-3 self-start text-note text-ui-link" onClick={onOpen}>{replies === 1 ? "1 reply" : `${replies} replies`}<ArrowRightIcon size={16} /></Button>
       ) : (
