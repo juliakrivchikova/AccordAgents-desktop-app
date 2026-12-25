@@ -5,7 +5,7 @@ import type { TimelineEvent } from "../protocol/timeline";
 import type { Database } from "../storage/database";
 import type { LocalStore } from "../storage/local";
 import { createWrites } from "../storage/writes";
-import { openAlerts, type AlertEvent } from "../view/alerts";
+import { alertsIn, openAlerts, withReadAlerts, type AlertEvent } from "../view/alerts";
 import { firstAnswer, IDLE, readInto, type Load } from "./load";
 import { aboveNewest, isRunning, withEarlier, withEvent, withMessage, withNewest, type ChatPage } from "./page";
 import { createStore, keepSame, type ReadableStore } from "./store";
@@ -110,16 +110,22 @@ export const createServerData = (deps: {
   const unnamedAlerts = ({ id, activity = [] }: Chat): AlertEvent[] => {
     if (!readsOneMessage) return [];
     const named = new Set(activity.map((event) => event.id));
-    const known = openAlerts([...listed(id)?.activity ?? [], ...at(id).page?.events ?? []]).filter((event) => !named.has(event.id));
-    return [...new Map(known.map((event) => [event.id, event])).values()];
+    return openAlerts(alertsIn([...listed(id)?.activity ?? [], ...at(id).page?.events ?? []])).filter((event) => !named.has(event.id));
   };
   const withAlerts = (chat: Chat): Chat => {
     const unnamed = unnamedAlerts(chat);
     return unnamed.length > 0 ? { ...chat, activity: [...unnamed, ...chat.activity ?? []] } : chat;
   };
+  const keepList = (chats: readonly Chat[]): void => {
+    // The largest part goes first when the phone has no room; the list itself is what an offline start needs.
+    if (chats !== keptList && (deps.local.write("chatList", chats) || deps.local.write("chatList", chats.map(({ activity: _, ...chat }) => chat)))) keptList = chats;
+  };
   const setListed = (conversationId: string, change: (chat: Chat) => Chat): void => {
     const held = chatList.get();
-    chatList.set({ ...held, chats: keepSame(held.chats, held.chats?.map((chat) => chat.id === conversationId ? change(chat) : chat)) });
+    const chats = keepSame(held.chats, held.chats?.map((chat) => chat.id === conversationId ? change(chat) : chat));
+    if (stopped || !chats || chats === held.chats) return;
+    chatList.set({ ...held, chats });
+    keepList(chats);
   };
 
   const takeMessage = (conversationId: string, id: string, event: TimelineEvent | undefined): void => {
@@ -169,7 +175,7 @@ export const createServerData = (deps: {
       ask: () => deps.server.newestPage(conversationId),
       take: (answer, askedAt) => {
         keep(withNewest(at(conversationId).page, conversationId, answer, askedAt));
-        setListed(conversationId, withAlerts);
+        setListed(conversationId, (chat) => withAlerts(chat.activity ? { ...chat, activity: withReadAlerts(chat.activity, answer.events) } : chat));
         readEnds(conversationId);
       },
       load: () => at(conversationId).newest,
@@ -189,8 +195,7 @@ export const createServerData = (deps: {
     if (open && page && listed(open) && !chats.some((chat) => chat.id === open)) keep(page);
     chatList.set({ ...held, chats, askedAt });
     deps.onList(held.chats, chats);
-    // The largest part goes first when the phone has no room; the list itself is what an offline start needs.
-    if (chats !== keptList && (deps.local.write("chatList", chats) || deps.local.write("chatList", chats.map(({ activity: _, ...chat }) => chat)))) keptList = chats;
+    keepList(chats);
     if (chats === keptList) deps.local.write("chatListAt", askedAt);
     unnamed.forEach(({ chatId, id }) => readMessage(chatId, id));
     if (open) readEnds(open);

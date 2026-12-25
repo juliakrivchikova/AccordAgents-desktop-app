@@ -67,7 +67,7 @@ test("a photo she sends is the same one on the server's copy", async () => {
   const [entry] = entries;
   if (entry?.kind !== "message.created") return assert.fail();
   const server = { health: async () => ({ fileAttachmentsSupported: true }), upload: async () => ({}) } as unknown as Parameters<typeof uploadFiles>[0];
-  const { imageAttachments: [picture], fileAttachments: [file] } = await uploadFiles(server, entry);
+  const { imageAttachments: [picture], fileAttachments: [file] } = (await uploadFiles(server, entry, () => true))!;
   const shown = rowsOf("c", undefined, undefined, [kept(entry, "queued", 31)], at(20))[0]?.attachments;
   assert.deepEqual(shown?.map(({ id, kind }) => [id, kind]), [[picture?.id, "image"], [file?.id, "file"]]);
 });

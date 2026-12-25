@@ -8,7 +8,7 @@ import { isKind, type QueueEntry, type TurnName } from "../queue/entry";
 import { turnOf } from "../queue/operations";
 import type { ChatDocuments } from "./documents";
 import { messagesOf } from "./message";
-import type { Row } from "./rows";
+import { withListed, type Row } from "./rows";
 
 /** The rows in the order they are read: by their moment, answers being written last, her messages nobody has taken yet under them. */
 export const inOrder = (rows: readonly Row[], messages: readonly ChatMessage[]): Row[] => {
@@ -104,7 +104,7 @@ export const notBegunIn = (rows: readonly Row[]): (row: Row) => TurnName[] => {
 };
 
 interface NotesInput {
-  chat: Pick<Chat, "members" | "mainSessionParticipantId">;
+  chat: Pick<Chat, "members" | "mainSessionParticipantId" | "activity">;
   rows: readonly Row[];
   apart: Apart;
   entries: readonly QueueEntry[];
@@ -117,9 +117,12 @@ interface NotesInput {
 
 export const notesOf = ({ chat, rows, apart, entries, memberId, inThread = false, now }: NotesInput): Record<string, RowNote> => {
   const messages = messagesOf(rows, []);
-  const waiting = waitingMessagesOfAll(messages);
-  const { queued } = userQueueOf(messages);
-  const unanswered = queuedBeforeReply(withoutRefused(rows, messages), memberId);
+  // The turn a message waits for can have begun above the page.
+  const all = withListed(rows, chat);
+  const known = messagesOf(all, []);
+  const waiting = waitingMessagesOfAll(known);
+  const { queued } = userQueueOf(known);
+  const unanswered = queuedBeforeReply(withoutRefused(rows, known), memberId);
   const { stopped, joined } = pressedIn(entries);
   const members = new Map(chat.members?.map((member) => [member.id, member]));
   const isAbout = ({ participantId }: { participantId: string }): boolean => !memberId || participantId === memberId;
@@ -129,7 +132,7 @@ export const notesOf = ({ chat, rows, apart, entries, memberId, inThread = false
       { runId: hubTurnOfRun(wait.behind.runId), messageId: "", participantId: wait.participantId },
     waiting: nameOf(messageId, wait)
   };
-  const notBegun = notBegunIn(rows);
+  const notBegun = notBegunIn(all);
 
   const main = chat.mainSessionParticipantId;
   const lanes = main && !memberId ? buildSessionsViewIndex(messages, main) : undefined;

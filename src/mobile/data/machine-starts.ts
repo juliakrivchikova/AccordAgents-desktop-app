@@ -2,7 +2,7 @@ import type { MachineStartRequestView } from "../../shared/machineDiskKey";
 import { failureOf } from "../protocol/failures";
 import type { Server } from "../protocol/server";
 import { onForeground } from "./foreground";
-import { createStore, type ReadableStore } from "./store";
+import { createStore, keepSame, type ReadableStore } from "./store";
 import { onWorkerMessage } from "./worker";
 
 const POLL_MS = 60_000;
@@ -38,7 +38,7 @@ export const createMachineStarts = (deps: { server: Pick<Server, "machineStarts"
     // What was asked for before a later read says less than that one.
     if (!requests || mine !== reads) return;
     // One she has answered here stays marked until the server lists it no more.
-    all.set(requests.filter(({ confirmedAt }) => !confirmedAt).map((request) => ({ ...request, answer: answerOf(request.requestId) })));
+    all.set(keepSame(all.get(), requests.filter(({ confirmedAt }) => !confirmedAt).map((request) => ({ ...request, answer: answerOf(request.requestId) }))));
   };
   return {
     all,
@@ -50,7 +50,10 @@ export const createMachineStarts = (deps: { server: Pick<Server, "machineStarts"
         await (act === "confirm" ? deps.server.confirmMachineStart(requestId, startHash) : deps.server.removeMachine(deviceId));
         mark(requestId, { act, state: "taken" });
       } catch (error) {
-        mark(requestId, { failure: failureOf(error).reason });
+        const { reason, status = 0 } = failureOf(error);
+        mark(requestId, { failure: reason });
+        // Answered on the computer meanwhile: the list names it no more.
+        if ([404, 409, 410].includes(status)) await read();
       }
     },
     start: () => {

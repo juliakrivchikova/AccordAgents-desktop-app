@@ -73,9 +73,9 @@ export const sendOwed = async (deps: SendDeps): Promise<Failure | undefined> => 
       if (owed.length > 0 || waiting.has(entry.conversationId)) continue;
       // Files take their time to go up: what is ready goes before them.
       if (request.length > 0 && hasFiles(entry) && !entry.op) break;
-      let op: HubOp;
+      let op: HubOp | undefined;
       try {
-        op = await readyOp(deps, entry);
+        op = await readyOp(deps, entry, () => !deps.isStopped() && stillOwed(eventId) !== undefined);
       } catch (error) {
         const why = failureOf(error);
         await fail(entry, why);
@@ -84,7 +84,7 @@ export const sendOwed = async (deps: SendDeps): Promise<Failure | undefined> => 
         return [];
       }
       // Taken back while its files went up.
-      if (!stillOwed(eventId)) continue;
+      if (!op || !stillOwed(eventId)) continue;
       if (forOlderServer.has(eventId)) op = asOlderSendNow(op);
       const bytes = bytesOf(op);
       const excess = tooLarge(bytes);
@@ -135,12 +135,14 @@ const inOrder = (left: QueueEntry, right: QueueEntry): number => left.order - ri
 const parentsOf = (entry: QueueEntry, entries: readonly QueueEntry[]): QueueEntry[] => entries.filter((item) => item.eventId !== entry.eventId &&
   (item.eventId === entry.dependsOn || (item.kind === "conversation.create" && item.conversationId === entry.conversationId)));
 
-/** A message with files becomes an operation once they are up, and stays that one: a second attempt sends the same bytes and the same ids. */
-const readyOp = async (deps: SendDeps, entry: QueueEntry): Promise<HubOp> => {
+/** A message with files becomes an operation once they are up, and stays that one: a second attempt sends the same bytes and the same ids. Undefined: not `isWanted` any more. */
+const readyOp = async (deps: SendDeps, entry: QueueEntry, isWanted: () => boolean): Promise<HubOp | undefined> => {
   if (entry.op) return entry.op;
   const handles = deps.handlesOf(entry.conversationId, entry.hubDelivery?.targets ?? []);
   if (!hasFiles(entry)) return operationOf(entry, handles);
-  const op = operationOf(entry, handles, await uploadFiles(deps.server, entry));
+  const files = await uploadFiles(deps.server, entry, isWanted);
+  if (!files) return undefined;
+  const op = operationOf(entry, handles, files);
   // Another tab may have made it meanwhile: the first one kept is the one sent.
   await deps.change(entry.eventId, (kept) => kept.op ? kept : { ...kept, op });
   return deps.entries().find((item) => item.eventId === entry.eventId)?.op ?? op;

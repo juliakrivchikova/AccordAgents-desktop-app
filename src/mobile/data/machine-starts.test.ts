@@ -36,3 +36,21 @@ for (const { name, late, left } of [
     assert.deepEqual(starts.all.get()?.map(({ requestId }) => requestId), left);
   });
 }
+
+test("a start answered elsewhere goes with the server's refusal, one that failed otherwise stays", async (context) => {
+  page();
+  let refusal = 503;
+  const server = {
+    machineStarts: async () => refusal === 409 ? naming() : naming("one"),
+    confirmMachineStart: async () => { throw new HubAnswerError(refusal, ""); }
+  } as unknown as Pick<Server, "machineStarts" | "confirmMachineStart" | "removeMachine">;
+  const starts = createMachineStarts({ server, isVisible: () => true });
+  context.after(starts.start());
+  await settled();
+  const leftAfter = async (status: number): Promise<number | undefined> => {
+    refusal = status;
+    await starts.answer(starts.all.get()![0]!, "confirm");
+    return starts.all.get()?.length;
+  };
+  assert.deepEqual([await leftAfter(503), await leftAfter(409)], [1, 0]);
+});

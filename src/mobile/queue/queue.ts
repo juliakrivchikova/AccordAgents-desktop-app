@@ -1,4 +1,4 @@
-import { createStore, type ReadableStore } from "../data/store";
+import { createStore, keepSame, type ReadableStore } from "../data/store";
 import { failureOf, needsPairing, nextPause, type Failure } from "../protocol/failures";
 import type { Database } from "../storage/database";
 import { isKind, isOwed, withoutSecrets, type NewEntry, type QueueEntry } from "./entry";
@@ -104,8 +104,14 @@ export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; s
       const entries = await deps.database.write(["outbox"], async (transaction) => {
         const all = await transaction.all("outbox");
         for (const entry of all.filter(isOver)) transaction.remove("outbox", entry.eventId);
+        // The app before this one kept what she typed in the answers it sent.
+        const kept = all.filter((entry) => !isOver(entry)).map((entry) => {
+          const cleaned = keepSame(entry, withoutSecrets(entry));
+          if (cleaned !== entry) transaction.put("outbox", cleaned);
+          return cleaned;
+        });
         // One without `ops: 3` is from an app before 1.11.4, in a shape no server takes now.
-        return all.filter((entry) => !isOver(entry) && entry.ops === 3);
+        return kept.filter((entry) => entry.ops === 3);
       });
       show(entries);
     },

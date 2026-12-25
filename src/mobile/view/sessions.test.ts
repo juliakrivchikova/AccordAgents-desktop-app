@@ -72,6 +72,16 @@ test("a task above the newest page ends as its member's own answer says, and not
   assert.equal(stateAfter(reply(2, DREW, "I asked", { sourceMessageId: "m1", requestAnswer: { requestMessageId: "m1", state: "interim", waitingOn: ["m3"] } })), "tasks m1 Restyle: running");
 });
 
+test("nor by the reply it waited for others with, once it has given its answer", () => {
+  const marked = (minute: number, state: "interim" | "final" | "ended" | "follow-up", more: Partial<Row> = {}): Row => reply(minute, DREW, state, { sourceMessageId: `line${minute}`, requestAnswer: { requestMessageId: "m1", state }, ...more });
+  const taskAfter = (...rows: Row[]) => {
+    const [item] = mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle", { replyMessageId: "m2" })]), marked(2, "interim", { sourceMessageId: "m1" }), ...rows]), []);
+    const [row] = item && "tasks" in item && item.tasks ? item.tasks : [];
+    return [row?.status, row?.messageId];
+  };
+  assert.deepEqual([taskAfter(), taskAfter(marked(4, "final"), marked(5, "follow-up")), taskAfter(marked(4, "ended"))], [["waiting", "m2"], ["done", "m4"], ["stopped", "m4"]]);
+});
+
 test("a tap on a task leads to its answer once that has a row, and her Stop of the task is not there for an answer to its member", () => {
   const rowsOf = (more?: Partial<Row>) => mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle", { replyMessageId: "m2" })]),
     ...(more ? [reply(2, DREW, "", { sourceMessageId: "m1", ...more })] : []), asks(3, DREW, [task(3, MAIN, "Which shade?")]), reply(4, MAIN, "Bl", { sourceMessageId: "m3", status: "pending" })]), [])
@@ -105,6 +115,8 @@ test("a member that left keeps its name and mark; one that waits for its own req
   const waits = open([asks(1, MAIN, [task(1, TAYLOR, "Test", { replyMessageId: "m2" })]), reply(2, TAYLOR, "I asked", { sourceMessageId: "m1", requestAnswer: { requestMessageId: "m1", state: "interim", waitingOn: ["m3"] } }),
     asks(3, TAYLOR, [task(3, DREW, "Which shade?")], { participantRequest: { id: "b3", requesterParticipantId: TAYLOR.id, requesterHandle: "taylor", resumeRequester: true, servesRequestId: "m1", items: [task(3, DREW, "Which shade?")] } as Row["participantRequest"] })]);
   assert.equal(sessionState(waits, waits.members.get(TAYLOR.id)!).words, "Waiting for “Which shade?”");
+  const over = open([reply(1, TAYLOR, "", { status: "pending" }), reply(2, TAYLOR, "Done")]);
+  assert.equal(sessionState(over, over.members.get(TAYLOR.id)!).status, "idle", "a reply left running from before its later turn");
 });
 
 test("of an answer being written only what follows its newest step is the answer", () => {

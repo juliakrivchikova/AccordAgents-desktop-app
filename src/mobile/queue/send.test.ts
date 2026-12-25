@@ -23,9 +23,9 @@ const start = (id: string): QueueEntry => {
   const conversation = { title: "New", kind: "chat" as const, createdAt: "2026-12-25T10:00:00.000Z", metadata: {} };
   return { ...entry(id), kind: "conversation.create", payload: { conversation }, op: { opId: id, conversationId: "chat", kind: "conversation.create", conversation } };
 };
-const withPicture = (id: string): QueueEntry => {
+const withPicture = (id: string, count = 1): QueueEntry => {
   const { op: _, ...message } = entry(id);
-  return { ...message, kind: "message.created", payload: { content: "x", attachments: [{ dataBase64: "AA==", mimeType: "image/png" }] } };
+  return { ...message, kind: "message.created", payload: { content: "x", attachments: Array.from({ length: count }, () => ({ dataBase64: "AA==", mimeType: "image/png" })) } };
 };
 
 const answerTo = (id: string, approve: boolean): QueueEntry => {
@@ -53,6 +53,8 @@ const CASES: Array<{ name: string; entries: QueueEntry[]; answer?: Answer; while
   { name: "files go up only after what was ready before them", entries: [entry("1"), withPicture("2"), entry("3")], requests: [["1"], ["a file"], ["2", "3"]] },
   { name: "a message taken back while its picture goes up is not sent", entries: [withPicture("1"), entry("2")], requests: [["a file"], ["2"]],
     whileUploading: (entries) => entries.filter((item) => item.eventId !== "1") },
+  { name: "nor do its other pictures go up", entries: [withPicture("1", 3)], requests: [["a file"]], left: { 1: "superseded" },
+    whileUploading: (entries) => entries.map((item) => ({ ...item, status: "superseded" })) },
   { name: "nor an answer she replaced while an earlier picture goes up", entries: [withPicture("1"), answerTo("2", true)], requests: [["a file"], ["1"], ["3"]], left: { 2: "superseded" },
     whileUploading: (entries) => [...entries.map((item): QueueEntry => item.eventId === "2" ? { ...item, status: "superseded" } : item), answerTo("3", false)] },
   { name: "nothing written for another server", entries: [entry("1", { hubServer: "hers" }), entry("2")], requests: [["2"]], left: { 1: "refused" } },

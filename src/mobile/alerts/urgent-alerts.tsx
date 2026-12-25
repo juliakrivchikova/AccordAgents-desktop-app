@@ -4,7 +4,7 @@ import { useNav, usePhone } from "../app/nav";
 import { useStore } from "../data/store";
 import { Row } from "../kit/row";
 import type { Chat } from "../protocol/chats";
-import { openAlerts, placeOfAlert, waitingAlerts, type AlertEvent } from "../view/alerts";
+import { openAlerts, pinnedAlerts, placeOfAlert, type AlertEvent } from "../view/alerts";
 import { AlertCard } from "./alert-card";
 import { useTimeUntil } from "./time-until";
 
@@ -12,7 +12,9 @@ import { useTimeUntil } from "./time-until";
 export const UrgentAlerts = ({ chatId }: { chatId?: string }): JSX.Element | null => chatId === undefined ? <AlertsOfChats /> : <AlertsHere />;
 
 const AlertsHere = (): JSX.Element | null => {
-  const alerts = useStore(usePhone().rows, waitingAlerts);
+  const phone = usePhone();
+  const activity = useStore(phone.chat, (chat) => chat?.activity);
+  const alerts = useStore(phone.rows, (rows) => pinnedAlerts(activity ?? [], rows));
   if (alerts.length === 0) return null;
   return <div className="flex flex-col gap-2 px-4 py-1">{alerts.map((event) => <AlertCard key={event.id} event={event} />)}</div>;
 };

@@ -16,7 +16,7 @@ export interface ToolPermissionField {
   /** Absent for what it asks to do: the command, the page. */
   name?: string;
   text: string;
-  /** The request keeps only this part of the text. */
+  /** The request keeps only this part of the text, or of one inside it. */
   cut?: true;
 }
 
@@ -45,16 +45,22 @@ export function toolPermissionFields(request: unknown): ToolPermissionField[] {
   ];
 }
 
-/** The same in one text, for the phone app before this one. */
+/** The same in one text, for the phone app before this one: a list or an object says of a cut where it is. */
 export function toolPermissionInputText(request: unknown): string {
   return toolPermissionFields(request)
-    .map(({ name, text, cut }) => `${name === undefined ? "" : `${name}: `}${text}${cut ? CUT_LINE : ""}`)
+    .map(({ name, text }) => `${name === undefined ? "" : `${name}: `}${text}${isCut(text) ? CUT_LINE : ""}`)
     .join("\n");
 }
 
 function fieldOf(value: unknown): ToolPermissionField {
   if (typeof value === "string") return { text: value, ...(isCut(value) ? { cut: true as const } : {}) };
-  return { text: JSON.stringify(value, (_name, item) => typeof item === "string" && isCut(item) ? item + CUT_LINE : item, 2) ?? "" };
+  let cut = false;
+  const text = JSON.stringify(value, (_name, item) => {
+    if (typeof item !== "string" || !isCut(item)) return item;
+    cut = true;
+    return item + CUT_LINE;
+  }, 2) ?? "";
+  return { text, ...(cut ? { cut } : {}) };
 }
 
 function isCut(text: string): boolean {
