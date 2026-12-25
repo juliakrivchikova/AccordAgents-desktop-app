@@ -3,7 +3,7 @@ import { SignalMark } from "../kit/marks";
 import { Row } from "../kit/row";
 import { cardLabel } from "../view/cards";
 import { nextRequest, shortAge, type ListedChat } from "../view/chats";
-import { sessionsNamesOf } from "../view/sessions";
+import { namesIn } from "../view/names";
 import { useEnter } from "./use-chats";
 
 const NextRequest = ({ listed, now }: { listed: ListedChat; now: number }): JSX.Element => {
@@ -14,7 +14,7 @@ const NextRequest = ({ listed, now }: { listed: ListedChat; now: number }): JSX.
       start={<SignalMark signal="waiting" />}
       caption={first && (
         <span className="flex justify-between gap-3 text-note text-ui-warning">
-          <span dir="auto" className="min-w-0 truncate font-medium">{cardLabel(first, sessionsNamesOf(chat))}</span>
+          <span dir="auto" className="min-w-0 truncate font-medium">{cardLabel(first, namesIn(chat))}</span>
           <time dateTime={first.createdAt} className="shrink-0">{shortAge(first.createdAt, now)}</time>
         </span>
       )}

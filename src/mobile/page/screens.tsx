@@ -22,7 +22,7 @@ export const screenOf = (place: Place): JSX.Element => {
     case "new-chat":
       return <NewChatScreen />;
     case "chat":
-      return <ChatScreen chatId={place.chatId} messageId={place.messageId} />;
+      return <ChatScreen chatId={place.chatId} messageId={place.messageId} compose={place.compose} />;
     case "thread":
       return <ThreadScreen chatId={place.chatId} rootId={place.rootId} messageId={place.messageId} />;
     case "session":

@@ -1,13 +1,13 @@
 import type { Pairing } from "../storage/local";
 import type { NoticeTarget } from "../worker/messages";
 
-/** Where she can be. An id says which one; `messageId` only where to look in it. */
+/** Where she can be. An id says which one; `messageId` only where to look in it, `compose` that she writes there at once. */
 export type Place =
   | { kind: "chats" }
   | { kind: "search" }
   | { kind: "settings" }
   | { kind: "new-chat" }
-  | { kind: "chat"; chatId: string; messageId?: string }
+  | { kind: "chat"; chatId: string; messageId?: string; compose?: true }
   | { kind: "thread"; chatId: string; rootId: string; messageId?: string }
   | { kind: "session"; chatId: string; memberId: string; messageId?: string }
   | { kind: "document"; chatId: string; documentId: string }
@@ -42,7 +42,7 @@ export interface Where {
 }
 
 /** The same place, wherever in it she looks. */
-export const placeKey = (place: Place): string => JSON.stringify({ ...place, messageId: undefined });
+export const placeKey = (place: Place): string => JSON.stringify({ ...place, messageId: undefined, compose: undefined });
 
 /** The chat a place belongs to: the one she reads there. */
 export const chatIdOf = (place: Place): string | undefined => "chatId" in place ? place.chatId : undefined;
