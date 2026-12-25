@@ -108,7 +108,7 @@ can wait an hour; one alert per incident, then the details in a chat message
 ## Where it lives
 
 - `src/shared/urgentAlerts.ts` — wire format, states, what the card says
-  (shared by the desktop card and the phone's, through `mobileSharedRules.ts`).
+  (shared by the desktop card and the phone's).
 - `src/hub/hubAlerts.ts` and `hubAlerts/` — the alert's course on the server: settings
   (`hub_documents` key `urgent-alerts`), alerts (`urgent_alerts` table),
   Telegram long polling, calls and their status, Twilio key presses.
@@ -126,7 +126,7 @@ can wait an hour; one alert per incident, then the details in a chat message
   (`alerts-settings-section.tsx`, `alerts-settings-parts.tsx`,
   `alerts-connect-dialogs.tsx`, `alerts-phone-dialog.tsx`; what each state
   says is `src/shared/urgentAlertSettings.ts`).
-- Phone: `urgentAlertCardElement` in `src/mobile/app/chat/urgentAlerts.js`; its Got it
+- Phone: `UrgentAlerts` in `src/mobile/alerts/urgent-alerts.tsx`; its Got it
   (and its cross on a card nobody closed) posts `close` to `/v3/alerts`.
 
 ## Settings → Alerts

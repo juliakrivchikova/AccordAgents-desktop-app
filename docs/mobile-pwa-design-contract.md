@@ -91,7 +91,7 @@ Avatars are the desktop's, by the desktop's own rule. `src/shared/chatAvatarCata
 is the one description of which picture a member shows (catalog id, provider,
 glyph or photo, the hashed default when nothing was chosen, a drawn avatar by
 id, the app mark for the chat assistant); the desktop renderer derives its
-options from it and the phone loads it verbatim as `mobile-shared.js`, with
+options from it and the phone is built with it, with
 every built-in avatar copied under its catalog id by the mobile build. A drawn
 avatar's bytes are asked of the User's server (`/v1/phone/avatar`); initials
 stand in until they arrive, as on the desktop. The phone never guesses a picture
