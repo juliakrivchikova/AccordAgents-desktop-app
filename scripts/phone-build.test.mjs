@@ -7,14 +7,14 @@ import test from "node:test";
 import vm from "node:vm";
 import { transform } from "esbuild";
 import { PNG } from "pngjs";
-import { mobileRoot } from "./mobile-hub-fixture.mjs";
+import { appRoot } from "./phone-suite.mjs";
 import { assetVersion } from "./phone-app-stable-deploy.mjs";
 
 const require = createRequire(import.meta.url);
 const { loadMobileOriginHeaders, mobileOriginHeadersForPath } = require("./mobile-origin-headers.cjs");
 /** Where an installed phone looks for the next version of the app: the name cannot change. */
 const WORKER = "service-worker.js";
-const shipped = (file, encoding) => readFile(path.join(mobileRoot, file), encoding);
+const shipped = (file, encoding) => readFile(path.join(appRoot, file), encoding);
 
 /** What the shipped worker asks the phone to keep as it installs. */
 async function keptOffline() {
@@ -28,7 +28,7 @@ async function keptOffline() {
     location: new URL(`https://phone.test/${WORKER}`), registration: {}, clients: {}
   });
   world.self = world;
-  world.importScripts = (...files) => files.forEach((file) => vm.runInContext(require("node:fs").readFileSync(path.join(mobileRoot, file.split("?")[0]), "utf8"), world));
+  world.importScripts = (...files) => files.forEach((file) => vm.runInContext(require("node:fs").readFileSync(path.join(appRoot, file.split("?")[0]), "utf8"), world));
   vm.runInContext(await shipped(WORKER, "utf8"), world);
   const waits = [];
   listeners.install({ waitUntil: (work) => waits.push(work) });
@@ -73,7 +73,7 @@ test("BUILD-2: every script and style the page loads is shipped, can be read, an
 });
 
 test("BUILD-3: the phone's address guards the key it holds, always gives the newest app, and the page cannot be zoomed or dragged", async () => {
-  const origin = loadMobileOriginHeaders(mobileRoot);
+  const origin = loadMobileOriginHeaders(appRoot);
   const headers = (file) => mobileOriginHeadersForPath(origin, `/${file}`);
   assert.equal(headers(WORKER)["Cache-Control"], "public, max-age=0, must-revalidate", "a phone asks for the next version every time");
   for (const file of ["", "index.html", WORKER, "assets/any.png", "no-such-page"]) {

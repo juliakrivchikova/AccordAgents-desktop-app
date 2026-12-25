@@ -7,11 +7,17 @@
  *   node --test --test-force-exit --test-timeout 120000 scripts/phone-send.test.mjs
  * One scenario of it: add --test-name-pattern "SEND-2".
  * PHONE_SHOTS=<folder> keeps a picture of the screen a scenario failed on.
+ * PHONE_APP=next runs them on the new app (npm run build:phone) instead of today's.
  */
 import path from "node:path";
-import { serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
+import { mobileRoot, phoneRoot, serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
 import { eventually, startPhoneBrowser } from "./phone-browser.mjs";
-import { phoneDriver } from "./phone-driver.mjs";
+
+const next = process.env.PHONE_APP === "next";
+const { phoneDriver } = await import(next ? "./phone-driver-next.mjs" : "./phone-driver.mjs");
+export { phoneDriver };
+/** The built app the scenarios run on. */
+export const appRoot = next ? phoneRoot : mobileRoot;
 
 export { member } from "./mobile-hub-fixture.mjs";
 export { eventually, stays } from "./phone-browser.mjs";
@@ -101,7 +107,7 @@ export async function withPhone({ seed, paired = true, hub: hubOptions, otherHub
   try {
     const hub = await startMobileHub(hubOptions);
     stops.push(() => hub.close());
-    const site = await serveMobileShell({ hubOrigins: [hub.base, ...otherHubs.map((other) => other.base)], intercept });
+    const site = await serveMobileShell({ hubOrigins: [hub.base, ...otherHubs.map((other) => other.base)], intercept, root: () => appRoot });
     stops.push(() => site.close());
     await seed?.(hub);
     const { browser, page } = await startPhoneBrowser(browserOptions);

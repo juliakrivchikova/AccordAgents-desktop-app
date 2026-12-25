@@ -17,8 +17,7 @@ import test from "node:test";
 import { webkit } from "playwright";
 import { serveMobileShell, startMobileHub } from "./mobile-hub-fixture.mjs";
 import { handsOn } from "./phone-browser.mjs";
-import { phoneDriver } from "./phone-driver.mjs";
-import { eventually, member, minutesAgo } from "./phone-suite.mjs";
+import { appRoot, eventually, member, minutesAgo, phoneDriver } from "./phone-suite.mjs";
 
 const DREW = member("drew");
 
@@ -72,7 +71,7 @@ test("WEBKIT-1: under the shipped policy the app starts on an iPhone's engine, p
     stops.push(() => hub.close());
     const secure = await overHttps(hub);
     stops.push(() => secure.close());
-    const site = await serveMobileShell();
+    const site = await serveMobileShell({ root: () => appRoot });
     stops.push(() => site.close());
     await hub.createChat("trip", { title: "Trip", participants: [DREW], messages: [
       { id: "t1", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "The train leaves at nine.", status: "done", createdAt: minutesAgo(5) }
