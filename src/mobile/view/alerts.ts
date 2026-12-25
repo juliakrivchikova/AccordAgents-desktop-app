@@ -11,6 +11,22 @@ const isAlert = (event: TimelineEvent): event is AlertEvent => event.urgentAlert
 /** Alerts that wait for her Got it: they stand above the composer, and not in the chat as well. */
 export const waitingAlerts = (events: readonly TimelineEvent[]): AlertEvent[] => events.filter(isAlert).filter((event) => urgentAlertAwaitsGotIt(event.urgentAlert));
 
+/** Each alert once, of what the list and the messages say of it: one that waits no more never waits again, so that is the later word. */
+export const alertsIn = (events: readonly TimelineEvent[]): AlertEvent[] => {
+  const left = ({ urgentAlert }: AlertEvent): number => Number(urgentAlertAwaitsGotIt(urgentAlert)) + Number(urgentAlertOpen(urgentAlert));
+  return [...new Map(events.filter(isAlert).sort((one, other) => left(other) - left(one)).map((event) => [event.id, event])).values()];
+};
+
+/** Those that wait in the open chat: the list knows also the ones above the messages this phone holds. */
+export const pinnedAlerts = (activity: readonly TimelineEvent[], rows: readonly TimelineEvent[]): AlertEvent[] =>
+  waitingAlerts(alertsIn([...activity, ...rows])).sort((one, other) => one.createdAt.localeCompare(other.createdAt));
+
+/** Events of the list, with what messages read since say of their alerts. */
+export const withReadAlerts = (events: readonly TimelineEvent[], read: readonly TimelineEvent[]): TimelineEvent[] => {
+  const told = new Map(alertsIn([...events, ...read]).map((event) => [event.id, event]));
+  return events.map((event) => told.get(event.id) ?? event);
+};
+
 /** Alerts that stand open, red, wherever the chat is named: those that wait, and those that never left the app until she closes them. */
 export const openAlerts = (events: readonly TimelineEvent[]): AlertEvent[] => events.filter(isAlert).filter((event) => urgentAlertOpen(event.urgentAlert));
 

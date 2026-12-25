@@ -75,6 +75,18 @@ test("Reconnect says that it did, also while the renewal of the start runs", asy
   assert.deepEqual(await told(), ["on", "done"]);
 });
 
+test("a Reconnect that failed after the start's renewal is tried again on a return to the app", async (t) => {
+  const { phone, alerts, told } = phoneWith(t, { permission: "granted", subscribed: true });
+  alerts.start();
+  await told();
+  phone.says = new HubAnswerError(403, "");
+  alerts.reconnect();
+  assert.equal((await told())[0], "on");
+  phone.says = undefined;
+  window.dispatchEvent(new Event("online"));
+  assert.deepEqual([await told(), phone.known], [["on", ""], [0, 1, 2]]);
+});
+
 test("a server that does not ring this browser is not asked again", async (t) => {
   const { phone, alerts, told } = phoneWith(t, {});
   phone.says = new HubAnswerError(400, `{"error":"push service not allowed"}`);

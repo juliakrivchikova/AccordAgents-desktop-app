@@ -52,7 +52,7 @@ export const cardsOf = (chatId: string, list: ChatList, page: ChatPage | undefin
 
 /** A choice is named by the message that asks it until its answer is applied, and by itself from then on. */
 export const cardNamed = (cards: readonly Card[], id: string): Card | undefined =>
-  cards.find((card) => card.id === id) ?? cards.find(({ sourceMessageId }) => sourceMessageId && choiceCardId(sourceMessageId) === id);
+  cards.find((card) => card.id === id) ?? cards.find(({ kind, sourceMessageId }) => kind === "choice" && sourceMessageId && choiceCardId(sourceMessageId) === id);
 
 /** Her last answer to a card, taken or not. */
 const answerTo = (cardId: string, entries: readonly QueueEntry[]): OfKind<QueueEntry, "card.answer"> | undefined =>

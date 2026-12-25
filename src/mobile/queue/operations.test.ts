@@ -36,7 +36,7 @@ test("a goal with a file stays a goal when its member is not known as it goes", 
 
 test("a file the browser names no type for has the one of its name", async () => {
   const server = { health: async () => ({ fileAttachmentsSupported: true }), upload: async () => ({}) } as unknown as Parameters<typeof uploadFiles>[0];
-  assert.equal((await uploadFiles(server, withFile("", "plan.md"))).fileAttachments[0]?.mimeType, "text/markdown");
+  assert.equal((await uploadFiles(server, withFile("", "plan.md"), () => true))!.fileAttachments[0]?.mimeType, "text/markdown");
 });
 
 test("a chat the server refused to make is not there to be read", () => {

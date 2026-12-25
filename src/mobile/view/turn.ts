@@ -50,6 +50,8 @@ const keyedAs = (last: readonly TurnPiece[], ended: readonly TurnPiece[]): TurnP
 
 /** All that was written in a turn that has ended, by the words it had while it ran: the server keeps the last of them as its answer. */
 export const endedWith = (written: string, answer: string): string => {
+  // Of a long text the server sends the end alone while it is written: that can begin in the middle of the answer.
+  if (answer.includes(written.trim())) return answer;
   const starts = [0, ...[...written.matchAll(/\n/g)].map(({ index }) => index + 1)];
   const at = starts.find((start) => answer.startsWith(written.slice(start).trimEnd()) && written.slice(start).trim());
   return at === undefined ? [written, answer].filter(Boolean).join("\n\n") : written.slice(0, at) + answer;

@@ -5,10 +5,12 @@ import {
   SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS,
   type SessionsMemberActivity, type SessionsMemberTask, type SessionsOwnRequestWait, type SessionsWorkStatus
 } from "../../shared/mainSessionView";
+import { buildChatParticipantStatusMap } from "../../shared/chatRosterStatus";
 import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
 import { sessionsViewText, type SessionsViewNames } from "../../shared/sessionsViewText";
+import { overRunningReplies } from "../../shared/timelineBottom";
 import type { ChatParticipantRosterStatus } from "../../shared/chatParticipantStatus";
-import type { ChatMessage, ChatParticipantRequestItem, ChatProviderKind } from "../../shared/types";
+import type { ChatMessage, ChatParticipantRequestItem, ChatProviderKind, Conversation } from "../../shared/types";
 import { isWaitingReply } from "../../shared/waitingMessages";
 import type { Card } from "../protocol/cards";
 import type { Chat, Member } from "../protocol/chats";
@@ -57,7 +59,7 @@ export const sessionsOf = (chat: Chat, rows: readonly Row[], waiting: readonly C
   if (!mainId) return undefined;
   const all = withListed(rows, chat);
   const plain = messagesOf(all, waiting);
-  const statuses = statusesOf(all, plain);
+  const statuses = statusesOf(chat, all, plain);
   const answers = answersIn(plain);
   const messages = withTaskEnds(plain, new Set([...statuses.keys()].filter((id) => statuses.get(id) === "pending")), answers);
   const messagesById = new Map(messages.map((message) => [message.id, message]));
@@ -87,29 +89,32 @@ export const sessionsOf = (chat: Chat, rows: readonly Row[], waiting: readonly C
   };
 };
 
-/** What each member does now, as far as its rows say. */
-const statusesOf = (rows: readonly Row[], messages: readonly ChatMessage[]): Map<string, ChatParticipantRosterStatus> => {
-  const statuses = new Map<string, ChatParticipantRosterStatus>();
-  rows.forEach((row, position) => {
-    if (row.role !== "participant" || !row.participantId) return;
-    const known = statuses.get(row.participantId);
-    if (row.status === "pending") statuses.set(row.participantId, row.compacting || known === "compacting" ? "compacting" : "running");
-    else if (!known && messages[position]?.metadata?.pendingChoice) statuses.set(row.participantId, "pending");
-  });
-  return statuses;
+/**
+ * What each member does now, or how its last answer ended, by the computer's
+ * rule. An answer left running from before its member's later one is over, and
+ * one hidden as it ended never began: she took her message back.
+ */
+export const statusesOf = (chat: Chat, rows: readonly Row[], messages: readonly ChatMessage[]): ReadonlyMap<string, ChatParticipantRosterStatus> => {
+  const over = overRunningReplies(messages);
+  const known = messages.filter(({ id, status, metadata }) => !over.has(id) && !(status === "error" && metadata?.hiddenFromTimeline));
+  // The rule counts the runs of members; an older server names no run, and a member it lists by handle has its id in its messages alone.
+  const participants = [...chat.members ?? [], ...known.flatMap(({ participantId }) => participantId ? [{ id: participantId }] : [])];
+  const named = known.map((message) => message.status === "pending" ? { ...message, metadata: { ...message.metadata, runId: message.metadata?.runId ?? message.id } } : message);
+  const compacting = new Set(rows.flatMap((row) => row.compacting && !over.has(row.id) ? row.participantId ?? [] : []));
+  return buildChatParticipantStatusMap({ metadata: { participants }, messages: named } as unknown as Conversation, undefined, compacting);
 };
 
 /** One that waits for its member's turn has no row: the message it answers says so. */
 const hasRow = (message: ChatMessage): boolean => !message.metadata?.hiddenFromTimeline && !isWaitingReply(message);
 
-/** The last answer of each member to each message. What it asks others in the middle of its turn is none. */
+/** The last answer of each member to each message, or to the task its mark names: one that others' answers resumed has another message before it. What it asks others in the middle of its turn is none, nor what it adds after its answer. */
 export type Answers = ReadonlyMap<string, ChatMessage>;
 
 const answerKey = (messageId: string | undefined, memberId: string | undefined): string => `${messageId} ${memberId}`;
 
 const answersIn = (messages: readonly ChatMessage[]): Answers => new Map(messages
-  .filter((message) => message.role === "participant" && !message.metadata?.participantRequest)
-  .map((message) => [answerKey(message.metadata?.sourceMessageId, message.participantId), message]));
+  .filter((message) => message.role === "participant" && !message.metadata?.participantRequest && message.metadata?.requestAnswer?.state !== "follow-up")
+  .map((message) => [answerKey(message.metadata?.requestAnswer?.requestMessageId ?? message.metadata?.sourceMessageId, message.participantId), message]));
 
 /**
  * Tasks as they stand now. A message above the newest page is not read again,
@@ -121,10 +126,14 @@ export const withTaskEnds = (messages: readonly ChatMessage[], waiting: Readonly
   const byId = new Map(messages.map((message) => [message.id, message]));
   const asItStands = (item: ChatParticipantRequestItem, requestId: string): ChatParticipantRequestItem => {
     if (item.status !== "running" || waiting.has(item.targetParticipantId)) return item;
-    const answer = byId.get(item.replyMessageId ?? "") ?? answers.get(answerKey(requestId, item.targetParticipantId));
-    if (!answer || answer.status === "pending" || answer.metadata?.requestAnswer?.state === "interim") return item;
-    if (answer.status === "error") return answer.metadata?.terminalReason === "user-stopped" ? { ...item, status: "interrupted" } : { ...item, status: "failed", error: item.error ?? answer.content };
-    return { ...item, status: "answered", replyMessageId: answer.id };
+    const last = answers.get(answerKey(requestId, item.targetParticipantId));
+    const answer = last?.metadata?.requestAnswer ? last : byId.get(item.replyMessageId ?? "") ?? last;
+    const { requestAnswer: mark, terminalReason } = answer?.metadata ?? {};
+    if (!answer || answer.status === "pending" || mark?.state === "interim") return item;
+    const ended = { ...item, replyMessageId: answer.id };
+    if (mark?.state !== "ended" && answer.status !== "error") return { ...ended, status: "answered" };
+    const isCut = mark?.state === "ended" ? mark.reason !== "failed" : terminalReason === "user-stopped";
+    return isCut ? { ...ended, status: "interrupted" } : { ...ended, status: "failed", error: item.error ?? answer.content };
   };
   return messages.map((message) => {
     const batch = message.metadata?.participantRequest;

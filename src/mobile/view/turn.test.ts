@@ -69,6 +69,7 @@ test("a followed answer keeps all its words when it is done", () => {
   assert.equal(endedWith("First.\n\nThe an", "The answer."), "First.\n\nThe answer.");
   assert.equal(endedWith("First.\n\nThen.", "The answer."), "First.\n\nThen.\n\nThe answer.");
   assert.equal(endedWith("All of it.", "All of it."), "All of it.");
+  assert.equal(endedWith("nswer.\n\nIt is lo", "The answer.\n\nIt is long."), "The answer.\n\nIt is long.", "the end of a long one");
   assert.equal(endedWith("Half", ""), "Half");
   assert.equal(endedWith("", "The answer."), "The answer.");
 });

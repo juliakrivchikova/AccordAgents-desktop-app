@@ -1,4 +1,3 @@
-import type { ChatParticipantRosterStatus } from "../../shared/chatParticipantStatus";
 import { chatViewFor, sessionsFormerMembers } from "../../shared/mainSession";
 import {
   latestTaskByMember, SESSIONS_WORK_STATUS_LABELS, sessionsFormerMemberStatus, sessionsMemberActivity, sessionsMemberRows, sessionsMembersWaitingOnOwnRequests,
@@ -7,6 +6,7 @@ import {
 } from "../../shared/mainSessionView";
 import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
 import { sessionsViewNames, sessionsViewText } from "../../shared/sessionsViewText";
+import { overRunningReplies } from "../../shared/timelineBottom";
 import type { ChatMessage, ChatParticipant, ChatProviderKind } from "../../shared/types";
 import { keepSame } from "../data/store";
 import type { Card } from "../protocol/cards";
@@ -17,7 +17,7 @@ import { openCards } from "./cards";
 import { messagesOf } from "./message";
 import { bare } from "./names";
 import { withListed, type Row } from "./rows";
-import { placeOf, withTaskEnds } from "./sessions";
+import { placeOf, statusesOf, withTaskEnds } from "./sessions";
 import { isAwaited, notBegunIn, pressedIn } from "./timeline";
 
 /** What this phone holds of an open chat. */
@@ -123,19 +123,15 @@ const workIn = ({ chat, rows: onPage, cards, entries }: OpenChat, now: number) =
   const activity = sessionsMemberActivity(plain);
   const asked = rows.filter((row) => isAwaited(row, now)).flatMap(notBegunIn(rows));
   const { stopped } = pressedIn(entries);
-
-  const status = new Map<string, ChatParticipantRosterStatus>();
-  for (const { participantId, metadata } of plain) if (participantId && metadata?.pendingChoice) status.set(participantId, "pending");
-  for (const { participantId, status: stands, queued } of rows) if (participantId && stands === "pending" && queued) status.set(participantId, "running");
-  const compacting = new Set(rows.filter((row) => row.compacting).map((row) => row.id));
-  for (const [id, reply] of activity.runningReply) status.set(id, compacting.has(reply.id) ? "compacting" : "running");
+  const over = overRunningReplies(plain);
+  const status = statusesOf(chat, rows, plain);
 
   const messages = withTaskEnds(plain, new Set([...status.keys()].filter((id) => status.get(id) === "pending")));
   const waitingSince = sessionsMembersWaitingSince(messages, waiting.map(({ requesterParticipantId, holdsTurn, createdAt }) => ({ status: "pending", requesterParticipantId, holdsTurn, createdAt })));
   const waits = sessionsMembersWaitingOnOwnRequests(messages);
 
   const stopOf = (id: string): MemberStop | undefined => {
-    const running = rows.filter((row) => row.role === "participant" && row.status === "pending" && row.participantId === id).flatMap((row) => turnOf(row, chat.members ?? []) ?? []);
+    const running = rows.filter((row) => row.role === "participant" && row.status === "pending" && row.participantId === id && !over.has(row.id)).flatMap((row) => turnOf(row, chat.members ?? []) ?? []);
     const turns = [...new Map([...running, ...asked.filter((turn) => turn.participantId === id)].map((turn) => [turn.runId, turn])).values()];
     const requests = waits.get(id)?.requestMessageIds ?? [];
     if (turns.length + requests.length === 0) return undefined;
@@ -150,10 +146,11 @@ const workIn = ({ chat, rows: onPage, cards, entries }: OpenChat, now: number) =
 
 type Work = ReturnType<typeof workIn>;
 
-const stateOf = ({ status: statuses, waits }: Work, id: string, status: WorkStatus, stop: MemberStop | undefined): string => {
+const stateOf = ({ status: statuses, waits, waitingSince }: Work, id: string, status: WorkStatus, stop: MemberStop | undefined): string => {
   if (stop?.sent) return "Stopping…";
   if (status === "asked") return "Not started yet";
-  const wait = status === "waiting" ? waits.get(id) : undefined;
+  const waitsForHer = waitingSince.has(id) || statuses.get(id) === "pending";
+  const wait = status === "waiting" && !waitsForHer ? waits.get(id) : undefined;
   return wait ? sessionsOwnRequestWaitLabel(wait) : sessionsMemberStatusLabel(statuses.get(id), status) ?? SESSIONS_WORK_STATUS_LABELS[status];
 };
 
@@ -179,7 +176,7 @@ const sessionRows = (work: Work, chat: Chat, mainId: string): SessionRow[] => {
   const named = titleTaskByMember(messages);
   const titleOf = (member: { id: string; taskTitle?: string }): string => sessionsMemberTitle(member, named.get(member.id)?.item);
   const former = sessionsFormerMembers(messages, members, mainId);
-  const names = sessionsViewNames(members.find(({ id }) => id === mainId)?.handle, [...members, ...former].map((member) => [member.handle, titleOf(member)]));
+  const names = sessionsViewNames(members.find(({ id }) => id === mainId)?.handle, [...former, ...members].map((member) => [member.handle, titleOf(member)]));
   const byId = new Map(messages.map((message) => [message.id, message]));
   const worked = (task: SessionsMemberTask | undefined): SessionRow["time"] => {
     const ms = task && sessionsTaskDurationMs(task.item, byId);

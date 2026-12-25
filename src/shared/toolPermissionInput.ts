@@ -16,7 +16,7 @@ export interface ToolPermissionField {
   /** Absent for what it asks to do: the command, the page. */
   name?: string;
   text: string;
-  /** The request keeps only this part of the text. */
+  /** The request keeps only this part of the text, or of one inside it. */
   cut?: true;
 }
 
@@ -47,7 +47,13 @@ export function toolPermissionFields(request: unknown): ToolPermissionField[] {
 
 function fieldOf(value: unknown): ToolPermissionField {
   if (typeof value === "string") return { text: value, ...(isCut(value) ? { cut: true as const } : {}) };
-  return { text: JSON.stringify(value, (_name, item) => typeof item === "string" && isCut(item) ? item + CUT_LINE : item, 2) ?? "" };
+  let cut = false;
+  const text = JSON.stringify(value, (_name, item) => {
+    if (typeof item !== "string" || !isCut(item)) return item;
+    cut = true;
+    return item + CUT_LINE;
+  }, 2) ?? "";
+  return { text, ...(cut ? { cut } : {}) };
 }
 
 function isCut(text: string): boolean {

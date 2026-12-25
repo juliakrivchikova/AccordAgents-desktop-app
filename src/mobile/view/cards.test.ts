@@ -54,6 +54,7 @@ const NAMED: Array<{ name: string; cards: Card[]; entries: QueueEntry[]; kind: S
   { name: "is applied, with another answer than hers", cards: [applied], entries: toChoice("acked"), kind: "over", done: true },
   { name: "is named no more, and hers has not gone", cards: [], entries: toChoice("queued"), kind: "sent", done: false },
   { name: "is named no more, and hers was taken", cards: [], entries: toChoice("acked"), kind: "gone", done: false },
+  { name: "is named no more beside a used permission of its message", cards: [card({ status: "answered", used: {}, sourceMessageId: "m1" })], entries: toChoice("acked"), kind: "gone", done: false },
   { name: "is named no more, and hers was refused", cards: [], entries: toChoice("refused"), kind: "gone", done: true },
   { name: "is named no more, and she had not answered", cards: [], entries: [], kind: "gone", done: true }
 ];
@@ -94,6 +95,7 @@ test("a tool's request shows the command alone, every other field, a cut, and it
   assert.deepEqual([command, fields, after], [{ text: cut, cut: true }, [{ name: "description", text: "Run tests" }, { name: "timeout", text: "5" }], undefined]);
   assert.equal(request("Bash", input, "It writes").after, "It writes");
   assert.deepEqual(request("Browser", { url: cut }, "").command, { text: cut, cut: true });
+  assert.deepEqual(request("MultiEdit", { edits: [{ new_string: cut }], more: ["a"] }, "").fields.map((field) => [field.name, field.cut]), [["edits", true], ["more", undefined]]);
 });
 
 const cli = (more: Partial<Card>): Card => card({ requesterParticipantId: "drew", title: "@drew needs approval before it can continue", optionAnswers: {}, ...more });

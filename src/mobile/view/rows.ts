@@ -30,7 +30,8 @@ export const isChatRead = (conversationId: string, page: ChatPage | undefined, e
 /**
  * The rows with what the list of chats knows beside them: the answers that run
  * above the page, and the end of one that a page kept from before shows
- * running. An answer that has ended never runs again.
+ * running. An answer that has ended never runs again. In the order they were
+ * made: a page kept from before is older than what the list names.
  */
 export const withListed = (rows: readonly Row[], { activity = [] }: Pick<Chat, "activity">): Row[] => {
   const held = new Set(rows.map((row) => row.id));
@@ -38,7 +39,7 @@ export const withListed = (rows: readonly Row[], { activity = [] }: Pick<Chat, "
   return [...activity.filter((event) => !held.has(event.id)), ...rows.map((row) => {
     const end = isRunning(row) ? ended.get(row.id) : undefined;
     return end ? { ...row, status: end.status, stopped: end.stopped } : row;
-  })];
+  })].sort(byMoment);
 };
 
 const withLive = (events: readonly TimelineEvent[], page: ChatPage | undefined, live: LiveAnswers | undefined): TimelineEvent[] => {

@@ -40,6 +40,8 @@ const CHAT_LINKS_OR_CODE_RE = new RegExp(`${CHAT_LINK_RE_SOURCE}|\`[^\`]+\``, "g
 const MARKDOWN_EXTERNAL_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/iy;
 const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
 const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
+// One that stays as written ends where a link with words begins.
+const WRITTEN_URL_RE = /https?:\/\/(?:(?!\[[^\]\n]+\]\((?:https?:\/\/|artifact:\/\/|#(?:msg|artifact|chat):))[^\s<>])+/iy;
 const FILE_LINE_SUFFIX_RE = /:(\d+)(?::(\d+))?$/;
 const FILE_HASH_LINE_RE = /^#L?(\d+)(?:(?:C|:)(\d+))?(?:-L?\d+(?:(?:C|:)\d+)?)?$/i;
 const INLINE_CODE_GLOB_RE = /[*?]/;
@@ -229,7 +231,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       }
     }
 
-    const bareExternal = matchAt(BARE_EXTERNAL_URL_RE, text, index);
+    const bareExternal = matchAt(options.keepsAddresses ? WRITTEN_URL_RE : BARE_EXTERNAL_URL_RE, text, index);
     if (bareExternal && options.keepsAddresses) {
       nodes.push({ type: "text", text: bareExternal[0] });
       index += bareExternal[0].length;

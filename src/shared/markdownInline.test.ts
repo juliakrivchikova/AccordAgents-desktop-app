@@ -186,4 +186,5 @@ test("a bare address and a link to a file stay as written where that is asked fo
   assert.deepEqual(read(asWritten), [{ type: "text", text: asWritten }]);
   assert.deepEqual(read("[`chat.ts`](/chat.ts)"), [{ type: "text", text: "[" }, { type: "code", text: "chat.ts" }, { type: "text", text: "](/chat.ts)" }]);
   assert.deepEqual(read("[docs](https://example.com)"), [{ type: "externalLink", url: "https://example.com", label: "docs" }]);
+  assert.deepEqual(read("https://a.com/[x][1](https://b.com)"), [{ type: "text", text: "https://a.com/[x]" }, { type: "externalLink", url: "https://b.com", label: "1" }]);
 });

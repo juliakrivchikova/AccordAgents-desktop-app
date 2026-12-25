@@ -86,6 +86,7 @@ export const createMessageAlerts = ({ server, isVisible }: { server: Pick<Server
   };
 
   const reconnect = (): void => {
+    isRenewed = false;
     state.set({ is: state.get().is === "on" ? "on" : "turning-on", renewal: "running" });
     renew();
   };

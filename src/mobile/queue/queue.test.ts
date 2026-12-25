@@ -70,6 +70,17 @@ test("a secret she took back by another answer is gone too", async () => {
   queue.stop();
 });
 
+test("a secret the app before this one kept of a sent answer is gone after a start, one that still waits is not", async () => {
+  const { database, queue } = open(async (ops) => taken(ops));
+  const kept = (eventId: string, status: "acked" | "queued", words: string) =>
+    ({ ...say(words)[0]!, eventId, status, order: 1, attempts: 1, updatedAt: new Date().toISOString(), hub: true, ops: 3, op: { opId: eventId, answer: words } });
+  for (const entry of [kept("1", "acked", "hunter2"), kept("2", "queued", "swordfish")]) database.rows("outbox").set(entry.eventId, entry);
+  await queue.load();
+  const left = JSON.stringify([[...database.rows("outbox").values()], queue.state.get()]);
+  assert.deepEqual([left.includes("hunter2"), left.includes("swordfish")], [false, true]);
+  queue.stop();
+});
+
 test("a stopped queue sends nothing more", async () => {
   const { queue, requests } = open(async (ops) => taken(ops));
   queue.stop();

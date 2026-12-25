@@ -83,6 +83,14 @@ test("an alert above the newest page is over there and in the list, wherever she
   assert.deepEqual([data.opened.get().c?.page?.events[0]?.urgentAlert?.state, data.list.get().chats?.[0]?.activity?.[0]?.urgentAlert?.state], ["acknowledged", "acknowledged"]);
 });
 
+test("an alert answered elsewhere is over in the list once a page of its chat says so, and stays so on this phone", async () => {
+  const local = memoryLocal({ chatList: [chat("c", { activity: [alert("a", 1)] })] });
+  const { data, reply } = open(local);
+  data.open("c");
+  await reply("c", { events: [alert("a", 1, "acknowledged")] } satisfies PageAnswer);
+  assert.deepEqual([data, open(local).data].map(({ list }) => list.get().chats?.[0]?.activity?.map((event) => event.urgentAlert?.state)), [["acknowledged"], ["acknowledged"]]);
+});
+
 test("an answer that ended while its earlier page was on the way is read by itself", async () => {
   const { data, reply, open: waiting } = open(memoryLocal({ chatList: [chat("c")] }));
   data.open("c");

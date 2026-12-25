@@ -86,13 +86,14 @@ export const onlyPicturesReason = async (server: Pick<Server, "health">): Promis
   (await server.health()).fileAttachmentsSupported === true ? undefined
     : "Your server runs an older program that cannot store attached files yet. Update your server on your computer and try again.";
 
-/** Puts a message's files on the server, one by one, each as a body the message then names. */
-export const uploadFiles = async (server: Pick<Server, "health" | "upload">, entry: MessageEntry): Promise<UploadedFiles> => {
+/** Puts a message's files on the server, one by one, each as a body the message then names. Undefined: it was taken back meanwhile, and the rest stays here. */
+export const uploadFiles = async (server: Pick<Server, "health" | "upload">, entry: MessageEntry, isWanted: () => boolean): Promise<UploadedFiles | undefined> => {
   const files = entry.payload.attachments ?? [];
   const refusal = files.every(isPicture) ? undefined : await onlyPicturesReason(server);
   if (refusal) throw new Error(refusal);
   const uploaded: UploadedFiles = { imageAttachments: [], fileAttachments: [] };
   for (const file of files) {
+    if (!isWanted()) return undefined;
     const bytes = base64ToBytes(file.dataBase64);
     const id = file.id ?? crypto.randomUUID();
     const kept = {

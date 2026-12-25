@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { SESSIONS_WORK_STATUS_LABELS } from "../../shared/mainSessionView";
 import type { Chat, Member } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
 import { sendMessage, stopRequest, stopTurn } from "../queue/operations";
@@ -37,6 +38,23 @@ test("a member that waits for another says for whom, and Stop is offered until s
   assert.equal(stopOf({ chat: TEAM, rows: atWork, cards: [], entries: [] }, "p-helper", NOW)?.turns.length, 1);
   const after = (status: QueueEntry["status"]) => rowOf(read(TEAM, WAITING, kept(stopRequest("c", "task", "p-worker"), status)), "worker");
   assert.deepEqual([after("queued").state, after("acked").state, after("refused").state], ["Stopping…", "Stopping…", "Waiting for @helper"]);
+});
+
+test("one that waits for another and for her says that it waits for her", () => {
+  const card = { kind: "permission", id: "card", title: "", summary: "", status: "pending", requesterParticipantId: "p-worker", holdsTurn: true, createdAt: at(5) } as NonNullable<Chat["pendingCards"]>[number];
+  assert.equal(rowOf(memberRowsOf({ chat: TEAM, rows: WAITING, cards: [card], entries: [] }, NOW), "worker").state, SESSIONS_WORK_STATUS_LABELS.waiting);
+});
+
+test("a member stands as its last answer ended, whether the page or only the list knows that answer", () => {
+  const failed = by("lead", 5, { status: "error" });
+  const cases: Array<[Row[], NonNullable<Chat["activity"]>, MemberRow["status"]]> = [
+    [[by("lead", 1), failed], [], "failed"],
+    [[by("lead", 1), { ...failed, stopped: true }], [], "stopped"],
+    [[failed, by("lead", 6)], [], "idle"],
+    [[by("lead", 1), { ...failed, stopped: true, hidden: true }], [], "idle"],
+    [[by("lead", 1)], [failed], "failed"]
+  ];
+  assert.deepEqual(cases.map(([rows, activity]) => rowOf(read({ ...TEAM, activity }, rows), "lead").status), cases.map(([, , status]) => status));
 });
 
 const LEADS: Array<{ name: string; rows: Row[]; opens: MemberRow["opens"] }> = [
@@ -98,6 +116,13 @@ test("one that waits for her does not count as running, until she has answered o
 test("an answer the list has seen end does not run on a page kept from before, nor can it be stopped", () => {
   const [drew] = sessions(WORK, [], [], { ...LED, activity: [{ ...by("drew", 4, { runId: "run" }), content: "Cut" }] });
   assert.deepEqual([drew!.status, drew!.stop], ["done", undefined]);
+});
+
+test("a reply left running from before its member's later turn is not stopped, one that waits for its turn is", () => {
+  const left = by("lead", 1, { status: "pending", runId: "old", sourceMessageId: "u1" });
+  const queued = by("lead", 6, { status: "pending", queued: true, runId: "next", sourceMessageId: "u6" });
+  const stops = (...more: Row[]) => stopOf({ chat: TEAM, rows: [left, by("lead", 5, { runId: "later" }), ...more], cards: [], entries: [] }, "p-lead", NOW)?.turns.map(({ messageId }) => messageId);
+  assert.deepEqual([stops(), stops(queued)], [undefined, ["u6"]]);
 });
 
 test("one her message waits for stands among those at work, has a Stop and is not counted", () => {
