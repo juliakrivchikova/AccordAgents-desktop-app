@@ -11,6 +11,7 @@ import { chatsOnScreen, openChatOf } from "../view/chats";
 import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
 import { createAlerts, type Alerts } from "./alerts";
+import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
 import { createDrafts, type Drafts } from "./drafts";
 import { createFolds, type Folds } from "./folds";
@@ -41,6 +42,7 @@ export interface Phone {
   unread: Unread;
   drafts: Drafts;
   catalog: Catalog;
+  avatars: Avatars;
   queue: Queue;
   sendLog: SendLog;
   /** The chat that is open now, or none. In front of her it is read; behind Settings only kept as she left it. */
@@ -125,6 +127,7 @@ export const openPhone = async (): Promise<Phone | undefined> => {
     unread,
     drafts,
     catalog: createCatalog(server, isVisible),
+    avatars: createAvatars(server),
     queue,
     sendLog,
     openChat: (conversationId, isInFront = true) => {

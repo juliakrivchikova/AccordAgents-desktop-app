@@ -66,15 +66,20 @@ interface MenuItemProps {
   note?: ReactNode;
   danger?: boolean;
   disabled?: boolean;
+  /** The menu stays open while it runs, and its note says how it goes. */
+  stays?: boolean;
   onSelect: () => void;
 }
 
 /** A command. The menu is closed when it runs. */
-export const MenuItem = ({ icon: Icon, children, note, danger = false, disabled = false, onSelect }: MenuItemProps): JSX.Element => {
+export const MenuItem = ({ icon: Icon, children, note, danger = false, disabled = false, stays = false, onSelect }: MenuItemProps): JSX.Element => {
   const { onClose } = useOverlay();
   return (
     <button type="button" role="menuitem" disabled={disabled}
-      onClick={() => { onClose(); onSelect(); }}
+      onClick={() => {
+        if (!stays) onClose();
+        onSelect();
+      }}
       className={cn("flex min-h-11 w-full items-start gap-3 rounded-ui-8 px-3 py-2.5 text-start text-label active:bg-ui-row-active disabled:text-ui-text-2", danger && "text-ui-danger")}>
       {Icon && <Icon size={20} aria-hidden className="shrink-0" />}
       <span className="min-w-0 flex-1">

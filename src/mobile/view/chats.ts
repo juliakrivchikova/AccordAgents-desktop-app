@@ -10,7 +10,7 @@ import type { Card } from "../protocol/cards";
 import { memberOf, type Chat } from "../protocol/chats";
 import { isKind, startOf, type OfKind, type QueueEntry } from "../queue/entry";
 import { openCards } from "./cards";
-import { sessionsNamesOf } from "./sessions";
+import { namesIn } from "./names";
 import { notYetIn } from "./waiting";
 
 /** Chats started here that this list cannot name yet. */
@@ -159,7 +159,7 @@ export const searchChats = (listed: readonly ListedChat[], query: string): ChatS
 /** The last words of a chat, and whose they are where that is worth saying. */
 export const previewOf = (chat: Chat): { who?: string; text: string } => {
   const who = chat.who?.replace(/:$/, "");
-  const names = sessionsNamesOf(chat);
+  const names = namesIn(chat);
   if (who === "you") return { who: "You", text: chat.snippet };
   // The desktop parts the facts of such a line with middle dots, the phone with commas.
   if (who === "system") return { text: sessionsViewText(chat.snippet.replaceAll(" · ", ", "), names) };

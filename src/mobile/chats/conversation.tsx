@@ -14,7 +14,7 @@ import { failureOf } from "../protocol/failures";
 import { pinChat } from "../queue/operations";
 import { cardLabel } from "../view/cards";
 import { previewOf, shortAge, signalOf, type ListedChat } from "../view/chats";
-import { sessionsNamesOf } from "../view/sessions";
+import { namesIn } from "../view/names";
 import { useEnter } from "./use-chats";
 
 interface ConversationProps {
@@ -25,7 +25,7 @@ interface ConversationProps {
 }
 
 const Asked = ({ listed: { chat, requests, urgent } }: { listed: ListedChat }): JSX.Element => {
-  const labels = [...(urgent ? ["Urgent alert"] : []), ...requests.map((card) => cardLabel(card, sessionsNamesOf(chat)))];
+  const labels = [...(urgent ? ["Urgent alert"] : []), ...requests.map((card) => cardLabel(card, namesIn(chat)))];
   return <span className={urgent ? "text-ui-danger" : "text-ui-warning"}>{labels[0] ?? "Waiting for you"}{labels.length > 1 && ` +${labels.length - 1}`}</span>;
 };
 

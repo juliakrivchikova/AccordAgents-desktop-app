@@ -50,8 +50,8 @@ export const createServer = (options: { hubUrl: string; identity: () => Promise<
     /** What `/` offers in a chat for the draft as it stands. */
     composer: (conversationId: string, query: string, draft: string) =>
       get(readComposer, "/v1/phone/composer", { conversationId, query, content: draft.slice(0, COMPOSER_DRAFT_MAX_CHARS) }),
-    newChat: (fork?: { conversationId: string; participantId: string }) =>
-      get(readNewChat, "/v1/phone/new-chat", fork ? { forkOf: fork.conversationId, participantId: fork.participantId } : {}),
+    newChat: (fork?: { conversationId: string; participantId: string }, timeoutMs?: number) =>
+      get(readNewChat, "/v1/phone/new-chat", fork ? { forkOf: fork.conversationId, participantId: fork.participantId } : {}, timeoutMs),
     attachment: (conversationId: string, messageId: string, attachmentId: string) =>
       get(readMedia, "/v1/phone/attachment", { conversationId, messageId, attachmentId }),
     avatar: (conversationId: string, avatarId: string) => get(readMedia, "/v1/phone/avatar", { conversationId, avatarId }),
