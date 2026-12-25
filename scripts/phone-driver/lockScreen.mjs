@@ -103,7 +103,8 @@ export function lockScreen(page, { home, comeBack }) {
     },
     /** The number on the app's icon: 0 while there is none. */
     async iconNumber() {
-      const seen = await Promise.all([page.run(() => globalThis.phoneIcon), inWorker(() => globalThis.phoneIcon)]);
+      // The page last: it answers the worker, now and then within the same millisecond.
+      const seen = await Promise.all([inWorker(() => globalThis.phoneIcon), page.run(() => globalThis.phoneIcon)]);
       icon = [icon, ...seen.filter(Boolean)].reduce((last, one) => (one.at >= last.at ? one : last));
       return icon.number;
     },
