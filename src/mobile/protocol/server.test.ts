@@ -11,15 +11,19 @@ for (const [name, answer] of Object.entries({
   const identity = await createHubDeviceIdentity();
   const heard: string[] = [];
   let isOver = false;
+  let asked = (): void => undefined;
+  const wasAsked = new Promise<void>((resolve) => { asked = resolve; });
   const server = createServer({
     hubUrl: "https://hers.example", identity: async () => identity, onLost: () => heard.push("lost"), isOver: () => isOver,
     fetch: async () => {
       isOver = true;
+      asked();
       return answer;
     }
   });
   server.machines().then(() => heard.push("answer"), () => heard.push("failure"));
+  // A request is signed first, for as long as that takes on this computer.
+  await wasAsked;
   for (let turn = 0; turn < 20; turn += 1) await settled();
-  assert.ok(isOver);
   assert.deepEqual(heard, []);
 });
