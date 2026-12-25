@@ -8,9 +8,11 @@ import { openDatabase, writeMeta } from "../storage/database";
 import { openLocalStore, type Pairing } from "../storage/local";
 import { readPairing, serverName, signingIdentity } from "../storage/pairing";
 import { withClosedAlerts } from "../view/alerts";
+import { openCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { documentsOf, type ChatDocuments } from "../view/documents";
 import { rowsOf, type Row } from "../view/rows";
+import { sessionsOf, type Sessions } from "../view/sessions";
 import { createAlerts, type Alerts } from "./alerts";
 import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
@@ -37,6 +39,8 @@ export interface Phone {
   /** Its documents and Accords, as those messages tell of them. */
   documents: ReadableStore<ChatDocuments>;
   alerts: Alerts;
+  /** Its main session, the other members and their tasks, as those messages and her open cards tell of them. Undefined for a chat without a main session. */
+  sessions: ReadableStore<Sessions | undefined>;
   folds: Folds;
   live: Live;
   /** False while nothing the phone tries reaches the server. */
@@ -112,6 +116,10 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries()), alerts.closed.get());
   });
   const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
+  const sessions = derive([chat, rows, documents, data.opened, queue.state], () => {
+    const open = chat.get();
+    return open && sessionsOf(open, rows.get(), openCards(data.opened.get()[open.id]?.page?.cards ?? [], entries()), documents.get().apart);
+  });
   const sync = createSync({ server, data, queue, unread, isVisible });
   const drafts = createDrafts(database);
   const messageAlerts = createMessageAlerts(server);
@@ -126,6 +134,7 @@ export const openPhone = async (onLost: (failure: Failure) => void): Promise<Pho
     chat,
     rows,
     documents,
+    sessions,
     alerts,
     folds: createFolds(local),
     live,

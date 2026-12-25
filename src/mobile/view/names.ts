@@ -1,6 +1,6 @@
 import { sessionsTitleWithoutHandles } from "../../shared/mainSessionView";
 import { sessionsViewLabel, sessionsViewNamesOf, sessionsViewText, type SessionsViewNames } from "../../shared/sessionsViewText";
-import { ARTIFACT_USER_MEMBER, type ChatParticipant } from "../../shared/types";
+import { ARTIFACT_USER_MEMBER, type ChatMessage, type ChatParticipant } from "../../shared/types";
 import type { Chat, Member } from "../protocol/chats";
 
 const bare = (handle: string): string => handle.replace(/^@/, "").toLowerCase();
@@ -9,9 +9,9 @@ const bare = (handle: string): string => handle.replace(/^@/, "").toLowerCase();
 export const memberNamed = (chat: Chat, handle: string): Member | undefined =>
   chat.members?.find((member) => bare(member.handle) === bare(handle) || bare(member.mentionHandle) === bare(handle));
 
-/** How a chat with a main session names its members: by their tasks, never by a handle. Undefined in a chat that uses handles. */
-export const namesIn = (chat: Chat): SessionsViewNames | undefined =>
-  sessionsViewNamesOf({ metadata: { mainSessionParticipantId: chat.mainSessionParticipantId, participants: chat.members as Partial<ChatParticipant>[] | undefined } });
+/** How a chat with a main session names its members: by their tasks, never by a handle. Undefined in a chat that uses handles. `messages` name those that have left it too. */
+export const namesIn = (chat: Chat, messages?: readonly ChatMessage[]): SessionsViewNames | undefined =>
+  sessionsViewNamesOf({ metadata: { mainSessionParticipantId: chat.mainSessionParticipantId, participants: chat.members as Partial<ChatParticipant>[] | undefined }, messages });
 
 /** Who did something, for a line that begins with it. Empty for the main session: nothing names it. */
 export const actorIn = (chat: Chat, label: string): string => {

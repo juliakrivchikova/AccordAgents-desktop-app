@@ -12,7 +12,7 @@ import type { ChatPage } from "../data/page";
 import type { Chat, Member } from "../protocol/chats";
 import { isKind, type QueueEntry, type TurnName } from "../queue/entry";
 import { turnOf } from "../queue/operations";
-import { idOf, messagesOf } from "./message";
+import { messagesOf } from "./message";
 import type { Row } from "./rows";
 import { withTaskEnds } from "./sessions";
 import { notYetIn } from "./waiting";
@@ -113,7 +113,7 @@ const ASKED_KEPT_MS = 30 * 60_000;
 const askedTurns = (rows: readonly Row[], now: number): TurnName[] => {
   const begun = new Set(rows.map((row) => row.runId));
   return rows.filter((row) => now - Date.parse(row.createdAt) < ASKED_KEPT_MS)
-    .flatMap((row) => row.turns?.filter((turn) => turn.state === "requested" && !begun.has(turn.runId)).map(({ runId, participantId }) => ({ runId, participantId, messageId: idOf(row) })) ?? []);
+    .flatMap((row) => row.turns?.filter((turn) => turn.state === "requested" && !begun.has(turn.runId)).map(({ runId, participantId }) => ({ runId, participantId, messageId: row.id })) ?? []);
 };
 
 const workIn = ({ chat, rows: onPage, page, entries }: OpenChat, now: number) => {
@@ -129,7 +129,7 @@ const workIn = ({ chat, rows: onPage, page, entries }: OpenChat, now: number) =>
   const status = new Map<string, ChatParticipantRosterStatus>();
   for (const { participantId, metadata } of plain) if (participantId && metadata?.pendingChoice) status.set(participantId, "pending");
   for (const { participantId } of [...asked, ...rows.filter((row) => row.status === "pending" && row.queued)]) if (participantId) status.set(participantId, "running");
-  const compacting = new Set(rows.filter((row) => row.compacting).map(idOf));
+  const compacting = new Set(rows.filter((row) => row.compacting).map((row) => row.id));
   for (const [id, reply] of activity.runningReply) status.set(id, compacting.has(reply.id) ? "compacting" : "running");
 
   const messages = withTaskEnds(plain, new Set([...status.keys()].filter((id) => status.get(id) === "pending")));
@@ -163,9 +163,9 @@ const memberRow = (work: Work, member: Member): MemberRow => {
   const stop = status === "waiting" && waits.has(id) ? work.stopOf(id) : undefined;
   const isIts = (row: Row): boolean => row.role === "participant" && (row.participantId ? row.participantId === id : row.participantLabel === `@${member.handle}`);
   const reply = activity.runningReply.get(id);
-  const target = reply ? rows.find((row) => idOf(row) === reply.id)
+  const target = reply ? rows.find((row) => row.id === reply.id)
     : rows.filter((row) => isIts(row) && row.status !== "pending" && !row.hidden && Boolean(row.content || row.attachments?.length)).at(-1);
-  return { member, status, state: stateOf(work, id, status, stop), stop, opens: target && { messageId: idOf(target), threadRootId: target.threadRootId } };
+  return { member, status, state: stateOf(work, id, status, stop), stop, opens: target && { messageId: target.id, threadRootId: target.threadRootId } };
 };
 
 const sessionRows = (work: Work, chat: Chat, mainId: string): SessionRow[] => {
