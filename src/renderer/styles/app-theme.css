@@ -9,6 +9,8 @@
   --ui-bg-muted: #eaeaed;
   --ui-bg-elevated: #ffffff;
   --ui-overlay: rgba(15, 15, 18, 0.32);
+  /* Behind a picture shown over the whole window, dark in both themes. */
+  --ui-picture-ground: rgba(8, 8, 10, 0.93);
   --ui-border-subtle: #eeeef1;
   --ui-border: #e4e4e8;
   --ui-border-strong: #d0d0d6;
@@ -576,6 +578,7 @@ button:not([class]):not([data-slot="button"]) {
   --color-ui-muted: var(--ui-bg-muted);
   --color-ui-elevated: var(--ui-bg-elevated);
   --color-ui-overlay: var(--ui-overlay);
+  --color-ui-picture-ground: var(--ui-picture-ground);
   --color-ui-border-subtle: var(--ui-border-subtle);
   --color-ui-border: var(--ui-border);
   --color-ui-border-strong: var(--ui-border-strong);

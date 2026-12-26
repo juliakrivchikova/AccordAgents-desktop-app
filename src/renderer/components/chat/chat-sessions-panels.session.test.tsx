@@ -111,7 +111,7 @@ test("a running member's session has no Running label, no time and no Stop in it
   assert.doesNotMatch(textOf(head), /Running/, "nor the word");
   assert.equal(head.findAll((node) => typeof node.props?.className === "string" && node.props.className.includes("elapsed")).length, 0, "nor its time");
   assert.equal(root.findAll(byTestId("chat-member-session-stop")).length, 0, "no square Stop in the header");
-  assert.ok(head.findAll(byTestId("chat-member-session-back")).length > 0 && head.findAll((node) => node.props?.label === "Close").length > 0, "Back and Close stay");
+  assert.ok(head.findAll(byTestId("panel-back")).length > 0 && head.findAll((node) => node.props?.label === "Close").length > 0, "Back and Close stay");
   const composer = root.find((node) => node.props?.testId === "chat-member-composer");
   assert.equal(composer.props.stop?.label, "Stop Task for drew", "the composer stops what the header stopped, under the header button's name");
   composer.props.stop.onStop();

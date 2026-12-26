@@ -42,6 +42,7 @@ export function ChatViewRightPanels(props: {
   sessions?: {
     view: ChatSessionsView;
     rightPanel: ChatRightPanelState;
+    onBack?: () => void;
     runIdsByParticipantId: ReadonlyMap<string, readonly string[]>;
     hasOlderMessages: boolean;
     olderMessagesLoading: boolean;
@@ -126,6 +127,7 @@ export function ChatViewRightPanels(props: {
       {sessions && (
         <ChatSessionsRightPanel
           rightPanel={sessions.rightPanel}
+          onBack={sessions.onBack}
           sessions={sessions.view}
           conversation={props.conversation}
           participants={context.participants}

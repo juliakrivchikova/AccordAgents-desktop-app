@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useMessagesLiveProgress } from "../../app/progress-store";
-import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
+import { XIcon } from "@phosphor-icons/react";
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
@@ -8,7 +8,7 @@ import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextL
 import type { AppSettings, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
-import { IconButton } from "../primitives";
+import { IconButton, PanelBackButton } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
@@ -16,11 +16,12 @@ import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
 import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
+import { FilePanelOriginContext } from "../files/file-panel-context";
 import { memberSessionEntries, type MemberSessionEntry } from "../../../shared/memberSessionCards";
 import type { ChatWaitingLine } from "./chat-waiting-message";
 import type { ChatQueuedRow } from "./chat-queue";
 import { MessageChatContext } from "./listed-chats-context";
-import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
+import { ChatVirtualPanelList, type ChatVirtualPanelAnchor, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
 import { draftKey, isEmptyDraftText, memberDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
@@ -85,6 +86,8 @@ export function ChatMemberSessionPanel(props: {
   detail: string;
   readOnly: boolean;
   focus?: { messageId: string; nonce: number };
+  /** Where it was read when another panel took its place and Back returned to it. */
+  restoreAnchor?: ChatVirtualPanelAnchor;
   mainSessionId: string;
   status: SessionsWorkStatus;
   /** Said in place of its state's name, and under its composer: whom its
@@ -123,10 +126,11 @@ export function ChatMemberSessionPanel(props: {
   /** What it has not taken yet of her messages (queuedRowsOf). */
   queued?: ReadonlyMap<string, ChatQueuedRow>;
   sendNow?: ChatComposerSendNow;
-  onBack: () => void;
+  onBack?: () => void;
   onClose: () => void;
 }): JSX.Element {
   const { member } = props;
+  const origin = useMemo(() => ({ memberId: member.id }), [member.id]);
   // Its unsent draft, kept across chat switches and app restarts.
   const composerKey = memberDraftKey(props.conversationId, member.id);
   const [draft, setDraft] = useStoredDraft<string>(draftKey("text", composerKey), "", isEmptyDraftText);
@@ -256,10 +260,11 @@ export function ChatMemberSessionPanel(props: {
   }
 
   return (
+    <FilePanelOriginContext.Provider value={origin}>
     <section className="chat-thread-panel chat-member-session-panel" aria-label={`${props.title} session`} data-testid="chat-member-session-panel" data-participant-id={member.id} data-read-only={props.readOnly || undefined}>
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
         <div>
-          <IconButton icon={ArrowLeftIcon} label="Back" tooltip="Back" data-testid="chat-member-session-back" onClick={props.onBack} />
+          <PanelBackButton onBack={props.onBack} />
           {member.kind && <ChatProviderMark member={{ kind: member.kind, hostLabel: member.hostLabel }} />}
           <SessionHeadTitle title={props.title} detail={props.detail} status={props.status} statusLabel={props.statusLabel} />
           {/* No "Running" or its time here (the User, 2026-11-26): that it works
@@ -285,6 +290,7 @@ export function ChatMemberSessionPanel(props: {
         renderRow={renderRow}
         empty={props.messages.length === 0 && !props.cards?.length ? <p className="chat-members-empty">Nothing in this session yet.</p> : undefined}
         focus={props.focus}
+        restoreAnchor={props.restoreAnchor}
         followKey={followKey}
         listRef={listRef}
       />
@@ -325,6 +331,7 @@ export function ChatMemberSessionPanel(props: {
         />
       )}
     </section>
+    </FilePanelOriginContext.Provider>
   );
 }
 

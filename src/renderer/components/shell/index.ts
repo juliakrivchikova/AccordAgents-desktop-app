@@ -3,7 +3,7 @@ export type { AppShellProps } from "./app-shell";
 
 export { Sidebar } from "./sidebar";
 export type { ProjectSessionGroup, SidebarProps } from "./sidebar";
-export { SidebarToggleButton } from "./sidebar-toggle-button";
+export { ScreenNavigationContext, TitleRowControls } from "./title-row-controls";
 
 export { TopBar } from "./top-bar";
 export type { TopBarProps } from "./top-bar";
