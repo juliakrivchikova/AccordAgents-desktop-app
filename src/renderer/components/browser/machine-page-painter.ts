@@ -1,4 +1,4 @@
-import type { MachinePageEvent } from "../../../shared/pageView";
+import { PAGE_SQUARE, type MachinePageEvent, type PageSquares } from "../../../shared/pageView";
 
 type Frame = Extract<MachinePageEvent, { type: "frame" }>;
 
@@ -58,20 +58,28 @@ export class PagePainter {
     const picture = frame.codec ? await this.decode(frame, frame.codec) : await createImageBitmap(new Blob([new Uint8Array(frame.data)], { type: "image/jpeg" }));
     if (!this.stopped) {
       const { canvas } = this;
+      const { place, changed } = frame;
       const [width, height] = "displayWidth" in picture ? [picture.displayWidth, picture.displayHeight] : [picture.width, picture.height];
-      if (canvas.width !== width || canvas.height !== height) {
+      if (!place && !changed && (canvas.width !== width || canvas.height !== height)) {
         canvas.width = width;
         canvas.height = height;
       }
       canvas.style.width = `${frame.drawnWidth}px`;
       canvas.style.height = `${frame.drawnHeight}px`;
-      canvas.getContext("2d")!.drawImage(picture, 0, 0);
+      const context = canvas.getContext("2d")!;
+      if (place) context.drawImage(picture, place.x, place.y);
+      else {
+        context.save();
+        if (changed) context.clip(squaresPath(changed, canvas));
+        context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+        context.restore();
+      }
       this.deps.drawn(frame);
     }
     picture.close();
   }
 
-  private decode({ data, key, width, height }: Frame, codec: string): Promise<VideoFrame> {
+  private decode({ data, key }: Frame, codec: string): Promise<VideoFrame> {
     if (key) {
       if (this.decoder && this.decoder.state !== "closed") this.decoder.close();
       this.decoder = new VideoDecoder({
@@ -81,7 +89,7 @@ export class PagePainter {
         },
         error: (error) => this.decoded?.reject(error)
       });
-      this.decoder.configure({ codec, codedWidth: width, codedHeight: height, optimizeForLatency: true });
+      this.decoder.configure({ codec, optimizeForLatency: true });
     }
     const { decoder } = this;
     if (!decoder) return Promise.reject(new Error("The video has not begun."));
@@ -98,4 +106,17 @@ export class PagePainter {
       decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: performance.now() * 1000, data }));
     });
   }
+}
+
+/** These squares on a canvas that may have more points than their picture. */
+function squaresPath({ width, height, squares }: PageSquares, canvas: HTMLCanvasElement): Path2D {
+  const path = new Path2D();
+  const across = Math.ceil(width / PAGE_SQUARE);
+  const [scaleX, scaleY] = [canvas.width / width, canvas.height / height];
+  for (const square of squares) {
+    const [left, top] = [square % across * PAGE_SQUARE, Math.floor(square / across) * PAGE_SQUARE];
+    const [x, y] = [Math.floor(left * scaleX), Math.floor(top * scaleY)];
+    path.rect(x, y, Math.ceil((left + PAGE_SQUARE) * scaleX) - x, Math.ceil((top + PAGE_SQUARE) * scaleY) - y);
+  }
+  return path;
 }

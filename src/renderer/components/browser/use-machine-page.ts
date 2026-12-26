@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { toast } from "sonner";
 
 import type { MachinePageAsk, MachinePageEvent, PagePicker, PageRect } from "../../../shared/pageView";
 import { isMacPlatform } from "../../lib/platform";
@@ -60,7 +61,9 @@ export function useMachinePage(tabId: string, keysRef: RefObject<HTMLTextAreaEle
         case "waiting":
           setPicker(undefined);
           return setWaiting(true);
-        case "sending": return setSending(event.active);
+        case "sending":
+          if (event.lost) toast.error("The files did not reach the page: the connection to the machine was lost");
+          return setSending(event.active);
         case "cursor": canvas.style.cursor = event.cursor; return;
         case "sign-in": return setSignIn(event.site === undefined ? undefined : { id: event.id, site: event.site });
         case "picker": if (page) setPicker({ ...event.picker, drawn: drawnPlace(event.picker.place, page), scale: page.drawnWidth / page.width });

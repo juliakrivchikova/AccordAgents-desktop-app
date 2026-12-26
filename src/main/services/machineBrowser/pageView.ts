@@ -89,6 +89,7 @@ export class PageView {
         this.usedAt = Date.now();
         this.deps.noteUse();
         if (input.type === "mouse" && input.action === "down") this.pressed = { x: input.x, y: input.y };
+        this.look.picture.acted(input.type !== "mouse" || input.action !== "move" || input.buttons > 0);
         return this.look.input.add(input, bytes);
       }
       case "dialog": if (ask.id === this.asked?.id) void this.look?.tab.answerDialog(ask.accept).catch(() => undefined); return;
@@ -183,7 +184,7 @@ export class PageView {
       if (method === "Page.javascriptDialogOpening") this.askDialog(tab);
       else if (method === "Page.javascriptDialogClosed") this.deps.send({ type: "dialog-over" });
     });
-    const picture = new PagePicture({ tab, workshop, view, video, log, send: (news, bytes) => this.deps.send(news, bytes) });
+    const picture = new PagePicture({ tab, bench: workshop.bench(), view, video, log, send: (news, bytes) => this.deps.send(news, bytes) });
     this.look = {
       view, conversationId, tab, picture, input: new PageInputQueue(tab, workshop),
       end: () => {

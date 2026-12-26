@@ -13,7 +13,8 @@ import { after, before, test } from "node:test";
 // It makes a service of its own, with sign-ins of its own, and removes both.
 
 const dist = path.resolve(import.meta.dirname, "../dist/main");
-const SERVICE = "accordagents-closed-test";
+/** As long as the names on AWS: Chrome must start under such a one too. */
+const SERVICE = "accordagents-env-closed-test-000000000000";
 const WATCHED = `/etc/accordagents/watchdog.d/${SERVICE}.env`;
 const UNIT = `/etc/systemd/system/${SERVICE}.service`;
 const HELPER = "/usr/local/libexec/accordagents-helper";

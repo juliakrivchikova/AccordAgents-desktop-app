@@ -1,4 +1,4 @@
-import { CLIPBOARD_BYTES_MAX } from "../../../shared/pageView";
+import { CLIPBOARD_BYTES_MAX, PAGE_SQUARE, type PagePoint } from "../../../shared/pageView";
 import type { ChromePage } from "./chromePages";
 
 /** Its page has an address of its own, which nothing outside this Chrome answers. */
@@ -7,14 +7,32 @@ export const WORKSHOP_ORIGIN = "https://workshop.accordagents.invalid";
 const IDLE_CLOSE_MS = 30_000;
 const VIDEO = { bitrate: 8_000_000, bitrateMode: "variable", latencyMode: "realtime", contentHint: "text", framerate: 30, avc: { format: "annexb" } };
 const FRAME_US = Math.round(1_000_000 / VIDEO.framerate);
+/** With more of its squares new than this share, all of the picture is. */
+const ALL_NEW = 0.75;
+
+export interface PictureLook {
+  width: number;
+  height: number;
+  /** Which of its squares are not as in the picture before; none given: all of them. */
+  changed?: number[];
+}
 
 export interface VideoPiece {
   codec: string;
   key: boolean;
   data: Buffer;
-  /** Of the picture in it: an even number of points each way. */
-  width: number;
-  height: number;
+}
+
+/** What is done with the pictures of one page. */
+export interface PictureBench {
+  /** The next one, beside the one before. */
+  look(jpeg: string): Promise<PictureLook>;
+  /** The one looked at last, as video. `afresh`: whoever gets it has none of the ones before. */
+  encode(afresh: boolean): Promise<VideoPiece>;
+  /** The squares in which two larger ones of the same page differ. */
+  compare(before: string, after: string): Promise<number[]>;
+  /** The piece of a larger one these squares are in, and its place there. */
+  cut(jpeg: string, squares: number[]): Promise<{ place: PagePoint; data: Buffer }>;
 }
 
 /** Her clipboard as it goes between the two computers. */
@@ -28,8 +46,39 @@ export interface ClipboardContent {
 /** H.264 names how large its pictures may be: the smallest level that holds this one. */
 const PAGE = `globalThis.workshop = (() => {
   const LEVELS = [[5120, "20"], [8192, "28"], [22080, "32"], [Infinity, "33"]];
+  const SQUARE = ${PAGE_SQUARE};
   const base64 = (bytes) => bytes.toBase64();
-  let encoder, size = "", count = 0, codec, done;
+  const decode = async (jpeg) => (await new ImageDecoder({ data: Uint8Array.fromBase64(jpeg), type: "image/jpeg" }).decode()).image;
+  // The one she looks at, by its number: what is still done for one before gets nothing.
+  let current = 0, seen, encoder, size = "", count = 0, codec, done;
+  const mine = (picture) => {
+    if (picture < current) throw new Error("Another page is looked at.");
+    if (picture === current) return;
+    current = picture;
+    seen?.image.close();
+    seen = undefined;
+  };
+  const read = async (jpeg) => {
+    const image = await decode(jpeg);
+    const { displayWidth: width, displayHeight: height } = image;
+    const points = new Uint32Array(width * height);
+    await image.copyTo(points, { format: "RGBA" });
+    return { image, width, height, points };
+  };
+  // Where squares of the picture seen last are on one of the same page that may be larger.
+  const place = (left, top, right, bottom, width, height) => {
+    const x = SQUARE * width / seen.width, y = SQUARE * height / seen.height;
+    return { x: Math.floor(left * x), y: Math.floor(top * y), right: Math.min(Math.ceil(right * x), width), bottom: Math.min(Math.ceil(bottom * y), height) };
+  };
+  const differing = (before, { points, width, height }) => {
+    const differs = ({ x, y, right, bottom }) => {
+      for (let row = y; row < bottom; row += 1) for (let at = row * width + x; at < row * width + right; at += 1) if (points[at] !== before.points[at]) return true;
+      return false;
+    };
+    const across = Math.ceil(seen.width / SQUARE), down = Math.ceil(seen.height / SQUARE), squares = [];
+    for (let top = 0; top < down; top += 1) for (let left = 0; left < across; left += 1) if (differs(place(left, top, left + 1, top + 1, width, height))) squares.push(top * across + left);
+    return squares;
+  };
   // What this page puts there itself is nobody's copy.
   let own = 0, copied = Promise.withResolvers();
   navigator.clipboard.addEventListener("clipboardchange", () => {
@@ -41,7 +90,7 @@ const PAGE = `globalThis.workshop = (() => {
     if (encoder && encoder.state !== "closed") encoder.close();
     codec = "avc1.42e0" + LEVELS.find(([most]) => Math.ceil(width / 16) * Math.ceil(height / 16) <= most)[1];
     encoder = new VideoEncoder({
-      output: (chunk) => { const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes); done.resolve({ codec, key: chunk.type === "key", data: base64(bytes), width, height }); },
+      output: (chunk) => { const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes); done.resolve({ codec, key: chunk.type === "key", data: base64(bytes) }); },
       error: (error) => done.reject(error)
     });
     encoder.configure({ codec, width, height, ...${JSON.stringify(VIDEO)} });
@@ -49,12 +98,41 @@ const PAGE = `globalThis.workshop = (() => {
     count = 0;
   };
   return {
-    async encode(jpeg, afresh) {
-      const { image } = await new ImageDecoder({ data: Uint8Array.fromBase64(jpeg), type: "image/jpeg" }).decode();
-      const width = image.displayWidth & ~1, height = image.displayHeight & ~1;
-      if (afresh || !encoder || encoder.state === "closed" || size !== width + "x" + height) configure(width, height);
-      const frame = new VideoFrame(image, { timestamp: count * ${FRAME_US}, visibleRect: { x: 0, y: 0, width, height } });
+    async look(picture, jpeg) {
+      mine(picture);
+      const before = seen;
+      seen = undefined;
+      before?.image.close();
+      const next = await read(jpeg);
+      mine(picture);
+      seen = next;
+      const { width, height } = seen;
+      if (before?.width !== width || before.height !== height) return { width, height };
+      const changed = differing(before, seen);
+      return changed.length > Math.ceil(width / SQUARE) * Math.ceil(height / SQUARE) * ${ALL_NEW} ? { width, height } : { width, height, changed };
+    },
+    async compare(picture, ...jpegs) {
+      const pictures = await Promise.all(jpegs.map(read));
+      for (const { image } of pictures) image.close();
+      mine(picture);
+      return differing(...pictures);
+    },
+    async cut(picture, jpeg, squares) {
+      const image = await decode(jpeg);
+      mine(picture);
+      const across = Math.ceil(seen.width / SQUARE), lefts = squares.map((square) => square % across), tops = squares.map((square) => Math.floor(square / across));
+      const { x, y, right, bottom } = place(Math.min(...lefts), Math.min(...tops), Math.max(...lefts) + 1, Math.max(...tops) + 1, image.displayWidth, image.displayHeight);
+      const canvas = new OffscreenCanvas(right - x, bottom - y);
+      canvas.getContext("2d").drawImage(image, -x, -y);
       image.close();
+      const piece = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+      return { place: { x, y }, data: base64(new Uint8Array(await piece.arrayBuffer())) };
+    },
+    async encode(picture, afresh) {
+      mine(picture);
+      const width = seen.width & ~1, height = seen.height & ~1;
+      if (afresh || !encoder || encoder.state === "closed" || size !== width + "x" + height) configure(width, height);
+      const frame = new VideoFrame(seen.image, { timestamp: count * ${FRAME_US}, visibleRect: { x: 0, y: 0, width, height } });
       done = Promise.withResolvers();
       encoder.encode(frame, { keyFrame: count === 0 });
       frame.close();
@@ -101,6 +179,7 @@ export class Workshop {
   private idle?: NodeJS.Timeout;
   /** Whether what is copied next is still waited for. */
   private listening = false;
+  private pictures = 0;
   private readonly inUse = new Set<object>();
 
   constructor(private readonly openPage: () => Promise<ChromePage>, private readonly copied: () => void) {}
@@ -119,10 +198,21 @@ export class Workshop {
     };
   }
 
-  /** `afresh`: whoever gets it has none of the pictures before. */
-  async encode(jpeg: string, afresh: boolean): Promise<VideoPiece> {
-    const piece = await this.run<Omit<VideoPiece, "data"> & { data: string }>("encode", jpeg, afresh);
-    return { ...piece, data: Buffer.from(piece.data, "base64") };
+  /** For the page she looks at from now on: the one before gets nothing more. */
+  bench(): PictureBench {
+    const picture = this.pictures += 1;
+    return {
+      look: (jpeg) => this.run("look", picture, jpeg),
+      encode: async (afresh) => {
+        const piece = await this.run<Omit<VideoPiece, "data"> & { data: string }>("encode", picture, afresh);
+        return { ...piece, data: Buffer.from(piece.data, "base64") };
+      },
+      compare: (before, after) => this.run("compare", picture, before, after),
+      cut: async (jpeg, squares) => {
+        const { place, data } = await this.run<{ place: PagePoint; data: string }>("cut", picture, jpeg, squares);
+        return { place, data: Buffer.from(data, "base64") };
+      }
+    };
   }
 
   async putOnClipboard({ image, ...content }: ClipboardContent): Promise<void> {

@@ -13,6 +13,9 @@ export function pageViewRoom(machineRoom: string): string {
  *  counts too, and the server lets go of one that is 8 MB behind. */
 export const CLIPBOARD_BYTES_MAX = 4_500_000;
 
+/** How large a square of the picture is whose changes are told apart, in the page's own pixels. */
+export const PAGE_SQUARE = 32;
+
 /** In the page's own pixels. */
 export interface PagePoint {
   x: number;
@@ -24,6 +27,13 @@ export interface PageRect {
   y: number;
   width: number;
   height: number;
+}
+
+/** Squares of a picture this large, by their numbers: row by row, from 0. */
+export interface PageSquares {
+  width: number;
+  height: number;
+  squares: number[];
 }
 
 /** Bits of CDP's `modifiers`. */
@@ -93,8 +103,9 @@ export type PageViewAsk =
   | { type: "copy-image" };
 
 export type PageViewNews =
-  /** The page or a moment of it, in the bytes: a piece of H.264 (`codec`), else a JPEG. */
-  | { type: "frame"; view: number; frame: number; width: number; height: number; codec?: string; key?: boolean }
+  /** The page or a moment of it, in the bytes: a piece of H.264 (`codec`), else a JPEG. `width`, `height`: of the page.
+   *  `changed`: only these squares of it are new. `place`: a piece of the last whole picture, to go there on it. */
+  | { type: "frame"; view: number; frame: number; width: number; height: number; codec?: string; key?: boolean; changed?: PageSquares; place?: PagePoint }
   | { type: "cursor"; cursor: string }
   | { type: "picker"; picker: PagePicker }
   | { type: "menu"; menu: PageMenu }
@@ -115,8 +126,8 @@ export type MachinePageEvent =
   | (Extract<PageViewNews, { type: "frame" }> & { tabId: string; drawnWidth: number; drawnHeight: number; data: Uint8Array })
   /** None comes for now: the last one stays. */
   | { type: "waiting"; tabId: string }
-  /** Files she chose are on their way to the page. */
-  | { type: "sending"; tabId: string; active: boolean }
+  /** Files she chose are on their way to the page. `lost`: they did not arrive, the connection broke. */
+  | { type: "sending"; tabId: string; active: boolean; lost?: boolean }
   | { type: "cursor"; tabId: string; cursor: string }
   | { type: "picker"; tabId: string; picker: PagePicker }
   | { type: "sign-in"; tabId: string; id: number; site?: string };

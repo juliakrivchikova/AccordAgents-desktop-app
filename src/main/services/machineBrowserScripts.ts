@@ -21,6 +21,10 @@ export const MACHINE_BROWSER_DIR = "/var/lib/accordagents-browser";
 
 /** The user's Downloads folder, as Chrome finds it. */
 export const MACHINE_BROWSER_DOWNLOADS = `${MACHINE_BROWSER_DIR}/downloads`;
+/** Its temporary folder, as Chrome finds it. Chrome opens a socket there and
+ *  does not start when its path is longer than 107 characters, which the path
+ *  in the service's own folder is on AWS. */
+const MACHINE_BROWSER_TMP = `${MACHINE_BROWSER_DIR}/tmp`;
 
 /** `kept`: the sign-ins stay. `temporary`: they go when the program ends;
  *  `fresh` is its first start of those. */
@@ -88,8 +92,9 @@ umask 077
 program="$1" profile="$2" languages="$3"
 cd "$HOME"
 if [ "$profile" = fresh ]; then rm -rf temporary; profile=temporary; fi
-rm -rf tmp bin
-mkdir -p tmp bin "$profile/Default"
+find "$TMPDIR" -mindepth 1 -delete
+rm -rf bin
+mkdir -p bin "$profile/Default"
 # A page that opens another application: Chrome asks about it, where nobody
 # sees that, unless it is itself what the system opens such an address with.
 printf '#!/bin/sh\necho yes\n' > bin/xdg-settings
@@ -106,13 +111,14 @@ dir="$1" home="$2" user_home="$3" from="$4" to="$5" program="$6" profile="$7" zo
 map="X-mount.idmap=u:\${from%:*}:\${to%:*}:1 g:\${from#*:}:\${to#*:}:1"
 # An older system has no such mounts: pages are shown there, files of the user are not.
 mount --bind -o "$map" "$home/Downloads" ${MACHINE_BROWSER_DOWNLOADS} 2>/dev/null ||
-  { mount --bind "$dir/downloads" ${MACHINE_BROWSER_DOWNLOADS}; echo "Downloads stay with the browser." >&2; }
+  { mount --bind "$dir.downloads" ${MACHINE_BROWSER_DOWNLOADS}; echo "Downloads stay with the browser." >&2; }
+mount --bind "$dir.tmp" ${MACHINE_BROWSER_TMP}
 for folder in "$user_home" /tmp; do
   mount --bind -o "ro,$map" "$folder" "$folder" 2>/dev/null || echo "Files in $folder are not shown." >&2
 done
 echo 900 > /proc/self/oom_score_adj
 exec 3<&0 4>&1 </dev/null >/dev/null
-exec setpriv --reuid "\${to%:*}" --regid "\${to#*:}" --init-groups --inh-caps=-all env -i HOME="$dir" TMPDIR="$dir/tmp" XDG_RUNTIME_DIR="$dir/tmp" \\
+exec setpriv --reuid "\${to%:*}" --regid "\${to#*:}" --init-groups --inh-caps=-all env -i HOME="$dir" TMPDIR=${MACHINE_BROWSER_TMP} XDG_RUNTIME_DIR=${MACHINE_BROWSER_TMP} \\
   PATH="$dir/bin:/usr/bin:/bin" LANG=C.UTF-8 LANGUAGE="\${languages%%,*}" TZ="$zone" /bin/bash -c "$as_browser" browser "$program" "$profile" "$languages"`;
 
 const quoted = (script: string): string => `'${script.replace(/'/g, "'\\''")}'`;
@@ -149,7 +155,7 @@ browser_asked() { # sets service and pid
 }
 browser_folder() { # sets dir: this service's own, with the browser's user
   id "$BROWSER_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$BROWSER_DIR" --shell /usr/sbin/nologin "$BROWSER_USER"
-  mkdir -p "$BROWSER_DIR" ${MACHINE_BROWSER_DOWNLOADS}
+  mkdir -p "$BROWSER_DIR" ${MACHINE_BROWSER_DOWNLOADS} ${MACHINE_BROWSER_TMP}
   dir="$BROWSER_DIR/$service"
   install -d -m 700 -o "$BROWSER_USER" -g "$BROWSER_USER" "$dir"
 }
@@ -172,7 +178,8 @@ browser_start() {
   home="$(tr '\\0' '\\n' < "/proc/$pid/environ" | sed -n 's/^HOME=//p' | head -1)"
   [ -d "$home" ] || home="$user_home"
   setpriv --reuid "$SUDO_UID" --regid "$SUDO_GID" --init-groups mkdir -p "$home/Downloads" || true
-  install -d -m 700 -o "$BROWSER_USER" -g "$BROWSER_USER" "$dir/downloads"
+  # Beside its folder, not in it: there the browser's user could have put a link to anywhere.
+  install -d -m 700 -o "$BROWSER_USER" -g "$BROWSER_USER" "$dir.downloads" "$dir.tmp"
   exec systemd-run --scope --quiet --collect --unit="accordagents-browser-$service-$$" -- unshare -m --propagation private /bin/bash -c ${quoted(IN_OWN_MOUNTS)} browser \\
     "$dir" "$home" "$user_home" "$SUDO_UID:$SUDO_GID" "$(id -u "$BROWSER_USER"):$(id -g "$BROWSER_USER")" "$program" "$profile" "$zone" "$languages" ${quoted(AS_BROWSER)}
 }
@@ -199,6 +206,6 @@ browser_clear() {
   browser_folder
   exec 8<>"$BROWSER_DIR/$service.lock"
   flock -w 10 -x 8 || { echo "The browser is still open." >&2; exit ${MACHINE_BROWSER_EXIT.busy}; }
-  rm -rf "$dir"
+  rm -rf "$dir" "$dir.tmp"
 }`;
 }

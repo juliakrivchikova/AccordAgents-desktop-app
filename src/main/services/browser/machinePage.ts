@@ -50,6 +50,8 @@ interface Seat {
   again?: NodeJS.Timeout;
 }
 
+const LINK_LOST = new Error("The connection to the machine was lost.");
+
 /** The page of a machine the panel shows: its live picture comes from there,
  *  and what the User does on it goes there. */
 export class MachinePage {
@@ -105,7 +107,7 @@ export class MachinePage {
       case "drop": {
         const id = this.lastDrop -= 1;
         this.send({ type: "drop", id, at: ask.at });
-        return void this.give(id, paths).catch(this.notShown);
+        return void this.give(id, paths, this.windows.signal).catch(this.notShown);
       }
       case "no-video":
         // The others of a view that is over were on their way.
@@ -130,7 +132,7 @@ export class MachinePage {
         seat.there = there;
         clearTimeout(seat.again);
         if (there) return this.watchAnew();
-        this.closeWindows();
+        this.closeWindows(LINK_LOST);
         if (!this.place) return;
         this.deps.emit({ type: "waiting", tabId: this.place.tab.id });
         this.invite(seat);
@@ -248,24 +250,27 @@ export class MachinePage {
 
   private async askFiles({ id, multiple }: Extract<PageViewNews, { type: "files" }>): Promise<void> {
     const { signal } = this.windows;
-    const paths = await choosePageFiles(this.deps.window(), multiple);
-    if (!signal.aborted) await this.give(id, paths);
+    await this.give(id, await choosePageFiles(this.deps.window(), multiple), signal);
   }
 
-  private async give(id: number, paths: readonly string[]): Promise<void> {
+  private async give(id: number, paths: readonly string[], over: AbortSignal): Promise<void> {
     const tabId = this.place?.tab.id;
     if (!tabId) return;
-    const files = this.files = new PageFiles(id, (ask, bytes) => this.send(ask, bytes), this.windows.signal);
-    if (paths.length) this.deps.emit({ type: "sending", tabId, active: true });
+    const sending = (active: boolean, lost = false): void => { if (paths.length) this.deps.emit({ type: "sending", tabId, active, lost }); };
     try {
+      over.throwIfAborted();
+      const files = this.files = new PageFiles(id, (ask, bytes) => this.send(ask, bytes), over);
+      sending(true);
       await files.give(paths);
-    } finally {
-      if (paths.length) this.deps.emit({ type: "sending", tabId, active: false });
+      sending(false);
+    } catch (error) {
+      sending(false, error === LINK_LOST);
+      throw error;
     }
   }
 
-  private closeWindows(): void {
-    this.windows.abort();
+  private closeWindows(reason?: Error): void {
+    this.windows.abort(reason);
     this.windows = new AbortController();
     this.dialog?.abort();
     this.files = undefined;

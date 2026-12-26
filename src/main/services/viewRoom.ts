@@ -9,10 +9,16 @@ const CIPHER = "aes-256-gcm";
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const LENGTH_BYTES = 4;
-/** More goes in several messages: the server takes 4 MB in one, as base64. */
-const PART_BYTES = 1_800_000;
+/** More goes in several messages, so that a slow line has something to hear
+ *  while a large one is on its way; the server takes 4 MB in one, as base64. */
+const PART_BYTES = 128 * 1024;
 /** The server lets go of a device it has 8 MB waiting for, as base64: more than this is not sent. */
 const MESSAGE_BYTES_MAX = 5_400_000;
+/** Each side says this often that it is there. */
+const BEAT_MS = 2_000;
+/** Nothing heard for this long: gone, though no connection was closed (a
+ *  network that went away, a machine that hangs). */
+const SILENT_MS = 6_000;
 
 interface Head {
   /** The sender's connection. */
@@ -52,7 +58,8 @@ export interface ViewRoomOptions {
  * Two devices in a room on the User's server, for what is only worth
  * something at once: a live picture and her input. Bodies and bytes are
  * sealed; a message is taken once, in the connection it was meant for, so the
- * server cannot play an old one again (a click, what she typed).
+ * server cannot play an old one again (a click, what she typed). What was on
+ * its way when a side fell silent comes too late, and is not taken either.
  */
 export class ViewRoom {
   private readonly key: Buffer;
@@ -63,12 +70,21 @@ export class ViewRoom {
   private readonly heard = new Map<string, number>();
   /** Of a message in several parts, those that came. */
   private parts: Buffer[] = [];
+  private readonly beating = setInterval(() => this.beat(), BEAT_MS);
+  /** When the server last said anything, and the other side. */
+  private heardAt = Date.now();
+  private peerHeardAt = 0;
 
   constructor(private readonly options: ViewRoomOptions) {
     this.key = Buffer.from(options.key, "base64url");
+    this.beating.unref();
     const { client, peerDeviceId } = options;
-    client.on("message", ({ ciphertext }) => this.take(ciphertext));
+    client.on("message", ({ ciphertext }) => {
+      this.hear();
+      this.take(ciphertext);
+    });
     client.on("peer", (event) => {
+      this.hear();
       if (event.type === "ready") {
         this.renew();
         if (event.peers.some(({ deviceId }) => deviceId === peerDeviceId)) this.greet();
@@ -77,7 +93,10 @@ export class ViewRoom {
         this.greet();
       } else if (event.type === "peer-disconnected" && event.peer.deviceId === peerDeviceId || event.type === "peer-not-connected") this.leftBy();
     });
-    client.on("state", (state) => { if (state !== "connected") this.leftBy(); });
+    client.on("state", (state) => {
+      if (state === "connected") this.heardAt = Date.now();
+      else this.leftBy();
+    });
     client.on("error", () => undefined);
   }
 
@@ -93,11 +112,34 @@ export class ViewRoom {
   }
 
   close(): void {
+    clearInterval(this.beating);
     this.leftBy();
     this.options.client.close();
   }
 
   // ---------------------------------------------------------------------------
+
+  private beat(): void {
+    const { client } = this.options;
+    if (client.currentState() !== "connected") return;
+    const now = Date.now();
+    if (now - this.heardAt > SILENT_MS) {
+      // Not even the server answers: this connection leads nowhere.
+      this.renew();
+      client.close();
+      client.connect().catch(() => undefined);
+      return;
+    }
+    if (this.peer && now - this.peerHeardAt > SILENT_MS) this.renew();
+    if (this.peer) this.post({ from: this.own, to: this.peer, n: ++this.sent });
+    else this.greet();
+  }
+
+  private hear(): void {
+    // It waited on the way, or this program did: it comes too late.
+    if (Date.now() - this.heardAt > SILENT_MS) this.renew();
+    this.heardAt = Date.now();
+  }
 
   private renew(): void {
     this.leftBy();
@@ -136,6 +178,7 @@ export class ViewRoom {
       return;
     }
     if (head.to !== this.own) return;
+    this.peerHeardAt = Date.now();
     if (this.peer !== head.from) {
       this.leftBy();
       this.peer = head.from;
