@@ -13,7 +13,14 @@ const STATUS: Record<BrowserDevServerStatus, { label: string; dot: string }> = {
   failed: { label: "Failed", dot: "bg-ui-danger" }
 };
 
-const DevServerRow = ({ conversationId, server, onOpened }: { conversationId: string; server: BrowserDevServer; onOpened?: () => void }): JSX.Element => {
+interface DevServerRowProps {
+  conversationId: string;
+  machineId?: string;
+  server: BrowserDevServer;
+  onOpened?: () => void;
+}
+
+const DevServerRow = ({ conversationId, machineId, server, onOpened }: DevServerRowProps): JSX.Element => {
   const { label, dot } = STATUS[server.status];
   const { command, name } = server;
   const up = server.status === "running" || server.status === "starting";
@@ -30,7 +37,7 @@ const DevServerRow = ({ conversationId, server, onOpened }: { conversationId: st
           label={`Open ${server.name}`}
           icon={ArrowSquareOutIcon}
           onClick={() => {
-            void browserCommand(conversationId, { type: "open", address: server.url, reuseTab: true });
+            void browserCommand(conversationId, { type: "open", address: server.url, reuseTab: true, machineId });
             onOpened?.();
           }}
         />
@@ -42,7 +49,7 @@ const DevServerRow = ({ conversationId, server, onOpened }: { conversationId: st
           tooltip={up ? undefined : command}
           icon={up ? StopIcon : PlayIcon}
           iconWeight="fill"
-          onClick={() => void devServerCommand(conversationId, up ? { type: "stop", name } : { type: "start", name, command })}
+          onClick={() => void devServerCommand(conversationId, up ? { type: "stop", name } : { type: "start", name, command }, machineId)}
         />
       )}
     </div>
@@ -51,13 +58,15 @@ const DevServerRow = ({ conversationId, server, onOpened }: { conversationId: st
 
 interface DevServerListProps {
   conversationId: string;
+  /** The machine they are on; none: this computer. */
+  machineId?: string;
   servers: BrowserDevServers;
   /** One of them was opened: the menu it is in closes. */
   onOpened?: () => void;
 }
 
 /** The dev servers of the chat's project, from its `.claude/launch.json`. */
-export const DevServerList = ({ conversationId, servers, onOpened }: DevServerListProps): JSX.Element => {
+export const DevServerList = ({ conversationId, machineId, servers, onOpened }: DevServerListProps): JSX.Element => {
   const problem = servers.problem && <p role="alert" className="px-2 py-1.5 text-ui-12 text-ui-danger">{servers.problem}</p>;
   if (problem && servers.servers.length === 0) return problem;
   if (servers.servers.length === 0) {
@@ -65,7 +74,7 @@ export const DevServerList = ({ conversationId, servers, onOpened }: DevServerLi
       <div className="flex flex-col items-start gap-2 px-2 py-1.5 text-ui-12 text-ui-text-2">
         <span>{servers.configPath ? `${servers.configPath} lists no servers yet.` : "Dev servers are listed in .claude/launch.json, which this project does not have yet."}</span>
         {!servers.configPath && (
-          <Button size="xs" variant="outline" onClick={() => void devServerCommand(conversationId, { type: "create-config" })}>Create from package.json</Button>
+          <Button size="xs" variant="outline" onClick={() => void devServerCommand(conversationId, { type: "create-config" }, machineId)}>Create from package.json</Button>
         )}
       </div>
     );
@@ -74,9 +83,9 @@ export const DevServerList = ({ conversationId, servers, onOpened }: DevServerLi
   return (
     <div className="flex flex-col">
       {problem}
-      {servers.servers.map((server) => <DevServerRow key={server.name} conversationId={conversationId} server={server} onOpened={onOpened} />)}
+      {servers.servers.map((server) => <DevServerRow key={server.name} conversationId={conversationId} machineId={machineId} server={server} onOpened={onOpened} />)}
       {running.length > 1 && (
-        <Button size="xs" variant="ghost" className="mt-1 self-start" onClick={() => void devServerCommand(conversationId, { type: "stop-all" })}>Stop all</Button>
+        <Button size="xs" variant="ghost" className="mt-1 self-start" onClick={() => void devServerCommand(conversationId, { type: "stop-all" }, machineId)}>Stop all</Button>
       )}
     </div>
   );

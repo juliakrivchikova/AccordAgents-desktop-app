@@ -34,6 +34,7 @@ import { ChatHandledFrom } from "./chat-handled-from";
 import { mainSessionMemberOf, sessionsCompactionLineOf } from "../../../shared/mainSession";
 import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
+import type { ChatParticipant } from "../../../shared/types";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { deriveChatMessage } from "./chat-message-derived";
 import { chatOpenedSitesOf } from "../../../shared/openedSites";
@@ -58,6 +59,15 @@ export type { ChatChoiceResponse } from "./chat-message-item-props";
 // A cloud member's file links name files on its machine (see FileLinkAuthorContext).
 const CLOUD_AUTHOR = { cloud: true };
 const LOCAL_AUTHOR = { cloud: false };
+const machineAuthors = new Map<string, { cloud: true; machineId: string }>();
+/** One object for each machine: the content it is around is not drawn again for nothing. */
+function linkAuthor(participant: ChatParticipant | undefined): { cloud: boolean; machineId?: string } {
+  const machineId = participant?.homeMachineId;
+  if (!machineId) return participant?.cloudRun ? CLOUD_AUTHOR : LOCAL_AUTHOR;
+  const author = machineAuthors.get(machineId) ?? { cloud: true, machineId };
+  machineAuthors.set(machineId, author);
+  return author;
+}
 const NO_SESSIONS_WORK: readonly SessionsTaskEntry[] = [];
 const QUEUED_TITLE = "Waits until the current reply finishes.";
 
@@ -241,14 +251,14 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
                 stream={hasProcessingTranscript && !repliedRows && !sessionsTurn ? { open: processingTranscriptOpen, toggle: () => props.activityDisclosure.toggleProcessingTranscript(message.id) } : undefined} />
             : showWorkedRow && <WorkedRow workedMs={workedMs!} />}
           {/* Every rendering of the content (streaming, transcript, final) knows its author. */}
-          <FileLinkAuthorContext.Provider value={participant?.cloudRun || participant?.homeMachineId ? CLOUD_AUTHOR : LOCAL_AUTHOR}>
+          <FileLinkAuthorContext.Provider value={linkAuthor(participant)}>
           {queueEdit
             ? <ChatQueuedMessageEditor key={queueEdit.phase === "holding" ? "holding" : "open"} edit={queueEdit} original={message.content} />
             : <ChatMessageContent props={effectiveProps} d={d} />}
           {isStreaming && !sessions && props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
           {!isStreaming && message.metadata?.fileChanges?.files.length ? <FileChangesCard messageId={message.id} changes={message.metadata.fileChanges} /> : null}
-          </FileLinkAuthorContext.Provider>
           {!isStreaming && props.conversationId && openedSites.length > 0 && <OpenedSites conversationId={props.conversationId} sites={openedSites} />}
+          </FileLinkAuthorContext.Provider>
           <ChatMessageFooter props={effectiveProps} d={d} appText={appText} toggleReaction={toggleReaction} />
           <ChatMessageMentionApprovals props={effectiveProps} d={d} appText={appText} authorName={nameOf(author)} />
           {!choice && threadActions}

@@ -38,6 +38,7 @@ import { openChannelPayload, openMachinePayload, sealMachinePayload } from "./ma
 import type { TunnelClient } from "./hubTunnelClient";
 import { signMachineControl, verifyMachineControl, machineControlSender } from "./machineControlAuthentication";
 import { MachineProgressSender } from "./machineProgressSender";
+import { openViewRoom, type ViewRoom, type ViewRoomOptions } from "./viewRoom";
 import { readOwnProcessIdentity } from "./processTermination";
 import { MachineApprovalExecutor } from "./machineApprovalExecutor";
 import { MachineChoiceExecutor, MachineMentionExecutor } from "./chatActionNativeClaims";
@@ -620,6 +621,13 @@ export class MachineHostService {
     if (this.closed || !this.desktopDeviceId) return false;
     void this.send({ type: "machine.browser", message: { from: "machine", news } }).catch(() => undefined);
     return true;
+  }
+
+  /** The room of a page's live picture, with the computer this machine is of. */
+  openViewRoom(handlers: Pick<ViewRoomOptions, "onMessage" | "onPeer">): Promise<ViewRoom> {
+    const { pairing, createClient, identity } = this.options;
+    const { originId, publicKeyDerBase64 } = pairing.issuer;
+    return openViewRoom({ pairing, createClient, identity, peer: { deviceId: originId, publicKeyDerBase64 }, ...handlers });
   }
 
   private async answerBrowser(requestId: string, ask: MachineBrowserAsk): Promise<void> {

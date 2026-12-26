@@ -142,7 +142,7 @@ export class MachineTabs {
       }
       case "show": return this.deps.emit({ type: "show", conversationId: news.conversationId });
       case "servers": return this.deps.emit({ type: "servers", conversationId: news.conversationId, machineId, servers: news.servers });
-      case "saved": return this.deps.emit({ type: "saved", conversationId: news.conversationId, name: news.name, machine: this.nameOf(machineId) });
+      case "saved": return this.deps.emit({ type: "saved", conversationId: news.conversationId, name: news.name, machine: this.nameOf(machineId), ...(news.failed ? { failed: true } : {}) });
       case "picture":
         void this.deps.savePicture(news.conversationId, news.url, Buffer.from(news.jpeg, "base64"))
           .catch((error: Error) => this.deps.log("browser.picture-not-kept", { message: error.message }));
@@ -156,11 +156,11 @@ export class MachineTabs {
     }
   }
 
-  open(conversationId: string, machineId: string, url: string): MachineTab {
+  open(conversationId: string, machineId: string, url: string, { background = false } = {}): MachineTab {
     const tab = this.tab(machineId, { id: randomUUID(), url, title: "", loading: Boolean(url), canGoBack: false, canGoForward: false }, true);
-    this.deps.tabs.add(conversationId, tab);
+    this.deps.tabs.add(conversationId, tab, { background });
     this.deps.changed(conversationId);
-    if (this.connected.has(machineId)) void this.ask(machineId, { type: "new-tab", conversationId, tabId: tab.id, url }).catch(this.notDone);
+    if (this.connected.has(machineId)) void this.ask(machineId, { type: "new-tab", conversationId, tabId: tab.id, url, background }).catch(this.notDone);
     return tab;
   }
 
@@ -190,6 +190,11 @@ export class MachineTabs {
 
   async serverCommand(conversationId: string, machineId: string, command: BrowserServerCommand): Promise<void> {
     await this.ask(machineId, { type: "server-command", conversationId, command });
+  }
+
+  /** The machine comes to the room of the live picture. */
+  async view(machineId: string): Promise<void> {
+    await this.ask(machineId, { type: "view" });
   }
 
   async clearData(machineId: string): Promise<void> {
@@ -267,11 +272,11 @@ export class MachineTabs {
     const list = this.deps.tabs;
     const own = list.of(conversationId).tabs.filter((tab): tab is MachineTab => tab instanceof MachineTab && tab.machineId === machineId);
     for (const tab of own) if (!tab.fresh && !tabs.some(({ id }) => id === tab.id)) list.remove(conversationId, tab.id);
-    for (const { byMember, ...state } of tabs) {
+    for (const { byMember, windowOf, ...state } of tabs) {
       if (this.deps.closings.has(machineId, state.id)) continue;
       const known = own.find(({ id }) => id === state.id);
       if (known) known.take(state);
-      else list.add(conversationId, this.tab(machineId, state), { background: true, ...(byMember ? { opener: A_MEMBER } : {}) });
+      else list.add(conversationId, this.tab(machineId, state), { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
     }
     this.deps.changed(conversationId);
   }

@@ -10,6 +10,7 @@ export function loadProblem(failure: string, computer: string): string {
     case "ERR_CONNECTION_REFUSED": return "Nothing answers at this address. If it is a dev server, start it.";
     case "ERR_NAME_NOT_RESOLVED": return "This site could not be found.";
     case "ERR_INTERNET_DISCONNECTED": return `${computer} is offline.`;
+    case "ERR_INVALID_AUTH_CREDENTIALS": return "This page asks for a name and a password.";
     case "ERR_FILE_NOT_FOUND": return "This file does not exist.";
     default: return `The page did not open (${failure}).`;
   }

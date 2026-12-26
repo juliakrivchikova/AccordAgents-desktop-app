@@ -1,10 +1,13 @@
 import { isLocalHost, withoutSignIn, type BrowserColorScheme, type BrowserTabState, type BrowserViewport } from "../../../shared/browser";
+import type { PagePoint } from "../../../shared/pageView";
 import { loadProblem, lookCommands, UNSEEN_SIZE } from "../browser/pageLooks";
 import { pictureSize, type OpenOutcome, type PageTab, type PictureRequest } from "../browser/pageTab";
 import { TabRecords } from "../browser/tabRecords";
 import type { ChromeEvent } from "./chrome";
 import type { ChromePage } from "./chromePages";
-import { pageHead, type PageHead } from "./pageHead";
+import { PageDrag } from "./pageDrag";
+import { PageGuard, type GuardTold } from "./pageGuard";
+import { pageHead, readResource, type PageHead } from "./pageHead";
 
 const EMPTY_PAGE = "about:blank";
 const LOAD_ENDS_MAX_MS = 60_000;
@@ -13,10 +16,10 @@ const SET_UP: ReadonlyArray<[method: string, params?: Record<string, unknown>]> 
   ["Page.enable"], ["Network.enable"], ["Console.enable"], ["Log.enable"], ["Security.enable"],
   ["Security.setOverrideCertificateErrors", { override: true }],
   // It is one in front of the User for as long as it is there, also behind others.
-  ["Emulation.setFocusEmulationEnabled", { enabled: true }],
-  // No window of the machine's own can open.
-  ["Page.setInterceptFileChooserDialog", { enabled: true }]
+  ["Emulation.setFocusEmulationEnabled", { enabled: true }]
 ];
+/** Chromium's word for a page whose name and password were not given, or are wrong. */
+const NO_SIGN_IN = "ERR_INVALID_AUTH_CREDENTIALS";
 
 /** How large the User sees the page, and how many pixels one of its own is there. */
 export interface ShownSize {
@@ -41,9 +44,13 @@ export interface ChromeTabOptions {
   /** A new page of the machine's Chrome, held back until its `run`. */
   openPage(): Promise<ChromePage>;
   userAgent(): string;
+  /** The theme a page is shown in when the tab has none of its own. */
+  colorScheme(): BrowserColorScheme | undefined;
   onChanged(): void;
   /** The tab's address changed: its chat's tabs are written down. */
   onNavigated(): void;
+  /** What its page would have shown in a window of its own. */
+  onTold(told: GuardTold): void;
 }
 
 interface Opening {
@@ -64,6 +71,7 @@ export class ChromeTab implements PageTab {
   private page?: Promise<ChromePage>;
   /** The same, once it is there. */
   private live?: ChromePage;
+  private drag?: PageDrag;
   /** The page that is there; before the tab starts, the one it will open.
    *  With the sign-in in its address, which nothing outside the tab is given. */
   private url: string;
@@ -75,6 +83,8 @@ export class ChromeTab implements PageTab {
   private problem?: string;
   /** Its page was taken away with the browser, not by a fault of its own. */
   private lost = false;
+  /** It did not open without a name and a password. */
+  private wantsSignIn = false;
   /** Chromium's name of what the last load failed with. */
   private failure?: string;
   private viewport?: BrowserViewport;
@@ -227,14 +237,18 @@ export class ChromeTab implements PageTab {
 
   setViewport(viewport: BrowserViewport | undefined): void {
     this.viewport = viewport;
-    if (this.live) void this.applyLooks(this.live);
+    this.renewLooks();
     this.options.onChanged();
   }
 
   setColorScheme(colorScheme: BrowserColorScheme | undefined): void {
     this.colorScheme = colorScheme;
-    if (this.live) void this.applyLooks(this.live);
+    this.renewLooks();
     this.options.onChanged();
+  }
+
+  renewLooks(): void {
+    if (this.live) void this.applyLooks(this.live);
   }
 
   async capture({ clip, beyondViewport, ...picture }: PictureRequest): Promise<string | undefined> {
@@ -254,8 +268,14 @@ export class ChromeTab implements PageTab {
     const page = await this.started_();
     // Always on here: a page's file window has no screen to open on.
     if (method === "Page.setInterceptFileChooserDialog") return undefined as T;
+    if (method === "Input.dispatchMouseEvent" && await this.drag?.mouse(params)) return undefined as T;
     // A click or a key may raise a dialog, which it then waits for.
     return page.send<T>(method, params, method.startsWith("Input.") ? 0 : undefined);
+  }
+
+  /** The User's own files over the page, or let go there (PageDrag). */
+  async dragFiles(at: PagePoint | undefined, dropped?: string[]): Promise<void> {
+    await this.drag?.files(at, dropped);
   }
 
   onCdp(listener: (method: string, params: any) => void): () => void {
@@ -280,6 +300,24 @@ export class ChromeTab implements PageTab {
   /** The dialog is told again: nobody is there to answer it any more. */
   tellDialog(): void {
     if (this.dialog) this.hear("Page.javascriptDialogOpening", this.dialog);
+  }
+
+  /** The site that asks for a name and a password before it shows the page. */
+  signInSite(): string | undefined {
+    return this.problem && this.wantsSignIn ? new URL(this.url).host : undefined;
+  }
+
+  signIn(name: string, password: string): void {
+    if (!this.signInSite()) return;
+    const url = new URL(this.url);
+    url.username = encodeURIComponent(name);
+    url.password = encodeURIComponent(password);
+    // In place of the one that failed: Back leads to the page before it.
+    this.tell("Runtime.evaluate", { expression: `location.replace(${JSON.stringify(url.href)})` });
+  }
+
+  readResource(url: string, maxBytes: number): Promise<{ bytes: Buffer; type: string }> | undefined {
+    return this.live && readResource(this.live, url, maxBytes);
   }
 
   /** The page as it is there now, for what only a page of a machine needs. */
@@ -348,8 +386,9 @@ export class ChromeTab implements PageTab {
     return page;
   }
 
+  /** A page that another one opened: until it goes somewhere it is an empty one. */
   private adopt(page: ChromePage): void {
-    this.url = "";
+    this.url = EMPTY_PAGE;
     this.page = this.takeOn(page).then(() => page);
     this.page.catch(() => undefined);
   }
@@ -358,8 +397,15 @@ export class ChromeTab implements PageTab {
   private async takeOn(page: ChromePage): Promise<void> {
     this.live = page;
     this.records.ownFrame(page.id);
-    page.onEvent((event) => { if (this.live === page) this.take(page, event); });
-    await Promise.all([...SET_UP.map(([method, params]) => page.send(method, params)), this.applyLooks(page), page.run()]);
+    const drag = this.drag = new PageDrag(page);
+    const guard = new PageGuard(page, (told) => { if (this.live === page) this.options.onTold(told); });
+    page.onEvent((event) => {
+      if (this.live !== page) return;
+      drag.take(event);
+      guard.take(event);
+      this.take(page, event);
+    });
+    await Promise.all([...SET_UP.map(([method, params]) => page.send(method, params)), guard.setUp(), drag.setUp(), this.applyLooks(page), page.run()]);
   }
 
   private load(page: ChromePage, opening: Opening): void {
@@ -470,6 +516,7 @@ export class ChromeTab implements PageTab {
       this.opening = undefined;
       // The answer to the address asked for may have said why already.
       if (this.failure || !this.problem) this.failAt(frame.unreachableUrl, this.failure ?? "ERR_FAILED");
+      void this.readHistory(page).catch(() => undefined);
       return;
     }
     // The empty page every tab begins with is not one it shows.
@@ -547,12 +594,14 @@ export class ChromeTab implements PageTab {
   }
 
   private failAt(url: string, failure: string): void {
+    const reason = failure.replace(/^net::/, "");
     this.url = url;
-    this.fail(loadProblem(failure.replace(/^net::/, ""), "The machine"));
+    this.fail(loadProblem(reason, "The machine"), reason === NO_SIGN_IN);
   }
 
-  private fail(problem: string): void {
+  private fail(problem: string, wantsSignIn = false): void {
     this.problem = problem;
+    this.wantsSignIn = wantsSignIn;
     this.failure = undefined;
     this.options.onChanged();
   }
@@ -585,7 +634,7 @@ export class ChromeTab implements PageTab {
   }
 
   private async applyLooks(page: ChromePage): Promise<void> {
-    const looks = lookCommands({ viewport: this.viewport, colorScheme: this.colorScheme, userAgent: this.options.userAgent });
+    const looks = lookCommands({ viewport: this.viewport, colorScheme: this.colorScheme ?? this.options.colorScheme(), userAgent: this.options.userAgent });
     await Promise.all([this.applySize(page), ...looks.map(([method, params]) => page.send(method, params))]).catch(() => undefined);
   }
 

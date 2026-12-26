@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isBrowserPageUrl } from "../../../shared/browser";
 import { MACHINE_BROWSER_DOWNLOADS } from "../machineBrowserScripts";
+import { WORKSHOP_ORIGIN } from "./workshop";
 import { Chrome, ChromeMissing, type ChromeEvent, type ChromeLaunch, type ChromeStart } from "./chrome";
 
 /** Its last page closed: Chrome is kept for the next one this long. */
@@ -23,10 +26,15 @@ const SHIFT = 8;
 /** One page of the machine's Chrome, through its own session. */
 export class ChromePage {
   private listener: (event: ChromeEvent) => void = () => undefined;
+  /** The page it opens next. `window`: with a size of its own, not a tab. */
+  opens = { url: "", window: false };
 
   constructor(private readonly chrome: Chrome, /** Its main frame's as well. */ readonly id: string, private readonly sessionId: string,
     private readonly sent: (page: ChromePage, method: string, params: Record<string, unknown>) => void) {
-    chrome.onSession(sessionId, (event) => this.listener(event));
+    chrome.onSession(sessionId, (event) => {
+      this.noteWindow(event);
+      this.listener(event);
+    });
   }
 
   /** `timeoutMs`: 0 waits as long as the page is there. */
@@ -41,7 +49,10 @@ export class ChromePage {
 
   /** A frame of another site has a session of its own. */
   frame(sessionId: string, listener: (event: ChromeEvent) => void): <T = any>(method: string, params?: Record<string, unknown>) => Promise<T> {
-    this.chrome.onSession(sessionId, listener);
+    this.chrome.onSession(sessionId, (event) => {
+      this.noteWindow(event);
+      listener(event);
+    });
     return (method, params) => this.chrome.send(method, params, sessionId);
   }
 
@@ -51,7 +62,14 @@ export class ChromePage {
   }
 
   close(): void {
+    // One that is still held back holds its opener back as well.
+    void this.run().catch(() => undefined);
     void this.chrome.send("Target.closeTarget", { targetId: this.id }).catch(() => undefined);
+  }
+
+  /** A tab has a toolbar. */
+  private noteWindow({ method, params }: ChromeEvent): void {
+    if (method === "Page.windowOpen") this.opens = { url: params.url, window: !params.windowFeatures.includes("toolbar") };
   }
 }
 
@@ -62,13 +80,13 @@ export interface ChromePagesDependencies {
   install(): Promise<void>;
   launch?: ChromeLaunch;
   /** A page opened another one, which waits for its `run`. */
-  opened(opener: ChromePage, page: ChromePage, options: { background: boolean }): void;
+  opened(opener: ChromePage, page: ChromePage, options: { background: boolean; window: boolean }): void;
   closed(page: ChromePage): void;
   /** Chrome is gone with every page it had. `shortOfMemory`: closed so that
    *  the machine goes on. `afterMs`: how long it ran. */
   ended(options: { shortOfMemory: boolean; afterMs: number }): void;
-  /** A page's download is in the Downloads folder. */
-  saved(page: ChromePage | undefined, name: string): void;
+  /** A page's download is in the Downloads folder, or did not get there. */
+  saved(page: ChromePage | undefined, name: string, done: boolean): void;
   log(event: string, payload: Record<string, unknown>): void;
 }
 
@@ -112,6 +130,15 @@ export class ChromePages {
     });
   }
 
+  /** A page of the program's own, which may use the clipboard. */
+  async openWorkshop(): Promise<ChromePage> {
+    const page = await this.open();
+    const chrome = await this.started();
+    await Promise.all(["clipboard-read", "clipboard-write"].map((name) =>
+      chrome.send("Browser.setPermission", { permission: { name }, setting: "granted", origin: WORKSHOP_ORIGIN })));
+    return page;
+  }
+
   /** Ends Chrome, its sign-ins written down first; the next one starts once
    *  `then` is done. */
   close(then?: () => Promise<void>): Promise<void> {
@@ -148,6 +175,7 @@ export class ChromePages {
       return launch();
     });
     let shortOfMemory = false;
+    const endedBefore = endedForMemory();
     const stopWatching = watchMemory(() => {
       shortOfMemory = true;
       this.deps.log("machine-browser.short-of-memory", { pages: this.pages.size });
@@ -159,7 +187,8 @@ export class ChromePages {
       this.pages.clear();
       this.downloads.clear();
       this.used = undefined;
-      const how = { shortOfMemory, afterMs: Date.now() - at };
+      // The system may be quicker than the watch.
+      const how = { shortOfMemory: shortOfMemory || endedForMemory() > endedBefore, afterMs: Date.now() - at };
       this.deps.log("machine-browser.ended", how);
       this.deps.ended(how);
     });
@@ -202,7 +231,7 @@ export class ChromePages {
         const download = this.downloads.get(params.guid);
         if (!download || params.state === "inProgress") return;
         this.downloads.delete(params.guid);
-        if (params.state === "completed") this.deps.saved(download.page, params.filePath ? path.basename(params.filePath) : download.name);
+        this.deps.saved(download.page, params.filePath ? path.basename(params.filePath) : download.name, params.state === "completed");
       }
     }
   }
@@ -213,8 +242,9 @@ export class ChromePages {
     if (this.asked > 0 && !targetInfo.openerId && targetInfo.url === "about:blank") return;
     // A link opened behind the page does not say which page it was on.
     const opener = (targetInfo.openerId ? this.pages.get(targetInfo.openerId) : undefined) ?? this.used?.page;
-    if (opener) this.deps.opened(opener, page, { background: this.used?.page === opener && this.used.behind });
-    else page.close();
+    // One for another application has nothing to show.
+    if (!opener || opener.opens.url && !isBrowserPageUrl(opener.opens.url) && !opener.opens.url.startsWith("blob:")) return page.close();
+    this.deps.opened(opener, page, { background: this.used?.page === opener && this.used.behind, window: opener.opens.window });
   }
 
   private noteUse(page: ChromePage, method: string, params: Record<string, unknown>): void {
@@ -230,6 +260,15 @@ export class ChromePages {
       if (this.pages.size === 0 && this.asked === 0) void this.close();
     }, EMPTY_CLOSE_MS);
     this.emptyTimer.unref();
+  }
+}
+
+/** How many programs the system ended since it started because no memory was left. */
+function endedForMemory(): number {
+  try {
+    return Number(/^oom_kill (\d+)$/m.exec(readFileSync("/proc/vmstat", "utf8"))?.[1] ?? 0);
+  } catch {
+    return 0;
   }
 }
 

@@ -16,14 +16,17 @@ export interface MachineBrowserSettings {
   membersMayUse: boolean;
   keepCookies: boolean;
   allowedSites: string[];
-  /** Her computer's own: a page shows her times and her language wherever its Chrome runs. */
+  /** Her computer's own: a page shows her times, her language and her theme wherever its Chrome runs. */
   timeZone: string;
   languages: string[];
+  colorScheme?: BrowserColorScheme;
 }
 
 export interface MachineBrowserTab extends BrowserTabState {
   /** A member opened it, not the User. */
   byMember?: boolean;
+  /** A window the page of that tab opened, a sign-in for example: it is in front again once this one closes. */
+  windowOf?: string;
 }
 
 export interface MachineBrowserChat {
@@ -43,8 +46,8 @@ export type MachineBrowserNews =
   | { type: "servers"; conversationId: string; servers: BrowserDevServers }
   /** The picture of a page for its card in the chat, which the machine does not keep. */
   | { type: "picture"; conversationId: string; url: string; jpeg: string }
-  /** A page's download, which stays on the machine. */
-  | { type: "saved"; conversationId: string; name: string }
+  /** A page's download, which stays on the machine; `failed`: it did not get there whole. */
+  | { type: "saved"; conversationId: string; name: string; failed?: true }
   | { type: "answer"; requestId: string; result?: unknown; error?: string };
 
 /** What the User does with a tab of a machine beside using its page.
@@ -61,11 +64,13 @@ export type MachineTabCommand =
 export type MachinePickedElement = Omit<BrowserPickedElement, "conversationId">;
 
 export type MachineBrowserAsk =
-  | { type: "new-tab"; conversationId: string; tabId: string; url: string }
+  | { type: "new-tab"; conversationId: string; tabId: string; url: string; background?: boolean }
   | { type: "tab"; conversationId: string; tabId: string; command: MachineTabCommand }
   | { type: "servers"; conversationId: string }
   | { type: "server-command"; conversationId: string; command: BrowserServerCommand }
-  | { type: "clear-data" };
+  | { type: "clear-data" }
+  /** The machine comes to the room of the live picture (pageView.ts). */
+  | { type: "view" };
 
 export type MachineBrowserMessage =
   | { from: "machine"; news: MachineBrowserNews }

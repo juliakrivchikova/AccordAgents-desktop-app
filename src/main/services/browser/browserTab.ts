@@ -269,9 +269,10 @@ export class BrowserTab implements PageTab {
     return this.scale;
   }
 
-  reload(): void {
+  reload(ignoreCache = false): void {
     // One that failed, crashed or never came has no page to reload: opened again.
     if (this.problem || this.opening) void this.open(this.target().url);
+    else if (ignoreCache) this.contents().reloadIgnoringCache();
     else this.contents().reload();
   }
 

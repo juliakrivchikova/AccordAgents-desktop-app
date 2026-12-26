@@ -30,6 +30,7 @@ import type { MachineActivity } from "./machineLink/activityState";
 import { SCRIPTS_REQUEST_TIMEOUT_MS } from "./machineLink/constants";
 import type { MachineMemberBackgroundEvent, MachinePromptSuggestionEvent, MachineScriptHost } from "./machineLink/types";
 import type { DebugLogService } from "./debugLogs";
+import type { ViewRoom, ViewRoomOptions } from "./viewRoom";
 import type { MachineLinkDependencies } from "./machineLink/dependencies";
 import type { MachineLinkOptions } from "./machineLink/types";
 import { createMachineLinkModules, type MachineLinkModules } from "./machineLink/modules";
@@ -205,6 +206,10 @@ export class MachineLinkService {
 
   askBrowser(machineId: string, requestId: string, ask: MachineBrowserAsk): Promise<void> {
     return this.modules.machineBrowsers.ask(machineId, requestId, ask);
+  }
+
+  openViewRoom(machineId: string, handlers: Pick<ViewRoomOptions, "onMessage" | "onPeer">): Promise<ViewRoom> {
+    return this.modules.machineBrowsers.openViewRoom(machineId, handlers);
   }
 
   /** Every machine whose scripts this desktop manages, with whether it is

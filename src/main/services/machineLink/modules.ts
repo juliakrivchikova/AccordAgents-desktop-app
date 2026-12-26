@@ -33,7 +33,7 @@ export function createMachineLinkModules(deps: MachineLinkDependencies): Machine
   modules.turnHolds = new TurnHolds(modules, deps);
   modules.machineMessages = new MachineMessages(modules, deps);
   modules.machineScripts = new MachineScripts(modules, deps);
-  modules.machineBrowsers = new MachineBrowsers(modules);
+  modules.machineBrowsers = new MachineBrowsers(modules, deps);
   modules.machineOperations = new MachineOperations(modules, deps);
   modules.machineSupport = new MachineSupport(modules);
   modules.busyMachines = new BusyMachines(modules, deps);

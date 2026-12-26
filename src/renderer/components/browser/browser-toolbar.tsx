@@ -20,7 +20,7 @@ interface BrowserToolbarProps {
   pageSize: () => { width: number; height: number };
 }
 
-const DevServersMenu = ({ conversationId, servers }: { conversationId: string; servers: BrowserDevServers }): JSX.Element => {
+const DevServersMenu = ({ conversationId, machineId, servers }: { conversationId: string; machineId?: string; servers: BrowserDevServers }): JSX.Element => {
   const [open, setOpen] = useState(false);
   const running = servers.servers.some((server) => server.status === "running");
   return (
@@ -29,7 +29,7 @@ const DevServersMenu = ({ conversationId, servers }: { conversationId: string; s
         <IconButton label="Dev servers" tooltip="Dev servers" tooltipSide="top" icon={HardDrivesIcon} iconWeight={running ? "fill" : "regular"} data-testid="browser-dev-servers" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-1">
-        <DevServerList conversationId={conversationId} servers={servers} onOpened={() => setOpen(false)} />
+        <DevServerList conversationId={conversationId} machineId={machineId} servers={servers} onOpened={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );
@@ -46,9 +46,10 @@ export const BrowserToolbar = ({ conversationId, tab, servers, picking, addressR
         ? <IconButton label="Stop loading" icon={XIcon} onClick={act("stop")} />
         : <IconButton label="Reload" tooltip="Reload" tooltipSide="top" icon={ArrowClockwiseIcon} disabled={!tab?.url} onClick={act("reload")} />}
       <div className="mx-1 flex min-w-0 flex-1">
+        {tab?.machine && <span className="mr-2 flex shrink-0 items-center text-ui-13 text-ui-text-2" data-testid="browser-machine">{tab.machine.name}</span>}
         <BrowserAddressField ref={addressRef} tabId={tab?.id} url={tab?.url ?? ""} onOpen={(address) => void browserCommand(conversationId, { type: "open", address })} />
       </div>
-      {servers && <DevServersMenu conversationId={conversationId} servers={servers} />}
+      {servers && <DevServersMenu conversationId={conversationId} machineId={tab?.machine?.id} servers={servers} />}
       <ViewportMenu conversationId={conversationId} tab={tab} pageSize={pageSize} />
       <IconButton
         label="Select an element for the message"

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import type { BrowserDevServers } from "../../../shared/browser";
 import type {
   MachineBrowserAsk, MachineBrowserChat, MachineBrowserNews, MachineBrowserSettings, MachinePickedElement, MachineTabCommand
@@ -11,6 +12,9 @@ import { ProjectServers } from "../browser/projectServers";
 import { askBrowserHelper, type ChromeLaunch, type ChromeStart } from "./chrome";
 import { ChromePages, type ChromePage } from "./chromePages";
 import { ChromeTab } from "./chromeTab";
+import { PageView } from "./pageView";
+import { ViewerSeat, type ViewerSeatDependencies } from "./viewerSeat";
+import { Workshop } from "./workshop";
 
 /** What changes in a chat's tabs in one go is told once. */
 const TELL_DELAY_MS = 50;
@@ -36,12 +40,12 @@ export interface MachineBrowserDependencies {
   supported(): boolean;
   /** Tells the User's computer; false when it is away. */
   tell(news: MachineBrowserNews): boolean;
+  /** The room of the live picture, on the User's server. */
+  openViewRoom: ViewerSeatDependencies["open"];
   log(event: string, payload: Record<string, unknown>): void;
   launch?: ChromeLaunch;
   askHelper?: typeof askBrowserHelper;
 }
-
-type Listener = (conversationId: string, tab: ChromeTab) => void;
 
 /** The browser of a machine's members: its Chrome's tabs in each chat, the
  *  dev servers of the project's copy there, and what the User's panel is told
@@ -56,8 +60,9 @@ export class MachineBrowser implements ChatBrowser {
   private readonly telling = new Map<string, NodeJS.Timeout>();
   private readonly waitingPictures = new Map<string, Extract<MachineBrowserNews, { type: "picture" }>>();
   private readonly picking = new Map<ChromeTab, AbortController>();
-  /** Told of every change of a tab, and of its closing. */
-  private readonly listeners = new Set<Listener>();
+  /** The page the User looks at. */
+  private readonly view: PageView;
+  private readonly seat: ViewerSeat;
   /** Sign-ins that are not kept go with the program: its first browser of those starts empty. */
   private forgetsFirst = true;
   private readonly askHelper: typeof askBrowserHelper;
@@ -72,18 +77,25 @@ export class MachineBrowser implements ChatBrowser {
       start: () => this.start(),
       install: () => this.askHelper("browser-setup"),
       launch: deps.launch,
-      opened: (opener, page, { background }) => this.pageOpened(opener, page, background),
+      opened: (opener, page, options) => this.pageOpened(opener, page, options),
       closed: (page) => {
         const found = this.tabOf(page);
         if (found) this.closeTab(found.conversationId, found.tab.id);
       },
       ended: ({ shortOfMemory, afterMs }) => this.ended(shortOfMemory ? SHORT_OF_MEMORY : afterMs < SHORT_RUN_MS ? ENDED_AGAIN : undefined),
-      saved: (page, name) => {
+      saved: (page, name, done) => {
         const conversationId = page && this.tabOf(page)?.conversationId;
-        if (conversationId) deps.tell({ type: "saved", conversationId, name });
+        if (conversationId) deps.tell({ type: "saved", conversationId, name, ...(done ? {} : { failed: true }) });
       },
       log: deps.log
     });
+    const workshop = new Workshop(() => this.pages.openWorkshop(), () => this.view.copied());
+    this.view = new PageView({
+      tab: (conversationId, tabId) => this.chats.has(conversationId) || this.store.chats.has(conversationId)
+        ? this.chats.of(conversationId).tabs.find(({ id }) => id === tabId) : undefined,
+      workshop, uploadsDir: path.join(deps.dataDir, "uploads"), noteUse: () => this.noteUse(), send: (news, bytes) => this.seat.send(news, bytes), log: deps.log
+    });
+    this.seat = new ViewerSeat({ open: deps.openViewRoom, take: (ask, bytes) => this.view.take(ask, bytes), left: () => this.view.left() });
     this.servers = new ProjectServers({
       projectRoot: deps.projectRoot, log: deps.log,
       changed: (conversationId, servers) => { deps.tell({ type: "servers", conversationId, servers }); },
@@ -103,6 +115,7 @@ export class MachineBrowser implements ChatBrowser {
     const before = this.settings;
     this.settings = settings;
     if (before && settings && before.keepCookies !== settings.keepCookies) void this.reopen();
+    if (before?.colorScheme !== settings?.colorScheme) for (const tab of this.allTabs()) tab.renewLooks();
   }
 
   supported(): boolean {
@@ -114,7 +127,7 @@ export class MachineBrowser implements ChatBrowser {
     return Date.now() - this.usedAt < USE_LASTS_MS;
   }
 
-  noteUse(): void {
+  private noteUse(): void {
     this.usedAt = Date.now();
   }
 
@@ -139,13 +152,14 @@ export class MachineBrowser implements ChatBrowser {
       case "new-tab": {
         // Asked again after the link broke.
         if (this.chats.of(ask.conversationId).tabs.some(({ id }) => id === ask.tabId)) return undefined;
-        this.newTab(ask.conversationId, ask.url, { id: ask.tabId });
+        this.newTab(ask.conversationId, ask.url, { id: ask.tabId, background: ask.background });
         return undefined;
       }
       case "tab": return this.command(ask.conversationId, ask.tabId, ask.command);
       case "servers": return this.servers.list(ask.conversationId) satisfies Promise<BrowserDevServers>;
       case "server-command": return this.servers.command(ask.conversationId, ask.command);
       case "clear-data": return this.reopen(() => this.askHelper("browser-clear"));
+      case "view": return this.seat.join();
     }
   }
 
@@ -159,7 +173,8 @@ export class MachineBrowser implements ChatBrowser {
       case "open": void tab.open(command.address); return undefined;
       case "back": tab.goBack(); return undefined;
       case "forward": tab.goForward(); return undefined;
-      case "reload": if (tab.state().url) tab.reload(); return undefined;
+      case "reload":
+      case "reload-uncached": if (tab.state().url) tab.reload(command.type === "reload-uncached"); return undefined;
       case "stop": tab.stop(); return undefined;
       case "select": this.chats.select(conversationId, tabId); this.remember(conversationId); return undefined;
       case "close": this.closeTab(conversationId, tabId); return undefined;
@@ -180,17 +195,6 @@ export class MachineBrowser implements ChatBrowser {
     } finally {
       if (this.picking.get(tab) === picking) this.picking.delete(tab);
     }
-  }
-
-  // --- what the User looks at --------------------------------------------------
-
-  tab(conversationId: string, tabId: string): ChromeTab | undefined {
-    return this.chats.of(conversationId).tabs.find(({ id }) => id === tabId);
-  }
-
-  onTab(listener: Listener): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
   }
 
   // --- members' tools ------------------------------------------------------------
@@ -284,7 +288,7 @@ export class MachineBrowser implements ChatBrowser {
     for (const tab of this.chats.forget(conversationId)) {
       this.picking.get(tab)?.abort();
       tab.close();
-      for (const listener of this.listeners) listener(conversationId, tab);
+      this.view.tabChanged(conversationId, tab);
     }
     for (const [key, picture] of this.waitingPictures) if (picture.conversationId === conversationId) this.waitingPictures.delete(key);
     void this.store.forgetChat(conversationId).catch((error: Error) => this.deps.log("machine-browser.chat-not-forgotten", { message: error.message }));
@@ -294,6 +298,7 @@ export class MachineBrowser implements ChatBrowser {
 
   async quit(): Promise<void> {
     clearTimeout(this.setup);
+    this.seat.leave();
     this.devServers.killAll();
     this.store.flush();
     await this.pages.close();
@@ -311,7 +316,7 @@ export class MachineBrowser implements ChatBrowser {
 
   /** Every page starts again: in another storage, or in the same one once `then` emptied it. */
   private async reopen(then?: () => Promise<void>): Promise<void> {
-    const all = this.chats.entries().flatMap(([, { tabs }]) => tabs);
+    const all = this.allTabs();
     for (const picking of this.picking.values()) picking.abort();
     for (const tab of all) tab.restart();
     const closed = this.pages.close(then);
@@ -321,15 +326,17 @@ export class MachineBrowser implements ChatBrowser {
 
   /** Chrome is gone. A page the User sees comes back by itself. */
   private ended(problem: string | undefined): void {
-    for (const [, { tabs }] of this.chats.entries()) {
-      for (const tab of tabs) {
-        tab.gone(problem);
-        if (!problem && tab.onScreen()) tab.start();
-      }
+    for (const tab of this.allTabs()) {
+      tab.gone(problem);
+      if (!problem && tab.onScreen()) tab.start();
     }
   }
 
-  private newTab(conversationId: string, url: string, { id = randomUUID(), page, ...options }: { id?: string; page?: ChromePage; background?: boolean; opener?: string } = {}): ChromeTab {
+  private allTabs(): ChromeTab[] {
+    return this.chats.entries().flatMap(([, { tabs }]) => tabs);
+  }
+
+  private newTab(conversationId: string, url: string, { id = randomUUID(), page, ...options }: { id?: string; page?: ChromePage; background?: boolean; opener?: string; windowOf?: string } = {}): ChromeTab {
     const tab = this.makeTab(conversationId, { id, url, title: "" }, page);
     this.chats.add(conversationId, tab, options);
     if (url) tab.start();
@@ -350,10 +357,10 @@ export class MachineBrowser implements ChatBrowser {
     else this.toFront(conversationId, this.newTab(conversationId, url).id);
   }
 
-  private pageOpened(opener: ChromePage, page: ChromePage, background: boolean): void {
+  private pageOpened(opener: ChromePage, page: ChromePage, { background, window }: { background: boolean; window: boolean }): void {
     const found = this.tabOf(opener);
     if (!found) return page.close();
-    this.control(found.tab).pageOpened(this.newTab(found.conversationId, "", { page, background }));
+    this.control(found.tab).pageOpened(this.newTab(found.conversationId, "", { page, background, ...(window ? { windowOf: found.tab.id } : {}) }));
   }
 
   private tabOf(page: ChromePage): { conversationId: string; tab: ChromeTab } | undefined {
@@ -370,9 +377,13 @@ export class MachineBrowser implements ChatBrowser {
       page,
       openPage: () => this.pages.open(),
       userAgent: () => this.pages.userAgent,
+      colorScheme: () => this.settings?.colorScheme,
       onChanged: () => this.changed(conversationId, tab),
-      onNavigated: () => this.remember(conversationId)
+      onNavigated: () => this.remember(conversationId),
+      onTold: (told) => this.view.told(tab, told)
     });
+    // It answers the page's dialogs while nobody looks.
+    this.control(tab);
     return tab;
   }
 
@@ -396,12 +407,15 @@ export class MachineBrowser implements ChatBrowser {
 
   private chatState(conversationId: string): MachineBrowserChat {
     const { tabs } = this.chats.of(conversationId);
-    return { conversationId, tabs: tabs.map((tab) => ({ ...tab.state(), ...(this.chats.openerOf(tab.id) ? { byMember: true } : {}) })) };
+    return {
+      conversationId,
+      tabs: tabs.map((tab) => ({ ...tab.state(), windowOf: this.chats.windowOf(tab.id), ...(this.chats.openerOf(tab.id) ? { byMember: true } : {}) }))
+    };
   }
 
   private changed(conversationId: string, tab: ChromeTab): void {
     this.tellSoon(conversationId);
-    for (const listener of this.listeners) listener(conversationId, tab);
+    this.view.tabChanged(conversationId, tab);
   }
 
   private tellSoon(conversationId: string): void {

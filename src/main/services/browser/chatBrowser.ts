@@ -49,6 +49,8 @@ export class ChatTabs<Tab extends ListedTab> {
   private readonly chats = new Map<string, ChatTabList<Tab>>();
   /** Tabs members opened, each with whose it is; the others are the User's. */
   private readonly openers = new Map<string, string>();
+  /** A window a page opened, by its tab: the tab with that page. */
+  private readonly windows = new Map<string, string>();
 
   constructor(private readonly restore: (conversationId: string) => ChatTabList<Tab>) {}
 
@@ -78,12 +80,13 @@ export class ChatTabs<Tab extends ListedTab> {
   }
 
   /** Beside the one in front, and in front of it unless in the background. */
-  add(conversationId: string, tab: Tab, { background, opener }: { background?: boolean; opener?: string } = {}): void {
+  add(conversationId: string, tab: Tab, { background, opener, windowOf }: { background?: boolean; opener?: string; windowOf?: string } = {}): void {
     const chat = this.of(conversationId);
     const at = chat.tabs.findIndex((item) => item.id === chat.activeTabId);
     chat.tabs.splice(at + 1, 0, tab);
     if (!background || !chat.activeTabId) chat.activeTabId = tab.id;
     if (opener) this.openers.set(tab.id, opener);
+    if (windowOf) this.windows.set(tab.id, windowOf);
   }
 
   select(conversationId: string, tabId: string): boolean {
@@ -98,14 +101,21 @@ export class ChatTabs<Tab extends ListedTab> {
     const at = chat.tabs.findIndex((tab) => tab.id === tabId);
     if (at < 0) return undefined;
     const [tab] = chat.tabs.splice(at, 1);
-    if (chat.activeTabId === tabId) chat.activeTabId = (chat.tabs[at] ?? chat.tabs[at - 1])?.id;
+    if (chat.activeTabId === tabId) {
+      const page = this.windowOf(tabId);
+      chat.activeTabId = (chat.tabs.find(({ id }) => id === page) ?? chat.tabs[at] ?? chat.tabs[at - 1])?.id;
+    }
     this.openers.delete(tabId);
+    this.windows.delete(tabId);
     return tab;
   }
 
   forget(conversationId: string): Tab[] {
     const tabs = this.chats.get(conversationId)?.tabs ?? [];
-    for (const { id } of tabs) this.openers.delete(id);
+    for (const { id } of tabs) {
+      this.openers.delete(id);
+      this.windows.delete(id);
+    }
     this.chats.delete(conversationId);
     return tabs;
   }
@@ -116,5 +126,9 @@ export class ChatTabs<Tab extends ListedTab> {
 
   setOpener(tabId: string, member: string): void {
     this.openers.set(tabId, member);
+  }
+
+  windowOf(tabId: string): string | undefined {
+    return this.windows.get(tabId);
   }
 }

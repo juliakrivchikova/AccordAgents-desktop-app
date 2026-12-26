@@ -2,6 +2,7 @@ import { Fragment, createContext, useContext } from "react";
 import { FilesIcon } from "@phosphor-icons/react";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ExternalLinkContext } from "../browser/external-link-context";
+import { FileLinkAuthorContext } from "../files/file-panel-context";
 import { artifactSummaryStatusLabel, artifactTextPieces } from "../../../shared/artifacts";
 
 // A clickable reference to another chat message. Authors write `[label](#msg:<id>)` (or a bare
@@ -126,7 +127,9 @@ export function ArtifactLinkedText({ text, inert }: { text: string; inert?: bool
 }
 
 export function ExternalLink({ url, label }: { url: string; label: string }): JSX.Element {
-  const open = useContext(ExternalLinkContext);
+  const openLink = useContext(ExternalLinkContext);
+  const { machineId } = useContext(FileLinkAuthorContext);
+  const open = (address: string, where?: "outside"): void => openLink(address, where, machineId);
   return (
     <a
       className="message-link external-link"

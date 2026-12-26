@@ -44,17 +44,42 @@ const CHROME_FLAGS = [
   "--window-size=1280,900",
   "--force-device-scale-factor=2",
   // The pipe alone would tell every page that a program drives the browser.
-  "--disable-blink-features=AutomationControlled",
+  // A page that cannot open files this way asks for them the older one, which
+  // is answered on the User's own computer (machineBrowser/pageGuard.ts).
+  "--disable-blink-features=AutomationControlled,FileSystemAccessLocal",
   "--enable-unsafe-swiftshader",
   "--mute-audio",
+  // As on a Mac: they take no room, so that a picture, which has none, is laid out as the page is.
+  "--enable-features=OverlayScrollbar:mode/overlay",
   "--disable-breakpad",
-  "--disable-features=Translate,MediaRouter,BackForwardCache"
+  // Windows of the browser itself, which nobody sees here and which keep the
+  // User's clicks from the page while they are open.
+  "--deny-permission-prompts",
+  "--disable-prompt-on-repost",
+  "--noerrdialogs",
+  "--allow-browser-signin=false",
+  "--disable-features=Translate,MediaRouter,BackForwardCache,FedCm,PrivacySandboxSettings4",
+  // It would tell nobody that it held one back.
+  "--disable-popup-blocking"
 ];
 
+const REFUSED = 2;
+const ALLOWED = 1;
+
 /** Sign-ins that last until the browser is closed are kept over its restarts,
- *  as on a computer whose browser stays open; no offer to save a password. */
+ *  as on a computer whose browser stays open. The rest opens windows of the
+ *  browser itself: about passwords, addresses, cards, devices, printers. */
 const FIRST_PREFERENCES = JSON.stringify({
-  session: { restore_on_startup: 1 }, credentials_enable_service: false, profile: { password_manager_enabled: false }
+  session: { restore_on_startup: 1 },
+  credentials_enable_service: false,
+  autofill: { profile_enabled: false, credit_card_enabled: false },
+  hardware: { screen_capture_enabled: false },
+  printing: { enabled: false },
+  profile: {
+    password_manager_enabled: false,
+    password_manager_leak_detection: false,
+    default_content_setting_values: { automatic_downloads: ALLOWED, usb_guard: REFUSED, serial_guard: REFUSED, hid_guard: REFUSED, bluetooth_guard: REFUSED }
+  }
 });
 
 /** As Chrome's own user, with nothing of the program's environment. */
@@ -63,8 +88,13 @@ umask 077
 program="$1" profile="$2" languages="$3"
 cd "$HOME"
 if [ "$profile" = fresh ]; then rm -rf temporary; profile=temporary; fi
-rm -rf tmp
-mkdir -p tmp "$profile/Default"
+rm -rf tmp bin
+mkdir -p tmp bin "$profile/Default"
+# A page that opens another application: Chrome asks about it, where nobody
+# sees that, unless it is itself what the system opens such an address with.
+printf '#!/bin/sh\necho yes\n' > bin/xdg-settings
+printf '#!/bin/sh\n' > bin/xdg-open
+chmod +x bin/*
 # The program opens its tabs by itself; a lock of a browser that was killed is nobody's.
 rm -rf "$profile/Default/Sessions" "$profile"/Singleton*
 [ -e "$profile/Default/Preferences" ] || printf '%s' '${FIRST_PREFERENCES}' > "$profile/Default/Preferences"
@@ -83,7 +113,7 @@ done
 echo 900 > /proc/self/oom_score_adj
 exec 3<&0 4>&1 </dev/null >/dev/null
 exec setpriv --reuid "\${to%:*}" --regid "\${to#*:}" --init-groups --inh-caps=-all env -i HOME="$dir" TMPDIR="$dir/tmp" XDG_RUNTIME_DIR="$dir/tmp" \\
-  PATH=/usr/bin:/bin LANG=C.UTF-8 LANGUAGE="\${languages%%,*}" TZ="$zone" /bin/bash -c "$as_browser" browser "$program" "$profile" "$languages"`;
+  PATH="$dir/bin:/usr/bin:/bin" LANG=C.UTF-8 LANGUAGE="\${languages%%,*}" TZ="$zone" /bin/bash -c "$as_browser" browser "$program" "$profile" "$languages"`;
 
 const quoted = (script: string): string => `'${script.replace(/'/g, "'\\''")}'`;
 

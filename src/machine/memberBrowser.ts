@@ -21,6 +21,11 @@ export function createMemberBrowser({ userData, storage, chat, appMcp, host, log
     dataDir: path.join(userData, "browser"),
     supported: machineHasBrowser,
     tell: (news) => host()?.tellBrowser(news) ?? false,
+    openViewRoom: async (handlers) => {
+      const link = host();
+      if (!link) throw new Error("This machine is not connected yet.");
+      return link.openViewRoom(handlers);
+    },
     log
   });
   appMcp.setBrowserTools(memberBrowserTools({ browser, chat, storage, log }));

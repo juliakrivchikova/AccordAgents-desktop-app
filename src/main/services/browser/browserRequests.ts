@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import type { BrowserColorScheme, BrowserCommand, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserViewport } from "../../../shared/browser";
 import { expandHomeFolder } from "../../../shared/localFilePath";
+import type { MachinePageAsk, PageInput, PagePoint } from "../../../shared/pageView";
 import { boolean, fields, finite, oneOf, optional, string } from "./inputFields";
 
 /** What the window asks of the browser, checked before anything acts on it. */
@@ -51,6 +52,7 @@ export function readBrowserCommand(value: unknown): BrowserCommand {
     case "back":
     case "forward":
     case "reload":
+    case "reload-uncached":
     case "stop":
     case "open-outside":
     case "dev-tools":
@@ -94,4 +96,36 @@ export function readSlot(value: unknown): BrowserSlot | undefined {
     height: finite(slot.height, "height"),
     covered: boolean(slot.covered, "covered")
   };
+}
+
+const PAGE_INPUTS: ReadonlyArray<PageInput["type"]> = ["mouse", "wheel", "key", "compose", "text", "edit"];
+
+/** Only its shape: the machine's Chrome reads what is in an input, as any page's. */
+function readPoint(value: unknown): PagePoint {
+  const { x, y } = fields(value);
+  return { x: finite(x, "x"), y: finite(y, "y") };
+}
+
+/** Of files she dropped; one that is no file on this computer has none. */
+export function readPaths(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((path): path is string => typeof path === "string" && path !== "") : [];
+}
+
+export function readMachinePageAsk(value: unknown): MachinePageAsk {
+  const ask = fields(value);
+  switch (ask.type) {
+    case "seen": return { type: "seen", view: finite(ask.view, "view"), frame: finite(ask.frame, "frame") };
+    case "picked": return { type: "picked", id: finite(ask.id, "id"), value: String(ask.value) };
+    case "sign-in": return { type: "sign-in", id: finite(ask.id, "id"), ...(ask.name === undefined ? {} : { name: String(ask.name), password: String(ask.password ?? "") }) };
+    case "input": {
+      const input = fields(ask.input);
+      oneOf(input.type, PAGE_INPUTS, "input");
+      return { type: "input", input: input as unknown as PageInput };
+    }
+    case "drag": return { type: "drag", ...(ask.at === undefined ? {} : { at: readPoint(ask.at) }) };
+    case "drop": return { type: "drop", at: readPoint(ask.at) };
+    case "paste":
+    case "no-video": return { type: ask.type };
+    default: throw new Error("\"type\" is not what a page is asked.");
+  }
 }

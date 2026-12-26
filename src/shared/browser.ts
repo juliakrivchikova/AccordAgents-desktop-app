@@ -123,8 +123,8 @@ export type BrowserEvent =
   | { type: "show"; conversationId: string }
   /** A shortcut pressed while the page has the keyboard. */
   | { type: "shortcut"; conversationId: string; shortcut: BrowserShortcut }
-  /** A page on a machine saved a download there. */
-  | { type: "saved"; conversationId: string; name: string; machine: string }
+  /** A page on a machine saved a download there, or could not. */
+  | { type: "saved"; conversationId: string; name: string; machine: string; failed?: true }
   | { type: "picking"; conversationId: string; active: boolean }
   | { type: "picked"; element: BrowserPickedElement };
 
@@ -139,7 +139,7 @@ export type BrowserCommand =
   | { type: "select-tab"; tabId: string }
   /** What was typed in the address field, or a link: in the open tab, or in the tab that already shows it. */
   | { type: "open"; address: string; reuseTab?: boolean; /** Of a machine's member: a local address there is that machine's. */ machineId?: string }
-  | Named<"back" | "forward" | "reload" | "stop" | "open-outside" | "dev-tools" | "pick-element" | "cancel-pick">
+  | Named<"back" | "forward" | "reload" | "reload-uncached" | "stop" | "open-outside" | "dev-tools" | "pick-element" | "cancel-pick">
   | { type: "viewport"; viewport?: BrowserViewport }
   | { type: "color-scheme"; colorScheme?: BrowserColorScheme };
 

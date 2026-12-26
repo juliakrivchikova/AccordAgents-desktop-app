@@ -1,5 +1,5 @@
 import path from "node:path";
-import { app } from "electron";
+import { app, nativeTheme } from "electron";
 import { BrowserService } from "../services/browser/browserService";
 import { chatFolders } from "../browserWiring";
 import { openExternalUrl } from "./windows";
@@ -12,6 +12,9 @@ import type { DesktopApp } from "./desktopApp";
 export function createBrowser(desktopApp: DesktopApp): void {
   const userData = app.getPath("userData");
   const log = (event: string, payload: Record<string, unknown>): void => { void desktopApp.debugLogService.write(event, payload); };
+  const tellMachines = (): void => {
+    void desktopApp.machineLinkService?.syncSettings().catch((error: Error) => log("machine-link.settings.sync-error", { message: error.message }));
+  };
   desktopApp.browserService = new BrowserService({
     dataDir: path.join(userData, "browser"),
     window: () => desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed() ? desktopApp.mainWindow : undefined,
@@ -23,9 +26,16 @@ export function createBrowser(desktopApp: DesktopApp): void {
       if (!desktopApp.machineLinkService) throw new Error("This computer is not linked to the server.");
       await desktopApp.machineLinkService.askBrowser(machineId, requestId, ask);
     },
-    preferencesChanged: () => { void desktopApp.machineLinkService?.syncSettings().catch((error: Error) => log("machine-link.settings.sync-error", { message: error.message })); },
+    openViewRoom: async (machineId, handlers) => {
+      if (!desktopApp.machineLinkService) throw new Error("This computer is not linked to the server.");
+      return desktopApp.machineLinkService.openViewRoom(machineId, handlers);
+    },
+    emitPage: (event) => { sendToMainWindow(desktopApp, "browser:page", event); },
+    preferencesChanged: tellMachines,
     log
   });
+  // Pages follow the theme of the app, the ones on machines too.
+  nativeTheme.on("updated", tellMachines);
 }
 
 /** The machines' browsers are part of it from here on. */
@@ -39,6 +49,8 @@ export function machineBrowserSettings(desktopApp: DesktopApp): MachineBrowserSe
   const { membersMayUse, keepCookies, allowedSites } = desktopApp.browserService.preferences();
   return {
     membersMayUse, keepCookies, allowedSites, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    languages: app.getPreferredSystemLanguages().filter((language) => /^[A-Za-z0-9-]{2,24}$/.test(language)).slice(0, 10)
+    // In the order the pages here get them.
+    languages: [...new Set([app.getLocale(), ...app.getPreferredSystemLanguages()])].filter((language) => /^[A-Za-z0-9-]{2,24}$/.test(language)).slice(0, 10),
+    colorScheme: nativeTheme.shouldUseDarkColors ? "dark" : "light"
   };
 }

@@ -22,6 +22,9 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
   const [clearing, setClearing] = useState(false);
   const site = tab?.url ? browserSite(tab.url) : undefined;
   const askedSite = site && !isLocalHost(new URL(tab!.url).hostname) ? site : undefined;
+  const machine = tab?.machine;
+  /** A machine's local address is not this computer's. */
+  const opensOutside = askedSite !== undefined || site !== undefined && !machine;
   const autoVerify = servers?.servers[0]?.autoVerify;
   return (
     <>
@@ -30,14 +33,16 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
           <IconButton label="More browser actions" tooltip="More" tooltipSide="top" icon={DotsThreeIcon} data-testid="browser-more" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-60">
-          <DropdownMenuItem disabled={!site} onSelect={() => void browserCommand(conversationId, { type: "open-outside" })}>
+          <DropdownMenuItem disabled={!opensOutside} onSelect={() => void browserCommand(conversationId, { type: "open-outside" })}>
             <ArrowSquareOutIcon aria-hidden />
             <span>Open in default browser</span>
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={!tab?.url} onSelect={() => void browserCommand(conversationId, { type: "dev-tools" })}>
-            <CodeIcon aria-hidden />
-            <span>Open DevTools</span>
-          </DropdownMenuItem>
+          {!machine && (
+            <DropdownMenuItem disabled={!tab?.url} onSelect={() => void browserCommand(conversationId, { type: "dev-tools" })}>
+              <CodeIcon aria-hidden />
+              <span>Open DevTools</span>
+            </DropdownMenuItem>
+          )}
           {preferences && (
             <>
               <DropdownMenuSeparator />
@@ -50,7 +55,7 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
                 </DropdownMenuCheckboxItem>
               )}
               {autoVerify !== undefined && (
-                <DropdownMenuCheckboxItem checked={autoVerify} onCheckedChange={(enabled) => void devServerCommand(conversationId, { type: "auto-verify", enabled })}>
+                <DropdownMenuCheckboxItem checked={autoVerify} onCheckedChange={(enabled) => void devServerCommand(conversationId, { type: "auto-verify", enabled }, machine?.id)}>
                   Members check their changes here
                 </DropdownMenuCheckboxItem>
               )}
@@ -77,11 +82,11 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Clear browsing data?</DialogTitle>
-            <DialogDescription>This removes the cookies, sign-ins, site data and cache of the built-in browser. Your default browser is not touched.</DialogDescription>
+            <DialogDescription>This removes the cookies, sign-ins, site data and cache of the built-in browser{machine ? ` on ${machine.name}` : ""}. Your default browser{machine ? " and the built-in browser on this computer are" : " is"} not touched.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setClearing(false)}>Cancel</Button>
-            <Button onClick={() => { setClearing(false); void clearBrowserData(); }}>Clear data</Button>
+            <Button onClick={() => { setClearing(false); void clearBrowserData(machine?.id); }}>Clear data</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

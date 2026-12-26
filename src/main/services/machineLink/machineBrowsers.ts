@@ -1,5 +1,8 @@
+import { machineSigningKey } from "../../../shared/machineLink";
 import type { MachineBrowserAsk, MachineBrowserBody, MachineBrowserNews } from "../../../shared/machineBrowser";
 import type { BrowserMachine } from "../browser/machineTabs";
+import { openViewRoom, type ViewRoom, type ViewRoomOptions } from "../viewRoom";
+import type { MachineLinkDependencies } from "./dependencies";
 import type { MachineConnection } from "./types";
 import type { MachineLinkModules } from "./modules";
 
@@ -9,7 +12,10 @@ type NewsListener = (machineId: string, news: MachineBrowserNews) => void;
 export class MachineBrowsers {
   private readonly listeners = new Set<NewsListener>();
 
-  constructor(private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineMessages">) {}
+  constructor(
+    private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineMessages">,
+    private readonly deps: Pick<MachineLinkDependencies, "options">
+  ) {}
 
   /** Undefined until the machines were read. */
   machines(): BrowserMachine[] | undefined {
@@ -35,5 +41,17 @@ export class MachineBrowsers {
     const connection = this.link.machineConnections.connections.get(machineId);
     if (!connection) throw new Error("This machine is not connected.");
     await this.link.machineMessages.send(connection, { type: "machine.browser", message: { from: "computer", requestId, ask } });
+  }
+
+  /** The room of the live picture of a machine's page (shared/pageView.ts). */
+  async openViewRoom(machineId: string, handlers: Pick<ViewRoomOptions, "onMessage" | "onPeer">): Promise<ViewRoom> {
+    const connection = this.link.machineConnections.connections.get(machineId);
+    const publicKeyDerBase64 = connection && machineSigningKey(connection.record);
+    if (!connection?.record.deviceId || !publicKeyDerBase64) throw new Error("This machine is not connected.");
+    const { createClient, deviceIdentity } = this.deps.options;
+    return openViewRoom({
+      pairing: connection.pairing, createClient: (pairing) => createClient?.(pairing), identity: () => deviceIdentity.getOrCreateDeviceIdentity(),
+      peer: { deviceId: connection.record.deviceId, publicKeyDerBase64 }, ...handlers
+    });
   }
 }

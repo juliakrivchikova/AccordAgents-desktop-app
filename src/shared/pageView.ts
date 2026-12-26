@@ -1,0 +1,132 @@
+/**
+ * The live picture of a machine's page in the panel, and what the User does
+ * on it. It goes through a room of its own on her server, sealed; nothing of
+ * it is kept or written down anywhere: it holds what she types, passwords too.
+ */
+
+/** The room beside the machine's own one. */
+export function pageViewRoom(machineRoom: string): string {
+  return `${machineRoom}-view`;
+}
+
+/** The most of a clipboard that goes over: what waits for the other side
+ *  counts too, and the server lets go of one that is 8 MB behind. */
+export const CLIPBOARD_BYTES_MAX = 4_500_000;
+
+/** In the page's own pixels. */
+export interface PagePoint {
+  x: number;
+  y: number;
+}
+
+export interface PageRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Bits of CDP's `modifiers`. */
+export const INPUT_MODIFIER = { alt: 1, ctrl: 2, meta: 4, shift: 8 } as const;
+
+export type PageEditCommand = "copy" | "cut" | "paste" | "selectAll";
+
+export type PageInput =
+  /** `button`, `buttons`, `clicks` as a DOM mouse event has them; `x`, `y` in the page's own pixels. */
+  | { type: "mouse"; action: "down" | "up" | "move"; x: number; y: number; button: number; buttons: number; clicks: number; modifiers: number }
+  | { type: "wheel"; x: number; y: number; dx: number; dy: number; modifiers: number }
+  /** `commands`: what the key does to a text on her own computer. */
+  | { type: "key"; down: boolean; key: string; code: string; keyCode: number; location: number; repeat: boolean; modifiers: number; text?: string; commands?: string[] }
+  /** Text of an input method: on its way, and done. */
+  | { type: "compose"; text: string }
+  | { type: "text"; text: string }
+  /** Her clipboard, then the paste itself; a picture comes in the bytes. */
+  | { type: "paste"; text?: string; html?: string }
+  | { type: "edit"; command: Exclude<PageEditCommand, "paste"> };
+
+export type PagePickerKind = "select" | "date" | "datetime-local" | "month" | "week" | "time" | "color";
+
+/** A list, a calendar or a palette the page opens in a window of its own,
+ *  which its picture does not have: her own computer shows it. */
+export interface PagePicker {
+  id: number;
+  kind: PagePickerKind;
+  place: PageRect;
+  value: string;
+  fontSize: number;
+  rtl: boolean;
+  min?: string;
+  max?: string;
+  step?: string;
+  options?: Array<{ text: string; group?: string; disabled?: boolean; selected?: boolean }>;
+}
+
+/** What was right-clicked. */
+export interface PageMenu {
+  x: number;
+  y: number;
+  link?: string;
+  image: boolean;
+  editable: boolean;
+  selection: boolean;
+}
+
+export type PageViewAsk =
+  /** `view`: names this look, so that a picture of one before is told apart. `video`: whether she can be sent it. */
+  | { type: "watch"; view: number; conversationId: string; tabId: string; width: number; height: number; scale: number; video: boolean }
+  | { type: "leave" }
+  /** It is on her screen: the next may come. */
+  | { type: "seen"; view: number; frame: number }
+  | { type: "input"; input: PageInput }
+  | { type: "picked"; id: number; value: string }
+  | { type: "dialog"; id: number; accept: boolean }
+  /** Files of her computer are over the page; without a place: not any more. */
+  | { type: "drag"; at?: PagePoint }
+  /** She let them go there: they come with this number, which is below zero. */
+  | { type: "drop"; id: number; at: PagePoint }
+  /** A piece of a file she chose: the bytes. */
+  | { type: "file"; id: number; index: number; name: string }
+  /** That was all of them; none: she chose nothing. */
+  | { type: "files"; id: number; count: number }
+  | { type: "sign-in"; id: number; name?: string; password?: string }
+  /** The picture she right-clicked last. */
+  | { type: "copy-image" };
+
+export type PageViewNews =
+  /** The page or a moment of it, in the bytes: a piece of H.264 (`codec`), else a JPEG. */
+  | { type: "frame"; view: number; frame: number; width: number; height: number; codec?: string; key?: boolean }
+  | { type: "cursor"; cursor: string }
+  | { type: "picker"; picker: PagePicker }
+  | { type: "menu"; menu: PageMenu }
+  | { type: "dialog"; id: number; kind: "alert" | "confirm"; message: string }
+  /** The page went on without her answer. */
+  | { type: "dialog-over" }
+  | { type: "files"; id: number; multiple: boolean }
+  /** So many pieces of her files are there: more may come. */
+  | { type: "kept"; id: number; pieces: number }
+  /** Without a site: no longer asked. */
+  | { type: "sign-in"; id: number; site?: string }
+  /** The page or she copied: a picture is in the bytes. */
+  | { type: "copied"; text?: string; html?: string };
+
+/** What the window draws of it. */
+export type MachinePageEvent =
+  /** `drawnWidth`, `drawnHeight`: how large it is in the panel, in the window's pixels. */
+  | (Extract<PageViewNews, { type: "frame" }> & { tabId: string; drawnWidth: number; drawnHeight: number; data: Uint8Array })
+  /** None comes for now: the last one stays. */
+  | { type: "waiting"; tabId: string }
+  /** Files she chose are on their way to the page. */
+  | { type: "sending"; tabId: string; active: boolean }
+  | { type: "cursor"; tabId: string; cursor: string }
+  | { type: "picker"; tabId: string; picker: PagePicker }
+  | { type: "sign-in"; tabId: string; id: number; site?: string };
+
+/** What the window sends: her input, and answers. */
+export type MachinePageAsk =
+  | Extract<PageViewAsk, { type: "seen" | "input" | "picked" | "sign-in" | "drag" }>
+  /** With the files she dropped. */
+  | { type: "drop"; at: PagePoint }
+  /** What her clipboard has. */
+  | { type: "paste" }
+  /** This computer could not show the video: pictures instead. */
+  | { type: "no-video" };

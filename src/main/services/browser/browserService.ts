@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { BrowserWindow, LoadURLOptions, Rectangle } from "electron";
+import type { BrowserWindow, LoadURLOptions } from "electron";
 import type { MachineBrowserAsk, MachineBrowserNews } from "../../../shared/machineBrowser";
+import type { MachinePageAsk, MachinePageEvent } from "../../../shared/pageView";
 import {
   browserAddress, browserSiteFromInput,
   type BrowserChatState, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserPickedElement, type BrowserPreferences, type BrowserPreferencesUpdate,
@@ -11,6 +12,8 @@ import { BrowserStore, type StoredTab } from "./browserStore";
 import { BrowserTab } from "./browserTab";
 import { ChatTabs, type ChatBrowser, type ChatTabList, type ListedTab } from "./chatBrowser";
 import { DevServers } from "./devServers";
+import { MachinePage, type MachinePageDependencies } from "./machinePage";
+import { pixelsPerPoint } from "./machinePageWindows";
 import { MachineTab, MachineTabs, type BrowserMachine } from "./machineTabs";
 import { PageControl } from "./pageControl";
 import { ProjectServers } from "./projectServers";
@@ -28,9 +31,17 @@ export interface BrowserServiceDependencies {
   /** The machines this computer has, and a message to the browser of one. */
   machines(): BrowserMachine[] | undefined;
   askMachine(machineId: string, requestId: string, ask: MachineBrowserAsk): Promise<void>;
+  /** The live picture of a machine's page: its room, and what the window is told of it. */
+  openViewRoom: MachinePageDependencies["openRoom"];
+  emitPage(event: MachinePageEvent): void;
   /** The settings that go to the machines too changed. */
   preferencesChanged(): void;
   log(event: string, payload: Record<string, unknown>): void;
+}
+
+/** Video has no odd side. */
+function evenly(side: number): number {
+  return Math.max(2, side - side % 2);
 }
 
 interface Picking {
@@ -47,6 +58,7 @@ export class BrowserService implements ChatBrowser {
   private readonly store: BrowserStore;
   private readonly chats: ChatTabs<ListedTab>;
   private readonly machineTabs: MachineTabs;
+  private readonly machinePage: MachinePage;
   private readonly controls = new WeakMap<BrowserTab, PageControl>();
   private slot?: BrowserSlot;
   private shown?: BrowserTab;
@@ -59,6 +71,11 @@ export class BrowserService implements ChatBrowser {
       machines: deps.machines, send: deps.askMachine, tabs: this.chats, closings: this.store, emit: deps.emit, log: deps.log,
       changed: (conversationId) => this.changed(conversationId),
       savePicture: (conversationId, url, jpeg) => this.savePicture(conversationId, url, jpeg)
+    });
+    this.machinePage = new MachinePage({
+      window: deps.window, openRoom: deps.openViewRoom, invite: (machineId) => this.machineTabs.view(machineId), emit: deps.emitPage, openOutside: deps.openOutside, log: deps.log,
+      openTab: ({ conversationId, tab }, url) => { this.machineTabs.open(conversationId, tab.machineId, url, { background: true }); },
+      command: ({ conversationId, tab }, type) => { void this.machineTabs.command(conversationId, tab, { type }).catch(this.notDoneThere); }
     });
     this.servers = new ProjectServers({
       projectRoot: deps.projectRoot, log: deps.log,
@@ -101,6 +118,11 @@ export class BrowserService implements ChatBrowser {
     };
   }
 
+  /** What the User did on the page of a machine's tab. */
+  onMachinePage(tabId: string, ask: MachinePageAsk, paths: string[]): void {
+    this.machinePage.take(tabId, ask, paths);
+  }
+
   async command(conversationId: string, command: BrowserCommand): Promise<void> {
     const active = this.chats.active(conversationId);
     switch (command.type) {
@@ -133,6 +155,7 @@ export class BrowserService implements ChatBrowser {
       case "back": return active.goBack();
       case "forward": return active.goForward();
       case "reload": return active.state().url ? active.reload() : undefined;
+      case "reload-uncached": return active.reload(true);
       case "stop": return active.stop();
       case "dev-tools": return active.contents().openDevTools({ mode: "detach" });
       case "viewport": return active.setViewport(command.viewport);
@@ -245,6 +268,10 @@ export class BrowserService implements ChatBrowser {
   /** The machines this computer has, or how they are, changed. */
   machinesChanged(): void {
     this.machineTabs.machinesChanged();
+  }
+
+  machinesWithBrowser(): string[] {
+    return (this.deps.machines() ?? []).filter(({ hasBrowser }) => hasBrowser).map(({ id }) => id);
   }
 
   /** What the browser of a machine says. */
@@ -393,15 +420,19 @@ export class BrowserService implements ChatBrowser {
   }
 
   private layout(): void {
-    const slot = this.slot;
-    const tab = slot && !slot.covered && slot.width > 0 && slot.height > 0 ? this.activeTab(slot.conversationId) : undefined;
+    const { slot } = this;
+    const front = slot && slot.width > 0 && slot.height > 0 ? this.chats.active(slot.conversationId) : undefined;
+    const tab = front instanceof BrowserTab && !slot?.covered ? front : undefined;
     if (this.shown && this.shown !== tab) this.shown.detach();
     this.shown = tab;
-    if (!slot || !tab) return;
     const zoom = this.zoom();
     const scaled = (value: number): number => Math.round(value * zoom);
-    const area: Rectangle = { x: scaled(slot.x), y: scaled(slot.y), width: scaled(slot.width), height: scaled(slot.height) };
-    tab.place(this.deps.window(), area);
+    if (slot && tab) tab.place(this.deps.window(), { x: scaled(slot.x), y: scaled(slot.y), width: scaled(slot.width), height: scaled(slot.height) });
+    const there = slot && front instanceof MachineTab ? front.state() : undefined;
+    // The window draws it: what is over it covers it by itself.
+    this.machinePage.show(slot && front instanceof MachineTab && there?.url && there.machine?.link === "connected" ? {
+      conversationId: slot.conversationId, tab: front, width: evenly(scaled(slot.width)), height: evenly(scaled(slot.height)), scale: pixelsPerPoint(this.deps.window()), zoom
+    } : undefined);
   }
 
   private zoom(): number {
