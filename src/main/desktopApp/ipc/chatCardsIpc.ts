@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ipcMain } from "electron";
 import type {
-  ListChatAttachmentsRequest, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
+  ListChatAttachmentsRequest, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
   ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest, EditQueuedMessageRequest
 } from "../../../shared/types";
 import { emitReviewProgress, publishDesktopRunFailure } from "../chatServices";
@@ -18,6 +18,10 @@ export function registerChatCardsIpc(desktopApp: DesktopApp, ipc: Pick<typeof ip
 
   ipc.handle("chat:list-attachments", async (_event, request: ListChatAttachmentsRequest) => {
     return desktopApp.chatService.listChatAttachments(request);
+  });
+
+  ipc.handle("chat:list-feed-pictures", async (_event, request: ListChatFeedPicturesRequest) => {
+    return desktopApp.chatService.listChatFeedPictures(request);
   });
 
   ipc.handle("chat:toggle-reaction", async (_event, request: ToggleChatReactionRequest) => {

@@ -116,3 +116,13 @@ export function capturePanelScrollAnchor(body: HTMLElement | null): Omit<ChatVir
   }
   return best ? { rowId: best.rowId, offsetInRow: body.scrollTop - best.start } : undefined;
 }
+
+/** How far a body stands from where its anchor was captured; 0 while the
+ *  anchor's row is not drawn. */
+export function panelAnchorDrift(body: HTMLElement, anchor: Omit<ChatVirtualPanelAnchor, "nonce">): number {
+  const bodyRect = body.getBoundingClientRect();
+  const row = Array.from(body.querySelectorAll<HTMLElement>("[data-row-id]")).find((item) => item.dataset.rowId === anchor.rowId);
+  if (!row || bodyRect.height === 0) return 0;
+  const paddingTop = Number.parseFloat(window.getComputedStyle(body).paddingTop) || 0;
+  return row.getBoundingClientRect().top - (bodyRect.top + paddingTop - anchor.offsetInRow);
+}

@@ -1,6 +1,15 @@
 import type { AppState } from "./app-state";
 import type { AppNavigation } from "./use-app-navigation";
 
+/** Focuses the first of these controls that can take it. A collapsed sidebar
+ *  is inert (and may hold a twin of a title row's control); its expand toggle
+ *  stands in for it. */
+export function focusShownControl(...testIds: string[]): void {
+  const controls = [...testIds, "sidebar-expand-toggle"].flatMap((testId) =>
+    Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)));
+  controls.find((control) => !control.closest("[inert]") && !control.matches(":disabled"))?.focus();
+}
+
 export function useSidebarFocusSwitch(state: AppState, navigation: AppNavigation) {
   // A control that hides itself (a sidebar toggle, Settings, Back)
   // hands focus to its counterpart, so the keyboard and VoiceOver keep their
@@ -10,11 +19,7 @@ export function useSidebarFocusSwitch(state: AppState, navigation: AppNavigation
     if (!(document.activeElement instanceof HTMLElement) || !document.activeElement.matches(":focus-visible")) {
       return;
     }
-    window.requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-      // A collapsed sidebar is inert; its expand toggle stands in for it.
-      (target && !target.closest("[inert]") ? target : document.querySelector<HTMLElement>('[data-testid="sidebar-expand-toggle"]'))?.focus();
-    });
+    window.requestAnimationFrame(() => focusShownControl(testId));
   };
   const collapseSidebar = (): void => {
     state.setSidebarCollapsed(true);

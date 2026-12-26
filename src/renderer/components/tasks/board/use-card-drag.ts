@@ -21,17 +21,36 @@ interface Press {
 const DRAG_FROM_PX = 5;
 /** The strips at the board's sides that scroll it while a card is held over them. */
 const SCROLL_EDGE_PX = 32;
+/** How far a card picked up at the board's bottom goes before the row of
+ *  columns that came up there takes it: a shaky click moves no task. */
+const STRIP_FROM_PX = 48;
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+const isInside = ({ left, right, top, bottom }: DOMRect, { x, y }: Point): boolean => x >= left && x <= right && y >= top && y <= bottom;
 
 /** The column under the pointer; in the board's gaps and at its edges, the nearest one. */
-function columnAt(board: HTMLElement | null, { x, y }: { x: number; y: number }): string | undefined {
+function columnAt(board: HTMLElement | null, { x, y }: Point, start: Point | undefined): string | undefined {
   const at = document.elementFromPoint(x, y);
   const over = at?.closest<HTMLElement>("[data-column-id]");
+  const strip = over?.closest("nav");
+  if (strip && start && Math.hypot(x - start.x, y - start.y) < STRIP_FROM_PX && isInside(strip.getBoundingClientRect(), start)) return undefined;
   if (over || at !== board || !board) return over?.dataset.columnId;
   const away = (column: Element): number => {
     const { left, right } = column.getBoundingClientRect();
     return Math.max(left - x, x - right);
   };
   return ([...board.children] as HTMLElement[]).reduce((near, column) => away(column) < away(near) ? column : near).dataset.columnId;
+}
+
+/** How fast a row scrolls sideways with the pointer at its left or right end. */
+function edgeSpeed(row: HTMLElement, { x, y }: Point): number {
+  const box = row.getBoundingClientRect();
+  const speed = y < box.top || y > box.bottom ? 0 : Math.max(0, x - box.right + SCROLL_EDGE_PX) - Math.max(0, box.left + SCROLL_EDGE_PX - x);
+  return Math.max(-SCROLL_EDGE_PX, Math.min(SCROLL_EDGE_PX, speed)) / 2;
 }
 
 /**
@@ -57,7 +76,7 @@ export function useCardDrag(scroller: RefObject<HTMLElement>, onDrop: (taskId: s
     }
   };
   const point = (): void => {
-    const over = columnAt(scroller.current, pointer.current);
+    const over = columnAt(scroller.current, pointer.current, press.current);
     setDrag((current) => current && current.over !== over ? { ...current, over } : current);
   };
   // The area keeps the pointer until the button is up: let go over its own card, it is no click on it.
@@ -66,7 +85,12 @@ export function useCardDrag(scroller: RefObject<HTMLElement>, onDrop: (taskId: s
     setDrag(undefined);
   };
 
-  useLayoutEffect(place, [taskId]);
+  useLayoutEffect(() => {
+    if (taskId === undefined) return;
+    place();
+    // Picked up at the bottom of the board: the row of columns may have come under the pointer.
+    point();
+  }, [taskId]);
   useEffect(() => {
     if (taskId === undefined) return undefined;
     // First in line (capture) and not passed on: the Escape that puts the card back does not also close the task's panel.
@@ -77,24 +101,21 @@ export function useCardDrag(scroller: RefObject<HTMLElement>, onDrop: (taskId: s
       letGo();
     };
     window.addEventListener("keydown", cancel, true);
-    let left = scroller.current?.scrollLeft;
+    const lefts = new Map<HTMLElement, number>();
     let last: number | undefined;
     let frame = requestAnimationFrame(function scroll(now) {
-      const board = scroller.current;
       // As fast on a screen that draws twice as often.
       const frames = last === undefined ? 1 : Math.min(50, now - last) / 16;
       last = now;
-      if (board) {
-        const box = board.getBoundingClientRect();
-        const { x, y } = pointer.current;
-        const speed = y < box.top || y > box.bottom ? 0 : Math.max(0, x - box.right + SCROLL_EDGE_PX) - Math.max(0, box.left + SCROLL_EDGE_PX - x);
-        board.scrollLeft += Math.max(-SCROLL_EDGE_PX, Math.min(SCROLL_EDGE_PX, speed)) / 2 * frames;
-        // Scrolled, here or by a wheel: another column is under the pointer.
-        if (board.scrollLeft !== left) {
-          left = board.scrollLeft;
-          point();
-        }
+      let scrolled = false;
+      for (const row of [scroller.current, area.current?.querySelector("nav [data-column-id]")?.parentElement]) {
+        if (!row) continue;
+        row.scrollLeft += edgeSpeed(row, pointer.current) * frames;
+        scrolled ||= lefts.get(row) !== row.scrollLeft;
+        lefts.set(row, row.scrollLeft);
       }
+      // Scrolled, here or by a wheel: another column is under the pointer.
+      if (scrolled) point();
       frame = requestAnimationFrame(scroll);
     });
     return () => {
@@ -124,14 +145,15 @@ export function useCardDrag(scroller: RefObject<HTMLElement>, onDrop: (taskId: s
         point();
       } else if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= DRAG_FROM_PX) {
         area.current?.setPointerCapture(start.pointerId);
-        setDrag({ taskId: start.taskId, width: start.box.width, over: columnAt(scroller.current, pointer.current) });
+        setDrag({ taskId: start.taskId, width: start.box.width, over: columnAt(scroller.current, pointer.current, start) });
       }
     },
     onPointerUp: (event: PointerEvent<HTMLElement>): void => {
       const from = held.current?.getBoundingClientRect();
       const dropped = drag;
+      const start = press.current;
       letGo();
-      if (dropped && from) onDrop(dropped.taskId, columnAt(scroller.current, { x: event.clientX, y: event.clientY }), from);
+      if (dropped && from) onDrop(dropped.taskId, columnAt(scroller.current, { x: event.clientX, y: event.clientY }, start), from);
     },
     onPointerCancel: letGo,
     onLostPointerCapture: letGo

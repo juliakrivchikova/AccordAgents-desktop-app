@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 
 import { Delayed } from "@/components/ui/delayed";
 import type { AppSettings, ChatMessage, Conversation, LocalFileOpenAction } from "../../../shared/types";
@@ -8,8 +8,8 @@ import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { FileLinkRef } from "../content/local-file-link";
 import { BrowserPanel } from "../browser/browser-panel";
 import { FileChangesReviewPanel, RecordedFilePanel } from "../files/file-changes-panel";
-import { AttachmentPanel, FilePanel, PanelFrame } from "../files/file-panel";
-import { AttachmentPanelContext, FileChangesPanelContext, type ChatAttachmentOpenItem } from "../files/file-panel-context";
+import { FilePanel, PanelFrame, type PanelBackAction } from "../files/file-panel";
+import type { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-panel-context";
 import type { FileChangeStep } from "../files/file-panel-toolbar";
 import { fileChangeAt, replyFileChanges } from "../files/reply-file-changes";
 import type { SharedSidePanelResize } from "../primitives";
@@ -19,86 +19,38 @@ import { formatChatTime } from "./chat-format";
 import { chatParticipants } from "./chat-message-metadata";
 import { useSessionsViewLabel } from "./chat-sessions-links";
 import { formatReplyAuthor, useResolvedChangesMessages } from "../side-panel/use-side-latest-changes";
-import { capturePanelScrollAnchor } from "./chat-virtual-panel-helpers";
-import type { ThreadRestoreAnchor } from "./use-chat-right-panel";
 
-/**
- * What the chat's side panel shows (artifacts, a local file or an attached
- * image) and the way back to a thread a file was opened from. The panel and a
- * thread share the place on the right, so opening a file from a thread replaces
- * it, and "Back to thread" brings the same thread back where it was.
- */
-export function useChatSidePanel(props: {
-  artifacts: ArtifactsState;
-  /** The chat view's root element (the thread's scroll position is read from it). */
-  root: () => HTMLElement | null;
-  selectThread: (rootId: string | undefined) => void;
-  restoreThread?: (rootId: string, anchor: ThreadRestoreAnchor) => void;
-}): {
+/** How the chat's side panel is opened on a file: a link in a message, an attached file, a reply's changes. */
+export function useChatSidePanel({ artifacts }: { artifacts: ArtifactsState }): {
   openInPanel: (ref: FileLinkRef) => void;
-  attachmentContext: React.ContextType<typeof AttachmentPanelContext>;
+  attachmentContext: Pick<React.ContextType<typeof AttachmentPanelContext>, "beginFileAttachmentOpen" | "openFileAttachment">;
   changesContext: React.ContextType<typeof FileChangesPanelContext>;
-  backToThread?: () => void;
 } {
-  const { artifacts, root, selectThread, restoreThread } = props;
-  const threadScroll = useRef<{ rootId: string; anchor: ThreadRestoreAnchor } | undefined>();
-
-  const rememberThread = useCallback((rootId: string | undefined) => {
-    if (!rootId) return;
-    const body = root()?.querySelector<HTMLElement>(".chat-thread-body") ?? null;
-    const anchor = capturePanelScrollAnchor(body);
-    threadScroll.current = anchor ? { rootId, anchor } : undefined;
-  }, [root]);
-
   const openInPanel = useCallback((ref: FileLinkRef) => {
     if (ref.inProjectFiles) {
       artifacts.openProjectFiles({ path: ref.path });
       return;
     }
-    rememberThread(ref.returnThreadRootId);
     artifacts.openFile({
       path: ref.absolutePath ?? ref.path,
       line: ref.line,
       column: ref.column,
       returnThreadRootId: ref.returnThreadRootId
     });
-  }, [artifacts.openFile, artifacts.openProjectFiles, rememberThread]);
+  }, [artifacts.openFile, artifacts.openProjectFiles]);
 
   const attachmentContext = useMemo(() => ({
-    openAttachment: (target: Parameters<ArtifactsState["openAttachment"]>[0]) => {
-      rememberThread(target.returnThreadRootId);
-      artifacts.openAttachment(target);
-    },
     beginFileAttachmentOpen: () => artifacts.beginFileOpen(),
-    openFileAttachment: (target: { path: string; displayTitle?: string; returnThreadRootId?: string; conversationId?: string; requestToken?: number }) => {
-      rememberThread(target.returnThreadRootId);
-      artifacts.openFile(target);
-    }
-  }), [artifacts.beginFileOpen, artifacts.openAttachment, artifacts.openFile, rememberThread]);
+    openFileAttachment: artifacts.openFile
+  }), [artifacts.beginFileOpen, artifacts.openFile]);
 
   const changesContext = useMemo(() => ({
-    openFileChange: (target: { messageId: string; path: string; returnThreadRootId?: string }) => {
-      rememberThread(target.returnThreadRootId);
-      artifacts.openFile({ path: target.path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId });
-    },
-    openChangesReview: (target: { messageId: string; returnThreadRootId?: string }) => {
-      rememberThread(target.returnThreadRootId);
-      artifacts.openChanges(target);
-    }
-  }), [artifacts.openChanges, artifacts.openFile, rememberThread]);
+    openFileChange: (target: { messageId: string; path: string; returnThreadRootId?: string }) =>
+      artifacts.openFile({ path: target.path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId }),
+    openChangesReview: artifacts.openChanges
+  }), [artifacts.openChanges, artifacts.openFile]);
 
-  const returnThreadRootId = artifacts.fileTarget?.returnThreadRootId;
-  const backToThread = returnThreadRootId ? () => {
-    const saved = threadScroll.current?.rootId === returnThreadRootId ? threadScroll.current.anchor : undefined;
-    artifacts.closePanel();
-    if (saved && restoreThread) {
-      restoreThread(returnThreadRootId, saved);
-    } else {
-      selectThread(returnThreadRootId);
-    }
-  } : undefined;
-
-  return { openInPanel, attachmentContext, changesContext, backToThread };
+  return { openInPanel, attachmentContext, changesContext };
 }
 
 /** Who made a reply's changes and when: "board, 14:32". */
@@ -110,7 +62,7 @@ function replyByline(message: ChatMessage, conversation: Conversation, viewLabel
 function unresolvedChangesFrame(props: {
   title: string;
   resolving: boolean;
-  back?: { label: string; onClick: () => void };
+  back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
   onClose: () => void;
 }): JSX.Element {
@@ -131,24 +83,18 @@ export function ChatSidePanel(props: {
   artifacts: ArtifactsState;
   /** Off-page reply resolved by findLatestFileChangesMessage so review opens cleanly. */
   resolvedChangesMessage?: ChatMessage;
-  backToThread?: () => void;
-  backToSidePanel?: () => void;
+  /** What the panel showed before (useChatPanelBack). */
+  back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
   openFileOutside: (ref: FileLinkRef, action: LocalFileOpenAction) => void;
-  openAttachmentOutside?: (item: ChatAttachmentOpenItem, action: LocalFileOpenAction) => void;
 }): JSX.Element {
-  const { artifacts } = props;
+  const { artifacts, back } = props;
   const viewLabel = useSessionsViewLabel();
   const target = artifacts.fileTarget;
   const activeChangesId = target?.kind === "changes" ? target.messageId : target?.kind === "file" ? target.changesOf : undefined;
   const { messages: messagesWithResolved, resolving: resolvingChanges } = useResolvedChangesMessages(
     props.conversation.id, props.conversation.messages, props.resolvedChangesMessage, activeChangesId
   );
-  const back = props.backToThread
-    ? { label: "Back to thread", onClick: props.backToThread }
-    : props.backToSidePanel
-      ? { label: "Back to side panel", onClick: props.backToSidePanel }
-      : undefined;
   if (target?.kind === "project") {
     return (
       <ProjectFilesPanel
@@ -159,13 +105,14 @@ export function ChatSidePanel(props: {
         file={target.path ? { path: target.path, line: target.line, column: target.column } : undefined}
         onShowFile={(path) => artifacts.openProjectFiles(path ? { path } : undefined)}
         onClose={artifacts.closePanel}
+        back={back}
         sharedResize={props.sharedResize}
         openFileOutside={props.openFileOutside}
       />
     );
   }
   if (target?.kind === "browser") {
-    return <BrowserPanel key={props.conversation.id} conversationId={props.conversation.id} onClose={artifacts.closePanel} sharedResize={props.sharedResize} />;
+    return <BrowserPanel key={props.conversation.id} conversationId={props.conversation.id} onClose={artifacts.closePanel} back={back} sharedResize={props.sharedResize} />;
   }
   if (target?.kind === "changes") {
     const reply = replyFileChanges(messagesWithResolved, target.messageId);
@@ -196,7 +143,7 @@ export function ChatSidePanel(props: {
     count: reply.changes.files.length,
     step: (delta) => {
       const next = reply.changes.files[at.index + delta];
-      if (next && target?.kind === "file") artifacts.openFile({ path: next.path, changesOf, returnThreadRootId: target.returnThreadRootId });
+      if (next && target?.kind === "file") artifacts.openFile({ path: next.path, changesOf, returnThreadRootId: target.returnThreadRootId, replaces: true });
     }
   } : undefined;
   if (target?.kind === "file" && change && reply?.cloud) {
@@ -218,25 +165,6 @@ export function ChatSidePanel(props: {
       />
     );
   }
-  if (target?.kind === "attachment") {
-    return (
-      <AttachmentPanel
-        key={target.attachmentId}
-        target={target}
-        onOpenOutside={props.openAttachmentOutside ? (action) => props.openAttachmentOutside?.({
-          attachmentId: target.attachmentId,
-          kind: "image",
-          filename: target.filename,
-          dataUrl: target.dataUrl,
-          description: target.description,
-          returnThreadRootId: target.returnThreadRootId
-        }, action) : undefined}
-        onClose={artifacts.closePanel}
-        back={back}
-        sharedResize={props.sharedResize}
-      />
-    );
-  }
   return (
     <ArtifactsPanel
       conversationId={props.conversation.id}
@@ -249,7 +177,7 @@ export function ChatSidePanel(props: {
       createRequest={artifacts.createRequest}
       takeFocus={artifacts.takeFocus}
       onSelect={artifacts.selectArtifact}
-      onBack={props.backToSidePanel}
+      onBack={back?.onClick}
       sharedResize={props.sharedResize}
       onClose={artifacts.closePanel}
     />

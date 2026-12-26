@@ -43,7 +43,6 @@ test("useChatSideFiles loads whole-chat attachments, skips text-only refetches, 
   const prevBridge = host.consensus;
   const externalCalls: Array<{ conversationId: string; path: string; action: string }> = [];
   const openedFiles: Array<{ path: string; displayTitle?: string; requestToken?: number }> = [];
-  const openedImages: Array<{ attachmentId: string; filename: string; dataUrl: string; requestToken?: number }> = [];
   let updateListener: ((update: ConversationUpdate) => void) | undefined;
   let listCalls = 0;
   let failList = false;
@@ -67,10 +66,6 @@ test("useChatSideFiles loads whole-chat attachments, skips text-only refetches, 
       attachment: { id: attachmentId, filename: "older-spec.pdf", mimeType: "application/pdf", sizeBytes: 512 },
       localPath: `/tmp/open-copies/${attachmentId}/file`
     }),
-    readChatAttachment: async ({ attachmentId }: { attachmentId: string }) => ({
-      attachment: { id: attachmentId, filename: "older-shot.png", mimeType: "image/png", sizeBytes: 128, width: 10, height: 10 },
-      dataBase64: "AAAA"
-    }),
     openLocalFile: async (req: { conversationId: string; path: string; action: string }) => {
       externalCalls.push(req);
       return { ok: true };
@@ -84,8 +79,7 @@ test("useChatSideFiles loads whole-chat attachments, skips text-only refetches, 
       openedAttachments.push({ attachmentId: item.attachmentId, kind: item.kind, explicitAction });
     },
     beginFileAttachmentOpen: () => ++tokenCounter,
-    openFileAttachment: (target: { path: string; displayTitle?: string; requestToken?: number }) => openedFiles.push(target),
-    openAttachment: (target: { attachmentId: string; filename: string; dataUrl: string; requestToken?: number }) => openedImages.push(target)
+    openFileAttachment: (target: { path: string; displayTitle?: string; requestToken?: number }) => openedFiles.push(target)
   };
   const Harness = ({ messages }: { messages: ChatMessage[] }): JSX.Element => {
     const state = useChatSideFiles("c1", messages, true);

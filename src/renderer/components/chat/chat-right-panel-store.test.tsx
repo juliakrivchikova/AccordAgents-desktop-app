@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { CHAT_MEMORY_ATTACHMENTS_MAX, CHAT_RIGHT_PANEL_MAX, CHAT_RIGHT_PANEL_STORAGE_KEY, clearChatSlotPanel, getChatSlotPanel, parseStoredChatPanels, resetChatSlotPanelStoreForTests, serializeStoredChatPanels, setChatSlotPanel, touchChatSlotPanel, type PersistedChatSlotPanel } from "./chat-right-panel-store";
+import { CHAT_RIGHT_PANEL_MAX, backChatSlotPanel, chatSlotHasBack, clearChatSlotPanel, getChatSlotPanel, parseStoredChatPanels, resetChatSlotPanelStoreForTests, serializeStoredChatPanels, setChatSlotPanel, touchChatSlotPanel, type ChatSlotPanel } from "./chat-right-panel-store";
+import { panelReturnOf, readPanelScrollWith } from "./chat-panel-back";
 import { useChatFocusNavigation } from "./use-chat-focus-navigation";
 import { useChatRightPanel, type ChatRightPanelState } from "./use-chat-right-panel";
 import { useArtifacts, type ArtifactsState } from "../artifacts/use-artifacts";
@@ -17,7 +18,7 @@ assert.equal(
 );
 
 test("parseStoredChatPanels validates all panel kinds, drops malformed entries and enforces LRU cap", () => {
-  const entries = new Map<string, PersistedChatSlotPanel>([
+  const entries = new Map<string, ChatSlotPanel>([
     ["c-members", { kind: "members" }],
     ["c-member", { kind: "member", participantId: "p-1" }],
     ["c-accord", { kind: "accord", launchId: "l-1" }],
@@ -41,7 +42,7 @@ test("parseStoredChatPanels validates all panel kinds, drops malformed entries a
 
   assert.equal(parseStoredChatPanels("{broken json").size, 0);
 
-  const many = new Map<string, PersistedChatSlotPanel>();
+  const many = new Map<string, ChatSlotPanel>();
   for (let i = 0; i < CHAT_RIGHT_PANEL_MAX + 5; i += 1) {
     many.set(`chat-${i}`, { kind: "members" });
   }
@@ -164,25 +165,42 @@ test("switching chat A -> chat B -> chat A restores right panel and artifacts pe
   }
 });
 
-test("attachments stay in memory across switches without bloating localStorage, and deletion clears state", () => {
+const any = (): boolean => true;
+
+test("the panel's Back returns to what it showed before, where it was scrolled; closing it starts anew", () => {
   resetStorage();
-  setChatSlotPanel("chat-img", { kind: "members" });
-  assert.deepEqual(getChatSlotPanel("chat-img"), { kind: "members" });
+  let scroll = { top: 0 };
+  const stopReading = readPanelScrollWith("chat-1", () => scroll);
+  setChatSlotPanel("chat-1", { kind: "member", participantId: "p-1" });
+  assert.equal(chatSlotHasBack("chat-1", any), false);
 
-  setChatSlotPanel("chat-img", {
-    kind: "attachment",
-    target: { kind: "attachment", attachmentId: "att-1", filename: "shot.png", dataUrl: "data:image/png;base64,AAA" }
-  });
-  assert.equal(getChatSlotPanel("chat-img")?.kind, "attachment");
-  assert.equal((window.localStorage.getItem(CHAT_RIGHT_PANEL_STORAGE_KEY) ?? "").includes("data:image"), false);
+  // Her example: a member's session, then an artifact from the main timeline, then a file from it.
+  scroll = { top: 740 };
+  setChatSlotPanel("chat-1", { kind: "artifacts", selectedId: "a-1" });
+  scroll = { top: 60 };
+  setChatSlotPanel("chat-1", { kind: "file", path: "/repo/a.ts" });
+  // Another line of the same file is the same place; the next file of the same changes replaces it.
+  setChatSlotPanel("chat-1", { kind: "file", path: "/repo/a.ts", line: 9 });
+  setChatSlotPanel("chat-1", { kind: "file", path: "/repo/b.ts" }, { replaces: true });
 
-  // After a simulated restart, attachment is gone and the earlier replaced members panel is not revived.
-  resetChatSlotPanelStoreForTests();
-  assert.equal(getChatSlotPanel("chat-img"), undefined);
+  backChatSlotPanel("chat-1", any, undefined);
+  assert.deepEqual(getChatSlotPanel("chat-1"), { kind: "artifacts", selectedId: "a-1" });
+  assert.deepEqual(panelReturnOf("chat-1")?.scroll, { top: 60 });
+  backChatSlotPanel("chat-1", any, undefined);
+  assert.deepEqual(getChatSlotPanel("chat-1"), { kind: "member", participantId: "p-1" });
+  assert.deepEqual(panelReturnOf("chat-1")?.scroll, { top: 740 });
 
-  setChatSlotPanel("chat-del", { kind: "task", taskId: "task-7" });
-  clearChatSlotPanel("chat-del");
-  assert.equal(getChatSlotPanel("chat-del"), undefined);
+  // Nothing before it: Back goes to the list it is opened from.
+  assert.equal(chatSlotHasBack("chat-1", any), false);
+  backChatSlotPanel("chat-1", any, { kind: "members" });
+  assert.deepEqual(getChatSlotPanel("chat-1"), { kind: "members" });
+
+  setChatSlotPanel("chat-1", { kind: "task", taskId: "t-1" });
+  assert.equal(chatSlotHasBack("chat-1", (panel) => panel.kind !== "members"), false, "a panel this view does not show is passed by");
+  setChatSlotPanel("chat-1", undefined);
+  setChatSlotPanel("chat-1", { kind: "browser" });
+  assert.equal(chatSlotHasBack("chat-1", any), false);
+  stopReading();
   resetStorage();
 });
 
@@ -280,35 +298,6 @@ test("storedDraftImages keeps >8 MiB attachments and openFile drops stale conver
     host.remove();
     resetStorage();
   }
-});
-
-test("E1: deleting another chat keeps active chat image; switching chats evicts inactive base64 attachments and bounds signed preview locators", () => {
-  resetStorage();
-  setChatSlotPanel("chat-a", {
-    kind: "attachment",
-    target: { kind: "attachment", attachmentId: "att-a", filename: "a.png", dataUrl: "data:image/png;base64,AAAA" }
-  });
-  assert.equal(getChatSlotPanel("chat-a")?.kind, "attachment");
-
-  // #4: Clearing or updating another chat must NOT evict the active chat's open image.
-  clearChatSlotPanel("chat-deleted");
-  setChatSlotPanel("chat-other", { kind: "members" });
-  assert.equal(getChatSlotPanel("chat-a")?.kind, "attachment", "deleting/updating another chat keeps active chat image");
-
-  // Visiting another chat evicts chat-a's inline base64 data URL immediately.
-  touchChatSlotPanel("chat-b");
-  assert.equal(getChatSlotPanel("chat-a"), undefined);
-
-  // Signed preview URLs (accord-file://) stay across switches within the LRU cap.
-  for (let i = 0; i < CHAT_MEMORY_ATTACHMENTS_MAX + 5; i += 1) {
-    setChatSlotPanel(`chat-signed-${i}`, {
-      kind: "attachment",
-      target: { kind: "attachment", attachmentId: `att-${i}`, filename: `${i}.png`, dataUrl: `accord-file://chat-image/sig/chat-signed-${i}/att-${i}` }
-    });
-  }
-  assert.equal(getChatSlotPanel("chat-signed-0"), undefined, "oldest signed preview locator evicted past LRU cap");
-  assert.equal(getChatSlotPanel(`chat-signed-${CHAT_MEMORY_ATTACHMENTS_MAX + 4}`)?.kind, "attachment");
-  resetStorage();
 });
 
 test("E3: useChatFocusNavigation cancels pending rAF on unmount and never fires onHandled afterward", async () => {

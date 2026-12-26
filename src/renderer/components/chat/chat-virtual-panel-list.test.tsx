@@ -7,7 +7,7 @@ import type { ChatMessage } from "../../../shared/types";
 import { clearProgressStore, flushProgressStoreNow, recordProgress } from "../../app/progress-store";
 import { ChatMemberSessionPanel } from "./chat-member-session-panel";
 import { ChatThreadPanel } from "./chat-thread-panel";
-import { capturePanelScrollAnchor } from "./chat-virtual-panel-helpers";
+import { capturePanelScrollAnchor, panelAnchorDrift } from "./chat-virtual-panel-helpers";
 import { ChatVirtualPanelList } from "./chat-virtual-panel-list";
 import { ChatViewRightPanels } from "./chat-view-right-panels";
 import { resetChatSlotPanelStoreForTests } from "./chat-right-panel-store";
@@ -330,6 +330,28 @@ test("#3 & #6: thread panel opens at root, does not pin on send/new replies, res
       host.remove();
     }
   });
+});
+
+test("a row above the one left at the top, taller once drawn again, moves the body by its growth", () => {
+  const rect = (top: number, height: number): DOMRect => ({ top, height, bottom: top + height }) as DOMRect;
+  const body = document.createElement("div");
+  body.getBoundingClientRect = () => rect(40, 500);
+  const place = (rows: ReadonlyArray<[string, number, number]>): void => {
+    body.replaceChildren(...rows.map(([rowId, top, height]) => {
+      const row = document.createElement("div");
+      row.dataset.rowId = rowId;
+      row.getBoundingClientRect = () => rect(top, height);
+      return row;
+    }));
+  };
+  place([["pictures", -20, 160], ["after", 140, 190]]);
+  const anchor = capturePanelScrollAnchor(body);
+  assert.deepEqual(anchor, { rowId: "after", offsetInRow: -100 });
+  assert.equal(panelAnchorDrift(body, anchor!), 0);
+  place([["pictures", -20, 1017], ["after", 997, 190]]);
+  assert.equal(panelAnchorDrift(body, anchor!), 857);
+  place([["pictures", -20, 1017]]);
+  assert.equal(panelAnchorDrift(body, anchor!), 0, "nothing to go by until the row is drawn");
 });
 
 test("a new rows array with the same rows does not lay every row out again", async () => {

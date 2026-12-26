@@ -117,7 +117,7 @@ export const TreeRowMenuItems = (props: TreeRowMenuItemsProps): JSX.Element => {
     <>
       {props.folder
         ? <FolderOpenItems onOpen={props.onOpen} onOpenTerminal={props.onOpenTerminal} />
-        : <FileOpenItems parts={CONTEXT_MENU_PARTS} includePanel onSelect={props.onOpen} />}
+        : <FileOpenItems parts={CONTEXT_MENU_PARTS} inApp="panel" onSelect={props.onOpen} />}
       <Item onSelect={props.onCopyPath}>
         <CopyIcon size={14} aria-hidden />
         <span>Copy path</span>

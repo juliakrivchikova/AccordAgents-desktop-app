@@ -562,6 +562,7 @@ const bridge: AppBridge = {
   readChatAttachment: (request: ReadChatAttachmentRequest) => ipcRenderer.invoke("chat:read-attachment", request),
   resolveChatAttachmentPath: (request: ResolveChatAttachmentPathRequest) => ipcRenderer.invoke("chat:resolve-attachment-path", request),
   listChatAttachments: (request: ListChatAttachmentsRequest) => ipcRenderer.invoke("chat:list-attachments", request),
+  listChatFeedPictures: (request) => ipcRenderer.invoke("chat:list-feed-pictures", request),
   toggleChatReaction: (request: ToggleChatReactionRequest) => ipcRenderer.invoke("chat:toggle-reaction", request),
   dismissTurnFinishedNote: (request: DismissTurnFinishedNoteRequest) => ipcRenderer.invoke("chat:dismiss-turn-finished-note", request),
   editQueuedMessage: (request: EditQueuedMessageRequest) => ipcRenderer.invoke("chat:edit-queued-message", request),

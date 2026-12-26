@@ -12,12 +12,13 @@ import test from "node:test";
 import { createRequire } from "node:module";
 import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { attachApp, freePort, launchChrome, member, mobileRoot, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+import { attachApp, launchChrome, member, mobileRoot, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
 import { buildOldPhoneApp } from "./old-phone-app.mjs";
 import { takeTurns } from "./phone-driver/lockScreen.mjs";
 
 const WebSocket = createRequire(import.meta.url)("ws");
-const CDP_PORT = await freePort();
+/** Where Chrome is asked for its worker. */
+let cdpPort;
 const DREW = member("drew");
 const reply = (id, content) => ({ id, role: "participant", participantId: DREW.id, participantLabel: "@drew", content, status: "done", createdAt: new Date().toISOString() });
 const approval = (id, conversationId) => ({ id, conversationId, requesterParticipantId: DREW.id, requesterHandle: "drew", requesterRoleConfigId: DREW.roleConfigId,
@@ -25,7 +26,7 @@ const approval = (id, conversationId) => ({ id, conversationId, requesterPartici
 
 /** Runs code in the service worker itself. */
 async function inWorker(expression) {
-  const targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json();
+  const targets = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json();
   const socket = new WebSocket(targets.find((target) => target.type === "service_worker").webSocketDebuggerUrl);
   await new Promise((resolve, reject) => socket.once("open", resolve).once("error", reject));
   const answer = new Promise((resolve) => socket.on("message", (raw) => {
@@ -65,7 +66,8 @@ test("the new worker takes over, opens the app offline and shows what a push is 
   const site = await serveMobileShell({ hubOrigins: [hub.base], root: () => root,
     intercept: (request) => siteAway && Boolean(request.destroy()) });
   const profile = await tempProfile("aa-phone-worker-");
-  const chrome = launchChrome({ port: CDP_PORT, profile, url: `${site.origin}/` });
+  const { chrome, port } = await launchChrome({ profile, url: `${site.origin}/` });
+  cdpPort = port;
   let app;
   t.after(async () => {
     app?.close();
@@ -92,7 +94,7 @@ test("the new worker takes over, opens the app offline and shows what a push is 
   const onlyNotices = (request) => request.path === "/v1/phone/notices" ? undefined : { drop: true };
 
   for (const [id, title] of [["conv-a", "Alpha"], ["conv-b", "Beta"]]) await hub.createChat(id, { title, participants: [DREW], messages: [reply(`${id}-1`, "Hello")] });
-  app = await attachApp({ port: CDP_PORT });
+  app = await attachApp({ port });
   await pairPage(app, { hub, siteOrigin: site.origin });
   await app.evaluate("navigator.serviceWorker.ready.then(() => true)");
   await app.send("Browser.grantPermissions", { origin: site.origin, permissions: ["notifications"] });
