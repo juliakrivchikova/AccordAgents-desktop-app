@@ -13,7 +13,6 @@ export const AWS_WORKER_BLOB_PREFIX = "accord-aws-v1:";
 // lifecycle service via DescribeImages so we never hardcode a stale AMI id.
 export const UBUNTU_2404_OWNER = "099720109477";
 export const UBUNTU_2404_NAME_PATTERN = "ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*";
-export const DEFAULT_AWS_WORKER_INSTANCE_TYPE = "t3.small";
 
 export interface AwsWorkerCredentials {
   accessKeyId: string;

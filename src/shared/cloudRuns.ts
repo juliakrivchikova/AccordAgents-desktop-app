@@ -2,7 +2,8 @@ export const AWS_WORKER_ROOT_VOLUME_SIZE_GB_DEFAULT = 20;
 export const AWS_WORKER_ROOT_VOLUME_SIZE_GB_MIN = 8;
 export const AWS_WORKER_ROOT_VOLUME_SIZE_GB_MAX = 1024;
 export const AWS_WORKER_ROOT_VOLUME_SIZE_GB_OPTIONS = [8, 16, 20, 32, 64, 128, 256] as const;
-export const AWS_WORKER_INSTANCE_TYPE_DEFAULT = "t3.small";
+/** 4 GB: with less there is no room for the machine's browser beside its members. */
+export const AWS_WORKER_INSTANCE_TYPE_DEFAULT = "t3.medium";
 export const AWS_WORKER_INSTANCE_TYPE_OPTIONS = ["t3.small", "t3.medium", "t3.large", "t3.xlarge"] as const;
 /** Processors and memory of each offered type, as AWS lists them. */
 export const AWS_WORKER_INSTANCE_TYPE_SPECS: Record<(typeof AWS_WORKER_INSTANCE_TYPE_OPTIONS)[number], string> = {

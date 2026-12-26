@@ -524,6 +524,24 @@ test("the hub this desktop uses and a machine's key from setup survive a fresh S
   }
 });
 
+test("the next AWS instance gets today's size, and one that is there keeps its own", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-aws-size-"));
+  const make = () => { const service = new SettingsService(); settingsDependencies(service).settingsPath = path.join(dir, "settings.json"); return service; };
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  const type = async () => (await make().getPublicSettings()).cloudRuns.awsInstanceType;
+  try {
+    // As the app wrote it down by itself before.
+    await make().saveCloudRunsSettings({ awsInstanceType: "t3.small" });
+    assert.equal(await type(), "t3.medium");
+    const handle = { instanceId: "i-0123456789abcdef0", securityGroupId: "sg-1", keyName: "", joined: true, region: "us-east-1", instanceType: "t3.small", createdAt: "2026-10-22T11:00:00.000Z" };
+    await make().saveAwsWorkerHandle(handle);
+    assert.equal(await type(), "t3.small");
+    await make().saveAwsWorkerHandle(undefined);
+    await make().saveCloudRunsSettings({ awsInstanceType: "t3.large" });
+    assert.equal(await type(), "t3.large");
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("forgetting an AWS instance is one write that holds only for the saved instance, and its note stays local", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-aws-gone-notice-"));
   const make = () => { const service = new SettingsService(); settingsDependencies(service).settingsPath = path.join(dir, "settings.json"); return service; };
