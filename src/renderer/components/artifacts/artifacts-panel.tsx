@@ -224,8 +224,18 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     selectedDraftId,
     showDiff
   });
+  // A form opened over the list or a document goes back to it; one the side
+  // panel's + opened goes back to the side panel.
+  const formOverView = mode !== "view" && !(mode === "create" && props.createRequest !== undefined);
+  const goBack = (): void => {
+    setMode("view");
+    setAccessOpen(false);
+    clearTransient();
+    if (!formOverView) props.onBack?.();
+  };
   return (
     <div ref={ownResize.panelRef} className="artifacts-panel" data-resizing={resizing ? "true" : undefined}
+      data-loading={props.selectedId && detail?.summary.id !== props.selectedId ? "true" : undefined}
       data-testid="artifacts-panel" style={{ width: `${panelWidth}px` } as CSSProperties}>
       <div
         className="artifacts-panel-resizer"
@@ -245,7 +255,6 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         selectedId={props.selectedId}
         mode={mode}
         isListMode={isListMode}
-        hasBack={Boolean(props.onBack)}
         detail={detail}
         detailTitle={detailTitle}
         subtitle={subtitle}
@@ -264,16 +273,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         renameValue={renameValue}
         accessButtonRef={accessButtonRef}
         onRenameValueChange={setRenameValue}
-        onBackClick={() => {
-          setMode("view");
-          setAccessOpen(false);
-          clearTransient();
-          if (props.onBack) {
-            props.onBack();
-            return;
-          }
-          props.onSelect(undefined);
-        }}
+        onBack={formOverView || props.onBack ? goBack : undefined}
         onNew={() => { clearTransient(); setAccessOpen(false); setMode("create"); }}
         onClose={props.onClose}
         onSubmitRename={() => void submitRename()}
@@ -329,13 +329,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
       {mode === "create" ? (
         <CreateArtifactForm
           busy={busy}
-          onCancel={() => {
-            setMode("view");
-            clearTransient();
-            if (props.onBack && !props.selectedId) {
-              props.onBack();
-            }
-          }}
+          onCancel={goBack}
           onSubmit={(values) => {
             const startedConversationId = props.conversationId;
             void run(() => window.consensus.createArtifact({ conversationId: startedConversationId, ...values }))
@@ -365,6 +359,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         <ArtifactDraftInbox detail={detail} selectedDraftId={selectedDraft?.id} />
       ) : (
         <ArtifactDetailView
+          key={detail.summary.id}
           detail={detail}
           drafts={drafts}
           selectedDraftId={selectedDraftId}

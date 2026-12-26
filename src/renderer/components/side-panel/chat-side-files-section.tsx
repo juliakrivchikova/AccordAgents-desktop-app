@@ -27,7 +27,7 @@ const toAttachmentOpenItem = (item: ChatSideFileItem): ChatAttachmentOpenItem =>
   attachmentId: item.id,
   kind: item.kind,
   filename: item.filename,
-  description: sideFilePreviewDescription(item)
+  ...(item.kind === "image" ? { feed: { kind: "chat" } } : {})
 });
 
 export interface ChatSideFilesSectionProps {
@@ -90,7 +90,7 @@ export const ChatSideFilesSection = ({
         <ul className="chat-side-list">
           {visible.map((item) => {
             const detail = sideFileDetail(item);
-            const canPreviewInPanel = item.kind === "image" || filePreviewKindForPath(item.filename) !== "unsupported";
+            const inApp = item.kind === "image" ? "picture" : filePreviewKindForPath(item.filename) !== "unsupported" ? "panel" : undefined;
             return (
               <li
                 key={item.id}
@@ -125,7 +125,7 @@ export const ChatSideFilesSection = ({
                   <FileOpenMenu
                     size="xs"
                     label={`Open ${item.filename} in…`}
-                    includePanel={defaultFileOpenAction !== "panel" && canPreviewInPanel}
+                    inApp={defaultFileOpenAction !== "panel" ? inApp : undefined}
                     testId="chat-side-file-open-in"
                     onSelect={(action) => void openItem(item, action)}
                   />

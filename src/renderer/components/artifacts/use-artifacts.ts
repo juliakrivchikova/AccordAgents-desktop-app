@@ -9,7 +9,7 @@ import {
   setLastSelectedArtifactId,
   subscribeChatSlotPanels,
   touchChatSlotPanel,
-  type PersistedChatSlotPanel
+  type ChatSlotPanel
 } from "../chat/chat-right-panel-store";
 import type { ArtifactFocus, ArtifactsContextValue } from "./artifacts-context";
 
@@ -28,20 +28,12 @@ export interface PanelFileTarget {
   changesOf?: string;
 }
 
+type PanelFileOpen = Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number; replaces?: boolean };
+
 /** The files a member's reply changed, one under another (its card's Review). */
 export interface PanelChangesTarget {
   kind: "changes";
   messageId: string;
-  returnThreadRootId?: string;
-}
-
-/** An image attached to a message. */
-export interface PanelAttachmentTarget {
-  kind: "attachment";
-  attachmentId: string;
-  filename: string;
-  dataUrl: string;
-  description?: string;
   returnThreadRootId?: string;
 }
 
@@ -70,7 +62,7 @@ export interface PanelBrowserTarget {
 }
 
 /** What the side panel shows instead of artifacts. One thing at a time. */
-export type PanelFileLikeTarget = PanelFileTarget | PanelAttachmentTarget | PanelChangesTarget | PanelProjectTarget | PanelBrowserTarget;
+export type PanelFileLikeTarget = PanelFileTarget | PanelChangesTarget | PanelProjectTarget | PanelBrowserTarget;
 
 export interface ArtifactsState {
   artifacts: ArtifactSummary[];
@@ -86,15 +78,17 @@ export interface ArtifactsState {
   /** True the first time the panel takes an open, so a panel drawn again
    *  later (back from Settings) does not land there again. */
   takeFocus: (seq: number) => boolean;
-  /** Set while the panel shows a file or an attachment instead of artifacts. */
+  /** Set while the panel shows a file instead of artifacts. */
   fileTarget?: PanelFileLikeTarget;
   openPanel: () => void;
   openCreateArtifact: () => void;
   closePanel: () => void;
+  /** Another panel takes this one's place: a file still being read no longer opens over it. */
+  leavePanel: () => void;
   openArtifact: (artifactId: string, focus?: ArtifactFocus) => void;
   beginFileOpen: () => number;
-  openFile: (target: Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number }) => void;
-  openAttachment: (target: Omit<PanelAttachmentTarget, "kind"> & { conversationId?: string; requestToken?: number }) => void;
+  /** `replaces`: the next file of the same changes, no step for Back. */
+  openFile: (target: PanelFileOpen) => void;
   openChanges: (target: Omit<PanelChangesTarget, "kind">) => void;
   /** The project tree (no path), or a file of it shown in its place. */
   openProjectFiles: (target?: Omit<PanelProjectTarget, "kind" | "returnThreadRootId">) => void;
@@ -141,9 +135,6 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
       };
     }
     if (slot?.kind === "changes" || slot?.kind === "project" || slot?.kind === "browser") return slot;
-    if (slot?.kind === "attachment") {
-      return slot.target;
-    }
     return undefined;
   }, [slot]);
 
@@ -234,7 +225,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     }
   }, []);
 
-  const openFile = useCallback((target: Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number }) => {
+  const openFile = useCallback((target: PanelFileOpen) => {
     const id = conversationIdRef.current;
     if (!id) return;
     if (target.conversationId && target.conversationId !== id) return;
@@ -254,10 +245,10 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
       ...(target.column !== undefined ? { column: target.column } : {}),
       ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {}),
       ...(target.changesOf ? { changesOf: target.changesOf } : {})
-    });
+    }, { replaces: target.replaces });
   }, [rememberCurrentArtifact]);
 
-  const showInstead = useCallback((panel: PersistedChatSlotPanel) => {
+  const showInstead = useCallback((panel: ChatSlotPanel) => {
     const id = conversationIdRef.current;
     if (!id) return;
     openFileSeq.current += 1;
@@ -282,31 +273,6 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
 
   const openBrowser = useCallback(() => showInstead({ kind: "browser" }), [showInstead]);
 
-  const openAttachment = useCallback((target: Omit<PanelAttachmentTarget, "kind"> & { conversationId?: string; requestToken?: number }) => {
-    const id = conversationIdRef.current;
-    if (!id) return;
-    if (target.conversationId && target.conversationId !== id) return;
-    if (target.requestToken !== undefined) {
-      if (target.requestToken !== openFileSeq.current) return;
-    } else {
-      openFileSeq.current += 1;
-    }
-    rememberCurrentArtifact(id);
-    setCreateState({ conversationId: id });
-    setFocusState({ conversationId: id });
-    setChatSlotPanel(id, {
-      kind: "attachment",
-      target: {
-        kind: "attachment",
-        attachmentId: target.attachmentId,
-        filename: target.filename,
-        dataUrl: target.dataUrl,
-        ...(target.description !== undefined ? { description: target.description } : {}),
-        ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {})
-      }
-    });
-  }, [rememberCurrentArtifact]);
-
   const openPanel = useCallback(() => {
     const id = conversationIdRef.current;
     if (!id) return;
@@ -319,14 +285,18 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     setChatSlotPanel(id, lastSelected ? { kind: "artifacts", selectedId: lastSelected } : { kind: "artifacts" });
   }, []);
 
-  const closePanel = useCallback(() => {
+  const leavePanel = useCallback(() => {
     const id = conversationIdRef.current;
     openFileSeq.current += 1;
     rememberCurrentArtifact(id);
     setCreateState({ conversationId: id });
     setFocusState({ conversationId: id });
-    closeChatSlotPanelIf(id, isArtifactsSlotKind);
   }, [rememberCurrentArtifact]);
+
+  const closePanel = useCallback(() => {
+    leavePanel();
+    closeChatSlotPanelIf(conversationIdRef.current, isArtifactsSlotKind);
+  }, [leavePanel]);
 
   const selectArtifact = useCallback((artifactId: string | undefined) => {
     const id = conversationIdRef.current;
@@ -360,10 +330,10 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     openPanel,
     openCreateArtifact,
     closePanel,
+    leavePanel,
     openArtifact,
     beginFileOpen,
     openFile,
-    openAttachment,
     openChanges,
     openProjectFiles,
     openBrowser,

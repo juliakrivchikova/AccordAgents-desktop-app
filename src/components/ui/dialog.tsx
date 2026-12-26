@@ -78,6 +78,25 @@ function DialogContent({
   )
 }
 
+/** A dialog over the whole window, dark in both themes: a picture. */
+function DialogScreen({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  return (
+    <DialogPortal>
+      <DialogPrimitive.Content
+        data-slot="dialog-screen"
+        className={cn(
+          "dark ui-motion-fade fixed inset-0 z-50 bg-ui-picture-ground text-ui-13 text-ui-text outline-none",
+          className
+        )}
+        {...props}
+      />
+    </DialogPortal>
+  )
+}
+
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -156,6 +175,7 @@ export {
   DialogHeader,
   DialogOverlay,
   DialogPortal,
+  DialogScreen,
   DialogTitle,
   DialogTrigger,
 }

@@ -9,7 +9,7 @@ import { requestComposerFocus } from "../../app/composer-focus-request";
 import { isMacPlatform } from "../../lib/platform";
 import { LocalFileLinkContext } from "../content/local-file-link";
 import { DROPDOWN_MENU_PARTS } from "../files/file-open-menu";
-import { FilePanel, PanelFrame } from "../files/file-panel";
+import { FilePanel, PanelFrame, type PanelBackAction } from "../files/file-panel";
 import { useFileOpenTargets } from "../files/use-file-open-targets";
 import { IconButton, type SharedSidePanelResize } from "../primitives";
 import {
@@ -37,6 +37,7 @@ export interface ProjectFilesPanelProps {
   file?: { path: string; line?: number; column?: number };
   onShowFile: (path: string | undefined) => void;
   onClose: () => void;
+  back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
   openFileOutside: (target: { path: string; line?: number; column?: number }, action: LocalFileOpenAction) => void;
 }
@@ -54,8 +55,8 @@ function cloudLine(handles: readonly string[]): string {
 
 /**
  * The chat's project folder as a tree in the side panel (docs/design/project-files).
- * A file opened from it takes the panel's place with a path bar, and Back
- * brings the tree back as it was: the tree's state lives here, above both.
+ * A file opened from it takes the panel's place with a path bar, and going
+ * back brings the tree as it was: the tree's state lives here, above both.
  */
 export const ProjectFilesPanel = (props: ProjectFilesPanelProps): JSX.Element => {
   const { conversationId } = props;
@@ -115,7 +116,7 @@ export const ProjectFilesPanel = (props: ProjectFilesPanelProps): JSX.Element =>
         conversationId={conversationId}
         target={{ kind: "file", path: props.file.path, line: props.file.line, column: props.file.column }}
         onClose={props.onClose}
-        back={{ label: "Back to project files", onClick: () => { backToTree.current = true; props.onShowFile(undefined); } }}
+        back={props.back && { onClick: () => { backToTree.current = true; props.back?.onClick(); } }}
         sharedResize={props.sharedResize}
         openOutside={props.openFileOutside}
         pathBar={(
@@ -176,6 +177,7 @@ export const ProjectFilesPanel = (props: ProjectFilesPanelProps): JSX.Element =>
       copyText={props.repoPath}
       subtitleEnd={branch ? <span className="pt-branch"><GitBranchIcon size={12} aria-hidden />{branch}</span> : undefined}
       closeLabel="Close project files"
+      back={props.back}
       sharedResize={props.sharedResize}
       onClose={props.onClose}
       actions={(

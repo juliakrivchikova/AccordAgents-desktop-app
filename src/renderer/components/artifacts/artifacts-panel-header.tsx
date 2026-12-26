@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
-import { ArrowLeftIcon, FilePlusIcon, XIcon } from "@phosphor-icons/react";
+import { FilePlusIcon, XIcon } from "@phosphor-icons/react";
 import type { ArtifactDraftView, ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
-import { IconButton } from "../primitives";
+import { IconButton, PanelBackButton } from "../primitives";
 import { ArtifactActionsMenu } from "./artifact-actions-menu";
 import { ArtifactVersionSubmenu, type ArtifactSubtitleParts } from "./artifact-version-selector";
 import type { PanelMode } from "./use-artifact-mutations";
@@ -10,7 +10,6 @@ export function ArtifactsPanelHeader(props: {
   selectedId?: string;
   mode: PanelMode;
   isListMode: boolean;
-  hasBack: boolean;
   detail?: ArtifactReadResult;
   detailTitle: string;
   subtitle?: ArtifactSubtitleParts;
@@ -29,7 +28,8 @@ export function ArtifactsPanelHeader(props: {
   renameValue: string;
   accessButtonRef: RefObject<HTMLButtonElement>;
   onRenameValueChange: (value: string) => void;
-  onBackClick: () => void;
+  /** None where there is nowhere to go back to. */
+  onBack?: () => void;
   onNew: () => void;
   onClose: () => void;
   onSubmitRename: () => void;
@@ -45,14 +45,7 @@ export function ArtifactsPanelHeader(props: {
   const { selectedId, mode, detail, subtitle, publishedDetail, selectedDraft, drafts } = props;
   return (
   <div data-titlebar className={`artifacts-panel-header${selectedId ? " is-detail" : ""}${props.isListMode ? " is-list" : ""}`}>
-    {selectedId || mode === "create" || props.hasBack ? (
-      <IconButton
-        label={props.hasBack ? "Back to side panel" : "Back to artifact list"}
-        tooltip={props.hasBack ? "Back to side panel" : undefined}
-        icon={ArrowLeftIcon}
-        onClick={props.onBackClick}
-      />
-    ) : null}
+    <PanelBackButton onBack={props.onBack} />
     <div className="artifacts-panel-title-block">
       {props.renaming && detail ? (
         <div className="artifact-rename-row">

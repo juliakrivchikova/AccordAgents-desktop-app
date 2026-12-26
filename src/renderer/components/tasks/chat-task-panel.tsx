@@ -1,12 +1,12 @@
 import { useContext, useMemo } from "react";
-import { CaretLeftIcon, KanbanIcon, XIcon } from "@phosphor-icons/react";
+import { KanbanIcon, XIcon } from "@phosphor-icons/react";
 
 import { mainSessionParticipantId } from "../../../shared/mainSession";
 import type { TaskBoard, TaskLive } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { useFocusChatMessage } from "../content/markdown-text";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
-import { IconButton } from "../primitives";
+import { IconButton, PanelBackButton } from "../primitives";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCards, type TaskCard } from "./task-cards-data";
 import { TaskView } from "./task-view";
@@ -22,7 +22,7 @@ export interface ChatTaskPanelProps {
   conversation: Conversation;
   participants: ChatParticipant[];
   messageContext: ChatPanelMessageContext;
-  onBack: () => void;
+  onBack?: () => void;
   onClose: () => void;
   onOpenMember: (participantId: string) => void;
   /** The board, at this task. */
@@ -51,7 +51,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
     <section className="chat-thread-panel chat-task-panel" aria-label="Task" data-testid="chat-task-panel">
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
         <div>
-          <IconButton icon={CaretLeftIcon} label="Back to tasks" tooltip="Back to tasks" data-testid="chat-task-back" onClick={props.onBack} />
+          <PanelBackButton onBack={props.onBack} />
           <span className="chat-task-panel-crumb">Tasks</span>
         </div>
         <div className="thread-panel-actions">

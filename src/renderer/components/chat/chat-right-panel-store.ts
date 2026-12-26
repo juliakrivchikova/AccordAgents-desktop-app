@@ -1,21 +1,19 @@
-import type { PanelAttachmentTarget } from "../artifacts/use-artifacts";
+import { forgetPanelReturn, forgetPanelVisits, hasPanelVisit, rememberPanelVisit, resetPanelVisitsForTests, takePanelVisit } from "./chat-panel-back";
 
 /**
  * What each chat keeps open in its right-hand slot on this device: either the
  * chat right panel (members, one member's session, an Accord, a task, or a
- * classic thread) or the side panel (artifacts list/document, a local file, or
- * an attached image). Storing both in one per-chat slot keeps them mutually
- * exclusive across chat switches, reloads and app restarts without a 1-frame
- * flash or false slide animation.
+ * classic thread) or the side panel (artifacts list/document, or a local
+ * file). Storing both in one per-chat slot keeps them mutually exclusive
+ * across chat switches, reloads and app restarts without a 1-frame flash or
+ * false slide animation.
  */
 
 export const CHAT_RIGHT_PANEL_STORAGE_KEY = "accordagents.chatRightPanel.v1";
 /** Chats remembered in localStorage; the oldest accessed go first. */
 export const CHAT_RIGHT_PANEL_MAX = 200;
-/** Lightweight attachment preview locators kept in memory across switches (LRU). */
-export const CHAT_MEMORY_ATTACHMENTS_MAX = 20;
 
-export type PersistedChatSlotPanel =
+export type ChatSlotPanel =
   | { kind: "members" }
   | { kind: "member"; participantId: string }
   | { kind: "accord"; launchId: string }
@@ -30,16 +28,9 @@ export type PersistedChatSlotPanel =
   /** The chat's browser; its tabs live in the main process (shared/browser.ts). */
   | { kind: "browser" };
 
-export type StoredChatSlotPanel =
-  | PersistedChatSlotPanel
-  | { kind: "attachment"; target: PanelAttachmentTarget };
+export type ChatRightSlotPanel = Extract<ChatSlotPanel, { kind: "members" | "member" | "accord" | "task" | "thread" }>;
 
-export type PersistedChatRightPanel = Extract<
-  PersistedChatSlotPanel,
-  { kind: "members" | "member" | "accord" | "task" | "thread" }
->;
-
-export function isChatRightPanelKind(panel: StoredChatSlotPanel): panel is PersistedChatRightPanel {
+export function isChatRightPanelKind(panel: ChatSlotPanel): panel is ChatRightSlotPanel {
   return (
     panel.kind === "members" ||
     panel.kind === "member" ||
@@ -50,8 +41,8 @@ export function isChatRightPanelKind(panel: StoredChatSlotPanel): panel is Persi
 }
 
 export function isArtifactsSlotKind(
-  panel: StoredChatSlotPanel
-): panel is Exclude<StoredChatSlotPanel, PersistedChatRightPanel> {
+  panel: ChatSlotPanel
+): panel is Exclude<ChatSlotPanel, ChatRightSlotPanel> {
   return !isChatRightPanelKind(panel);
 }
 
@@ -63,7 +54,7 @@ function positiveInt(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
-function parsePersistedPanel(value: unknown): PersistedChatSlotPanel | undefined {
+function parsePersistedPanel(value: unknown): ChatSlotPanel | undefined {
   if (!value || typeof value !== "object") return undefined;
   const record = value as Record<string, unknown>;
   switch (record.kind) {
@@ -130,8 +121,8 @@ function parsePersistedPanel(value: unknown): PersistedChatSlotPanel | undefined
   }
 }
 
-export function parseStoredChatPanels(raw: string | null): Map<string, PersistedChatSlotPanel> {
-  const result = new Map<string, PersistedChatSlotPanel>();
+export function parseStoredChatPanels(raw: string | null): Map<string, ChatSlotPanel> {
+  const result = new Map<string, ChatSlotPanel>();
   if (!raw) return result;
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -155,7 +146,7 @@ export function parseStoredChatPanels(raw: string | null): Map<string, Persisted
   return result;
 }
 
-export function serializeStoredChatPanels(entries: ReadonlyMap<string, PersistedChatSlotPanel>): string {
+export function serializeStoredChatPanels(entries: ReadonlyMap<string, ChatSlotPanel>): string {
   return JSON.stringify(Array.from(entries.entries()).slice(-CHAT_RIGHT_PANEL_MAX));
 }
 
@@ -167,7 +158,7 @@ function trimMapToMax<K, V>(map: Map<K, V>, max: number): void {
   }
 }
 
-function samePersistedPanel(left: PersistedChatSlotPanel | undefined, right: PersistedChatSlotPanel | undefined): boolean {
+function samePanel(left: ChatSlotPanel | undefined, right: ChatSlotPanel | undefined): boolean {
   if (left === right) return true;
   if (!left || !right || left.kind !== right.kind) return false;
   switch (left.kind) {
@@ -221,33 +212,13 @@ function writeRawStorage(serialized: string): boolean {
 }
 
 let cachedRaw: string | null | undefined;
-let cachedPersisted: Map<string, PersistedChatSlotPanel> | undefined;
-/** Attached image slots kept in memory for this window only: signed preview
- *  locators stay within a bounded LRU; inline base64 data URLs are evicted on
- *  chat switch so inactive chats retain 0 base64 payloads. */
-const memoryAttachments = new Map<string, Extract<StoredChatSlotPanel, { kind: "attachment" }>>();
+let cachedPersisted: Map<string, ChatSlotPanel> | undefined;
 /** Last selected artifact per chat in this window so closing and reopening the
  *  Artifacts button returns to the same document (cleared by Back to list). */
 const lastArtifactIdByConversation = new Map<string, string>();
 const listeners = new Set<() => void>();
 
-function isInlineDataUrl(url: string): boolean {
-  return /^data:/i.test(url.trim());
-}
-
-/** Evicts any inline base64 data URL attachment held by an inactive chat. */
-function evictInactiveDataAttachments(activeConversationId: string): boolean {
-  let evicted = false;
-  for (const [conversationId, panel] of memoryAttachments) {
-    if (conversationId !== activeConversationId && isInlineDataUrl(panel.target.dataUrl)) {
-      memoryAttachments.delete(conversationId);
-      evicted = true;
-    }
-  }
-  return evicted;
-}
-
-function loadPersisted(): Map<string, PersistedChatSlotPanel> {
+function loadPersisted(): Map<string, ChatSlotPanel> {
   const raw = readRawStorage();
   if (cachedPersisted && raw === cachedRaw) {
     return cachedPersisted;
@@ -257,7 +228,7 @@ function loadPersisted(): Map<string, PersistedChatSlotPanel> {
   return cachedPersisted;
 }
 
-function persistMap(map: Map<string, PersistedChatSlotPanel>): void {
+function persistMap(map: Map<string, ChatSlotPanel>): void {
   trimMapToMax(map, CHAT_RIGHT_PANEL_MAX);
   const serialized = serializeStoredChatPanels(map);
   cachedPersisted = map;
@@ -270,40 +241,61 @@ function notify(): void {
   }
 }
 
-export function getChatSlotPanel(conversationId: string | undefined): StoredChatSlotPanel | undefined {
-  if (!conversationId) return undefined;
-  const attachment = memoryAttachments.get(conversationId);
-  if (attachment) return attachment;
-  return loadPersisted().get(conversationId);
+export function getChatSlotPanel(conversationId: string | undefined): ChatSlotPanel | undefined {
+  return conversationId ? loadPersisted().get(conversationId) : undefined;
 }
 
-export function setChatSlotPanel(conversationId: string | undefined, panel: StoredChatSlotPanel | undefined): void {
+/** The place a panel is, whatever line or title it is opened at: opening it
+ *  again is no step for Back. */
+function panelPlace(panel: ChatSlotPanel): string {
+  switch (panel.kind) {
+    case "members":
+    case "browser":
+      return panel.kind;
+    case "member":
+      return `member:${panel.participantId}`;
+    case "accord":
+      return `accord:${panel.launchId}`;
+    case "task":
+      return `task:${panel.taskId}`;
+    case "thread":
+      return `thread:${panel.rootId}`;
+    case "artifacts":
+      return `artifacts:${panel.selectedId ?? ""}`;
+    case "file":
+      return `file:${panel.changesOf ?? ""}:${panel.path}`;
+    case "changes":
+      return `changes:${panel.messageId}`;
+    case "project":
+      return `project:${panel.path ?? ""}`;
+  }
+}
+
+/** Shows a panel in the chat's slot. The panel it takes the place of is what
+ *  Back returns to, unless this one `replaces` it (the next file of the same
+ *  changes). Without a panel the slot closes, and Back starts anew. */
+export function setChatSlotPanel(
+  conversationId: string | undefined,
+  panel: ChatSlotPanel | undefined,
+  options: { replaces?: boolean } = {}
+): void {
   if (!conversationId) return;
   const persisted = loadPersisted();
-  if (!panel) {
-    const hadAttachment = memoryAttachments.delete(conversationId);
-    const hadPersisted = persisted.delete(conversationId);
-    if (!hadAttachment && !hadPersisted) return;
-    if (hadPersisted) persistMap(persisted);
-    notify();
-    return;
-  }
-  if (panel.kind === "attachment") {
-    // Drop any persisted panel this image replaces, so a restart opens closed
-    // instead of reviving an older panel the User moved away from.
-    const hadPersisted = persisted.delete(conversationId);
-    if (hadPersisted) persistMap(persisted);
-    memoryAttachments.delete(conversationId);
-    memoryAttachments.set(conversationId, panel);
-    trimMapToMax(memoryAttachments, CHAT_MEMORY_ATTACHMENTS_MAX);
-    notify();
-    return;
-  }
-  const hadAttachment = memoryAttachments.delete(conversationId);
   const previous = persisted.get(conversationId);
-  if (!hadAttachment && samePersistedPanel(previous, panel)) {
+  if (!panel) {
+    forgetPanelVisits(conversationId);
+    if (!persisted.delete(conversationId)) return;
+    persistMap(persisted);
+    notify();
     return;
   }
+  if (samePanel(previous, panel)) return;
+  forgetPanelReturn(conversationId);
+  if (previous && !options.replaces && panelPlace(previous) !== panelPlace(panel)) rememberPanelVisit(conversationId, previous);
+  showInSlot(persisted, conversationId, panel);
+}
+
+function showInSlot(persisted: Map<string, ChatSlotPanel>, conversationId: string, panel: ChatSlotPanel): void {
   // Move to the end so recently touched chats stay within the LRU cap.
   persisted.delete(conversationId);
   persisted.set(conversationId, panel);
@@ -311,9 +303,28 @@ export function setChatSlotPanel(conversationId: string | undefined, panel: Stor
   notify();
 }
 
+/** The panels shown before that Back can return to: those the chat's view
+ *  shows (`accepts`), and never the one already on screen. */
+function returnable(conversationId: string, accepts: (panel: ChatSlotPanel) => boolean): (panel: ChatSlotPanel) => boolean {
+  const current = getChatSlotPanel(conversationId);
+  return (panel) => accepts(panel) && (!current || panelPlace(panel) !== panelPlace(current));
+}
+
+export function chatSlotHasBack(conversationId: string, accepts: (panel: ChatSlotPanel) => boolean): boolean {
+  return hasPanelVisit(conversationId, returnable(conversationId, accepts));
+}
+
+/** Back in the chat's slot: the panel shown before this one, else `above` (its list). */
+export function backChatSlotPanel(conversationId: string, accepts: (panel: ChatSlotPanel) => boolean, above: ChatSlotPanel | undefined): void {
+  const panel = takePanelVisit(conversationId, returnable(conversationId, accepts)) ?? above;
+  if (!panel) return;
+  if (panel.kind === "artifacts") setLastSelectedArtifactId(conversationId, panel.selectedId);
+  showInSlot(loadPersisted(), conversationId, panel);
+}
+
 export function closeChatSlotPanelIf(
   conversationId: string | undefined,
-  predicate: (panel: StoredChatSlotPanel) => boolean
+  predicate: (panel: ChatSlotPanel) => boolean
 ): void {
   if (!conversationId) return;
   const current = getChatSlotPanel(conversationId);
@@ -329,30 +340,15 @@ export function clearChatSlotPanel(conversationId: string | undefined): void {
   setChatSlotPanel(conversationId, undefined);
 }
 
-/** Refreshes LRU recency when a chat with a saved panel is visited and evicts
- *  inline base64 attachment payloads retained by inactive chats. */
+/** Refreshes LRU recency when a chat with a saved panel is visited. */
 export function touchChatSlotPanel(conversationId: string | undefined): void {
   if (!conversationId) return;
-  const evicted = evictInactiveDataAttachments(conversationId);
-  const existingAttachment = memoryAttachments.get(conversationId);
-  if (existingAttachment) {
-    memoryAttachments.delete(conversationId);
-    memoryAttachments.set(conversationId, existingAttachment);
-  }
   const persisted = loadPersisted();
   const existing = persisted.get(conversationId);
-  if (existing) {
-    let lastKey: string | undefined;
-    for (const key of persisted.keys()) lastKey = key;
-    if (lastKey !== conversationId) {
-      persisted.delete(conversationId);
-      persisted.set(conversationId, existing);
-      persistMap(persisted);
-    }
-  }
-  if (evicted) {
-    notify();
-  }
+  if (!existing || Array.from(persisted.keys()).pop() === conversationId) return;
+  persisted.delete(conversationId);
+  persisted.set(conversationId, existing);
+  persistMap(persisted);
 }
 
 export function getLastSelectedArtifactId(conversationId: string | undefined): string | undefined {
@@ -375,11 +371,11 @@ export function subscribeChatSlotPanels(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Tests: forget cached storage and in-memory attachments to simulate a restart. */
+/** Tests: forget cached storage and what this window remembers, as a restart does. */
 export function resetChatSlotPanelStoreForTests(): void {
   cachedRaw = undefined;
   cachedPersisted = undefined;
-  memoryAttachments.clear();
   lastArtifactIdByConversation.clear();
+  resetPanelVisitsForTests();
   notify();
 }

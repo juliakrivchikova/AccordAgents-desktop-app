@@ -202,9 +202,9 @@
 
 /* With the sidebar hidden, the toggle stands where every other view keeps
    it (past the lights, in the workspace title row), not at the edge of the
-   centered column; the title keeps clear of the lights and the toggle. */
+   centered column; the title keeps clear of the lights, the toggle and the arrows. */
 .app-shell-root[data-platform="mac"][data-sidebar-collapsed="true"] .settings-view-head {
-  padding-left: max(0px, calc(var(--app-traffic-light-inset) + 36px - 24px - max(0px, (100vw - 1280px) / 2)));
+  padding-left: max(0px, calc(var(--app-traffic-light-inset) + 96px - 24px - max(0px, (100vw - 1280px) / 2)));
 }
 
 .app-shell-root[data-platform="mac"][data-sidebar-collapsed="true"] .settings-view-sidebar-toggle {

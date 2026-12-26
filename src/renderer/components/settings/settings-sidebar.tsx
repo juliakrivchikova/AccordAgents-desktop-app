@@ -4,7 +4,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
-import { SidebarToggleButton } from "../shell/sidebar-toggle-button";
+import { TitleRowControls } from "../shell/title-row-controls";
 import type { SettingsSection } from "./settings-view";
 import { SETTINGS_STATUS_POLL_MS, useMachinesAttention } from "../../app/use-machines-attention";
 
@@ -41,7 +41,7 @@ export function SettingsSidebar(props: {
       <div data-shell="sidebar-brand" data-titlebar className="app-titlebar-row sidebar-brand-row">
         {/* No name by the lights: the toggle sits where the collapsed
             sidebar keeps it, so it never moves (the User, 2026-11-22). */}
-        {props.onToggleSidebar && <SidebarToggleButton expanded onToggle={props.onToggleSidebar} />}
+        {props.onToggleSidebar && <TitleRowControls sidebarExpanded onToggleSidebar={props.onToggleSidebar} />}
       </div>
 
       <div className="px-2 pt-1">

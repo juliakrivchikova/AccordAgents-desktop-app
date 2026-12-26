@@ -124,6 +124,7 @@ function rightPanelElement(panel: ChatRightPanel, calls: string[], latest?: Dock
       sessions={{ memberRows: { current: [], previous: [] } } as unknown as ChatSessionsView}
       latestAccord={latest}
       onOpenAccord={(id) => calls.push(`open-accord:${id}`)}
+      onBack={() => calls.push("back")}
       accordNeedsAgent={chat.accordNeedsAgent}
       conversation={chat.conversation ?? { id: "chat-1", messages: [] } as unknown as Conversation}
       participants={chat.participants ?? PARTICIPANTS}
@@ -138,7 +139,7 @@ function rightPanelElement(panel: ChatRightPanel, calls: string[], latest?: Dock
   );
 }
 
-test("the Accord in the right panel is the whole card, members by provider logo; Back goes to the members, the cross closes the panel", () => {
+test("the Accord in the right panel is the whole card, members by provider logo; it has the panel's Back, the cross closes the panel", () => {
   const calls: string[] = [];
   const latest = accord();
   const panel = renderIn(true, rightPanelElement({ kind: "accord", launchId: "launch-1" }, calls, latest));
@@ -152,9 +153,9 @@ test("the Accord in the right panel is the whole card, members by provider logo;
     [["@main", MAIN.kind], ["@drew", DREW.kind], ["@main", MAIN.kind], ["@drew", DREW.kind]],
     "drafts and signatures: each member by its provider's logo"
   );
-  act(() => panel.root.find(byTestId("chat-accord-panel-back")).props.onClick({ defaultPrevented: false, preventDefault: noop }));
+  act(() => panel.root.find(byTestId("panel-back")).props.onClick({ defaultPrevented: false, preventDefault: noop }));
   act(() => panel.root.find((node) => node.props?.label === "Close Accord" && typeof node.props.onClick === "function").props.onClick());
-  assert.deepEqual(calls, ["members", "close"]);
+  assert.deepEqual(calls, ["back", "close"]);
   panel.unmount();
 
   const missing = renderIn(true, rightPanelElement({ kind: "accord", launchId: "launch-old" }, calls, latest));

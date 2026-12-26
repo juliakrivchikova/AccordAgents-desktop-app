@@ -6,6 +6,8 @@ import type { ConversationActions } from "./use-conversation-actions";
 export interface AppNavigation {
   showView: (view: RailView) => void;
   openSettingsSection: (section: SettingsSection) => void;
+  /** Settings as they were left: the sidebar stays as the User has it now. */
+  returnToSettings: (section: SettingsSection) => void;
   returnToChats: () => void;
   openChat: (conversationId: string) => void;
   openChatMessage: (match: Pick<ChatSearchMessageMatch, "conversationId" | "messageId" | "threadRootId">) => void;
@@ -45,6 +47,11 @@ export function useAppNavigation(state: NavigationState, actions: NavigationActi
     openSettingsSection: (section) => {
       state.setActiveSettingsSection(section);
       showView("settings");
+    },
+    returnToSettings: (section) => {
+      actions.clearChatMessageFocus();
+      state.setActiveSettingsSection(section);
+      state.setRailView("settings");
     },
     returnToChats: () => {
       showView("chats");

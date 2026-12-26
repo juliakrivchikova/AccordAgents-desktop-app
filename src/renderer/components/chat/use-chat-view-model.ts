@@ -13,6 +13,7 @@ import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
 import { useDockedAccord } from "./use-accord-progress";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "../../../shared/artifacts";
 import { useChatSidePanel } from "./chat-side-panel";
+import { useChatPanelBack } from "./use-chat-panel-back";
 
 import { useChatConversationViewport } from "./use-chat-conversation-viewport";
 import { useChatActivityDisclosure } from "./use-chat-activity-disclosure";
@@ -38,6 +39,7 @@ import type { AgentRunProgress } from "../../../shared/types";
 import { conversationRelevantRunIds } from "../../app/conversation-helpers";
 import { useChatThinkingRows } from "../../app/progress-store";
 import { useReplyCardPlacement } from "./chat-reply-cards";
+import { usePictureViewer } from "../files/use-picture-viewer";
 
 const NO_CLOSED_ACCORDS: readonly string[] = [];
 const NO_THREADS = new Map<string, ChatThreadSummary>();
@@ -175,7 +177,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   const { docked: dockedAccord, latest: latestAccord, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants,
     props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS);
   const rightPanel = useChatRightPanel(props.conversation.id);
-  const { selectedThreadRootId, selectThread: setSelectedThreadRootId, restoreThread } = rightPanel;
+  const { selectedThreadRootId, selectThread: setSelectedThreadRootId } = rightPanel;
   // A thread's unsent draft, kept across chat switches and app restarts.
   const threadTextKey = (rootId: string): string => draftKey("text", threadDraftKey(props.conversation.id, rootId));
   const [selectedThreadDraft, setSelectedThreadDraft] = useStoredDraft<string>(
@@ -198,14 +200,16 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   // Read when used, after the viewport below exists.
   const viewportRootRef = useRef<React.RefObject<HTMLDivElement> | undefined>(undefined);
   const chatRoot = useCallback((): HTMLElement | null => viewportRootRef.current?.current ?? null, []);
-  const sidePanel = useChatSidePanel({ artifacts, root: chatRoot, selectThread: setSelectedThreadRootId, restoreThread });
+  const panelBack = useChatPanelBack({ conversationId: props.conversation.id, inSessions: Boolean(sessions), root: chatRoot, rightPanel, artifacts });
+  const sidePanel = useChatSidePanel({ artifacts });
+  const pictureViewer = usePictureViewer(props.conversation.id);
   const localFileOpen = useChatLocalFileOpen({
     conversationId: props.conversation.id,
     repoFileOpenAction: props.settings.repoFileOpenAction,
     openInPanel: sidePanel.openInPanel,
     beginFileAttachmentOpen: sidePanel.attachmentContext.beginFileAttachmentOpen,
     openFileAttachmentInPanel: sidePanel.attachmentContext.openFileAttachment,
-    openImageAttachmentInPanel: sidePanel.attachmentContext.openAttachment
+    pictures: pictureViewer
   });
   const attachmentPanelContext = useMemo(() => ({
     ...sidePanel.attachmentContext,
@@ -309,17 +313,16 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     participantsById,
     artifactsOpen: artifacts.panelOpen,
     closeArtifacts: artifacts.closePanel,
+    leaveArtifacts: artifacts.leavePanel,
     accordOpen: Boolean(dockedAccord),
     hasOlderMessages: props.hasOlderMessages
   });
   // Accord needs one more agent (accordLaunch): the side panel opens on its
   // Agents list with Add open, in the place of any file or artifact there.
-  const openAgentsRef = useRef({ closeArtifacts: artifacts.closePanel, openAgentsToAdd: rightPanel.openAgentsToAdd });
-  openAgentsRef.current = { closeArtifacts: artifacts.closePanel, openAgentsToAdd: rightPanel.openAgentsToAdd };
   const openAgentsToAdd = useCallback((): void => {
-    openAgentsRef.current.closeArtifacts();
-    openAgentsRef.current.openAgentsToAdd();
-  }, []);
+    artifacts.leavePanel();
+    rightPanel.openAgentsToAdd();
+  }, [artifacts.leavePanel, rightPanel.openAgentsToAdd]);
   // The names the app's own words use in the sessions view, the same object
   // while no name changes (rows that read them are not drawn again per token).
   const sessionsNames = useStableSessionsViewNames(sessionsChrome.links);
@@ -377,7 +380,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts, artifactNoteProgress,
     dockedAccord, latestAccord, accordLines, rightPanel, selectedThreadRootId, setSelectedThreadRootId,
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
-    chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
+    chatMessageActions, chatRoot, panelBack, sidePanel, pictureViewer, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
     sideFiles, sideLatestChanges, sidePullRequests, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
     sessionsNames, headerState, mainSendNow, queuedRows, queueEdits, viewport

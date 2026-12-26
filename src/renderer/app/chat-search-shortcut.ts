@@ -4,7 +4,7 @@ import { pressesLetter } from "../lib/pressed-letter";
 
 export type ShortcutKeyEvent = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
-const OPEN_DIALOG_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+export const OPEN_DIALOG_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
 
 export function chatSearchShortcutLabel(mac = isMacPlatform()): string {
   return mac ? "⌘K" : "Ctrl K";

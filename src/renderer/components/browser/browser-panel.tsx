@@ -4,8 +4,10 @@ import { Button } from "@/components/ui/button";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { cn } from "@/lib/utils";
 import { isLocalHost, type BrowserDevServers, type BrowserTabState } from "../../../shared/browser";
+import type { NavigationStep } from "../../app/navigation-history";
+import { navigationShortcutStep } from "../../app/navigation-shortcut";
 import { isMacPlatform } from "../../lib/platform";
-import { PanelFrame } from "../files/file-panel";
+import { PanelFrame, type PanelBackAction } from "../files/file-panel";
 import type { SharedSidePanelResize } from "../primitives";
 import { browserCommand } from "./browser-commands";
 import { BrowserTabStrip } from "./browser-tab-strip";
@@ -35,7 +37,14 @@ const ProblemPage = ({ conversationId, tab, servers }: { conversationId: string;
 );
 
 /** The browser's own shortcuts while the keyboard is in the panel around the page. */
-function panelShortcut(event: ReactKeyboardEvent, act: { address: () => void; newTab: () => void; closeTab: () => void; reload: () => void; pick: () => void }): void {
+function panelShortcut(event: ReactKeyboardEvent, act: { address: () => void; newTab: () => void; closeTab: () => void; reload: () => void; pick: () => void; history: (step: NavigationStep) => void }): void {
+  // Back and Forward are the page's here, as they are with the keyboard in the page.
+  const step = navigationShortcutStep(event);
+  if (step) {
+    event.preventDefault();
+    act.history(step);
+    return;
+  }
   const command = isMacPlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (!command || event.altKey) return;
   const action = event.shiftKey
@@ -48,12 +57,13 @@ function panelShortcut(event: ReactKeyboardEvent, act: { address: () => void; ne
 
 interface BrowserPanelProps {
   conversationId: string;
+  back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
   onClose: () => void;
 }
 
 /** The chat's browser in the side panel. The page itself is a native view the main process draws over the slot. */
-export const BrowserPanel = ({ conversationId, sharedResize, onClose }: BrowserPanelProps): JSX.Element => {
+export const BrowserPanel = ({ conversationId, back, sharedResize, onClose }: BrowserPanelProps): JSX.Element => {
   const state = useBrowserTabs(conversationId);
   const servers = useDevServers(conversationId);
   const [picking, setPicking] = useState(false);
@@ -84,6 +94,7 @@ export const BrowserPanel = ({ conversationId, sharedResize, onClose }: BrowserP
       title="Browser"
       header={<BrowserTabStrip conversationId={conversationId} tabs={state?.tabs ?? []} activeTabId={state?.activeTabId} onNewTab={() => void newTab()} />}
       closeLabel="Close browser"
+      back={back}
       sharedResize={sharedResize}
       onClose={onClose}
       onKeyDown={(event) => panelShortcut(event, {
@@ -91,7 +102,8 @@ export const BrowserPanel = ({ conversationId, sharedResize, onClose }: BrowserP
         newTab: () => void newTab(),
         closeTab: () => { if (tab) void browserCommand(conversationId, { type: "close-tab", tabId: tab.id }); },
         reload: () => void browserCommand(conversationId, { type: "reload" }),
-        pick: () => void browserCommand(conversationId, { type: "pick-element" })
+        pick: () => void browserCommand(conversationId, { type: "pick-element" }),
+        history: (step) => void browserCommand(conversationId, { type: step < 0 ? "back" : "forward" })
       })}
     >
       <div className="flex min-h-0 flex-1 flex-col" data-testid="browser-panel">

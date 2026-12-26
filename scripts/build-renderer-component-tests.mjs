@@ -149,6 +149,7 @@ await build({
     "renderer/components/shell/sidebar-fork.test.tsx",
     "renderer/components/chat/chat-message-fork.test.tsx",
     "renderer/app/use-app-navigation.test.ts",
+    "renderer/app/navigation-history.test.ts",
     "renderer/app/running-participant-target.test.ts",
     "renderer/app/conversation-summaries.test.ts",
     "renderer/app/conversation-message-actions.test.ts",

@@ -137,7 +137,7 @@ test("ArtifactsPanel keeps create form open under React 18 StrictMode createRoot
     });
     assert.ok(container.querySelector("input"), "create form input stays mounted after StrictMode double-effect replay");
     assert.ok(container.querySelector("textarea"), "create form textarea stays mounted after StrictMode replay");
-    const backBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Back to side panel"]');
+    const backBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Back"]');
     assert.ok(backBtn, "Back button is rendered");
     domAct(() => { backBtn!.click(); });
     assert.equal(backCalls, 1);
@@ -148,7 +148,7 @@ test("ArtifactsPanel keeps create form open under React 18 StrictMode createRoot
   }
 });
 
-test("useArtifacts openCreateArtifact triggers createRequest and openAttachment drops stale tokens", async () => {
+test("useArtifacts openCreateArtifact triggers createRequest and openFile drops stale tokens", async () => {
   resetChatSlotPanelStoreForTests();
   const host = window as unknown as { consensus: unknown };
   const prevBridge = host.consensus;
@@ -174,27 +174,15 @@ test("useArtifacts openCreateArtifact triggers createRequest and openAttachment 
     const token1 = latest!.beginFileOpen();
     const token2 = latest!.beginFileOpen();
     act(() => {
-      latest!.openAttachment({
-        attachmentId: "img-2",
-        filename: "two.png",
-        dataUrl: "data:image/png;base64,Mg==",
-        conversationId: "chat-1",
-        requestToken: token2
-      });
+      latest!.openFile({ path: "/tmp/two.md", conversationId: "chat-1", requestToken: token2 });
     });
-    assert.equal(latest!.fileTarget?.kind === "attachment" ? latest!.fileTarget.attachmentId : undefined, "img-2");
+    assert.equal(latest!.fileTarget?.kind === "file" ? latest!.fileTarget.path : undefined, "/tmp/two.md");
     assert.equal(latest!.createRequest, undefined);
 
     act(() => {
-      latest!.openAttachment({
-        attachmentId: "img-1",
-        filename: "one.png",
-        dataUrl: "data:image/png;base64,MQ==",
-        conversationId: "chat-1",
-        requestToken: token1
-      });
+      latest!.openFile({ path: "/tmp/one.md", conversationId: "chat-1", requestToken: token1 });
     });
-    assert.equal(latest!.fileTarget?.kind === "attachment" ? latest!.fileTarget.attachmentId : undefined, "img-2");
+    assert.equal(latest!.fileTarget?.kind === "file" ? latest!.fileTarget.path : undefined, "/tmp/two.md");
   } finally {
     if (renderer) act(() => renderer!.unmount());
     resetChatSlotPanelStoreForTests();
@@ -214,7 +202,8 @@ test("useChatSessionsChrome treats open artifacts/files as side panel open and c
       rightPanel,
       participantsById: new Map(),
       artifactsOpen,
-      closeArtifacts: () => { closedArtifacts += 1; }
+      closeArtifacts: () => { closedArtifacts += 1; },
+      leaveArtifacts: noop
     });
     latestHeader = chrome.header;
     return null;
