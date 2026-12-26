@@ -317,7 +317,7 @@ export function spokenAlert(requester: string, chatTitle: string | undefined, me
 
 /** With a server Twilio can reach: 1 confirms, 2 repeats. */
 export function keypadTwiml(spoken: string, actionUrl: string): string {
-  const prompt = "Press 1 if you got it. Press 2 to hear it again.";
+  const prompt = "Press 1 to confirm. Press 2 to hear it again.";
   return `<?xml version="1.0" encoding="UTF-8"?><Response>` +
     `<Gather numDigits="1" timeout="8" method="POST" action="${xmlEscape(actionUrl)}">${say(spoken)}<Say voice="Polly.Joanna" language="en-US">${prompt}</Say></Gather>` +
     `<Gather numDigits="1" timeout="8" method="POST" action="${xmlEscape(actionUrl)}"><Say voice="Polly.Joanna" language="en-US">${prompt}</Say></Gather>` +

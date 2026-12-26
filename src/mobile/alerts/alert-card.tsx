@@ -40,7 +40,7 @@ export const AlertState = ({ event: { urgentAlert: alert, participantLabel } }: 
         <span className="min-w-0 tabular-nums">{lead}{countdown?.text}{tail}</span>
       </p>
       {detail && <p className="mt-1 text-note text-ui-text-2 wrap-anywhere keyboard:hidden">{wordsIn(names, detail)}</p>}
-      {action === "set-up" && <p className="mt-1 text-note text-ui-text-2">Set up alerts on your computer: Settings → Alerts.</p>}
+      {action === "set-up" && <p className="mt-1 text-note text-ui-text-2">Set up alerts on the computer: Settings → Alerts.</p>}
     </div>
   );
 };

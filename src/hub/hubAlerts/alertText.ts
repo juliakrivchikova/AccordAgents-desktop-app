@@ -11,17 +11,17 @@ export function telegramText(record: Pick<AlertRecord, "view" | "requester" | "c
   const calls = view.calls.length;
   let footer = "";
   if (done) {
-    footer = view.ackSource === "telegram" ? "You pressed Got it."
+    footer = view.ackSource === "telegram" ? "Got it pressed here."
       : view.ackSource === "app" ? "Closed in the app."
-      : view.callMode === "keypad" ? "You pressed 1 on the call." : "You answered the call.";
+      : view.callMode === "keypad" ? "1 pressed on the call." : "The call was answered.";
   } else if (view.state === "waiting" && view.phone) {
-    footer = `I'll call you in ${settings.waitMinutes} min unless you press Got it.`;
+    footer = `A call follows in ${settings.waitMinutes} min unless Got it is pressed.`;
   } else if (view.state === "calling") {
     footer = view.callAt
       ? `📞 No answer. Calling again in a few minutes (call ${calls + 1} of ${URGENT_ALERT_CALL_ATTEMPTS}). Press Got it to stop.`
-      : `📞 Calling you now (call ${calls} of ${URGENT_ALERT_CALL_ATTEMPTS}). Press Got it to stop.`;
+      : `📞 Calling now (call ${calls} of ${URGENT_ALERT_CALL_ATTEMPTS}). Press Got it to stop.`;
   } else if (view.state === "unanswered") {
-    footer = `📞 Called you ${calls} times with no answer. Press Got it when you see this.`;
+    footer = `📞 Called ${calls} times with no answer. Press Got it to close the alert.`;
   }
   return `${head}\n\n${record.text}${footer ? `\n\n${footer}` : ""}`;
 }

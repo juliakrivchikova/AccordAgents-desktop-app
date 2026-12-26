@@ -15,7 +15,7 @@ const main = (status: ReturnType<typeof urgentAlertStatus>) => `${status.lead}${
 
 test("while it waits, the band says when the phone rings and offers Got it", () => {
   const waiting = urgentAlertStatus({ ...base, telegram: sent, callAt: "2026-11-12T18:57:00.000Z" }, "@taylor", now);
-  assert.equal(main(waiting), "Calling you in [4:00]");
+  assert.equal(main(waiting), "Calling in [4:00]");
   assert.equal(waiting.countdown?.to, "2026-11-12T18:57:00.000Z");
   assert.equal(waiting.detail, "Sent to Telegram. Got it here or there stops the call.");
   assert.deepEqual([waiting.tone, waiting.icon, waiting.action], ["now", "clock", "got-it"]);
@@ -27,7 +27,7 @@ test("while it waits, the band says when the phone rings and offers Got it", () 
   assert.equal(due.countdown, undefined);
 
   const ringing = urgentAlertStatus({ ...base, state: "calling", calls: [{ attempt: 1, startedAt: "2026-11-12T18:57:00.000Z", status: "ringing" }] }, "@taylor", now);
-  assert.equal(main(ringing), "Calling you now (call 1 of 3)");
+  assert.equal(main(ringing), "Calling now (call 1 of 3)");
   assert.equal(ringing.detail, "Answer and press 1, or press Got it here.");
   assert.equal(ringing.icon, "ringing");
   const answerMode = urgentAlertStatus({ ...base, state: "calling", callMode: "answer", calls: [{ attempt: 1, startedAt: "x", status: "in-progress" }] }, "@taylor", now);
@@ -56,7 +56,7 @@ test("nobody answering is the worst news and still takes Got it", () => {
   assert.equal(mixed.detail, `Call 1 at ${at(times[0])}: no answer. Call 2 at ${at(times[1])}: busy. Call 3 at ${at(times[2])}: 1 wasn't pressed.`);
 
   const refused = urgentAlertStatus({ ...base, state: "unanswered", calls: [1, 2, 3].map((attempt) => call(attempt, times[attempt - 1], "failed", { error: "The number is unverified." })) }, "@taylor", now);
-  assert.equal(main(refused), "Couldn't call you, no more calls");
+  assert.equal(main(refused), "The calls didn't go through, no more calls");
   assert.match(refused.detail ?? "", /couldn't place it \(The number is unverified\.\)\.$/);
 });
 
@@ -64,22 +64,22 @@ test("after Got it the band says who reacted where, and the folded line says how
   const acked = "2026-11-12T18:59:00.000Z";
   assert.doesNotMatch(at(acked), /[ap]\.?\s?m/i, "24 hours, as every time in the app");
   const telegram = { ...base, state: "acknowledged" as const, ackSource: "telegram" as const, ackedAt: acked, telegram: sent };
-  assert.equal(main(urgentAlertStatus(telegram, "@taylor", now)), `Got it, you pressed it in Telegram at ${at(acked)}`);
+  assert.equal(main(urgentAlertStatus(telegram, "@taylor", now)), `Got it, pressed in Telegram at ${at(acked)}`);
   assert.equal(urgentAlertStatus(telegram, "@taylor", now).detail, "Sent to Telegram. No call was made.");
   assert.deepEqual(urgentAlertOutcome(telegram), { text: `Got it in Telegram ${at(acked)}`, short: `Got it ${at(acked)}`, done: true });
 
   const pressed = { ...base, state: "acknowledged" as const, ackSource: "call" as const, ackedAt: acked, telegram: sent,
     calls: [call(1, "2026-11-12T18:55:00.000Z", "no-answer"), call(2, "2026-11-12T18:58:00.000Z", "completed")] };
   const pressedStatus = urgentAlertStatus(pressed, "@taylor", now);
-  assert.equal(main(pressedStatus), `Got it, you pressed 1 on call 2 at ${at(acked)}`);
+  assert.equal(main(pressedStatus), `Got it, 1 pressed on call 2 at ${at(acked)}`);
   assert.equal(pressedStatus.detail, `Sent to Telegram. Call 1 at ${at("2026-11-12T18:55:00.000Z")}: no answer.`, "the call she answered is not history");
   assert.deepEqual([pressedStatus.tone, pressedStatus.icon, pressedStatus.action], ["done", "check", undefined]);
   assert.equal(urgentAlertOutcome(pressed).text, `Got it on the call ${at(acked)}`);
   assert.equal(urgentAlertOutcome({ ...pressed, callMode: "answer" }).text, `Answered the call ${at(acked)}`);
-  assert.equal(main(urgentAlertStatus({ ...pressed, callMode: "answer" }, "@taylor", now)), `Got it, you answered call 2 at ${at(acked)}`);
+  assert.equal(main(urgentAlertStatus({ ...pressed, callMode: "answer" }, "@taylor", now)), `Got it, call 2 answered at ${at(acked)}`);
 
   const app = { ...base, state: "acknowledged" as const, ackSource: "app" as const, ackedAt: acked, calls: [call(1, "2026-11-12T18:57:00.000Z", "canceled")] };
-  assert.equal(main(urgentAlertStatus(app, "@taylor", now)), `Got it, you pressed it in the app at ${at(acked)}`);
+  assert.equal(main(urgentAlertStatus(app, "@taylor", now)), `Got it, pressed in the app at ${at(acked)}`);
   assert.equal(urgentAlertStatus(app, "@taylor", now).detail, `Call 1 at ${at("2026-11-12T18:57:00.000Z")}: stopped.`);
   assert.equal(urgentAlertOutcome(app).text, `Got it in the app ${at(acked)}`);
   assert.equal(urgentAlertAwaitsGotIt(app), false);
@@ -87,7 +87,7 @@ test("after Got it the band says who reacted where, and the folded line says how
 
 test("an alert that never left the app says so and offers to set alerts up", () => {
   const unset = urgentAlertStatus({ ...base, state: "not_set_up", phone: false }, "@taylor", now);
-  assert.deepEqual([unset.lead, unset.detail, unset.tone, unset.action], ["Not sent outside the app", "Alerts aren't set up, so @taylor could reach you only here.", "off", "set-up"]);
+  assert.deepEqual([unset.lead, unset.detail, unset.tone, unset.action], ["Not sent outside the app", "Alerts aren't set up, so the alert from @taylor shows only here.", "off", "set-up"]);
   assert.deepEqual(urgentAlertOutcome({ ...base, state: "not_set_up" }), { text: "Not sent outside the app", short: "Not sent", done: false });
   const failed = urgentAlertStatus({ ...base, state: "failed", phone: false, telegram: { error: "Forbidden: bot was blocked by the user" } }, "@taylor", now);
   assert.equal(failed.detail, "Telegram didn't take it (Forbidden: bot was blocked by the user) and no phone is connected.");
@@ -117,14 +117,14 @@ test("a card the server could not take says why, offers Got it, and after Got it
   const unreachable: UrgentAlertView = { ...base, id: "unsent-1", state: "unsent", phone: false, callMode: "answer", unsent: { reason: "unreachable", retrying: true } };
   const waiting = urgentAlertStatus(unreachable, "@taylor", now);
   assert.deepEqual([waiting.lead, waiting.tone, waiting.action], ["Not sent outside the app", "off", "got-it"]);
-  assert.equal(waiting.detail, "Your server couldn't be reached, so @taylor could reach you only here. It goes out once your server takes it, unless you press Got it.");
+  assert.equal(waiting.detail, "The server couldn't be reached, so the alert from @taylor shows only here. It goes out once the server takes it, unless Got it is pressed.");
   assert.equal(urgentAlertAwaitsGotIt(unreachable), true);
   const refused = urgentAlertStatus({ ...unreachable, unsent: { reason: "refused", message: "This member is not in the chat.", retrying: false } }, "@taylor", now);
-  assert.equal(refused.detail, "Your server didn't take it (This member is not in the chat), so @taylor could reach you only here.");
+  assert.equal(refused.detail, "The server didn't take it (This member is not in the chat), so the alert from @taylor shows only here.");
   assert.equal(refused.action, "got-it");
   const seen = urgentAlertStatus({ ...unreachable, state: "acknowledged", ackSource: "app", ackedAt: "2026-11-12T18:53:00.000Z", closedAt: "2026-11-12T18:53:00.000Z",
     unsent: { reason: "unreachable", retrying: false } }, "@taylor", now);
-  assert.equal(seen.lead, `Got it, you pressed it in the app at ${at("2026-11-12T18:53:00.000Z")}`);
+  assert.equal(seen.lead, `Got it, pressed in the app at ${at("2026-11-12T18:53:00.000Z")}`);
   assert.equal(seen.detail, "Not sent outside the app.");
   assert.equal(seen.action, undefined);
 });
@@ -138,7 +138,7 @@ test("the edges: no channel at all, one unanswered call, calls that never rang, 
 
   // Twilio reported them failed without saying why: they never rang either.
   const failed = urgentAlertStatus({ ...base, state: "unanswered", calls: [1, 2, 3].map((attempt) => call(attempt, "2026-11-12T18:57:00.000Z", "failed")) }, "@taylor", now);
-  assert.equal(failed.lead, "Couldn't call you, no more calls");
+  assert.equal(failed.lead, "The calls didn't go through, no more calls");
   assert.match(failed.detail ?? "", /: didn't go through\.$/);
   // Only the calls that got through count as unanswered.
   const some = urgentAlertStatus({ ...base, state: "unanswered", calls: [call(1, "2026-11-12T18:57:00.000Z", "no-answer"), call(2, "2026-11-12T19:00:00.000Z", "failed"), call(3, "2026-11-12T19:03:00.000Z", "no-answer")] }, "@taylor", now);

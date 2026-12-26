@@ -26,8 +26,8 @@ header variant 5A): the red header whatever the state; until she presses
 Got it (in the app, in Telegram, on the call), its border, bell, status line
 and folded line are red whatever its state, one that never left the app
 included (closed or not), since then the card is all she gets (the User, 2026-11-27; `urgentAlertAlarming`, the desktop and the phone); the member and the
-time; the message; one status band that says what happens now ("Calling you
-in 0:49", "Calling you now · call 1 of 3", "Nobody answered 3 calls · no more
+time; the message; one status band that says what happens now ("Calling
+in 0:49", "Calling now · call 1 of 3", "Nobody answered 3 calls · no more
 calls", "Got it · …", "Not sent outside the app") with what happened before
 in one grey line. While the alert waits for her (waiting, calling, nobody
 answered) the band has Got it and the header has no cross. The wording is

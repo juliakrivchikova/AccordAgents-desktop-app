@@ -315,14 +315,14 @@ test("Telegram connects by Start and the test button; an alert's Got it ends it 
   const message = await until(() => h.world.sent.find((item) => item.buttons.includes(`ack:${alertId}`)), "the alert in Telegram");
   assert.equal(message.chatId, USER_CHAT);
   assert.match(message.text, /Urgent alert · @taylor · Deploy monitoring/);
-  assert.match(message.text, /I'll call you in 1 min unless you press Got it/);
+  assert.match(message.text, /A call follows in 1 min unless Got it is pressed/);
   const waiting = await until(async () => (await stateOf(h, alertId))?.telegram?.sentAt ? stateOf(h, alertId) : undefined, "the card to say sent");
   assert.ok(waiting.callAt);
   h.world.press(`ack:${alertId}`, message.messageId);
   const done = await until(async () => { const view = await stateOf(h, alertId); return view?.state === "acknowledged" ? view : undefined; }, "Got it");
   assert.equal(done.ackSource, "telegram");
   assert.equal(done.callAt, undefined);
-  const edit = await until(() => h.world.edits.find((item) => item.messageId === message.messageId && /You pressed Got it/.test(item.text)), "the Telegram message to change");
+  const edit = await until(() => h.world.edits.find((item) => item.messageId === message.messageId && /Got it pressed here/.test(item.text)), "the Telegram message to change");
   assert.deepEqual(edit.buttons, []);
   // Well past the wait: no call.
   await new Promise((resolve) => setTimeout(resolve, 400));
@@ -346,7 +346,7 @@ test("with no reaction it calls three times, three minutes apart, then says nobo
   assert.match(h.world.calls[0].twiml, /<Gather numDigits="1"/);
   assert.match(h.world.calls[0].twiml, new RegExp(`${PUBLIC}/v1/alerts/twilio\\?alert=${alertId}&amp;token=`));
   assert.match(h.world.calls[0].twiml, /Production deploy failed/);
-  await until(() => h.world.edits.some((edit) => edit.text.includes("Called you 3 times")), "Telegram to say nobody answered");
+  await until(() => h.world.edits.some((edit) => edit.text.includes("Called 3 times")), "Telegram to say nobody answered");
   // Got it still ends it afterwards.
   const message = h.world.sent.find((item) => item.buttons.includes(`ack:${alertId}`))!;
   h.world.press(`ack:${alertId}`, message.messageId);

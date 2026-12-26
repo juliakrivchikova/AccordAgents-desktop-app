@@ -126,7 +126,7 @@ export class AlertSettings {
         const from = normalizePhoneNumber(String(request.from ?? ""));
         const to = normalizePhoneNumber(String(request.to ?? ""));
         if (!from) return failure("invalid_request", "Choose the number to call from.");
-        if (!to) return failure("invalid_request", "Enter your phone with the country code, like +357 99 123456.");
+        if (!to) return failure("invalid_request", "Enter the phone number with the country code, like +357 99 123456.");
         const account = await new TwilioClient(credentials.accountSid, credentials.authToken, this.deps.fetchImpl, this.deps.options.twilioBaseUrl).account()
           .catch(async (error: unknown) => {
             await this.keysRefused(error, credentials);
@@ -154,7 +154,7 @@ export class AlertSettings {
         const from = normalizePhoneNumber(String(request.from ?? ""));
         const to = normalizePhoneNumber(String(request.to ?? ""));
         if (!from) return failure("invalid_request", "Choose the number to call from.");
-        if (!to) return failure("invalid_request", "Enter your phone with the country code, like +357 99 123456.");
+        if (!to) return failure("invalid_request", "Enter the phone number with the country code, like +357 99 123456.");
         const run = await this.alerts.phoneTests.startTest({ accountSid: credentials.accountSid, authToken: credentials.authToken }, from, to);
         if (!run) return failure("invalid_request", "A test call is still ringing. Wait for it to end.");
         return { ok: true, value: { testId: run.id, test: run.result, callMode: run.mode } };

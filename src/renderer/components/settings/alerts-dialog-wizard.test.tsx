@@ -120,7 +120,7 @@ test("the phone wizard shows one step at a time, with the step's own action wher
   await click("Next");
 
   // 3 · her phone, checked against the trial's verified numbers.
-  assert.equal(currentStep(), "Your phone");
+  assert.equal(currentStep(), "Phone");
   await type("[data-testid='alerts-phone-to']", "+357 99 000222");
   assert.match(document.body.textContent ?? "", /Verified in Twilio/);
   await click("Next");
@@ -134,7 +134,7 @@ test("the phone wizard shows one step at a time, with the step's own action wher
   assert.deepEqual(dialogButtons(), ["Back", "Save anyway", "Open Trust Hub"]);
   // …and only there: the steps before are as they were.
   await click("Back");
-  assert.equal(currentStep(), "Your phone");
+  assert.equal(currentStep(), "Phone");
   assert.equal(document.querySelector("[data-testid='alerts-phone-identity']"), null);
   await click("Back");
   assert.equal(currentStep(), "Call from");
@@ -187,7 +187,7 @@ test("changing a working phone: the saved account, then a call that works and Sa
   await click("Next");
   assert.equal(currentStep(), "Test call");
   await click("Call me now");
-  assert.match(document.body.textContent ?? "", /You pressed 1 at .*\. Calls work\./);
+  assert.match(document.body.textContent ?? "", /1 pressed at .*\. Calls work\./);
   assert.deepEqual(dialogButtons(), ["Back", "Call again", "Save"]);
   await click("Save");
   const save = requests.find((request) => request.action === "phone.save");
@@ -219,9 +219,9 @@ test("a call made by answering passes, even if the page last read that calls ask
   await click("Next");
   await click("Next");
   await click("Next");
-  assert.match(document.body.textContent ?? "", /We call your phone; answer it\./, "the server's way, not the page's");
+  assert.match(document.body.textContent ?? "", /The phone rings; answer it\./, "the server's way, not the page's");
   await click("Call me now");
-  assert.match(document.body.textContent ?? "", /You answered at .*\. Calls work\./);
+  assert.match(document.body.textContent ?? "", /Answered at .*\. Calls work\./);
   assert.deepEqual(dialogButtons(), ["Back", "Call again", "Save"]);
   await act(async () => root.unmount());
   host.remove();
@@ -242,7 +242,7 @@ test("the Telegram wizard follows the server: token, Start, Got it, connected", 
   };
   const base: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad" };
   await show(base);
-  assert.equal(currentStep(), "Your bot");
+  assert.equal(currentStep(), "Bot");
   assert.deepEqual(dialogButtons(), ["Next"]);
 
   await show({ ...base, telegram: { botUsername: "svetlana_accord_bot", connected: false, step: "start", startCode: "code" } });
@@ -316,7 +316,7 @@ test("an answered test call stops passing once her server asks for 1, as the pag
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 2_500));
   });
-  assert.match(document.body.textContent ?? "", /You answered at .*, but calls now ask for 1\. Call again\?/);
+  assert.match(document.body.textContent ?? "", /Answered at .*, but calls now ask for 1\. Call again\?/);
   assert.ok(!dialogButtons().includes("Save"), `no plain Save for a test the page would call untested (have: ${dialogButtons().join(", ")})`);
   await act(async () => root.unmount());
   host.remove();
@@ -350,12 +350,12 @@ test("the page shows the status band only when something needs her, and no footn
   let shown = await show({ ...view, telegram, phone });
   assert.equal(shown.band, "");
   assert.ok(host.querySelector("[data-testid='alerts-flow']"), "the page itself is there");
-  assert.doesNotMatch(host.textContent ?? "", /Alerts will reach you|see an alert's text/);
+  assert.doesNotMatch(host.textContent ?? "", /Alerts will get through|see an alert's text/);
   await act(async () => shown.fresh.unmount());
 
   // Something needs her: the band stays, with what and why.
   shown = await show({ waitMinutes: 5, callMode: "keypad", telegram });
-  assert.match(shown.band, /Alerts reach you in Telegram only/);
+  assert.match(shown.band, /Alerts come in Telegram only/);
   await act(async () => shown.fresh.unmount());
   shown = await show({ waitMinutes: 5, callMode: "keypad" });
   assert.match(shown.band, /Alerts are off/);

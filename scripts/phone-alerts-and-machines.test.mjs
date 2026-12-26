@@ -110,7 +110,7 @@ test("ALERT-1: an urgent alert stands above the composer and counts down to the 
   assert.match(card.who, new RegExp(`^@drew, ${TIME}$`));
   assert.deepEqual(await phone.cards.inChat(), [], "it waits in one place");
   const first = await phone.urgent.read(words);
-  assert.match(first.now, /^Calling you in [12]:\d\d$/);
+  assert.match(first.now, /^Calling in [12]:\d\d$/);
   assert.deepEqual([first.gotIt, first.canClose], ["on", false], "only her Got it takes it away");
   await eventually(async () => assert.ok((await phone.urgent.read(words)).secondsLeft < first.secondsLeft, "the time left does not run"));
 
@@ -140,7 +140,7 @@ test("ALERT-1: an urgent alert stands above the composer and counts down to the 
   await phone.urgent.unfold(words);
   await eventually(async () => {
     const open = await phone.urgent.read(words);
-    assert.match(open.now, new RegExp(`^Got it, you pressed it in the app at ${TIME}$`));
+    assert.match(open.now, new RegExp(`^Got it, pressed in the app at ${TIME}$`));
     assert.match(open.more, /Sent to Telegram.*No call was made/);
   });
   await phone.urgent.close(words);
@@ -150,10 +150,10 @@ test("ALERT-1: an urgent alert stands above the composer and counts down to the 
 test("ALERT-2: when the countdown is over the alert says that her phone rings, and Got it hangs up", () => withAlerts({ waitMinutes: 0.06 }, async ({ phone, world, raise, onServer }) => {
   const words = "The disk is full";
   const alertId = await raise(words);
-  assert.match((await phone.urgent.read(words)).now, /^(Calling you in 0:0\d|Placing the call|Calling you now)/);
+  assert.match((await phone.urgent.read(words)).now, /^(Calling in 0:0\d|Placing the call|Calling now)/);
   await eventually(async () => {
     const { now, more, gotIt } = await phone.urgent.read(words);
-    assert.deepEqual([now, more, gotIt], ["Calling you now (call 1 of 3)", "Answer it, or press Got it here.", "on"]);
+    assert.deepEqual([now, more, gotIt], ["Calling now (call 1 of 3)", "Answer it, or press Got it here.", "on"]);
   });
   assert.deepEqual(world.calls.map(({ to, status }) => [to, status]), [["+35799000222", "ringing"]]);
   await phone.alerts.gotIt(words);
@@ -169,7 +169,7 @@ test("ALERT-3: an alert confirmed in Telegram stays open to be read until its cr
   world.pressInTelegram(alertId);
   await eventually(async () => {
     const { now, canClose, folded, gotIt } = await phone.urgent.read(words);
-    assert.match(now, new RegExp(`^Got it, you pressed it in Telegram at ${TIME}$`));
+    assert.match(now, new RegExp(`^Got it, pressed in Telegram at ${TIME}$`));
     assert.deepEqual([canClose, folded, gotIt], [true, false, undefined]);
   });
   assert.deepEqual([(await phone.cards.waiting()).length, (await phone.cards.inChat()).length], [0, 1]);
@@ -182,7 +182,7 @@ test("ALERT-4: an alert that could not leave the app says how to set alerts up, 
   const words = "The certificate expires today";
   const alertId = await raise(words);
   const { now, more, hint, canClose, gotIt } = await phone.urgent.read(words);
-  assert.deepEqual([now, more, hint], ["Not sent outside the app", "Alerts aren't set up, so @drew could reach you only here.", "Set up alerts on your computer: Settings → Alerts."]);
+  assert.deepEqual([now, more, hint], ["Not sent outside the app", "Alerts aren't set up, so the alert from @drew shows only here.", "Set up alerts on the computer: Settings → Alerts."]);
   assert.deepEqual([canClose, gotIt], [true, undefined], "nothing to confirm: no call comes");
 
   const reachable = gate.drop(onPath("/v3/alerts"));

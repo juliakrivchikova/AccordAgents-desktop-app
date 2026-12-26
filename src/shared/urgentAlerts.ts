@@ -93,7 +93,7 @@ export interface UrgentAlertView {
 
 /** What a device says when its server answers alerts with "no such route":
  *  a server older than urgent alerts (it has them once it updates). */
-export const URGENT_ALERT_SERVER_TOO_OLD = "Your server is older than this app and has no urgent alerts yet; it will once it updates.";
+export const URGENT_ALERT_SERVER_TOO_OLD = "The server is older than this app and has no urgent alerts yet; it will once it updates.";
 
 /** The id of a card the computer put up itself (state "unsent"); a server's
  *  alert ids are UUIDs. */
@@ -335,26 +335,26 @@ export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now
   switch (alert.state) {
     case "not_set_up":
       return { tone: "off", icon: "off", lead: "Not sent outside the app",
-        detail: `Alerts aren't set up, so ${requester} could reach you only here.`, action: "set-up" };
+        detail: `Alerts aren't set up, so the alert from ${requester} shows only here.`, action: "set-up" };
     case "failed":
       return { tone: "off", icon: "failed", lead: "Not sent outside the app",
         detail: `Telegram didn't take it${alert.telegram?.error ? ` (${alert.telegram.error})` : ""} and no phone is connected.`, action: "set-up" };
     case "unsent": {
       const why = alert.unsent?.reason === "refused"
-        ? `Your server didn't take it${alert.unsent.message ? ` (${alert.unsent.message.trim().replace(/[.\s]+$/, "")})` : ""}`
+        ? `The server didn't take it${alert.unsent.message ? ` (${alert.unsent.message.trim().replace(/[.\s]+$/, "")})` : ""}`
         : alert.unsent?.reason === "outdated"
-          ? "Your server is older than this app and takes no alerts until it updates"
-          : "Your server couldn't be reached";
+          ? "The server is older than this app and takes no alerts until it updates"
+          : "The server couldn't be reached";
       return { tone: "off", icon: "off", lead: "Not sent outside the app",
-        detail: `${why}, so ${requester} could reach you only here.${alert.unsent?.retrying
-          ? " It goes out once your server takes it, unless you press Got it." : ""}`, action: "got-it" };
+        detail: `${why}, so the alert from ${requester} shows only here.${alert.unsent?.retrying
+          ? " It goes out once the server takes it, unless Got it is pressed." : ""}`, action: "got-it" };
     }
     case "acknowledged": {
       const at = urgentAlertClock(alert.ackedAt);
-      const by = alert.ackSource === "telegram" ? "you pressed it in Telegram"
-        : alert.ackSource === "app" ? "you pressed it in the app"
-        : alert.callMode === "keypad" ? `you pressed 1 on call ${Math.max(calls.length, 1)}`
-        : `you answered call ${Math.max(calls.length, 1)}`;
+      const by = alert.ackSource === "telegram" ? "pressed in Telegram"
+        : alert.ackSource === "app" ? "pressed in the app"
+        : alert.callMode === "keypad" ? `1 pressed on call ${Math.max(calls.length, 1)}`
+        : `call ${Math.max(calls.length, 1)} answered`;
       // The call she answered is the Got it itself, not history.
       const before = alert.ackSource === "call" ? calls.slice(0, -1) : calls;
       const history = [...historyParts(alert, before)];
@@ -365,7 +365,7 @@ export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now
     case "unanswered": {
       // A call Twilio refused or reported failed never got through.
       const through = calls.filter((call) => !call.error && call.status !== "failed").length;
-      const lead = through === 0 ? "Couldn't call you, no more calls"
+      const lead = through === 0 ? "The calls didn't go through, no more calls"
         : `Nobody answered ${through === 1 ? "the call" : `${through} calls`}, no more calls`;
       return { tone: "bad", icon: "missed", lead, detail: joined(historyParts(alert, calls)), action: "got-it" };
     }
@@ -382,7 +382,7 @@ export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now
   if (!ringing && Number.isFinite(due) && due > now) {
     const countdown = { to: alert.callAt as string, text: urgentAlertCountdown(due - now) };
     if (calls.length === 0) {
-      return { tone: "now", icon: "clock", lead: "Calling you in ", countdown,
+      return { tone: "now", icon: "clock", lead: "Calling in ", countdown,
         detail: telegramSent ? "Sent to Telegram. Got it here or there stops the call."
           : alert.telegram?.error ? "Telegram didn't take it. Got it here stops the call."
           : "Got it here stops the call.", action: "got-it" };
@@ -392,7 +392,7 @@ export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now
   }
   const press = alert.callMode === "keypad" ? "Answer and press 1, or press Got it here." : "Answer it, or press Got it here.";
   if (ringing) {
-    return { tone: "now", icon: "ringing", lead: `Calling you now (call ${Math.min(ringing.attempt, URGENT_ALERT_CALL_ATTEMPTS)} of ${URGENT_ALERT_CALL_ATTEMPTS})`,
+    return { tone: "now", icon: "ringing", lead: `Calling now (call ${Math.min(ringing.attempt, URGENT_ALERT_CALL_ATTEMPTS)} of ${URGENT_ALERT_CALL_ATTEMPTS})`,
       detail: press, action: "got-it" };
   }
   if (alert.phone) {
