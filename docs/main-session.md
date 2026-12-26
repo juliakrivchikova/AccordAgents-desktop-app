@@ -43,8 +43,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   member with the context; a member's report is not proof. Desktop's rule that
   a session merges other sessions' branches only on the user's word is left
   out of the role (the User, 2026-12-03). What a member can use (a browser,
-  a tool, an MCP server): `tools` in `app_chat_get_participant_activity`
-  lists what its CLI reported, with each server's `status` (connected/ready
+  a tool, an MCP server): `tools` in `app_chat_get_participant_activity`,
+  asked with the member named, lists what its CLI reported, with each server's `status` (connected/ready
   means available, failed/needs-auth is not ready); what it does
   not list proves nothing (a Codex member reaches Chrome through its
   `node_repl` server, whose tool is named `js`, only where ChatGPT.app set

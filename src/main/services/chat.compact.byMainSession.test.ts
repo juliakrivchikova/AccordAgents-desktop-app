@@ -96,14 +96,20 @@ test("the activity tool says when each member last worked and how full its conte
   assert.equal(main.context, null);
 });
 
-test("the activity tool gives only the members it is asked about, the chat's counts still the whole chat's", async () => {
+test("the activity tool gives only the members it is asked about, the chat's counts still the whole chat's; a long last message comes by its start", async () => {
   const { main, worker, conversation } = chat();
+  const long = conversation.messages.filter((message) => message.participantId === worker.id).at(-1)!;
+  long.content = "The whole report. ".repeat(500);
   const { service } = testService({ conversation, compactSession: async () => ({}) });
   const one = await service.describeChatParticipantActivityForTool(actorOf(main), { participants: ["@Worker"] });
   assert.deepEqual(one.participants.map((entry) => entry.participantId), [worker.id]);
   assert.equal(Object.values(one.statusCounts).reduce((sum, count) => sum + count, 0), 2);
   const all = await service.describeChatParticipantActivityForTool(actorOf(main), {});
   assert.equal(all.participants.length, 2);
+  const last = all.participants.find((entry) => entry.participantId === worker.id)!.lastFinishedMessage!;
+  assert.deepEqual([last.messageId, last.contentChars, last.content.length <= 500, last.content.startsWith("The whole report.")], [long.id, 9_000, true, true]);
+  // What a member's CLI can use is a long list: only of the members asked about.
+  assert.deepEqual([one.participants, all.participants].map((entries) => entries.every((entry) => "tools" in entry)), [true, false]);
 });
 
 test("the main session compacts an idle member on this computer: its CLI gets the instructions, the line names who asked and what it kept", async () => {

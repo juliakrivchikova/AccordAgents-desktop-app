@@ -13,7 +13,7 @@ import type { MachineSettingsDocument } from "../../shared/machineLink";
 import type { MemberPlace } from "../../shared/subagentReadiness";
 import type {
   AgentContextUsage, AddChatParticipantRequest, ChatAttachment, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatMessage, ChatParticipant,
-  ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
+  ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
   ChatProviderKind, ChatRosterAvailableOptions, CompactChatParticipantRequest, RestartChatParticipantRequest, Conversation,
   ConversationSummary, ConversationUpdate, ChatPromptSuggestion, ChatPromptSuggestionsUpdate, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, ChatFeedPicture, ListChatAttachmentsRequest, ListChatAttachmentsResult, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, RenameChatConversationRequest,
@@ -43,6 +43,7 @@ import type { ParticipantMoveApplied } from "./chat/members/chatMembers";
 import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
 import type { ServerChat } from "./chat/server/serverChat";
+import type { ChatParticipantActivityAnswer } from "./chat/tools/activityAnswer";
 import type { ChatScriptHost } from "./chat/tools/scheduledTasks";
 import type { ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback } from "./chat/types";
 import type { AccordCollectionOrigin } from "./chat/accord/chatAccord";
@@ -544,7 +545,7 @@ export class ChatService {
     return this.modules.chatReadTools.describeChatParticipantsForTool(actor);
   }
 
-  describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivitySnapshot> {
+  describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivityAnswer> {
     return this.modules.chatReadTools.describeChatParticipantActivityForTool(actor, rawRequest);
   }
 
