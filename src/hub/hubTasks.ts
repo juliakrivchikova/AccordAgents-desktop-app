@@ -26,7 +26,7 @@ import { TaskCopies } from "./taskCopies";
 import {
   addTaskColumns, TASK_BUMP_SQL, TASK_CARD_WAITS_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
   changedBoard, checkedFieldValues, checkedLinks, checkedLive, isError, membersJson, oneLine, parseBoard, recordOfTask, rowFields,
-  rowCards, rowHistory, rowLinks, rowLive, rowMembers, summaryOfTask, taskSearchText, typeMoves, withHistory, type TaskRow
+  moverChat, rowCards, rowHistory, rowLinks, rowLive, rowMembers, summaryOfTask, taskSearchText, typeMoves, withHistory, type TaskRow
 } from "./taskRows";
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -342,12 +342,12 @@ export class HubTasks {
     const pause = await pauseSql(this.io, undefined, row, board, at, `${key}:${hash}`);
     await this.run(`begin immediate; ${TASK_BUMP_SQL} insert into hub_tasks(id, project, title, type, priority, column_id, column_at, column_seq, moved_by, fields_json,
       conversation_id, assignee_id, assignee_handle, links_json, version, created_at, updated_at, created_by, updated_by, change_seq,
-      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json, checklist_json) values (
+      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json, checklist_json, moved_in) values (
       ${quote(row.id)}, ${quote(project)}, ${quote(row.title)}, ${nullable(row.type)}, ${nullable(row.priority)}, ${quote(row.columnId)}, ${quote(at)},
       ${TASK_SEQ_SQL}, ${quote(actor.by)}, ${quote(row.fieldsJson)}, ${nullable(row.conversationId)}, ${nullable(row.assigneeId)}, ${nullable(row.assigneeHandle)},
       ${quote(row.linksJson)}, 1, ${quote(at)}, ${quote(at)}, ${quote(actor.by)}, ${quote(actor.by)}, ${TASK_SEQ_SQL},
       ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)}, ${quote(JSON.stringify(entries))}, ${quote(row.notes ?? "")},
-      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)}, ${nullable(row.checklistJson)});
+      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)}, ${nullable(row.checklistJson)}, ${nullable(moverChat(actor))});
       ${pause.sql} commit;`);
     this.log("hub.tasks.created", { taskId: row.id, deviceId: actor.deviceId, by: actor.kind, paused: pause.count });
     await tellPaused(this.io, row.id, actor, `${key}:${hash}`, this.toldMoved);
@@ -413,9 +413,10 @@ export class HubTasks {
     const noteChanged = (row.columnNote ?? null) !== (found.columnNote ?? null);
     const owned = !columnMoved && noteChanged && Boolean(row.columnNote) && found.movedBy === TASK_APP_ACTOR, claimed = owned && blockedForWait(found);
     const noteSql = `, column_note = ${nullable(row.columnNote ?? null)}, column_note_at = ${row.columnNote ? quote(at) : "null"}`;
-    const moveSql = columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}${noteSql},
+    const moverSql = `moved_by = ${quote(actor.by)}, moved_in = ${nullable(moverChat(actor))}`;
+    const moveSql = columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, ${moverSql}${noteSql},
       live_json = case when json_extract(live_json, '$.state') = 'background-stopped' then null else live_json end`
-      : owned ? `${claimed ? `, column_seq = ${TASK_SEQ_SQL}` : ""}, moved_by = ${quote(actor.by)}${noteSql}` : noteChanged ? noteSql : "";
+      : owned ? `${claimed ? `, column_seq = ${TASK_SEQ_SQL}` : ""}, ${moverSql}${noteSql}` : noteChanged ? noteSql : "";
     const pause = await pauseSql(this.io, found, row, board, at, done);
     await this.run(`begin immediate; ${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
       conversation_id = ${nullable(row.conversationId)}, column_id = ${quote(row.columnId)}${moveSql},

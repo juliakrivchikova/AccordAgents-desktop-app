@@ -23,7 +23,7 @@ import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
 import { answersOf, taskTurnEnds, type TaskAnswerNotice } from "./taskTurnEnds";
 import { blockedForWait } from "./taskWaits";
 import {
-  TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SEQ_SQL, cardsJson, membersJson, oneLine, rowCards, rowHistory, rowLive, rowMembers, withHistory,
+  TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SEQ_SQL, cardsJson, membersJson, moverChat, oneLine, rowCards, rowHistory, rowLive, rowMembers, withHistory,
   type StoredMember, type StoredTaskCard, type TaskRow
 } from "./taskRows";
 
@@ -463,7 +463,7 @@ export class TaskCards {
     const sql = `${TASK_BUMP_SQL} update hub_tasks set cards_json = ${nullable(row.cardsJson)}, members_json = ${nullable(row.membersJson)},
       column_note = ${nullable(columnNote)}, column_note_at = ${columnNote ? (columnNote === found.columnNote ? "column_note_at" : quote(at)) : "null"},
       ${moved ? `column_id = ${quote(row.columnId)}, column_at = ${quote(at)}, live_json = case when json_extract(live_json, '$.state') = 'background-stopped' then null else live_json end,` : ""}
-      ${moved || claimed ? `column_seq = ${TASK_SEQ_SQL},` : ""} ${owned ? `moved_by = ${quote(by)},` : ""}
+      ${moved || claimed ? `column_seq = ${TASK_SEQ_SQL},` : ""} ${owned ? `moved_by = ${quote(by)}, moved_in = ${nullable(moverChat(actor))},` : ""}
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(by)},
       last_request = ${quote(request)}, change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)};
       ${moved || claimed ? `insert or replace into hub_task_move_tells(task_id, version, request, told) select id, version, last_request, 0 from hub_tasks

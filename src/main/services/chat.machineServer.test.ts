@@ -239,6 +239,34 @@ for (const kind of ["claude-code", "codex-cli"] as const) {
   });
 }
 
+test("a compaction asked while the machine was off keeps its place: after the work asked before it, before the work asked after it", async (t) => {
+  const h = await linked(t, localChat("chat-compact-order"));
+  const order: string[] = [];
+  h.machineControl.reply = (pending) => { order.push(pending.content); };
+  chatParts(h.machineChat).compaction.compactParticipant = (async (...args: unknown[]) => {
+    const held = args[5] as { wait: () => Promise<void>; release: () => void };
+    await held.wait();
+    order.push("compaction");
+    held.release();
+    return { conversation: await h.machineStorage.getConversation("chat-compact-order") };
+  }) as never;
+  h.machineControl.takes = false;
+  await h.desktopChat.sendMessage({ conversationId: "chat-compact-order", content: "@drew before" } as never);
+  const asked = await until(() => h.page("chat-compact-order"), (page) => page.turns.length === 1);
+  await chatParts(h.desktopChat).serverLink.current!.enqueue([{ opId: "op-compact-order-1", kind: "turn.request", conversationId: "chat-compact-order", runId: "turn-compact-order-1", messageId: asked.turns[0]!.messageId,
+    participantId: remote.id, request: { kind: "compaction", triggeredBy: "agent", requestedByParticipantId: desk.id } }]);
+  await until(() => h.page("chat-compact-order"), (page) => page.turns.length === 2);
+  await h.desktopChat.sendMessage({ conversationId: "chat-compact-order", content: "@drew after" } as never);
+  // The machine was offered all three and took none.
+  const machineTurns = chatParts(h.machineChat).serverTurns;
+  await until(async () => [machineTurns.serverTurnStates.size, machineTurns.pendingServerTurns.size], ([known, starting]) => known === 3 && starting === 0);
+  h.machineControl.prepareDelayMs = 40;
+  h.machineControl.takes = true;
+  await h.machineChat.resumeServerTurns();
+  assert.deepEqual(order, ["machine reply to @drew before", "compaction", "machine reply to @drew after"]);
+  await until(() => h.page("chat-compact-order"), (page) => page.turns.every((turn) => turn.state === "finished"));
+});
+
 test("a chat pinned on the computer is pinned on every device through the server, and keeps its time everywhere", async (t) => {
   const h = await linked(t, localChat("chat-pin"));
   const before = (await h.desktopStorage.getConversation("chat-pin"))!.updatedAt;

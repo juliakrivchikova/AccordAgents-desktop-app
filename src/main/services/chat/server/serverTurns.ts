@@ -260,6 +260,13 @@ export class ServerTurns {
     }
   }
 
+  /** Whether a run the server asked for is an operation on the member (a
+   *  compaction, a restart, a move): the message it stands on is not its to give. */
+  isOperationRun(runId: string): boolean {
+    const kind = this.serverTurnStates.get(runId)?.request?.kind;
+    return kind !== undefined && kind !== "turn";
+  }
+
   /** Until every turn asked of the member here so far has its place in its
    *  queue: what piled up while this device was off is there together. */
   turnsOfMemberPlaced(conversationId: string, participantId: string): Promise<void> | undefined {
@@ -302,7 +309,9 @@ export class ServerTurns {
     if (!prepared || controller.signal.aborted) return false;
     const warnings: string[] = [];
     const chat = await this.chat.store.requireChat(turn.conversationId);
-    if (turn.request?.kind && turn.request.kind !== "turn") order.placed();
+    // A Stop acts on what runs now; every other operation keeps the server's
+    // order too: a compaction never overtakes the work asked before it.
+    if (isMemberRestartTurnRequest(turn.request) && turn.request?.stop) order.placed();
     else await order.earlier;
     try {
       if (isMemberRestartTurnRequest(turn.request)) {
@@ -347,6 +356,7 @@ export class ServerTurns {
         const heldEarly = heldOwn
           ?? (request.kind === "compaction" && typeof request.requestedByParticipantId === "string"
             ? this.chat.turnQueue.reserveParticipantTurn(chat.id, participant.id, "exclusive", { operation: true }) : undefined);
+        if (heldEarly) order.placed();
         // A member's own compaction not taken here this time only because
         // the server could not be reached keeps its place for when it is
         // offered again: the turn it goes on in waits behind it. Stopped

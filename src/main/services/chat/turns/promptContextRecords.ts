@@ -69,14 +69,15 @@ export function isParticipantOwnPromptContextMessage(message: ChatMessage, parti
  *  its CLI holds while it works, a message that joins its running turn past
  *  one that waits). A turn that waits may have no reply here yet: the server
  *  holds it for this device, or a request waits on the device of whoever
- *  asked. */
-export function messagesOfOwnTurns(messages: readonly ChatMessage[], participantId: string): ReadonlySet<string> {
+ *  asked. An operation of the member only stands on a message (its
+ *  compactionAnchor) and gives it to nobody. */
+export function messagesOfOwnTurns(messages: readonly ChatMessage[], participantId: string, isOperationRun: (runId: string) => boolean = () => false): ReadonlySet<string> {
   return new Set(messages.flatMap((message) => {
     if (message.status === "pending" && isParticipantOwnPromptContextMessage(message, participantId) && message.metadata?.sourceMessageId) {
       return [message.metadata.sourceMessageId];
     }
-    const state = message.metadata?.serverTurns?.[participantId]?.state;
-    const waits = state === "requested" || state === "claimed" || message.metadata?.participantRequest?.items.some((item) =>
+    const turn = message.metadata?.serverTurns?.[participantId];
+    const waits = ((turn?.state === "requested" || turn?.state === "claimed") && !isOperationRun(turn.runId)) || message.metadata?.participantRequest?.items.some((item) =>
       item.targetParticipantId === participantId && !item.replyMessageId && (item.status === "running" || item.status === "pending_approval"));
     return waits ? [message.id] : [];
   }));

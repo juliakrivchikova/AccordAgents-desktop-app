@@ -336,6 +336,8 @@ export interface TaskSummary {
   columnAt: string;
   columnSeq: number;
   movedBy: string;
+  /** The chat of the member that moved it (an older server does not say). */
+  movedIn?: string;
   /** Why the app moved it to its column, while it stays there (its
    *  assignee could not: "Stopped by you", "Usage limit", "CLI error",
    *  "Interrupted"). */

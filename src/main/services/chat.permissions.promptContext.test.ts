@@ -9,7 +9,7 @@ import {
 } from "./appMcp";
 import { toolsForActor } from "./appMcp/protocol";
 import { DEFAULT_MAIN_SESSION_INSTRUCTIONS } from "./settings/roles/texts/administrator";
-import { commitPromptContextPointerAdvance } from "./chat/turns/promptContextRecords";
+import { commitPromptContextPointerAdvance, messagesOfOwnTurns } from "./chat/turns/promptContextRecords";
 import { chatParts } from "./chat/test/chatParts";
 import {
   rebuildLastMessagesByParticipant, rebuildLastMessagesByParticipantIfChanged, recordLastMessageByParticipant,
@@ -22,6 +22,11 @@ import {
   ADMIN_ROLE, chatConversation, chatParticipant, NOW, ROLE, testService, timelineMessage, waitFor
 } from "./chat/test/permissionFixtures";
 import { withoutSentTimes } from "./chat/test/sentTimes";
+
+test("a message whose turn waits on the server is that turn's to give, one a compaction stands on is not", () => {
+  const asked = (id: string, runId: string): ChatMessage => ({ id, role: "user", content: id, createdAt: NOW, status: "done", metadata: { serverTurns: { member: { runId, state: "claimed" } } } });
+  assert.deepEqual([...messagesOfOwnTurns([asked("work", "turn-1"), asked("anchor", "turn-2")], "member", (runId) => runId === "turn-2")], ["work"]);
+});
 
 test("non-batch participant turns record pending bubbles as last-message pointer", async () => {
   const participant = chatParticipant("codex-cli");

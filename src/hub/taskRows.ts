@@ -113,6 +113,9 @@ export const TASK_ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; 
   { table: "hub_tasks", column: "column_note", definition: "text" },
   // When the app wrote it.
   { table: "hub_tasks", column: "column_note_at", definition: "text" },
+  // The chat of the member that moved it to its column: a handle alone
+  // names a member of any chat. Null for the User and the app.
+  { table: "hub_tasks", column: "moved_in", definition: "text" },
   // Members doing parts of it (StoredMember[] as JSON), when its work is
   // split; null for a task one member does.
   { table: "hub_tasks", column: "members_json", definition: "text" },
@@ -149,6 +152,7 @@ export interface TaskRow {
   columnAt: string;
   columnSeq: number;
   movedBy: string;
+  movedIn?: string | null;
   columnNote?: string | null;
   fieldsJson: string;
   conversationId: string | null;
@@ -183,7 +187,7 @@ const CHECKLIST_ITEMS_SQL = `json_each(case when json_valid(t.checklist_json) th
   where i.type = 'object' and json_type(i.value, '$.id') = 'text' and json_type(i.value, '$.text') = 'text'`;
 /** A task's columns without its notes, history and checklist's items (lists). */
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
-  t.column_seq as columnSeq, t.moved_by as movedBy, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
+  t.column_seq as columnSeq, t.moved_by as movedBy, t.moved_in as movedIn, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
   t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.members_json as membersJson, t.cards_json as cardsJson, t.version,
   t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq,
   (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount,
@@ -336,6 +340,10 @@ function cardsOf(row: Pick<TaskRow, "cardsJson">): TaskCard[] {
   return rowCards(row).map(({ set: _set, batchId: _batch, runId: _run, answerWhole: _whole, noticeId: _notice, earlier: _earlier, ...card }) => card);
 }
 
+/** What a move writes in moved_in. */
+export const moverChat = (actor?: { kind: string; conversationId?: string }): string | null =>
+  actor?.kind === "member" ? actor.conversationId ?? null : null;
+
 export function rowHistory(row: Pick<TaskRow, "historyJson">): TaskHistoryEntry[] {
   const value = parsed<unknown>(row.historyJson, []);
   return Array.isArray(value) ? value as TaskHistoryEntry[] : [];
@@ -396,6 +404,8 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     columnAt: row.columnAt,
     columnSeq: Number(row.columnSeq),
     movedBy: row.movedBy,
+    // The app's own moves leave the last member's chat behind.
+    ...(row.movedIn && row.movedBy.startsWith("@") ? { movedIn: row.movedIn } : {}),
     ...(row.columnNote ? { columnNote: row.columnNote } : {}),
     ...(cards.length ? { cards } : {}),
     labels: labelsOf(row, board),

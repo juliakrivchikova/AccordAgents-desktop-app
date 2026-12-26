@@ -67,7 +67,7 @@ test("a member's task is on its chat's project board, seen and changed by that p
   const list = ok<TaskListValue>(await desktopLink.tasks({ action: "list", project: PROJECT }));
   assert.equal(list.tasks.length, 1);
   assert.equal(list.tasks[0].assignee?.handle, "drew");
-  assert.equal(list.tasks[0].movedBy, "@drew");
+  assert.deepEqual([list.tasks[0].movedBy, list.tasks[0].movedIn], ["@drew", CHAT_A]);
   assert.equal(list.tasks[0].labels.columnKind, "other");
   assert.equal(list.tasks[0].chatTitle, "Tasks and board");
   // The machine is not the owner: it does not read every board, nor act for a member not in the chat.
