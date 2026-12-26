@@ -16,7 +16,7 @@ export class Approvals {
   /** Throws a person-readable reason when this proposal cannot be approved
    *  now; the approval stays pending. */
   async assertApprovable(request: ChatScriptChangeRequest): Promise<void> {
-    const record = await this.scripts.scriptRecords.requireRecord(request.scriptId);
+    const record = await this.scripts.scriptRecords.requireSettled(request.scriptId);
     // Switched on, it runs with the keys it has now: every one saved first.
     if (request.op === "enable") return this.assertKeysSaved(record.id, record.secretNames);
     if (request.op !== "create" && request.op !== "update") return;

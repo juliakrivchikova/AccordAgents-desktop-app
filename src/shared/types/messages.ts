@@ -284,6 +284,14 @@ export interface ChatMessageMetadata {
   /** Set on messages a scheduled script posted. */
   scriptId?: string;
   scriptName?: string;
+  /** On a scheduled task's message: the member that created the task and its
+   *  chat, whose rights and approvals there decide on the server whom a task
+   *  on a machine may wake. */
+  scriptOwner?: { conversationId: string; participantId: string };
+  /** On the computer's line about a scheduled task that moved with its
+   *  member: the task, and the members it wakes. A machine it moved to goes
+   *  on waking them (hubMachineScope machineTaskMayWake). */
+  scriptMoved?: { scriptId: string; participantIds: string[] };
   /** On a scheduled task's message that wakes the member which created the
    *  task while it answered a request: that request. Every reply of a turn
    *  it wakes that member in is a follow-up of it, as a background command's

@@ -102,7 +102,9 @@ export class ApprovalDecisions {
       throw new Error("This request is answered on the device its member runs on.");
     }
     const approvalOwner = chatParticipants(conversation).find(item => item.id === approval.requesterParticipantId);
-    if (approvalOwner) this.chat.host.assertOwnsParticipant(approvalOwner);
+    // A scheduled task's card raised here is answered here even when its
+    // member runs elsewhere by now: what it proposes is on this computer.
+    if (approvalOwner && approval.toolName !== APP_SCRIPTS_REQUEST_CHANGE_TOOL) this.chat.host.assertOwnsParticipant(approvalOwner);
     // A question answered as a message: the app's own tool's, Antigravity's,
     // and a CLI's no call waits on (its turn is gone: questionDetachedAt).
     // One its call asks again is waited on again and answered into it.
@@ -208,9 +210,9 @@ export class ApprovalDecisions {
       }
       // A script approval is always for this one proposal: never "for this
       // chat", never with an edited draft. Missing keys keep it pending.
-      await host.assertApprovable(approval.request);
+      await host.assertApprovable(approval.request, conversation.id);
       await execution?.beforeApply(approval);
-      const appliedSummary = await host.applyApproved(approval.request);
+      const appliedSummary = await host.applyApproved(approval.request, conversation.id);
       await this.chat.store.withChatMutation(conversation, async () => {
         const current = chatAppToolApprovals(conversation).find((item) => item.id === approval.id) ?? approval;
         upsertAppToolApproval(conversation, {
@@ -727,6 +729,9 @@ export class ApprovalDecisions {
       ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
       ...(request.approve && request.signInCallbackUrl ? { signInCallbackUrl: request.signInCallbackUrl } : {})
     };
+    if (request.approve && approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL && isScriptChangeRequest(approval.request)) {
+      await this.chat.scheduledTasks.moves?.noteApproved(approval.request);
+    }
     await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,
       raisedHere: this.chat.serverCards.cardRaisedHere(conversation, approval.id) });
   }

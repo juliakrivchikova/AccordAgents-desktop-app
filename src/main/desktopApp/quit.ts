@@ -52,6 +52,7 @@ export function listenToQuit(desktopApp: DesktopApp): void {
       return;
     }
     desktopApp.quitCleanupStarted = true;
+    desktopApp.scriptMoves.stop();
     const cleanupStartedAt = Date.now();
     let cleanupDone = false;
     const cleanup = Promise.allSettled([
@@ -267,7 +268,7 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
     // As the app starts: its local API before the scripts that call it.
     await desktopApp.appMcpService.start().catch(failed("app tools"));
     if (desktopApp.quitCleanupStarted) return;
-    void desktopApp.scriptService.start().catch(failed("scripts"));
+    void desktopApp.scriptService.start().then(() => desktopApp.scriptMoves.start()).catch(failed("scripts"));
     void desktopApp.serverChatLink.start().catch(failed("server link"));
   });
 }

@@ -60,7 +60,8 @@ export class MachineScripts {
       machineId: connection.record.id,
       name: connection.record.name,
       connected: Boolean(connection.machineDeviceId),
-      supported: connection.record.lastHello?.scriptsSupported === true
+      supported: connection.record.lastHello?.scriptsSupported === true,
+      movesSupported: connection.record.lastHello?.scriptMovesSupported === true
     }));
   }
 

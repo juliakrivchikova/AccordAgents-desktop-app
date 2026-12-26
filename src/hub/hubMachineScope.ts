@@ -53,4 +53,4 @@ export { runsOnMachine } from "./hubMachineScope/records";
 export { changesMembers, newChatAllowed } from "./hubMachineScope/memberChanges";
 export { withDelegator, withoutComputerOnlyFields } from "./hubMachineScope/memberFields";
 export { scopeMachineConversationUpdate } from "./hubMachineScope/conversationUpdate";
-export { machineMayAsk, machineMayCompact, machineMayStop, memberAskRight, askNeedsApproval, launchesFacilitator } from "./hubMachineScope/askRights";
+export { machineMayAsk, machineMayCompact, machineMayStop, machineTaskMayWake, memberAskRight, askNeedsApproval, launchesFacilitator } from "./hubMachineScope/askRights";

@@ -82,9 +82,9 @@ export function ChatScriptApprovalCard(props: {
   const nameOf = useSessionsViewLabel();
   const requesterName = nameOf(requesterLabel);
   const pending = approval.status === "pending";
-  // A member on a machine proposed it: the script, its code and its keys
-  // live on that machine.
-  const hostId = approval.homeMachineId;
+  // Where the task, its code and its keys live: the machine of the member
+  // that proposed it (its own name for itself), or the computer it names.
+  const hostId = request.hostId.startsWith("machine:") ? approval.homeMachineId : request.hostId;
   // Added or changed, its code and keys are installed: it asks for its keys.
   // Switched on, it runs with the keys it has: it asks for those not saved
   // now (until the computer that runs it says, those missing when proposed).

@@ -148,7 +148,8 @@ export function validMemberRules(value: unknown): HubMemberRules {
     ...((value as { accordFromAnySession?: unknown } | undefined)?.accordFromAnySession === true ? { accordFromAnySession: true as const } : {}),
     ...(typeof (value as { compactWithoutAsking?: unknown } | undefined)?.compactWithoutAsking === "boolean"
       ? { compactWithoutAsking: (value as { compactWithoutAsking: boolean }).compactWithoutAsking }
-      : {})
+      : {}),
+    ...((value as { scheduleWithoutAsking?: unknown } | undefined)?.scheduleWithoutAsking === true ? { scheduleWithoutAsking: true as const } : {})
   };
 }
 

@@ -19,3 +19,11 @@ export const INTERVAL_FAILURES_BEFORE_NOTICE = 2;
 
 /** At most one "is failing" notice per script per hour, however it flaps. */
 export const FAILING_NOTICE_MIN_GAP_MS = HOUR_MS;
+
+/** Messages that waited for the hourly limit and could not be posted are
+ *  tried again after this. */
+export const HELD_RETRY_MS = 5 * 60_000;
+
+/** Waiting messages go out together up to this length; the rest follow in
+ *  the next message the limit allows. */
+export const MERGED_MESSAGE_MAX_CHARS = 100_000;

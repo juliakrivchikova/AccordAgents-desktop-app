@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describeScriptSchedule } from "../../../../shared/scriptSchedule";
 import {
-  SCRIPT_DEFAULT_MAX_WAKEUPS_PER_HOUR, SCRIPT_DEFAULT_TIMEOUT_SECONDS, SCRIPT_MAX_CHATS, SCRIPT_MAX_TIMEOUT_SECONDS,
+  SCRIPT_DEFAULT_TIMEOUT_SECONDS, SCRIPT_MAX_CHATS, SCRIPT_MAX_TIMEOUT_SECONDS,
   SCRIPT_MAX_WAKEUPS_PER_HOUR, SCRIPT_MIN_TIMEOUT_SECONDS, type ChatScriptChangeRequest, type ScriptChangeToolRequest,
   type ScriptFile, type ScriptPermissions
 } from "../../../../shared/scripts";
@@ -24,14 +24,14 @@ export class Proposals {
     const op = request.op;
     const reason = trimmedString(request.reason, "reason", REASON_MAX_CHARS, false);
     if (op === "run_now") {
-      const record = await this.scripts.scriptRecords.requireChatScript(String(request.scriptId ?? ""), input.conversationId);
+      const record = await this.settledScript(request, input.conversationId);
       if (!record.enabled) throw new Error("The task is switched off; ask the User to switch it on first.");
       await this.scripts.scriptRuns.runNow(record.id);
       return { kind: "ran", scriptId: record.id, name: record.name };
     }
     if (op === "create" || op === "update") return this.proposeRevision(input, request, op, reason);
     if (op === "delete" || op === "enable" || op === "disable") {
-      const record = await this.scripts.scriptRecords.requireChatScript(String(request.scriptId ?? ""), input.conversationId);
+      const record = await this.settledScript(request, input.conversationId);
       if (!record.approvedHash && op !== "delete") throw new Error("The task has not been approved yet.");
       const verb = op === "delete" ? "Delete" : op === "enable" ? "Switch on" : "Switch off";
       // Switched on, a task runs: one whose keys are missing asks the User
@@ -46,18 +46,25 @@ export class Proposals {
     throw new Error("op must be create, update, delete, enable, disable or run_now.");
   }
 
+  /** The chat's task a change is about; one moving to another computer waits. */
+  private async settledScript(request: Partial<ScriptChangeToolRequest>, conversationId: string): Promise<ScriptRecord> {
+    const record = await this.scripts.scriptRecords.requireChatScript(String(request.scriptId ?? ""), conversationId);
+    return this.scripts.scriptRecords.requireSettled(record.id);
+  }
+
   private async proposeRevision(
     input: ProposeScriptChangeInput,
     request: Partial<ScriptChangeToolRequest>,
     op: "create" | "update",
     reason: string | undefined
   ): Promise<ProposeScriptChangeResult> {
-    const current = op === "update" ? await this.scripts.scriptRecords.requireChatScript(String(request.scriptId ?? ""), input.conversationId) : undefined;
+    const current = op === "update" ? await this.settledScript(request, input.conversationId) : undefined;
     const name = trimmedString(request.name, "name", NAME_MAX_CHARS, !current) ?? current!.name;
     const description = trimmedString(request.description, "description", DESCRIPTION_MAX_CHARS, !current) ?? current!.description;
     let runtime = request.runtime ?? current?.runtime;
     let entry = request.entry ?? current?.entry;
-    let files: ScriptFile[] | undefined = request.files;
+    // A file named by `fromFile` was read where the member runs (scheduledTasks).
+    let files = request.files as ScriptFile[] | undefined;
     if (!files) {
       if (!current?.approvedHash) throw new Error("files are required.");
       files = await this.deps.options.store.readInstalledFiles(current.id);
@@ -198,20 +205,16 @@ export class Proposals {
         const key = ref.replace(/^@/, "").toLowerCase();
         const found = chats.flatMap((chat) => chat.participants).find((item) => item.id === ref || item.handle.toLowerCase() === key);
         if (!found) throw new Error(`@${key} is not a member of the script's chats.`);
-        if (this.deps.options.localMembersOnly && found.runsHere === false) {
-          throw new Error(`@${found.handle} does not run on ${this.scripts.scriptHost.hostPhrase()}. A script here can wake only members that run here; ask a member on the right host to set it up there.`);
-        }
         if (!participantIds.includes(found.id)) participantIds.push(found.id);
         participantLabels[found.id] = `@${found.handle}`;
       }
     }
-    const maxWakeupsPerHour = boundedInteger(
-      request.maxWakeupsPerHour,
-      "maxWakeupsPerHour",
-      1,
-      SCRIPT_MAX_WAKEUPS_PER_HOUR,
-      current?.permissions.maxWakeupsPerHour ?? SCRIPT_DEFAULT_MAX_WAKEUPS_PER_HOUR
-    );
+    // The member that creates the task sets it, for this task (the User,
+    // 2026-12-26): there is no value the app would assume.
+    if (request.maxWakeupsPerHour === undefined && !current) {
+      throw new Error(`maxWakeupsPerHour is required: how many times an hour, from 1 to ${SCRIPT_MAX_WAKEUPS_PER_HOUR}, this task may wake members. Set it for this task: how often it can find work, and how soon its members must act on it. Messages over it wait and go out together as soon as it allows.`);
+    }
+    const maxWakeupsPerHour = boundedInteger(request.maxWakeupsPerHour, "maxWakeupsPerHour", 1, SCRIPT_MAX_WAKEUPS_PER_HOUR, current?.permissions.maxWakeupsPerHour ?? 1);
     return { permissions: { chatIds: chats.map((chat) => chat.id), participantIds, maxWakeupsPerHour }, chatLabels, participantLabels };
   }
 

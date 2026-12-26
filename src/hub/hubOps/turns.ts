@@ -1,7 +1,7 @@
 import { isMemberRestartTurnRequest } from "../../shared/memberRestart";
 import { isMemberSessionExportTurnRequest } from "../../shared/memberSessionMove";
 import { claimOutcomeFor } from "../../main/services/hubOpsStore";
-import { askNeedsApproval, launchesFacilitator, machineMayAsk, machineMayCompact, machineMayStop, runsOnMachine } from "../hubMachineScope";
+import { askNeedsApproval, launchesFacilitator, machineMayAsk, machineMayCompact, machineMayStop, machineTaskMayWake, runsOnMachine } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
 import { chatViewFor } from "../../shared/mainSession";
 import { nativeGoalOfEdit } from "../../shared/nativeGoalCommand";
@@ -165,7 +165,15 @@ export class Turns {
         if (stopsForMain && !machineMayStop(conversation, device.machineId, op.participantId, op.request)) {
           return reject(opId, "Only the chat's main session on this machine stops other members.");
         }
-        if (elsewhere && !namesMain && !stopsForMain) {
+        const post = trigger.role === "script" && op.request?.kind !== "compaction" && !isMemberRestartTurnRequest(op.request);
+        if (elsewhere && post) {
+          const homeId = trigger.metadata?.scriptOwner?.conversationId;
+          const home = typeof homeId === "string" && homeId !== op.conversationId ? await this.ops.chatCache.load(homeId) : conversation;
+          if (!home || !machineTaskMayWake(home, device, trigger, op.participantId, await store.userApprovals(home.id, device.deviceId),
+            await this.ops.memberRules.memberRules(), devices)) {
+            return reject(opId, "A scheduled task on a cloud machine wakes a member that runs elsewhere only when the member that created it may ask other members, or you approved it.");
+          }
+        } else if (elsewhere && !namesMain && !stopsForMain) {
           const message = conversation.messages.find((item) => item.id === op.messageId);
           const ownMembers = message?.role === "participant" && runsOnMachine(member(message.participantId), device.machineId);
           if (!ownMembers || op.request?.kind === "compaction" || isMemberRestartTurnRequest(op.request)) {

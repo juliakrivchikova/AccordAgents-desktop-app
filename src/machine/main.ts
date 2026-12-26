@@ -58,6 +58,7 @@ import { PluginCli, memberCommandEnvironment } from "../main/services/pluginMirr
 import { SettingsService } from "../main/services/settings";
 import { StorageService } from "../main/services/storage";
 import { UserSkillsService } from "../main/services/userSkills";
+import { ChatScripts } from "../main/services/scriptHosts";
 import { ScriptService, handleScriptsOperation } from "../main/services/scripts";
 import { HubTunnelClient } from "../main/services/hubTunnelClient";
 import { finishSetupCommand, runMachineJoin } from "./join";
@@ -528,7 +529,6 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     },
     node: { command: process.execPath, env: {} },
     admit: admitHostWork,
-    localMembersOnly: true,
     debugLog: log,
     onChanged: () => {
       host.noteScriptsChanged();
@@ -541,19 +541,19 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       }
     }
   });
-  chatService.setScriptHost(scriptService);
+  chatService.setScriptHost(new ChatScripts(scriptService, (conversationId, operation) => host.desktopAsks.chatScripts(conversationId, operation)));
   // Settings → Environment is kept on the computer: a member here saves into
   // it through the machine link, sealed for the computer, through the User's
   // server; the computer's next published settings bring it back here.
   chatService.environmentSaves.setEnvironmentHost({
-    save: (name, value, replace) => host.requestEnvironmentSave(name, value, replace),
-    state: (name) => host.requestEnvironmentState(name)
+    save: (name, value, replace) => host.desktopAsks.environmentSave(name, value, replace),
+    state: (name) => host.desktopAsks.environmentState(name)
   });
   appMcpService.setScriptApiHandler((context, _route, body) => scriptService.postFromScript(context, body));
   // A picture the User attached on the computer is read from the computer;
   // one she sent from her phone is read from her server.
   chatService.setMachineLink({
-    fetchAttachment: (conversationId, attachmentId) => host.requestAttachment(conversationId, attachmentId)
+    fetchAttachment: (conversationId, attachmentId) => host.desktopAsks.attachment(conversationId, attachmentId)
   });
   chatService.setHubBlobReader((reference) => hubClient.downloadBytes(reference));
   // A member's session leaving this machine goes up from here.

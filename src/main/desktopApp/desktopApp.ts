@@ -11,6 +11,7 @@ import type { ArtifactClient } from "../services/artifactClient";
 import type { ArtifactStore } from "../services/artifactStore";
 import type { ScriptService } from "../services/scripts";
 import type { ScriptHub } from "../services/scriptHub";
+import type { ScriptMoves } from "../services/scriptMoves";
 import type { HubClient } from "../services/hubClient";
 import type { PlanUsageLink } from "../services/planUsageLink";
 import type { MachineStartsWatch } from "../services/machineStartsWatch";
@@ -185,6 +186,7 @@ export interface DesktopApp {
   scriptsUpdatedTimer: ReturnType<typeof setTimeout> | undefined;
   scriptService: ScriptService;
   scriptHub: ScriptHub;
+  scriptMoves: ScriptMoves;
   scriptsRefresh: Set<string> | undefined;
   scriptsBroadcastSeq: number;
   avatarStudioService: AvatarStudioService;

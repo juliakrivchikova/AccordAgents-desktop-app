@@ -1,6 +1,6 @@
 import { describeScriptSchedule } from "../../../../shared/scriptSchedule";
 import type { ScheduledScriptSummary, ScriptHealth, ScriptRevisionContent, ScriptRunRow } from "../../../../shared/scripts";
-import { scriptContentHash, type ScriptRecord, type ScriptRevision } from "../../scriptStore";
+import { isScriptId, scriptContentHash, type ScriptRecord, type ScriptRevision } from "../../scriptStore";
 import { SECRET_MAX_CHARS, STOP_WAIT_MS } from "../constants";
 import { belongsToChat, firstDueAt } from "./scriptRules";
 import { iso } from "../scriptText";
@@ -23,7 +23,7 @@ export class ScriptRecords {
   // ------------------------------------------------------- direct controls
 
   async setEnabled(id: string, enabled: boolean): Promise<void> {
-    const record = await this.requireRecord(id);
+    const record = await this.requireSettled(id);
     if (!record.approvedHash) throw new Error("Approve the task first.");
     await this.deps.options.store.withScript(id, async () => {
       const current = (await this.deps.options.store.readRecord(id))!;
@@ -40,7 +40,12 @@ export class ScriptRecords {
   }
 
   async deleteScript(id: string): Promise<void> {
-    await this.requireRecord(id);
+    await this.requireSettled(id);
+    await this.removeScript(id);
+  }
+
+  /** The task with everything it has here, whatever it is doing. */
+  async removeScript(id: string): Promise<void> {
     this.scripts.scheduler.noteScheduled(id, undefined);
     const run = this.scripts.scriptRuns.running.get(id);
     this.scripts.scriptRuns.stopRun(id);
@@ -51,7 +56,7 @@ export class ScriptRecords {
   }
 
   async setSecret(id: string, name: string, value: string): Promise<void> {
-    const record = await this.requireRecord(id);
+    const record = await this.requireSettled(id);
     const names = new Set(record.secretNames);
     if (record.pendingRevisionId) {
       const revision = await this.deps.options.store.readRevision(id, record.pendingRevisionId);
@@ -66,7 +71,7 @@ export class ScriptRecords {
   }
 
   async deleteSecret(id: string, name: string): Promise<void> {
-    await this.requireRecord(id);
+    await this.requireSettled(id);
     await this.deps.options.secrets.delete(id, name);
     this.scripts.scriptHost.changed();
   }
@@ -81,6 +86,14 @@ export class ScriptRecords {
       record = undefined;
     }
     if (!record) throw new Error("That scheduled task does not exist.");
+    return record;
+  }
+
+  /** The task when it is not moving to another computer: a change to it
+   *  meanwhile would be lost on the way, or make it run twice. */
+  async requireSettled(id: string): Promise<ScriptRecord> {
+    const record = await this.requireRecord(id);
+    if (record.moving) throw new Error(`"${record.name}" is moving to another computer; try again in a moment.`);
     return record;
   }
 
@@ -129,7 +142,8 @@ export class ScriptRecords {
     ].join(" ");
     const lastError = runtime.blockedReason
       ?? runtime.lastError
-      ?? (waiting && record.approvedHash ? waiting : undefined);
+      ?? (waiting && record.approvedHash ? waiting : undefined)
+      ?? (held.length > 0 && runtime.heldError ? `Its waiting messages could not be posted: ${runtime.heldError}` : undefined);
     return {
       id: record.id,
       name: shown.name,
@@ -159,7 +173,8 @@ export class ScriptRecords {
       ...(runtime.lastRunAt ? { lastRunAt: runtime.lastRunAt } : {}),
       ...(runtime.lastRunStatus ? { lastRunStatus: runtime.lastRunStatus } : {}),
       ...(record.enabled && record.approvedHash && runtime.nextDueAt ? { nextRunAt: runtime.nextDueAt } : {}),
-      running: this.scripts.scriptRuns.running.has(id) || this.scripts.scriptRuns.starting.has(id),
+      running: this.scripts.scriptRuns.isBusy(id),
+      ...(record.moving ? { moving: record.moving.way } : {}),
       heldMessageCount: held.length,
       ...(lastError ? { lastError } : {})
     };
@@ -185,34 +200,7 @@ export class ScriptRecords {
     return { scriptId: id, runtime: record.runtime, entry: record.entry, files, contentHash: scriptContentHash(record.runtime, record.entry, files) };
   }
 
-  /** Read-only view for agents in one chat: that chat's scripts only, no
-   *  file contents, no key values. */
-  async listForAgent(conversationId: string): Promise<Array<Record<string, unknown>>> {
-    const visible: ScheduledScriptSummary[] = [];
-    for (const item of await this.list()) {
-      if (item.createdInChatId === conversationId || item.permissions.chatIds.includes(conversationId)) visible.push(item);
-    }
-    return visible.map((item) => ({
-      scriptId: item.id,
-      name: item.name,
-      description: item.description,
-      host: item.hostLabel,
-      schedule: item.scheduleText,
-      status: item.health,
-      enabled: item.enabled,
-      approved: item.approved,
-      lastRunAt: item.lastRunAt,
-      lastRunStatus: item.lastRunStatus,
-      nextRunAt: item.nextRunAt,
-      lastError: item.lastError,
-      keys: [
-        ...item.secretNames.map((name) => ({ name, saved: item.savedSecretNames.includes(name) })),
-        ...(item.environmentNames ?? []).map((name) => ({ name, fromEnvironment: true, saved: !(item.missingEnvironmentNames ?? []).includes(name) }))
-      ],
-      chats: item.permissions.chatIds.map((chatId) => ({ chatId, title: item.chatLabels[chatId] })),
-      members: item.permissions.participantIds.map((pid) => item.participantLabels[pid] ?? pid),
-      maxWakeupsPerHour: item.permissions.maxWakeupsPerHour,
-      heldMessages: item.heldMessageCount
-    }));
+  async has(id: string): Promise<boolean> {
+    return isScriptId(id) && await this.deps.options.store.readRecord(id) !== undefined;
   }
 }

@@ -53,7 +53,7 @@ export class ChatMembers {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "appMcpGrants" | "agentEnvironment" | "autoWatch" | "choiceExpiry" | "codexApprovals" | "creation" | "delegation" | "host"
-      | "memberMoves" | "participantRequests" | "promptSuggestions" | "runOwners" | "store" | "toolPermissions"
+      | "memberMoves" | "participantRequests" | "promptSuggestions" | "runOwners" | "scheduledTasks" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "settings" | "storage">
   ) {}
@@ -236,6 +236,7 @@ export class ChatMembers {
       }
       conversation.updatedAt = new Date().toISOString();
       await this.chat.store.saveConversation(conversation);
+      this.chat.scheduledTasks.noteMemberPlace(conversation.id, target, updated);
       if (autoWatchChanged && request.autoWatch === true) {
         this.chat.autoWatch.scheduleAutoWatchEvaluation(conversation.id, "toggle-on");
       }
