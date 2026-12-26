@@ -14,6 +14,7 @@ import type {
   AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
   ChatProviderKind, ChatRoleConfig, Conversation, ConversationUpdate, ParticipantConfig, ProviderModelCatalog
 } from "../../../../shared/types";
+import { withoutSentTimes } from "./sentTimes";
 
 // The main session of a chat (docs/main-session.md): it gives new members
 // tasks without a card, never with broader rights than its own, can fork its
@@ -221,7 +222,7 @@ export function testService(options: {
     async detectAgents() { options.onDetectAgents?.(); return clone(options.agents ?? []); },
     async closeConversationSessions(conversationId: string) { await options.closeSessions?.(conversationId); },
     async run(participant: ParticipantConfig, prompt: string, _repoPath: unknown, _diffMode: unknown, _kind: unknown, signal: AbortSignal | undefined, runOptions: any) {
-      runs.push({ participant, prompt, options: runOptions });
+      runs.push({ participant, prompt: withoutSentTimes(prompt), options: runOptions });
       return options.run
         ? options.run(participant, prompt, runOptions, signal)
         : { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1 };

@@ -15,6 +15,7 @@ import { isPromptContextMessage } from "./chat/turns/promptContextRecords";
 import { triggerPromptText } from "./chat/turns/promptSections";
 import { memberRulesFrom } from "./hubMemberRules";
 import { chat, CHAT_C, permissions as defaults, PROJECT, save, setup, taylor, until } from "./test/tasksServer";
+import { withoutSentTimes } from "./chat/test/sentTimes";
 
 /**
  * Messages between chats and chats a main session starts, over a real
@@ -217,7 +218,7 @@ test("the message goes into the running turn of every CLI that can take one, and
   const joins = (over: Partial<ChatParticipant>) => postJoinsRunningTurn({ ...topicMain, ...over }, message);
   assert.deepEqual([joins({}), joins({ kind: "codex-cli" }), joins({ kind: "grok-cli" }), joins({ kind: "gemini-cli" }), joins({ kind: "gemini-cli", hostId: "key" })], [true, true, true, true, false]);
   assert.equal(participantTurnMode(topicMain, message), "shared");
-  const prompt = triggerPromptText(topicMain, message, "abcd1234");
+  const prompt = withoutSentTimes(triggerPromptText(topicMain, message, "abcd1234"));
   assert.match(prompt, /^<<<APP abcd1234>>>\n@main of another chat of this project \(chatId e1e1e1e1/);
   assert.match(prompt, /<<<MESSAGE abcd1234 from @main>>>\nWritten in chat "Slack triage":\n\n\/deploy now\?\n<<<END MESSAGE abcd1234>>>$/);
   assert.deepEqual([isPromptContextMessage(message), messageAuthor(message)], [true, "@main of another chat"], "a session begun anew reads it with the rest of the chat");

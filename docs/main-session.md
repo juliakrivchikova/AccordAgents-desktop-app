@@ -510,6 +510,18 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Stop of one request that went out with others ends only that request (not
   the member going on after a compaction it asked for in that turn); a Stop
   of the reply ends all of them, before the member started too.
+  An urgent request (`deliver: "now"`) takes along everything the same
+  requester asked of that member before it and still waits, all of it and in
+  any place of the queue, as the User's Send now takes every message of hers
+  that waits (the User, 2026-12-26: an earlier request that came after its own
+  correction undid it). They come in the order sent, the urgent one last, and
+  its reply answers them all; what the User or anyone else sent keeps its
+  place. It is done where the member runs (`sentTogether.ts`
+  `earlierRequests`, `TurnQueue.takeEarlierRequests`), so also for requests
+  that wait on the member's machine: that machine's reply names the ones it
+  took, the asking device ends their turns with it, and a machine that comes
+  back takes the turns that waited there in the server's order first
+  (`ServerTurns.turnsPlaced`).
 - **A member's final result is never lost** (the User, 2026-11-28; design
   artifact "Итог участника и архив — схема"). Every chat, both views, every
   request (a task of the main session, a member's request), local and cloud

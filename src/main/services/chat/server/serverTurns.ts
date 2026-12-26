@@ -28,6 +28,10 @@ import type { ChatDependencies } from "../dependencies";
  *  member's last bubble before it is sent anyway. */
 const DEFERRED_SERVER_FINISH_MS = 10_000;
 
+/** How long a turn asked of a member here waits for the ones asked before it
+ *  to take their place in the member's queue. */
+const EARLIER_TURNS_PLACED_MS = 5_000;
+
 /** Members' turns the server asks for, and their ends told to it. */
 export class ServerTurns {
   /** This machine knows which turns wait for it on the server (resumeServerTurns). */
@@ -59,6 +63,8 @@ export class ServerTurns {
   readonly serverTurnStates = new Map<string, HubTurn>();
   /** Turns the feed asked this device to run, while they are being started. */
   private readonly pendingServerTurns = new Map<string, AbortController>();
+  /** By member: when every turn asked of it here so far has its place in its queue (or needs none). */
+  private readonly turnsPlaced = new Map<string, Promise<void>>();
 
   constructor(
     private readonly chat: Pick<
@@ -236,9 +242,17 @@ export class ServerTurns {
     // turn starts (startServerTurnNow).
     const releaseMemberClaim = this.chat.members.claimMemberWork(turn.conversationId, [turn.participantId]);
     let started = false;
+    // The server's order is the order they were sent: a later one never takes its place first.
+    const member = `${turn.conversationId}:${turn.participantId}`;
+    const earlier = this.turnsPlaced.get(member) ?? Promise.resolve();
+    let placed!: () => void;
+    const last = Promise.all([earlier, new Promise<void>((resolve) => { placed = resolve; })]).then(() => undefined);
+    this.turnsPlaced.set(member, last);
+    void last.then(() => { if (this.turnsPlaced.get(member) === last) this.turnsPlaced.delete(member); });
     try {
-      started = await this.startServerTurnNow(turn, controller);
+      started = await this.startServerTurnNow(turn, controller, { earlier, placed });
     } finally {
+      placed();
       releaseMemberClaim();
       if (!started) release();
     }
@@ -246,7 +260,7 @@ export class ServerTurns {
 
   /** startServerTurn once the turn is reserved here; false when it was not
    *  started (not this device's, or this device takes nothing now). */
-  private async startServerTurnNow(turn: HubTurn, controller: AbortController): Promise<boolean> {
+  private async startServerTurnNow(turn: HubTurn, controller: AbortController, order: { earlier: Promise<void>; placed: () => void }): Promise<boolean> {
     const runId = turn.runId;
     let conversation = await this.deps.storage.getConversation(turn.conversationId);
     // A chat (or the message it answers) this device has not read yet (it is
@@ -266,7 +280,7 @@ export class ServerTurns {
     if (moving && this.chat.host.machineRuntime) return false;
     if (moving) {
       await abortableWait(moving, controller.signal);
-      return this.startServerTurnNow(turn, controller);
+      return this.startServerTurnNow(turn, controller, order);
     }
     if (isMemberSessionExportTurnRequest(turn.request) && !this.chat.host.machineRuntime) return false;
     const message = conversation.messages.find((item) => item.id === turn.messageId);
@@ -280,6 +294,8 @@ export class ServerTurns {
     if (!prepared || controller.signal.aborted) return false;
     const warnings: string[] = [];
     const chat = await this.chat.store.requireChat(turn.conversationId);
+    if (turn.request?.kind && turn.request.kind !== "turn") order.placed();
+    else await Promise.race([order.earlier, new Promise<void>((resolve) => { setTimeout(resolve, EARLIER_TURNS_PLACED_MS).unref?.(); })]);
     try {
       if (isMemberRestartTurnRequest(turn.request)) {
         // Before the provider check: closing a process needs no provider, and
@@ -416,6 +432,7 @@ export class ServerTurns {
         : message;
       await this.chat.participantBatch.runParticipantBatch(chat, [participant], trigger, runId, controller.signal, this.deps.onReviewProgress, warnings, {
         targetRunIds: new Map([[participant.id, runId]]),
+        onTargetRunBegun: () => order.placed(),
         ...(turn.pendingMessageId ? { pendingMessageIds: new Map([[participant.id, turn.pendingMessageId]]) } : {}),
         ...(combinedTriggers.length > 0 ? { combinedTriggers } : {})
       });

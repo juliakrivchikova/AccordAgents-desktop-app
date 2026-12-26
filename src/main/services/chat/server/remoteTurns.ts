@@ -6,6 +6,7 @@ import { endedWaitMarks, remotePlaceholderMarks } from "../../../../shared/remot
 import { chatParticipants } from "../members/identity";
 import { RemoteTurnNotStartedError } from "./remoteTurnErrors";
 import { createChatMessage } from "../store/messages";
+import { CombinedTurnStopped } from "../turns/heldTurn";
 import { emitProgress } from "../turns/replyMessages";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -295,6 +296,13 @@ export class RemoteTurns {
       });
       return [];
     }
-    return refreshed.messages.filter((message) => message.participantId === participant.id && message.metadata?.runId === serverRunId && message.status !== "pending");
+    const replies = refreshed.messages.filter((message) => message.participantId === participant.id && message.metadata?.runId === serverRunId && message.status !== "pending");
+    if (replies.length > 0 || options.existingPendingMessage) return replies;
+    // A request its device gave to the member with an urgent one made after it has that one's reply, running or ended.
+    const together = refreshed.messages.filter((message) => message.participantId === participant.id && message.metadata?.combinedRequestMessageIds?.includes(triggerMessage.id));
+    if (together.length > 0) return together.slice(-1);
+    // Stopped there while it waited, with no reply: as one stopped here before its member started.
+    if (turn.outcome === "stopped" && triggerMessage.metadata?.participantRequest) throw new CombinedTurnStopped();
+    return replies;
   }
 }

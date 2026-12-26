@@ -263,6 +263,56 @@ test("a machine asked for a turn with requests that go out together prompts its 
   assert.deepEqual(reply.metadata.combinedRequestMessageIds, ["req-2"]);
 });
 
+test("a machine gives its member the requests that wait there with the urgent one made after them, and ends their turns without a bubble", async () => {
+  const boss = chatParticipant({ id: "boss", handle: "boss", ...ASKS });
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const chat = selfCompactingChat({ participant: { homeMachineId: "box", kind: "grok-cli" }, others: [boss], turn: async ({ call, options }) => {
+    if (call === 1) await busy;
+    (options.steerIntoRunningTurn as ((outcome: "steered") => void) | undefined)?.("steered");
+    release();
+    return `Answer ${call}.`;
+  } });
+  chat.storage.current.metadata.mainSessionParticipantId = "boss";
+  chat.service.setHostMachineId("box");
+  chatParts(chat.service).host.machineRuntime = true;
+  const link = fixtures.fakeServerLink("machine-device");
+  chat.service.setServerLink(link as never);
+  const asked = (index: number, deliver?: "now") => {
+    const at = new Date(Date.now() + index).toISOString();
+    chat.storage.current.messages.push({ id: `req-${index}`, role: "participant", participantId: "boss", content: `Part ${index}`, createdAt: at, status: "done",
+      metadata: { threadId: `req-${index}`, serverSeq: 9 + index, serverWriter: "desktop-device", participantRequest: { id: `batch-${index}`, requesterParticipantId: "boss", requesterHandle: "boss",
+        status: "running", source: "mcp", resumeRequester: true, createdAt: at, updatedAt: at,
+        items: [{ targetParticipantId: "codex-admin", targetHandle: "admin", prompt: `Part ${index}`, status: "running", updatedAt: at, ...(deliver ? { deliver } : {}) }] } } });
+    return chat.service.startServerTurn({ runId: `turn-${index}`, conversationId: chat.conversation.id, messageId: `req-${index}`, participantId: "codex-admin",
+      state: "requested", requestedBy: "desktop-device", request: { kind: "turn" } });
+  };
+  const turns = [asked(1)];
+  await waitFor(() => chat.prompts.length === 1, 5_000);
+  // Offered in one go, as after the machine was away: the server's order holds.
+  turns.push(asked(2), asked(3), asked(4, "now"));
+  await Promise.all(turns);
+  assert.deepEqual(chat.prompts.map((item) => [...item.prompt.matchAll(/^Part (\d)$/gm)].map((match) => match[1])), [["1"], ["2", "3", "4"]]);
+  await waitFor(() => link.ops.filter((op) => op.kind === "turn.finish").length === 4, 5_000);
+  assert.ok(link.ops.every((op) => op.kind !== "turn.finish" || op.outcome === "done"));
+  assert.deepEqual(chat.storage.current.messages.filter((message: ChatMessage) => message.participantId === "codex-admin").map((message: ChatMessage) => [message.content, message.metadata?.sourceMessageId, message.metadata?.combinedRequestMessageIds]),
+    [["Answer 1.", "req-1", undefined], ["Answer 2.", "req-4", ["req-2", "req-3"]]]);
+});
+
+test("a request its member's machine gave it with a later urgent one is answered by that one's reply", async () => {
+  const { service, target, turnRequests, requestMessage } = await machineMemberAskedThrice();
+  const request = turnRequests()[1];
+  const urgent = requestMessage("three").id;
+  const base = { runId: request.runId, conversationId: request.conversationId, messageId: request.messageId, participantId: request.participantId, state: "claimed" as const, executorDeviceId: "machine-device" };
+  await service.applyServerEntries([
+    fixtures.fromServer(request.conversationId, "machine-device", { kind: "turn.claim", turn: base }),
+    fixtures.fromServer(request.conversationId, "machine-device", { kind: "message.create", message: { ...fixtures.pendingParticipantMessage(target, "urgent-reply", "turn-urgent"), status: "done", content: "Both done.",
+      metadata: { runId: "turn-urgent", sourceMessageId: urgent, serverSeq: 30_000, serverWriter: "machine-device", combinedRequestMessageIds: [request.messageId] } } }),
+    fixtures.fromServer(request.conversationId, "machine-device", { kind: "turn.finish", turn: { ...base, state: "finished", outcome: "done" } })
+  ]);
+  await fixtures.waitFor(() => requestMessage("two").metadata!.participantRequest!.items[0].answeredWith?.requestMessageId === urgent, 5_000);
+});
+
 test("requests answered together by a member that compacts itself on the way get the reply it goes on to, each requester reading it", async () => {
   const askers = ["asker1", "asker2"].map((id) => chatParticipant({ id, handle: id, ...ASKS }));
   let releaseBusy!: () => void;

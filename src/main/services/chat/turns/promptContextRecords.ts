@@ -12,6 +12,7 @@ import { requesterReplyText } from "../requests/delegationGroups";
 import { messageAuthor } from "../members/identity";
 import { lastMessageTimestamp, latestTimestamp } from "../store/lastMessages";
 import { appNotesBlock, newMessageNonce } from "./promptSections";
+import { sentMark } from "./sentTime";
 import type { MessageWriteGate } from "./types";
 import type { ChatPromptContextScope } from "../types";
 
@@ -198,7 +199,7 @@ export function promptContextBlock(
   ].join("\n");
 }
 
-/** One message in a context block: a `[nonce author]` line, so text inside
+/** One message in a context block: a `[nonce author, time]` line, so text inside
  *  a message cannot pass for another message (a quoted "User:"), then its
  *  text and its pictures by attachment ID. */
 function promptContextMessageText(message: ChatMessage, nonce: string, wholeTurn = false): string {
@@ -206,7 +207,7 @@ function promptContextMessageText(message: ChatMessage, nonce: string, wholeTurn
   const pictures = imageAttachments(message).map((attachment) => `${attachment.filename}, attachment ID ${attachment.id}`);
   const files = fileAttachments(message).map((attachment) => `${attachment.filename}, attachment ID ${attachment.id}`);
   return [
-    `[${nonce} ${messageAuthor(message)}]`,
+    `[${nonce} ${messageAuthor(message)}${sentMark(message)}]`,
     ...(content ? [content] : []),
     ...(pictures.length > 0 ? [`(pictures: ${pictures.join("; ")})`] : []),
     ...(files.length > 0 ? [`(files: ${files.join("; ")})`] : [])

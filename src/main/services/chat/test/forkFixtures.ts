@@ -15,6 +15,7 @@ import type {
   AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantSession, ChatProviderKind,
   ChatRoleConfig, Conversation, ParticipantConfig
 } from "../../../../shared/types";
+import { withoutSentTimes } from "./sentTimes";
 
 // Fork to new chat (src/shared/forkToNewChat.ts): any member of any chat
 // becomes the main session of a new chat, starting from a copy of its CLI
@@ -211,7 +212,7 @@ export function testService(options: {
       return options.agents ?? [];
     },
     async run(participant: ParticipantConfig, prompt: string, _repoPath: unknown, _diffMode: unknown, _kind: unknown, _signal: AbortSignal | undefined, runOptions: any) {
-      runs.push({ participant, prompt, options: runOptions });
+      runs.push({ participant, prompt: withoutSentTimes(prompt), options: runOptions });
       return options.run
         ? options.run(participant, prompt, runOptions)
         : { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1 };

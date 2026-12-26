@@ -8,6 +8,13 @@ import type { ChatMessage } from "../../../../shared/types";
  *  started. */
 export type CombinedReply = ChatMessage[] | "stopped";
 
+/** A request taken into another's turn that the User stopped before the
+ *  member started: it ends stopped with it, as a Stop of that reply ends
+ *  every request it answers. */
+export class CombinedTurnStopped extends Error {
+  constructor() { super("Chat run cancelled."); }
+}
+
 /** Where a turn goes among the member's turns (reserveParticipantTurn):
  *  `next` right after what runs now, before every turn already waiting (a
  *  member's own compaction and the turn it goes on in, a request delivered now

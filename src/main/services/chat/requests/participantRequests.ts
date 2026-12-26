@@ -17,7 +17,7 @@ import { requesterReplyText } from "./delegationGroups";
 import { answerThroughJoinedTurn, continuesTurn, settleJoinedTurnItem } from "./joinedTurns";
 import { chatParticipants, participantForRun } from "../members/identity";
 import { memberDeliveryWay } from "../members/roleRuntime";
-import { CombinedTurnStopped } from "../turns/turnQueue";
+import { CombinedTurnStopped } from "../turns/heldTurn";
 import {
   awaitParticipantRequestRunner, formatParticipantRequestMessage, isOpenParticipantRequestStatus, normalizeParticipantRequest,
   participantRequestBatchForTool, participantRequestFailedToolResult, participantRequestLimitError, participantRequestSummary,

@@ -9,6 +9,7 @@ import { ChatService } from "../../chat";
 import { chatParts } from "./chatParts";
 import type { ChatServerLink } from "../../chatServerOps";
 import type { HubFeedEntry, HubOp, HubOpEffect, HubTurn } from "../../../../shared/hubOps";
+import { withoutSentTimes } from "./sentTimes";
 
 export const NOW = "2026-01-01T00:00:00.000Z";
 
@@ -94,7 +95,7 @@ export function selfCompactingChat(options: {
       return options.compactSession ? await options.compactSession(signal) : { participant: runParticipant, ok: true, sessionId: `session-${runParticipant.id}` };
     },
     run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, signal, runOptions) => {
-      prompts.push({ participantId: runParticipant.id, prompt });
+      prompts.push({ participantId: runParticipant.id, prompt: withoutSentTimes(prompt) });
       order.push(`turn ${runParticipant.id}`);
       const content = await options.turn({
         prompt, participantId: runParticipant.id, actor: { ...grants.get(runParticipant.id), capabilities: ["compaction.request", "participants.request"] },

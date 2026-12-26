@@ -8,6 +8,7 @@ import { chatImageAttachmentForTool, formatBytes, imageAttachments } from "../at
 import { chatFileAttachmentForTool, fileAttachments } from "../attachments/fileRecords";
 import { chatSkillMentions, repoFileMentions } from "../choices/mentions";
 import { chatParticipants, isUserOnlyMessage, messageAuthor, roleLabelForParticipant } from "../members/identity";
+import { sentMark } from "../turns/sentTime";
 import type { ChatAppMcpActor } from "../types";
 import { chatFolderPath, chatHistoryFiles } from "./chatFolder";
 
@@ -57,10 +58,10 @@ export function historyMarkdown(conversation: Conversation): string {
   ].join("\n");
 }
 
-function formatMessage(message: ChatMessage, includeRepoFileMentions = true, includeSkillMentions = true): string {
+function formatMessage(message: ChatMessage, includeRepoFileMentions = true, includeSkillMentions = true, includeTime = true): string {
   const content = chatMessageMemberText(message).trim() || (imageAttachments(message).length > 0 ? "(image-only message)" : fileAttachments(message).length > 0 ? "(file-only message)" : "");
   return [
-    `[${message.createdAt}] ${messageAuthor(message)}`,
+    `${includeTime ? `[${message.createdAt}] ` : ""}${messageAuthor(message)}`,
     content,
     includeSkillMentions ? skillMentionsMarkdown(message) : "",
     includeRepoFileMentions ? repoFileMentionsMarkdown(message) : "",
@@ -264,8 +265,8 @@ export function scriptTriggerNotice(message: ChatMessage): string {
  *  User (what it is is said in the app's note before it). */
 export function delimitedScriptMessage(message: ChatMessage, nonce: string): string {
   return [
-    `<<<SCRIPT MESSAGE ${nonce}>>>`,
-    formatMessage(message, false, false),
+    `<<<SCRIPT MESSAGE ${nonce}${sentMark(message)}>>>`,
+    formatMessage(message, false, false, false),
     `<<<END SCRIPT MESSAGE ${nonce}>>>`
   ].join("\n");
 }

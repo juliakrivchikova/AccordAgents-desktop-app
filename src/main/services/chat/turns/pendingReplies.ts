@@ -12,6 +12,7 @@ import { chatSkillMentions } from "../choices/mentions";
 import { chatParticipants } from "../members/identity";
 import { isKnownRoleRuntime } from "../members/roleRuntime";
 import { recordLastMessageByParticipant, upsertCompletedMessage } from "../store/lastMessages";
+import { removePendingBubble } from "../store/mergeStoredChat";
 import { appendTurnFinishedNote } from "../store/messages";
 import { hasSelectedSkillFinalStatus } from "./promptSections";
 import {
@@ -159,6 +160,15 @@ export class PendingReplies {
       }
       conversation.messages[existingIndex] = pendingMessage;
       recordLastMessageByParticipant(conversation, pendingMessage);
+      conversation.updatedAt = new Date().toISOString();
+      this.chat.store.queueSnapshot(conversation);
+    });
+  }
+
+  /** The bubble that showed a message waiting for the member goes: another turn took the message in (TurnQueue.takeInto). */
+  async dropWaitingBubble(conversation: Conversation, pendingMessageId: string): Promise<void> {
+    await this.chat.store.withChatMutation(conversation, async () => {
+      if (!removePendingBubble(conversation, pendingMessageId)) return;
       conversation.updatedAt = new Date().toISOString();
       this.chat.store.queueSnapshot(conversation);
     });

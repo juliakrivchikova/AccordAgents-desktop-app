@@ -13,6 +13,7 @@ import {
   chatConversation, chatParticipant, NOW, participantRequestApproval, participantRequestItem, participantRequestMessageWithItems,
   ROLE, testService, userMessage, waitFor
 } from "./chat/test/mentionFixtures";
+import { withoutSentTimes } from "./chat/test/sentTimes";
 
 test("validateRepoFileMentions keeps safe repo-relative files and rejects unsafe paths", async () => {
   const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-repo-files-"));
@@ -147,8 +148,8 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     ["repo+no-repoRead", build(conversationWithRepo, permBlocked, false)],
     ["no-repo", build(conversationNoRepo, permGranted, false)]
   ] as const) {
-    assert.equal(parts.prompt, "Short trigger.", `${label}: exactly what User typed`);
-    assert.equal(parts.sections.total, "Short trigger.".length, label);
+    assert.equal(withoutSentTimes(parts.prompt), "Short trigger.", `${label}: exactly what User typed`);
+    assert.equal(parts.sections.total, parts.prompt.length, label);
     assert.equal(parts.sections.staticEnvelope, 0, label);
   }
 
@@ -157,7 +158,7 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
   const fullRepoRead = build(conversationWithRepo, permGranted, true);
   const fullNoRepoRead = build(conversationWithRepo, permBlocked, true);
   for (const parts of [fullRepoRead, fullNoRepoRead]) {
-    assert.ok(parts.prompt.endsWith("\n\nShort trigger."));
+    assert.ok(withoutSentTimes(parts.prompt).endsWith("\n\nShort trigger."));
     // 14,500: the nonce blocks are explained once (beta.4 review); 15,000
     // with the standing rule for urgent alerts (the User, 2026-11-27);
     // 15,550 (measured up to 15,455 with both): members' memory says a note about one project is
@@ -177,8 +178,9 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // note marked to load in full, when and how (2026-12-06); 17,800
     // (measured 17,533): runbooks are skills with a description, a rule about
     // a recurring task goes into its runbook, copies of a CLI's memory are
-    // folded and archived, the memory skill (2026-12-08).
-    assert.ok(parts.sections.staticEnvelope < 17800, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
+    // folded and archived, the memory skill (2026-12-08); 18,000 (measured
+    // 17,863): when each message was sent (2026-12-26).
+    assert.ok(parts.sections.staticEnvelope < 18000, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);
   assert.match(fullNoRepoRead.prompt, /Repository: \/repo \(repoRead blocked\)/);
@@ -197,7 +199,7 @@ test("the session's instructions say once who acts on a message naming several m
     includeRoleInstructions: false,
     ...access
   }) as string;
-  assert.equal(prompt, "@drew @taylor what do you both think?", "the message as typed, nothing around it");
+  assert.equal(withoutSentTimes(prompt), "@drew @taylor what do you both think?", "the message as typed, nothing around it");
 
   const instructions = chatParts(service).memberSessions.sessionInstructions(conversation, drew, chatSession(drew), access, "/workspace") as string;
   assert.match(instructions, /When one message mentions several members, act on it only if you are its direct addressee or it is a request addressed to you; otherwise reply only "Noted"\./);
