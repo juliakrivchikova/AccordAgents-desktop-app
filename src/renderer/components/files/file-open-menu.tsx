@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from "react";
-import { ArrowSquareOutIcon, CodeIcon, FolderOpenIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CodeIcon, FolderOpenIcon, ImageIcon } from "@phosphor-icons/react";
 
 import {
   ContextMenuItem,
@@ -50,22 +50,26 @@ export const DROPDOWN_MENU_PARTS: MenuParts = {
   Shortcut: DropdownMenuShortcut
 };
 
+/** Where the app shows a file itself: the side panel, or a picture over the whole window. */
+export type FileOpenInApp = "panel" | "picture";
+
 export interface FileOpenItemsProps {
   parts: MenuParts;
-  includePanel?: boolean;
+  /** Offer to open the file in the app too. */
+  inApp?: FileOpenInApp;
   onSelect: (action: RepoFileOpenAction) => void;
 }
 
 /** The ways to open a file, the same in every menu that offers them (mounted with its menu, so editors are asked for then). */
-export const FileOpenItems = ({ parts, includePanel = false, onSelect }: FileOpenItemsProps): JSX.Element => {
+export const FileOpenItems = ({ parts, inApp, onSelect }: FileOpenItemsProps): JSX.Element => {
   const targets = useFileOpenTargets(true);
   const { Item, Separator } = parts;
   return (
     <>
-      {includePanel && (
+      {inApp && (
         <Item onSelect={() => onSelect("panel")}>
-          <SidePanelIcon size={14} />
-          <span>Open in side panel</span>
+          {inApp === "panel" ? <SidePanelIcon size={14} /> : <ImageIcon size={14} />}
+          <span>{inApp === "panel" ? "Open in side panel" : "Open here"}</span>
         </Item>
       )}
       {targets.editors.map((editorId) => (
@@ -92,7 +96,7 @@ export interface FileOpenMenuProps {
   label: string;
   size?: "xs" | "sm";
   disabled?: boolean;
-  includePanel?: boolean;
+  inApp?: FileOpenInApp;
   testId?: string;
   onSelect: (action: RepoFileOpenAction) => void;
 }
@@ -102,7 +106,7 @@ export const FileOpenMenu = ({
   label,
   size = "sm",
   disabled,
-  includePanel = false,
+  inApp,
   testId,
   onSelect
 }: FileOpenMenuProps): JSX.Element => {
@@ -126,7 +130,7 @@ export const FileOpenMenu = ({
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <FileOpenItems parts={DROPDOWN_MENU_PARTS} includePanel={includePanel} onSelect={choose} />
+        <FileOpenItems parts={DROPDOWN_MENU_PARTS} inApp={inApp} onSelect={choose} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

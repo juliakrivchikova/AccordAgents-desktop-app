@@ -9,8 +9,8 @@ import { refuseWhenDataGone } from "../../databaseFileGuard";
 import type { HubOp } from "../../../../shared/hubOps";
 import { blobReferenceOf } from "../../hubClient";
 import type {
-  ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatImageMimeType, ChatMessage, ChatParticipant,
-  Conversation, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest
+  ChatAttachment, ChatFeedPicture, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatImageMimeType, ChatMessage, ChatParticipant,
+  Conversation, ListChatAttachmentsRequest, ListChatAttachmentsResult, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest
 } from "../../../../shared/types";
 import {
   CHAT_ATTACHMENT_STORAGE_KEY_RE, CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS, CHAT_FILE_MAX_BYTES,
@@ -23,6 +23,7 @@ import type { CliAgentImageInput, CliAgentTurnImages } from "../../cliAgents";
 import { APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL } from "../../appMcp";
 import { CHAT_IMAGE_EXTENSION_BY_MIME } from "./constants";
 import { assertAttachmentExportTargetWritable, normalizeChatAttachmentExportRequest, resolveAttachmentExportTarget } from "./exportTargets";
+import { chatFeedPictures } from "./feedPictures";
 import {
   chatAttachmentForTool, decodeFileInputBase64, fileAttachments, visibleAttachmentRecords
 } from "./fileRecords";
@@ -108,6 +109,17 @@ export class ChatAttachments {
       };
     });
     return { attachments: orderChatListedAttachments(groups) };
+  }
+
+  /** Every picture of the feed one was opened from, older messages that are
+   *  not loaded on screen included. */
+  async listChatFeedPictures(request: ListChatFeedPicturesRequest): Promise<ChatFeedPicture[]> {
+    if (typeof request?.conversationId !== "string" || !request.conversationId || !request.feed) {
+      throw new Error("Picture request is invalid.");
+    }
+    await this.chat.store.waitForQueuedSave(request.conversationId);
+    const { stored } = await this.chat.store.readStoredChatStateForRefresh(request.conversationId);
+    return stored ? chatFeedPictures(stored, request.feed) : [];
   }
 
   /** Returns a persistent working copy inside the chat's readable workspace for

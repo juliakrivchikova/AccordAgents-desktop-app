@@ -27,7 +27,8 @@ test("a refused file link shows only the reason, for the click and for an explic
     hook = useChatLocalFileOpen({
       conversationId: "chat-1",
       repoFileOpenAction: "panel",
-      openInPanel: () => undefined
+      openInPanel: () => undefined,
+      pictures: { openAttachment: () => undefined, openFile: () => undefined }
     });
     return null;
   };
@@ -60,17 +61,13 @@ test("file links and verified attachments follow Default file open destination u
   const outside = (absolutePath: string) => async () => ({ path: absolutePath, absolutePath, insideWorkspace: false });
   const launched: string[] = [];
   const panelFiles: string[] = [];
-  const panelImages: string[] = [];
+  const shownPictures: string[] = [];
   (globalThis as any).window = {
     consensus: {
       inspectLocalFile: outside("/Users/u/.gemini/config/mcp_config.json"),
       resolveChatAttachmentPath: async ({ attachmentId }: { attachmentId: string }) => ({
         attachment: { id: attachmentId, filename: "address.md" },
         localPath: `/tmp/open-copies/${attachmentId}/address.md`
-      }),
-      readChatAttachment: async ({ attachmentId }: { attachmentId: string }) => ({
-        attachment: { id: attachmentId, filename: "shot.png", mimeType: "image/png" },
-        dataBase64: "AAAA"
       }),
       openLocalFile: async (request: { path: string; action: string }) => {
         launched.push(`${request.action} ${request.path}`);
@@ -87,7 +84,7 @@ test("file links and verified attachments follow Default file open destination u
       repoFileOpenAction: preference,
       openInPanel: (ref) => { panelFiles.push(ref.absolutePath ?? ref.path); },
       openFileAttachmentInPanel: (target) => { panelFiles.push(target.path); },
-      openImageAttachmentInPanel: (target) => { panelImages.push(target.attachmentId); }
+      pictures: { openAttachment: (item) => { shownPictures.push(item.attachmentId); }, openFile: (path) => { shownPictures.push(path); } }
     });
     return null;
   };
@@ -112,13 +109,15 @@ test("file links and verified attachments follow Default file open destination u
     assert.equal(hook.chooserFileRef?.panelCannotShow, true);
     assert.deepEqual(launched, []);
 
-    // 3. Panel default: attachments in Files list open in side panel; unsupported attachment asks once.
+    // 3. Panel default: an attached file opens in the side panel, a picture over the window; unsupported attachment asks once.
     await act(async () => {
       await hook.requestOpenAttachment({ attachmentId: "f1", kind: "file", filename: "address.md" });
       await hook.requestOpenAttachment({ attachmentId: "i1", kind: "image", filename: "shot.png" });
     });
     assert.deepEqual(panelFiles, ["/Users/u/.gemini/config/mcp_config.json", "/tmp/open-copies/f1/address.md"]);
-    assert.deepEqual(panelImages, ["i1"]);
+    (globalThis as any).window.consensus.inspectLocalFile = outside("/tmp/shot.png");
+    await clickLink("/tmp/shot.png");
+    assert.deepEqual(shownPictures, ["i1", "/tmp/shot.png"]);
 
     await act(async () => {
       await hook.requestOpenAttachment({ attachmentId: "f2", kind: "file", filename: "sheet.xlsx" });
@@ -143,6 +142,10 @@ test("file links and verified attachments follow Default file open destination u
     // 5. Ask every time: opens chooser for attachments and runs the chosen action once.
     preference = null;
     await act(async () => { renderer?.update(<Probe />); });
+    await act(async () => {
+      await hook.requestOpenAttachment({ attachmentId: "i2", kind: "image", filename: "shot.png" });
+    });
+    assert.equal(hook.chooserOpen, false, "a picture is shown without asking");
     await act(async () => {
       await hook.requestOpenAttachment({ attachmentId: "f3", kind: "file", filename: "notes.md" });
     });

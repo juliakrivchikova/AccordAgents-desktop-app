@@ -10,7 +10,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { WindowActions } from "./components/shell/window-actions";
 import { ThemeProvider } from "./components/theme-provider";
 import { AppLoadingState } from "./components/loading-states";
-import { AppShell, Sidebar, SidebarToggleButton, TopBar } from "./components/shell";
+import { AppShell, ScreenNavigationContext, Sidebar, TitleRowControls, TopBar } from "./components/shell";
 import { SettingsSidebar } from "./components/settings/settings-sidebar";
 import { ConversationPanel } from "./components/conversation/conversation-panel";
 import { useArtifacts } from "./components/artifacts/use-artifacts";
@@ -55,6 +55,7 @@ import { AppChatContexts } from "./app/app-chat-contexts";
 import { useAppChatContexts } from "./app/use-app-chat-contexts";
 import { useChatForks } from "./app/use-chat-forks";
 import { useSidebarFocusSwitch } from "./app/use-sidebar-focus-switch";
+import { useScreenNavigation } from "./app/use-screen-navigation";
 import { AppSettingsView } from "./app/app-settings-view";
 import { AppNewChatScreen } from "./app/app-new-chat-screen";
 import { AppRosterMenu } from "./app/app-roster-menu";
@@ -101,6 +102,7 @@ function App(): JSX.Element {
   const chatForks = useChatForks(state, chatActions, navigation.openChat, machineForkSupport);
   const { openSettingsSection } = navigation;
   const { focusAfterSwitch, collapseSidebar, expandSidebar, closeSettings } = useSidebarFocusSwitch(state, navigation);
+  const screenNavigation = useScreenNavigation(state, navigation, conversationActions);
 
   const isNewChatScreen = !state.initializing && !view.hasResultContext;
   useWindowScreenReport(windowScreenView({
@@ -121,7 +123,7 @@ function App(): JSX.Element {
       ? state.conversation?.title ?? view.openingConversation?.title ?? "Chat"
       : "New chat";
   const topBarLeading = state.railView === "chats" && state.sidebarCollapsed ? (
-    <SidebarToggleButton expanded={false} onToggle={expandSidebar} />
+    <TitleRowControls sidebarExpanded={false} onToggleSidebar={expandSidebar} />
   ) : undefined;
   const windowActions = React.useMemo(() => <WindowActions />, []);
   // The sidebar's handlers stay the same functions: it is not drawn again for them.
@@ -362,7 +364,10 @@ function App(): JSX.Element {
       <ChatEnvironmentPendingContext.Provider value={view.participantEnvironmentPending}>
         <AppChatContexts {...chatContexts}>
           <ProjectFilesAppContext.Provider value={projectFiles.appActions}>
-            <ExternalLinkContext.Provider value={browser.openLink}>{shell}{browser.linkQuestion}</ExternalLinkContext.Provider>
+            <ExternalLinkContext.Provider value={browser.openLink}>
+              <ScreenNavigationContext.Provider value={screenNavigation}>{shell}</ScreenNavigationContext.Provider>
+              {browser.linkQuestion}
+            </ExternalLinkContext.Provider>
           </ProjectFilesAppContext.Provider>
         </AppChatContexts>
       </ChatEnvironmentPendingContext.Provider>

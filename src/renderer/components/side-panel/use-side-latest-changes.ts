@@ -88,7 +88,7 @@ export function useSideLatestChanges(
 }
 
 export function formatReplyAuthor(
-  message: ChatMessage,
+  message: Pick<ChatMessage, "participantId" | "participantLabel">,
   participants: readonly { id: string; handle: string }[],
   viewLabel: (label: string) => string
 ): string {

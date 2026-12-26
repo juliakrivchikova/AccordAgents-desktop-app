@@ -19,7 +19,7 @@ import type {
 } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import { TopBarPlanUsage } from "../chat/plan-usage/top-bar-plan-usage";
-import { SidebarToggleButton } from "../shell/sidebar-toggle-button";
+import { TitleRowControls } from "../shell/title-row-controls";
 import { GeneralSettingsSection } from "./general-settings-section";
 import { AppearanceSettingsSection } from "./appearance-settings-section";
 import { SavedPromptsSettingsSection } from "./saved-prompts-settings-section";
@@ -91,7 +91,7 @@ export function SettingsView(props: {
       <div className="settings-view-inner">
         <div className="settings-view-head" data-titlebar>
           <div className="settings-view-head-lead">
-            {props.sidebarCollapsed && <span className="settings-view-sidebar-toggle"><SidebarToggleButton expanded={false} onToggle={props.onExpandSidebar} /></span>}
+            {props.sidebarCollapsed && <span className="settings-view-sidebar-toggle"><TitleRowControls sidebarExpanded={false} onToggleSidebar={props.onExpandSidebar} /></span>}
             {machinePage ? (
               <IconButton size="sm" icon={ArrowLeftIcon} label="Back to machines" tooltip="Back to machines"
                 data-testid="machines-page-back" onClick={() => setMachinePage(undefined)} />
