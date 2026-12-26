@@ -8,7 +8,7 @@ export function sameKeys(left: { accountSid: string; authToken: string }, right:
 
 /** Which phone a test call is a test of: its account, number and phone. */
 export function testKeyOf(run: PhoneTestRun): string {
-  return `${run.credentials.accountSid}|${run.from}|${run.to}`;
+  return `${run.phone.accountSid}|${run.phone.from}|${run.phone.to}`;
 }
 
 export function sameSecret(left: string, right: string): boolean {

@@ -49,14 +49,14 @@ export function AlertsBandPlaceholder(props: { loading: boolean; error?: { code:
     <Delayed>
       <div className="alerts-band is-off" role="status" data-testid="alerts-band">
         <span className="alerts-band-icon" aria-hidden><Spinner size={18} /></span>
-        <div className="alerts-band-text"><div className="alerts-band-title">Checking your server…</div></div>
+        <div className="alerts-band-text"><div className="alerts-band-title">Checking the server…</div></div>
       </div>
     </Delayed>
   ) : (
     <div className="alerts-band is-bad" role="alert" data-testid="alerts-band">
       <span className="alerts-band-icon" aria-hidden><HardDrivesIcon size={18} /></span>
       <div className="alerts-band-text">
-        <div className="alerts-band-title">{notOwner ? "Alerts are set up on another computer" : older ? "Your server hasn't updated yet" : "Can't reach your server"}</div>
+        <div className="alerts-band-title">{notOwner ? "Alerts are set up on another computer" : older ? "The server hasn't updated yet" : "Can't reach the server"}</div>
         <div className="alerts-band-detail">{props.error ? `${props.error.message} ` : ""}{notOwner || older ? "" : "Alerts may not go out either."}</div>
       </div>
       <Button type="button" size="sm" onClick={props.onRetry}>Try again</Button>
@@ -69,7 +69,6 @@ export function AlertsFlow(props: {
   waitMinutes: number;
   telegram: AlertsFlowChannel;
   phone: AlertsFlowChannel;
-  answerMode: boolean;
   busy: boolean;
   onWait: (minutes: number) => void;
 }): JSX.Element {
@@ -82,7 +81,7 @@ export function AlertsFlow(props: {
         <AppSelect
           size="sm"
           value={String(props.waitMinutes)}
-          ariaLabel="Call if you don't press Got it within"
+          ariaLabel="Call if Got it isn't pressed within"
           placeholder="Call after"
           disabled={props.busy}
           testId="alerts-wait"
@@ -100,7 +99,7 @@ export function AlertsFlow(props: {
         ))}
       </ol>
       <div className="alerts-flow-foot">
-        {props.answerMode ? "Answering a call counts as Got it." : "Got it in Telegram, 1 on a call, or Got it in the app stops it."}
+        Got it in Telegram, 1 on a call, or Got it in the app stops it.
       </div>
     </div>
   );

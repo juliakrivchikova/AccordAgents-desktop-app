@@ -224,7 +224,7 @@ export class ServerChatLink {
   async alerts<T>(request: HubAlertRequest, cancel?: AbortSignal): Promise<HubAlertResult<T>> {
     const client = this.client;
     if (!client) {
-      return { ok: false, error: { code: "server_unavailable", message: "This device is not linked to your server yet." } };
+      return { ok: false, error: { code: "server_unavailable", message: "This device is not linked to the server yet." } };
     }
     return this.alertsVia<T>(client, request, cancel);
   }
@@ -238,7 +238,7 @@ export class ServerChatLink {
       if (error instanceof HubHttpError && error.status === 404) {
         return { ok: false, error: { code: "server_unavailable", message: URGENT_ALERT_SERVER_TOO_OLD } };
       }
-      return { ok: false, error: { code: "server_unavailable", message: `Your server could not be reached (${message.slice(0, 200)}).` } };
+      return { ok: false, error: { code: "server_unavailable", message: `The server could not be reached (${message.slice(0, 200)}).` } };
     }
   }
 

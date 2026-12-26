@@ -41,9 +41,4 @@ export class HubAlerts {
   handle(device: HubDevice, raw: unknown): Promise<HubAlertResult<unknown>> {
     return this.modules.alertFlow.handle(device, raw);
   }
-
-  /** A key pressed on an alert's call (POST from Twilio, signed by it). */
-  twilioKey(url: URL, body: Buffer, signature: string | undefined): Promise<{ status: number; twiml: string }> {
-    return this.modules.phoneCalls.twilioKey(url, body, signature);
-  }
 }

@@ -41,7 +41,7 @@ export function urgent(page) {
         const [, minutes, seconds] = /(\d+):(\d\d)$/.exec(now) ?? [];
         return {
           now, more: more.filter((said) => said !== hint).join(" "), hint, failed: see.words(see.one("[role=alert]", card)),
-          ...(/^Calling you in/.test(now) ? { secondsLeft: Number(minutes) * 60 + Number(seconds) } : {}), ...(gotIt ? { gotIt: gotIt.disabled ? "off" : "on" } : {}),
+          ...(/^Calling in/.test(now) ? { secondsLeft: Number(minutes) * 60 + Number(seconds) } : {}), ...(gotIt ? { gotIt: gotIt.disabled ? "off" : "on" } : {}),
           canClose: Boolean(see.alertCross(card)), folded, outcome: folded ? see.pieces(line).slice(2).join(" ") : ""
         };
       }, about),

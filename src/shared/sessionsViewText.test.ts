@@ -70,7 +70,7 @@ function appTexts(main: string, member: string): string[] {
       `Compact @${handle} context`,
       `Grant @${handle} file edits`,
       `Queued — waiting for @${handle} to finish`,
-      `Alerts aren't set up, so @${handle} could reach you only here.`,
+      `Alerts aren't set up, so the alert from @${handle} shows only here.`,
       `v2 · note by @${handle}`,
       `by @${handle}`,
       `Urgent alert from @${handle}`
