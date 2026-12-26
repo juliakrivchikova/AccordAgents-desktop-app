@@ -861,9 +861,7 @@ export class ParticipantTurn {
       if (processingTranscript) pendingMessage.metadata = { ...pendingMessage.metadata, processingTranscript };
       // A reply Send now cut short read its prompt as one that finished did.
       const promptRead = (!signal?.aborted && result.ok) || sentNow;
-      if (sentNow) commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
       if (!signal?.aborted && result.ok && result.content.trim()) {
-        commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
         this.chat.pendingReplies.logMissingSelectedSkillStatus(triggerMessage, participant, pendingMessage, runId);
         const pendingMentions: ChatPendingMention[] = [];
         const pendingChoice = pendingChoiceFromAgentReply(result.content);
@@ -887,6 +885,8 @@ export class ParticipantTurn {
       const promptDelivered = cliHas() && !this.chat.activeRuns.waitingRunIds.has(runId);
       const told = promptRead || (replyStarted && promptDelivered);
       if (told) noteSaid();
+      // So is the chat it was given, a turn that was stopped or failed on the way included: its session holds it.
+      if (promptRead || (told && session.sessionId?.trim() && !(forkStartedClean && forkStartedCleanThisTurn))) commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
       this.chat.turnPrompt.finishTurnCompactionState(conversation, participant, session, promptTriggerMessage, access, {
         ...said, told, promptDelivered, promptWritten: written(), signal, runId,
         replyContent: !signal?.aborted && result.ok ? result.content : undefined, completedCleanly: !signal?.aborted && result.ok

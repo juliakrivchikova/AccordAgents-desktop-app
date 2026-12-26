@@ -101,6 +101,40 @@ test("deliver now cuts a busy member's running turn and runs the request next, b
   assert.equal(chat.debugEvents.some(({ event, payload }) => event === "chat.deliver-now" && (payload.cutRunIds as string[] | undefined)?.length === 1), true);
 });
 
+test("a request delivered into the turn on an earlier one of the same main session comes back with it, in one wake", async () => {
+  let steer!: () => void;
+  const steered = new Promise<void>((resolve) => { steer = resolve; });
+  const boss = chatParticipant({ id: "asker-boss", handle: "boss", ...ASKS });
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "codex-cli" },
+    others: [boss],
+    turn: async ({ participantId, actor, service, call, options }) => {
+      if (participantId === "asker-boss") {
+        if (call === 1) await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Build it" }] });
+        if (call === 2) await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Correction" }], deliver: "now" });
+        return `Boss turn ${call}.`;
+      }
+      if (call === 1) {
+        await steered;
+        return { content: "Half.", turnContinues: true };
+      }
+      (options.steerIntoRunningTurn as ((outcome: "steered") => void) | undefined)?.("steered");
+      steer();
+      return "Built with the correction.";
+    }
+  });
+  chat.storage.current.metadata.mainSessionParticipantId = "asker-boss";
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "first", content: "@boss have worker build it" });
+  await waitFor(() => chat.prompts.some((item) => item.participantId === "worker"), 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "second", content: "@boss correct worker" });
+  await waitFor(() => chat.replies().some((message) => message.content === "Boss turn 3."), 10_000);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  const prompts = chat.prompts.filter((item) => item.participantId === "asker-boss").map((item) => item.prompt);
+  assert.equal(prompts.length, 3, "woken once");
+  assert.match(prompts[2]!, /2 requests of yours have ended, all with the same reply/);
+  assert.match(prompts[2]!, /Half\./, "what it wrote before the correction too");
+});
+
 test("a cut for a request delivered now that lands before the running turn's prompt reached the member's CLI waits for it there: the member is never cut out of a prompt it was not given", async () => {
   const { chat, results } = busyWorkerChat();
   const parts = chatParts(chat.service);

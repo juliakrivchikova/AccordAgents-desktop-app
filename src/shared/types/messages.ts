@@ -418,6 +418,9 @@ export interface ChatPromptContextPointerEntry {
   messageId: string;
   sequence: number;
   createdAt?: string;
+  /** Its place in the server's order, once the server took it: the order the
+   *  chat is read in (sortByServerOrder), which the devices' clocks may not keep. */
+  serverSeq?: number;
   /** The newest post of a reply still being written that the member has
    *  read (pendingReplyPostsForPromptContext), when newer than the message
    *  above: its next turn reads only posts made after it. */

@@ -9,6 +9,7 @@ import {
 } from "./appMcp";
 import { toolsForActor } from "./appMcp/protocol";
 import { DEFAULT_MAIN_SESSION_INSTRUCTIONS } from "./settings/roles/texts/administrator";
+import { commitPromptContextPointerAdvance } from "./chat/turns/promptContextRecords";
 import { chatParts } from "./chat/test/chatParts";
 import {
   rebuildLastMessagesByParticipant, rebuildLastMessagesByParticipantIfChanged, recordLastMessageByParticipant,
@@ -628,6 +629,46 @@ test("off and zero prompt context keep trigger-only prompt shape while advancing
   assert.match(prompts[0], /@codex Zero context question\.$/);
   assert.doesNotMatch(prompts[0], /Old timeline context\./);
   assert.equal(storage.current.metadata.promptContextPointers?.[codex.id]?.timeline?.messageId, trigger?.id);
+});
+
+test("a message that waits for its own turn is not given to another turn as unread chat, nor again after it", async () => {
+  const claude = chatParticipant("claude-code");
+  const conversation = chatConversation([claude]);
+  const prompts: string[] = [];
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const { service, storage, tempRoot } = testService({
+    conversation,
+    run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options) => {
+      prompts.push(prompt);
+      options?.warm?.onMessageWritten?.();
+      await busy;
+      options?.warm?.onReplyStarted?.();
+      return { participant: runParticipant, ok: true, content: "Done.", durationMs: 1, sessionId: "session" };
+    }
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  for (const [index, text] of ["First of two.", "Second of two."].entries()) {
+    await service.sendMessage({ conversationId: conversation.id, runId: `run-${index}`, content: `@${claude.handle} ${text}` });
+    await waitFor(() => prompts.length === index + 1);
+  }
+  assert.doesNotMatch(prompts[1]!, /First of two\./);
+  release();
+  await waitFor(() => storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && message.content === "Done.").length === 2);
+  await service.sendMessage({ conversationId: conversation.id, runId: "run-3", content: `@${claude.handle} Third.` });
+  await waitFor(() => prompts.length === 3);
+  assert.doesNotMatch(prompts[2]!, /of two\./);
+});
+
+test("the read mark follows the server's order, not the clocks of those who wrote", () => {
+  const conversation = chatConversation([chatParticipant("codex-cli")]);
+  const written = (id: string, createdAt: string, serverSeq: number): ChatMessage => ({ id, role: "user", content: id, createdAt, status: "done", metadata: { serverSeq } });
+  // Written by the server while the User's own message was on its way to it.
+  conversation.messages = [written("hers", "2026-12-26T10:00:05.000Z", 7), written("from-chat", "2026-12-26T10:00:03.000Z", 8)];
+  for (const [sequence, message] of conversation.messages.entries()) {
+    commitPromptContextPointerAdvance(conversation, "codex-id", { scope: { type: "timeline" }, entry: { messageId: message.id, sequence, createdAt: message.createdAt } });
+  }
+  assert.equal(conversation.metadata.promptContextPointers?.["codex-id"]?.timeline?.messageId, "from-chat");
 });
 
 test("failed prompt context run does not advance pointers and retries carryover", async () => {

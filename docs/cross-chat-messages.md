@@ -31,6 +31,12 @@ limits in `src/shared/crossChat.ts`.
   task's post (`postJoinsRunningTurn`): nothing is cut; a CLI that cannot take
   one there (Antigravity on a Gemini API key) runs it after the turn, with
   Send now and take back under it.
+- It is given to the member once (the User, 2026-12-26): by the turn it wakes.
+  No other turn gives it as chat the member has not seen, neither one that
+  joins the member's work while it waits nor one after it
+  (`messagesOfOwnTurns`). What a member has read is marked in the server's
+  order, not by the devices' clocks (`ChatPromptContextPointerEntry.serverSeq`).
+  The same holds for the User's messages and a scheduled task's.
 - What the member writes in its own chat wakes nobody in the sender's. It
   answers with the same tool, which the app's note with each message says
   (`crossChatPromptText`), and only when an answer is needed.

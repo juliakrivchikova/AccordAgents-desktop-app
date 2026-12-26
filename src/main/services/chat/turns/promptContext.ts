@@ -4,8 +4,8 @@ import type {
 import { cappedTaskReplyRecords } from "../requests/delegationGroups";
 import { participantRequestReplyIdsFor } from "../requests/requestRecords";
 import {
-  inFlightPromptContextKey, isParticipantOwnPromptContextMessage, isPromptContextMessage, newestPostsReadThrough,
-  normalizedPromptContextPointers, promptContextBlock, promptContextPointerAtOrAfter, promptContextPointerForScope,
+  inFlightPromptContextKey, isParticipantOwnPromptContextMessage, isPromptContextMessage, messagesOfOwnTurns, newestPostsReadThrough,
+  normalizedPromptContextPointers, placedByServer, promptContextBlock, promptContextPointerAtOrAfter, promptContextPointerForScope,
   promptContextRecordsAfterPointer, selectPromptContextRecords
 } from "./promptContextRecords";
 import { newMessageNonce } from "./promptSections";
@@ -69,7 +69,7 @@ export class PromptContext {
     await this.chat.store.withChatMutation(conversation, async () => {
       const pointers = normalizedPromptContextPointers(conversation.metadata.promptContextPointers);
       const participantPointers = pointers[participant.id] ?? {};
-      const committed = promptContextPointerForScope(participantPointers, scope);
+      const committed = placedByServer(promptContextPointerForScope(participantPointers, scope), conversation.messages);
       const inFlightKey = inFlightPromptContextKey(conversation.id, participant.id, scope);
       const inFlight = this.inFlightPromptContextFloor(inFlightKey);
       const pointer = inFlight && !promptContextPointerAtOrAfter(committed, inFlight) ? inFlight : committed;
@@ -77,15 +77,18 @@ export class PromptContext {
       const edited = new Map(conversation.messages.flatMap((message) => message.metadata?.editedAt ? [[message.id, message.content] as const] : []));
       const records = promptContextRecordsAfterPointer(promptConversation.messages.map((message) => edited.has(message.id) ? { ...message, content: edited.get(message.id)! } : message),
         scope, pointer, triggerMessage.id);
+      const ownTurns = messagesOfOwnTurns(conversation.messages, participant.id);
       const takenBack = takenBackMessageIds([...promptConversation.messages, ...conversation.messages], participant.id);
       const renderCandidates = records.filter((record) => record.message.id !== triggerMessage.id &&
-        !combinedMessageIds.includes(record.message.id) && !takenBack.has(record.message.id) && !record.message.metadata?.takenBack);
+        !combinedMessageIds.includes(record.message.id) && !ownTurns.has(record.message.id) && !takenBack.has(record.message.id) && !record.message.metadata?.takenBack);
       const resumedRenderCandidates = isResumingSession
         ? renderCandidates.filter((record) => !isParticipantOwnPromptContextMessage(record.message, participant.id))
         : renderCandidates;
       // A running reply's posts are read but never passed: the pointer stops
       // before the reply unless a finished message after it is read too.
-      const advanceTo = [...records].reverse().find((record) => !record.interimPostsOnly);
+      // Nor does it pass, as the last one read, a message left to its own turn.
+      const advanceTo = [...records].reverse().find((record) => !record.interimPostsOnly &&
+        (record.message.id === triggerMessage.id || !ownTurns.has(record.message.id)));
       const selection = selectPromptContextRecords(resumedRenderCandidates, policy);
       const fallbackSelection = resumedRenderCandidates === renderCandidates
         ? selection
@@ -128,14 +131,14 @@ export class PromptContext {
         );
         pointerAdvance = {
           scope,
-          entry: {
+          entry: placedByServer<ChatPromptContextPointerEntry>({
             messageId: advanceTo.message.id,
             sequence: advanceTo.sequence,
             ...(typeof advanceTo.message.createdAt === "string" && advanceTo.message.createdAt.trim()
               ? { createdAt: advanceTo.message.createdAt }
               : {}),
             ...(postsReadThrough ? { postsReadThrough } : {})
-          }
+          }, conversation.messages)
         };
         if (runId) {
           this.registerInFlightPromptContext(conversation.id, participant.id, pointerAdvance, runId);

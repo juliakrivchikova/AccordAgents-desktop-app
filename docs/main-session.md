@@ -206,6 +206,14 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   and every one of them has ended (answered, failed or stopped), with every
   answer in that one resume (the User saw it resumed once per member and
   said so). A task given after its turn ended comes back on its own.
+- **One reply wakes a requester once** (the User, 2026-12-26), whoever asks.
+  When one reply answers several requests of the same member (they went out
+  together, or one was delivered into the turn an earlier one started), the
+  requester is resumed once, with the reply and the list of the requests it
+  ends (`RequesterResumes`, `requests/sharedReplies.ts`): the resume waits up
+  to 5 seconds for the others that end with that reply, and while the turn
+  that asked still runs. A request answered by another reply resumes it on
+  its own.
 - **A member never gets broader rights than the main session** (repo, edits,
   web, shell and its rules, mode, member requests, member management).
 - **No limit** on how many members run at once; every member is listed in

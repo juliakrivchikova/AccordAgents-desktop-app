@@ -7,6 +7,7 @@ import { isChatMessageHiddenFromTimeline } from "../../../../shared/chatTimeline
 import { chatInterimPostsOf, chatMessageMemberText } from "../../../../shared/interimPosts";
 import { imageAttachments } from "../attachments/imageRecords";
 import { fileAttachments } from "../attachments/fileRecords";
+import { serverSeqOf } from "../../chatServerOps";
 import { requesterReplyText } from "../requests/delegationGroups";
 import { messageAuthor } from "../members/identity";
 import { lastMessageTimestamp, latestTimestamp } from "../store/lastMessages";
@@ -61,6 +62,17 @@ export function isParticipantOwnPromptContextMessage(message: ChatMessage, parti
   return message.role === "participant" && message.participantId === participantId;
 }
 
+/** The messages a member is given by a turn of its own, one that waits or
+ *  runs now: its message, a task's or another chat's. No other turn gives it
+ *  them as chat it has not seen, or it would read them twice (two messages
+ *  its CLI holds while it works, a message that joins its running turn past
+ *  one that waits). */
+export function messagesOfOwnTurns(messages: readonly ChatMessage[], participantId: string): ReadonlySet<string> {
+  return new Set(messages.flatMap((message) =>
+    message.status === "pending" && isParticipantOwnPromptContextMessage(message, participantId) && message.metadata?.sourceMessageId
+      ? [message.metadata.sourceMessageId] : []));
+}
+
 export function selectPromptContextRecords(
   records: Array<{ message: ChatMessage; sequence: number }>,
   policy: ChatPromptContextScopeSettings
@@ -90,10 +102,12 @@ export function commitPromptContextPointerAdvance(
   }
   const pointers = normalizedPromptContextPointers(conversation.metadata.promptContextPointers);
   const participantPointers = pointers[participantId] ?? {};
-  const current = promptContextPointerForScope(participantPointers, advance.scope);
+  // The server may have taken either message since its pointer was made.
+  const current = placedByServer(promptContextPointerForScope(participantPointers, advance.scope), conversation.messages);
+  const entry = placedByServer(advance.entry, conversation.messages)!;
   // Stamped when written here, so a context that started over keeps it
   // (mergePromptContextPointers) even when it points at an older message.
-  const advanced: ChatPromptContextPointerEntry = { ...advance.entry, committedAt: new Date().toISOString() };
+  const advanced: ChatPromptContextPointerEntry = { ...entry, committedAt: new Date().toISOString() };
   // The pointer that stays keeps the newest post either turn read.
   const kept = promptContextPointerAtOrAfter(current, advanced) ? current! : advanced;
   const postsReadThrough = newestPostsReadThrough(kept.createdAt, [current?.postsReadThrough, advance.entry.postsReadThrough]);
@@ -121,12 +135,23 @@ export function newestPostsReadThrough(pointerCreatedAt: string | undefined, can
   return newest && (pointerTime === undefined || newest.time > pointerTime) ? newest.value : undefined;
 }
 
+/** The pointer with its message's place in the server's order, as the chat has it now. */
+export function placedByServer<T extends ChatPromptContextPointerEntry | undefined>(entry: T, messages: readonly ChatMessage[]): T {
+  if (!entry || entry.serverSeq !== undefined) return entry;
+  const message = messages.find((item) => item.id === entry.messageId);
+  const serverSeq = message ? serverSeqOf(message) : undefined;
+  return serverSeq === undefined ? entry : { ...entry, serverSeq };
+}
+
 export function promptContextPointerAtOrAfter(
   current: ChatPromptContextPointerEntry | undefined,
   next: ChatPromptContextPointerEntry
 ): boolean {
   if (!current) {
     return false;
+  }
+  if (current.serverSeq !== undefined && next.serverSeq !== undefined) {
+    return current.serverSeq >= next.serverSeq;
   }
   const currentTime = lastMessageTimestamp(current.createdAt);
   const nextTime = lastMessageTimestamp(next.createdAt);
@@ -434,7 +459,7 @@ function normalizedPromptContextPointerEntry(raw: unknown): ChatPromptContextPoi
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
-  const record = raw as { messageId?: unknown; sequence?: unknown; createdAt?: unknown; postsReadThrough?: unknown; committedAt?: unknown };
+  const record = raw as { messageId?: unknown; sequence?: unknown; createdAt?: unknown; serverSeq?: unknown; postsReadThrough?: unknown; committedAt?: unknown };
   if (typeof record.messageId !== "string" || !record.messageId.trim() || typeof record.sequence !== "number" || !Number.isFinite(record.sequence)) {
     return undefined;
   }
@@ -442,6 +467,7 @@ function normalizedPromptContextPointerEntry(raw: unknown): ChatPromptContextPoi
     messageId: record.messageId,
     sequence: Math.max(0, Math.floor(record.sequence)),
     ...(typeof record.createdAt === "string" && record.createdAt.trim() ? { createdAt: record.createdAt } : {}),
+    ...(typeof record.serverSeq === "number" && Number.isFinite(record.serverSeq) ? { serverSeq: record.serverSeq } : {}),
     ...(typeof record.postsReadThrough === "string" && lastMessageTimestamp(record.postsReadThrough) !== undefined
       ? { postsReadThrough: record.postsReadThrough }
       : {}),

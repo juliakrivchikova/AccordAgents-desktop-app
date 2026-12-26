@@ -77,6 +77,39 @@ test("three requests queued for a busy member go out in one turn when it frees u
   await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
 });
 
+test("one reply to several requests of one member wakes it once, whether they went out together or one was delivered into the turn on another", async () => {
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const asker = chatParticipant({ id: "asker1", handle: "asker1", ...ASKS });
+  const chat = selfCompactingChat({
+    others: [asker],
+    turn: async ({ participantId, prompt, actor, service, call }) => {
+      if (participantId === "asker1") {
+        if (call <= 3) await service.requestParticipantsFromTool(actor, { requests: [{ target: "admin", prompt: `Question ${call}` }] });
+        return `Turn ${call}.`;
+      }
+      if (call === 1) await busy;
+      return `Answered ${[...prompt.matchAll(/Question (\d)/g)].map((match) => match[1]).join(", ")}.`;
+    }
+  });
+  const askerPrompts = () => chat.prompts.filter((item) => item.participantId === "asker1").map((item) => item.prompt);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin do the long task" });
+  await waitFor(() => adminPrompts(chat).length === 1, 5_000);
+  for (const turn of [1, 2, 3]) {
+    await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: `ask-${turn}`, content: "@asker1 ask admin" });
+    await waitFor(() => chat.replies().some((message) => message.content === `Turn ${turn}.`), 5_000);
+  }
+  release();
+  await waitFor(() => chat.replies().some((message) => message.content === "Turn 4."), 8_000);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  assert.equal(askerPrompts().length, 4, "woken once");
+  assert.match(askerPrompts()[3]!, /3 requests of yours have ended, all with the same reply:\n- @admin \(request "Question 1"\): answered/);
+  assert.equal(askerPrompts()[3]!.match(/Answered 1, 2, 3\./g)?.length, 1, "and given the reply once");
+  const batches = chat.storage.current.messages.flatMap((message: any) => message.metadata?.participantRequest ?? []);
+  assert.equal(new Set(batches.map((batch: any) => batch.autoResumeMessageId)).size, 1);
+  assert.deepEqual(batches.map((batch: any) => batch.status), ["completed", "completed", "completed"]);
+});
+
 test("the User's message waiting between requests keeps its place: the requests behind it go out in the turn after it", async () => {
   const { chat, asked, releaseBusy } = busyMemberWithAskers(3);
   await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin do the long task" });
