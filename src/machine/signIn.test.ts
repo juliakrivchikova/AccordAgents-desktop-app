@@ -35,18 +35,27 @@ read -r code
 [ "$code" = "abc#st4te" ] && exit 0
 exit 1
 `);
+  // Saves the account it was approved for, and is a moment later over.
+  await writeFile(path.join(bin, "grok"), `#!/bin/bash
+echo $$ > '${pid("grok")}'
+echo "Open https://accounts.x.ai/device?user_code=ABCD-EFGH and confirm this code: ABCD-EFGH"
+sleep 60
+`);
   await chmod(path.join(bin, "codex"), 0o755);
+  await chmod(path.join(bin, "grok"), 0o755);
   await chmod(path.join(bin, "claude"), 0o755);
   const sent: Array<MachineMaintenanceProgressBody | MachineMaintenanceResultBody> = [];
   const journalPath = path.join(root, "data", "maintenance-journal.json");
+  const changed: string[] = [];
   const runner = new MachineOperationRunner({
     journalPath,
     instanceId: () => "run-1",
-    handle: machineMaintenanceHandler({ installRoot: path.join(root, "program"), userDataDir: path.join(root, "data"), profileHome: path.join(root, "profile") },
+    handle: machineMaintenanceHandler({ installRoot: path.join(root, "program"), userDataDir: path.join(root, "data"), profileHome: path.join(root, "profile"),
+      accountChanged: (provider) => { changed.push(provider); } },
       () => ({}), { waitFor: async () => undefined } as never, { goneMs, watchMs: 100, pathFirst: bin }),
     send: async (body) => { sent.push(body); }
   });
-  const ask = (requestId: string, provider: "codex-cli" | "claude-code") => runner.request({
+  const ask = (requestId: string, provider: "codex-cli" | "claude-code" | "grok-cli") => runner.request({
     type: "machine.maintenance.request", requestId, expiresAt: new Date(Date.now() + 60_000).toISOString(),
     operation: { op: "sign-in", provider }
   });
@@ -63,7 +72,7 @@ exit 1
     const value = Number((await readFile(pid(name), "utf8")).trim());
     try { process.kill(value, 0); return true; } catch { return false; }
   };
-  return { runner, ask, steps, result, until, alive, approve, journalPath };
+  return { runner, ask, steps, result, until, alive, approve, journalPath, changed };
 }
 
 test("Codex signs in on the machine: its page and code go to the computer, never to the journal", async (t) => {
@@ -89,7 +98,26 @@ test("Claude's code comes back as input; a code for another sign-in is refused a
   s.runner.input({ type: "machine.maintenance.input", requestId: "r-claude", input: { kind: "text", value: "abc#st4te" } });
   await s.until("the end", () => Boolean(s.result("r-claude")));
   assert.equal(s.result("r-claude")?.ok, true, s.result("r-claude")?.error);
+  assert.deepEqual(s.changed, ["claude-code"], "its members' processes are told");
   assert.doesNotMatch(await readFile(s.journalPath, "utf8"), /abc#|st4te/);
+});
+
+test("a cancelled Claude sign-in leaves its members on the account they have", async (t) => {
+  const s = await stand(t);
+  s.ask("r-kept", "claude-code");
+  await s.until("the code prompt", () => s.steps("r-kept").some((step) => step.interaction?.prompt));
+  s.runner.input({ type: "machine.maintenance.input", requestId: "r-kept", input: { kind: "cancel" } });
+  await s.until("the end", () => Boolean(s.result("r-kept")));
+  assert.deepEqual(s.changed, []);
+});
+
+test("a Grok sign-in stopped after its page was shown may have saved the account: its members' processes are told", async (t) => {
+  const s = await stand(t);
+  s.ask("r-grok", "grok-cli");
+  await s.until("the device code", () => s.steps("r-grok").some((step) => step.interaction?.url));
+  s.runner.input({ type: "machine.maintenance.input", requestId: "r-grok", input: { kind: "cancel" } });
+  await s.until("the end", () => Boolean(s.result("r-grok")));
+  assert.deepEqual(s.changed, ["grok-cli"]);
 });
 
 test("Cancel ends the sign-in and its process on the machine", async (t) => {
@@ -100,6 +128,7 @@ test("Cancel ends the sign-in and its process on the machine", async (t) => {
   s.runner.input({ type: "machine.maintenance.input", requestId: "r-cancel", input: { kind: "cancel" } });
   await s.until("the end", () => Boolean(s.result("r-cancel")));
   assert.equal(s.result("r-cancel")?.end, "cancelled");
+  assert.deepEqual(s.changed, ["codex-cli"], "Codex signed the account out as it started");
   const deadline = Date.now() + 8_000;
   while (await s.alive("codex") && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(await s.alive("codex"), false);

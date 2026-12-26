@@ -1,7 +1,7 @@
-import type { CloudCliKind, CloudRunWorkerCheck } from "../../../shared/types";
+import type { CloudRunWorkerCheck } from "../../../shared/types";
 
-type Fix = "sign-in" | "install" | "fix";
-export interface SetupItem { key: string; label: string; ok: boolean; required: boolean; detail: string; fix?: Fix; provider?: CloudCliKind }
+type Fix = "install" | "fix";
+export interface SetupItem { key: string; label: string; ok: boolean; required: boolean; detail: string; fix?: Fix }
 
 const TOOLS: Record<string, { label: string; missing: string }> = {
   "gh": { label: "GitHub CLI", missing: "Missing: agents cannot open pull requests." },
@@ -15,24 +15,18 @@ const TOOLS: Record<string, { label: string; missing: string }> = {
   "rsync": { label: "rsync", missing: "Missing: projects cannot be copied to the instance." }
 };
 /** The doctor's checks, said in product words, one row per thing that
- *  matters to the User; a provider's install and sign-in are one row. */
+ *  matters to the User. An agent's CLI shows only while it is not installed:
+ *  its account, signed in or not, is in Accounts. */
 export function setupItems(checks: CloudRunWorkerCheck[]): SetupItem[] {
   const byId = new Map(checks.map((check) => [check.id as string, check]));
   const items: SetupItem[] = [];
   const add = (item: SetupItem): void => { items.push(item); };
   const connect = byId.get("connect");
   if (connect) add({ key: "connect", label: "Connection to the instance", ok: connect.status === "pass", required: connect.status === "fail", detail: connect.status === "pass" ? "Reached from this computer." : connect.detail ?? "Not reachable." });
-  for (const [cli, auth, label, provider] of [["claude", "claude-auth", "Claude Code", "claude-code"], ["codex", "codex-auth", "Codex", "codex-cli"], ["grok", "grok-auth", "Grok", "grok-cli"]] as const) {
+  for (const [cli, label] of [["claude", "Claude Code"], ["codex", "Codex"], ["grok", "Grok"]] as const) {
     const installed = byId.get(cli);
-    const signedIn = byId.get(auth);
-    if (!installed && !signedIn) continue;
-    if (installed && installed.status !== "pass") {
-      add({ key: cli, label, ok: false, required: installed.status === "fail", detail: `Not installed: ${label} members cannot run on the instance.`, fix: installed.fixable ? "install" : undefined });
-    } else if (signedIn && signedIn.status !== "pass") {
-      add({ key: auth, label, ok: false, required: signedIn.status === "fail", detail: `Not signed in: ${label} members cannot run on the instance.`, fix: "sign-in", provider });
-    } else {
-      add({ key: auth, label, ok: true, required: false, detail: "Installed and signed in." });
-    }
+    if (!installed || installed.status === "pass") continue;
+    add({ key: cli, label, ok: false, required: installed.status === "fail", detail: `Not installed: ${label} members cannot run on the instance.`, fix: installed.fixable ? "install" : undefined });
   }
   for (const check of checks) {
     if (["connect", "claude", "claude-auth", "codex", "codex-auth", "grok", "grok-auth"].includes(check.id)) continue;

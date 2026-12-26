@@ -132,5 +132,10 @@ test("the remote wrapper passes interactive input and terminates its login on EO
       inputStream: eof, timeoutMs: 5000, primeLoginShellEnv: false,
       onStdout: text => { if (text.includes("waiting")) eof.end(); }
     }), error => error instanceof Error && /exited with code 1/.test(error.message));
+    // A sign-in nobody approved ends by its own limit, said as such.
+    const auth = new CloudRunClaudeAuth(async (request) => (await runCommand("bash", ["-c", claudeAuthCommand(executable, 300)], {
+      timeoutMs: 5000, primeLoginShellEnv: false, inputStream: request.inputStream, signal: request.signal
+    })).stdout);
+    await assert.rejects(auth.run(worker, () => undefined), /^Error: Claude sign-in was not approved within 5 minutes\.$/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

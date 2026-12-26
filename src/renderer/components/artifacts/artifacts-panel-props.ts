@@ -16,7 +16,7 @@ export interface ArtifactsPanelProps {
   createRequest?: number;
   takeFocus?: (seq: number) => boolean;
   onSelect: (artifactId: string | undefined) => void;
-  /** Returns to the unified side panel (sessions view) instead of the legacy artifact list. */
+  /** To what the side panel showed before; none where there is nowhere to go. */
   onBack?: () => void;
   /** Shared side panel width controller in sessions view so drill-down never jumps width. */
   sharedResize?: SharedSidePanelResize;

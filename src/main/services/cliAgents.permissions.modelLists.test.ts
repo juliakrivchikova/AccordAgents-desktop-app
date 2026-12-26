@@ -369,6 +369,24 @@ test("Windows Claude catalogs never add configured or hard-coded fallback models
   assert.equal(failed.authoritative, false);
 });
 
+test("a model list asked for before the CLI's account changed is not kept", async () => {
+  const runner = makeRunner() as any;
+  const answers: Array<(value: unknown) => void> = [];
+  cliParts(runner).modelCatalogs.listGrokModelCatalog = () => new Promise((resolve) => answers.push(resolve));
+  const list = (id: string) => ({ kind: "grok-cli", models: [{ id, label: id }], authoritative: true, fetchedAt: "" });
+  const until = async (count: number) => { while (answers.length < count) await new Promise((resolve) => setTimeout(resolve, 5)); };
+  const before = runner.listModelCatalog("grok-cli");
+  await until(1);
+  runner.signInChanged("grok-cli");
+  const after = runner.listModelCatalog("grok-cli");
+  await until(2);
+  answers[1]!(list("new-account"));
+  answers[0]!(list("old-account"));
+  assert.equal((await before).models[0].id, "old-account");
+  assert.equal((await after).models[0].id, "new-account");
+  assert.equal((await runner.listModelCatalog("grok-cli")).models[0].id, "new-account");
+});
+
 test("Codex model catalog handles server requests and rejects external-token refresh contract drift", async () => {
   const fixtureDir = await mkdtemp(path.join(tmpdir(), "accord-codex-model-catalog-"));
   const originalCwd = process.cwd();

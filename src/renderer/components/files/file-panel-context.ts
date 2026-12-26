@@ -1,8 +1,14 @@
 import { createContext } from "react";
-import type { RepoFileOpenAction } from "../../../shared/types";
+import type { ChatFeedPicture, ChatPictureFeed, RepoFileOpenAction } from "../../../shared/types";
 
-/** Set inside a thread, so a file or attachment opened from it can come back to it. */
-export const FilePanelOriginContext = createContext<{ threadRootId?: string }>({});
+/** Where a message is drawn: a thread (a file opened from it can come back to it) or a member's session; neither on the main timeline. */
+export const FilePanelOriginContext = createContext<{ threadRootId?: string; memberId?: string }>({});
+
+/** The feed a picture drawn there is flipped through. */
+export function pictureFeedOf({ threadRootId, memberId }: { threadRootId?: string; memberId?: string }): ChatPictureFeed {
+  if (threadRootId) return { kind: "thread", rootMessageId: threadRootId };
+  return memberId ? { kind: "member", participantId: memberId } : { kind: "main" };
+}
 
 /**
  * Set around a message's content. A member on a cloud machine writes paths on
@@ -13,29 +19,26 @@ export const FileLinkAuthorContext = createContext<{ cloud: boolean }>({ cloud: 
 
 export const CLOUD_FILE_LINK_TITLE = "This file is on the member's cloud machine, not on this computer. Ask them to send it as an artifact or an image.";
 
+/** A picture the viewer shows: a chat's attachment, or a file on this computer (`path`). */
+export type ViewerPicture = Pick<ChatFeedPicture, "id" | "filename">
+  & Partial<Omit<ChatFeedPicture, "id" | "filename">>
+  & { path?: string };
+
 /** A verified file or image attachment from the current conversation. */
 export interface ChatAttachmentOpenItem {
   attachmentId: string;
   kind: "image" | "file";
   filename: string;
-  description?: string;
-  dataUrl?: string;
   returnThreadRootId?: string;
+  /** A picture's feed, and the pictures shown beside it, flipped through until the feed's are listed. */
+  feed?: ChatPictureFeed;
+  beside?: readonly ViewerPicture[];
 }
 
 /** Opens an attached image or file via the chat's unified file-open flow; absent where there is no chat view. */
 export const AttachmentPanelContext = createContext<{
   defaultFileOpenAction?: RepoFileOpenAction | null;
   requestOpenAttachment?: (item: ChatAttachmentOpenItem, explicitAction?: RepoFileOpenAction) => Promise<void>;
-  openAttachment?: (target: {
-    attachmentId: string;
-    filename: string;
-    dataUrl: string;
-    description?: string;
-    returnThreadRootId?: string;
-    conversationId?: string;
-    requestToken?: number;
-  }) => void;
   beginFileAttachmentOpen?: () => number;
   openFileAttachment?: (target: { path: string; displayTitle?: string; returnThreadRootId?: string; conversationId?: string; requestToken?: number }) => void;
 }>({});

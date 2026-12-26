@@ -6,7 +6,7 @@ import {
 } from "../../../shared/mainSessionView";
 import { addableSubagentProviders } from "../../../shared/subagentProviders";
 import type { ArtifactSummary, ChatMessage, ChatParticipant, ChatSubagentProviders, Conversation, SubagentProviderEntry } from "../../../shared/types";
-import { IconButton } from "../primitives";
+import { IconButton, PanelBackButton } from "../primitives";
 import { SideBackgroundTasksSection } from "../side-panel/side-background-tasks-section";
 import { SideChangesSection } from "../side-panel/side-changes-section";
 import { SideMcpSection } from "../side-panel/side-mcp-section";
@@ -85,11 +85,13 @@ export interface ChatMembersPanelProps {
     items: readonly ChatSideFileItem[];
     listError?: boolean;
   };
+  /** What the panel showed before the list; none when the list came first. */
+  onBack?: () => void;
   onClose: () => void;
 }
 
 /** The sessions view's right panel (the User, 2026-11-22; Accord v2, Variant A):
- *  no title, only Close; then Accord, Tasks, Agents (delegated sessions, never
+ *  no title, only Back and Close; then Accord, Tasks, Agents (delegated sessions, never
  *  the main session itself, Stop on hover, History folded inside), Changes,
  *  Pull requests, Background tasks, Artifacts, Attachments, and MCP servers. */
 export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
@@ -195,7 +197,7 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
   return (
     <section className="chat-thread-panel chat-members-panel" aria-label="Side panel" data-testid="chat-members-panel">
       <header className="thread-panel-head chat-thread-head chat-members-head" data-titlebar>
-        <div />
+        <div><PanelBackButton onBack={props.onBack} /></div>
         <div className="thread-panel-actions">
           <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
         </div>

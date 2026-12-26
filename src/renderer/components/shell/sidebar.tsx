@@ -6,7 +6,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { HistoryLoadingState } from "@/renderer/components/loading-states";
 import { EmptyState, IconButton } from "@/renderer/components/primitives";
 import { cn } from "@/lib/utils";
-import { SidebarToggleButton } from "./sidebar-toggle-button";
+import { TitleRowControls } from "./title-row-controls";
 import { DeleteConfirmationDialog } from "../settings/delete-confirmation-dialog";
 import type { ConversationSummary } from "../../../shared/types";
 import { SidebarSessionRow } from "./sidebar-session-row";
@@ -165,7 +165,7 @@ export const Sidebar = memo(function Sidebar({
       <div data-shell="sidebar-brand" data-titlebar className="app-titlebar-row sidebar-brand-row">
         {/* No name by the lights: the toggle sits where the collapsed
             sidebar keeps it, so it never moves (the User, 2026-11-22). */}
-        {onToggleSidebar && <SidebarToggleButton expanded onToggle={onToggleSidebar} />}
+        {onToggleSidebar && <TitleRowControls sidebarExpanded onToggleSidebar={onToggleSidebar} />}
       </div>
 
       <div className="px-2 pt-1">

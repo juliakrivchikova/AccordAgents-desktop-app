@@ -40,7 +40,7 @@ test("what a change kept is said by its reason, and an error is not called in us
     "3 items stayed: in use right now; has commits not pushed anywhere.");
 });
 
-test("setup rows speak in product words; a provider's install and sign-in are one row", () => {
+test("setup rows speak in product words; an agent's CLI is there only while it is not installed", () => {
   const items = setupItems([
     { id: "connect", label: "SSH connection", status: "pass" },
     { id: "codex", label: "Codex CLI", status: "pass" },
@@ -52,14 +52,11 @@ test("setup rows speak in product words; a provider's install and sign-in are on
     { id: "userns", label: "Unprivileged user namespaces", status: "fail", fixable: true }
   ] as never);
   const byKey = Object.fromEntries(items.map((item) => [item.key, item]));
-  assert.equal(byKey["codex-auth"].label, "Codex");
-  assert.equal(byKey["codex-auth"].fix, "sign-in");
-  assert.equal(byKey["codex-auth"].provider, "codex-cli");
-  assert.equal(byKey["codex-auth"].required, true);
+  assert.deepEqual([byKey.codex, byKey["codex-auth"]], [undefined, undefined], "its sign-in is in Accounts");
   // Claude is not used here: not installed is said, but it is not a failure.
   assert.equal(byKey.claude.required, false);
   assert.equal(byKey.claude.fix, "install");
-  assert.equal(byKey["claude-auth"], undefined, "one row per provider");
+  assert.equal(byKey["claude-auth"], undefined);
   assert.equal(byKey.gh.label, "GitHub CLI");
   assert.match(byKey.gh.detail, /cannot open pull requests/);
   assert.equal(byKey.userns.label, "Codex sandbox");

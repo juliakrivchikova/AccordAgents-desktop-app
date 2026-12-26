@@ -92,7 +92,7 @@ test("ChatSidePanel keeps open off-page review across newer changes and resolves
   } as unknown as Conversation;
   const artifactsBase = {
     artifacts: [], loading: false, panelOpen: true,
-    closePanel: noop, openFile: noop, openChanges: noop, openAttachment: noop,
+    closePanel: noop, openFile: noop, openChanges: noop,
     openProjectFiles: noop, beginFileOpen: noop, selectArtifact: noop
   };
   const view = mount(

@@ -16,7 +16,7 @@ import type {
   ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
   ChatProviderKind, ChatRosterAvailableOptions, CompactChatParticipantRequest, RestartChatParticipantRequest, Conversation,
   ConversationSummary, ConversationUpdate, ChatPromptSuggestion, ChatPromptSuggestionsUpdate, CreateChatConversationRequest,
-  DeleteChatConversationRequest, DismissConversationWarningsRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, RenameChatConversationRequest,
+  DeleteChatConversationRequest, DismissConversationWarningsRequest, ChatFeedPicture, ListChatAttachmentsRequest, ListChatAttachmentsResult, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, RenameChatConversationRequest,
   ResolveChatAttachmentPathRequest, SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
   StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest, EditQueuedMessageRequest, EditQueuedMessageResult,
@@ -624,6 +624,7 @@ export class ChatService {
   readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> { return this.modules.attachments.readChatAttachment(request); }
   resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<{ attachment: ChatAttachment; localPath: string }> { return this.modules.attachments.resolveChatAttachmentPath(request); }
   listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult> { return this.modules.attachments.listChatAttachments(request); }
+  listChatFeedPictures(request: ListChatFeedPicturesRequest): Promise<ChatFeedPicture[]> { return this.modules.attachments.listChatFeedPictures(request); }
   listChatAttachmentsForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> { return this.modules.chatReadTools.listChatAttachmentsForTool(actor, rawRequest); }
 
   readChatAttachmentForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {

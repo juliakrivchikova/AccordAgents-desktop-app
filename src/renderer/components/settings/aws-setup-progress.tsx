@@ -86,7 +86,7 @@ export function AwsSetupProgressDialog(props: { control: AwsWorkerControl; view:
       </>}
     >
       <SetupSteps steps={operation.setupSteps ?? []} label={(id) => STEP_LABEL[id as AwsSetupStep["id"]]} signIn={operation}
-        later="Sign in later from Setup on the AWS page" live={live} testId="aws-setup" />
+        later="Sign in later from Accounts on the AWS page" live={live} testId="aws-setup" />
     </AwsDialog>
   );
 }

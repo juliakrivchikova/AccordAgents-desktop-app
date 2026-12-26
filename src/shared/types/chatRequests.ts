@@ -3,7 +3,7 @@ import type {
 } from "./cards";
 import type { CloudRunRemoteExecutionMode } from "./cloudRuns";
 import type { ChatAgentMode, ChatAgentPermissions, ChatParticipantInput, ChatReasoningEffort } from "./members";
-import type { ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput } from "./messages";
+import type { ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatMessage } from "./messages";
 import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
 import type { ChatSkillMention } from "./skills";
@@ -259,6 +259,24 @@ export interface ListChatAttachmentsRequest {
 
 export interface ListChatAttachmentsResult {
   attachments: ChatListedAttachment[];
+}
+
+/** Where a picture is shown: the whole chat's Attachments, its main timeline, one member's session, or a thread. */
+export type ChatPictureFeed =
+  | { kind: "chat" }
+  | { kind: "main" }
+  | { kind: "member"; participantId: string }
+  | { kind: "thread"; rootMessageId: string };
+
+export interface ListChatFeedPicturesRequest {
+  conversationId: string;
+  feed: ChatPictureFeed;
+}
+
+/** One picture of a feed, with the message it is in: whose and from when. */
+export interface ChatFeedPicture extends Pick<ChatMessage, "role" | "participantId" | "participantLabel" | "createdAt"> {
+  id: string;
+  filename: string;
 }
 
 export interface ExportChatAttachmentRequest {

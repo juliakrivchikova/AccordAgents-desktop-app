@@ -35,6 +35,7 @@ import type { AppSkillsService } from "../services/appSkills";
 import type { AvatarStudioService } from "../services/avatarStudio";
 import type { AgentEnvironmentService } from "../services/agentEnvironment";
 import type { UsageMilestones } from "../services/usageMilestones";
+import type { MachineAccountSignIns } from "../services/machineAccountSignIns";
 import type { MachineSignIns } from "../services/machineSignIns";
 import type { RemoteVmSetup } from "../services/remoteVmSetup";
 import type { HostedMachines } from "../services/hostedMachines/hostedMachines";
@@ -129,6 +130,8 @@ export interface DesktopApp {
   chatWindowUpdates: ChatWindowUpdates;
   /** Sign-ins on machines that joined the server by themselves, through it. */
   machineSignIns: MachineSignIns;
+  /** The accounts of the CLIs on a machine, switched from its page. */
+  machineAccountSignIns: MachineAccountSignIns;
   /** Finish setup of the remote VMs, through the server. */
   remoteVmSetup: RemoteVmSetup;
   /** Virtual machines on this Mac (Hosted) and preparing the Mac for them. */

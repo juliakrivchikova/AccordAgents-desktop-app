@@ -319,11 +319,6 @@ img.chat-draft-plugin-token-icon {
   background: color-mix(in srgb, var(--app-danger) 8%, var(--app-surface));
 }
 
-.chat-image-preview-frame {
-  border-color: var(--app-border);
-  background: var(--app-surface-subtle);
-}
-
 .repo-file-reference-footer {
   color: var(--app-muted);
 }

@@ -449,7 +449,8 @@ machines and members reach them through it; nothing keeps a copy.
 - **View is how she looks at the board, Board settings are the board itself.**
   View (`board/board-view.ts`; the User, 2026-12-24) holds on this computer
   only and applies at once: the order of the cards, their density (Standard or
-  Compact), whether empty columns show, and what cards show: project,
+  Compact), whether empty columns show (empty: no task there that the filters
+  and the search let through), and what cards show: project,
   priority, type, chat (off at first, as it is in the task), plan, checklist
   and each field marked "on cards". Reset is there while it differs from the
   usual view. Board settings change the board for everyone, agents included,
@@ -471,7 +472,10 @@ machines and members reach them through it; nothing keeps a copy.
 - **A card is dragged to another column** (the User, 2026-12-24;
   `board/use-card-drag.ts`), or onto that column's name in the row under the
   board, without scrolling there; between columns and at the board's edge it
-  goes to the nearest one. It is the same change as picking the column
+  goes to the nearest one. With View's Empty columns off, that row comes up
+  while a card is held and names the columns left off too, so a card can go
+  there while the columns shown stay in place; held at an end of the row, a
+  card scrolls it. It is the same change as picking the column
   in the open task: her own move, with a history line, and Blocked asks her
   for no reason. Two things refuse it (`boardMove`), said while the card is
   held over the column and again when it is dropped: a done column while its

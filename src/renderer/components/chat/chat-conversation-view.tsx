@@ -15,6 +15,7 @@ import { ChatJumpToLatest } from "./chat-jump-to-latest";
 import { ChatAwaitingDockSlot } from "./chat-awaiting-dock";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-panel-context";
+import { PictureViewer } from "../files/picture-viewer";
 import { ChatConversationTimeline } from "./chat-conversation-timeline";
 import { CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY } from "../../lib/chat-split-sizing";
 import { useSidePanelMotion } from "../../lib/use-panel-motion";
@@ -41,7 +42,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     threadSummaries, inferredParticipantRequestsByTrigger, continuedMentionRequestIds,
     contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts,
     artifactNoteProgress, dockedAccord, accordLines, rightPanel, setSelectedThreadRootId, approvalSubmission,
-    choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext,
+    choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, pictureViewer, localFileOpen, attachmentPanelContext,
     liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, awaitingItems,
     chatTimelineRows, replyCardsByMessageId, sessionsChrome, sessionsNames, headerState, viewport
   } = model;
@@ -55,12 +56,14 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     approvalSubmission.resetSubmittingIds();
     choiceSubmission.resetSubmittingIds();
     localFileOpen.resetLocalFileChooser();
+    pictureViewer.close();
   }, [
     props.conversation.id,
     rightPanel.reset,
     approvalSubmission.resetSubmittingIds,
     choiceSubmission.resetSubmittingIds,
-    localFileOpen.resetLocalFileChooser
+    localFileOpen.resetLocalFileChooser,
+    pictureViewer.close
   ]);
 
   useRestoredThreadRoot(props, model);
@@ -88,7 +91,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     : showArtifactsPanel ? (artifacts.fileTarget?.kind ?? "documents") : undefined);
 
   function openThread(messageId: string): void {
-    artifacts.closePanel();
+    artifacts.leavePanel();
     setSelectedThreadRootId(messageId);
   }
 
@@ -306,6 +309,16 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             onChoose={stableChooseLocalFileOpenAction}
             onOpenChange={localFileOpen.handleLocalFileChooserOpenChange}
           />
+          {pictureViewer.opened && (
+            <PictureViewer
+              {...pictureViewer.opened}
+              conversationId={props.conversation.id}
+              participants={participants}
+              onShow={pictureViewer.show}
+              onOpenIn={localFileOpen.openPictureIn}
+              onClose={pictureViewer.close}
+            />
+          )}
         </div>
       </FileChangesPanelContext.Provider></AttachmentPanelContext.Provider>
       </LocalFileLinkContext.Provider>

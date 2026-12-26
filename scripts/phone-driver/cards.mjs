@@ -6,7 +6,7 @@
  */
 import { eventually } from "../phone-browser.mjs";
 
-export function cards(page, { closeLayer, request }) {
+export function cards(page, { closeLayer, tapUntil, request }) {
   page.teach({
     sheet: (see) => (see.layer()?.getAttribute("role") === "dialog" ? see.layer() : undefined),
     heading: (see) => see.words(see.one("h2", see.sheet())),
@@ -98,27 +98,20 @@ export function cards(page, { closeLayer, request }) {
     const next = see.control({ match: "^Next: " }, see.sheet());
     return see.words(see.sheet()).replace(next ? see.words(next) : "", "").includes(words);
   }, about);
-  /** Opens her last answer. It goes away by itself once it is applied, also from under her finger: then nothing opens. */
-  const openLastAnswer = async () => {
-    let before;
-    const at = await eventually(async () => {
-      const spot = await page.run((see) => (see.lastAnswer() ? see.spot(see.lastAnswer()) : { gone: true }));
-      const settled = spot.gone || (!spot.why && spot.x === before?.x && spot.y === before?.y);
-      before = spot;
-      if (!settled) throw new Error(`no finger could reach her last answer: ${spot.why || "it kept moving"}`);
-      return spot;
-    });
-    if (at.gone) return false;
-    await page.touch(at);
-    return eventually(() => page.run((see) => {
-      if (see.sheet() && see.heading()) return true;
-      if (see.lastAnswer()) throw new Error("the sheet of her last answer does not open");
+  /**
+   * Opens a sheet by one of the three ways to a request. The app takes each
+   * of them away by itself once nothing is left to open there, also from
+   * under her finger: then nothing opens, or what stands there now, and this
+   * is false.
+   */
+  const openBy = async (way) => {
+    await tapUntil((see, by) => see.covered() || !see[by](), (see, by) => see[by](), way);
+    return eventually(() => page.run((see, by) => {
+      const opened = Boolean(see.sheet() && see.heading());
+      if (by === "allRequests" ? see.listedRequests().length : opened) return true;
+      if (see[by]() || (see.covered() && !opened)) throw new Error(`the sheet does not open: ${by}`);
       return false;
-    }));
-  };
-  const openList = async () => {
-    await atSheet((see) => see.allRequests());
-    await eventually(() => page.run((see) => { if (!see.listedRequests().length) throw new Error("the list of requests does not open"); }));
+    }, way));
   };
 
   /**
@@ -129,8 +122,9 @@ export function cards(page, { closeLayer, request }) {
   const walk = async (visit, first = "") => {
     await close();
     const ways = await page.run((see) => ({ several: Boolean(see.allRequests()), one: Boolean(see.firstRequest()), answered: Boolean(see.lastAnswer()) }));
+    // What she was about to tap was settled meanwhile: she looks again at what waits.
+    if ((ways.several || ways.one) && !await openBy(ways.several ? "allRequests" : "firstRequest")) return walk(visit, first);
     if (ways.several) {
-      await openList();
       const labels = await page.run((see) => see.listedRequests().map((node) => see.words(node)));
       const order = labels.map((label, at) => ({ at, named: first !== "" && label.includes(first) })).sort((one, other) => other.named - one.named || one.at - other.at);
       for (const [step, { at }] of order.entries()) {
@@ -145,12 +139,10 @@ export function cards(page, { closeLayer, request }) {
       }
       await close();
     } else if (ways.one) {
-      await atSheet((see) => see.firstRequest());
-      await opened();
       if (await visit()) return true;
       await close();
     }
-    if (ways.answered && await openLastAnswer()) {
+    if (ways.answered && await openBy("lastAnswer")) {
       if (await visit()) return true;
       await close();
     }

@@ -112,34 +112,6 @@
   line-height: 14px;
 }
 
-.chat-image-preview-dialog {
-  max-width: min(92vw, 1100px);
-}
-
-/* The picture fits the dialog. Capping only the width left a portrait photo
-   taller than the frame, so opening one meant scrolling to see it. */
-.chat-image-preview-frame {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  max-height: 70vh;
-  overflow: hidden;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
-  background: var(--app-surface-subtle);
-}
-
-.chat-image-preview-frame img {
-  /* Viewport units, not percentages: a percentage height here depends on the
-     dialog's own layout resolving a definite height for this box, which it does
-     not, so a tall photo was shown full width and simply clipped. */
-  max-width: 100%;
-  max-height: 70vh;
-  width: auto;
-  height: auto;
-  object-fit: contain;
-}
-
 /* Artifact note: a card on the timeline, no avatar or author line, aligned
    with the message text column (38px avatar + 12px gap). */
 /* A note keeps a message's distance from what follows it; notes in a row

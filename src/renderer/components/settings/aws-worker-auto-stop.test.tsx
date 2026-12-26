@@ -32,6 +32,7 @@ async function mount(setAutoStop: (request: SetAwsAutoStopRequest) => Promise<Aw
     onAwsWorkerProgress: () => () => undefined,
     listMachines: async () => ({ machines: [], status: [] }), onMachinesUpdated: () => () => undefined,
     listRemoteVmSetups: async () => [], onRemoteVmSetupProgress: () => () => undefined,
+    listMachineAccountSignIns: async () => [], onMachineAccountSignInProgress: () => () => undefined,
     getHostedMachines: async () => HOSTED_NONE, onHostedMachinesUpdated: () => () => undefined, listHostedCreations: async () => [],
     getMachineStarts: async () => ({ requests: [] }), onMachineStartsChanged: () => () => undefined,
     getHostedPreparation: async () => undefined, onHostedPrepareProgress: () => () => undefined, onHostedCreateProgress: () => () => undefined,

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { AwsAutoStopRow, AwsAutoStopSetupDialog } from "./aws-worker-auto-stop";
 import { AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
 import { cleanError, CONFIRM_TEXT, WorkerProgress } from "./aws-shared";
-import { AwsSignInDialog } from "./aws-sign-in-dialog";
+import { MachineSignInDialog } from "./machine-sign-in-dialog";
 import { AwsSetupProgressLine, type AwsSetupView } from "./aws-setup-progress";
 import { awsWorkerStateLabel, isAwsTransition } from "./use-aws-worker-status";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
@@ -118,8 +118,8 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
         onConfirm={() => { setConfirmStop(false); void c.stop(); }}
       />
       <AwsSizeDecisionDialog control={c} />
-      <AwsSignInDialog open={Boolean(signIn)} provider={signIn?.authProvider === "claude-code" ? "claude-code" : "codex-cli"}
-        request={signIn ?? undefined} onClose={() => setClosedSignIn(signIn?.authRequestId)} />
+      <MachineSignInDialog open={Boolean(signIn)} provider={signIn?.authProvider ?? "codex-cli"} place="instance"
+        prompt={signIn} onClose={() => setClosedSignIn(signIn?.authRequestId)} />
     </section>
   );
 }

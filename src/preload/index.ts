@@ -59,7 +59,6 @@ import type {
   ChatSavedPromptConfigUpdate,
   ChatSearchRequest,
   CloudRunsSettingsUpdate,
-  CloudCliKind,
   CloudRunWorkerSetupProgress,
   ConnectAwsWorkerRequest,
   AwsWorkerOperationSnapshot,
@@ -437,7 +436,7 @@ const bridge: AppBridge = {
     ipcRenderer.invoke("settings:set-chat-prompt-context", settings),
   saveCloudRunsSettings: (update: CloudRunsSettingsUpdate) => ipcRenderer.invoke("settings:save-cloud-runs", update),
   diagnoseCloudRunWorker: () => ipcRenderer.invoke("cloud-runs:diagnose-worker"),
-  setupCloudRunWorker: (options?: { signIn?: CloudCliKind | "none" }) => ipcRenderer.invoke("cloud-runs:setup-worker", options),
+  setupCloudRunWorker: () => ipcRenderer.invoke("cloud-runs:setup-worker"),
   getCloudRunSetupProgress: () => ipcRenderer.invoke("cloud-runs:get-setup-progress"),
   submitCloudRunAuthCode: request => ipcRenderer.invoke("cloud-runs:submit-auth-code", request),
   cancelCloudRunAuth: requestId => ipcRenderer.invoke("cloud-runs:cancel-auth", requestId),
@@ -563,6 +562,7 @@ const bridge: AppBridge = {
   readChatAttachment: (request: ReadChatAttachmentRequest) => ipcRenderer.invoke("chat:read-attachment", request),
   resolveChatAttachmentPath: (request: ResolveChatAttachmentPathRequest) => ipcRenderer.invoke("chat:resolve-attachment-path", request),
   listChatAttachments: (request: ListChatAttachmentsRequest) => ipcRenderer.invoke("chat:list-attachments", request),
+  listChatFeedPictures: (request) => ipcRenderer.invoke("chat:list-feed-pictures", request),
   toggleChatReaction: (request: ToggleChatReactionRequest) => ipcRenderer.invoke("chat:toggle-reaction", request),
   dismissTurnFinishedNote: (request: DismissTurnFinishedNoteRequest) => ipcRenderer.invoke("chat:dismiss-turn-finished-note", request),
   editQueuedMessage: (request: EditQueuedMessageRequest) => ipcRenderer.invoke("chat:edit-queued-message", request),
@@ -689,6 +689,13 @@ const bridge: AppBridge = {
     const listener = (_event: unknown, progress: AwsInstanceProjectProgress & { machineId: string }): void => callback(progress);
     ipcRenderer.on("machines:project-progress", listener);
     return () => ipcRenderer.off("machines:project-progress", listener);
+  },
+  signInMachineAccount: (request) => ipcRenderer.invoke("machines:account-sign-in", request),
+  listMachineAccountSignIns: () => ipcRenderer.invoke("machines:account-sign-ins"),
+  onMachineAccountSignInProgress: (callback) => {
+    const listener = (_event: unknown, signIn: import("../shared/types").MachineAccountSignIn): void => callback(signIn);
+    ipcRenderer.on("machines:account-sign-in-progress", listener);
+    return () => ipcRenderer.off("machines:account-sign-in-progress", listener);
   },
   listRemoteVmSetups: () => ipcRenderer.invoke("machines:remote-vm-setups"),
   onRemoteVmSetupProgress: (callback) => {

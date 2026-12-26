@@ -73,6 +73,8 @@ export function useLoadOlderUntilMember(count: number, hasOlder: boolean, loadin
  *  top), one member's session, an Accord or one task. */
 export function ChatSessionsRightPanel(props: {
   rightPanel: ChatRightPanelState;
+  /** What the panel showed before; none where it has nowhere to go. */
+  onBack?: () => void;
   sessions: ChatSessionsView;
   /** The chat's latest Accord (open, else the newest closed one). */
   latestAccord?: DockedAccord;
@@ -237,7 +239,7 @@ export function ChatSessionsRightPanel(props: {
         conversation={conversation}
         participants={props.participants}
         messageContext={messageContext}
-        onBack={rightPanel.openMembers}
+        onBack={props.onBack}
         onClose={rightPanel.close}
         onOpenMember={rightPanel.openMember}
         onOpenOnBoard={() => void window.consensus.openTasksBoard({ project: conversation.repoPath ?? "", taskId: panel.taskId })}
@@ -251,7 +253,7 @@ export function ChatSessionsRightPanel(props: {
         launchId={panel.launchId}
         accord={latest?.launchId === panel.launchId ? latest : accordLines?.accordOf(panel.launchId)}
         participants={props.participants}
-        onBack={rightPanel.openMembers}
+        onBack={props.onBack}
         onClose={rightPanel.close}
       />
     );
@@ -298,6 +300,7 @@ export function ChatSessionsRightPanel(props: {
         pullRequests={props.pullRequests}
         artifacts={props.artifacts}
         files={props.files ? { conversationId: conversation.id, items: props.files.items, listError: props.files.listError } : undefined}
+        onBack={props.onBack}
         onClose={props.onCloseSidePanel ?? rightPanel.close}
       />
     );
@@ -324,6 +327,7 @@ export function ChatSessionsRightPanel(props: {
       settings={participant ? props.renderMemberSettings?.(participant.id) : undefined}
       chip={participant ? props.renderMemberChip?.(participant.id) : undefined}
       focus={panel?.kind === "member" ? panel.focus : undefined}
+      restoreAnchor={panel?.kind === "member" ? panel.restoreAnchor : undefined}
       mainSessionId={sessions.mainSessionId}
       status={status}
       runIds={props.runIdsByParticipantId.get(memberId) ?? NO_RUN_IDS}
@@ -360,7 +364,7 @@ export function ChatSessionsRightPanel(props: {
       waiting={waiting}
       sendNow={sendNow}
       queued={queued}
-      onBack={rightPanel.openMembers}
+      onBack={props.onBack}
       onClose={rightPanel.close}
     />
   );
