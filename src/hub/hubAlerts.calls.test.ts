@@ -38,7 +38,8 @@ const testEnds = (h: Hub, testId: string, ms?: number): Promise<UrgentAlertPhone
 
 async function temporaryDir(t: test.TestContext): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-calls-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  // Runs before the servers of the test are closed: they may still write.
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   return dir;
 }
 
@@ -98,15 +99,92 @@ test("Got it while Twilio is still asked for the call stops what it places", asy
   await seedChat(h);
   await connectPhone(h);
   h.world.twilio.plans.push({ keys: [], hold: true });
-  h.world.twilio.faults.startDelayMs = 300;
+  h.world.twilio.faults.startDelayMs = 1_500;
   const alertId = (await raise(h, h.owner)).value!.alertId;
   await reaches(h, alertId, "calling");
   assert.equal(h.world.calls.length, 0);
   const asked = Date.now();
   assert.equal((await h.alerts<UrgentAlertView>(h.owner, { action: "close", alertId })).value?.state, "acknowledged");
-  assert.ok(Date.now() - asked < 250, "Got it does not wait for Twilio");
+  assert.ok(Date.now() - asked < 1_200, "Got it does not wait for Twilio");
   await until(() => h.world.calls[0], "the call Twilio placed all the same");
   await until(() => !h.world.twilio.live(), "it to be stopped");
+});
+
+test("Got it stops the call although Twilio fails some of the requests, or does not list the call yet", async (t) => {
+  for (const [name, faults] of Object.entries({
+    failing: { once: [/^GET .*\/Calls/, /^POST .*\/Executions\/FN/, /^POST .*\/Calls\/CA/] },
+    "its start unanswered, not listed yet": { startUnanswered: true, runsUnlisted: 2 }
+  })) {
+    const h = await hub(t);
+    await seedChat(h);
+    await connectPhone(h);
+    const { twilio } = h.world;
+    twilio.plans.push({ keys: [], hold: true });
+    if ("startUnanswered" in faults) Object.assign(twilio.faults, faults);
+    const alertId = (await raise(h, h.owner)).value!.alertId;
+    await until(() => h.world.calls[0], `the call to ring (${name})`);
+    Object.assign(twilio.faults, faults, { startUnanswered: false });
+    await h.alerts(h.owner, { action: "close", alertId });
+    await until(() => !twilio.live() && !twilio.runs[0].active, `the call and its run to end (${name})`);
+    await pause(200);
+    assert.equal(h.world.calls.length, 1, name);
+    await h.close();
+  }
+});
+
+test("a slow start is not taken for a lost one: one call, and 1 on it counts", async (t) => {
+  const h = await hub(t);
+  await seedChat(h);
+  await connectPhone(h);
+  // Longer than a lost call is waited for; its call is not listed at once.
+  Object.assign(h.world.twilio.faults, { startDelayMs: 800, callsUnlisted: 2 });
+  h.world.twilio.plans.push({ keys: ["1"] });
+  const alertId = (await raise(h, h.owner)).value!.alertId;
+  await reaches(h, alertId, "acknowledged");
+  assert.equal(h.world.calls.length, 1);
+});
+
+test("the phone changed while it rings: that call is followed and stopped where it rings, the next one goes to the new phone", async (t) => {
+  for (const pressed of [true, false]) {
+    const h = await hub(t);
+    await seedChat(h);
+    await connectPhone(h);
+    const { twilio } = h.world;
+    twilio.faults.callsUnlisted = 2;
+    twilio.plans.push({ keys: [], hold: true }, { keys: ["1"] });
+    const alertId = (await raise(h, h.owner)).value!.alertId;
+    await until(() => h.world.calls[0], "the call to ring");
+    await h.alerts(h.owner, { action: "phone.save", from: PHONE.from, to: "+35799000111" });
+    const call = await talking(h);
+    if (pressed) twilio.press(call, "1");
+    else twilio.hangUp(call);
+    await reaches(h, alertId, "acknowledged");
+    assert.deepEqual(h.world.calls.map(({ to }) => to), pressed ? [PHONE.to] : [PHONE.to, "+35799000111"]);
+    await h.close();
+  }
+});
+
+test("another alert does not wait for a call Twilio says nothing about", async (t) => {
+  const { h, twilio, alertId } = await alerted(t, [{ keys: [], hold: true }, { keys: ["1"] }]);
+  await talking(h);
+  twilio.faults.callReads = 1_000;
+  const second = (await raise(h, h.owner, "Second alert")).value!.alertId;
+  await until(() => h.world.calls[1], "the second alert's call");
+  assert.equal((await stateOf(h, alertId))?.state, "calling", "the first is still looked for");
+  twilio.faults.callReads = 0;
+  await reaches(h, second, "acknowledged");
+  await h.alerts(h.owner, { action: "close", alertId });
+});
+
+test("a test call does not keep the dialog waiting for a slow Twilio, and its result still comes", async (t) => {
+  const h = await hub(t, { testPlacedMs: 50 });
+  h.world.twilio.faults.startDelayMs = 400;
+  h.world.twilio.plans.push({ keys: ["1"] });
+  const tried = await tryPhone(h);
+  assert.equal(tried.value?.test.state, "calling");
+  assert.equal(h.world.calls.length, 0, "answered before Twilio did");
+  assert.equal((await tryPhone(h)).ok, false, "one at a time all the same");
+  assert.equal((await testEnds(h, tried.value!.testId)).state, "pressed");
 });
 
 test("a call Twilio placed without answering is found again: 1 on it counts, and it is not placed twice", async (t) => {
@@ -152,7 +230,8 @@ test("without Studio the phone still rings and the alert is read out; answering 
   await until(() => !h.world.twilio.live(), "the call to stop");
 
   h.world.twilio.plans.splice(0, h.world.twilio.plans.length, { keys: [] });
-  const tested = await testEnds(h, (await tryPhone(h)).value!.testId);
+  const tried = await until(async () => (await tryPhone(h)).value, "the line to be free");
+  const tested = await testEnds(h, tried.testId);
   assert.deepEqual([tested.state, tested.error], ["failed", "The phone was called, but Twilio Studio didn't take the call, so 1 on it can't be heard."]);
 });
 
@@ -259,14 +338,36 @@ test("a call placed by an older server is followed to its end, then the server c
   assert.deepEqual([done.calls.length, done.callMode], [2, "keypad"]);
 });
 
-test("a phone disconnected while it rings ends that call; no further call is placed", async (t) => {
-  const { h, alertId } = await alerted(t, [{ keys: [], hold: true }]);
-  await talking(h);
-  await h.alerts(h.owner, { action: "phone.disconnect" });
-  await until(async () => (await stateOf(h, alertId))?.calls[0]?.status === "canceled", "the call to end");
-  await pause(400);
-  assert.equal(h.world.calls.length, 1, "no call without a phone");
-  assert.equal((await stateOf(h, alertId))?.phone, false);
+test("a phone disconnected while it rings, or is only being called, stops ringing; no further call is placed", async (t) => {
+  for (const placing of [false, true]) {
+    const h = await hub(t);
+    await seedChat(h);
+    await connectPhone(h);
+    const { twilio } = h.world;
+    twilio.plans.push({ keys: [], hold: true });
+    if (placing) twilio.faults.startDelayMs = 500;
+    const alertId = (await raise(h, h.owner)).value!.alertId;
+    await (placing ? reaches(h, alertId, "calling") : talking(h));
+    await h.alerts(h.owner, { action: "phone.disconnect" });
+    if (placing) await h.alerts(h.owner, { action: "close", alertId });
+    await until(async () => (await stateOf(h, alertId))?.calls[0]?.status === "canceled", "the call to end");
+    await until(() => h.world.calls[0] && !twilio.live(), "the phone to stop ringing");
+    await pause(400);
+    assert.equal(h.world.calls.length, 1, "no call without a phone");
+    if (!placing) assert.equal((await stateOf(h, alertId))?.phone, false);
+    await h.close();
+  }
+});
+
+test("a call that goes on is not cut off by another alert, however long it lasts", async (t) => {
+  const { h, twilio } = await alerted(t, [{ keys: [], hold: true }, { keys: ["1"] }]);
+  const first = await talking(h);
+  const second = (await raise(h, h.owner, "Second alert")).value!.alertId;
+  // Twice as long as a call Twilio says nothing about would hold it back.
+  await pause(2_500);
+  assert.deepEqual([first.status, h.world.calls.length], ["in-progress", 1]);
+  twilio.press(first, "1");
+  await reaches(h, second, "acknowledged");
 });
 
 test("a long message still fits the call Twilio takes without Studio", () => {
@@ -394,10 +495,15 @@ test("a test call whose end never came neither blocks nor overwrites a newer one
     h.world.twilio.plans.push({ keys: [], hold: true }, { keys: [], hold: true });
     await h.alerts(h.owner, { action: "phone.test" });
     const older = await talking(h);
-    // Once no call could last that long, another may start.
-    clock.shift = 6 * 60_000;
-    const newer = await (other ? tryPhone(h, other) : h.alerts(h.owner, { action: "phone.test" }));
-    assert.equal(newer.ok, true, JSON.stringify(newer));
+    // Twilio says nothing about it for longer than a call is waited for.
+    h.world.twilio.faults.callReads = 1_000;
+    clock.shift = 2 * 60_000;
+    const newer = await until(async () => {
+      const answer = await (other ? tryPhone(h, other) : h.alerts(h.owner, { action: "phone.test" }));
+      return answer.ok ? answer : undefined;
+    }, "the line to be free");
+    assert.equal(newer.ok, true);
+    h.world.twilio.faults.callReads = 0;
     // 1 on the saved phone's own newest test is its result, whatever ends beside it.
     h.world.twilio.press(other ? older : await talking(h, 1), "1");
     await until(async () => (await settingsOf(h))?.phone?.lastTest?.state === "pressed", "1 to count");

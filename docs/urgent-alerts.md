@@ -176,12 +176,16 @@ answering a call, by voicemail too, is never a Got it.
   seconds and hangs it up. The key comes from the run's context
   (`widgets.<name>.Digits`), never from its steps, which Twilio delivers on a
   best-effort basis; it is read once more after the call ended.
-- The alert keeps the call (`AlertRecord.call`) before Twilio is asked for
-  it. A start Twilio did not answer is found again by the call's own name in
-  its run, and made again when there is no such run; Got it meanwhile stops
-  whatever was placed; a restart follows the call on.
+- The alert keeps the call (`AlertRecord.call`), with the numbers it rings
+  between, before Twilio is asked for it. A start Twilio did not answer is
+  found again by the call's own name in its run, and made again when there is
+  no such run within 30 seconds; a restart follows the call on.
+- Got it elsewhere ends the run and the call, one just being placed too, and
+  tries on for a minute while Twilio does not answer.
 - One call at a time, a test call included: Studio lets one run go between
-  two numbers. Another alert that is due is called when that call ends.
+  two numbers, and `PhoneLine` keeps who holds the line. Another alert that is
+  due is called when that call ends, and at the latest a minute after Twilio
+  stopped answering about it.
 - When Studio does not take a call, or runs without placing one, the call is
   placed the plain way: the phone rings and the alert is read out with "Keys
   are not heard on this call. Confirm in the app.", or Twilio says why it

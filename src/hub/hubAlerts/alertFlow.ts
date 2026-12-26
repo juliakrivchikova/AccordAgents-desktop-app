@@ -32,16 +32,20 @@ export class AlertFlow {
   async start(): Promise<void> {
     await this.alerts.alertRecords.init();
     const undelivered: string[] = [];
+    const { phone } = await this.alerts.alertSettings.settings();
     await this.alerts.alertRecords.serialize(async () => {
       for (const record of await this.alerts.alertRecords.openRecords()) {
         if (record.callSid) {
           // Placed by a server from before Studio calls: followed to its end,
           // then called again, as no key on it is heard any more.
-          record.call = { ...this.alerts.phoneLine.newCall(), callSid: record.callSid, plain: true };
+          record.call = { ...this.alerts.phoneLine.newCall(phone ?? { accountSid: "", from: "", to: "" }), callSid: record.callSid, plain: true };
           delete record.callSid;
           await this.alerts.alertRecords.save(record);
         }
-        if (record.call) this.alerts.phoneCalls.pollCall(record.view.id, record.call.ref);
+        if (record.call) {
+          this.alerts.phoneLine.hold(record.call);
+          this.alerts.phoneCalls.pollCall(record.view.id, record.call.ref);
+        }
         // Raised right before a stop, never sent: sent now rather than never.
         if (!record.view.telegram) undelivered.push(record.view.id);
       }
@@ -276,7 +280,7 @@ export class AlertFlow {
   }
 
   /** Places the calls that are due, then waits for the next one. While a
-   *  call is under way nothing is placed: its end asks again. */
+   *  call holds the line nothing is placed: its end asks again. */
   reschedule(): void {
     if (this.closed) return;
     void this.alerts.alertRecords.serialize(async () => {
@@ -284,8 +288,8 @@ export class AlertFlow {
       this.timer = undefined;
       const open = await this.alerts.alertRecords.openRecords();
       const due = open.filter((record) => record.nextCallAt !== undefined);
-      if (!due.length || open.some((record) => record.call) || this.alerts.phoneTests.ringing()) return;
-      const next = Math.min(...due.map((record) => record.nextCallAt as number));
+      if (!due.length) return;
+      const next = Math.max(Math.min(...due.map((record) => record.nextCallAt as number)), this.alerts.phoneLine.heldUntil() ?? 0);
       const wait = Math.max(0, Math.min(next - this.deps.now().getTime(), 2 ** 31 - 1));
       this.timer = setTimeout(() => {
         this.timer = undefined;

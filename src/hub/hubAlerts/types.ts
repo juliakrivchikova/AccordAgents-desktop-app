@@ -44,20 +44,25 @@ export interface StoredPhone {
 /** Whose account a call is placed with, from which number, to which. */
 export type PhoneNumbers = Pick<StoredPhone, "accountSid" | "authToken" | "from" | "to">;
 
+/** What a call was placed with. Kept with it, as the settings may change
+ *  while it rings; the account's token is always the settings' own. */
+export type CallNumbers = Pick<StoredPhone, "accountSid" | "from" | "to">;
+
 /** A call on its way, as the server finds it again (phoneLine.ts). */
-export interface PhoneCall {
+export interface PhoneCall extends CallNumbers {
   /** The server's own name of it, which its run in Studio carries. */
   ref: string;
   startedAt: number;
   /** Its run in Twilio Studio; absent while Twilio's answer to the start is
-   *  missing, and on a plain call. */
-  run?: { flow: string; sid: string; createdAt: number };
+   *  missing, and on a plain call. `createdAt` is by Twilio's clock,
+   *  `knownAt` by the server's; `ended`: it ended without placing a call. */
+  run?: { flow: string; sid: string; createdAt: number; knownAt: number; ended?: boolean };
   /** Twilio's call, once known. */
   callSid?: string;
   /** Placed without Studio, which did not take it: no key is heard on it. */
   plain?: boolean;
-  /** Started a second time, as nothing came of the first. */
-  again?: boolean;
+  /** Times it was placed: again when nothing came of it. */
+  starts?: number;
   /** Times it was looked at since it ended. */
   looksAfterEnd?: number;
 }
@@ -116,6 +121,8 @@ export interface HubAlertsOptions {
   /** Tests: how long a call nothing came of is looked for. */
   callLostMs?: number;
   callRetryMs?: number;
+  /** Tests: how long the request for a test call waits for Twilio. */
+  testPlacedMs?: number;
   /** Tests: how long a minute of the wait before a call is. */
   minuteMs?: number;
   telegramRetryMs?: number;

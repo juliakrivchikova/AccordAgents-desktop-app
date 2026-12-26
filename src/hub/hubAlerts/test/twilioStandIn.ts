@@ -61,6 +61,11 @@ export class TwilioStandIn {
   /** Numbers bought, in order (each one is billed). */
   readonly bought: string[] = [];
   readonly faults = {
+    /** Requests answered "Service Unavailable", once each ("GET /Calls.json"). */
+    once: [] as RegExp[],
+    /** This many lists of runs, and of calls, do not have the newest yet. */
+    runsUnlisted: 0,
+    callsUnlisted: 0,
     /** Twilio refuses the keys from now on. */
     revoked: false,
     /** This many reads of a call fail (a server that lost Twilio). */
@@ -87,7 +92,7 @@ export class TwilioStandIn {
 
   /** A key pressed on a call that is held open. */
   press(call: StandInCall, key: string): void {
-    if (call.run) this.go(call.run, [key], true);
+    if (call.run && call.status === "in-progress") this.go(call.run, [key], true);
   }
 
   hangUp(call: StandInCall): void {
@@ -101,6 +106,11 @@ export class TwilioStandIn {
     if (this.faults.revoked || auth !== `Basic ${Buffer.from(`${ACCOUNT_SID}:${AUTH_TOKEN}`).toString("base64")}`) return refusal(401, "Authenticate");
     const form = Object.fromEntries(new URLSearchParams(String(init?.body ?? "")).entries());
     const posted = init?.method === "POST";
+    const failing = this.faults.once.findIndex((request) => request.test(`${init?.method ?? "GET"} ${url.pathname}`));
+    if (failing >= 0) {
+      this.faults.once.splice(failing, 1);
+      return refusal(503, "Service Unavailable");
+    }
     if (url.pathname.startsWith("/v2/Flows")) return this.studio(url, posted, form);
     const path = url.pathname.replace(`/2010-04-01/Accounts/${ACCOUNT_SID}`, "");
     if (path === ".json") return Response.json({ sid: ACCOUNT_SID, friendly_name: "My first account", type: this.options.type ?? "Trial", status: "active" });
@@ -125,7 +135,8 @@ export class TwilioStandIn {
     }
     if (path === "/Calls.json") {
       const between = this.calls.filter((call) => call.from === url.searchParams.get("From") && call.to === url.searchParams.get("To"));
-      return Response.json({ calls: between.reverse().map(shown) });
+      const unlisted = this.faults.callsUnlisted > 0 ? this.faults.callsUnlisted-- && 1 : 0;
+      return Response.json({ calls: between.reverse().slice(unlisted).map(shown) });
     }
     const call = this.calls.find((item) => path === `/Calls/${item.sid}.json`);
     if (!call) return refusal(404, "The requested resource was not found");
@@ -182,7 +193,8 @@ export class TwilioStandIn {
     if (!runSid && posted) return this.start(flow, form);
     if (!runSid) {
       const since = Date.parse(url.searchParams.get("DateCreatedFrom") ?? "");
-      return Response.json({ executions: this.runs.filter((run) => run.flow === flow && Date.parse(run.createdAt) >= since).reverse().map(shownRun) });
+      const unlisted = this.faults.runsUnlisted > 0 ? this.faults.runsUnlisted-- && 1 : 0;
+      return Response.json({ executions: this.runs.filter((run) => run.flow === flow && Date.parse(run.createdAt) >= since).reverse().slice(unlisted).map(shownRun) });
     }
     const run = this.runs.find((item) => item.sid === runSid);
     if (!run) return refusal(404, "The requested resource was not found");

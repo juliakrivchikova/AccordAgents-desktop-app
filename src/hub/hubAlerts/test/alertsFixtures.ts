@@ -96,7 +96,7 @@ function outside(twilio: TwilioStandIn) {
 export const member: ChatParticipant = { id: "p-taylor", handle: "taylor", roleConfigId: "software-engineer", kind: "claude-code" };
 export const cloudMember: ChatParticipant = { id: "p-box", handle: "box", roleConfigId: "software-engineer", kind: "claude-code", homeMachineId: "m-1" };
 
-export async function hub(t: TestContext, options: { dir?: string; minuteMs?: number; clock?: { shift: number }; owner?: Identity; twilio?: TwilioStandIn } = {}) {
+export async function hub(t: TestContext, options: { dir?: string; minuteMs?: number; clock?: { shift: number }; testPlacedMs?: number; owner?: Identity; twilio?: TwilioStandIn } = {}) {
   const dir = options.dir ?? await mkdtemp(path.join(tmpdir(), "accord-hub-alerts-"));
   const storage = new StorageService({ dbPath: path.join(dir, "hub.sqlite3"), sqliteExecutable: "sqlite3" });
   await storage.init();
@@ -108,8 +108,9 @@ export async function hub(t: TestContext, options: { dir?: string; minuteMs?: nu
   const composed = composeHub({
     storage, hubId: "hub-alerts-test", version: "test", keys: vapid(), log: () => undefined, fetchImpl: world.fetchImpl, pushDebounceMs: 50,
     alerts: {
-      telegramBaseUrl: TELEGRAM, twilioBaseUrl: TWILIO, callPollMs: 20, callRetryMs: 120, callLostMs: 150, minuteMs: 150, telegramWaitSeconds: 1, telegramRetryMs: 20,
+      telegramBaseUrl: TELEGRAM, twilioBaseUrl: TWILIO, callPollMs: 20, callRetryMs: 120, callLostMs: 600, minuteMs: 150, telegramWaitSeconds: 1, telegramRetryMs: 20,
       ...(options.minuteMs ? { minuteMs: options.minuteMs } : {}),
+      ...(options.testPlacedMs ? { testPlacedMs: options.testPlacedMs } : {}),
       ...(options.clock ? { now: () => new Date(Date.now() + options.clock!.shift) } : {})
     }
   });
