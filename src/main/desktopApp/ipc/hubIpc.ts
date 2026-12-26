@@ -9,7 +9,6 @@ import type { DesktopApp } from "../desktopApp";
 
 export function registerHubIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("hub:setup-state", () => desktopApp.hubInstaller.state());
-  let alertsPublicUrlSaid: { key: string; at: number } | undefined;
 
   ipcMain.handle("alerts:request", async (_event, request: unknown) => {
     const action = (request as { action?: unknown } | undefined)?.action;
@@ -27,18 +26,6 @@ export function registerHubIpc(desktopApp: DesktopApp): void {
       });
       if (local && "handled" in local) return local.handled;
       if (local) return desktopApp.serverChatLink.alerts<unknown>({ action: "close", alertId: local.forwardTo });
-    }
-    if (action !== "close") {
-      // Where Twilio reaches the server: the address this computer links to,
-      // when it is the User's own server (https); none for the one in the app.
-      // Said again when it changes, and every few minutes (a new server).
-      const config = await desktopApp.settingsService.getHubConfig();
-      const url = config?.url && /^https:\/\//.test(config.url) ? config.url : undefined;
-      const key = `${config?.url ?? "in-app"}|${url ?? ""}`;
-      if (alertsPublicUrlSaid?.key !== key || Date.now() - alertsPublicUrlSaid.at > 5 * 60_000) {
-        const said = await desktopApp.serverChatLink.alerts({ action: "public-url", ...(url ? { url } : {}) });
-        alertsPublicUrlSaid = said.ok ? { key, at: Date.now() } : undefined;
-      }
     }
     // To the server only what it takes: the alert, never where a card stands here.
     const result = await desktopApp.serverChatLink.alerts<unknown>(action === "close"

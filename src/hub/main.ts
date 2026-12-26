@@ -134,7 +134,7 @@ export function composeHub(options: {
    *  confirmed by answering the call). */
   embedded?: boolean;
   /** Tests: Telegram and Twilio stand-ins, and quicker alert timing. */
-  alerts?: Partial<Pick<HubAlertsOptions, "telegramBaseUrl" | "twilioBaseUrl" | "callPollMs" | "callRetryMs" | "minuteMs" | "telegramRetryMs" | "telegramWaitSeconds" | "publicUrlOverride" | "now">>;
+  alerts?: Partial<Pick<HubAlertsOptions, "telegramBaseUrl" | "twilioBaseUrl" | "callPollMs" | "callRetryMs" | "callLostMs" | "minuteMs" | "telegramRetryMs" | "telegramWaitSeconds" | "now">>;
 }) {
   const { storage, log } = options;
   // Which chats' copies changed, for the phones reading them here.
@@ -265,11 +265,7 @@ export function composeHub(options: {
   tasks.useNotices(ops);
   // Messages between chats, and chats a main session starts (shared/crossChat.ts).
   const crossChat = new HubCrossChat(storage, ops, log);
-  // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts). Local QA
-  // gives the address a tunnel reaches this server at.
-  const publicUrlOverride = options.alerts && "publicUrlOverride" in options.alerts
-    ? options.alerts.publicUrlOverride || undefined
-    : process.env.ACCORDAGENTS_HUB_PUBLIC_URL?.trim() || undefined;
+  // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts).
   // Local QA only: Telegram and Twilio stand-ins on this computer.
   const qaTelegram = process.env.ACCORDAGENTS_ALERTS_TELEGRAM_URL?.trim();
   const qaTwilio = process.env.ACCORDAGENTS_ALERTS_TWILIO_URL?.trim();
@@ -279,10 +275,7 @@ export function composeHub(options: {
     ...(qaTelegram && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(qaTelegram) ? { telegramBaseUrl: qaTelegram } : {}),
     ...(qaTwilio && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(qaTwilio) ? { twilioBaseUrl: qaTwilio } : {}),
     ...(options.embedded ? { embedded: true } : {}),
-    // Twilio's key presses come from addresses not on the list.
-    ...(options.allowedAddresses ? { addressesLimited: true } : {}),
-    ...options.alerts,
-    publicUrlOverride
+    ...options.alerts
   });
   const server = new HubServer({
     hubId: options.hubId, version: options.version, storage, search, vapidPublicKey: options.keys.publicKey,

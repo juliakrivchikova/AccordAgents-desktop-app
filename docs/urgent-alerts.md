@@ -13,7 +13,7 @@ even when she forgot it was watching.
    Telegram with one **Got it** button, and waits (5 minutes by default,
    Settings → Alerts).
 3. Without a reaction it calls her phone through her Twilio account and reads
-   the message out: 1 confirms, 2 repeats. Without 1 it calls twice more,
+   the message out: 1 confirms, another key repeats. Without 1 it calls twice more,
    3 minutes apart (three calls in all), then says nobody answered.
 4. What ends it: Got it in Telegram, 1 on the call, or Got it on the card in
    the app (computer or phone). A text reply in Telegram does not. Got it on
@@ -111,9 +111,9 @@ can wait an hour; one alert per incident, then the details in a chat message
   (shared by the desktop card and the phone's).
 - `src/hub/hubAlerts.ts` and `hubAlerts/` — the alert's course on the server: settings
   (`hub_documents` key `urgent-alerts`), alerts (`urgent_alerts` table),
-  Telegram long polling, calls and their status, Twilio key presses.
-- `src/hub/alertChannels.ts` — Telegram Bot API and Twilio REST clients,
-  Twilio signature check, what the call says.
+  Telegram long polling, calls and their status.
+- `src/hub/alertChannels.ts` — Telegram Bot API and Twilio REST clients;
+  `src/hub/twilioStudio.ts` — Twilio Studio and the flow calls run through.
 - `HubOps.writeServerMessage` — the only way the server writes a chat message
   itself: alert cards only, with `serverWriter = "server"`, so every device
   (including the member's own) takes it from the feed and none may change it.
@@ -138,57 +138,74 @@ Approved by the User on 2026-11-15 after five design reviews:
   last test call failed (red "Calls aren't going out" with the reason and
   Change phone call; the User, 2026-11-15; a test whose result was lost to a
   restart is not a failure), the server inside the
-  app (alerts only while the Mac is awake; answering counts as Got it, with
-  Set up your server), her server that Twilio cannot reach, Telegram only,
-  a call only, all set, or off.
+  app (alerts only while the Mac is awake, with Set up a server), Telegram
+  only, a call only, all set, or off.
 - "What happens when an alert comes in": Telegram at once, then calls at the
   wait and 3 minutes apart; the wait is chosen there.
 - "Where alerts go": Telegram and Phone call, each with its status beside its
   name (Ready / Needs attention / Not finished / Not set up / Not tested), its
   last test, the next action, and ⋯ (Use a different bot, Change, Remove,
   each removal confirmed). Never "Ready" next to an error.
-- The phone is Ready only once a test call reached her: 1 pressed on it, or,
-  where Twilio cannot reach the server, answered. The connect dialog makes
-  that call before Save (`phone.try` / `phone.try-status`, keypad TwiML with
-  its own token, signed by the keys it was placed with); the page's Test
-  call (`phone.test`) keeps its outcome as the phone's `lastTest`. Telegram
+- The phone is Ready only once 1 was pressed on a test call. The connect
+  dialog makes that call before Save (`phone.try` / `phone.try-status`, with
+  the keys just pasted); the page's Test call (`phone.test`) keeps its
+  outcome as the phone's `lastTest`. Telegram
   keeps its last test message and whether Got it came back.
 - Changing the phone or the number reuses the saved Twilio keys (requests
   without keys use the saved ones). Buying a number is never chosen for her
   and says its price. On a trial account her phone is checked against
   Twilio's verified numbers.
 
-## With and without the User's own server
+## Calls and the key pressed on them
 
-- **Own server** (public HTTPS): calls use a keypad; Twilio posts the key to
-  `/v1/alerts/twilio?alert=…&token=…`, checked by `X-Twilio-Signature`. The
-  computer tells the server its address (`public-url`) with every Settings →
-  Alerts request. Works with the computer closed.
-- **No server** (the server inside the app, loopback only): Twilio cannot
-  reach it, so the call reads the message twice and answering it counts as
-  Got it (voicemail can be taken for the User — accepted by the User
-  2026-11-12). Alerts work only while the computer is awake. Telegram works
-  the same (long polling, outbound only).
-- **Own server with allowed addresses** (set when the server is set up,
-  `src/hub/hubServer/allowedAddresses.ts`): Twilio's key presses come from
-  addresses not on the list, so calls work as with no server: answering
-  counts as Got it (the User, 2026-12-20: «сделай минимум… white ip list это
-  дополнение к уже существующим средствам защиты»).
+Twilio never connects to the server (the User, 2026-12-26: «Сервер сам
+спрашивает»): the server asks Twilio how a call goes and which key was
+pressed. So 1 is heard the same on a server that answers only listed
+addresses (`src/hub/hubServer/allowedAddresses.ts`; that list needs no entry
+for Twilio), on any other server, and on the one inside the app, and
+answering a call, by voicemail too, is never a Got it.
 
-Call state is always read by polling Twilio, never from status webhooks, so a
-call ends correctly even when Twilio cannot reach the server.
+- A call is a run of one **Twilio Studio flow** in the User's account,
+  "AccordAgents urgent alerts" (`src/hub/twilioStudio.ts`). The server makes
+  the flow before the first call and finds it by its name afterwards, so a
+  restart, a move to another server or a lost answer makes no second one.
+  It reads the alert, asks for 1 twice, says "Got it" to a 1 and reads the
+  alert again on any other key. It listens for keys only, never for speech.
+  Twilio bills a run (about $0.0025) on top of the call.
+- `src/hub/hubAlerts/phoneLine.ts` places a call, looks at it every 4
+  seconds and hangs it up. The key comes from the run's context
+  (`widgets.<name>.Digits`), never from its steps, which Twilio delivers on a
+  best-effort basis; it is read once more after the call ended.
+- The alert keeps the call (`AlertRecord.call`) before Twilio is asked for
+  it. A start Twilio did not answer is found again by the call's own name in
+  its run, and made again when there is no such run; Got it meanwhile stops
+  whatever was placed; a restart follows the call on.
+- One call at a time, a test call included: Studio lets one run go between
+  two numbers. Another alert that is due is called when that call ends.
+- When Studio does not take a call, or runs without placing one, the call is
+  placed the plain way: the phone rings and the alert is read out with "Keys
+  are not heard on this call. Confirm in the app.", or Twilio says why it
+  places none, which the card and the test show.
+
+**The server inside the app** (no server of the User's own): alerts work
+only while the computer is awake. Telegram and the calls work the same.
+
+A record from before 2026-12-26 may say `callMode: "answer"`: on servers
+Twilio could not reach, answering a call was the Got it. Its card still says
+so.
 
 ## Local QA
 
 The server reads these only for loopback addresses:
 
 - `ACCORDAGENTS_ALERTS_TELEGRAM_URL`, `ACCORDAGENTS_ALERTS_TWILIO_URL` —
-  stand-ins for Telegram and Twilio (`http://127.0.0.1:<port>`).
-- `ACCORDAGENTS_HUB_PUBLIC_URL` — where Twilio reaches the server (a tunnel),
-  which turns the keypad on for a local server.
+  stand-ins for Telegram and for all of Twilio's services
+  (`http://127.0.0.1:<port>`).
 
-Tests: `src/hub/hubAlerts.test.ts` (whole course against stand-ins, restart,
-signatures, rights), `src/shared/urgentAlerts.test.ts`,
+Tests: `src/hub/hubAlerts.test.ts` (Telegram, settings, rights),
+`src/hub/hubAlerts.calls.test.ts` (calls, against
+`src/hub/hubAlerts/test/twilioStandIn.ts`, which runs the flow the server
+published), `src/shared/urgentAlerts.test.ts`,
 `src/main/services/urgentAlertTools.test.ts` (the outbox) and
 `src/main/services/urgentAlert.unsent.test.ts` (a real chat, link and server
 going away and coming back, restart), in `npm run test:hub`.

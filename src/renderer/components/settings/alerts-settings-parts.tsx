@@ -69,7 +69,6 @@ export function AlertsFlow(props: {
   waitMinutes: number;
   telegram: AlertsFlowChannel;
   phone: AlertsFlowChannel;
-  answerMode: boolean;
   busy: boolean;
   onWait: (minutes: number) => void;
 }): JSX.Element {
@@ -100,7 +99,7 @@ export function AlertsFlow(props: {
         ))}
       </ol>
       <div className="alerts-flow-foot">
-        {props.answerMode ? "Answering a call counts as Got it." : "Got it in Telegram, 1 on a call, or Got it in the app stops it."}
+        Got it in Telegram, 1 on a call, or Got it in the app stops it.
       </div>
     </div>
   );

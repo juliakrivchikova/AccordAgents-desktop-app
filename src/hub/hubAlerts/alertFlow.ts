@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { HubDevice } from "../../shared/hubProtocol";
 import type { ChatParticipant, Conversation } from "../../shared/types";
 import {
@@ -24,7 +24,7 @@ export class AlertFlow {
   closed = false;
 
   constructor(
-    private readonly alerts: Pick<HubAlertModules, "alertRecords" | "alertSettings" | "phoneCalls" | "phoneTests" | "telegramAlerts">,
+    private readonly alerts: Pick<HubAlertModules, "alertRecords" | "alertSettings" | "phoneCalls" | "phoneLine" | "phoneTests" | "telegramAlerts">,
     private readonly deps: Pick<HubAlertDependencies, "log" | "now" | "options">
   ) {}
 
@@ -34,7 +34,14 @@ export class AlertFlow {
     const undelivered: string[] = [];
     await this.alerts.alertRecords.serialize(async () => {
       for (const record of await this.alerts.alertRecords.openRecords()) {
-        if (record.callSid) this.alerts.phoneCalls.pollCall(record.view.id, record.callSid);
+        if (record.callSid) {
+          // Placed by a server from before Studio calls: followed to its end,
+          // then called again, as no key on it is heard any more.
+          record.call = { ...this.alerts.phoneLine.newCall(), callSid: record.callSid, plain: true };
+          delete record.callSid;
+          await this.alerts.alertRecords.save(record);
+        }
+        if (record.call) this.alerts.phoneCalls.pollCall(record.view.id, record.call.ref);
         // Raised right before a stop, never sent: sent now rather than never.
         if (!record.view.telegram) undelivered.push(record.view.id);
       }
@@ -129,7 +136,7 @@ export class AlertFlow {
           createdAt,
           calls: [],
           phone,
-          callMode: this.alerts.alertSettings.callMode(settings),
+          callMode: "keypad",
           ...(dueAt !== undefined ? { callAt: new Date(dueAt).toISOString() } : {})
         },
         conversationId: request.conversationId,
@@ -143,7 +150,6 @@ export class AlertFlow {
         chatTitle: member.chatTitle,
         text,
         requestKey,
-        webhookToken: randomBytes(18).toString("base64url"),
         ...(dueAt !== undefined ? { nextCallAt: dueAt } : {})
       };
       await this.alerts.alertRecords.storage().runSql(`insert into urgent_alerts(id, request_key, conversation_id, state, record_json, created_at, updated_at) values (
@@ -233,14 +239,14 @@ export class AlertFlow {
       if (!record) return undefined;
       const view = record.view;
       const acknowledgedNow = ACKNOWLEDGEABLE.has(view.state);
-      const ringing = record.callSid;
+      const ringing = record.call;
       if (acknowledgedNow) {
         view.state = "acknowledged";
         view.ackedAt = this.deps.now().toISOString();
         view.ackSource = source;
         delete view.callAt;
         delete record.nextCallAt;
-        if (record.callSid) {
+        if (record.call) {
           this.alerts.phoneCalls.stopPolling(alertId);
           const call = view.calls[view.calls.length - 1];
           if (call && !call.endedAt) {
@@ -249,7 +255,7 @@ export class AlertFlow {
             call.endedAt = view.ackedAt;
           }
         }
-        delete record.callSid;
+        delete record.call;
       }
       const closingNow = Boolean(options.close && !view.closedAt);
       if (closingNow) view.closedAt = this.deps.now().toISOString();
@@ -269,14 +275,16 @@ export class AlertFlow {
     return outcome.record.view;
   }
 
-  /** Places the calls that are due, then waits for the next one. */
+  /** Places the calls that are due, then waits for the next one. While a
+   *  call is under way nothing is placed: its end asks again. */
   reschedule(): void {
     if (this.closed) return;
     void this.alerts.alertRecords.serialize(async () => {
       if (this.timer) clearTimeout(this.timer);
       this.timer = undefined;
-      const due = (await this.alerts.alertRecords.openRecords()).filter((record) => record.nextCallAt !== undefined && !record.callSid);
-      if (!due.length) return;
+      const open = await this.alerts.alertRecords.openRecords();
+      const due = open.filter((record) => record.nextCallAt !== undefined);
+      if (!due.length || open.some((record) => record.call) || this.alerts.phoneTests.ringing()) return;
       const next = Math.min(...due.map((record) => record.nextCallAt as number));
       const wait = Math.max(0, Math.min(next - this.deps.now().getTime(), 2 ** 31 - 1));
       this.timer = setTimeout(() => {
@@ -289,7 +297,7 @@ export class AlertFlow {
 
   private async callDue(): Promise<void> {
     const nowMs = this.deps.now().getTime();
-    const due = (await this.alerts.alertRecords.openRecords()).filter((record) => record.nextCallAt !== undefined && record.nextCallAt <= nowMs && !record.callSid);
+    const due = (await this.alerts.alertRecords.openRecords()).filter((record) => record.nextCallAt !== undefined && record.nextCallAt <= nowMs);
     try {
       for (const record of due) {
         await this.alerts.phoneCalls.placeCall(record.view.id).catch((error: unknown) => this.deps.log("hub.alert.call.error", { alertId: record.view.id, message: messageOf(error) }));

@@ -49,10 +49,7 @@ export function PhoneConnectDialog(props: {
   const [busy, setBusy] = useState<"check" | "buy" | "try" | "save" | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [boughtNumbers, setBoughtNumbers] = useState<string[]>([]);
-  /** The test call, and how calls end on her server as of its last answer:
-   *  the test is judged as the page will judge it once saved, not by what
-   *  this page last read. */
-  const [test, setTest] = useState<{ id: string; result: UrgentAlertPhoneTest; from: string; to: string; callMode?: "keypad" | "answer" } | undefined>();
+  const [test, setTest] = useState<{ id: string; result: UrgentAlertPhoneTest; from: string; to: string } | undefined>();
   const sidField = useRef<HTMLInputElement>(null);
   const phoneField = useRef<HTMLInputElement>(null);
   /** Each opening and closing: an answer that comes back after the dialog
@@ -88,7 +85,7 @@ export function PhoneConnectDialog(props: {
     const timer = setTimeout(() => {
       void alertRequest<UrgentAlertPhoneTry>({ action: "phone.try-status", testId: test.id }).then((answer) => {
         if (stopped) return;
-        if (answer.ok) setTest((current) => current && current.id === answer.value.testId ? { ...current, result: answer.value.test, callMode: answer.value.callMode ?? current.callMode } : current);
+        if (answer.ok) setTest((current) => current && current.id === answer.value.testId ? { ...current, result: answer.value.test } : current);
         // The server no longer knows it: over. Any other failure (a moment
         // without the server): asked again while the call may still ring.
         else if (answer.error.code === "invalid_request") setTest((current) => current ? { ...current, result: { state: "failed", at: new Date().toISOString(), error: answer.error.message, lost: true } } : current);
@@ -164,7 +161,7 @@ export function PhoneConnectDialog(props: {
     if (asked !== opening.current) return;
     setBusy(undefined);
     if (!result.ok) return setError(result.error.message);
-    setTest({ id: result.value.testId, result: result.value.test, from, to: normalizePhoneNumber(to) ?? to, ...(result.value.callMode ? { callMode: result.value.callMode } : {}) });
+    setTest({ id: result.value.testId, result: result.value.test, from, to: normalizePhoneNumber(to) ?? to });
   }
 
   const normalizedTo = normalizePhoneNumber(to);
@@ -182,12 +179,9 @@ export function PhoneConnectDialog(props: {
     props.onClose();
   }
 
-  // How a call ends, as her server last said: with the test's answers, else
-  // when the account was checked (both fresher than the page's).
-  const keypad = (matchingTest?.callMode ?? checked?.callMode ?? props.settings?.callMode) !== "answer";
   const verified = checked?.trial && checked.verified && normalizedTo ? checked.verified.includes(normalizedTo) : undefined;
   const currentTest = matchingTest?.result;
-  const passed = urgentAlertPhoneTestPassed(currentTest, keypad ? "keypad" : "answer");
+  const passed = urgentAlertPhoneTestPassed(currentTest);
   const calling = busy === "try" || currentTest?.state === "calling";
   // Twilio has not confirmed who she is: nothing can be bought or called until
   // it has, whatever she does here.
@@ -336,7 +330,7 @@ export function PhoneConnectDialog(props: {
           <ArrowRightIcon size={15} aria-hidden />
           <span><small>To</small><b>{normalizedTo ?? to}</b></span>
         </div>
-        <PhoneTestLine test={currentTest} to={normalizedTo} keypad={keypad} />
+        <PhoneTestLine test={currentTest} to={normalizedTo} />
         <div className="alerts-hint">Calls are billed by Twilio per minute. One alert rings up to {URGENT_ALERT_CALL_ATTEMPTS} times if Got it isn't pressed.</div>
       </>}
       {error && !alertsTwilioNeedsIdentity(error) ? <div className="gen-row-error" role="alert">{error}</div> : null}
@@ -356,11 +350,11 @@ function IdentityNeeded(props: { title: string; telegram: boolean }): JSX.Elemen
   </>;
 }
 
-function PhoneTestLine(props: { test?: UrgentAlertPhoneTest; to?: string; keypad: boolean }): JSX.Element {
-  const words = alertsDialogTestLine(props.test, props.to ?? "the phone", props.keypad);
+function PhoneTestLine(props: { test?: UrgentAlertPhoneTest; to?: string }): JSX.Element {
+  const words = alertsDialogTestLine(props.test, props.to ?? "the phone");
   const test = props.test;
   if (!test) return <div className="alerts-step-detail">{words}</div>;
   if (test.state === "calling") return <div className="alerts-waiting" role="status"><Spinner size={13} /> {words}</div>;
-  if (urgentAlertPhoneTestPassed(test, props.keypad ? "keypad" : "answer")) return <div className="alerts-ok-line" role="status"><CheckCircleIcon size={14} aria-hidden /> {words}</div>;
+  if (urgentAlertPhoneTestPassed(test)) return <div className="alerts-ok-line" role="status"><CheckCircleIcon size={14} aria-hidden /> {words}</div>;
   return <div className="alerts-warn-line" role="status"><WarningIcon size={13} aria-hidden /> {words}</div>;
 }

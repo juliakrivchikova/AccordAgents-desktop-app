@@ -1,5 +1,5 @@
 import { URGENT_ALERT_CALL_ATTEMPTS, type UrgentAlertError } from "../../shared/urgentAlerts";
-import { keypadTwiml, readOutTwiml } from "../alertChannels";
+import { readOutTwiml } from "../alertChannels";
 import type { AlertRecord, StoredSettings } from "./types";
 
 /** What Telegram shows for an alert as it stands. */
@@ -13,7 +13,7 @@ export function telegramText(record: Pick<AlertRecord, "view" | "requester" | "c
   if (done) {
     footer = view.ackSource === "telegram" ? "Got it pressed here."
       : view.ackSource === "app" ? "Closed in the app."
-      : view.callMode === "keypad" ? "1 pressed on the call." : "The call was answered.";
+      : "1 pressed on the call.";
   } else if (view.state === "waiting" && view.phone) {
     footer = `A call follows in ${settings.waitMinutes} min unless Got it is pressed.`;
   } else if (view.state === "calling") {
@@ -30,13 +30,12 @@ export function telegramText(record: Pick<AlertRecord, "view" | "requester" | "c
  *  message (escaped, read twice) is cut rather than the call refused. */
 const TWIML_MAX_CHARS = 3_900;
 
-export function callTwiml(mode: "keypad" | "answer", spoken: string, keypadUrl: string): string {
-  const build = (text: string) => mode === "keypad" ? keypadTwiml(text, keypadUrl) : readOutTwiml(text);
+export function callTwiml(spoken: string): string {
   let text = spoken;
-  let twiml = build(text);
+  let twiml = readOutTwiml(text);
   while (twiml.length > TWIML_MAX_CHARS && text.length > 80) {
     text = `${text.slice(0, Math.floor(text.length * 0.8)).trimEnd()}…`;
-    twiml = build(text);
+    twiml = readOutTwiml(text);
   }
   return twiml;
 }
@@ -54,11 +53,11 @@ export function quote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-export function delay(ms: number, signal: AbortSignal): Promise<void> {
+export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
     timer.unref?.();
-    signal.addEventListener("abort", () => {
+    signal?.addEventListener("abort", () => {
       clearTimeout(timer);
       resolve();
     }, { once: true });

@@ -16,9 +16,6 @@
 import type { AlertSettingsCopy } from "./serverMove";
 
 export const HUB_ALERTS_PATH = "/v3/alerts";
-/** Twilio posts the key pressed on a call here (no device signature: the
- *  request is signed by Twilio with the account's auth token instead). */
-export const HUB_ALERTS_TWILIO_PATH = "/v1/alerts/twilio";
 
 /** The writer the server's own messages carry (HUB_SERVER_WRITER on the
  *  server): only such a message shows as an alert's card. */
@@ -80,8 +77,8 @@ export interface UrgentAlertView {
   ackSource?: UrgentAlertAckSource;
   /** Whether a call would follow (a phone is connected). */
   phone: boolean;
-  /** "keypad": 1 confirms on the call; "answer": answering it does (no
-   *  server Twilio can reach, so it cannot tell which key was pressed). */
+  /** "keypad": 1 confirms on the call. "answer": answering it did, on alerts
+   *  from before servers heard every key (2026-12-26). */
   callMode: "keypad" | "answer";
   /** Closed in the app: the card folds away on every device. */
   closedAt?: string;
@@ -135,15 +132,14 @@ export interface UrgentAlertSettingsView {
     lastTest?: UrgentAlertPhoneTest;
   };
   waitMinutes: number;
-  callMode: "keypad" | "answer";
   /** The server inside the app (no own server): alerts go out only while
    *  this computer is awake. */
   embedded?: boolean;
 }
 
-/** A test call and how it went. "pressed": 1 on the call; "answered": picked
- *  up where no key can be heard (answering is Got it there); "not-pressed":
- *  picked up, but 1 never came. */
+/** A test call and how it went. "pressed": 1 on the call; "not-pressed":
+ *  picked up, but 1 never came; "answered": a test kept from before servers
+ *  heard every key, when answering was enough. */
 export interface UrgentAlertPhoneTest {
   state: "calling" | "pressed" | "answered" | "not-pressed" | "no-answer" | "busy" | "failed";
   at: string;
@@ -162,11 +158,9 @@ export function urgentAlertPhoneTestDone(test: Pick<UrgentAlertPhoneTest, "state
  *  nobody waits for it any more (a server that stopped mid-call never says). */
 export const URGENT_ALERT_TEST_STALE_MS = 5 * 60_000;
 
-/** A test call proved calls reach her the way they work now: where 1 ends a
- *  call, only 1 pressed on the test proves it (an answer made before her
- *  server could hear keys does not). */
-export function urgentAlertPhoneTestPassed(test: Pick<UrgentAlertPhoneTest, "state"> | undefined, callMode: "keypad" | "answer"): boolean {
-  return test?.state === "pressed" || (callMode === "answer" && test?.state === "answered");
+/** A test call proved calls reach her and 1 on them is heard. */
+export function urgentAlertPhoneTestPassed(test: Pick<UrgentAlertPhoneTest, "state"> | undefined): boolean {
+  return test?.state === "pressed";
 }
 
 /** What phone.call-from answers: the number alert calls come from (E.164),
@@ -183,17 +177,12 @@ export interface UrgentAlertPhoneCheck {
   verified?: string[];
   /** The keys checked were the saved ones (none were pasted). */
   saved?: boolean;
-  /** How calls end on her server now: 1 pressed, or answering. */
-  callMode?: "keypad" | "answer";
 }
 
-/** A test call as the connect dialog follows it: its result, and how calls
- *  end on her server now (1 pressed, or answering), which is what the page
- *  judges the saved test by. */
+/** A test call as the connect dialog follows it. */
 export interface UrgentAlertPhoneTry {
   testId: string;
   test: UrgentAlertPhoneTest;
-  callMode?: "keypad" | "answer";
 }
 
 // --- requests ----------------------------------------------------------------
@@ -223,16 +212,13 @@ export type HubAlertRequest =
   | { action: "phone.test" }
   | { action: "phone.disconnect" }
   | { action: "wait"; minutes: number }
-  /** Where Twilio reaches this server (the computer says what it links to;
-   *  absent for the server inside the app). */
-  | { action: "public-url"; url?: string }
   /** The computer's copy of the settings, and that copy put on a server it
    *  moves to: what that server has none of (shared/serverMove.ts). */
   | { action: "settings-copy" }
   | { action: "settings-carry"; copy: AlertSettingsCopy };
 
 /** What the User's computer asks (never a member's raise). */
-export type UrgentAlertUserRequest = Exclude<HubAlertRequest, { action: "raise" } | { action: "public-url" } | { action: "settings-copy" } | { action: "settings-carry" }>;
+export type UrgentAlertUserRequest = Exclude<HubAlertRequest, { action: "raise" } | { action: "settings-copy" } | { action: "settings-carry" }>;
 
 export const URGENT_ALERT_USER_ACTIONS: ReadonlySet<string> = new Set([
   "close", "settings", "telegram.connect", "telegram.disconnect", "telegram.test",

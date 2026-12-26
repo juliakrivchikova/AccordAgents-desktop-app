@@ -9,7 +9,7 @@ import type { HubAlertResult, UrgentAlertSettingsView } from "../../shared/urgen
 
 const withPhone = (from: string): HubAlertResult<UrgentAlertSettingsView> => ({
   ok: true,
-  value: { phone: { from, to: "+35799123456", trial: false }, waitMinutes: 5, callMode: "keypad" } as UrgentAlertSettingsView
+  value: { phone: { from, to: "+35799123456", trial: false }, waitMinutes: 5 } as UrgentAlertSettingsView
 });
 
 test("Add to contacts writes the card for the server's Call-from number and opens it", async () => {
@@ -37,7 +37,7 @@ test("Add to contacts says why when there is nothing to save or the system can't
     const openPath = async (file: string) => { opened.push(file); return ""; };
     const down = await openAlertCallContact({ settings: async () => ({ ok: false, error: { code: "server_unavailable", message: "Your server is not reachable." } }), openPath, directory });
     assert.deepEqual(down, { ok: false, message: "Your server is not reachable." });
-    const none = await openAlertCallContact({ settings: async () => ({ ok: true, value: { waitMinutes: 5, callMode: "keypad" } as UrgentAlertSettingsView }), openPath, directory });
+    const none = await openAlertCallContact({ settings: async () => ({ ok: true, value: { waitMinutes: 5 } as UrgentAlertSettingsView }), openPath, directory });
     assert.equal(none.ok, false);
     assert.deepEqual(opened, []);
     const thrown = await openAlertCallContact({ settings: async () => { throw new Error("connect ECONNREFUSED"); }, openPath, directory });

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  alertsBand, alertsCallMinutes, alertsTwilioNeedsIdentity, alertsDialogTestLine, alertsFlowChannels, alertsIntroCall, alertsPhoneStatus, alertsPhoneTesting, alertsPhoneTestLine, alertsTelegramStatus, alertsTelegramTestLine, alertsWaitChoices, alertsWhen
+  alertsBand, alertsCallMinutes, alertsTwilioNeedsIdentity, alertsDialogTestLine, alertsFlowChannels, alertsPhoneStatus, alertsPhoneTesting, alertsPhoneTestLine, alertsTelegramStatus, alertsTelegramTestLine, alertsWaitChoices, alertsWhen
 } from "./urgentAlertSettings";
 import type { UrgentAlertSettingsView } from "./urgentAlerts";
 
-const base: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad" };
+const base: UrgentAlertSettingsView = { waitMinutes: 5 };
 const telegram = { botUsername: "svetlana_accord_bot", chatName: "Svetlana", connected: true };
 const phone = { from: "+14155550134", to: "+35799000222", trial: false };
 const now = new Date(2026, 10, 15, 14, 30);
@@ -24,12 +24,8 @@ test("the band answers whether an alert reaches her now, the worst first", () =>
   assert.deepEqual([calls.kind, calls.action, calls.detail], ["bad", "reconnect-phone", "Twilio no longer accepts these keys. Telegram still works."]);
 
   // The server inside the app: the limit is on top, with a way out.
-  const inside = alertsBand({ ...base, telegram, phone, callMode: "answer", embedded: true });
+  const inside = alertsBand({ ...base, telegram, phone, embedded: true });
   assert.deepEqual([inside.kind, inside.action], ["warn", "set-up-server"]);
-  assert.match(inside.detail, /Answering the call counts as Got it, even voicemail\.$/);
-  assert.doesNotMatch(alertsBand({ ...base, telegram, embedded: true }).detail, /call/, "no call to speak of without a phone");
-  // Her own server that Twilio cannot reach.
-  assert.equal(alertsBand({ ...base, telegram, phone, callMode: "answer" }).title, "Answering the call counts as Got it");
 
   assert.equal(alertsBand({ ...base, telegram }).title, "Alerts come in Telegram only");
 
@@ -56,17 +52,16 @@ test("each channel's status, never Ready beside an error or before a call reache
   assert.equal(alertsTelegramStatus({ telegram }), "ready");
 
   assert.equal(alertsPhoneStatus(base), "not-set-up");
-  assert.equal(alertsPhoneStatus({ callMode: "keypad", phone }), "not-tested");
-  assert.equal(alertsPhoneStatus({ callMode: "keypad", phone: { ...phone, lastTest: { state: "no-answer", at: today } } }), "not-tested");
-  assert.equal(alertsPhoneStatus({ callMode: "keypad", phone: { ...phone, lastTest: { state: "pressed", at: today } } }), "ready");
-  assert.equal(alertsPhoneStatus({ callMode: "answer", phone: { ...phone, lastTest: { state: "answered", at: today } } }), "ready");
-  assert.equal(alertsPhoneStatus({ callMode: "keypad", phone: { ...phone, error: "keys", lastTest: { state: "pressed", at: today } } }), "attention");
-  assert.equal(alertsPhoneStatus({ callMode: "keypad", phone: { ...phone, lastTest: { state: "failed", at: today, error: "unverified" } } }), "attention");
-  const lost = { callMode: "keypad" as const, phone: { ...phone, lastTest: { state: "failed" as const, at: today, lost: true } } };
+  assert.equal(alertsPhoneStatus({ phone }), "not-tested");
+  assert.equal(alertsPhoneStatus({ phone: { ...phone, lastTest: { state: "no-answer", at: today } } }), "not-tested");
+  assert.equal(alertsPhoneStatus({ phone: { ...phone, lastTest: { state: "pressed", at: today } } }), "ready");
+  assert.equal(alertsPhoneStatus({ phone: { ...phone, error: "keys", lastTest: { state: "pressed", at: today } } }), "attention");
+  assert.equal(alertsPhoneStatus({ phone: { ...phone, lastTest: { state: "failed", at: today, error: "unverified" } } }), "attention");
+  const lost = { phone: { ...phone, lastTest: { state: "failed" as const, at: today, lost: true } } };
   assert.equal(alertsPhoneStatus(lost), "not-tested");
   assert.match(alertsPhoneTestLine(lost, now) ?? "", /its result never came\. Call again$/);
   // Answered while 1 could not be heard; now 1 ends a call: that is not proven.
-  const answeredBefore = { callMode: "keypad" as const, phone: { ...phone, lastTest: { state: "answered" as const, at: today } } };
+  const answeredBefore = { phone: { ...phone, lastTest: { state: "answered" as const, at: today } } };
   assert.equal(alertsPhoneStatus(answeredBefore), "not-tested");
   assert.match(alertsPhoneTestLine(answeredBefore, now) ?? "", /by answering · calls now ask for 1, so test again$/);
 });
@@ -77,13 +72,13 @@ test("the last test of each channel, in words", () => {
   assert.equal(alertsTelegramTestLine({ telegram: { ...telegram, connected: false, lastTest: { at: today, gotIt: true } } }, now), undefined);
 
   const line = (state: "calling" | "pressed" | "not-pressed" | "failed", error?: string) =>
-    alertsPhoneTestLine({ callMode: "keypad", phone: { ...phone, lastTest: { state, at: today, ...(error ? { error } : {}) } } }, now);
-  assert.equal(alertsPhoneTestLine({ callMode: "keypad", phone }, now), "Not tested yet");
+    alertsPhoneTestLine({ phone: { ...phone, lastTest: { state, at: today, ...(error ? { error } : {}) } } }, now);
+  assert.equal(alertsPhoneTestLine({ phone }, now), "Not tested yet");
   const ringingNow = new Date(2026, 10, 15, 14, 29).toISOString();
-  assert.equal(alertsPhoneTestLine({ callMode: "keypad", phone: { ...phone, lastTest: { state: "calling", at: ringingNow } } }, now), "Calling now…");
+  assert.equal(alertsPhoneTestLine({ phone: { ...phone, lastTest: { state: "calling", at: ringingNow } } }, now), "Calling now…");
   // A "calling" nobody finished (the server stopped mid-call) ends on its own.
   const old = new Date(2026, 10, 15, 14, 20).toISOString();
-  const stuck = { callMode: "keypad" as const, phone: { ...phone, lastTest: { state: "calling" as const, at: old } } };
+  const stuck = { phone: { ...phone, lastTest: { state: "calling" as const, at: old } } };
   assert.equal(alertsPhoneTesting(stuck, now), false);
   assert.match(alertsPhoneTestLine(stuck, now) ?? "", /its result never came\. Call again$/);
   assert.equal(alertsPhoneTesting({ phone: { ...phone, lastTest: { state: "calling", at: new Date(2026, 10, 15, 14, 29).toISOString() } } }, now), true);
@@ -105,16 +100,13 @@ test("the flow, the first sentence and the dialog's test line say what is true n
   assert.deepEqual(alertsFlowChannels({ telegram, phone }), { telegram: "ready", phone: "ready" });
   assert.deepEqual(alertsFlowChannels({ telegram: { ...telegram, error: "revoked" }, phone: { ...phone, error: "keys" } }), { telegram: "broken", phone: "broken" });
   assert.deepEqual(alertsFlowChannels({ telegram: { botUsername: "x", connected: false, step: "start" } }), { telegram: "not-finished", phone: "none" });
-  assert.equal(alertsIntroCall({ callMode: "keypad" }), "press 1 on the call for Got it.");
-  assert.equal(alertsIntroCall({ callMode: "answer" }), "answering the call counts as Got it.");
-  assert.equal(alertsDialogTestLine(undefined, "+35799000222", true), "The phone rings; press 1 after the message.");
-  assert.equal(alertsDialogTestLine({ state: "calling", at: today }, "+35799000222", false), "Calling +35799000222… Answer it.");
-  assert.match(alertsDialogTestLine({ state: "pressed", at: today }, "x", true), /^1 pressed at .*\. Calls work\.$/);
-  assert.equal(alertsDialogTestLine({ state: "failed", at: today, error: "Twilio: The number is unverified." }, "x", true), "The call didn't go through: Twilio: The number is unverified. Call again?");
-  assert.equal(alertsDialogTestLine({ state: "no-answer", at: today }, "x", true), "Nobody answered. Call again?");
-  assert.equal(alertsDialogTestLine({ state: "failed", at: today, error: "gone", lost: true }, "x", true), "Its result never came. Call again?");
-  assert.match(alertsDialogTestLine({ state: "answered", at: today }, "x", false), /^Answered at .*\. Calls work\.$/);
-  assert.match(alertsDialogTestLine({ state: "answered", at: today }, "x", true), /, but calls now ask for 1\. Call again\?$/);
+  assert.equal(alertsDialogTestLine(undefined, "+35799000222"), "The phone rings; press 1 after the message.");
+  assert.equal(alertsDialogTestLine({ state: "calling", at: today }, "+35799000222"), "Calling +35799000222… Press 1 after the message.");
+  assert.match(alertsDialogTestLine({ state: "pressed", at: today }, "x"), /^1 pressed at .*\. Calls work\.$/);
+  assert.equal(alertsDialogTestLine({ state: "failed", at: today, error: "Twilio: The number is unverified." }, "x"), "The call didn't go through: Twilio: The number is unverified. Call again?");
+  assert.equal(alertsDialogTestLine({ state: "no-answer", at: today }, "x"), "Nobody answered. Call again?");
+  assert.equal(alertsDialogTestLine({ state: "failed", at: today, error: "gone", lost: true }, "x"), "Its result never came. Call again?");
+  assert.match(alertsDialogTestLine({ state: "answered", at: today }, "x"), /, but calls now ask for 1\. Call again\?$/);
 });
 
 test("Twilio's identity check is recognised in its own words", () => {

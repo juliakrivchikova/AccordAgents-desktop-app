@@ -383,7 +383,7 @@ export class UrgentAlertOutbox {
       ? (error.message === URGENT_ALERT_SERVER_TOO_OLD ? "outdated" : "unreachable")
       : "refused";
     const view: UrgentAlertView = {
-      id: alert.alertId, state: "unsent", createdAt: alert.raisedAt, calls: [], phone: false, callMode: "answer",
+      id: alert.alertId, state: "unsent", createdAt: alert.raisedAt, calls: [], phone: false, callMode: "keypad",
       unsent: { reason, ...(reason === "refused" ? { message: error.message } : {}), retrying }
     };
     const shown = await this.options.cards.show({

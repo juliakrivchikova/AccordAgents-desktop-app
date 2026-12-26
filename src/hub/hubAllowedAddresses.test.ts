@@ -9,7 +9,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { StorageService } from "../main/services/storage";
-import { AlertSettings } from "./hubAlerts/alertSettings";
 import { addressAllowed, readAllowedAddresses } from "./hubServer/allowedAddresses";
 import { composeHub } from "./main";
 
@@ -118,11 +117,4 @@ test("no file lets any address in; a damaged one lets none in", async (t) => {
   await writeFile(file, "{\"addresses\": [\"203.0.113.7/32; reboot\"]}");
   assert.deepEqual(readAllowedAddresses(file, log), []);
   assert.deepEqual(logged, ["hub.allowed-addresses.unreadable"]);
-});
-
-test("with a list, a call is confirmed by answering it: Twilio's key press comes from elsewhere", () => {
-  const settings = { version: 1, waitMinutes: 5 } as Parameters<AlertSettings["callMode"]>[0];
-  const mode = (addressesLimited: boolean) => new AlertSettings({} as never, { options: { publicUrlOverride: "https://203.0.113.9", addressesLimited } } as never).callMode(settings);
-  assert.equal(mode(false), "keypad");
-  assert.equal(mode(true), "answer");
 });

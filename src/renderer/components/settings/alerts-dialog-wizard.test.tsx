@@ -79,7 +79,7 @@ test("the phone wizard shows one step at a time, with the step's own action wher
       }
       if (request.action === "phone.save") {
         saves += 1;
-        return saves === 1 ? { ok: false, error: { code: "server_unavailable", message: "Your server could not be reached." } } : { ok: true, value: { waitMinutes: 5, callMode: "keypad" } };
+        return saves === 1 ? { ok: false, error: { code: "server_unavailable", message: "Your server could not be reached." } } : { ok: true, value: { waitMinutes: 5 } };
       }
       return { ok: false, error: { code: "invalid_request", message: `unexpected ${String(request.action)}` } };
     }
@@ -90,7 +90,7 @@ test("the phone wizard shows one step at a time, with the step's own action wher
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => {
-    root.render(<PhoneConnectDialog open settings={{ waitMinutes: 5, callMode: "keypad" }} onSettings={(value) => { savedSettings = value; }} onClose={() => { closed += 1; }} />);
+    root.render(<PhoneConnectDialog open settings={{ waitMinutes: 5 }} onSettings={(value) => { savedSettings = value; }} onClose={() => { closed += 1; }} />);
   });
 
   // 1 · the keys: Next only once both are in.
@@ -166,7 +166,7 @@ test("changing a working phone: the saved account, then a call that works and Sa
       requests.push(request);
       if (request.action === "phone.check") return { ok: true, value: { accountName: "My first account", trial: false, numbers: ["+14155550201"], saved: true } };
       if (request.action === "phone.try") return { ok: true, value: { testId: "t1", test: { state: "pressed", at: new Date().toISOString() } } };
-      if (request.action === "phone.save") return { ok: true, value: { waitMinutes: 5, callMode: "keypad" } };
+      if (request.action === "phone.save") return { ok: true, value: { waitMinutes: 5 } };
       return { ok: false, error: { code: "invalid_request", message: `unexpected ${String(request.action)}` } };
     }
   };
@@ -174,7 +174,7 @@ test("changing a working phone: the saved account, then a call that works and Sa
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad", phone: { from: "+14155550201", to: "+35799000222", trial: false } };
+  const settings: UrgentAlertSettingsView = { waitMinutes: 5, phone: { from: "+14155550201", to: "+35799000222", trial: false } };
   await act(async () => {
     root.render(<PhoneConnectDialog open settings={settings} onSettings={() => undefined} onClose={() => { closed += 1; }} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -198,35 +198,6 @@ test("changing a working phone: the saved account, then a call that works and Sa
   host.remove();
 });
 
-test("a call made by answering passes, even if the page last read that calls ask for 1", async () => {
-  (globalThis as unknown as { window: { consensus: unknown } }).window.consensus = {
-    openExternal: async () => undefined,
-    urgentAlertRequest: async (request: Record<string, unknown>) => {
-      if (request.action === "phone.check") return { ok: true, value: { accountName: "My first account", trial: false, numbers: ["+14155550201"], saved: true, callMode: "answer" } };
-      if (request.action === "phone.try") return { ok: true, value: { testId: "t1", test: { state: "answered", at: new Date().toISOString() }, callMode: "answer" } };
-      return { ok: false, error: { code: "invalid_request", message: `unexpected ${String(request.action)}` } };
-    }
-  };
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  // The page's settings still say keypad (the server changed since it read them).
-  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad", phone: { from: "+14155550201", to: "+35799000222", trial: false } };
-  await act(async () => {
-    root.render(<PhoneConnectDialog open settings={settings} onSettings={() => undefined} onClose={() => undefined} />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  await click("Next");
-  await click("Next");
-  await click("Next");
-  assert.match(document.body.textContent ?? "", /The phone rings; answer it\./, "the server's way, not the page's");
-  await click("Call me now");
-  assert.match(document.body.textContent ?? "", /Answered at .*\. Calls work\./);
-  assert.deepEqual(dialogButtons(), ["Back", "Call again", "Save"]);
-  await act(async () => root.unmount());
-  host.remove();
-});
-
 test("the Telegram wizard follows the server: token, Start, Got it, connected", async () => {
   (globalThis as unknown as { window: { consensus: unknown } }).window.consensus = {
     openExternal: async () => undefined,
@@ -240,7 +211,7 @@ test("the Telegram wizard follows the server: token, Start, Got it, connected", 
       root.render(<TooltipProvider><TelegramConnectDialog open settings={settings} onSettings={() => undefined} onClose={() => undefined} /></TooltipProvider>);
     });
   };
-  const base: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad" };
+  const base: UrgentAlertSettingsView = { waitMinutes: 5 };
   await show(base);
   assert.equal(currentStep(), "Bot");
   assert.deepEqual(dialogButtons(), ["Next"]);
@@ -268,7 +239,7 @@ test("the flow strip is green for what will happen and dim for what will not", a
   const root = createRoot(host);
   const nodes = async (telegram: AlertsFlowChannel, phone: AlertsFlowChannel) => {
     await act(async () => {
-      root.render(<AlertsFlow waitMinutes={5} telegram={telegram} phone={phone} answerMode={false} busy={false} onWait={() => undefined} />);
+      root.render(<AlertsFlow waitMinutes={5} telegram={telegram} phone={phone} busy={false} onWait={() => undefined} />);
     });
     const time = (item: Element) => [...(item.querySelector(".alerts-node-time")?.childNodes ?? [])].filter((child) => child.nodeType === 3).map((child) => child.textContent).join("");
     const node = (item: Element) => `${item.className.replace("alerts-node is-", "")}:${(item.querySelector(".alerts-node-label")?.textContent ?? "")}:${time(item)}`;
@@ -288,42 +259,8 @@ test("the flow strip is green for what will happen and dim for what will not", a
   host.remove();
 });
 
-test("an answered test call stops passing once her server asks for 1, as the page would judge it", async () => {
-  let callMode: "keypad" | "answer" = "answer";
-  (globalThis as unknown as { window: { consensus: unknown } }).window.consensus = {
-    openExternal: async () => undefined,
-    urgentAlertRequest: async (request: Record<string, unknown>) => {
-      if (request.action === "phone.check") return { ok: true, value: { accountName: "My first account", trial: false, numbers: ["+14155550201"], saved: true, callMode: "answer" } };
-      if (request.action === "phone.try") return { ok: true, value: { testId: "t1", test: { state: "calling", at: new Date().toISOString() }, callMode: "answer" } };
-      if (request.action === "phone.try-status") return { ok: true, value: { testId: "t1", test: { state: "answered", at: new Date().toISOString() }, callMode } };
-      return { ok: false, error: { code: "invalid_request", message: `unexpected ${String(request.action)}` } };
-    }
-  };
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "answer", phone: { from: "+14155550201", to: "+35799000222", trial: false } };
-  await act(async () => {
-    root.render(<PhoneConnectDialog open settings={settings} onSettings={() => undefined} onClose={() => undefined} />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  await click("Next");
-  await click("Next");
-  await click("Next");
-  await click("Call me now");
-  // While it rang, her server got a public address: calls now ask for 1.
-  callMode = "keypad";
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
-  });
-  assert.match(document.body.textContent ?? "", /Answered at .*, but calls now ask for 1\. Call again\?/);
-  assert.ok(!dialogButtons().includes("Save"), `no plain Save for a test the page would call untested (have: ${dialogButtons().join(", ")})`);
-  await act(async () => root.unmount());
-  host.remove();
-});
-
 test("the page shows the status band only when something needs her, and no footnote", async () => {
-  let view: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad" };
+  let view: UrgentAlertSettingsView = { waitMinutes: 5 };
   (globalThis as unknown as { window: { consensus: unknown } }).window.consensus = {
     openExternal: async () => undefined,
     urgentAlertRequest: async (request: Record<string, unknown>) => request.action === "settings"
@@ -354,10 +291,10 @@ test("the page shows the status band only when something needs her, and no footn
   await act(async () => shown.fresh.unmount());
 
   // Something needs her: the band stays, with what and why.
-  shown = await show({ waitMinutes: 5, callMode: "keypad", telegram });
+  shown = await show({ waitMinutes: 5, telegram });
   assert.match(shown.band, /Alerts come in Telegram only/);
   await act(async () => shown.fresh.unmount());
-  shown = await show({ waitMinutes: 5, callMode: "keypad" });
+  shown = await show({ waitMinutes: 5 });
   assert.match(shown.band, /Alerts are off/);
   await act(async () => shown.fresh.unmount());
   host.remove();

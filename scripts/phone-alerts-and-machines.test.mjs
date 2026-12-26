@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
 const { sha256Hex, signHubRequest } = require("../dist/main/main/services/hubAuth.js");
 const { machineUnlockText } = require("../dist/main/shared/machineDiskKey.js");
+const { TwilioStandIn } = require("../dist/main/hub/hubAlerts/test/twilioStandIn.js");
 
 const DREW = member("drew");
 const TIME = "\\d\\d:\\d\\d";
@@ -23,7 +24,9 @@ const onPath = (path) => (request) => request.method === "POST" && request.path 
 
 /** Telegram and Twilio as the server sees them. */
 function outside() {
-  const calls = [];
+  const twilio = new TwilioStandIn();
+  // Her phone rings until something stops it.
+  twilio.plans.push({ end: "no-answer", rings: Infinity });
   const messages = [];
   let presses = [];
   const answer = (body) => new Response(JSON.stringify(body), { status: 200 });
@@ -44,20 +47,11 @@ function outside() {
       }
       return answer({ ok: true, result: true });
     }
-    if (url.startsWith("https://api.twilio.com/")) {
-      const form = new URLSearchParams(String(init?.body ?? ""));
-      if (url.endsWith("/Calls.json")) {
-        calls.push({ sid: `CA${randomBytes(16).toString("hex")}`, to: form.get("To"), status: "ringing" });
-        return answer({ sid: calls.at(-1).sid, status: "queued" });
-      }
-      const call = calls.find(({ sid }) => url.endsWith(`/Calls/${sid}.json`));
-      if (init?.method === "POST") call.status = form.get("Status");
-      return answer({ sid: call.sid, status: call.status });
-    }
+    if (/^https:\/\/(api|studio)\.twilio\.com\//.test(url)) return twilio.answer(url, init);
     return new Response("", { status: 201 });
   }
   return {
-    fetchImpl, calls, messages,
+    fetchImpl, calls: twilio.calls, messages,
     /** "Got it" under an alert's message in Telegram. */
     pressInTelegram(alertId) {
       presses.push({ update_id: Date.now(), callback_query: { id: "press", from: { id: 1 }, data: `ack:${alertId}`, message: { message_id: 1, chat: { id: TELEGRAM_CHAT } } } });
@@ -153,9 +147,9 @@ test("ALERT-2: when the countdown is over the alert says that her phone rings, a
   assert.match((await phone.urgent.read(words)).now, /^(Calling in 0:0\d|Placing the call|Calling now)/);
   await eventually(async () => {
     const { now, more, gotIt } = await phone.urgent.read(words);
-    assert.deepEqual([now, more, gotIt], ["Calling now (call 1 of 3)", "Answer it, or press Got it here.", "on"]);
+    assert.deepEqual([now, more, gotIt], ["Calling now (call 1 of 3)", "Answer and press 1, or press Got it here.", "on"]);
   });
-  assert.deepEqual(world.calls.map(({ to, status }) => [to, status]), [["+35799000222", "ringing"]]);
+  await eventually(() => assert.deepEqual(world.calls.map(({ to, status }) => [to, status]), [["+35799000222", "ringing"]]));
   await phone.alerts.gotIt(words);
   await eventually(async () => assert.ok((await phone.urgent.read(words)).folded));
   await eventually(() => assert.equal(world.calls[0].status, "canceled", "the phone still rings"));

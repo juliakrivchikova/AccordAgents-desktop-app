@@ -103,7 +103,7 @@ test("only a card the User's server wrote is an alert's card", () => {
 });
 
 test("or the card this computer put up itself while her server could not take the alert, and nothing that only looks like it", () => {
-  const unsent: UrgentAlertView = { ...base, id: "unsent-0123", state: "unsent", phone: false, callMode: "answer", unsent: { reason: "unreachable", retrying: true } };
+  const unsent: UrgentAlertView = { ...base, id: "unsent-0123", state: "unsent", phone: false, callMode: "keypad", unsent: { reason: "unreachable", retrying: true } };
   assert.equal(urgentAlertOfMessage({ role: "participant", metadata: { serverPlaceholder: true, urgentAlert: unsent } }), unsent);
   // Once the server took the message it is the server's card or nothing.
   assert.equal(urgentAlertOfMessage({ role: "participant", metadata: { serverPlaceholder: true, serverSeq: 7, urgentAlert: unsent } }), undefined);
@@ -114,7 +114,7 @@ test("or the card this computer put up itself while her server could not take th
 });
 
 test("a card the server could not take says why, offers Got it, and after Got it says it never left the app", () => {
-  const unreachable: UrgentAlertView = { ...base, id: "unsent-1", state: "unsent", phone: false, callMode: "answer", unsent: { reason: "unreachable", retrying: true } };
+  const unreachable: UrgentAlertView = { ...base, id: "unsent-1", state: "unsent", phone: false, callMode: "keypad", unsent: { reason: "unreachable", retrying: true } };
   const waiting = urgentAlertStatus(unreachable, "@taylor", now);
   assert.deepEqual([waiting.lead, waiting.tone, waiting.action], ["Not sent outside the app", "off", "got-it"]);
   assert.equal(waiting.detail, "The server couldn't be reached, so the alert from @taylor shows only here. It goes out once the server takes it, unless Got it is pressed.");

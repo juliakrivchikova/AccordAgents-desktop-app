@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import {
   alertsBand,
   alertsFlowChannels,
-  alertsIntroCall,
   alertsPhoneProblem,
   alertsPhoneStatus,
   alertsPhoneTesting,
@@ -139,12 +138,11 @@ export function AlertsSettingsSection(): JSX.Element {
   const telegramStatus = settings ? alertsTelegramStatus(settings) : "not-set-up";
   const phoneStatus = settings ? alertsPhoneStatus(settings) : "not-set-up";
   const bot = telegram?.botUsername ? `@${telegram.botUsername}` : "the bot";
-  const keypad = settings?.callMode !== "answer";
   const testing = settings ? alertsPhoneTesting(settings) : false;
   return (
     <div className="alerts-settings" data-testid="alerts-settings">
       <p className="alerts-intro">
-        When a member raises an urgent alert, it comes to Telegram with a <b>Got it</b> button. If Got it isn't pressed in time, a call reads it out; {settings ? alertsIntroCall(settings) : "press 1 on the call for Got it."}
+        When a member raises an urgent alert, it comes to Telegram with a <b>Got it</b> button. If Got it isn't pressed in time, a call reads it out; press 1 on the call for Got it.
       </p>
       {/* When everything works the flow and the Ready pills say it: the band
           comes only when something needs her (the User, 2026-11-18). */}
@@ -155,7 +153,6 @@ export function AlertsSettingsSection(): JSX.Element {
         <AlertsFlow
           waitMinutes={settings.waitMinutes}
           {...alertsFlowChannels(settings)}
-          answerMode={!keypad}
           busy={Boolean(busy)}
           onWait={(minutes) => void act("wait", "wait", () => alertRequest({ action: "wait", minutes }))}
         />
@@ -199,7 +196,7 @@ export function AlertsSettingsSection(): JSX.Element {
                 : [
                   { text: `Calls ${phone.to} from ${phone.from}` },
                   phone.error ? { text: phone.error, tone: "error" }
-                    : { text: [keypad ? "On the call, press 1 for Got it" : "Answering the call counts as Got it", alertsPhoneTestLine(settings)].filter(Boolean).join(" · "), ...(alertsPhoneProblem(phone) ? { tone: "error" as const } : {}) },
+                    : { text: ["On the call, press 1 for Got it", alertsPhoneTestLine(settings)].filter(Boolean).join(" · "), ...(alertsPhoneProblem(phone) ? { tone: "error" as const } : {}) },
                   phone.trial ? { text: "Twilio trial: calls reach only numbers verified in Twilio and start with Twilio's notice.", tone: "warn" } : undefined,
                   errorFor("phone")
                 ]}
