@@ -539,6 +539,19 @@ export function hubStartOverScript(stamp: string): string {
   ].join("\n");
 }
 
+/**
+ * Run before each start: the hub's copies of the certificate, left unusable
+ * by a sudden stop (empty, or a new key beside the old certificate), are put
+ * back from the one certbot holds. With no copies yet (before the first
+ * certificate) nothing is done.
+ */
+export function hubCertificateRepair(): string {
+  const live = `/etc/letsencrypt/live/${CERT_NAME}`;
+  // Both read, and the key is the certificate's own.
+  const usable = (dir: string) => `[ -n "$(openssl x509 -in ${dir}/fullchain.pem -noout -pubkey 2>/dev/null)" ] && [ "$(openssl x509 -in ${dir}/fullchain.pem -noout -pubkey 2>/dev/null)" = "$(openssl pkey -in ${dir}/privkey.pem -pubout 2>/dev/null)" ]`;
+  return `if [ -e ${HUB_TLS}/fullchain.pem ] && ! { ${usable(HUB_TLS)}; } && { ${usable(live)}; }; then RENEWED_LINEAGE=${live} ${DEPLOY_HOOK}; fi`;
+}
+
 export function hubServiceUnit(): string {
   return [
     "[Unit]",
@@ -551,6 +564,9 @@ export function hubServiceUnit(): string {
     "[Service]",
     `User=${HUB_SERVICE_USER}`,
     `Group=${HUB_SERVICE_USER}`,
+    // As root ("+"), and a failure never stops the start ("-").
+    // systemd reads "$$" as "$".
+    `ExecStartPre=-+/bin/sh -c '${hubCertificateRepair().replaceAll("$", () => "$$")}'`,
     `ExecStart=${HUB_LAUNCHER} --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME} --allowed-addresses ${HUB_ALLOWED_ADDRESSES}`,
     "AmbientCapabilities=CAP_NET_BIND_SERVICE",
     "CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
@@ -617,6 +633,8 @@ export function hubCertificateScript(ip: string): string {
     `install -o root -g ${HUB_SERVICE_USER} -m 640 "$RENEWED_LINEAGE/fullchain.pem" ${HUB_TLS}/fullchain.pem.new`,
     `install -o root -g ${HUB_SERVICE_USER} -m 640 "$RENEWED_LINEAGE/privkey.pem" ${HUB_TLS}/privkey.pem.new`,
     `mv ${HUB_TLS}/privkey.pem.new ${HUB_TLS}/privkey.pem && mv ${HUB_TLS}/fullchain.pem.new ${HUB_TLS}/fullchain.pem`,
+    // On disk now: a sudden stop (or a snapshot) right after leaves no empty files.
+    "sync",
     "HOOK",
     `chmod 755 ${DEPLOY_HOOK}`,
     // Kept while it is for this address and has more than the renewal margin left.
@@ -630,6 +648,8 @@ export function hubCertificateScript(ip: string): string {
     "fi",
     `sed -i '/^renew_before_expiry/d' /etc/letsencrypt/renewal/${CERT_NAME}.conf && sed -i '1i renew_before_expiry = ${CERT_RENEW_BEFORE_DAYS} days' /etc/letsencrypt/renewal/${CERT_NAME}.conf`,
     `[ -f ${HUB_TLS}/fullchain.pem ] || RENEWED_LINEAGE=/etc/letsencrypt/live/${CERT_NAME} ${DEPLOY_HOOK}`,
+    // certbot's own account and copies too.
+    "sync",
     `systemctl restart ${HUB_SERVICE_NAME}`,
     "echo issued"
   ].join("\n");

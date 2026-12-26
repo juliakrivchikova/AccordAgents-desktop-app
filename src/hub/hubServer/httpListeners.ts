@@ -40,10 +40,20 @@ export class HttpListeners {
     return !list || addressAllowed(list, remote);
   }
 
-  /** HTTPS with the certificate on disk, re-read when it is renewed. */
+  /** HTTPS with the certificate on disk, re-read when it is renewed. A
+   *  certificate that cannot be used (left empty by a sudden stop) leaves the
+   *  port without one until a good one is written, and the hub runs on: plain
+   *  HTTP keeps serving the certificate check, so certbot's renewal or the
+   *  setup run again can issue a new one (most often the service's start has
+   *  already put back the copy certbot holds). */
   listenHttps(port: number, files: { cert: string; key: string }, host?: string): Promise<Server> {
     const load = () => ({ cert: readFileSync(files.cert), key: readFileSync(files.key) });
-    const server = createHttpsServer(load(), (request, response) => void this.server.requestRouter.handle(request, response));
+    const server = createHttpsServer({}, (request, response) => void this.server.requestRouter.handle(request, response));
+    try {
+      server.setSecureContext(load());
+    } catch (error) {
+      this.deps.options.debugLog?.("hub.tls.unreadable", { message: error instanceof Error ? error.message : String(error) });
+    }
     // Ended before TLS: another address is not even shown the certificate.
     server.on("connection", (socket: import("node:net").Socket) => { if (!this.allowed(socket.remoteAddress)) socket.destroy(); });
     server.on("upgrade", (request, socket, head) => void this.server.liveSockets.upgrade(request, socket, head));
