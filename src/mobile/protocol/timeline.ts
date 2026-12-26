@@ -154,7 +154,9 @@ const readEventFields = shape<TimelineEvent>({
 /** What a message without words can still say. */
 const hasSubstance = (event: TimelineEvent): boolean => Boolean(
   event.content || event.attachments?.length || event.interimPosts?.length || event.compaction ||
-  (event.hidden && event.status !== "pending") || (event.turnContinues && event.activity?.length)
+  (event.hidden && event.status !== "pending") || (event.turnContinues && event.activity?.length) ||
+  // It worked and had nothing new to say: its line says how long, and whose message it handled.
+  (event.status !== "pending" && (event.workedMs !== undefined || event.handledMemberIds?.length))
 );
 
 /** A page has no mark for an answer without words, only this line in place of them. */

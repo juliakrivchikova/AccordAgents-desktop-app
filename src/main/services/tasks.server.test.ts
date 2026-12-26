@@ -417,7 +417,9 @@ test("a comment reaches the task's assignee and followers in their chats, on the
   assert.equal(turn?.requestedBy, "server");
   assert.equal(turn?.participantId, drew.id);
   // The follower on the computer, in its own chat; the author is told nothing.
-  assert.equal((await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1))[0].metadata?.taskNotice?.byThisChat, true);
+  const fromHere = (await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1))[0].metadata;
+  assert.equal(fromHere?.taskNotice?.byThisChat, true);
+  assert.equal(fromHere?.fromMemberIds?.length, 1, "and names the member whose comment it is");
   assert.deepEqual(await notices(page, CHAT_B, taylor.id), []);
 
   // Sent again with its requestId: the same comment, nobody told twice.

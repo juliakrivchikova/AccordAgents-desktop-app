@@ -208,6 +208,37 @@ test("a turn the machine has not taken is stopped on the server and never starts
   assert.ok(desktop!.messages.some((message) => message.role === "participant" && message.content === "machine reply to @drew second"));
 });
 
+for (const kind of ["claude-code", "codex-cli"] as const) {
+  test(`what a scheduled task posted to a ${kind} machine member while its machine was off goes out in one turn, and a request that waits is left to its own turn`, async (t) => {
+    const asker: ChatParticipant = { ...desk, permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) };
+    const conversation = localChat("chat-off", { metadata: { participants: [asker, { ...remote, kind }], participantSessions: [], running: false, warnings: [] } as never });
+    conversation.messages.push({ id: "user-message", role: "user", content: "@taylor ask drew", createdAt: "2026-10-28T08:01:00.000Z", status: "done" } as ChatMessage);
+    const h = await linked(t, conversation);
+    h.machineControl.takes = false;
+    for (const number of [1, 2, 3]) {
+      await h.desktopChat.postScriptMessage({ conversationId: "chat-off", scriptId: "script-1", scriptName: "Box check", content: `@drew check ${number}`, participantIds: [remote.id] });
+    }
+    const asked = h.desktopChat.requestParticipantsFromTool({
+      conversationId: "chat-off", participantId: asker.id, roleConfigId: asker.roleConfigId, roleConfigVersion: 1,
+      capabilities: ["participants.request"], triggerMessageId: "user-message", triggerThreadId: "user-message",
+      snapshotMaxSequence: 1, continuation: false, participantRequestDepth: 0
+    } as never, { requests: [{ target: remote.handle, prompt: "Please check." }], timeoutMs: 20_000, resumeRequester: false });
+    const waiting = await until(() => h.page("chat-off"), (page) => page.turns.length === 3 && page.messages.some((message) => message.metadata?.participantRequest));
+    assert.ok(waiting.turns.every((turn) => turn.state === "requested"), "each post is asked of the machine at once");
+    const request = waiting.messages.find((message) => message.metadata?.participantRequest)!;
+    await until(() => h.machineStorage.getConversation("chat-off"), (chat) => Boolean(chat?.messages.some((message) => message.id === request.id)));
+    h.machineControl.prepareDelayMs = 60;
+    h.machineControl.takes = true;
+    await h.machineChat.resumeServerTurns();
+    assert.equal((await asked).ok, true);
+    assert.deepEqual(h.turns.map((turn) => turn.given), [["@drew check 1", "@drew check 2", "@drew check 3"], [request.content]], "one turn for the posts, one for the request");
+    assert.equal(h.turns[0].ownTurns.has(request.id), true, "the posts' turn does not give the request too");
+    await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+    const desktop = await until(() => h.desktopStorage.getConversation("chat-off"), (chat) => !chat!.messages.some((message) => message.status === "pending"));
+    assert.equal(desktop!.messages.filter((message) => message.participantId === remote.id && message.role === "participant").length, 2, "and one reply for each");
+  });
+}
+
 test("a chat pinned on the computer is pinned on every device through the server, and keeps its time everywhere", async (t) => {
   const h = await linked(t, localChat("chat-pin"));
   const before = (await h.desktopStorage.getConversation("chat-pin"))!.updatedAt;

@@ -363,7 +363,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     if (Date.parse(message.createdAt) < importedAtMs) continue;
     const status = message.status ?? "done";
     if (status === "done" && !(now - Date.parse(message.createdAt) <= PHONE_ACTIVITY_DONE_MS)) continue;
-    if ((status !== "pending" && status !== "done") || message.metadata?.nothingNew) continue;
+    if ((status !== "pending" && status !== "done") || message.metadata?.nothingNew || !messageIsVisibleOnPhone(message)) continue;
     // Activity shows the text: no pictures, no task card or addressees, no
     // posts made during the turn (the chat's page carries them), and no
     // Accord launch mark or working time.
@@ -437,12 +437,17 @@ export function handledMembersOf(message: ChatMessage): Pick<MobileTimelineEvent
   return ids?.length ? { handledMemberIds: ids } : {};
 }
 
+/** A turn drawn as its "Worked for ..." line even with no words: it had
+ *  nothing new to say, or handled a member's message (isEmptyFinishedReply). */
+function keepsWorkLine(message: ChatMessage): boolean {
+  return message.role === "participant" && (message.metadata?.nothingNew === true || Boolean(message.metadata?.handledMemberIds?.length));
+}
+
 /** A member's turn that ended with nothing to show (all it had to say went
  *  out as posts during the turn). It has no bubble, but it is the end of the
- *  turn: without it the phone's row for the turn would stay running. Not one
- *  whose line says that it worked for nothing new, or whose message it handled. */
+ *  turn: without it the phone's row for the turn would stay running. */
 function isEmptyFinishedTurn(message: ChatMessage): boolean {
-  return !message.metadata?.nothingNew && !message.metadata?.handledMemberIds?.length && message.role === "participant" && message.status !== "pending" &&
+  return !keepsWorkLine(message) && message.role === "participant" && message.status !== "pending" &&
     typeof message.metadata?.runId === "string" && Boolean(message.metadata.runId) &&
     message.metadata?.appMessageSource !== APP_CHAT_SEND_MESSAGE_TOOL &&
     !message.content.trim() && timelineAttachmentsFromMessage(message).length === 0 &&
@@ -458,7 +463,7 @@ function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, mes
   // A provider switch's line is the desktop's until the phone can show it in
   // that member's session without handles (decisions-for-review.md, 9).
   if (message.metadata?.providerSwitch) return false;
-  if (!messageIsVisibleOnPhone(message) && !isEmptyFinishedTurn(message)) {
+  if (!messageIsVisibleOnPhone(message) && !keepsWorkLine(message) && !isEmptyFinishedTurn(message)) {
     return false;
   }
   return message.role === "participant" || !messageIsHiddenOnPhone(conversation, message);

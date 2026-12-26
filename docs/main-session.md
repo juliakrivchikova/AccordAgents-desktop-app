@@ -232,8 +232,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   after the main session's own compaction and a reply its CLI starts itself are
   not told the marker, but may end with it.
 - **What is news** (`isReplyNews`): in a chat with a main session a member's
-  answer to its requester is none, since the requester reports it, and neither
-  is a reply marked `nothingNew`. What is no news sends no push and turns no
+  request to another and the answer to it are none, since the requester reports
+  them, and neither is a reply marked `nothingNew`. What is no news sends no push and turns no
   chat unread, on the desktop or the phone; a silent reply does not move the
   chat up the list either. A waiting card is news, as before. Chats without a
   main session keep their rule.

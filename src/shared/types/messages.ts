@@ -124,7 +124,7 @@ export interface ChatMessageMetadata {
    *  done column (ChatTasks): once per move. */
   taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };
   /** On a line that woke a requester or the main session: the members whose
-   *  answer, follow-up or card it is about. */
+   *  answer, follow-up, card, comment or move of a task it is about. */
   fromMemberIds?: string[];
   /** On the main session's reply to such a line: whose message it handles
    *  ("Handled message from …"). */

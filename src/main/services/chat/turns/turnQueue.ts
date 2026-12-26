@@ -52,6 +52,8 @@ interface SerializedTurnOptions {
   /** The requests that go out with this turn's trigger, taken here or by the
    *  device that asked for this turn. */
   combinedTriggers?: ChatMessage[];
+  /** It has its place among the member's turns here (heldRuns). */
+  onPlaced?: () => void;
 }
 
 /** A request taken into another's turn that did not answer it. */
@@ -156,6 +158,7 @@ export class TurnQueue {
         goesAlong: Boolean(options.combine || (options.existingPendingMessage && requestItemFor(triggerMessage, participant.id)))
       });
     }
+    options.onPlaced?.();
     // The requests that go out with this one, and the end of this turn for
     // them (its reply, or none when it did not run).
     let combinedTriggers = options.combinedTriggers ?? [];
@@ -273,6 +276,9 @@ export class TurnQueue {
         }
         options = { ...options, writeGate: placedGate };
       }
+      // The posts that piled up while this device was off go out in one turn: the first waits until each has its place.
+      const placed = triggerMessage.role === "script" && !held?.combinedInto ? this.chat.serverTurns.turnsOfMemberPlaced(conversation.id, participant.id) : undefined;
+      if (placed) await abortableWait(placed, turnController.signal);
       // Another post took it along while it waited to be let into the CLI.
       const takenMeanwhile = this.combinedInto(reservation);
       if (takenMeanwhile) return await replyOfOther(takenMeanwhile, turnController.signal);
@@ -858,7 +864,9 @@ export class TurnQueue {
    *  a turn delivered now goes before the waiting ones (deliveryPriority).
    *  `sentNow`: into the member's running turn, if one runs here (CardAnswerTurns.joins). */
   reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage, sentNow = false): ParticipantTurnReservation {
-    const mode = this.cardAnswers.mode(conversation, participant, triggerMessage);
+    // A post for a member elsewhere waits, joins and goes out with others where the member runs: asked of its device at once.
+    const mode = isPostFromOutside(triggerMessage) && !this.chat.host.runsHere(participant) ? "shared"
+      : this.cardAnswers.mode(conversation, participant, triggerMessage);
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
     // A comment under a task goes into a Claude Code member's running turn
     // without being a request delivered now: nothing is cut or answered for

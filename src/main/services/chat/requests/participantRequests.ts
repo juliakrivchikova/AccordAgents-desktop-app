@@ -380,6 +380,8 @@ export class ParticipantRequests {
         throw new Error("A member cannot request itself.");
       }
       if (targets.has(target.id)) {
+        // Said, never dropped: the member would get only the first.
+        if (source === "mcp") throw new Error(`Two requests to @${target.handle} in one call: put them in one prompt, or ask in two calls.`);
         continue;
       }
       targets.set(target.id, target);

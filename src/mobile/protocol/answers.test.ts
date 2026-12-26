@@ -43,6 +43,8 @@ const CASES: Array<{ name: string; read: (answer: unknown) => unknown; answer: u
   { name: "words about operations", read: readOpResults, answer: { results: [{ status: "accepted" }, { opId: "o1", status: "accepted", seq: 3 }, { opId: "o2", status: "later" }, { opId: "o3", status: "rejected" }] },
     expected: [{ opId: "o1", status: "accepted", seq: 3 }, { opId: "o3", status: "rejected", reason: "No reason was given." }] },
   { name: "a refusal with the server's own name for it", read: readAlert, answer: { ok: false, error: { code: "access_denied", message: "No." } }, expected: { refused: "No.", code: "access_denied" } },
+  { name: "a reply that worked and had nothing new to say", read: readPage, answer: { events: [{ ...message, content: "", workedMs: 5_000, handledMemberIds: ["p1"] }] },
+    expected: { events: [{ ...message, content: "", workedMs: 5_000, handledMemberIds: ["p1"] }] } },
   // No answer at all.
   { name: "a page of something else", read: readPage, answer: "<!doctype html>", expected: undefined }
 ];

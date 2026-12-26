@@ -121,6 +121,8 @@ test("each answer starts the member at once with what still waits; the task goes
   // Told of each call's cards once, never of the answers.
   const toMain = (await cardNotices(page, CHAT_E, main.id)).filter((message) => (message.metadata.taskNotice as TaskCardNotice).kind === "cards");
   assert.deepEqual(toMain.map((message) => message.metadata.fromMemberIds), [[taylor.id], [taylor.id]]);
+  const handled = (await local(context)).filter((message) => message.participantId === main.id && toMain.some((notice) => notice.id === message.metadata?.sourceMessageId));
+  assert.deepEqual(handled.map((message) => message.metadata?.handledMemberIds), [[taylor.id], [taylor.id]], "its replies name whose cards it took up");
 });
 
 /** A turn of a member the test ends itself. */

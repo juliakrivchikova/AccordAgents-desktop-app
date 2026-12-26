@@ -290,6 +290,7 @@ test("someone else closing a task wakes the main session once; its own move, or 
   await waitFor(() => wakes().length === 1);
   const line = storage.current.messages.find((message) => message.metadata?.taskWake)!;
   assert.deepEqual(line.metadata?.taskWake, { taskId: "task-0001", columnSeq: 12, column: "Done", movedBy: "@other" });
+  assert.deepEqual(line.metadata?.fromMemberIds, [other.id], "main's reply names whose move it handles");
   assert.match(line.content, /Task "Fix the stop path" is now in Done, moved by @other\./);
 
   // The same move read again (a restart): no second line, no second wake.

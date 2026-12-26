@@ -26,9 +26,9 @@ export function withoutNothingNewYet(text: string): string {
 
 /** Whether a member's finished reply tells the User something: she is
  *  notified of it and its chat turns unread. Not one that ended with nothing
- *  new, nor, in a chat with a main session, an answer to a member's request:
- *  the main session reads those and tells her what matters. */
+ *  new, nor, in a chat with a main session, what members ask each other and
+ *  answer: the main session reads that and tells her what matters. */
 export function isReplyNews(message: Pick<ChatMessage, "metadata">, hasMainSession: boolean): boolean {
   const metadata: ChatMessageMetadata | undefined = message.metadata;
-  return !metadata?.nothingNew && !(hasMainSession && metadata?.requestAnswer);
+  return !metadata?.nothingNew && !(hasMainSession && (metadata?.requestAnswer || metadata?.participantRequest?.source === "mcp"));
 }

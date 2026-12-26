@@ -67,11 +67,19 @@ export function isParticipantOwnPromptContextMessage(message: ChatMessage, parti
  *  runs now: its message, a task's or another chat's. No other turn gives it
  *  them as chat it has not seen, or it would read them twice (two messages
  *  its CLI holds while it works, a message that joins its running turn past
- *  one that waits). */
+ *  one that waits). A turn that waits may have no reply here yet: the server
+ *  holds it for this device, or a request waits on the device of whoever
+ *  asked. */
 export function messagesOfOwnTurns(messages: readonly ChatMessage[], participantId: string): ReadonlySet<string> {
-  return new Set(messages.flatMap((message) =>
-    message.status === "pending" && isParticipantOwnPromptContextMessage(message, participantId) && message.metadata?.sourceMessageId
-      ? [message.metadata.sourceMessageId] : []));
+  return new Set(messages.flatMap((message) => {
+    if (message.status === "pending" && isParticipantOwnPromptContextMessage(message, participantId) && message.metadata?.sourceMessageId) {
+      return [message.metadata.sourceMessageId];
+    }
+    const state = message.metadata?.serverTurns?.[participantId]?.state;
+    const waits = state === "requested" || state === "claimed" || message.metadata?.participantRequest?.items.some((item) =>
+      item.targetParticipantId === participantId && !item.replyMessageId && (item.status === "running" || item.status === "pending_approval"));
+    return waits ? [message.id] : [];
+  }));
 }
 
 /** The messages earlier turns left to turns of their own that have not given

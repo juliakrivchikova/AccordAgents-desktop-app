@@ -435,7 +435,7 @@ test("a scheduled task's post sent now joins a running turn; one whose turn ende
   lateRun.release();
 });
 
-test("a scheduled task's post to a member on another device is not joined here: that device decides", async () => {
+test("a scheduled task's post to a member on another device is asked of that device at once: whether it joins the running turn is decided there", async () => {
   const queue = new TurnQueue({ host: { runsHere: () => false } } as never);
   const started: string[] = [];
   const run = (label: string, reservation: ParticipantTurnReservation) => ({ reservation, started: reservation.wait().then(() => { started.push(label); }) });
@@ -445,9 +445,13 @@ test("a scheduled task's post to a member on another device is not joined here: 
   await long.started;
   const post = run("post", queue.reserveTurnFor(conversation as never, member as never,
     { id: "p", role: "script", content: "Watcher", createdAt: "2026-12-14T00:00:00.000Z", status: "done", metadata: {} } as never, true));
-  await delay(20);
-  assert.deepEqual(started, ["long"], "it follows the member's own device, waiting in line here");
-  long.reservation.release();
   await post.started;
+  assert.deepEqual(started, ["long", "post"], "it never waits in line here");
+  const request = run("request", queue.reserveParticipantTurn("chat", "member", "exclusive"));
+  long.reservation.release();
+  await delay(20);
+  assert.deepEqual(started, ["long", "post"], "and what is asked after it still waits for it");
   post.reservation.release();
+  await request.started;
+  request.reservation.release();
 });

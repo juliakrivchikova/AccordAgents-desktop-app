@@ -332,12 +332,13 @@ export class ChatTasks {
     const mainId = mainSessionParticipantId(conversation.metadata);
     const main = mainId ? chatParticipants(conversation).find((participant) => participant.id === mainId) : undefined;
     if (!main || task.movedBy === `@${main.handle.toLowerCase()}`) return;
+    const mover = chatParticipants(conversation).find((participant) => task.movedBy === `@${participant.handle.toLowerCase()}`);
     this.waking.add(key);
     const column = task.labels.column ?? "a closed column";
     const trigger = await this.chat.store.withChatMutation(conversation, async () => {
       if (conversation.messages.some((message) => message.metadata?.taskWake?.taskId === task.id && message.metadata.taskWake.columnSeq === task.columnSeq)) return undefined;
       const line = createChatMessage("system", taskWakeText(task, column), undefined, {
-        taskWake: { taskId: task.id, columnSeq: task.columnSeq, column, movedBy: task.movedBy }
+        taskWake: { taskId: task.id, columnSeq: task.columnSeq, column, movedBy: task.movedBy }, ...(mover ? { fromMemberIds: [mover.id] } : {})
       });
       conversation.messages.push(line);
       conversation.updatedAt = new Date().toISOString();

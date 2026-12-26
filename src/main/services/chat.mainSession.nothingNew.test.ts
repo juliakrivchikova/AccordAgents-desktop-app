@@ -43,6 +43,8 @@ test("a follow-up with nothing new for the User ends without a message and leave
   assert.deepEqual([reply.status, reply.content, reply.metadata?.nothingNew, reply.metadata?.handledMemberIds], ["done", "", true, ["worker-id"]]);
   assert.equal(JSON.stringify(conversation.messages).includes(NOTHING_NEW), false, "the words are kept nowhere");
   assert.equal(newsOf(conversation), newsBefore);
+  const requests = conversation.messages.filter((message) => message.metadata?.participantRequest);
+  assert.deepEqual([requests.length, newsOf({ ...conversation, messages: requests })], [1, undefined], "the task it gave was none either");
 });
 
 test("one with something to say is told, and is news", async () => {

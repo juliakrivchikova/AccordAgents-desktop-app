@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Conversation } from "../../../../shared/types";
 import { formatHandleList } from "../members/identity";
+import { handledMembers } from "./nothingNewTurns";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { turnShown } from "../runs/runOwnerRecords";
 import { RemoteTurnNotStartedError } from "../server/remoteTurnErrors";
@@ -41,6 +42,8 @@ export class ParticipantBatch {
        *  message id the desktop created, so both copies name the same bubble. */
       pendingMessageIds?: ReadonlyMap<string, string>;
       onTargetRunBegun?: (participantId: string, runId: string) => Promise<void> | void;
+      /** Each member's turn has its place in the member's queue. */
+      onTurnPlaced?: () => void;
       /** Requests that go out with the trigger, put together by the device
        *  that asked for this turn (TurnQueue takeCombinableTurns). */
       combinedTriggers?: ChatMessage[];
@@ -181,6 +184,7 @@ export class ParticipantBatch {
             parentMessageId: triggerMessage.id,
             chatThreadRootId: triggerMessage.metadata?.chatThreadRootId,
             sourceMessageId: triggerMessage.id,
+            ...handledMembers(participant, triggerMessage),
             runId: targetRunId,
             queuedBehind: queuedHere ? { handle: participant.handle } : undefined,
             turnQueued: queuedHere ? true : undefined
@@ -230,7 +234,8 @@ export class ParticipantBatch {
             existingPendingMessage: pendingMessage,
             turnReservation,
             writeGate: writeGates.get(participant.id),
-            ...(options.combinedTriggers ? { combinedTriggers: options.combinedTriggers } : {})
+            ...(options.combinedTriggers ? { combinedTriggers: options.combinedTriggers } : {}),
+            onPlaced: options.onTurnPlaced
           });
           if (this.chat.turnQueue.takeAnsweredTogether(targetRunId)) {
             // Another turn took its message in and answered it: that reply is the only one.
