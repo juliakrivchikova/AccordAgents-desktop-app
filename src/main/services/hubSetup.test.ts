@@ -34,7 +34,7 @@ test("the setup command is one bash script that names the region, this computer'
   assert.match(script, /REGION=eu-central-1/);
   assert.match(script, new RegExp(`NONCE=${NONCE}`));
   assert.ok(script.includes(KEY));
-  assert.match(script, /--bundle-id nano_3_0/);
+  assert.match(script, /--bundle-id small_3_0/);
   assert.match(script, /get-instance-access-details/, "a server made before lets this computer in");
   assert.throws(() => buildHubSetupCommand("eu-central-1; rm -rf /", KEY, NONCE, "darwin"));
   assert.throws(() => buildHubSetupCommand("us-east-1", "ssh-rsa AAAA' ; echo", NONCE, "darwin"));

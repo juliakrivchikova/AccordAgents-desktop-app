@@ -178,7 +178,7 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   Claude Code, Codex or Antigravity. API keys are stored encrypted, never shown to the UI
   again, and passed only to the CLI process that uses them.
 - **Your server** (Settings → General) creates a small Lightsail server in your
-  AWS account (about $5 a month) from one setup command. The phone app and
+  AWS account (about $12 a month) from one setup command. The phone app and
   cloud machines work through it, so set it up first. A server belongs to the
   computer that set it up; running its setup from another computer offers to
   start it over for that one.

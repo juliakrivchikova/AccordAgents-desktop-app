@@ -46,7 +46,7 @@ const CERT_NAME = "accordagents-hub";
 /** The certificate lives six days; it is renewed this long before its end. */
 const CERT_RENEW_BEFORE_DAYS = 2;
 /** What the hub's JavaScript may use: three quarters of the server's memory,
- *  at least this much (the smallest server has 512 MB, swap beside it). */
+ *  at least this much (a server on the $5 plan has 512 MB, swap beside it). */
 const HUB_HEAP_MIN_MB = 320;
 /** Starts the hub with that heap, worked out on the server at each start: a
  *  server moved to a bigger plan gets more without a new setup. */
@@ -462,7 +462,7 @@ export function hubPrepareScript(): string {
     "set -eo pipefail",
     "export DEBIAN_FRONTEND=noninteractive",
     "APT='apt-get -o DPkg::Lock::Timeout=600 -y -q'",
-    // 512 MB of memory: swap keeps a large move of chats or search from being killed.
+    // Swap keeps a large move of chats or search from being killed (512 MB on the $5 plan).
     "if ! swapon --show | grep -q .; then fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile && (grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab); fi",
     "need=''; for p in sqlite3 curl ca-certificates gnupg; do dpkg -s $p >/dev/null 2>&1 || need=\"$need $p\"; done",
     "if [ -n \"$need\" ]; then $APT update >/dev/null && $APT install $need >/dev/null; fi",
