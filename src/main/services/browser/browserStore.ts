@@ -12,21 +12,25 @@ export interface StoredTab {
   title: string;
 }
 
-/** One of a machine's Chrome, and its place among the chat's tabs. */
+/** One of a machine's Chrome. */
 export interface StoredMachineTab extends StoredTab {
   machineId: string;
-  at: number;
+  /** What the machine, away since, was not told of yet: the tab itself, or only its new address. */
+  untold?: "tab" | "address";
 }
 
 export interface StoredChatTabs {
   tabs: StoredTab[];
   /** Apart from the others, so an app from before leaves them alone. */
-  machineTabs?: StoredMachineTab[];
+  machineTabs?: Array<StoredMachineTab & { /** Its place among them. */ at: number }>;
   activeTabId?: string;
 }
 
-/** Tabs the User closed that their machine may still have: it was away. */
-export interface MachineClosings {
+/** What is kept here of the tabs of machines. */
+export interface MachineTabStore {
+  /** The chats that have some of this machine. */
+  chatsWith(machineId: string): string[];
+  // Those the User closed that their machine may still have: it was away.
   add(machineId: string, tabId: string): void;
   has(machineId: string, tabId: string): boolean;
   /** The machine has only these now. */
@@ -56,9 +60,10 @@ function storedTabs(value: unknown): StoredTab[] {
 function storedChat(value: unknown): StoredChatTabs | undefined {
   if (!isRecord(value)) return undefined;
   const tabs = storedTabs(value.tabs).map(({ id, url, title }) => ({ id, url, title }));
-  const machineTabs = storedTabs(value.machineTabs).flatMap((tab): StoredMachineTab[] => {
-    const { machineId, at } = tab as Partial<StoredMachineTab>;
-    return typeof machineId === "string" && typeof at === "number" ? [{ id: tab.id, url: tab.url, title: tab.title, machineId, at }] : [];
+  const machineTabs = storedTabs(value.machineTabs).flatMap((tab): NonNullable<StoredChatTabs["machineTabs"]> => {
+    const { machineId, at, untold } = tab as unknown as Record<string, unknown>;
+    return typeof machineId === "string" && typeof at === "number"
+      ? [{ id: tab.id, url: tab.url, title: tab.title, machineId, at, ...(untold === "tab" || untold === "address" ? { untold } : {}) }] : [];
   });
   if (tabs.length === 0 && machineTabs.length === 0) return undefined;
   return { tabs, ...(machineTabs.length ? { machineTabs } : {}), ...(typeof value.activeTabId === "string" ? { activeTabId: value.activeTabId } : {}) };
@@ -71,7 +76,7 @@ function storedClosings(value: unknown): Map<string, Set<string>> {
 
 /** What the browser keeps on this computer between starts: its settings,
  *  each chat's tabs, and the pictures its cards in the chat show. */
-export class BrowserStore implements MachineClosings {
+export class BrowserStore implements MachineTabStore {
   preferences: BrowserPreferences;
   readonly chats: Map<string, StoredChatTabs>;
   private readonly closings: Map<string, Set<string>>;
@@ -85,6 +90,10 @@ export class BrowserStore implements MachineClosings {
       return chat ? [[id, chat] as const] : [];
     }));
     this.closings = storedClosings(saved.closings);
+  }
+
+  chatsWith(machineId: string): string[] {
+    return [...this.chats].filter(([, { machineTabs }]) => machineTabs?.some((tab) => tab.machineId === machineId)).map(([id]) => id);
   }
 
   add(machineId: string, tabId: string): void {

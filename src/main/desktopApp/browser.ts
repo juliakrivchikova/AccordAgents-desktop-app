@@ -20,6 +20,7 @@ export function createBrowser(desktopApp: DesktopApp): void {
     window: () => desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed() ? desktopApp.mainWindow : undefined,
     emit: (event) => { sendToMainWindow(desktopApp, "browser:event", event); },
     ...chatFolders(desktopApp.storageService, userData),
+    hasChat: async (conversationId) => await desktopApp.storageService.conversationRepoPath(conversationId) !== undefined,
     openOutside: (url) => { void openExternalUrl(url).catch(() => undefined); },
     machines: () => desktopApp.machineLinkService?.browserMachines(),
     askMachine: async (machineId, requestId, ask) => {

@@ -57,8 +57,9 @@ export async function askBrowserHelper(action: "browser-setup" | "browser-clear"
   if (code !== 0) throw new Error(lastLine(said) ?? `The machine's helper ended with ${code}.`);
 }
 
+/** Not of what Chrome only notes in its log. */
 function lastLine(text: string): string | undefined {
-  return text.trim().split("\n").pop()?.slice(0, 300) || undefined;
+  return text.split("\n").filter((line) => line.trim() && !/^\[[\d:/.]+:(INFO|WARNING|ERROR|VERBOSE\d*):/.test(line)).pop()?.trim().slice(0, 300);
 }
 
 /**

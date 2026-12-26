@@ -6,7 +6,7 @@ import { TabRecords } from "../browser/tabRecords";
 import type { ChromeEvent } from "./chrome";
 import type { ChromePage } from "./chromePages";
 import { PageDrag } from "./pageDrag";
-import { PageGuard, type GuardTold } from "./pageGuard";
+import { framesOf, PageGuard, type GuardTold, type PageFrame } from "./pageGuard";
 import { pageHead, readResource, type PageHead } from "./pageHead";
 
 const EMPTY_PAGE = "about:blank";
@@ -178,7 +178,7 @@ export class ChromeTab implements PageTab {
 
   reload(ignoreCache = false): void {
     // One that failed, crashed or never came has no page to reload: opened again.
-    if (this.problem || this.opening || !this.live) void this.open(this.target().url);
+    if (this.problem || this.opening || !this.live) this.openSoon(this.target().url);
     else this.tell("Page.reload", { ignoreCache });
   }
 
@@ -205,6 +205,11 @@ export class ChromeTab implements PageTab {
     const stop = (): void => { if (this.opening === opening) this.stop(); };
     signal?.addEventListener("abort", stop, { once: true });
     return this.comes.finally(() => signal?.removeEventListener("abort", stop));
+  }
+
+  /** The same where nobody waits for it: the tab itself says what went wrong. */
+  openSoon(url: string): void {
+    void this.open(url).catch(() => undefined);
   }
 
   /** The User sees the page at this size, or does not any more. */
@@ -389,7 +394,13 @@ export class ChromeTab implements PageTab {
   /** A page that another one opened: until it goes somewhere it is an empty one. */
   private adopt(page: ChromePage): void {
     this.url = EMPTY_PAGE;
-    this.page = this.takeOn(page).then(() => page);
+    this.page = this.takeOn(page).then(async () => {
+      // One opened behind its page is on its way at once, and may be there before it was listened to.
+      const { frameTree } = await page.send("Page.getFrameTree");
+      const frames = framesOf(frameTree);
+      if (this.live === page && this.url === EMPTY_PAGE && frames[0]!.url && frames[0]!.url !== EMPTY_PAGE) for (const frame of frames) this.navigated(page, frame);
+      return page;
+    });
     this.page.catch(() => undefined);
   }
 
@@ -505,7 +516,7 @@ export class ChromeTab implements PageTab {
     for (const listener of this.cdpListeners) listener(method, params);
   }
 
-  private navigated(page: ChromePage, frame: { id: string; url: string; unreachableUrl?: string }): void {
+  private navigated(page: ChromePage, frame: PageFrame): void {
     if (frame.id !== page.id) {
       this.frames.set(frame.id, frame.url);
       return;

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import test, { type TestContext } from "node:test";
-import type { MachineBrowserNews, MachineBrowserSettings } from "../../../shared/machineBrowser";
+import type { MachineBrowserNews, MachineBrowserSettings, MachineTabCommand } from "../../../shared/machineBrowser";
 import type { PageViewAsk, PageViewNews } from "../../../shared/pageView";
 import type { ViewRoom, ViewRoomOptions } from "../viewRoom";
 import type { ChromeStart } from "./chrome";
@@ -21,6 +21,9 @@ type Command = { id: number; method: string; params: any; sessionId?: string };
  *  whatever else it is told it takes with nothing to say. */
 class FakeChrome {
   readonly said: Command[] = [];
+  /** What it does not answer yet, by a word of the command. */
+  readonly holds = new Map<string, () => void>();
+  private readonly held: string[] = [];
   readonly pages = new Map<string, string>();
   readonly child: ChildProcess;
   private readonly out = new PassThrough();
@@ -59,14 +62,30 @@ class FakeChrome {
   goes(targetId: string, url: string): void {
     this.pages.set(targetId, url);
     this.event("Page.frameNavigated", { frame: { id: targetId, url } }, `at-${targetId}`);
+    this.event("Page.loadEventFired", {}, `at-${targetId}`);
   }
 
   close(targetId: string): void {
     if (this.pages.delete(targetId)) this.event("Target.targetDestroyed", { targetId });
   }
 
+  /** Commands with this word wait for an answer until it is called. */
+  hold(word: string): () => void {
+    this.held.push(word);
+    return () => {
+      this.held.splice(this.held.indexOf(word), 1);
+      this.holds.get(word)?.();
+    };
+  }
+
   private take(command: Command): void {
     this.said.push(command);
+    const word = this.held.find((item) => JSON.stringify(command).includes(item));
+    if (word) this.holds.set(word, () => this.answer(command));
+    else this.answer(command);
+  }
+
+  private answer(command: Command): void {
     const { id, method, params, sessionId } = command;
     const page = sessionId?.replace("at-", "");
     let result: unknown = {};
@@ -76,9 +95,12 @@ class FakeChrome {
       case "Target.createTarget": result = { targetId: this.open(undefined, params.url) }; break;
       case "Target.closeTarget": this.close(params.targetId); break;
       case "Page.navigate": this.goes(page!, params.url); break;
+      case "Page.getFrameTree": result = { frameTree: { frame: { id: page, url: this.pages.get(page!) } } }; break;
       case "Page.getNavigationHistory": result = { currentIndex: 0, entries: [{ id: 1, url: this.pages.get(page!), title: "" }] }; break;
-      // Its scripts never answer.
-      case "Runtime.callFunctionOn": return;
+      case "Runtime.evaluate":
+        // Nothing is copied, and its title and icon stay as they are.
+        if (/^workshop\.changed|^\(\(told/.test(params.expression)) return;
+        result = { result: {} };
     }
     this.out.write(`${JSON.stringify({ id, result, sessionId })}\0`);
   }
@@ -97,6 +119,7 @@ async function machine(t: TestContext) {
   const logs: unknown[] = [];
   const news: MachineBrowserNews[] = [];
   const seen: PageViewNews[] = [];
+  const broken = { chrome: false };
   let room!: Pick<ViewRoomOptions, "onMessage" | "onPeer">;
   const browser = new MachineBrowser({
     dataDir, projectRoot: async () => dataDir, chatFolder: () => dataDir, supported: () => true,
@@ -107,6 +130,7 @@ async function machine(t: TestContext) {
     },
     log: (...entry) => logs.push(entry),
     launch: (start) => {
+      if (broken.chrome) throw new Error("no browser came");
       const chrome = new FakeChrome(start);
       chromes.push(chrome);
       return chrome.child;
@@ -122,8 +146,9 @@ async function machine(t: TestContext) {
     await browser.ask({ type: "view" });
     room.onMessage(ask, Buffer.alloc(0));
   };
+  const tell = (command: MachineTabCommand, tabId = "a"): Promise<unknown> => browser.ask({ type: "tab", conversationId: CHAT, tabId, command });
   return {
-    browser, chromes, dataDir, logs, news, seen, see,
+    browser, broken, chromes, dataDir, logs, news, seen, see, tell,
     chrome: () => chromes.at(-1)!,
     urls: () => browser.tabs(CHAT).map((tab) => tab.pageUrl()),
     watch: (tabId: string, view = 1) => see({ type: "watch", view, conversationId: CHAT, tabId, width: 800, height: 600, scale: 2, video: false }),
@@ -177,6 +202,51 @@ test("a page's sign-in window is a tab that belongs to it; one for another appli
   const mail = chrome().open(page, "about:blank");
   await until(() => !chrome().pages.has(mail));
   assert.equal(browser.tabs(CHAT).length, 1);
+  // A link opened behind the page says nothing of itself: it is not that one,
+  // and it may be there before the page was listened to.
+  await browser.tabs(CHAT)[0]!.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "middle" });
+  chrome().open(undefined, "https://behind.example/");
+  await until(() => urls()[1] === "https://behind.example/");
+});
+
+test("a browser that does not start is told in the tab, and ends nothing", async (t) => {
+  const { browser, broken, tell } = await machine(t);
+  broken.chrome = true;
+  await browser.ask({ type: "new-tab", conversationId: CHAT, tabId: "a", url: "https://a.example/" });
+  const problem = () => browser.tabs(CHAT)[0]!.state().problem;
+  for (const command of [{ type: "reload" }, { type: "open", address: "https://b.example/" }] satisfies MachineTabCommand[]) {
+    await until(problem);
+    await tell(command);
+    assert.equal(problem(), undefined);
+  }
+  await until(problem);
+  broken.chrome = false;
+  await tell({ type: "reload" });
+  await until(() => browser.tabs(CHAT)[0]!.pageUrl() === "https://b.example/" && !problem());
+});
+
+test("what follows a paste waits for it, and each step of a time reaches its field", async (t) => {
+  const { chrome, see, seen, watch, open } = await machine(t);
+  await open("a", "https://a.example/");
+  await watch("a");
+  await until(() => chrome().said.some(({ params }) => params.expression?.includes("globalThis.workshop")));
+  const written = chrome().hold("workshop.put");
+  await see({ type: "input", input: { type: "paste", text: "large" } });
+  await see({ type: "input", input: { type: "text", text: "after" } });
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  const inserted = () => chrome().said.filter(({ method }) => method.startsWith("Input.")).map(({ params }) => params.commands?.[0] ?? params.text).filter(Boolean);
+  assert.deepEqual(inserted(), []);
+  written();
+  await until(() => inserted().length === 2);
+  assert.deepEqual(inserted(), ["paste", "after"]);
+
+  const [page] = chrome().pages.keys();
+  const field = { type: "picker", picker: { kind: "time", place: { x: 0, y: 0, width: 1, height: 1 }, value: "", fontSize: 12, rtl: false } };
+  chrome().event("Runtime.bindingCalled", { name: "accordagentsTold", payload: JSON.stringify(field), executionContextId: 1 }, `at-${page}`);
+  const told = () => seen.find((news) => news.type === "picker");
+  await until(told);
+  for (const value of ["10:00", "10:30"]) await see({ type: "picked", id: told()!.picker.id, value });
+  await until(() => chrome().said.filter(({ params }) => params.expression?.startsWith("accordagentsPick")).length === 2);
 });
 
 test("the page she looks at opens again after Chrome ended, but not over and over", async (t) => {
@@ -205,11 +275,14 @@ test("sign-ins that are not kept start empty with the program and stay while it 
 });
 
 test("a deleted chat's pages close, and its tabs are forgotten", async (t) => {
-  const { browser, chrome, dataDir, news, open } = await machine(t);
+  const { browser, chrome, dataDir, news, open, watch } = await machine(t);
   await open("a", "https://a.example/");
+  await watch("a");
   browser.forgetChat(CHAT);
   await until(() => chrome().pages.size === 0);
   assert.deepEqual(news.at(-1), { type: "chat", chat: { conversationId: CHAT, tabs: [] } });
+  browser.greet();
+  assert.deepEqual(news.at(-1), { type: "chats", chats: [] });
   await browser.quit();
   assert.ok(!(await readFile(path.join(dataDir, "browser.json"), "utf8")).includes("a.example"));
 });

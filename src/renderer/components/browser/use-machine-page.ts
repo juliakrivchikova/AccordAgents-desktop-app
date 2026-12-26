@@ -51,7 +51,7 @@ export function useMachinePage(tabId: string, keysRef: RefObject<HTMLTextAreaEle
         // Not while the window is out of sight: no more pictures come then.
         requestAnimationFrame(() => send({ type: "seen", view: frame.view, frame: frame.frame }));
       },
-      noVideo: () => send({ type: "no-video" })
+      noVideo: (view) => send({ type: "no-video", view })
     });
     const hear = (event: MachinePageEvent): void => {
       if (event.tabId !== tabId) return;

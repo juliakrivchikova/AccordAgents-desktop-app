@@ -14,6 +14,9 @@ const RESIZE_EVERY_MS = 100;
 /** A page copies or wants a file within this of what she did on it, or not at all. */
 const HER_DOING_MS = 10_000;
 
+/** The video begins again when a picture of it was lost; twice within this, there are pictures instead. */
+const VIDEO_LOST_AGAIN_MS = 60_000;
+
 /** Where a machine's page is in the panel. */
 export interface MachinePagePlace {
   conversationId: string;
@@ -54,6 +57,7 @@ export class MachinePage {
   private seat?: Seat;
   private view = 0;
   private video = true;
+  private videoLostAt = -Infinity;
   private empty?: NodeJS.Timeout;
   private resizing?: NodeJS.Timeout;
   private usedAt = 0;
@@ -104,7 +108,10 @@ export class MachinePage {
         return void this.give(id, paths).catch(this.notShown);
       }
       case "no-video":
-        this.video = false;
+        // The others of a view that is over were on their way.
+        if (ask.view !== this.view) return;
+        this.video = Date.now() - this.videoLostAt > VIDEO_LOST_AGAIN_MS;
+        this.videoLostAt = Date.now();
         return this.watchAnew();
       default: return this.send(ask);
     }
@@ -114,6 +121,7 @@ export class MachinePage {
 
   private enter(machineId: string): void {
     this.exit();
+    this.video = true;
     const seat: Seat = this.seat = { machineId, there: false };
     this.deps.openRoom(machineId, {
       onMessage: (body, bytes) => { if (this.seat === seat) this.hear(body as PageViewNews, bytes); },

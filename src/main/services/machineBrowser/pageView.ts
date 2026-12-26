@@ -92,7 +92,8 @@ export class PageView {
         return this.look.input.add(input, bytes);
       }
       case "dialog": if (ask.id === this.asked?.id) void this.look?.tab.answerDialog(ask.accept).catch(() => undefined); return;
-      case "picked": void this.answered(ask.id)?.pick?.(ask.value).catch(() => undefined); return;
+      // A time and a color are chosen in several steps.
+      case "picked": if (ask.id === this.asked?.id) void this.asked.pick?.(ask.value).catch(() => undefined); return;
       case "drag": void this.look?.tab.dragFiles(ask.at).catch(() => undefined); return;
       case "drop": return this.awaitDropped(ask);
       case "file": return this.keepFile(ask, bytes);

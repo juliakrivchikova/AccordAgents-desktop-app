@@ -23,11 +23,13 @@ const ONLY_PAGES = [{ type: "page" }, { exclude: true }];
 const CTRL = 2;
 const SHIFT = 8;
 
+const NOTHING = { url: "", window: false };
+
 /** One page of the machine's Chrome, through its own session. */
 export class ChromePage {
   private listener: (event: ChromeEvent) => void = () => undefined;
   /** The page it opens next. `window`: with a size of its own, not a tab. */
-  opens = { url: "", window: false };
+  opens = NOTHING;
 
   constructor(private readonly chrome: Chrome, /** Its main frame's as well. */ readonly id: string, private readonly sessionId: string,
     private readonly sent: (page: ChromePage, method: string, params: Record<string, unknown>) => void) {
@@ -242,9 +244,12 @@ export class ChromePages {
     if (this.asked > 0 && !targetInfo.openerId && targetInfo.url === "about:blank") return;
     // A link opened behind the page does not say which page it was on.
     const opener = (targetInfo.openerId ? this.pages.get(targetInfo.openerId) : undefined) ?? this.used?.page;
+    if (!opener) return page.close();
+    const { url, window } = opener.opens;
+    opener.opens = NOTHING;
     // One for another application has nothing to show.
-    if (!opener || opener.opens.url && !isBrowserPageUrl(opener.opens.url) && !opener.opens.url.startsWith("blob:")) return page.close();
-    this.deps.opened(opener, page, { background: this.used?.page === opener && this.used.behind, window: opener.opens.window });
+    if (url && !isBrowserPageUrl(url) && !url.startsWith("blob:")) return page.close();
+    this.deps.opened(opener, page, { background: this.used?.page === opener && this.used.behind, window });
   }
 
   private noteUse(page: ChromePage, method: string, params: Record<string, unknown>): void {

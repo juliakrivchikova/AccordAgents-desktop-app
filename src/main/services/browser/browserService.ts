@@ -27,6 +27,8 @@ export interface BrowserServiceDependencies {
   projectRoot(conversationId: string): Promise<string>;
   /** The chat's own folder, which goes with it. */
   chatFolder(conversationId: string): string;
+  /** Whether the chat is there: it may be deleted. */
+  hasChat(conversationId: string): Promise<boolean>;
   openOutside(url: string): void;
   /** The machines this computer has, and a message to the browser of one. */
   machines(): BrowserMachine[] | undefined;
@@ -68,7 +70,7 @@ export class BrowserService implements ChatBrowser {
     this.store = new BrowserStore(deps.dataDir, deps.log);
     this.chats = new ChatTabs((conversationId) => this.restore(conversationId));
     this.machineTabs = new MachineTabs({
-      machines: deps.machines, send: deps.askMachine, tabs: this.chats, closings: this.store, emit: deps.emit, log: deps.log,
+      machines: deps.machines, send: deps.askMachine, tabs: this.chats, store: this.store, emit: deps.emit, log: deps.log,
       changed: (conversationId) => this.changed(conversationId),
       savePicture: (conversationId, url, jpeg) => this.savePicture(conversationId, url, jpeg)
     });
@@ -176,7 +178,9 @@ export class BrowserService implements ChatBrowser {
       else if (same instanceof MachineTab) await this.machineTabs.command(conversationId, same, { type: "reload" });
       return;
     }
-    if (reuseTab && (!active || active.state().url || there !== undefined && !(active instanceof MachineTab && active.machineId === there))) {
+    // An empty tab takes it where it is to be.
+    const place = active instanceof MachineTab ? active.machineId : undefined;
+    if (reuseTab && (!active || active.state().url || place !== there)) {
       if (there === undefined) this.addTab(conversationId, url);
       else this.machineTabs.open(conversationId, there, url);
     } else if (active instanceof MachineTab) await this.machineTabs.command(conversationId, active, { type: "open", address: url });
@@ -285,14 +289,14 @@ export class BrowserService implements ChatBrowser {
 
   async keepPicture(conversationId: string, tab: BrowserTab, shown: { url: string; page: number }): Promise<void> {
     const image = await this.control(tab).cardPicture(shown);
-    // Of a chat deleted meanwhile, nothing is kept.
-    if (image && this.chats.has(conversationId)) await this.savePicture(conversationId, shown.url, Buffer.from(image, "base64"));
+    if (image) await this.savePicture(conversationId, shown.url, Buffer.from(image, "base64"));
   }
 
+  /** Of a chat deleted meanwhile, nothing is kept. */
   private async savePicture(conversationId: string, url: string, jpeg: Buffer): Promise<void> {
+    if (!await this.deps.hasChat(conversationId)) return;
     await this.store.savePicture(conversationId, url, jpeg);
-    if (this.chats.has(conversationId)) this.deps.emit({ type: "picture", conversationId, url });
-    // Deleted while it was written: it goes as the others went.
+    if (await this.deps.hasChat(conversationId)) this.deps.emit({ type: "picture", conversationId, url });
     else await this.store.forgetChat(conversationId);
   }
 
@@ -362,7 +366,7 @@ export class BrowserService implements ChatBrowser {
   private restore(conversationId: string): ChatTabList<ListedTab> {
     const saved = this.store.chats.get(conversationId);
     const tabs: ListedTab[] = saved?.tabs.map((tab) => this.makeTab(conversationId, tab)) ?? [];
-    for (const { at, machineId, ...tab } of saved?.machineTabs ?? []) tabs.splice(at, 0, this.machineTabs.restore(machineId, tab));
+    for (const { at, ...tab } of saved?.machineTabs ?? []) tabs.splice(at, 0, this.machineTabs.restore(tab));
     return { tabs, activeTabId: tabs.find((tab) => tab.id === saved?.activeTabId)?.id ?? tabs[0]?.id };
   }
 
@@ -406,7 +410,7 @@ export class BrowserService implements ChatBrowser {
     if (!this.chats.has(conversationId)) return;
     const { tabs, activeTabId } = this.chats.of(conversationId);
     if (tabs.length > 0) {
-      const machineTabs = tabs.flatMap((tab, at) => tab instanceof MachineTab ? [{ at, machineId: tab.machineId, ...tab.stored() }] : []);
+      const machineTabs = tabs.flatMap((tab, at) => tab instanceof MachineTab ? [{ at, ...tab.stored() }] : []);
       this.store.chats.set(conversationId, {
         tabs: tabs.flatMap((tab): StoredTab[] => {
           if (!(tab instanceof BrowserTab)) return [];

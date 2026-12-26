@@ -129,14 +129,34 @@ const GUARD = `(() => {
   document.addEventListener("mouseleave", () => { cursor = undefined; });
 })()`;
 
+interface FrameTree {
+  frame: PageFrame;
+  childFrames?: FrameTree[];
+}
+
+/** A frame as Chrome tells of it. */
+export interface PageFrame {
+  id: string;
+  url: string;
+  /** The address of an error page. */
+  unreachableUrl?: string;
+}
+
+/** The page's own first. */
+export function framesOf({ frame, childFrames = [] }: FrameTree): PageFrame[] {
+  return [frame, ...childFrames.flatMap(framesOf)];
+}
+
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
 
 /** The guard of a page and of every frame in it. */
 export class PageGuard {
   constructor(private readonly page: ChromePage, private readonly told: (told: GuardTold) => void) {}
 
-  setUp(): Promise<unknown> {
-    return this.guard((method, params) => this.page.send(method, params));
+  async setUp(): Promise<void> {
+    const send: Send = (method, params) => this.page.send(method, params);
+    await this.guard(send);
+    await this.listenToAll(send).catch(() => undefined);
   }
 
   /** An event of the page's session. */
@@ -156,19 +176,30 @@ export class PageGuard {
     ]);
   }
 
-  /** Its guard is given a way to tell: in its own world, so the page has none. */
-  private async listenTo(frameId: string, send: Send): Promise<void> {
+  /** Its guard is given a way to tell: in its own world, so the page has none.
+   *  `anew`: what listened in the frame is gone. */
+  private async listenTo(frameId: string, send: Send, anew = false): Promise<void> {
     const { executionContextId } = await send("Page.createIsolatedWorld", { frameId, worldName: WORLD });
     await send("Runtime.addBinding", { name: BINDING, executionContextId });
+    if (anew) await send("Runtime.evaluate", { expression: `delete globalThis.accordagentsPick; ${GUARD}`, contextId: executionContextId });
+  }
+
+  /** The frames that were there before anything was heard of them. */
+  private async listenToAll(send: Send): Promise<void> {
+    const { frameTree } = await send("Page.getFrameTree");
+    await Promise.all(framesOf(frameTree).map(({ id }) => this.listenTo(id, send)));
   }
 
   private hear({ method, params }: ChromeEvent, send: Send): void {
     if (method === "Target.attachedToTarget") {
       // A frame of another site.
       const frame: Send = this.page.frame(params.sessionId, (event) => this.hear(event, frame));
-      void this.guard(frame).catch(() => undefined).then(() => frame("Runtime.runIfWaitingForDebugger")).catch(() => undefined);
+      void this.guard(frame).catch(() => undefined).then(() => frame("Runtime.runIfWaitingForDebugger")).then(() => this.listenToAll(frame)).catch(() => undefined);
     } else if (method === "Page.frameNavigated" || method === "Page.frameAttached") {
       void this.listenTo(params.frameId ?? params.frame.id, send).catch(() => undefined);
+    } else if (method === "Page.documentOpened") {
+      // A script writes the document itself (document.write).
+      void this.listenTo(params.frame.id, send, true).catch(() => undefined);
     } else if (method === "Runtime.bindingCalled" && params.name === BINDING) {
       this.told({
         ...JSON.parse(params.payload) as GuardTold,

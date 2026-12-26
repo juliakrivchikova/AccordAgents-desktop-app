@@ -2,26 +2,29 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { BrowserEvent } from "../../../shared/browser";
 import type { MachineBrowserAsk } from "../../../shared/machineBrowser";
+import type { StoredMachineTab } from "./browserStore";
 import { ChatTabs, type ListedTab } from "./chatBrowser";
 import { MachineTabs, type BrowserMachine } from "./machineTabs";
 
 const CHAT = "chat";
 const page = (id: string, url = `https://${id}.example/`) => ({ id, url, title: id, loading: false, canGoBack: false, canGoForward: false });
 
-function computer() {
+/** `stored`: the tabs from before the app started. */
+function computer(...stored: StoredMachineTab[]) {
   const vm: BrowserMachine = { id: "vm", name: "team-vm", connected: true, hasBrowser: true };
   let machines = [vm];
   const asked: MachineBrowserAsk[] = [];
   const events: BrowserEvent[] = [];
   const closed = new Set<string>();
-  const list = new ChatTabs<ListedTab>(() => ({ tabs: [] }));
+  const list = new ChatTabs<ListedTab>(() => ({ tabs: stored.map((tab) => tabs.restore(tab)) }));
   const tabs: MachineTabs = new MachineTabs({
     machines: () => machines, tabs: list, changed: () => undefined, emit: (event) => events.push(event), savePicture: async () => undefined, log: () => undefined,
     send: async (_machineId, requestId, ask) => {
       asked.push(ask);
       tabs.take("vm", { type: "answer", requestId });
     },
-    closings: {
+    store: {
+      chatsWith: () => list.has(CHAT) || stored.length ? [CHAT] : [],
       add: (_machineId, id) => closed.add(id), has: (_machineId, id) => closed.has(id),
       keepOnly: (_machineId, ids) => { for (const id of closed) if (!ids.includes(id)) closed.delete(id); }
     }
@@ -81,4 +84,28 @@ test("a page the User reads stays in front of what a member opens on a machine, 
   assert.equal(list.active(CHAT)?.id, "a");
   remove();
   assert.deepEqual(shown(), []);
+});
+
+test("tabs from before the app started are what the machine has now, and it is told what it missed", () => {
+  const before = { machineId: "vm", title: "" };
+  const { asked, greet, shown } = computer(
+    { ...before, id: "gone", url: "https://gone.example/" }, { ...before, id: "new", url: "https://new.example/", untold: "tab" }, { ...before, id: "a", url: "https://typed.example/", untold: "address" }
+  );
+  greet();
+  assert.deepEqual(shown().map(({ id }) => id), ["new"]);
+  assert.deepEqual(asked, [{ type: "new-tab", conversationId: CHAT, tabId: "new", url: "https://new.example/" }]);
+
+  const other = computer({ ...before, id: "a", url: "https://typed.example/", untold: "address" });
+  other.greet("a");
+  assert.equal(other.shown()[0]!.url, "https://typed.example/");
+  assert.deepEqual(other.asked, [{ type: "tab", conversationId: CHAT, tabId: "a", command: { type: "open", address: "https://typed.example/" } }]);
+});
+
+test("a window that turns out to be a member's is not taken for the User's page", () => {
+  const { tabs, list } = computer();
+  const chat = (byMember?: true): void => tabs.take("vm", { type: "chat", chat: { conversationId: CHAT, tabs: [{ ...page("a"), byMember }] } });
+  chat();
+  assert.ok(list.showsUsersPage(CHAT));
+  chat(true);
+  assert.ok(!list.showsUsersPage(CHAT));
 });

@@ -128,5 +128,5 @@ export type MachinePageAsk =
   | { type: "drop"; at: PagePoint }
   /** What her clipboard has. */
   | { type: "paste" }
-  /** This computer could not show the video: pictures instead. */
-  | { type: "no-video" };
+  /** The video of this view could not be shown. */
+  | { type: "no-video"; view: number };

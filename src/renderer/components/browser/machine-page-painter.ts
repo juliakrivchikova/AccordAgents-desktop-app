@@ -23,8 +23,8 @@ export function pageCanvas(tabId: string): HTMLCanvasElement {
 export interface PagePainterDependencies {
   /** It is on the screen. */
   drawn(frame: Frame): void;
-  /** This computer cannot show the video. */
-  noVideo(): void;
+  /** The video of this view cannot be shown. */
+  noVideo(view: number): void;
 }
 
 /** Draws the live picture of a machine's page, one moment after another. */
@@ -42,7 +42,7 @@ export class PagePainter {
     this.work = this.work.then(() => this.draw(frame)).catch((error: unknown) => {
       if (this.stopped || frame.view !== this.view) return;
       console.error("A picture of a machine's page was not drawn.", error);
-      if (frame.codec) this.deps.noVideo();
+      if (frame.codec) this.deps.noVideo(frame.view);
       else this.deps.drawn(frame);
     });
   }

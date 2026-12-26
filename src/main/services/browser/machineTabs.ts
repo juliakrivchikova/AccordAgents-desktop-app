@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { BrowserCommand, BrowserDevServers, BrowserEvent, BrowserServerCommand, BrowserTabMachine, BrowserTabState } from "../../../shared/browser";
 import type { MachineBrowserAsk, MachineBrowserChat, MachineBrowserNews, MachinePickedElement, MachineTabCommand } from "../../../shared/machineBrowser";
 import type { ChatTabs, ListedTab } from "./chatBrowser";
-import type { MachineClosings, StoredTab } from "./browserStore";
+import type { MachineTabStore, StoredMachineTab } from "./browserStore";
 
 /** A machine that went away is waited for this long before its pages say so. */
 const RETURN_WAIT_MS = 20_000;
@@ -25,7 +25,7 @@ export interface MachineTabsDependencies {
   /** Sends to a machine that is connected; throws otherwise. */
   send(machineId: string, requestId: string, ask: MachineBrowserAsk): Promise<void>;
   tabs: ChatTabs<ListedTab>;
-  closings: MachineClosings;
+  store: MachineTabStore;
   changed(conversationId: string): void;
   emit(event: BrowserEvent): void;
   savePicture(conversationId: string, url: string, jpeg: Buffer): Promise<void>;
@@ -41,12 +41,9 @@ interface Waiting {
 /** A tab whose page a machine's Chrome has, as the panel lists it. */
 export class MachineTab implements ListedTab {
   readonly id: string;
-  /** An address the machine was not told of yet: it was away. */
-  wanted?: string;
 
   constructor(readonly machineId: string, private known: BrowserTabState, private readonly machine: () => BrowserTabMachine,
-    /** Opened here, and not yet there. */
-    public fresh = false) {
+    public untold?: StoredMachineTab["untold"]) {
     this.id = known.id;
   }
 
@@ -61,7 +58,7 @@ export class MachineTab implements ListedTab {
 
   take(state: BrowserTabState): void {
     this.known = { ...state, id: this.id, machine: undefined };
-    this.fresh = false;
+    if (this.untold === "tab") this.untold = undefined;
   }
 
   /** What was asked for shows at once; the machine's own word replaces it. */
@@ -69,9 +66,9 @@ export class MachineTab implements ListedTab {
     this.known = { ...this.known, url, title: "", favicon: undefined, problem: undefined, loading: true };
   }
 
-  stored(): StoredTab {
-    const { id, url, title } = this.known;
-    return { id, url, title };
+  stored(): StoredMachineTab {
+    const { known: { id, url, title }, machineId, untold } = this;
+    return { id, url, title, machineId, ...(untold ? { untold } : {}) };
   }
 }
 
@@ -89,8 +86,8 @@ export class MachineTabs {
 
   constructor(private readonly deps: MachineTabsDependencies) {}
 
-  restore(machineId: string, tab: StoredTab): MachineTab {
-    return this.tab(machineId, { ...tab, loading: false, canGoBack: false, canGoForward: false });
+  restore({ machineId, untold, ...tab }: StoredMachineTab): MachineTab {
+    return this.tab(machineId, { ...tab, loading: false, canGoBack: false, canGoForward: false }, untold);
   }
 
   /** The machine a new tab beside `front` opens on. */
@@ -157,7 +154,7 @@ export class MachineTabs {
   }
 
   open(conversationId: string, machineId: string, url: string, { background = false } = {}): MachineTab {
-    const tab = this.tab(machineId, { id: randomUUID(), url, title: "", loading: Boolean(url), canGoBack: false, canGoForward: false }, true);
+    const tab = this.tab(machineId, { id: randomUUID(), url, title: "", loading: Boolean(url), canGoBack: false, canGoForward: false }, "tab");
     this.deps.tabs.add(conversationId, tab, { background });
     this.deps.changed(conversationId);
     if (this.connected.has(machineId)) void this.ask(machineId, { type: "new-tab", conversationId, tabId: tab.id, url, background }).catch(this.notDone);
@@ -168,12 +165,12 @@ export class MachineTabs {
   async command(conversationId: string, tab: MachineTab, command: Exclude<MachineTabCommand, { type: "pick-element" }>): Promise<void> {
     if (command.type === "close") {
       // Closed there too, now or once it is back.
-      this.deps.closings.add(tab.machineId, tab.id);
+      this.deps.store.add(tab.machineId, tab.id);
       this.deps.tabs.remove(conversationId, tab.id);
       this.deps.changed(conversationId);
     } else if (command.type === "open") {
       tab.expect(command.address);
-      if (!this.connected.has(tab.machineId)) tab.wanted = command.address;
+      if (!this.connected.has(tab.machineId)) tab.untold ??= "address";
       this.deps.changed(conversationId);
     }
     if (this.connected.has(tab.machineId)) await this.ask(tab.machineId, { type: "tab", conversationId, tabId: tab.id, command });
@@ -206,7 +203,7 @@ export class MachineTabs {
     this.forgotten.add(conversationId);
     for (const tab of tabs) {
       if (!(tab instanceof MachineTab)) continue;
-      this.deps.closings.add(tab.machineId, tab.id);
+      this.deps.store.add(tab.machineId, tab.id);
       if (this.connected.has(tab.machineId)) {
         void this.ask(tab.machineId, { type: "tab", conversationId, tabId: tab.id, command: { type: "close" } }).catch(this.notDone);
       }
@@ -217,8 +214,8 @@ export class MachineTabs {
 
   private readonly notDone = (error: Error): void => this.deps.log("browser.machine-not-asked", { message: error.message });
 
-  private tab(machineId: string, state: BrowserTabState, fresh = false): MachineTab {
-    return new MachineTab(machineId, state, () => this.placeOf(machineId), fresh);
+  private tab(machineId: string, state: BrowserTabState, untold?: StoredMachineTab["untold"]): MachineTab {
+    return new MachineTab(machineId, state, () => this.placeOf(machineId), untold);
   }
 
   private machine(machineId: string): BrowserMachine | undefined {
@@ -252,13 +249,12 @@ export class MachineTabs {
 
   private takeAll(machineId: string, chats: MachineBrowserChat[]): void {
     const there = new Map(chats.map((chat) => [chat.conversationId, chat]));
-    for (const [conversationId, { tabs }] of this.deps.tabs.entries()) {
-      if (!there.has(conversationId) && tabs.some((tab) => tab instanceof MachineTab && tab.machineId === machineId)) there.set(conversationId, { conversationId, tabs: [] });
-    }
-    this.deps.closings.keepOnly(machineId, chats.flatMap(({ tabs }) => tabs.map(({ id }) => id)));
+    // Its tabs in the others are gone there, also in a chat nobody opened here since the start.
+    for (const conversationId of this.deps.store.chatsWith(machineId)) if (!there.has(conversationId)) there.set(conversationId, { conversationId, tabs: [] });
+    this.deps.store.keepOnly(machineId, chats.flatMap(({ tabs }) => tabs.map(({ id }) => id)));
     for (const chat of there.values()) {
       for (const { id } of chat.tabs) {
-        if (this.deps.closings.has(machineId, id)) {
+        if (this.deps.store.has(machineId, id)) {
           void this.ask(machineId, { type: "tab", conversationId: chat.conversationId, tabId: id, command: { type: "close" } }).catch(this.notDone);
         }
       }
@@ -271,12 +267,15 @@ export class MachineTabs {
     if (this.forgotten.has(conversationId)) return;
     const list = this.deps.tabs;
     const own = list.of(conversationId).tabs.filter((tab): tab is MachineTab => tab instanceof MachineTab && tab.machineId === machineId);
-    for (const tab of own) if (!tab.fresh && !tabs.some(({ id }) => id === tab.id)) list.remove(conversationId, tab.id);
+    for (const tab of own) if (tab.untold !== "tab" && !tabs.some(({ id }) => id === tab.id)) list.remove(conversationId, tab.id);
     for (const { byMember, windowOf, ...state } of tabs) {
-      if (this.deps.closings.has(machineId, state.id)) continue;
+      if (this.deps.store.has(machineId, state.id)) continue;
       const known = own.find(({ id }) => id === state.id);
-      if (known) known.take(state);
-      else list.add(conversationId, this.tab(machineId, state), { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
+      if (known) {
+        // An address it was not told of yet is the one she is shown.
+        if (known.untold !== "address") known.take(state);
+        if (byMember) list.setOpener(state.id, A_MEMBER);
+      } else list.add(conversationId, this.tab(machineId, state), { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
     }
     this.deps.changed(conversationId);
   }
@@ -285,10 +284,11 @@ export class MachineTabs {
   private tellWanted(machineId: string, conversationId: string): void {
     for (const tab of this.deps.tabs.of(conversationId).tabs) {
       if (!(tab instanceof MachineTab) || tab.machineId !== machineId) continue;
-      const { wanted } = tab;
-      tab.wanted = undefined;
-      if (tab.fresh) void this.ask(machineId, { type: "new-tab", conversationId, tabId: tab.id, url: tab.stored().url }).catch(this.notDone);
-      else if (wanted) void this.ask(machineId, { type: "tab", conversationId, tabId: tab.id, command: { type: "open", address: wanted } }).catch(this.notDone);
+      const { untold } = tab;
+      const { url } = tab.stored();
+      if (untold === "tab") void this.ask(machineId, { type: "new-tab", conversationId, tabId: tab.id, url }).catch(this.notDone);
+      else if (untold) void this.ask(machineId, { type: "tab", conversationId, tabId: tab.id, command: { type: "open", address: url } }).catch(this.notDone);
+      if (untold === "address") tab.untold = undefined;
     }
   }
 

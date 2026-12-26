@@ -170,7 +170,7 @@ export class MachineBrowser implements ChatBrowser {
       throw new Error("This tab is closed.");
     }
     switch (command.type) {
-      case "open": void tab.open(command.address); return undefined;
+      case "open": tab.openSoon(command.address); return undefined;
       case "back": tab.goBack(); return undefined;
       case "forward": tab.goForward(); return undefined;
       case "reload":
@@ -285,13 +285,13 @@ export class MachineBrowser implements ChatBrowser {
   forgetChat(conversationId: string): void {
     // Its tabs of an earlier start go too.
     const known = this.store.chats.has(conversationId) || this.chats.has(conversationId);
+    void this.store.forgetChat(conversationId).catch((error: Error) => this.deps.log("machine-browser.chat-not-forgotten", { message: error.message }));
     for (const tab of this.chats.forget(conversationId)) {
       this.picking.get(tab)?.abort();
       tab.close();
       this.view.tabChanged(conversationId, tab);
     }
     for (const [key, picture] of this.waitingPictures) if (picture.conversationId === conversationId) this.waitingPictures.delete(key);
-    void this.store.forgetChat(conversationId).catch((error: Error) => this.deps.log("machine-browser.chat-not-forgotten", { message: error.message }));
     this.servers.forgetChat(conversationId, this.chatFolder(conversationId));
     if (known) this.deps.tell({ type: "chat", chat: { conversationId, tabs: [] } });
   }
@@ -353,8 +353,12 @@ export class MachineBrowser implements ChatBrowser {
     if (!this.chats.has(conversationId)) return;
     const same = this.chats.of(conversationId).tabs.find((tab) => tab.isAt(url));
     if (same?.state().problem) same.reload();
-    if (same) this.selectTab(conversationId, same.id);
-    else this.toFront(conversationId, this.newTab(conversationId, url).id);
+    if (same) return this.selectTab(conversationId, same.id);
+    const front = this.chats.active(conversationId);
+    if (!front || front.state().url) return this.toFront(conversationId, this.newTab(conversationId, url).id);
+    // Her new tab, from whose list she started the server.
+    front.openSoon(url);
+    this.toFront(conversationId, front.id);
   }
 
   private pageOpened(opener: ChromePage, page: ChromePage, { background, window }: { background: boolean; window: boolean }): void {

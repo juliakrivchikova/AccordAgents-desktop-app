@@ -1,10 +1,12 @@
 import { INPUT_MODIFIER, type PageEditCommand, type PageInput } from "../../../shared/pageView";
 import type { ChromeTab } from "./chromeTab";
-import type { ClipboardContent, Workshop } from "./workshop";
+import type { Workshop } from "./workshop";
 
 /** The next waits for the one before, but not for a page that hangs or a
  *  dialog a click raised. */
 const STEP_WAIT_MS = 500;
+/** What she pastes gets this long to the machine's clipboard: a large picture takes a while. */
+const CLIPBOARD_WAIT_MS = 15_000;
 const BUTTONS = ["left", "middle", "right", "back", "forward"] as const;
 /** The bit of `buttons` for each. */
 const HELD: ReadonlyArray<[bit: number, button: typeof BUTTONS[number]]> = [[1, "left"], [2, "right"], [4, "middle"]];
@@ -14,6 +16,16 @@ const EDIT_KEYS: Record<PageEditCommand, { key: string; code: string; keyCode: n
 };
 
 type Step = { input: PageInput; image?: Buffer };
+
+/** Whether it was done, and in time. */
+async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work.then(() => true, () => false), new Promise<boolean>((resolve) => { timer = setTimeout(resolve, ms, false); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** What the User does on a machine's page, in the order she did it. */
 export class PageInputQueue {
@@ -35,17 +47,14 @@ export class PageInputQueue {
   private async run(): Promise<void> {
     this.running = true;
     for (let step = this.steps.shift(); step; step = this.steps.shift()) {
-      let timer: NodeJS.Timeout | undefined;
-      await Promise.race([
-        this.play(step).catch(() => undefined),
-        new Promise((resolve) => { timer = setTimeout(resolve, STEP_WAIT_MS); })
-      ]);
-      clearTimeout(timer);
+      const { input, image } = step;
+      if (input.type === "paste" && !await within(CLIPBOARD_WAIT_MS, this.workshop.putOnClipboard({ text: input.text, html: input.html, ...(image ? { image } : {}) }))) continue;
+      await within(STEP_WAIT_MS, this.play(input));
     }
     this.running = false;
   }
 
-  private async play({ input, image }: Step): Promise<void> {
+  private async play(input: PageInput): Promise<void> {
     switch (input.type) {
       case "mouse": {
         const { x, y, buttons, modifiers } = input;
@@ -75,14 +84,9 @@ export class PageInputQueue {
         return;
       }
       case "text": await this.tab.send("Input.insertText", { text: input.text }); return;
-      case "paste": return this.paste({ text: input.text, html: input.html, ...(image ? { image } : {}) });
+      case "paste": return this.edit("paste");
       case "edit": return this.edit(input.command);
     }
-  }
-
-  private async paste(content: ClipboardContent): Promise<void> {
-    await this.workshop.putOnClipboard(content);
-    await this.edit("paste");
   }
 
   /** The key a page of this system knows, with what it does. */
