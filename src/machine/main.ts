@@ -35,6 +35,7 @@ import { ArtifactStore } from "../main/services/artifactStore";
 import { DeviceIdentityService } from "../main/services/deviceIdentity";
 import { ChatService } from "../main/services/chat";
 import { CliAgentRunner } from "../main/services/cliAgents";
+import { CliStartDefaultsFeed } from "../main/services/cliStartDefaultsFeed";
 import { commandEnvironment, setCommandDebugLogger } from "../main/services/command";
 import { CliMemorySync } from "../main/services/cliMemorySync";
 import { projectsOfMachine } from "../main/services/cliMemorySync/projects";
@@ -406,11 +407,14 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     download: (reference) => hubClient.downloadBytes(reference),
     log
   });
+  // The mode, model and effort its CLIs start in with this machine's own
+  // config: a main session that runs here starts in them.
+  const startDefaults = new CliStartDefaultsFeed(() => cliAgentRunner.cliStartDefaults());
   const copies = new MachineProjectCopies({ installRoot: process.cwd(), send: (body) => host.sendMaintenance(body) });
   const operations = new MachineOperationRunner({
     journalPath: path.join(userDataPath(), "maintenance-journal.json"),
     instanceId: () => host.runtimeInstanceId,
-    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(), program, copies,
+    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(), program, copies, accountChanged: (provider) => { cliAgentRunner.signInChanged(provider); startDefaults.accountChanged(); },
       ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}) }, () => gitIdentity, agentSetup),
     send: (body) => host.sendMaintenance(body),
     changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back."
@@ -453,9 +457,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     // keeps no change a rollback would lose (2.6).
     scriptChangesRefused: () => program.inTrial() ? "The machine is starting a new version of its program; try again in a few minutes." : undefined,
     detectProviders: () => cliAgentRunner.detectAgents(),
-    // The mode, model and effort its CLIs start in with this machine's own
-    // config: a main session that runs here starts in them.
-    readCliStartDefaults: () => cliAgentRunner.cliStartDefaults(),
+    startDefaults,
     onNativeActivitySettled: () => idlePower?.noteActivity() ?? Promise.resolve(),
     idleStopWarning: () => presenceWarning || idlePower?.warning(),
     autoStopEnabled: () => autoStopEnabled,

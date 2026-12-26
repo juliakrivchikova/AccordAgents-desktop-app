@@ -49,6 +49,7 @@ const claude = (state: { replying?: boolean; tasks?: number } = {}): Entry => ({
   hasLiveBackgroundWork: () => (state.tasks ?? 0) > 0
 });
 
+const ALIVE = { exitCode: null, signalCode: null };
 const live = (runner: any): string[] => [...cliParts(runner).warmAgents.entries.values()].map((entry: Entry) => entry.name).sort();
 
 test("a changed environment replaces idle member processes, and busy ones once their turn is over", async () => {
@@ -309,4 +310,35 @@ test("a new process of the member waits until its replaced one has gone", async 
   finishClose();
   await prepared;
   assert.equal(ready, true, "another member's closing process is not waited for");
+});
+
+test("a CLI signed in to another account replaces its members' processes by the same rules, not other CLIs' or added providers'", async () => {
+  const { runner, closed, add } = setup();
+  const kind = (providerKind: string, state?: { tasks?: number }): Entry => ({ providerKind, process: ALIVE, ...(providerKind === "claude-code" ? claude(state) : {}) });
+  add("idle-claude", "v1", kind("claude-code"));
+  const tasks = { tasks: 1 };
+  const working = add("working-claude", "v1", kind("claude-code", tasks));
+  add("added-provider", "v1|host", kind("claude-code"));
+  add("codex", "v1", kind("codex-cli"));
+  runner.signInChanged("claude-code");
+  await tick();
+  assert.deepEqual(closed, ["idle-claude:sign-in-changed"]);
+  assert.equal(cliParts(runner).warmAgents.environment.pending(working), false, "no new variables are waiting for it");
+  assert.equal(await cliParts(runner).warmAgents.keptEntry(working.key, true), working, "its background task is waited for");
+  tasks.tasks = 0;
+  cliParts(runner).warmAgents.environment.mayBeFree(working);
+  await tick();
+  assert.deepEqual(closed, ["idle-claude:sign-in-changed", "working-claude:sign-in-changed"]);
+  assert.deepEqual(live(runner), ["added-provider", "codex"]);
+});
+
+test("the member's next turn after a switch starts a new process, which is left alone", async () => {
+  const { runner, closed, add } = setup(60_000);
+  const { warmAgents } = cliParts(runner);
+  const old = add("codex", "v1", { providerKind: "codex-cli", process: ALIVE });
+  runner.signInChanged("codex-cli");
+  const start = (name: string) => () => warmAgents.createTrackedWarmAgent(old.key, async () => ({ ...old, name, closed: false, signInGeneration: undefined }));
+  const next = await warmAgents.acquireWarmEntry(old.key, old.scopeKey, "c1", start("next"));
+  assert.deepEqual([next.name, closed], ["next", ["codex:sign-in-changed"]]);
+  assert.equal(await warmAgents.acquireWarmEntry(old.key, old.scopeKey, "c1", start("third")), next);
 });

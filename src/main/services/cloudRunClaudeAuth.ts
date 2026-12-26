@@ -2,7 +2,11 @@ import { randomUUID, createHash } from "node:crypto";
 import { PassThrough } from "node:stream";
 import type { CloudRunWorkerSetupProgress } from "../../shared/types";
 import type { CloudRunSshExecRequest } from "./cloudRunDoctor";
+import { CommandError } from "./command";
 import { shellQuotePosix } from "./cloudRunWorkers";
+
+/** How the native login's own time limit ends it, as `timeout` does. */
+const EXPIRED_EXIT_CODE = 124;
 
 type Progress = (value: CloudRunWorkerSetupProgress) => void | Promise<unknown>;
 interface PendingLogin {
@@ -85,11 +89,13 @@ export class CloudRunClaudeAuth {
       if (publishError) throw publishError;
       if (login.abort.signal.aborted) throw new Error("Claude sign-in was cancelled. Start setup again when ready.");
       await progress({ stage: "claude-auth", message: "Checking Claude sign-in…" });
-    } catch {
+    } catch (error) {
+      const expired = error instanceof CommandError && error.result.exitCode === EXPIRED_EXIT_CODE;
       // Never forward raw native output: OAuth replies may contain secrets.
       throw new Error(unsupportedPage ? "Claude returned an unsupported sign-in page. Update Claude Code and try again."
         : publishError ? "The app could not save the Claude sign-in step. Start setup again."
         : login.abort.signal.aborted ? "Claude sign-in was cancelled. Start setup again when ready."
+        : expired ? "Claude sign-in was not approved within 5 minutes."
         : "Claude sign-in did not complete. Start setup again and use the new sign-in page.");
     } finally {
       await published;
@@ -116,24 +122,24 @@ export function claudeSignInCode(value: unknown, state: string | undefined): str
 
 /** EOF on SSH input, cancellation and timeout all terminate the native login;
  * a lost desktop must not leave a live authorization process on the worker. */
-export function claudeAuthCommand(executable: string): string {
+export function claudeAuthCommand(executable: string, limitMs = 290_000): string {
   const script = `
 const { spawn } = require("node:child_process");
 const child = spawn(${JSON.stringify(executable)}, ["auth", "login"], {
   stdio: ["pipe", "inherit", "inherit"], detached: true, env: { ...process.env, BROWSER: "true" }
 });
 let stopping = false;
-function stop() {
+function stop(code) {
   if (stopping) return; stopping = true;
   try { process.kill(-child.pid, "SIGTERM"); } catch {}
-  setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} process.exit(1); }, 1500);
+  setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} process.exit(code === ${EXPIRED_EXIT_CODE} ? code : 1); }, 1500);
 }
 process.stdin.pipe(child.stdin);
 process.stdin.on("end", stop);
 process.stdin.on("error", stop);
 child.stdin.on("error", stop);
 process.on("SIGTERM", stop); process.on("SIGHUP", stop); process.on("SIGINT", stop);
-const timeout = setTimeout(stop, 290000);
+const timeout = setTimeout(stop, ${limitMs}, ${EXPIRED_EXIT_CODE});
 child.on("error", () => { clearTimeout(timeout); process.exit(1); });
 child.on("exit", code => { clearTimeout(timeout); if (!stopping) process.exit(code ?? 1); });
 `;

@@ -20,7 +20,7 @@ export interface AwsInstanceChecks {
  * what the agents need there. Machines measures it on opening, as the AWS page
  * did, so the mark on the instance is current while its page is closed.
  */
-export function useAwsInstanceChecks(control: AwsWorkerControl, setupView: AwsSetupView, program?: MachineProgramReport): AwsInstanceChecks {
+export function useAwsInstanceChecks(control: AwsWorkerControl, setupView: AwsSetupView, program?: MachineProgramReport, machineId?: string): AwsInstanceChecks {
   const status = control.status;
   const running = control.configured && status?.state === "running";
   const runtime = useAwsMachineRuntime(status);
@@ -28,6 +28,7 @@ export function useAwsInstanceChecks(control: AwsWorkerControl, setupView: AwsSe
   const setup = useAwsSetupChecks({
     running,
     instanceId: control.actual?.instanceId ?? status?.handle?.instanceId,
+    machineId,
     finishedSetup: setupView.operation?.phase === "ready" ? setupView.operation.operationId : undefined,
     settingUp: setupView.live
   });

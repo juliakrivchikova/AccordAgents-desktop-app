@@ -423,6 +423,8 @@ export interface WarmAgentEntry {
   /** The environment change (WarmEnvironment.currentGeneration) its process
    *  started after: only a later change can find it outdated. */
   environmentGeneration?: number;
+  /** The change of a CLI's account (WarmEnvironment.signInChanged) its process started after. */
+  signInGeneration?: number;
   idleTimer?: NodeJS.Timeout;
   closed: boolean;
   /** Set when the process can no longer carry another turn cleanly (an error result with nothing else running, or a
