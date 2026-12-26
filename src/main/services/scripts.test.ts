@@ -17,6 +17,7 @@ test("a proposal cannot be approved until its keys are saved, and the agent neve
     requesterLabel: "@taylor",
     request: {
       op: "create",
+      maxWakeupsPerHour: 6,
       name: "Watcher",
       description: "d",
       runtime: "node",
@@ -33,7 +34,7 @@ test("a proposal cannot be approved until its keys are saved, and the agent neve
   await assert.rejects(h.service.assertApprovable(proposal.request), /Enter the key SLACK_BOT_TOKEN/);
   await h.service.setSecret(proposal.request.scriptId, "SLACK_BOT_TOKEN", "xoxb-secret");
   await h.service.assertApprovable(proposal.request);
-  const listed = JSON.stringify(await h.service.listForAgent("chat-1"));
+  const listed = JSON.stringify(await h.chatScripts.listForAgent("chat-1"));
   assert.equal(listed.includes("xoxb-secret"), false);
   assert.match(listed, /"saved":true/);
   const settingsLike = await readFile(path.join(h.root, "script-secrets.json"), "utf8");
@@ -76,7 +77,7 @@ test("a task its member created answering a request keeps that request: its mess
       requesterLabel: "@taylor",
       ...(servesRequestMessageId ? { servesRequestMessageId } : {}),
       request: {
-        op: "create", name: `Watcher ${mention}`, description: "Posts once.", runtime: "node",
+        op: "create", name: `Watcher ${mention}`, maxWakeupsPerHour: 6, description: "Posts once.", runtime: "node",
         files: [{ path: "watch.mjs", content: POSTER.replaceAll("@taylor", `@${mention}`) }],
         schedule: { kind: "interval", everySeconds: 3600 }, secretNames: [], members: [`@${mention}`]
       }
@@ -130,31 +131,6 @@ test("the script may not post elsewhere or mention members it was not given", as
   assert.match(tail, /403 This script may not mention @drew/);
   assert.match(tail, /403 @nobody is not a member/);
   assert.equal(h.posted.length, 0);
-});
-
-test("over the hourly wake-up budget, messages are held and the User is told once", async (t) => {
-  const h = await harness(t);
-  const request = await approvedScript(h, {
-    maxWakeupsPerHour: 1,
-    files: [{ path: "watch.mjs", content: `
-      for (const n of [1, 2, 3]) {
-        const r = await fetch(process.env.ACCORD_API_URL + "/messages", { method: "POST", headers: { Authorization: "Bearer " + process.env.ACCORD_SCRIPT_TOKEN }, body: JSON.stringify({ chatId: "chat-1", text: "@taylor " + n, mentions: ["@taylor"] }) });
-        console.log((await r.json()).status);
-      }
-    ` }]
-  }, {});
-  await h.service.tick();
-  const runs = await finishedRuns(h, request.scriptId);
-  assert.match(runs[0]!.outputTail ?? "", /posted\nheld\nheld/);
-  const wakeups = h.posted.filter((item) => item.participantIds.length > 0);
-  const notices = h.posted.filter((item) => item.participantIds.length === 0);
-  assert.equal(wakeups.length, 1);
-  assert.equal(notices.length, 1, "one notice for the held episode");
-  assert.match(notices[0]!.content, /Holding messages/);
-  assert.equal((await h.service.summary(request.scriptId)).heldMessageCount, 2);
-  await h.service.releaseHeld(request.scriptId);
-  assert.equal(h.posted.filter((item) => item.participantIds.length > 0).length, 3);
-  assert.equal((await h.service.summary(request.scriptId)).heldMessageCount, 0);
 });
 
 test("the same idempotency key posts once", async (t) => {
@@ -270,7 +246,7 @@ test("declining a never-approved script removes it with its keys", async (t) => 
     conversationId: "chat-1",
     requesterParticipantId: "p-taylor",
     requesterLabel: "@taylor",
-    request: { op: "create", name: "W", description: "d", runtime: "bash", files: [{ path: "w.sh", content: "echo hi" }], schedule: { kind: "interval", everySeconds: 60 }, secretNames: ["TOKEN"] }
+    request: { op: "create", name: "W", maxWakeupsPerHour: 6, description: "d", runtime: "bash", files: [{ path: "w.sh", content: "echo hi" }], schedule: { kind: "interval", everySeconds: 60 }, secretNames: ["TOKEN"] }
   });
   if (proposal.kind !== "approval") throw new Error("expected approval");
   await h.service.setSecret(proposal.request.scriptId, "TOKEN", "value-1234");
@@ -281,7 +257,7 @@ test("declining a never-approved script removes it with its keys", async (t) => 
 
 test("proposals are validated before anything is stored", async (t) => {
   const h = await harness(t);
-  const base = { op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 60 } };
+  const base = { op: "create", name: "W", maxWakeupsPerHour: 6, description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 60 } };
   const propose = (request: Record<string, unknown>) => h.service.proposeChange({ conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request });
   await assert.rejects(propose({ ...base, files: [{ path: "../escape.mjs", content: "1" }] }), /may not leave/);
   await assert.rejects(propose({ ...base, schedule: { kind: "interval", everySeconds: 5 } }), /60/);
@@ -306,7 +282,7 @@ test("a schedule that can never fire is refused before anything is stored", asyn
   const h = await harness(t);
   await assert.rejects(
     h.service.proposeChange({ conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request: {
-      op: "create", name: "W", description: "d", runtime: "bash", files: [{ path: "w.sh", content: "true" }],
+      op: "create", name: "W", maxWakeupsPerHour: 6, description: "d", runtime: "bash", files: [{ path: "w.sh", content: "true" }],
       schedule: { kind: "cron", expression: "0 9 30 2 *", timeZone: "Europe/Berlin" }
     } }),
     /never fires/
@@ -342,30 +318,6 @@ test("what a script left running in the background is killed when it exits, and 
   assert.equal(runs[0]!.status, "ok", runs[0]!.detail);
   const pid = Number(await readFile(path.join(h.store.stateDir(request.scriptId), "bg.pid"), "utf8"));
   await waitFor(async () => (alive(pid) ? undefined : true), 5000);
-});
-
-test("releasing held messages keeps the ones that could not be posted", async (t) => {
-  const h = await harness(t);
-  const request = await approvedScript(h, {
-    maxWakeupsPerHour: 1,
-    files: [{ path: "w.mjs", content: `
-      for (const n of [1, 2, 3]) {
-        await fetch(process.env.ACCORD_API_URL + "/messages", { method: "POST", headers: { Authorization: "Bearer " + process.env.ACCORD_SCRIPT_TOKEN }, body: JSON.stringify({ chatId: "chat-1", text: "@taylor " + n, mentions: ["@taylor"] }) });
-      }
-    ` }]
-  }, {});
-  await h.service.runNow(request.scriptId);
-  await finishedRuns(h, request.scriptId);
-  assert.equal((await h.service.summary(request.scriptId)).heldMessageCount, 2);
-  const original = scriptDependencies(h.service).options.chat.postScriptMessage;
-  scriptDependencies(h.service).options.chat.postScriptMessage = async () => {
-    throw new Error("A member the script mentions is no longer in this chat.");
-  };
-  await assert.rejects(h.service.releaseHeld(request.scriptId), /no longer in this chat/);
-  assert.equal((await h.service.summary(request.scriptId)).heldMessageCount, 2, "nothing is lost");
-  scriptDependencies(h.service).options.chat.postScriptMessage = original;
-  await h.service.releaseHeld(request.scriptId);
-  assert.equal((await h.service.summary(request.scriptId)).heldMessageCount, 0);
 });
 
 test("a run may post at most 20 messages, and a key value never reaches the chat", async (t) => {
@@ -409,7 +361,7 @@ test("key names that change how the script starts are refused", async (t) => {
   for (const name of ["NODE_OPTIONS", "BASH_ENV", "PATH", "DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "ACCORD_SCRIPT_TOKEN"]) {
     await assert.rejects(
       h.service.proposeChange({ conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request: {
-        op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }],
+        op: "create", name: "W", maxWakeupsPerHour: 6, description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }],
         schedule: { kind: "interval", everySeconds: 60 }, secretNames: [name]
       } }),
       /reserved/,
@@ -421,8 +373,8 @@ test("key names that change how the script starts are refused", async (t) => {
 test("an agent sees and acts on only the scripts of its own chat", async (t) => {
   const h = await harness(t);
   const request = await approvedScript(h, {}, {});
-  assert.equal((await h.service.listForAgent("chat-1")).length, 1);
-  assert.deepEqual(await h.service.listForAgent("chat-other"), []);
+  assert.equal((await h.chatScripts.listForAgent("chat-1")).scripts.length, 1);
+  assert.deepEqual(await h.chatScripts.listForAgent("chat-other"), { scripts: [] });
   await assert.rejects(h.service.runs(request.scriptId, "chat-other"), /does not belong to this chat/);
   await assert.rejects(
     h.service.proposeChange({ conversationId: "chat-other", requesterParticipantId: "p-x", requesterLabel: "@x", request: { op: "run_now", scriptId: request.scriptId } }),
@@ -511,7 +463,7 @@ test("a waiting change replaced by a newer card drops its proposed version, and 
   assert.equal((await h.service.summary(request.scriptId)).enabled, true);
   const fresh = await h.service.proposeChange({
     conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
-    request: { op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 3600 } }
+    request: { op: "create", name: "W", maxWakeupsPerHour: 6, description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 3600 } }
   });
   if (fresh.kind !== "approval") throw new Error("unreachable");
   await h.service.dropReplacedProposal(fresh.request);
@@ -572,18 +524,18 @@ test("declining an outdated card never touches the script that is running", asyn
   await assert.rejects(h.service.applyApproved(first.request), /replaced by a newer one/);
 });
 
-test("on a machine, a script may wake only members that run there, and a host that is stopping skips the run", async (t) => {
+test("on a machine, a script may wake members that run elsewhere too, and a host that is stopping skips the run", async (t) => {
   let admitted = true;
   const h = await harness(t, {
-    localMembersOnly: true,
     hostPhrase: "the machine Box",
     admit: () => admitted ? { admitted: true } : { admitted: false, reason: "The machine is stopping." }
   });
-  await assert.rejects(h.service.proposeChange({
+  const elsewhere = await h.service.proposeChange({
     conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
     request: { op: "create", name: "Wakes drew", description: "Wakes drew.", runtime: "node", files: [{ path: "watch.mjs", content: POSTER }],
-      schedule: { kind: "interval", everySeconds: 3600 }, secretNames: [], members: ["@drew"] }
-  }), /does not run on the machine Box/);
+      schedule: { kind: "interval", everySeconds: 3600 }, secretNames: [], members: ["@drew"], maxWakeupsPerHour: 1 }
+  });
+  assert.equal(elsewhere.kind, "approval");
   const request = await approvedScript(h);
   assert.equal(h.service.keepsHostAwake(), true, "a switched-on script keeps the machine awake");
   admitted = false;
@@ -605,7 +557,7 @@ test("the desktop lists a machine's scripts beside its own and sends each contro
   let connected = true;
   const remote = { ...(await h.service.summary(own.scriptId)), id: "remote-1", name: "On the box", hostId: "machine:origin", savedSecretNames: [] };
   const hub = new ScriptHub(h.service, () => ({
-    scriptHosts: () => [{ machineId: "machine-1", name: "Box", connected, supported: true }],
+    scriptHosts: () => [{ machineId: "machine-1", name: "Box", connected, supported: true, movesSupported: true }],
     scriptsRequest: async (machineId, operation) => {
       calls.push([machineId, operation]);
       if (operation.op === "list") return [remote];
@@ -654,9 +606,9 @@ test("a machine that fails, hangs or never hosted scripts does not hold up the l
   const base = { id: "", name: "", description: "", hostId: "machine:x", hostLabel: "x", hostPhrase: "x", secretNames: [], savedSecretNames: [], heldMessageCount: 0 };
   const hub = new ScriptHub(h.service, () => ({
     scriptHosts: () => [
-      { machineId: "ok", name: "Ok", connected: true, supported: true },
-      { machineId: "hangs", name: "Hangs", connected: true, supported: true },
-      { machineId: "old", name: "Old", connected: true, supported: false }
+      { machineId: "ok", name: "Ok", connected: true, supported: true, movesSupported: true },
+      { machineId: "hangs", name: "Hangs", connected: true, supported: true, movesSupported: true },
+      { machineId: "old", name: "Old", connected: true, supported: false, movesSupported: false }
     ],
     scriptsRequest: (machineId: string, _operation: unknown, timeoutMs?: number) => {
       asked.push(machineId);
@@ -699,16 +651,6 @@ test("a host that cannot say whether it stays awake records the run as skipped i
   assert.equal(h.posted.length, 0);
 });
 
-test("a member that moved to another host is not woken by a machine's script", async (t) => {
-  const h = await harness(t, { localMembersOnly: true, hostPhrase: "the machine Box" });
-  const request = await approvedScript(h);
-  h.participants[0]!.runsHere = false;
-  await h.service.runNow(request.scriptId);
-  const runs = await finishedRuns(h, request.scriptId);
-  assert.match(runs[0].outputTail ?? "", /no longer runs on the machine Box/);
-  assert.equal(h.posted.length, 0, "nothing was posted and nobody was woken");
-});
-
 test("after a restart, a switched-on script keeps the machine awake from the first check, and deleting it lets the machine stop", async (t) => {
   const h = await harness(t);
   const request = await approvedScript(h);
@@ -736,7 +678,7 @@ test("the host's name can arrive later and is used in what the service writes", 
   assert.equal(changes, 1, "an unchanged name is not news");
   const proposal = await h.service.proposeChange({
     conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
-    request: { op: "create", name: "Named", description: "d", runtime: "node", files: [{ path: "a.mjs", content: "1" }],
+    request: { op: "create", name: "Named", maxWakeupsPerHour: 6, description: "d", runtime: "node", files: [{ path: "a.mjs", content: "1" }],
       schedule: { kind: "interval", everySeconds: 3600 }, secretNames: [], members: [] }
   });
   assert.equal(proposal.kind, "approval");
@@ -757,26 +699,6 @@ test("a desktop request on a machine's scripts is checked before it is used", as
   const summary = await send({ op: "setEnabled", scriptId: request.scriptId, enabled: false }) as { enabled: boolean };
   assert.equal(summary.enabled, false);
   assert.ok(Array.isArray(await send({ op: "list" })));
-});
-
-test("a held message whose member moved to another host stays held instead of waking it there", async (t) => {
-  const h = await harness(t, { localMembersOnly: true, hostPhrase: "the machine Box" });
-  const request = await approvedScript(h, {
-    maxWakeupsPerHour: 1,
-    files: [{ path: "watch.mjs", content: `
-      for (const n of [1, 2]) {
-        const r = await fetch(process.env.ACCORD_API_URL + "/messages", { method: "POST", headers: { Authorization: "Bearer " + process.env.ACCORD_SCRIPT_TOKEN }, body: JSON.stringify({ chatId: "chat-1", text: "@taylor " + n, mentions: ["@taylor"] }) });
-        console.log((await r.json()).status);
-      }
-    ` }]
-  }, {});
-  await h.service.runNow(request.scriptId);
-  await finishedRuns(h, request.scriptId);
-  assert.equal((await h.service.summary(request.scriptId)).heldMessageCount, 1);
-  h.participants[0]!.runsHere = false;
-  await assert.rejects(h.service.releaseHeld(request.scriptId), /no longer runs on the machine Box/);
-  assert.equal((await h.service.summary(request.scriptId)).heldMessageCount, 1, "it stays held for the User to decide");
-  assert.equal(h.posted.filter((item) => item.participantIds.length > 0).length, 1, "only the first message woke the member");
 });
 
 test("Run now while the service is stopping says so instead of silently doing nothing", async (t) => {
@@ -828,7 +750,7 @@ test("a key from Settings → Environment is read at each run: no card key, its 
     requesterParticipantId: "p-taylor",
     requesterLabel: "@taylor",
     request: {
-      op: "create", name: "Env watcher", description: "Posts with a key from Settings.", runtime: "node",
+      op: "create", name: "Env watcher", maxWakeupsPerHour: 6, description: "Posts with a key from Settings.", runtime: "node",
       files: [{ path: "watch.mjs", content: POSTER }], schedule: { kind: "interval", everySeconds: 3600 },
       environmentNames: ["ALERT_KEY"], members: ["@taylor"]
     }
@@ -871,7 +793,7 @@ test("a key from Settings → Environment is read at each run: no card key, its 
   assert.equal(runs[0]!.status, "ok", runs[0]!.outputTail);
   assert.match(runs[0]!.outputTail ?? "", /key length 19/);
   assert.equal((runs[0]!.outputTail ?? "").includes("second-env-value-22"), false);
-  const listed = JSON.stringify(await h.service.listForAgent("chat-1"));
+  const listed = JSON.stringify(await h.chatScripts.listForAgent("chat-1"));
   assert.match(listed, /"name":"ALERT_KEY","fromEnvironment":true,"saved":true/);
   assert.equal(listed.includes("second-env-value-22"), false);
 
@@ -903,10 +825,21 @@ test("an Environment key is refused when it would change how the script starts o
   const h = await harness(t);
   const propose = (request: Record<string, unknown>) => h.service.proposeChange({
     conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
-    request: { op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 60 }, ...request }
+    request: { op: "create", name: "W", maxWakeupsPerHour: 6, description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 60 }, ...request }
   });
   await assert.rejects(propose({ environmentNames: ["NODE_OPTIONS"] }), /would change how the script starts/);
   await assert.rejects(propose({ environmentNames: ["PATH"] }), /not a name Settings → Environment can hold/);
   await assert.rejects(propose({ environmentNames: ["GH_TOKEN"], secretNames: ["GH_TOKEN"] }), /name it once/);
   await assert.rejects(propose({ environmentNames: "GH_TOKEN" }), /must be a list/);
+});
+
+test("the member that creates a task sets its wake-up limit: there is no default, and an update keeps it", async (t) => {
+  const h = await harness(t);
+  const change = (request: Record<string, unknown>) => h.service.proposeChange({ conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request });
+  await assert.rejects(change({ op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 60 }, members: ["@taylor"] }),
+    /maxWakeupsPerHour is required: how many times an hour, from 1 to 60/);
+  assert.deepEqual(await h.service.list(), [], "nothing was stored");
+  const request = await approvedScript(h, { maxWakeupsPerHour: 23 }, {});
+  const update = await change({ op: "update", scriptId: request.scriptId, description: "Changed." });
+  assert.equal(update.kind === "approval" && update.request.permissions.maxWakeupsPerHour, 23);
 });

@@ -448,6 +448,15 @@ export async function serveMobileShell({ port = 0, hubOrigins = [], intercept, r
   return { server, origin: `http://127.0.0.1:${bound}`, port: bound, close: () => closeServer(server) };
 }
 
+/** For a page: the worker of the build with these files has taken over, and cleared the files of the one before. */
+export const keepsOnly = (files) => `caches.keys().then((names) => names.length === 1 && names[0].startsWith(${JSON.stringify(files)}))`;
+/**
+ * The same, and the page looks for a new worker first; ask until it is so. The
+ * browser joins a look to one that is under way, as after a page's start, and
+ * that one may have read the site before the last deploy.
+ */
+export const takesUpdate = (files) => `navigator.serviceWorker.ready.then((registration) => registration.update()).then(() => ${keepsOnly(files)})`;
+
 /** The debugging port a Chrome started on this new profile with `--remote-debugging-port=0` picked, once it listens there. */
 export async function pickedPort(chrome, profile, timeoutMs = 15_000) {
   const end = Date.now() + timeoutMs;

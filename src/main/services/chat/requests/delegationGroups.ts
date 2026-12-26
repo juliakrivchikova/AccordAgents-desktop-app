@@ -89,12 +89,15 @@ export function delegationGroupResumeText(
     }
   };
   const one = items.length === 1;
+  const oneTurn = one || (group[0]!.batch.delegation?.turnId !== undefined && group.every((entry) => entry.batch.delegation?.turnId === group[0]!.batch.delegation?.turnId));
+  const oneReply = !one && items.every((item) => item.replyMessageId && item.replyMessageId === items[0]!.replyMessageId);
   return [
     `Auto-resumed @${requester.handle} after member request.`,
-    one ? "The task you gave has ended:" : `All ${items.length} tasks you gave in one turn have ended:`,
-    ...items.map((item) => `- @${item.targetHandle} (task "${sessionsTaskTitle(item)}"): ${outcome(item)}${moved(item)}`),
-    one
-      ? "Its reply or error is in the context above. Continue from your request using it."
+    one ? "The task you gave has ended:" : oneTurn ? `All ${items.length} tasks you gave in one turn have ended:`
+      : `${items.length} requests of yours have ended${oneReply ? ", all with the same reply" : ""}:`,
+    ...items.map((item) => `- @${item.targetHandle} (${oneTurn || item.taskId ? "task" : "request"} "${sessionsTaskTitle(item)}"): ${outcome(item)}${moved(item)}`),
+    one || oneReply
+      ? `${one ? "Its" : "The"} reply or error is in the context above. Continue from your ${one ? "request" : "requests"} using it.`
       : "Their replies and errors are in the context above. Continue from your requests using the available answers and errors."
   ].join("\n");
 }

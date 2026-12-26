@@ -10,11 +10,13 @@ import { chatSessions, isAdministratorSession, upsertSession } from "../members/
 import { memoryIndexKey } from "../members/roleRuntime";
 import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
-  combinedRequestsNote, compactedSkillRestatePromptSection, compactionAccessLines, handleWritingLines,
+  compactedSkillRestatePromptSection, compactionAccessLines, handleWritingLines, isUsersOwnWords,
   initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand, participantPermissionPolicy,
   participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines, browserAccessLines,
-  selectedSkillEndStatus, skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
+  selectedSkillEndStatus, skillMentionsPromptSection, stagedWorkCompactionNote, triggersPromptText
 } from "./promptSections";
+import { NOTHING_NEW_NOTE } from "./nothingNewTurns";
+import { sentTime } from "./sentTime";
 import type { ChatModules } from "../modules";
 import type { ChatMemberAccess } from "../types";
 import type { ChatDependencies } from "../dependencies";
@@ -80,6 +82,8 @@ interface ChatPromptBuildOptions {
   taskReminderNote?: string;
   /** Post-compaction reminder for active selected skill(s). */
   skillRestateNote?: string;
+  /** The main session is told that this turn may end without a message (nothingNewTurns). */
+  mayHaveNothingNew?: boolean;
 }
 
 /** Goes with a resume that brings the replies of the members it asked. */
@@ -162,9 +166,9 @@ export class TurnPrompt {
     const promptContextBlock = options.promptContextBlock ?? "";
     const closedChoicesNote = this.closedChoicesPromptSection(conversation, participant, triggerMessage);
     const autoTitleBlock = initialAutoTitlePromptSection(conversation, participant, triggerMessage);
-    const combined = options.combinedTriggers ?? [];
-    const triggerBlock = [triggerMessage, ...combined].map((message) => triggerPromptText(participant, message, nonce)).join("\n\n");
-    const combinedNote = combined.length > 0 ? combinedRequestsNote(combined.length + 1) : "";
+    const { text: triggerBlock, note: combinedNote } = triggersPromptText(participant, triggerMessage, options.combinedTriggers ?? [], nonce);
+    // Any other message says it in its own marker (triggerPromptText).
+    const sentNote = isUsersOwnWords(participant, triggerMessage) && sentTime(triggerMessage) ? `Sent ${sentTime(triggerMessage)}.` : "";
     const skillsBlock = skillMentionsPromptSection(triggerMessage, participant.kind) || options.skillRestateNote || "";
     const mentionsBlock = repoFileMentionsPromptSection(
       triggerMessage,
@@ -183,6 +187,7 @@ export class TurnPrompt {
     // (handleWritingLines), so there is nothing to warn about.
     const continuationNote = continuation && chatViewFor(conversation.metadata) !== "sessions" ? CONTINUATION_HANDLE_NOTE : "";
     const stagesNote = stagedWorkCompactionNote(triggerMessage, participant, options.permissions);
+    const nothingNewNote = options.mayHaveNothingNew ? NOTHING_NEW_NOTE : "";
     // Antigravity in print mode has no read-only sandbox of its own
     // (geminiExec): a read-only member is reminded with every message.
     // (Not when its access is said in this message already.)
@@ -206,7 +211,7 @@ export class TurnPrompt {
       promptContextBlock,
       appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", combinedNote]),
       triggerBlock,
-      appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote, autoTitleBlock]),
+      appNotesBlock(nonce, [sentNote, skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote, nothingNewNote, autoTitleBlock]),
       memoryBlock
     ].filter(Boolean);
     const prompt = notAsCliCommand(orderedBlocks.join("\n\n"));
@@ -229,7 +234,7 @@ export class TurnPrompt {
         autoTitle: autoTitleBlock.length,
         memory: memoryIndexBlock.length,
         images: options.imageCount ?? 0,
-        combinedRequests: combined.length,
+        combinedRequests: options.combinedTriggers?.length ?? 0,
         total: prompt.length
       }
     };

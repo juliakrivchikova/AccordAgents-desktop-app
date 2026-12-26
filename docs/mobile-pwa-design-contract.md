@@ -107,7 +107,9 @@ Settings. What Activity did is where the desktop has it: a card waits in its
 chat, a running member is marked in the chat's members list (a tap opens its
 turn in progress), and a tapped notification opens the chat on what it is
 about (see "What the phone can vouch for" below). The icon's number is the count of unread chats,
-as before. A phone that still remembers the Activity tab, or a link that
+as before. In a chat with a main session a member's answer to it, and a turn of
+the main session that ended without a message, are no news: they ring nothing and
+leave the chat read, as on the desktop (`isReplyNews`; the User, 2026-12-26). A phone that still remembers the Activity tab, or a link that
 names it (`?tab=activity`), opens on Chats.
 
 **Requests (2026-12-25).** What a member waits for stands in one line above the

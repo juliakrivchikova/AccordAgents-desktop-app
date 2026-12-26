@@ -36,6 +36,7 @@ function busyWorker(kind: WorkerKind) {
           return steered ? { content: "Half of the old variant.", turnContinues: true } : "Half of the old variant.";
         }
         state.joinedOptions.push(options);
+        if (prompt.includes("<<<SCRIPT MESSAGE")) state.lastPosts = prompt;
         const steer = options.steerIntoRunningTurn as ((outcome: "steered" | "not-steered") => void) | undefined;
         if (steer) {
           steer(state.refuseSteer ? "not-steered" : "steered");
@@ -401,4 +402,75 @@ test("a scheduled task's post to an idle member starts an ordinary turn: nothing
   assert.equal(state.joinedOptions[0]?.steerIntoRunningTurn, undefined, "a turn of its own, not a steer");
   await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
   assert.equal(chat.debugEvents.some(({ event }) => event === "chat.deliver-now"), false);
+});
+
+/** The posts a prompt carries, by their first line. */
+const postsIn = (prompt: string): string[] => [...prompt.matchAll(/<<<SCRIPT MESSAGE [0-9a-f]{8}>>>\n[^\n]*\n([^\n]+)/g)].map(([, text]) => text!);
+
+test("scheduled tasks' posts that piled up while the member worked reach it all at once, in order, each with its time; one reply answers them (the User, 2026-12-26)", async () => {
+  const worker = busyWorker("gemini-key");
+  const { chat, state } = worker;
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@worker build the old variant" });
+  await waitFor(() => worker.workerPrompts().length === 1, 5_000);
+  const first = await postFromScript(worker, "post 1");
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "second-run", content: "@worker also add tests" });
+  const later: Array<{ messageId: string; runIds: string[] }> = [];
+  for (let post = 2; post <= 10; post += 1) later.push(await postFromScript(worker, `post ${post}`));
+  await waitFor(() => worker.waitingRuns().length === 11, 5_000);
+  worker.releaseLong();
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  assert.equal(worker.workerPrompts().length, 3, "the long turn, all the posts, the User's message");
+  const [, posts, own] = worker.workerPrompts();
+  assert.deepEqual(postsIn(posts!), Array.from({ length: 10 }, (_, index) => `post ${index + 1}`));
+  assert.equal([...state.lastPosts.matchAll(/<<<SCRIPT MESSAGE [0-9a-f]{8}, \d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d\d:\d\d>>>/g)].length, 10, "each with its time");
+  assert.match(posts!, /This turn was started by 10 messages of scheduled tasks/);
+  assert.match(own!, /also add tests/);
+  assert.equal(state.most, 1);
+  const messages = chat.storage.current.messages;
+  const reply = messages.find((message: any) => message.metadata?.runId === first.runIds[0]);
+  assert.equal(reply?.status, "done");
+  assert.deepEqual(reply.metadata.combinedRequestMessageIds, later.map((post) => post.messageId));
+  assert.equal(messages.some((message: any) => later.some((post) => post.runIds.includes(message.metadata?.runId))), false, "no bubble of their own is left");
+  assert.equal(messages.some((message: any) => message.role === "system" && !message.metadata.turnFinishedNote), false, "and no line says they were stopped");
+});
+
+test("a post to a member whose CLI waits on the User's card waits in line; one that joins the turn after her answer brings it along", async () => {
+  const worker = busyWorker("codex-cli");
+  const { chat, state } = worker;
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@worker build the old variant" });
+  await waitFor(() => worker.workerPrompts().length === 1, 5_000);
+  const card = (status: "pending" | "approved"): Promise<unknown> => chatParts(chat.service).store.withSavedConversation(chat.conversation.id, async (conversation: any) => {
+    conversation.metadata.pendingAppToolApprovals = [{
+      id: "card", conversationId: chat.conversation.id, toolName: "app_tool_permission", capability: "permissions.request", summary: "Run ls", requesterParticipantId: "worker", requesterHandle: "worker", requesterRoleConfigId: "engineer", status, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      request: { kind: "toolPermission", toolName: "Bash", input: { command: "ls" } }, resumeContext: { runId: worker.runningRun() }
+    }];
+    await chatParts(chat.service).store.saveConversation(conversation);
+  });
+  await card("pending");
+  await postFromScript(worker, "post 1");
+  await postFromScript(worker, "post 2");
+  await waitFor(() => worker.waitingRuns().length === 2, 5_000);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(worker.workerPrompts().length, 1, "its CLI is not asked to take them into a turn that waits on a card");
+  await card("approved");
+  await postFromScript(worker, "post 3");
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  assert.equal(worker.workerPrompts().length, 2);
+  assert.deepEqual(postsIn(worker.workerPrompts()[1]!), ["post 1", "post 2", "post 3"]);
+  assert.equal(typeof state.joinedOptions[0]?.steerIntoRunningTurn, "function", "into the running turn");
+});
+
+test("posts that waited for an operation on a Claude Code member's session go into its CLI as one message", async () => {
+  const worker = busyWorker("claude-code");
+  const { chat } = worker;
+  const compaction = chatParts(chat.service).turnQueue.reserveParticipantTurn(chat.conversation.id, "worker", "exclusive", { operation: true });
+  await compaction.wait();
+  for (let post = 1; post <= 3; post += 1) await postFromScript(worker, `post ${post}`);
+  await waitFor(() => worker.waitingRuns().length === 3, 5_000);
+  compaction.release();
+  await waitFor(() => worker.workerPrompts().length === 1, 5_000);
+  worker.releaseLong();
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  assert.equal(worker.workerPrompts().length, 1);
+  assert.deepEqual(postsIn(worker.workerPrompts()[0]!), ["post 1", "post 2", "post 3"]);
 });

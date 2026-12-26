@@ -519,6 +519,11 @@ export interface HubMemberRules {
    *  (compactionRightNow, machineMayCompact). Absent from a computer from
    *  before: the main session's stored right decides. */
   compactWithoutAsking?: boolean;
+  /** Settings → General → New chats → "Manage scheduled tasks without
+   *  asking" is on: a task a machine's member created without a card wakes
+   *  members that run elsewhere too, as one on the computer does
+   *  (machineTaskMayWake). */
+  scheduleWithoutAsking?: true;
 }
 
 export const HUB_MEMBER_RULES_PATH = "/v1/member-rules";

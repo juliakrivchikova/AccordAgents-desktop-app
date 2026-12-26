@@ -433,6 +433,7 @@ function lastMessageAtSql(conversationIdColumn: string): string {
            where m.conversation_id = ${conversationIdColumn}
              and json_valid(m.payload_json)
              and not ${isTrue("$.metadata.hiddenFromTimeline")}
+             and not ${isTrue("$.metadata.nothingNew")}
              and (json_extract(m.payload_json, '$.role') = 'user'
                or (json_extract(m.payload_json, '$.role') = 'participant'
                  and coalesce(json_extract(m.payload_json, '$.status'), '') <> 'pending'

@@ -19,7 +19,7 @@ export function pruneRate(rate: ScriptRateState, now: number): void {
 
 /** True when a script belongs to this chat: an agent may see and act on
  *  only the scripts of the chat it is in. */
-export function belongsToChat(record: ScriptRecord, conversationId: string): boolean {
+export function belongsToChat(record: Pick<ScriptRecord, "createdInChatId" | "permissions">, conversationId: string): boolean {
   return record.createdInChatId === conversationId || record.permissions.chatIds.includes(conversationId);
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { timelineEventsFromSnapshot } from "./mobileTimeline";
+import { phoneActivityEvents, timelineEventsFromSnapshot } from "./mobileTimeline";
 import { mobileWhoLabel } from "./mobileChatCatalog";
 import type { ChatMessage, Conversation } from "../../shared/types";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
@@ -325,6 +325,21 @@ test("a member's posts during its turn are marked, and a turn that ends empty st
   assert.equal(events["next-turn"]?.status, "pending");
   assert.equal(events.answer?.midTurn, undefined);
   assert.equal(events.answer?.hidden, undefined);
+});
+
+test("a turn that ended with nothing new travels in sight, as its line, and is no news of Activity", () => {
+  const main = { role: "participant" as const, participantId: "main", participantLabel: "@main", content: "", status: "done" as const };
+  const conversation: Conversation = {
+    id: "quiet-chat", kind: "chat", title: "Quiet", createdAt: "2026-12-26T10:00:00Z", updatedAt: "2026-12-26T10:00:03Z", findings: [], metadata: {},
+    messages: [
+      { id: "handled", ...main, createdAt: "2026-12-26T10:00:00Z", metadata: { runId: "run-1", workedMs: 5_000, handledMemberIds: ["worker"], nothingNew: true } },
+      { id: "handled-empty", ...main, createdAt: "2026-12-26T10:00:01Z", metadata: { runId: "run-2", workedMs: 5_000, handledMemberIds: ["worker"] } },
+      { id: "silent", ...main, createdAt: "2026-12-26T10:00:02Z", metadata: { runId: "run-3", workedMs: 5_000, nothingNew: true } }
+    ]
+  };
+  assert.deepEqual(timelineEventsFromSnapshot(conversation).map((event) => [event.id, event.hidden, event.workedMs, event.handledMemberIds]),
+    [["handled", undefined, 5_000, ["worker"]], ["handled-empty", undefined, 5_000, ["worker"]], ["silent", undefined, 5_000, undefined]]);
+  assert.deepEqual(phoneActivityEvents(conversation, Date.parse("2026-12-26T10:00:03Z")), []);
 });
 
 test("a part of a turn her next message joined travels with its steps even with no words in the sessions view; elsewhere, or with nothing in it, it travels hidden", () => {

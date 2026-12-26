@@ -23,7 +23,7 @@ import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
 import { answersOf, taskTurnEnds, type TaskAnswerNotice } from "./taskTurnEnds";
 import { blockedForWait } from "./taskWaits";
 import {
-  TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SEQ_SQL, cardsJson, membersJson, oneLine, rowCards, rowHistory, rowLive, rowMembers, withHistory,
+  TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SEQ_SQL, cardsJson, membersJson, moverChat, oneLine, rowCards, rowHistory, rowLive, rowMembers, withHistory,
   type StoredMember, type StoredTaskCard, type TaskRow
 } from "./taskRows";
 
@@ -209,15 +209,16 @@ export class TaskCards {
     const refused = await this.tell(row.conversationId!, seededId(`task-cards\n${theirs[0]!.batchId}`), {
       kind: "cards", ...taskFields(row, board), participantId: mainId, member: `@${theirs[0]!.by}`,
       cards: theirs.map((card) => ({ id: card.id, kind: card.kind, question: card.set.questions[0]!.question, options: card.set.questions[0]!.options.map((option) => option.label) }))
-    });
+    }, [theirs[0]!.byId]);
     if (refused) this.store.log("hub.tasks.cards-main-not-told", { taskId: row.id, reason: refused });
   }
 
-  /** Writes a notice with the turn that starts its member; why not, if it could not be. */
-  private async tell(conversationId: string, id: string, notice: TaskCardNotice): Promise<string | undefined> {
+  /** Writes a notice with the turn that starts its member; why not, if it could not be.
+   *  `from`: the members it comes from (ChatMessageMetadata.fromMemberIds). */
+  private async tell(conversationId: string, id: string, notice: TaskCardNotice, from?: string[]): Promise<string | undefined> {
     const message: ChatMessage = {
       id, role: "system", content: taskCardNoticeText(notice), createdAt: this.store.now().toISOString(), status: "done",
-      metadata: { taskNotice: notice, askedParticipantIds: [notice.participantId], hiddenFromTimeline: true }
+      metadata: { taskNotice: notice, askedParticipantIds: [notice.participantId], hiddenFromTimeline: true, ...(from ? { fromMemberIds: from } : {}) }
     };
     const outcome = await this.chats!.writeServerNotice(conversationId, message, notice.participantId)
       .catch((error: unknown) => ({ refused: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) }));
@@ -462,7 +463,7 @@ export class TaskCards {
     const sql = `${TASK_BUMP_SQL} update hub_tasks set cards_json = ${nullable(row.cardsJson)}, members_json = ${nullable(row.membersJson)},
       column_note = ${nullable(columnNote)}, column_note_at = ${columnNote ? (columnNote === found.columnNote ? "column_note_at" : quote(at)) : "null"},
       ${moved ? `column_id = ${quote(row.columnId)}, column_at = ${quote(at)}, live_json = case when json_extract(live_json, '$.state') = 'background-stopped' then null else live_json end,` : ""}
-      ${moved || claimed ? `column_seq = ${TASK_SEQ_SQL},` : ""} ${owned ? `moved_by = ${quote(by)},` : ""}
+      ${moved || claimed ? `column_seq = ${TASK_SEQ_SQL},` : ""} ${owned ? `moved_by = ${quote(by)}, moved_in = ${nullable(moverChat(actor))},` : ""}
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(by)},
       last_request = ${quote(request)}, change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)};
       ${moved || claimed ? `insert or replace into hub_task_move_tells(task_id, version, request, told) select id, version, last_request, 0 from hub_tasks

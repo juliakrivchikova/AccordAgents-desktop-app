@@ -19,7 +19,9 @@ const ALLOWED = new Map([
   ["src/main/services/machineInstaller/sshTransport.ts", "the one-time move (2.9)"],
   ["src/main/services/cloudRunAws/access/sshExec.ts", "the one-time move's cleanup of this computer's key (2.9)"],
   // A copy inside one machine (its open root onto its own encrypted disk, agreement on disk encryption §5): no other device is reached.
-  ["src/machine/diskEncryption.ts", "a local copy on the machine itself"]
+  ["src/machine/diskEncryption.ts", "a local copy on the machine itself"],
+  // `ssh -G` prints this computer's own ssh config (which host a git remote's alias means) and connects nowhere.
+  ["src/main/services/github/pullRequests.ts", "reads the local ssh config for a git remote's alias"]
 ]);
 
 const TOOLS = "ssh|rsync|scp|sftp|ssh-keygen";

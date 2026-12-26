@@ -36,7 +36,7 @@ import { registerIpc } from "./ipc/registerIpc";
 import { machineListResult } from "./machineRequests";
 import { removeRelayEra } from "./machines";
 import { forgetRuntimeOnServer, putRuntimeOnce, shippedRuntime } from "./machineInvites";
-import { broadcastScripts } from "./scheduledScripts";
+import { broadcastScripts, machineChatScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
 import { installMediaPermissionGate } from "./speech";
 import { USAGE_DAILY_CHECK_MS, USAGE_SNAPSHOT_CHECK_MS } from "./usageSignals";
@@ -195,7 +195,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     // A scheduled script wakes members by writing into a chat: with the server
     // being updated first, it starts once the chats go through the server.
     const startScripts = (): void => {
-      void desktopApp.scriptService.start().catch((error) => {
+      void desktopApp.scriptService.start().then(() => desktopApp.scriptMoves.start()).catch((error) => {
         void desktopApp.debugLogService.write("scripts.start.error", { message: error instanceof Error ? error.message : String(error) });
       });
     };
@@ -234,6 +234,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // A member on a machine saves into Settings → Environment, kept here.
         saveMemberEnvironment: (name, value, replace) => saveMemberEnvironment(desktopApp, name, value, replace),
         memberEnvironmentState: (name) => memberEnvironmentState(desktopApp, name),
+        // One there works with its chat's scheduled tasks on the other computers.
+        chatScripts: (machineId, conversationId, operation) => machineChatScripts(desktopApp, machineId, conversationId, operation),
         // Each machine's settings go to the User's server, sealed for it alone.
         publishSettings: async (machineId, sealed, bodies) => {
           const client = desktopApp.hubClient;
@@ -375,6 +377,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         if (key === scriptHostsKey) return;
         scriptHostsKey = key;
         broadcastScripts(desktopApp);
+        void desktopApp.scriptMoves.check();
       });
       desktopApp.machineLinkService.onScriptsChanged((machineId) => broadcastScripts(desktopApp, [machineId]));
       // A restarted runtime greets again with a new instance; until then its

@@ -15,6 +15,7 @@ import {
   APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
 } from "./appMcpToolContracts/toolNames";
 import { taskBlockOf } from "./taskCards";
+import { requestsLeftQueue } from "./waitingMessages";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatProviderKind } from "./types";
 
 /** The ordinary member's role: the sessions view names no role for it. */
@@ -681,20 +682,25 @@ export interface SessionsMemberTask {
   item: ChatParticipantRequestItem;
 }
 
-/** Each member's latest task: the newest request item that names it. */
+/** Each member's latest task: the newest request item that names it. One it
+ *  was never given (taken back, withdrawn) says nothing of the member while it
+ *  has another: its row stood "Stopped" after a × on a request that waited. */
 export function latestTaskByMember(messages: readonly ChatMessage[]): Map<string, SessionsMemberTask> {
-  const tasks = new Map<string, SessionsMemberTask>();
+  const given = new Map<string, SessionsMemberTask>();
+  const left = new Map<string, SessionsMemberTask>();
+  const leftQueue = new Map<string, ReadonlySet<string>>();
   for (const message of messages) {
     const batch = message.metadata?.participantRequest;
     if (!batch) continue;
     for (const item of batch.items) {
-      const current = tasks.get(item.targetParticipantId);
-      if (!current || current.item.createdAt <= item.createdAt) {
-        tasks.set(item.targetParticipantId, { messageId: message.id, batch, item });
-      }
+      const id = item.targetParticipantId;
+      if (!leftQueue.has(id)) leftQueue.set(id, requestsLeftQueue(messages, id));
+      const tasks = leftQueue.get(id)!.has(message.id) ? left : given;
+      const current = tasks.get(id);
+      if (!current || current.item.createdAt <= item.createdAt) tasks.set(id, { messageId: message.id, batch, item });
     }
   }
-  return tasks;
+  return new Map([...left, ...given]);
 }
 
 /** The task each member is named by (sessionsMemberTitle), as T3 Code

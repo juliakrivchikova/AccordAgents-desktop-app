@@ -10,6 +10,7 @@ import { historyMarkdown } from "./chat/store/historyText";
 import { selectedSkillInstructions, skillMentionsPromptSection } from "./chat/turns/promptSections";
 import { GENERIC_ROLE, NOW, ROLE, chatConversation, chatMessage, chatParticipant, chatSession, clone, skillMention, testService, waitFor, writeSkill } from "./chat/test/userSkillsFixtures";
 import { UserSkillsService } from "./userSkills";
+import { withoutSentTimes } from "./chat/test/sentTimes";
 const WORKFLOW_MANAGER_ROLE: ChatRoleConfig = {
   id: "workflow-manager",
   label: "Workflow Manager",
@@ -55,7 +56,7 @@ test("skill-only send stores explicit content and keeps skill metadata path/cont
       conversation,
       userSkills,
       run: async (runParticipant, prompt) => {
-        capturedPrompt = prompt;
+        capturedPrompt = withoutSentTimes(prompt);
         return {
           participant: runParticipant,
           ok: true,
@@ -200,7 +201,7 @@ test("inline selected skill text is preserved in storage and prompt", async () =
       conversation,
       userSkills,
       run: async (runParticipant, prompt) => {
-        capturedPrompt = prompt;
+        capturedPrompt = withoutSentTimes(prompt);
         return {
           participant: runParticipant,
           ok: true,
@@ -466,10 +467,10 @@ test("a skill message is User's text and its selected skill, with no request lin
     options
   ).prompt as string;
 
-  const skillPrompt = build(skillMessage, false);
+  const skillPrompt = withoutSentTimes(build(skillMessage, false));
   assert.match(skillPrompt, /^@admin \/qa\n\n<<<APP ([0-9a-f]{8})>>>\nSelected skill: [^\n]*\n<<<END APP \1>>>$/, "her words outside, the app's note in its block");
   assert.doesNotMatch(skillPrompt, /Current request/);
-  assert.equal(build(normalMessage, false), "@admin hello");
+  assert.equal(withoutSentTimes(build(normalMessage, false)), "@admin hello");
   assert.doesNotMatch(build(skillMessage, true), /Current request/);
 });
 

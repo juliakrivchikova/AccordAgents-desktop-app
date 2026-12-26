@@ -23,7 +23,7 @@ export function ChatMessageContent({ props, d }: {
     livePlan, finishedPlan, interimPosts, allImageAttachments, activityEvents, placedActivityEvents, liveActivityEvents,
     placedStreamedActivityEvents,
     processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsTurn,
-    continued, sessions
+    continued, sessions, handledMemberIds
   } = d;
   const machineWait = machineWaitOf(message, d);
   const runningTasks = useMemo(
@@ -40,6 +40,7 @@ export function ChatMessageContent({ props, d }: {
             {isStreaming && sessions ? (
               <ChatSessionsRunningReply
                 since={queuedBehind ? undefined : streamingStartedAt}
+                handledMemberIds={handledMemberIds}
                 content={liveSplit ? liveSplit.turn : streamedContent}
                 activityEvents={liveActivityEvents}
                 statusLabel={repliedRows && streamedContent?.trim() ? undefined : streamedRemoteRunStatus?.label}

@@ -241,11 +241,11 @@ test("the chat list ranks a chat by its last message, as the computer reads it, 
     // A post mid-turn; a reply that never ended a turn counts when written.
     posted: [hers("u", 10), member("post", 20), member("r", 12, { status: "pending", content: "" })],
     // Lines that are not messages to her: a hidden one, a system line, a
-    // script's post, a placeholder of the server's.
+    // script's post, a placeholder of the server's, a turn with nothing new.
     quiet: [hers("u", 10), member("hidden", 50, { metadata: { hiddenFromTimeline: true } }),
       { id: "sys", role: "system", content: "Warning.", status: "done", createdAt: at(60) },
       { id: "script", role: "script", content: "Tick.", status: "done", createdAt: at(70) },
-      member("placeholder", 80, { metadata: { serverPlaceholder: true } })],
+      member("placeholder", 80, { metadata: { serverPlaceholder: true } }), member("silent", 90, { content: "", metadata: { nothingNew: true } })],
     empty: [],
     // Members talking among themselves after her message: more hidden lines
     // than the list reads messages.

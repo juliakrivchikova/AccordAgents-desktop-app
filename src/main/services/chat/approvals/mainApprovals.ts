@@ -269,6 +269,7 @@ export class MainApprovals {
         parentMessageId: request.id,
         chatThreadRootId: participantRequestVisibleRootId(conversation.messages, request),
         sourceMessageId: request.id,
+        fromMemberIds: [approval.requesterParticipantId],
         approvalWake: { approvalId, participantId: approval.requesterParticipantId }
       });
       conversation.messages.push(line);

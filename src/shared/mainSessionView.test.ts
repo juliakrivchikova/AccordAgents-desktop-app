@@ -684,6 +684,8 @@ test("only the task a member was started with opens its session; a request taken
   const session = memberSessionMessages(messages, "p-drew", buildSessionsViewIndex(messages, "p-main"));
   assert.deepEqual(session.map((entry) => [entry.id, isOpeningTask(entry, session, true), isOpeningTask(entry, session, false)]),
     [["task", true, false], ["later", false, false], ["delegated", true, true]]);
+  const latest = (ids: string[]) => latestTaskByMember(messages.filter((entry) => ids.includes(entry.id))).get("p-drew")?.messageId;
+  assert.deepEqual([latest(["later", "gone", "mark"]), latest(["gone", "mark"])], ["later", "gone"], "nor does it set the state of the member's row, unless it was its only one");
 });
 
 test("the member-added card of the main session's delegation is not shown; cards that need the User stay", () => {

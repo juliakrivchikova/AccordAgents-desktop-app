@@ -1,4 +1,5 @@
 import type { Chat } from "../protocol/chats";
+import type { TimelineEvent } from "../protocol/timeline";
 import { list, name } from "../protocol/read";
 import { readMeta, writeMeta, type Database } from "../storage/database";
 import type { LocalStore } from "../storage/local";
@@ -66,14 +67,15 @@ export const createUnread = (deps: UnreadDeps): Unread => {
 /**
  * The chats with something new since the list before: a newer last message, or
  * the end of a turn whose answer stands where the turn began, above newer
- * messages. One she started here is no news to her until something not hers
- * is in it.
+ * messages. In a chat with a main session, only what that one tells her: its
+ * other members' answers, and a turn that ended with nothing new, are none.
+ * One she started here is no news to her until something not hers is in it.
  */
 export const movedSince = (previous: readonly Chat[], next: readonly Chat[], startedHere: (conversationId: string) => boolean): string[] => {
   const before = new Map(previous.map((chat) => [chat.id, chat]));
   return next.filter((chat) => {
     const seen = before.get(chat.id);
-    if (!seen || (lastMovedAt(chat) <= lastMovedAt(seen) && !hasTurnEnded(seen, chat))) return false;
+    if (!seen || (lastNewsAt(chat) <= lastNewsAt(seen) && !hasTurnEnded(seen, chat))) return false;
     const onlyHers = !chat.running && !chat.waitingChoice && (!chat.who || chat.who === "you:");
     return !(onlyHers && startedHere(chat.id));
   }).map((chat) => chat.id);
@@ -81,8 +83,11 @@ export const movedSince = (previous: readonly Chat[], next: readonly Chat[], sta
 
 const hasTurnEnded = (before: Chat, now: Chat): boolean => {
   const running = new Set(now.activity?.filter(isRunning).map((event) => event.id));
-  return now.updatedAt > before.updatedAt && (before.activity ?? []).some((event) => isRunning(event) && !event.queued && !running.has(event.id));
+  const isHers = (event: TimelineEvent): boolean => !now.newsAt || (event.participantId === now.mainSessionParticipantId && !now.endedSilently?.includes(event.id));
+  return now.updatedAt > before.updatedAt && (before.activity ?? []).some((event) => isRunning(event) && !event.queued && !running.has(event.id) && isHers(event));
 };
 
 /** A server from before 1.11.23 names no last message: its `updatedAt` moves with everything. */
 export const lastMovedAt = (chat: Chat): string => chat.lastMessageAt ?? chat.updatedAt;
+
+const lastNewsAt = (chat: Chat): string => chat.newsAt ?? lastMovedAt(chat);

@@ -1,7 +1,7 @@
 import { open as openFile } from "node:fs/promises";
 import { isKnownBinaryChatAttachment } from "../../../../shared/chatAttachments";
 import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
-import type { AgentHealth, ChatAttachment, ChatParticipant, ChatParticipantActivitySnapshot, ChatProviderKind, Conversation } from "../../../../shared/types";
+import type { AgentHealth, ChatAttachment, ChatParticipant, ChatProviderKind, Conversation } from "../../../../shared/types";
 import { reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
@@ -21,6 +21,7 @@ import { CHAT_ADMINISTRATOR_ROLE_ID, CHAT_CONTEXT_READ_DEFAULT_LIMIT } from "../
 import { chatParticipants, isUserOnlyMessage, messageAuthor, normalizeBehaviorRuleIds, roleLabelForParticipant } from "../members/identity";
 import { rosterParticipantSummary, rosterParticipantWithoutRoles } from "../members/rosterRequests";
 import { chatMessageForTool, historyFilePaths } from "../store/historyText";
+import { activityAnswer, type ChatParticipantActivityAnswer } from "./activityAnswer";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
 import { normalizeChatMessageReadRequest } from "./toolInputs";
 import { chatMessagesAround, chatMessagesPage, readFilters } from "./chatMessageWindow";
@@ -175,13 +176,10 @@ export class ChatReadTools {
     };
   }
 
-  async describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivitySnapshot> {
+  async describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivityAnswer> {
     const { conversation } = await this.requesterChat(actor);
-    const snapshot = buildChatParticipantActivitySnapshot(conversation, undefined, new Map(Object.entries(this.chat.backgroundTasks.backgroundTasksForConversation(conversation.id))));
-    // Only the members asked about (the main session looks at one before it
-    // gives it more work): the chat's counts stay the whole chat's.
-    const named = activityHandles(rawRequest);
-    return named ? { ...snapshot, participants: snapshot.participants.filter((entry) => named.has(entry.handle.toLowerCase())) } : snapshot;
+    const background = new Map(Object.entries(this.chat.backgroundTasks.backgroundTasksForConversation(conversation.id)));
+    return activityAnswer(buildChatParticipantActivitySnapshot(conversation, undefined, background), rawRequest);
   }
 
   async readChatMessagesForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -382,13 +380,4 @@ async function readFilePrefix(filePath: string, maxBytes: number): Promise<Buffe
   } finally {
     await handle.close();
   }
-}
-
-/** The handles an activity request names (`participants`), lowercased
- *  without @; undefined for every member. */
-function activityHandles(value: unknown): Set<string> | undefined {
-  const list = value && typeof value === "object" && !Array.isArray(value) ? (value as { participants?: unknown }).participants : undefined;
-  if (!Array.isArray(list)) return undefined;
-  const handles = list.filter((item): item is string => typeof item === "string").map((item) => item.trim().replace(/^@/, "").toLowerCase()).filter(Boolean);
-  return handles.length > 0 ? new Set(handles) : undefined;
 }

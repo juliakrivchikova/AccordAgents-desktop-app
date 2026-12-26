@@ -69,7 +69,8 @@ test("a script approval stays pending until its keys exist, approves once, and a
     rejectPending: async () => { calls.push("reject"); },
     dropReplacedProposal: async () => undefined,
     setEnabled: async () => undefined,
-    listForAgent: async () => [],
+    listForAgent: async () => ({ scripts: [] }),
+    isOn: async () => undefined,
     runs: async () => []
   });
   const actor = { conversationId: conversation.id, participantId: claude.id, roleConfigId: claude.roleConfigId, roleConfigVersion: 1, capabilities: [] };
@@ -138,7 +139,8 @@ test("while the User's switch is on, a member whose mode runs commands without a
       dropReplacedProposal: async (request) => { calls.push(`drop ${request.op}`); },
       setEnabled: async (_id, enabled) => { calls.push(enabled ? "switch on" : "switch off"); },
       // The task as it stands before the change, when the test says.
-      listForAgent: async () => wasOn === undefined ? [] : [{ scriptId: "script-0000-test", enabled: wasOn }],
+      isOn: async () => wasOn,
+      listForAgent: async () => ({ scripts: [] }),
       runs: async () => []
     });
     if (failing === "save") chatParts(service).store.saveConversation = () => { throw new Error("Could not save."); };

@@ -15,13 +15,10 @@ import { turnShown } from "../runs/runOwnerRecords";
 import { chainParticipantTurn, offersPromptSuggestionAfter, waitForParticipantTurnReservation } from "./turnOrder";
 import type { MessageWriteGate } from "./types";
 import { mayWaitAsRequest, noteRequestTakenBack, showWaitingRequest } from "./waitingRequests";
-import { goOnTurn, ownCompaction, setOf, wentIntoRunningTurn, type CombinedReply, type HeldTurn, type TurnPriority } from "./heldTurn";
+import { goOnTurn, ownCompaction, setOf, wentIntoRunningTurn, CombinedTurnStopped, type CombinedReply, type HeldTurn, type TurnPriority } from "./heldTurn";
+import { earlierRequests, inSendOrder, isUrgent, otherPosts, requestItemFor, requestsBehind, turnWaitsOnCard, type HeldRun } from "./sentTogether";
 import type { ChatPromptContextScope, ParticipantTurnReservation, ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
-
-/** At most this many requests go out in one turn. */
-const COMBINED_REQUESTS_MAX = 8;
-
 
 /** How a member's turn runs (runParticipantTurnSerialized). */
 interface SerializedTurnOptions {
@@ -55,17 +52,12 @@ interface SerializedTurnOptions {
   /** The requests that go out with this turn's trigger, taken here or by the
    *  device that asked for this turn. */
   combinedTriggers?: ChatMessage[];
+  /** It has its place among the member's turns here (heldRuns). */
+  onPlaced?: () => void;
 }
 
 /** A request taken into another's turn that did not answer it. */
 class NotAnsweredTogether extends Error {}
-
-/** A request taken into another's turn that the User stopped before the
- *  member started: it ends stopped with it, as a Stop of that reply ends
- *  every request it answers. */
-export class CombinedTurnStopped extends Error {
-  constructor() { super("Chat run cancelled."); }
-}
 
 /** The reply of the turn a request went out with, or a Stop of its own run first. */
 async function abortableReply(reply: Promise<CombinedReply>, signal: AbortSignal): Promise<CombinedReply> {
@@ -97,11 +89,8 @@ export class TurnQueue {
   /** Runs of requests taken into another request's turn, until they end:
    *  a Stop of one ends only its request (isJoinedRun). */
   private readonly joinedRuns = new Set<string>();
-  /** Each member turn's place, by its run, while it waits or runs here
-   *  (joinRunningTurn). `sendable`: the User's message or a scheduled task's
-   *  post, which her composer's send-now sends. `takeable`: one she can take
-   *  back while it waits (canLeaveQueue, waitsForPlace). */
-  private readonly heldRuns = new Map<string, { held: HeldTurn; conversationId: string; participantId: string; sendable: boolean; takeable: boolean; trigger: ChatMessage }>();
+  /** Each member turn's place, by its run, while it waits or runs here (joinRunningTurn). */
+  private readonly heldRuns = new Map<string, HeldRun>();
 
   /** Answers to cards that block a task: into the running turn, or after it. */
   readonly cardAnswers = new CardAnswerTurns((conversationId, participantId) => this.runningTurnRunIds(conversationId, participantId));
@@ -109,7 +98,7 @@ export class TurnQueue {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "delegation" | "host" | "memberSessions" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "queueEdits" | "questionMessages"
+      | "activeRuns" | "delegation" | "host" | "memberSessions" | "participantBatch" | "participantTurn" | "pendingReplies" | "promptContext" | "promptSuggestions" | "queueEdits" | "questionMessages"
       | "remoteTurns" | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns" | "store"
     >
   ) {}
@@ -131,7 +120,8 @@ export class TurnQueue {
       // ended before it ran, or the member's device did not take it in): it
       // runs on its own, as it would have, in the place it had (right after
       // that turn, before what was asked of the member since).
-      const { combine: _combine, turnReservation: _reservation, ...own } = options;
+      // The bubble that showed it waiting went as it was taken in: it gets one of its own.
+      const { combine: _combine, turnReservation: _reservation, existingPendingMessage: _waiting, ...own } = options;
       return this.runTurnSerialized(conversation, participant, triggerMessage, runId, signal, progress, {
         ...own,
         turnReservation: this.reserveParticipantTurn(conversation.id, participant.id, "exclusive", { priority: "next" })
@@ -163,12 +153,15 @@ export class TurnQueue {
     if (held) {
       this.heldRuns.set(runId, {
         held, conversationId: conversation.id, participantId: participant.id, sendable: triggerMessage.role === "user" || isPostFromOutside(triggerMessage),
-        takeable: canLeaveQueue(triggerMessage, participant.id), trigger: triggerMessage
+        takeable: canLeaveQueue(triggerMessage, participant.id), trigger: triggerMessage,
+        // Asked here, or of this member by a device that runs its requester.
+        goesAlong: Boolean(options.combine || (options.existingPendingMessage && requestItemFor(triggerMessage, participant.id)))
       });
     }
     // A request says that it waits, as the reply her message has from the start does.
     const isRequest = !options.existingPendingMessage && mayWaitAsRequest(triggerMessage, participant, options.continuation);
     const waitShown = isRequest && reservation.queued ? showWaitingRequest(this.chat, conversation, participant.id, triggerMessage.id, runId).catch(() => undefined) : undefined;
+    options.onPlaced?.();
     // The requests that go out with this one, and the end of this turn for
     // them (its reply, or none when it did not run).
     let combinedTriggers = options.combinedTriggers ?? [];
@@ -194,8 +187,33 @@ export class TurnQueue {
     let turnController: { signal: AbortSignal; cleanup: () => void } | undefined;
     // Whether the turn this run took on the server was ended there.
     let serverTurnEnded = false;
+    // Stopped with the turn it went out in.
+    let stoppedWithOther = false;
     let runningHere = false;
     let placedGate: MessageWriteGate | undefined;
+    // It went out with another message to the member: that turn's reply
+    // answers it. Its place is given up now (what waits behind it still
+    // waits for that turn).
+    const replyOfOther = async (combinedInto: Promise<CombinedReply>, signal: AbortSignal): Promise<ChatMessage[]> => {
+      reservation.release();
+      for (const gate of [placedGate, options.writeGate]) gate?.markWritten();
+      this.runningTurnRuns.get(runKey)?.delete(runId);
+      if (options.existingPendingMessage) await this.chat.pendingReplies.dropWaitingBubble(conversation, options.existingPendingMessage.id);
+      const messages = await abortableReply(combinedInto, signal);
+      if (messages === "stopped") {
+        stoppedWithOther = true;
+        throw new CombinedTurnStopped();
+      }
+      if (!messages[0]?.metadata?.combinedRequestMessageIds?.includes(triggerMessage.id)) {
+        // It runs on its own: a run of the member like any other, in the
+        // turn it took on the server.
+        this.joinedRuns.delete(runId);
+        serverTurnEnded = true;
+        throw new NotAnsweredTogether();
+      }
+      this.answeredTogether.add(runId);
+      return messages;
+    };
     try {
       turnController = this.chat.participantBatch.ensureChatTurnController(conversation, participant, runId, signal);
       // She wrote to a member whose question waits for her: the question is
@@ -227,21 +245,7 @@ export class TurnQueue {
       const joins = delivery === "live" || held?.joinNow === true;
       const requestId = delivery === "live" && !taskNotice ? triggerMessage.id : undefined;
       const combinedInto = this.combinedInto(reservation);
-      if (combinedInto) {
-        // It went out with the request before it: that turn's reply answers
-        // it. Its place is given up now (what waits behind it still waits
-        // for that turn).
-        reservation.release();
-        const messages = await abortableReply(combinedInto, turnController.signal);
-        if (messages === "stopped") throw new CombinedTurnStopped();
-        if (!messages[0]?.metadata?.combinedRequestMessageIds?.includes(triggerMessage.id)) {
-          // It runs on its own: a run of the member like any other.
-          this.joinedRuns.delete(runId);
-          throw new NotAnsweredTogether();
-        }
-        this.answeredTogether.add(runId);
-        return messages;
-      }
+      if (combinedInto) return await replyOfOther(combinedInto, turnController.signal);
       // Capture the running turns again when the message reaches the CLI.
       if (reservation.behindMemberTurn || held?.joinNow || delivery === "live") {
         for (const id of this.runningTurnRunIds(conversation.id, participant.id)) {
@@ -276,10 +280,20 @@ export class TurnQueue {
         }
         options = { ...options, writeGate: placedGate };
       }
-      if (options.combine && !options.combinedTriggers) {
-        const result = new Promise<CombinedReply>((resolve) => { settleCombined = resolve; });
-        combinedTriggers = this.takeCombinableTurns(reservation, conversation.id, participant.id, result, options.combine.maxChars);
-        if (combinedTriggers.length === 0) settleCombined = undefined;
+      // The posts that piled up while this device was off go out in one turn: the first waits until each has its place.
+      const placed = triggerMessage.role === "script" && !held?.combinedInto ? this.chat.serverTurns.turnsOfMemberPlaced(conversation.id, participant.id) : undefined;
+      if (placed) await abortableWait(placed, turnController.signal);
+      // Another post took it along while it waited to be let into the CLI.
+      const takenMeanwhile = this.combinedInto(reservation);
+      if (takenMeanwhile) return await replyOfOther(takenMeanwhile, turnController.signal);
+      if (held) held.letGo = true;
+      const together = new Promise<CombinedReply>((resolve) => { settleCombined = resolve; });
+      if (triggerMessage.role === "script" && this.chat.host.runsHere(participant)) {
+        combinedTriggers = inSendOrder(this.takeRuns(otherPosts(triggerMessage, participant.id, this.heldRuns, conversation.id), together));
+      } else if (isUrgent(triggerMessage, participant.id) && delivery && !taskNotice) {
+        combinedTriggers = inSendOrder([...combinedTriggers, ...this.takeRuns(earlierRequests(triggerMessage, participant.id, this.heldRuns, conversation.id), together)]);
+      } else if (options.combine && !options.combinedTriggers) {
+        combinedTriggers = this.takeCombinableTurns(reservation, conversation.id, participant.id, together, options.combine.maxChars);
       }
       // The member's settings as they are when its turn starts, not when the
       // turn was asked for: a continuation waits for other members' turns,
@@ -331,6 +345,8 @@ export class TurnQueue {
           ...(combinedTriggers.length > 0 ? { combinedTriggerIds: combinedTriggers.map((message) => message.id) } : {})
         });
         this.chat.serverTurns.serverTurnOpens.delete(runId);
+        // Its device gave it to the member with an urgent request made after it.
+        if (messages[0]?.metadata?.combinedRequestMessageIds?.includes(triggerMessage.id)) this.answeredTogether.add(runId);
       } else {
         let outcome: "done" | "error" | "stopped" = "error";
         try {
@@ -390,9 +406,11 @@ export class TurnQueue {
     } finally {
       // The requests that went out with it get its reply; stopped by the
       // User before it gave one, they end stopped with it; otherwise (it did
-      // not run) they run on their own.
+      // not run, or she took it alone back while it waited in the member's
+      // CLI) they run on their own.
       const stoppedByUser = Boolean(turnController?.signal.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId);
-      settleCombined?.(stoppedByUser && !answered?.length ? "stopped" : answered ?? []);
+      const takenBack = this.chat.activeRuns.takenBackRunIds.has(runId) || (!answered?.length && this.chat.serverTurns.stoppedElsewhere(runId) === "message");
+      settleCombined?.(takenBack ? [] : stoppedByUser && !answered?.length ? "stopped" : answered ?? []);
       this.chat.memberSessions.turnEnded(conversation.id, participant.id, runId); // before the next message is let through
       placedGate?.markWritten();
       if (runningHere) {
@@ -410,7 +428,10 @@ export class TurnQueue {
       // Taken on the server before it waited its turn here (a send takes it
       // first), and stopped or failed before it ran: ended there too, never
       // left taken with every device showing it busy.
-      if (!serverTurnEnded) await this.endServerTurnNotRun(runId, stopped ? (isRequestWithdrawal(signal?.reason) ? "withdrawn" : "stopped") : "error");
+      if (!serverTurnEnded) {
+        await this.endServerTurnNotRun(runId, this.answeredTogether.has(runId) ? "done" : stopped ? (isRequestWithdrawal(signal?.reason) ? "withdrawn" : "stopped")
+          : stoppedWithOther ? "stopped" : "error");
+      }
       this.chat.delegation.liveTurnSegments.delete(liveTurnKey);
       this.chat.requesterResumes.resumeDelegationsOfEndedTurn(liveTurnKey);
     }
@@ -418,7 +439,7 @@ export class TurnQueue {
 
   /** `withdrawn`: its requester withdrew the request while it waited here
    *  (ServerTurns.withdrawTakenTurn). */
-  private async endServerTurnNotRun(runId: string, outcome: "stopped" | "withdrawn" | "error"): Promise<void> {
+  private async endServerTurnNotRun(runId: string, outcome: "done" | "stopped" | "withdrawn" | "error"): Promise<void> {
     const opening = this.chat.serverTurns.serverTurnOpens.get(runId);
     if (!opening) return;
     const opened = await opening.catch(() => undefined);
@@ -811,32 +832,33 @@ export class TurnQueue {
   }
 
   /** The requests waiting right behind a request whose turn begins, taken
-   *  into it in the order they were made: up to the first turn that is not
-   *  such a request (the User's message, a resume, an operation), none into
-   *  one she sent now (it alone goes into the member's running turn), at most
-   *  COMBINED_REQUESTS_MAX, and only while all their text stays within
-   *  `maxChars` (one request's limit: Antigravity gets its prompt as an
-   *  argument). Each taken turn's wait ends; its reply is `result`'s. */
+   *  into it in the order they were made (requestsBehind), none into one she
+   *  sent now: it alone goes into the member's running turn. Each taken
+   *  turn's wait ends; its reply is `result`'s. */
   takeCombinableTurns(reservation: ParticipantTurnReservation, conversationId: string, participantId: string, result: Promise<CombinedReply>, maxChars: number): ChatMessage[] {
     const lead = this.heldOf.get(reservation);
     if (!lead?.combinable || lead.joinNow) return [];
     const key = `${conversationId}:${participantId}`;
-    const taken: HeldTurn[] = [];
-    let chars = lead.combinable.chars;
-    for (const turn of this.pendingTurns.get(key) ?? []) {
-      if (turn === lead) continue;
-      if (!turn.combinable || turn.combinedInto || turn.running || turn.joinNow || taken.length + 1 >= COMBINED_REQUESTS_MAX) break;
-      if (chars + turn.combinable.chars > maxChars) break;
-      chars += turn.combinable.chars;
-      taken.push(turn);
-    }
-    for (const turn of taken) {
-      turn.combinedInto = result;
-      this.joinedRuns.add(turn.combinable!.runId);
-      for (const map of [this.pendingTurns, this.readyTurns]) map.get(key)?.delete(turn);
-      turn.wake?.();
-    }
-    return taken.map((turn) => turn.combinable!.trigger);
+    return requestsBehind(lead, this.pendingTurns.get(key) ?? [], maxChars).map((turn) => {
+      this.takeInto(key, turn, turn.combinable!.runId, result);
+      return turn.combinable!.trigger;
+    });
+  }
+
+  /** What a message takes along as its turn begins (earlierRequests,
+   *  otherPosts), taken as takeCombinableTurns takes them. */
+  private takeRuns(runs: Array<[string, HeldRun]>, result: Promise<CombinedReply>): ChatMessage[] {
+    return runs.map(([runId, run]) => {
+      this.takeInto(`${run.conversationId}:${run.participantId}`, run.held, runId, result);
+      return run.trigger;
+    });
+  }
+
+  private takeInto(key: string, turn: HeldTurn, runId: string, result: Promise<CombinedReply>): void {
+    turn.combinedInto = result;
+    this.joinedRuns.add(runId);
+    for (const map of [this.pendingTurns, this.readyTurns]) map.get(key)?.delete(turn);
+    turn.wake?.();
   }
 
   /** The reply of the turn this one was taken into, if it was. */
@@ -853,7 +875,9 @@ export class TurnQueue {
    *  a turn delivered now goes before the waiting ones (deliveryPriority).
    *  `sentNow`: into the member's running turn, if one runs here (CardAnswerTurns.joins). */
   reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage, sentNow = false): ParticipantTurnReservation {
-    const mode = this.cardAnswers.mode(conversation, participant, triggerMessage);
+    // A post for a member elsewhere waits, joins and goes out with others where the member runs: asked of its device at once.
+    const mode = isPostFromOutside(triggerMessage) && !this.chat.host.runsHere(participant) ? "shared"
+      : this.cardAnswers.mode(conversation, participant, triggerMessage);
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
     // A comment under a task goes into a Claude Code member's running turn
     // without being a request delivered now: nothing is cut or answered for
@@ -871,8 +895,8 @@ export class TurnQueue {
       ...((priority === "live" || priority === "next") && !taskNotice ? { deliveredNow: true } : {}),
       ...(triggerMessage.role === "user" ? { byUser: true } : {}),
       // A post joins the turn that runs where the member runs; its device decides for a member elsewhere.
-      ...(sentNow && mode === "exclusive" && this.chat.host.runsHere(participant) && this.memberTurnRuns(`${conversation.id}:${participant.id}`)
-        ? { joinNow: true } : {}),
+      ...(sentNow && mode === "exclusive" && this.chat.host.runsHere(participant) && this.memberTurnRuns(`${conversation.id}:${participant.id}`) &&
+        !turnWaitsOnCard(conversation, participant.id, this.runningTurnRunIds(conversation.id, participant.id)) ? { joinNow: true } : {}),
       // A native goal runs in a process of its own: a message delivered now
       // waits for it.
       ...(triggerMessage.metadata?.nativeCommand?.name === "goal" ? { operation: true } : {})

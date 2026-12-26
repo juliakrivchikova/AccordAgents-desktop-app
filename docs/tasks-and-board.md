@@ -14,7 +14,14 @@ machines and members reach them through it; nothing keeps a copy.
 - `src/hub/hubTaskComments.ts` — comments under a task and the members
   that follow it (subscribers), and the notices the server writes into
   members' chats for them (`HubOps.writeServerNotice`).
-- `src/main/services/taskTools.ts` — members' `app_tasks_*` tools.
+- `src/main/services/taskTools.ts` — members' `app_tasks_*` tools. Their
+  answers are short (the User, 2026-12-26: an edit gave the whole task back
+  each time): a create or a change answers with the task's version and column
+  (a member's own part's too, the checklist when it added items); one refused
+  because somebody else changed the task gives the task as it stands. A list
+  has no links; a read gives the history only with `history: true`. A task, a
+  comment or a follower of another chat carries that chat's `chatId`, what
+  `app_chat_message_member` writes to it by.
 - `src/hub/taskPlans.ts` — a member's own plan of steps (`app_tasks_plan`)
   and how it shares a task or a part with its CLI's list (Plans, below).
 - `src/main/services/chat/tasks/chatTasks.ts` — the task a delegation makes or

@@ -119,7 +119,8 @@ test("a member the main session made proposes a scheduled task on the normal car
     rejectPending: async () => { calls.push("reject"); },
     dropReplacedProposal: async () => undefined,
     setEnabled: async () => undefined,
-    listForAgent: async () => [],
+    listForAgent: async () => ({ scripts: [] }),
+    isOn: async () => undefined,
     runs: async () => []
   } as any);
   const result = await service.scriptToolFromApp(childActor([], { participantId: childId }), "app_scripts_request_change", { op: "create" });

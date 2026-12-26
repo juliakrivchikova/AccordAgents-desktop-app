@@ -6,6 +6,7 @@ import { MEMORY_TOOLS } from "../../shared/appMcpToolContracts/memoryTools";
 import { APP_MEMORY_SEARCH_TOOL, APP_MEMORY_WRITE_TOOL } from "../../shared/appMcpToolContracts/toolNames";
 import type { ChatBehaviorRuleConfig, ChatMessage, Conversation } from "../../shared/types";
 import { chatConversation, chatParticipant, NOW, ROLE, testService, waitFor } from "./chat/test/permissionFixtures";
+import { withoutSentTimes } from "./chat/test/sentTimes";
 
 test("reported provider session id is persisted even if the first turn fails", async () => {
   const runs: Array<{ options: any }> = [];
@@ -190,13 +191,13 @@ test("behavior rules live in the session's instructions, said once: a resumed tu
 
   // A resumed turn: User's words only.
   const resumed = chatParts(service).turnPrompt.buildPromptParts(conversation, participant, session, triggerMessage, "/tmp/workspace", false, { includeRoleInstructions: false, ...access });
-  assert.equal(resumed.prompt, triggerMessage.content);
+  assert.equal(withoutSentTimes(resumed.prompt), triggerMessage.content);
   assert.doesNotMatch(resumed.prompt, /Active behavior rules|## Participant Behavior Rules/);
 
   // A session that must be told them again (its role or rules changed) gets them once, in full.
   const refreshed = chatParts(service).turnPrompt.buildPromptParts(conversation, participant, session, triggerMessage, "/tmp/workspace", false, { includeRoleInstructions: true, ...access });
   assert.equal((refreshed.prompt.match(/## Participant Behavior Rules/g) ?? []).length, 1);
-  assert.ok(refreshed.prompt.endsWith(triggerMessage.content));
+  assert.ok(withoutSentTimes(refreshed.prompt).endsWith(triggerMessage.content));
   assert.ok(refreshed.sections.staticEnvelope > 0);
 });
 
@@ -210,7 +211,7 @@ test("members' memory: every member is told how to keep it, every launch's instr
   const { service, storage, tempRoot } = testService({
     conversation,
     run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options) => {
-      prompts.push(prompt);
+      prompts.push(withoutSentTimes(prompt));
       roles.push(options?.role?.instructions ?? "");
       return { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "codex-memory-session" };
     }
@@ -363,7 +364,7 @@ test("members' memory with search by meaning on an older server: the notes that 
   const { service, storage, tempRoot } = testService({
     conversation,
     run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options) => {
-      prompts.push(prompt);
+      prompts.push(withoutSentTimes(prompt));
       roles.push(options?.role?.instructions ?? "");
       return { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "codex-picks-session" };
     }
@@ -459,7 +460,7 @@ test("members' memory with search by meaning: a session starts with every note i
   const { service, storage, tempRoot } = testService({
     conversation,
     run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options) => {
-      prompts.push(prompt);
+      prompts.push(withoutSentTimes(prompt));
       roles.push(options?.role?.instructions ?? "");
       return { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "codex-full-list-session" };
     }

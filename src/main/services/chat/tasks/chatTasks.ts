@@ -331,13 +331,17 @@ export class ChatTasks {
     if (!conversation || conversation.kind !== "chat" || conversation.metadata.archived === true) return;
     const mainId = mainSessionParticipantId(conversation.metadata);
     const main = mainId ? chatParticipants(conversation).find((participant) => participant.id === mainId) : undefined;
-    if (!main || task.movedBy === `@${main.handle.toLowerCase()}`) return;
+    // A handle names a member of this chat only where the move came from it;
+    // a server that does not say so is taken at its word for the main session.
+    const movedBy = (participant: ChatParticipant) => task.movedBy === `@${participant.handle.toLowerCase()}`;
+    if (!main || (movedBy(main) && (task.movedIn ?? conversation.id) === conversation.id)) return;
+    const mover = task.movedIn === conversation.id ? chatParticipants(conversation).find(movedBy) : undefined;
     this.waking.add(key);
     const column = task.labels.column ?? "a closed column";
     const trigger = await this.chat.store.withChatMutation(conversation, async () => {
       if (conversation.messages.some((message) => message.metadata?.taskWake?.taskId === task.id && message.metadata.taskWake.columnSeq === task.columnSeq)) return undefined;
       const line = createChatMessage("system", taskWakeText(task, column), undefined, {
-        taskWake: { taskId: task.id, columnSeq: task.columnSeq, column, movedBy: task.movedBy }
+        taskWake: { taskId: task.id, columnSeq: task.columnSeq, column, movedBy: task.movedBy }, ...(mover ? { fromMemberIds: [mover.id] } : {})
       });
       conversation.messages.push(line);
       conversation.updatedAt = new Date().toISOString();
@@ -415,13 +419,15 @@ export function partsLeftInWorkNote(tasks: ReadonlyArray<Pick<TaskSummary, "id" 
 }
 
 /** What the main session reads when a task got to a blocked or done column. */
-export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy"> & Partial<Pick<TaskSummary, "columnNote" | "cards">>, column: string): string {
+export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy"> & Partial<Pick<TaskSummary, "columnNote" | "cards" | "conversationId" | "movedIn">>, column: string): string {
+  // Another chat's main session is "@main" too.
+  const mover = `${task.movedBy}${task.movedIn && task.movedIn !== task.conversationId ? " of another chat" : ""}`;
   if (task.cards?.some((card) => card.kind === "failure" && card.state === "open")) {
-    return `Task "${task.title}" (${task.id}) is now in ${column}, moved by ${task.movedBy}: User has a card with the reason and Continue. There is nothing to do, and nothing to ask her.`;
+    return `Task "${task.title}" (${task.id}) is now in ${column}, moved by ${mover}: User has a card with the reason and Continue. There is nothing to do, and nothing to ask her.`;
   }
   return [
     // The app moved it (its assignee could not): why.
-    `Task "${task.title}" is now in ${column}, moved by ${task.movedBy}${task.columnNote ? ` (${task.columnNote})` : ""}.`,
+    `Task "${task.title}" is now in ${column}, moved by ${mover}${task.columnNote ? ` (${task.columnNote})` : ""}.`,
     `Read it with app_tasks_read (taskId ${task.id}) if it changes anything for you; otherwise there is nothing to do.`
   ].join("\n");
 }

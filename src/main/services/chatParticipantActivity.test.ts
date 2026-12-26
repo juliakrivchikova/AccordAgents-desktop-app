@@ -679,7 +679,7 @@ test("app MCP dispatches participant activity as capability-free read-only JSON"
     type: "object",
     additionalProperties: false,
     properties: {
-      participants: { type: "array", items: { type: "string" }, description: "Optional: only these members (handles, with or without @)." }
+      participants: { type: "array", items: { type: "string" }, description: "Optional: only these members (handles, with or without @), with their tools." }
     }
   });
   assert.deepEqual(tool?.annotations, {

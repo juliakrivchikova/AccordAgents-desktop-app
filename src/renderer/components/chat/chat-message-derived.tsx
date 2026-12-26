@@ -154,6 +154,8 @@ export function deriveChatMessage(
   const continued = message.role === "participant" && message.status === "done" && message.metadata?.turnContinues === true;
   const delivery = messageDelivery(message);
   const sessions = props.presentation === "sessions";
+  // An answer to a member is a "Replied" row, which says to whom itself.
+  const handledMemberIds = sessions && !repliedRows ? message.metadata?.handledMemberIds : undefined;
   return {
     accordLaunch, processingTranscriptOpen, author, isStreaming, heldForUser, mainSessionHandle,
     rawDisplayContent, displayContent, streamedRemoteRunStatus, streamedContent, replied, repliedRows, liveSplit,
@@ -163,7 +165,7 @@ export function deriveChatMessage(
     processingTranscript, activityEvents, placedActivityEvents, liveActivityEvents, placedStreamedActivityEvents, processingTranscriptView, queuedBehind, stopPending, workedMs,
     showWorkedRow, showThreadActions, avatar, replyCount, replyPreviewAvatars, canCopy,
     canReact, compactContext, reactionEntries, hasProcessingTranscript, sessionsFoldView, foldSteps,
-    sessionsTurn, continued, delivery, sessions
+    sessionsTurn, continued, delivery, sessions, handledMemberIds
   };
 }
 

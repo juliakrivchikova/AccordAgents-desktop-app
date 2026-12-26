@@ -46,6 +46,8 @@ export const readChat: Reader<Chat> = shape<Chat>({
   accordClosed: list(name),
   who: name,
   lastMessageAt: moment,
+  newsAt: moment,
+  endedSilently: list(name),
   members: list(readMember),
   activity: list(readEvent),
   pendingCards: list(readCard),

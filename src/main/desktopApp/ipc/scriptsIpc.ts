@@ -18,8 +18,11 @@ export function registerScriptsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("scripts:delete-secret", (_event, request: DeleteScriptSecretRequest) =>
     desktopApp.scriptHub.deleteSecret(request.hostId, request.scriptId, request.name));
 
-  ipcMain.handle("scripts:set-enabled", (_event, request: SetScriptEnabledRequest) =>
-    desktopApp.scriptHub.setEnabled(request.hostId, request.scriptId, request.enabled));
+  ipcMain.handle("scripts:set-enabled", async (_event, request: SetScriptEnabledRequest) => {
+    const summary = await desktopApp.scriptHub.setEnabled(request.hostId, request.scriptId, request.enabled);
+    if (request.enabled) void desktopApp.scriptMoves.switchedOn(request.scriptId);
+    return summary;
+  });
 
   ipcMain.handle("scripts:run-now", (_event, request: ScriptIdRequest) => desktopApp.scriptHub.control(request.hostId, "runNow", request.scriptId));
   ipcMain.handle("scripts:delete", (_event, request: ScriptIdRequest) => desktopApp.scriptHub.control(request.hostId, "delete", request.scriptId));

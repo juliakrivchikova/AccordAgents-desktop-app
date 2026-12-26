@@ -17,6 +17,8 @@ import { HubRetention, hubRetentionConfig } from "./hubRetention";
 import { HubChangeFeed, HubPhoneApi } from "./hubPhone";
 import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turnHomes } from "./hubPhoneState";
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
+import { isMainSessionChat } from "../shared/mainSession";
+import { isReplyNews } from "../shared/nothingNew";
 import { HubServer } from "./hubServer";
 import type { MachineKeyNotice } from "./hubServer/machineDiskKeys";
 import type { ChatAppToolApproval } from "../shared/types";
@@ -233,8 +235,8 @@ export function composeHub(options: {
       // changes to what the server already holds, so it must not be dropped.
       const midTurnPost = message.metadata?.appMessageSource === APP_CHAT_SEND_MESSAGE_TOOL;
       if (runId && !midTurnPost) progress.settle(runId);
-      // A member's line that is not the User's to see rings nobody.
-      if (message.metadata?.hiddenFromTimeline !== true) {
+      // A member's line that is not the User's to see, or no news to her, rings nobody.
+      if (message.metadata?.hiddenFromTimeline !== true && isReplyNews(message, isMainSessionChat(conversation.metadata))) {
         void notify(replyNotice(conversation, message)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
       }
     }

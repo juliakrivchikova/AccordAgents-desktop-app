@@ -1,4 +1,4 @@
-import type { MachineMaintenanceDocument, MachineRecord, MachineServerAddress } from "../../../shared/machineLink";
+import type { ChatScriptsElsewhereOperation, MachineMaintenanceDocument, MachineRecord, MachineServerAddress } from "../../../shared/machineLink";
 import type { MobilePairingPackage } from "../../../shared/mobilePairing";
 import type { ChatBackgroundTasksEvent, ReviewProgress } from "../../../shared/types";
 import type { TunnelClient } from "../hubTunnelClient";
@@ -29,6 +29,9 @@ export interface MachineLinkOptions {
   saveMemberEnvironment?: (name: string, value: string, replace: boolean) => Promise<EnvironmentSaveResult>;
   /** Where a name stands in Settings → Environment, for a machine member's card. */
   memberEnvironmentState?: (name: string) => Promise<EnvironmentNameState>;
+  /** A member on a machine works with the scheduled tasks of its chat that
+   *  run elsewhere (scriptHosts.ts scriptsElsewhere). */
+  chatScripts?: (machineId: string, conversationId: string, operation: ChatScriptsElsewhereOperation) => Promise<unknown>;
   /** Puts one machine's settings, sealed for it, on the User's server, with
    *  the bodies they name (its parts of the agent setup) for it to keep. */
   publishSettings?: (machineId: string, sealed: string, bodies: string[]) => Promise<void>;
@@ -107,4 +110,7 @@ export interface MachineScriptHost {
   name: string;
   connected: boolean;
   supported: boolean;
+  /** Its program hands scheduled tasks over and takes them (hello
+   *  `scriptMovesSupported`). */
+  movesSupported: boolean;
 }

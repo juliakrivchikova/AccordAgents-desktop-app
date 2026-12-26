@@ -12,7 +12,7 @@ import { launchOf } from "./documents";
 import { kindOf } from "./kind";
 import { wordsIn } from "./names";
 import type { Row } from "./rows";
-import { taskLanding, type Sessions } from "./sessions";
+import { linkedMember, taskLanding, type LinkedMember, type Sessions } from "./sessions";
 import { inOrder } from "./timeline";
 import { stateOf, writtenIn } from "./turn";
 
@@ -35,8 +35,8 @@ export type TurnHead =
   | { is: "worked"; ms: number | undefined };
 
 export type SessionItem = { id: string; row: Row } & (
-  /** An answer with its steps. `tasks`: given in it. `replied`: its words went to a member, not to her. `by`: named by its mark, in a member's session. */
-  | { is: "turn"; head?: TurnHead; tasks?: readonly WorkRow[]; replied?: WorkRow; by?: ChatProviderKind }
+  /** An answer with its steps. `tasks`: given in it. `replied`: its words went to a member, not to her. `by`: named by its mark, in a member's session. `handled`: whose message it is about. */
+  | { is: "turn"; head?: TurnHead; handled?: readonly LinkedMember[]; tasks?: readonly WorkRow[]; replied?: WorkRow; by?: ChatProviderKind }
   /** Tasks whose turn is not among these messages. */
   | { is: "tasks"; tasks: readonly WorkRow[] }
   /** A used card of a member. */
@@ -60,8 +60,13 @@ export const mainItems = (sessions: Sessions, cards: readonly Card[]): SessionIt
     if (row.participantId !== main.id) return { is: "row" };
     const tasks = tasksByReplyId.get(message.id)?.flatMap((task) => tasksOf(sessions, task));
     const memberId = sessionsAnsweredMemberOf(message, index);
-    return memberId ? repliedTurn(sessions, row, message, memberId, tasks) : turn(sessions, row, tasks);
+    return memberId ? repliedTurn(sessions, row, message, memberId, tasks) : { ...turn(sessions, row, tasks), handled: handledIn(sessions, row) };
   }, askedIn(sessions, cards));
+};
+
+const handledIn = (sessions: Sessions, row: Row): LinkedMember[] | undefined => {
+  const members = row.handledMemberIds?.flatMap((id) => linkedMember(sessions, id) ?? []);
+  return members?.length ? members : undefined;
 };
 
 /** The members' turns are in their sessions; what they asked her stands here too, where it was asked, once she has answered. */
@@ -147,7 +152,7 @@ const asRead = ({ names }: Sessions, row: Row): Row =>
 
 /** A part of a turn that wrote nothing before her next message joined it. */
 const isEmptyPart = (item: Drawn, row: Row): boolean =>
-  item.is === "turn" && !item.tasks && row.status !== "pending" && row.turnContinues === true && !row.content && didNothing(row);
+  item.is === "turn" && !item.tasks && !item.handled && row.status !== "pending" && row.turnContinues === true && !row.content && didNothing(row);
 
 /** No step, post or word but the answer itself. */
 const didNothing = ({ activity, interimPosts, workedOrder }: Row): boolean => !activity?.length && !interimPosts?.length && !workedOrder?.length;

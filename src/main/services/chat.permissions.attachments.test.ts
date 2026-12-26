@@ -405,7 +405,7 @@ test("app MCP advertises attachment and reaction tools to chat participants", ()
   assert.equal(participantActivityTool.annotations?.readOnlyHint, true);
   assert.equal(participantActivityTool.annotations?.destructiveHint, false);
   assert.deepEqual(participantActivityTool.inputSchema?.properties, {
-    participants: { type: "array", items: { type: "string" }, description: "Optional: only these members (handles, with or without @)." }
+    participants: { type: "array", items: { type: "string" }, description: "Optional: only these members (handles, with or without @), with their tools." }
   });
   assert.ok(reactionTool.inputSchema?.properties?.messageId);
   assert.ok(reactionTool.inputSchema?.properties?.emoji);

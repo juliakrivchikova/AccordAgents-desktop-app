@@ -15,7 +15,8 @@ const LEFT_RUNNING_NOTE = /^Running in the background: /;
 export function isEmptyFinishedReply(message: ChatMessage): boolean {
   if (message.role !== "participant" || message.status !== "done" || message.content.trim()) return false;
   const metadata = message.metadata;
-  if (!metadata) return false;
+  // A turn of the main session with nothing new, or a member's message it handled, keeps its line.
+  if (!metadata || metadata.nothingNew || metadata.handledMemberIds?.length) return false;
   const steps = (metadata.activityEvents ?? []).filter((event) =>
     !(event.kind === "status" && LEFT_RUNNING_NOTE.test(event.label)) && !THOUGHT_LABEL.test(event.label));
   return steps.length === 0 && !metadata.processingTranscript?.content?.trim() &&

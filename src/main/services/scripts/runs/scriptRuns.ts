@@ -27,16 +27,21 @@ export class ScriptRuns {
 
   /** Start one run now. Throws when it cannot start. */
   async runNow(id: string): Promise<void> {
-    const record = await this.scripts.scriptRecords.requireRecord(id);
+    const record = await this.scripts.scriptRecords.requireSettled(id);
     if (this.scripts.scheduler.stopped || this.scripts.scheduler.closing) throw new Error(`Scheduled tasks on ${this.scripts.scriptHost.hostPhrase()} are stopping; try again in a moment.`);
     if (!record.approvedHash) throw new Error("Approve the task before running it.");
-    if (this.running.has(id) || this.starting.has(id)) throw new Error("The task is already running.");
+    if (this.isBusy(id)) throw new Error("The task is already running.");
     this.launch(id, "Started by hand.");
+  }
+
+  /** Whether a run of the task is going or about to start. */
+  isBusy(id: string): boolean {
+    return this.running.has(id) || this.starting.has(id);
   }
 
   /** Reserve the run slot synchronously, then prepare and run. */
   launch(id: string, detail: string | undefined): void {
-    if (this.scripts.scheduler.stopped || this.scripts.scheduler.closing || this.running.has(id) || this.starting.has(id)) return;
+    if (this.scripts.scheduler.stopped || this.scripts.scheduler.closing || this.isBusy(id)) return;
     this.starting.add(id);
     void this.execute(id, detail)
       .catch((error) => {
@@ -56,7 +61,7 @@ export class ScriptRuns {
     let apiUrl: string;
     try {
       record = await this.deps.options.store.readRecord(id);
-      if (!record?.approvedHash) return;
+      if (!record?.approvedHash || record.moving) return;
       const files = await this.deps.options.store.readInstalledFiles(id);
       if (scriptContentHash(record.runtime, record.entry, files) !== record.approvedHash) {
         await this.scripts.scriptHealth.block(id, "Its files changed after you approved them, so it will not run until a new version is approved.");

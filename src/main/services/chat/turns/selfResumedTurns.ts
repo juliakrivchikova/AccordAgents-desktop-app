@@ -11,6 +11,7 @@ import { chatParticipants, chatSessions } from "../members/identity";
 import { recordReplySessionCut } from "../sessions/forkNotes";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { createChatMessage } from "../store/messages";
+import { noteNothingNew, resultWithoutNothingNew } from "./nothingNewTurns";
 import {
   emitProgress, endReplyPart, failedPrecreatedPendingMessageContent, markParticipantMessageSentNow, markParticipantMessageStoppedByUser,
   processingTranscriptWithTerminalMessage, withWorkedTime
@@ -147,7 +148,7 @@ export class SelfResumedTurns {
       // else the reply is stopped.
       if (await this.chat.claudeModes.alignSelfStartedClaudeReply(conversation, participant)) controller.abort();
       progressSink.beginAttempt();
-      const result = await turn.attach({
+      const result = resultWithoutNothingNew(participant, await turn.attach({
         signal: controller.signal,
         onOutput: progressSink.emit,
         onSessionId: (sessionId) => {
@@ -155,7 +156,7 @@ export class SelfResumedTurns {
             this.chat.memberSessions.persistParticipantSessionId(conversation, session, sessionId);
           }
         }
-      });
+      }));
       const now = new Date().toISOString();
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
       updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
@@ -194,6 +195,7 @@ export class SelfResumedTurns {
       } else {
         pendingMessage.metadata = withWorkedTime(pendingMessage.metadata, pendingMessage.createdAt, now);
       }
+      noteNothingNew(participant, pendingMessage);
       recordReplySessionCut(pendingMessage, result);
       const pendingChoice = !controller.signal.aborted && result.ok && result.content.trim()
         ? pendingChoiceFromAgentReply(result.content)
