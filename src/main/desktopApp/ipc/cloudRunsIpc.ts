@@ -7,7 +7,6 @@ import type {
   AwsWorkerStartRequest, AwsDiskCleanCategory, SetAwsAutoStopRequest
 } from "../../../shared/types";
 import { isMachineInstallTerminalPhase } from "../../../shared/machineInstall";
-import { enabledCloudProviders, providersSignedInByKey } from "../../services/cloudRunDoctor";
 import { knownProjects } from "../machineFirstChoice";
 import { machineListResult } from "../machineRequests";
 import { DESKTOP_LINK_STARTUP_GRACE_MS } from "../usageSignals";
@@ -15,6 +14,7 @@ import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
 import { awsJoinedEnvironment, operateAwsMachine } from "../awsJoinedMachine";
 import { awaitMoveOffSsh } from "../awsMoveOffSsh";
+import { machineToolsScope } from "../machineToolsScope";
 import { machineDoctorReport } from "../../services/awsWorkerSetup";
 
 const SET_UP_AWS_INSTANCE = "Set up the AWS instance in Settings → Machines → AWS instance.";
@@ -39,8 +39,8 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
       if (!handle.joined) return { ok: false, message: MOVING_TO_SERVER, checks: [] };
       // A provider the User has not signed in yet is offered, not an error:
       // only its members cannot run in the cloud until then.
-      const signedInByKey = providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables());
-      return machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "checks", scope: { providers: enabledCloudProviders(settings.providers), signedInByKey } }));
+      const { machineId } = await awsJoinedEnvironment(desktopApp, handle.instanceId);
+      return machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "checks", scope: await machineToolsScope(desktopApp, machineId) }));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return { ok: false, message, checks: [] };
@@ -58,10 +58,9 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
       }
       const joined = joinedInstanceId(settings.cloudRuns.awsHandle);
       if (!joined) throw new Error("The cloud machine was updated, but this computer could not switch it to the server. Try again.");
-      const signedInByKey = providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables());
       // Its machine installs what is missing itself, asked through the
       // server; nobody is signed in here (Accounts does).
-      const scope = { providers: enabledCloudProviders(settings.providers), signedInByKey };
+      const scope = await machineToolsScope(desktopApp, (await awsJoinedEnvironment(desktopApp, joined)).machineId);
       return machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "tools.setup", scope }, {
         onProgress: (progress) => { if (progress.message) publish({ stage: progress.phase, message: progress.message }); },
         silenceMs: 15 * 60_000

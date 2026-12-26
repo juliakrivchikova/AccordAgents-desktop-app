@@ -2,12 +2,12 @@ import { machineThroughServer, type MachineRecord } from "../../shared/machineLi
 import type { MachineMaintenanceOperation } from "../../shared/machineMaintenance";
 import type { CloudCliKind } from "../../shared/types";
 import { machineDoctorReport, type AwsJoinedEnvironment } from "../services/awsWorkerSetup";
-import { providersSignedInByKey } from "../services/cloudRunDoctor";
 import { InstanceNotRunningError } from "../services/cloudRunPreparation";
 import { SET_UP_SERVER_FOR_MACHINES } from "./machines";
 import type { MachineOperationCall } from "../services/machineLink/machineOperations";
 import type { DesktopApp } from "./desktopApp";
 import { ensureMachineAgentSetup } from "./machineAgentSetup";
+import { machineToolsScope } from "./machineToolsScope";
 import { awaitMoveOffSsh } from "./awsMoveOffSsh";
 import { SIGN_IN_STAGE } from "../services/machineSignIns";
 import type { CloudRunPreparationProgress } from "../../shared/cloudRunPreparation";
@@ -118,7 +118,7 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   await ensureMachineAgentSetup(desktopApp, machine, say);
   const runKey = `${machine.id}:${machine.lastHello?.instanceId ?? ""}`;
   if (readyProviders.get(runKey)?.has(request.provider)) return machine;
-  const scope = { providers: [request.provider], signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()) };
+  const scope = { ...await machineToolsScope(desktopApp, machine.id), providers: [request.provider] };
   say("Checking the provider on the cloud machine…");
   let checked = machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "checks", scope }));
   if (!checked.ok) {

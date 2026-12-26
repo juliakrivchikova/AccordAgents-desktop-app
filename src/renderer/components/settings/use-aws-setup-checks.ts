@@ -41,7 +41,10 @@ export function useAwsSetupChecks(props: { running: boolean; instanceId?: string
     setChecking(true);
     setError(undefined);
     try {
-      accept(await window.consensus.diagnoseCloudRunWorker());
+      const next = await window.consensus.diagnoseCloudRunWorker();
+      // The instance could not be asked: what is known of it stays.
+      if (!next.ok && !next.checks.length) throw new Error(next.message);
+      accept(next);
     } catch (cause) {
       if (mounted.current) setError(cleanError(cause));
     } finally {

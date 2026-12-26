@@ -35,7 +35,14 @@ read -r code
 [ "$code" = "abc#st4te" ] && exit 0
 exit 1
 `);
+  // Saves the account it was approved for, and is a moment later over.
+  await writeFile(path.join(bin, "grok"), `#!/bin/bash
+echo $$ > '${pid("grok")}'
+echo "Open https://accounts.x.ai/device?user_code=ABCD-EFGH and confirm this code: ABCD-EFGH"
+sleep 60
+`);
   await chmod(path.join(bin, "codex"), 0o755);
+  await chmod(path.join(bin, "grok"), 0o755);
   await chmod(path.join(bin, "claude"), 0o755);
   const sent: Array<MachineMaintenanceProgressBody | MachineMaintenanceResultBody> = [];
   const journalPath = path.join(root, "data", "maintenance-journal.json");
@@ -48,7 +55,7 @@ exit 1
       () => ({}), { waitFor: async () => undefined } as never, { goneMs, watchMs: 100, pathFirst: bin }),
     send: async (body) => { sent.push(body); }
   });
-  const ask = (requestId: string, provider: "codex-cli" | "claude-code") => runner.request({
+  const ask = (requestId: string, provider: "codex-cli" | "claude-code" | "grok-cli") => runner.request({
     type: "machine.maintenance.request", requestId, expiresAt: new Date(Date.now() + 60_000).toISOString(),
     operation: { op: "sign-in", provider }
   });
@@ -102,6 +109,15 @@ test("a cancelled Claude sign-in leaves its members on the account they have", a
   s.runner.input({ type: "machine.maintenance.input", requestId: "r-kept", input: { kind: "cancel" } });
   await s.until("the end", () => Boolean(s.result("r-kept")));
   assert.deepEqual(s.changed, []);
+});
+
+test("a Grok sign-in stopped after its page was shown may have saved the account: its members' processes are told", async (t) => {
+  const s = await stand(t);
+  s.ask("r-grok", "grok-cli");
+  await s.until("the device code", () => s.steps("r-grok").some((step) => step.interaction?.url));
+  s.runner.input({ type: "machine.maintenance.input", requestId: "r-grok", input: { kind: "cancel" } });
+  await s.until("the end", () => Boolean(s.result("r-grok")));
+  assert.deepEqual(s.changed, ["grok-cli"]);
 });
 
 test("Cancel ends the sign-in and its process on the machine", async (t) => {

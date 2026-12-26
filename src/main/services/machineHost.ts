@@ -26,8 +26,7 @@ import type { MachineMaintenanceInputBody, MachineMaintenanceOp, MachineMaintena
 import { isMachineCopyPiece, type MachineCopyAckBody, type MachineCopyPieceBody } from "../../shared/machineProjectCopy";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import { isEnvironmentNameState, isEnvironmentSaveResult, type EnvironmentNameState, type EnvironmentSaveResult } from "../../shared/environmentSave";
-import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import { CliStartDefaultsFeed } from "./cliStartDefaultsFeed";
+import type { CliStartDefaultsFeed } from "./cliStartDefaultsFeed";
 import type { MachineProgressFrame } from "../../shared/machineProgress";
 import type { AgentHealth, ChatBackgroundTasksEvent, ReviewProgress } from "../../shared/types";
 import type { NativeRuntimeIdentity } from "../../shared/nativeCommands";
@@ -69,7 +68,7 @@ export interface MachineHostOptions {
   detectProviders?: () => Promise<AgentHealth[]>;
   /** What each CLI here starts a new session in with this machine's own
    *  config (src/shared/cliStartDefaults.ts), said in the hello. */
-  readCliStartDefaults?: () => Promise<CliStartDefaultsByKind | undefined>;
+  startDefaults?: CliStartDefaultsFeed;
   /** Commits idle accounting once a member's run here has ended. */
   onNativeActivitySettled?: () => Promise<void>;
   idleStopWarning?: () => string | undefined;
@@ -203,9 +202,6 @@ export class MachineHostService {
   private readonly roomProgress = new Map<string, MachineProgressSender<void>>();
   private readonly serverProgress = new Map<string, MachineProgressSender<void>>();
   private scriptsChangedTimer?: ReturnType<typeof setTimeout>;
-  /** The CLIs' start defaults said in the hello (a read that changes them
-   *  greets again). */
-  private readonly startDefaults?: CliStartDefaultsFeed;
   private readonly scriptRequests: MachineScriptRequests;
   private readonly approvalExecutor: MachineApprovalExecutor;
   private readonly choiceExecutor: MachineChoiceExecutor;
@@ -217,7 +213,6 @@ export class MachineHostService {
     private readonly options: MachineHostOptions
   ) {
     this.now = options.now ?? (() => new Date());
-    if (options.readCliStartDefaults) this.startDefaults = new CliStartDefaultsFeed(options.readCliStartDefaults);
     this.scriptRequests = new MachineScriptRequests({ scripts: options.scripts, instanceId: this.instanceId, now: this.now,
       stopping: () => this.idleFenced || Boolean(this.options.hostStopCommitted?.()), changeRefused: () => this.options.scriptChangesRefused?.(),
       send: (reply, to) => this.send(reply, to) });
@@ -718,7 +713,7 @@ export class MachineHostService {
     const unsent = await this.options.unsentServerWrites?.().catch(() => undefined);
     // The CLIs' start defaults as last read; reading them again (they take a
     // few seconds) greets once more when they changed.
-    const startDefaults = this.startDefaults?.take(() => {
+    const startDefaults = this.options.startDefaults?.take(() => {
       if (this.closed) return;
       void this.sendHello().catch((error) => {
         void this.debugLogs.write("machine-host.hello.error", { message: errorMessage(error) });

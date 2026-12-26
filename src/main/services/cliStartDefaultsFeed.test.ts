@@ -55,3 +55,21 @@ test("a read that fails keeps what was said and is tried again once stale", asyn
   await feed.settled();
   assert.equal(changed, true);
 });
+
+test("a CLI on another account is read again at once; a read that began before it is not the last word", async () => {
+  const answers: Array<(value: CliStartDefaultsByKind) => void> = [];
+  const feed = new CliStartDefaultsFeed(() => new Promise((resolve) => answers.push(resolve)));
+  const said: Array<CliStartDefaultsByKind | undefined> = [];
+  const hello = (): void => { said.push(feed.take(hello)); };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  hello();
+  feed.accountChanged();
+  answers[0]!({ "codex-cli": { access: "auto-review", model: "before" } });
+  await settle();
+  assert.equal(answers.length, 2, "read again once the old read ended");
+  answers[1]!({ "codex-cli": { access: "auto-review", model: "after" } });
+  await settle();
+  assert.equal(said.at(-1)?.["codex-cli"]?.model, "after");
+  feed.accountChanged();
+  assert.equal(answers.length, 3, "though what was read is fresh");
+});

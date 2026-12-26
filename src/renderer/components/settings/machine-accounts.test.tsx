@@ -78,6 +78,29 @@ test("Codex asks first, is signed out once its page is there, and stays so when 
   await unmount();
 });
 
+test("the window can be closed while the account is read, and the row still takes what the machine says", async () => {
+  const { ui, say, row, press } = await vmPage();
+  await press("grok-cli");
+  await say(PAGE);
+  await say({ phase: "checking", message: "Checking the account…" });
+  assert.equal(Boolean(ui.find("machine-sign-in-cancel")), false, "nothing is left to cancel");
+  await ui.click(ui.find("machine-sign-in-close"));
+  assert.equal(Boolean(ui.find("machine-sign-in-dialog")), false);
+  await say({ phase: "ended", outcome: "completed", report: report({ claude: WORK, codex: WORK, grok: HOME }) });
+  assert.equal(Boolean(ui.find("machine-account-result")), false);
+  assert.match(row("grok-cli"), /Signed in as home@example\.com/);
+  await unmount();
+});
+
+test("an instance that could not be checked says why in Accounts", async () => {
+  const machines = { machines: [{ ...VM, id: "m-aws", joinedByLink: undefined, awsInstanceId: RUNNING.handle?.instanceId }], status: [] };
+  const ui = await mount({ machines, checks: { ok: false, message: "The instance's machine is not connected.", checks: [] } });
+  await ui.settle();
+  assert.match(ui.find("machine-accounts")?.textContent ?? "", /The instance's machine is not connected\./);
+  assert.doesNotMatch(ui.find("aws-setup")?.textContent ?? "", /ready/);
+  await unmount();
+});
+
 test("a cancelled Grok sign-in closes its window and leaves the row as it was", async () => {
   const { ui, say, row, press } = await vmPage();
   await press("grok-cli");

@@ -50,7 +50,8 @@ export function MachineSignInDialog(props: {
   /** Signed in now, to be switched to another account. */
   switchingFrom?: { email?: string };
   prompt?: MachineSignInPrompt;
-  /** The sign-in is over; the machine reads its account. */
+  /** The sign-in is over; the machine reads its account. Nothing is left to
+   *  cancel, and a machine that dropped off answers late: it can be closed. */
   checking?: boolean;
   onClose?: () => void;
 }): JSX.Element {
@@ -104,7 +105,9 @@ export function MachineSignInDialog(props: {
       {link.result === "copied" ? "Copied" : link.result === "failed" ? "Copy failed" : "Copy link"}
     </Button>
   );
-  const cancelButton = <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-cancel" disabled={over} onClick={() => void cancel()}>Cancel</Button>;
+  const cancelButton = props.checking
+    ? <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-close" onClick={props.onClose}>Close</Button>
+    : <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-cancel" disabled={over} onClick={() => void cancel()}>Cancel</Button>;
   return (
     <AwsDialog
       open={props.open}
@@ -112,8 +115,8 @@ export function MachineSignInDialog(props: {
       testId="machine-sign-in-dialog"
       description={instructions(provider, props.switchingFrom)}
       note={waiting ? <AwsWaiting>{waiting}</AwsWaiting> : undefined}
-      dismissible={false}
-      onClose={() => undefined}
+      dismissible={Boolean(props.checking)}
+      onClose={() => props.onClose?.()}
       actions={deviceCode ? <>{cancelButton}{copyButton}{openButton}</> : <>
         {cancelButton}
         <Button type="button" size="sm" data-testid="machine-sign-in-finish" disabled={!url || !code.trim() || phase !== "input" || over} onClick={() => void finish()}>

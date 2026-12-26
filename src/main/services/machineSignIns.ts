@@ -34,7 +34,15 @@ interface LiveSignIn {
   /** The OAuth state of the page Claude gave, which its code must carry. */
   state?: string;
   submittedHash?: string;
+  /** What it last showed with its page, and last: for one who joins late. */
+  page?: CloudRunWorkerSetupProgress;
+  last?: CloudRunWorkerSetupProgress;
+  joined: Set<(step: CloudRunWorkerSetupProgress) => void>;
+  ended?: Promise<MachineSignInEnd>;
 }
+
+type Publish = (progress: CloudRunWorkerSetupProgress) => void | Promise<unknown>;
+type MachineSignInEnd = { outcome: MachineSignInOutcome; message: string };
 
 /**
  * A CLI's own sign-in on one of this computer's machines, through the User's
@@ -72,26 +80,53 @@ export class MachineSignIns {
    * over SSH sends it (stage, message, page, code, id); the last one says how
    * it ended. Never throws for the sign-in itself: skipped, expired or failed
    * is an outcome; only `publish` failing ends it with that error.
+   *
+   * A CLI has one sign-in on a machine at a time: asked for again while it
+   * runs (a member's turn, during a switch in Settings), the same one is
+   * shown there too, since approving either would leave the other waiting.
    */
-  async run(machineId: string, provider: CloudCliKind,
-    publish: (progress: CloudRunWorkerSetupProgress) => void | Promise<unknown>): Promise<{ outcome: MachineSignInOutcome; message: string }> {
+  run(machineId: string, provider: CloudCliKind, publish: Publish): Promise<MachineSignInEnd> {
+    const running = [...this.live.values()].find((item) => item.machineId === machineId && item.provider === provider && !item.abort.signal.aborted);
+    if (running?.ended) return this.join(running, running.ended, publish);
+    const signIn: LiveSignIn = { machineId, provider, abort: new AbortController(), joined: new Set() };
+    return signIn.ended = this.start(signIn, publish);
+  }
+
+  private async join(signIn: LiveSignIn, ended: Promise<MachineSignInEnd>, publish: Publish): Promise<MachineSignInEnd> {
+    let published: Promise<unknown> = Promise.resolve();
+    let failed = false;
+    const show = (step: CloudRunWorkerSetupProgress): void => { published = published.then(() => publish(step)).catch(() => { failed = true; }); };
+    if (signIn.page) show(signIn.page);
+    if (signIn.last && signIn.last !== signIn.page) show(signIn.last);
+    signIn.joined.add(show);
+    const end = await ended;
+    await published;
+    if (failed) throw notSaved(CLI_NAME[signIn.provider]);
+    return end;
+  }
+
+  private async start(signIn: LiveSignIn, publish: Publish): Promise<MachineSignInEnd> {
+    const { machineId, provider } = signIn;
     const name = CLI_NAME[provider];
     const stage = SIGN_IN_STAGE[provider];
     const id = randomUUID();
-    const signIn: LiveSignIn = { machineId, provider, abort: new AbortController() };
     this.live.set(id, signIn);
     let published: Promise<unknown> = Promise.resolve();
     let publishError: unknown;
     let opened = false;
     let lastShown = "";
     const say = (message: string, extra: Partial<CloudRunWorkerSetupProgress> = {}): void => {
-      published = published.then(() => publish({ stage, message, authProvider: provider, authRequestId: id, ...extra }))
+      const step: CloudRunWorkerSetupProgress = { stage, message, authProvider: provider, authRequestId: id, ...extra };
+      signIn.last = step;
+      if (step.authUrl) signIn.page = step;
+      for (const show of signIn.joined) show(step);
+      published = published.then(() => publish(step))
         .catch((error: unknown) => { publishError ??= error; signIn.abort.abort(); });
     };
-    const finish = async (ended: { outcome: MachineSignInOutcome; message: string }): Promise<{ outcome: MachineSignInOutcome; message: string }> => {
+    const finish = async (ended: MachineSignInEnd): Promise<MachineSignInEnd> => {
       say(ended.message, { signInOutcome: ended.outcome });
       await published;
-      if (publishError) throw new Error(`The app could not save the ${name} sign-in step. Start it again.`);
+      if (publishError) throw notSaved(name);
       return ended;
     };
     try {
@@ -130,7 +165,7 @@ export class MachineSignIns {
       return await finish({ outcome: "completed", message: `${name} sign-in completed.` });
     } catch (error) {
       await published;
-      if (publishError) throw new Error(`The app could not save the ${name} sign-in step. Start it again.`);
+      if (publishError) throw notSaved(name);
       const reason = error instanceof Error ? error.message : String(error);
       const outcome: MachineSignInOutcome = signIn.abort.signal.aborted ? "skipped"
         : /within 5 minutes|timed out/i.test(reason) ? "expired" : "failed";
@@ -142,6 +177,10 @@ export class MachineSignIns {
       this.live.delete(id);
     }
   }
+}
+
+function notSaved(name: string): Error {
+  return new Error(`The app could not save the ${name} sign-in step. Start it again.`);
 }
 
 /** The page a step asks the User to open: https only, without credentials in

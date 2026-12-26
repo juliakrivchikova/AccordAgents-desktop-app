@@ -78,3 +78,21 @@ test("a machine's sign-in that ran out of time is expired, any other end failed 
   s.end().reject(new Error("Codex is not installed."));
   assert.deepEqual(await failed, { outcome: "failed", message: "Codex is not installed." });
 });
+
+test("a second sign-in of the same CLI on the machine is the one that runs: the same page and code, and the same end", async () => {
+  const s = stand();
+  const first = s.signIns.run("m-1", "codex-cli", (frame) => { s.frames.push(frame); });
+  await s.settle();
+  const asked = s.call();
+  asked!.onProgress!({ phase: "Sign in to Codex", message: "Enter the code.", interaction: { url: "https://auth.openai.com/codex/device", code: "ABCD-EFGH" } });
+  await s.settle();
+  const turn: CloudRunWorkerSetupProgress[] = [];
+  const second = s.signIns.run("m-1", "codex-cli", (frame) => { turn.push(frame); });
+  await s.settle();
+  assert.equal(s.call(), asked, "the machine is not asked again");
+  assert.deepEqual(turn.map((frame) => [frame.authCode, frame.authRequestId]), [["ABCD-EFGH", s.frames[0]!.authRequestId]]);
+  assert.equal(s.opened.length, 1);
+  s.end().resolve({ signedIn: true });
+  assert.deepEqual(await Promise.all([first, second]), Array(2).fill({ outcome: "completed", message: "Codex sign-in completed." }));
+  assert.equal(turn.at(-1)?.signInOutcome, "completed");
+});

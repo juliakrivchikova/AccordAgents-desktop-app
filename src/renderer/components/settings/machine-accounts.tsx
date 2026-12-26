@@ -68,7 +68,8 @@ export function MachineAccountsSection(props: {
         description={`As with codex login, ${confirming.email ?? "the account signed in now"} is signed out as soon as the new sign-in starts. ${CLOUD_CLI_NAME[confirming.provider]} members on the ${place} cannot work until it is finished.`}
         confirmLabel="Sign out and continue" onConfirm={() => start(confirming.provider, stateOf(confirming))} onClose={() => setConfirming(undefined)} /> : null}
       {signIn && signIn.phase !== "ended" ? <MachineSignInDialog key={signIn.id} open={control.open} provider={signIn.provider} place={place}
-        switchingFrom={signIn.from.signedIn ? signIn.from : undefined} prompt={signIn} checking={signIn.phase === "checking"} /> : null}
+        switchingFrom={signIn.from.signedIn ? signIn.from : undefined} prompt={signIn} checking={signIn.phase === "checking"}
+        onClose={signIn.phase === "checking" ? control.close : undefined} /> : null}
       {signIn && ending && ending.kind !== "silent" ? <MachineAccountResultDialog open={control.open} provider={signIn.provider} place={place}
         switching={signIn.from.signedIn} ending={ending} onRetry={() => start(signIn.provider, signIn.from)} onClose={control.close} /> : null}
     </>

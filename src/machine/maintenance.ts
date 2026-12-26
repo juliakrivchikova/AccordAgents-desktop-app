@@ -209,6 +209,8 @@ async function signInHere(doctor: CloudRunDoctorService, settings: CloudRunWorke
         return;
       }
       if (!step.authUrl) return;
+      // Grok saves the account before it ends: one stopped in between is on it.
+      if (provider === "grok-cli") changed = true;
       if (provider !== "claude-code") {
         context.progress({ phase, message: step.authCode ? `Enter the code on the ${name} page.` : `Waiting for the ${name} code…`,
           interaction: { url: step.authUrl, ...(step.authCode ? { code: step.authCode } : {}) } });

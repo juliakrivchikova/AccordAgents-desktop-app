@@ -45,6 +45,8 @@ interface CachedModelCatalog {
 export class ModelCatalogs {
   private readonly modelCatalogs = new Map<string, CachedModelCatalog>();
   private readonly modelCatalogRequests = new Map<string, Promise<ProviderModelCatalog>>();
+  /** Counts the changes of accounts: a list asked for before one is not kept. */
+  private accountChanges = 0;
   /** Antigravity's list on an added provider's Gemini API key, per provider
    *  version (a new key or URL reads it again). */
   private readonly hostModelCatalogs = new Map<string, CachedModelCatalog>();
@@ -73,7 +75,10 @@ export class ModelCatalogs {
 
   /** The CLI is on another account, which may be offered other models. */
   forget(kind: ChatProviderKind): void {
-    for (const [key, cached] of this.modelCatalogs) if (cached.catalog.kind === kind) this.modelCatalogs.delete(key);
+    this.accountChanges += 1;
+    for (const lists of [this.modelCatalogs, this.modelCatalogRequests]) {
+      for (const key of lists.keys()) if (key === kind || key.startsWith(JSON.stringify([kind]).slice(0, -1))) lists.delete(key);
+    }
   }
 
   async listModelCatalog(kind: ChatProviderKind, configuredModel?: string, probeCwd?: string): Promise<ProviderModelCatalog> {
@@ -90,6 +95,7 @@ export class ModelCatalogs {
 
     const fetchedAt = new Date().toISOString();
     const currentRequest = this.modelCatalogRequests.get(key);
+    const { accountChanges } = this;
     const request = currentRequest ?? (async (): Promise<ProviderModelCatalog> => {
       const catalog = kind === "codex-cli"
         ? await this.listCodexModelCatalog(fetchedAt)
@@ -103,7 +109,7 @@ export class ModelCatalogs {
         models: dedupeModels(catalog.models)
       };
       // A signed-out Claude Code list is provisional (see listClaudeModelCatalog).
-      if (!(kind === "claude-code" && !catalog.authoritative)) {
+      if (!(kind === "claude-code" && !catalog.authoritative) && accountChanges === this.accountChanges) {
         this.modelCatalogs.delete(key);
         this.modelCatalogs.set(key, {
           catalog: normalized,
