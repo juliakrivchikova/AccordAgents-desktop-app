@@ -179,8 +179,8 @@ export function printableText(message: PrintableMessageFields): string | undefin
 
 /**
  * Prints of one length kept side by side in big blocks, with their lengths:
- * one allocation per few thousand prints, not one per print (the User's
- * server has 512 MB; about 30 thousand passages of messages). A slot freed
+ * one allocation per few thousand prints, not one per print (a server can
+ * have only 512 MB; about 30 thousand passages of messages). A slot freed
  * is used again; `compactInto` copies the live ones into a fresh arena.
  */
 export class PrintArena {

@@ -1,5 +1,5 @@
 // The one Terminal command that creates the User's hub server in her AWS
-// account (Lightsail, the cheapest fixed-price server), and nothing else: no
+// account (Lightsail, a fixed-price server), and nothing else: no
 // AWS key is minted and none reaches the app. It runs with her own AWS
 // administrator sign-in, is safe to run again (it finds the server it made
 // and lets this computer in), and prints one line for the app. Pure: no side
@@ -9,8 +9,10 @@ import { powerShellHubSetupCommand } from "./awsSetupPowerShell";
 
 export const HUB_INSTANCE_NAME = "accordagents-hub";
 export const HUB_STATIC_IP_NAME = "accordagents-hub-ip";
-/** 512 MB, 2 vCPU burst, 20 GB, 1 TB transfer, one public IPv4: $5/month. */
-export const HUB_BUNDLE_ID = "nano_3_0";
+/** 2 GB, 2 vCPU (20% baseline), 60 GB, 3 TB transfer, one public IPv4:
+ *  $12/month. The $5 plan (5% baseline) ran out of CPU reserve and messages
+ *  stopped going out. */
+export const HUB_BUNDLE_ID = "small_3_0";
 export const HUB_BLUEPRINT_ID = "ubuntu_24_04";
 export const HUB_SSH_USER = "ubuntu";
 export const HUB_TAG = "accordagents-hub";

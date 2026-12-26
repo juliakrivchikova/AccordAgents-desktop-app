@@ -129,7 +129,7 @@ export function HubServerSection(): JSX.Element {
     : undefined;
   const description = installing
     ? state?.message ?? "Setting up…"
-    : running ?? "Keep the text of your chats and their search on a small server in your AWS account, about $5 a month.";
+    : running ?? "Keep the text of your chats and their search on a small server in your AWS account, about $12 a month.";
   const unreachable = ready && !installing && state?.reachable === false;
   const destination = pastedDestination(blob);
   const actionLabel = installing ? "Show progress…" : updateAvailable ? "Update…" : ready ? "Set up again…" : failed ? "Try again…" : "Set up…";
@@ -161,7 +161,7 @@ export function HubServerSection(): JSX.Element {
         title="Set up your server"
         testId="hub-server-dialog"
         onClose={() => setOpen(false)}
-        description={`The command creates a small Lightsail server (512 MB, $5 a month) in your AWS account, or finds the one it made before, and lets this computer in. ${ADMIN_COMMAND_TEXT}, then paste its last line here. The app installs the rest and copies the text of your chats there the first time; attachments stay on this computer.`}
+        description={`The command creates a small Lightsail server (2 GB, $12 a month) in your AWS account, or finds the one it made before, and lets this computer in. ${ADMIN_COMMAND_TEXT}, then paste its last line here. The app installs the rest and copies the text of your chats there the first time; attachments stay on this computer.`}
         actions={<>
           <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>{installing ? "Hide" : "Cancel"}</Button>
           {askingStartOver ? (
