@@ -125,23 +125,23 @@ export function HubServerSection(): JSX.Element {
   const failedStep = state?.status === "failed" ? current : -1;
   const onlyFrom = state?.server?.allowedAddresses?.length ? ` Reachable only from ${state.server.allowedAddresses.join(", ")}.` : "";
   const running = state?.url
-    ? `Running at ${state.url}${state.server?.installedVersion ? ` · version ${state.server.installedVersion}` : ""}. The text of your chats and their search are kept there.${onlyFrom}`
+    ? `Running at ${state.url}${state.server?.installedVersion ? ` · version ${state.server.installedVersion}` : ""}. The text of the chats and their search are kept there.${onlyFrom}`
     : undefined;
   const description = installing
     ? state?.message ?? "Setting up…"
-    : running ?? "Keep the text of your chats and their search on a small server in your AWS account, about $5 a month.";
+    : running ?? "Keep the text of the chats and their search on a small server in an AWS account, about $5 a month.";
   const unreachable = ready && !installing && state?.reachable === false;
   const destination = pastedDestination(blob);
   const actionLabel = installing ? "Show progress…" : updateAvailable ? "Update…" : ready ? "Set up again…" : failed ? "Try again…" : "Set up…";
   return (
     <section className="gen-section" data-testid="hub-server">
       <div className="gen-section-head">
-        <h2 className="gen-section-title">Your server</h2>
+        <h2 className="gen-section-title">Server</h2>
       </div>
       <div className="gen-card">
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Server</div>
+            <div className="gen-row-title">Lightsail server</div>
             <div className="gen-row-desc" data-testid="hub-server-status">{description}</div>
             {!open && (error || failed) ? <div className="gen-row-error" role="alert">{error ?? `Setup stopped: ${failed}`}</div> : null}
             {unreachable ? <div className="gen-row-error" data-testid="hub-server-unreachable">This computer is not reaching the server right now; it keeps trying.</div> : null}
@@ -158,10 +158,10 @@ export function HubServerSection(): JSX.Element {
       </div>
       <AwsDialog
         open={open}
-        title="Set up your server"
+        title="Set up the server"
         testId="hub-server-dialog"
         onClose={() => setOpen(false)}
-        description={`The command creates a small Lightsail server (512 MB, $5 a month) in your AWS account, or finds the one it made before, and lets this computer in. ${ADMIN_COMMAND_TEXT}, then paste its last line here. The app installs the rest and copies the text of your chats there the first time; attachments stay on this computer.`}
+        description={`The command creates a small Lightsail server (512 MB, $5 a month) in the AWS account, or finds the one it made before, and lets this computer in. ${ADMIN_COMMAND_TEXT}, then paste its last line here. The app installs the rest and copies the text of the chats there the first time; attachments stay on this computer.`}
         actions={<>
           <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>{installing ? "Hide" : "Cancel"}</Button>
           {askingStartOver ? (

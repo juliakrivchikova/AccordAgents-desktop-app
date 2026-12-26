@@ -41,7 +41,7 @@ export async function copyProjectThroughServer(options: ProjectCopyOptions, mach
   signal?: AbortSignal, progress?: (message: string) => void): Promise<MachineMirrorBootstrapResult> {
   const { link } = options;
   const slug = remoteMirrorSlug(localPath);
-  progress?.("Checking the cloud copy of your project…");
+  progress?.("Checking the cloud copy of the project…");
   const existing = existingMirrorResult(await attempt(options, machineId, signal,
     () => link.operate(machineId, { op: "project.inspect", slug }, { signal }) as Promise<MachineMirrorInspection>));
   if (existing) return existing;
@@ -56,7 +56,7 @@ export async function copyProjectThroughServer(options: ProjectCopyOptions, mach
   const sender = new ProjectCopySender(link, machineId, copy, snapshot.file, {
     onAcked: (received) => {
       const percent = Math.min(99, Math.floor(received / copy.bytes * 100));
-      if (percent !== shown && !signal?.aborted) { shown = percent; progress?.(`Copying your project to the cloud · ${percent}%`); }
+      if (percent !== shown && !signal?.aborted) { shown = percent; progress?.(`Copying the project to the cloud · ${percent}%`); }
     }
   });
   // The copy ends when its sending fails (the snapshot here changed or could
@@ -68,7 +68,7 @@ export async function copyProjectThroughServer(options: ProjectCopyOptions, mach
   signal?.addEventListener("abort", onAbort, { once: true });
   const sending = sender.run().catch((error: unknown) => stopWith(error instanceof Error ? error : new Error(String(error))));
   try {
-    progress?.("Copying your project to the cloud for the first time…");
+    progress?.("Copying the project to the cloud for the first time…");
     const result = await attempt(options, machineId, stop.signal, () => link.operate(machineId, { op: "project.copy", copy }, {
       signal: stop.signal, silenceMs: SILENCE_MS,
       onProgress: (step) => {

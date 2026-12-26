@@ -202,7 +202,7 @@ function readEnrollment(enrollmentPath: string): MobilePairingPackage & { hubUrl
   // The shared relay is gone: a machine meets its desktop and phone only on
   // the User's own server, so an enrollment without one cannot connect.
   if (!parsed.hubUrl) {
-    throw new Error("This machine was set up for the shared relay, which AccordAgents no longer uses. Set up your server on the desktop, then set this machine up again from there (Cloud run in a member's settings).");
+    throw new Error("This machine was set up for the shared relay, which AccordAgents no longer uses. Set up the server on the desktop, then set this machine up again from there (Cloud run in a member's settings).");
   }
   return { ...parsed, hubUrl: parsed.hubUrl };
 }

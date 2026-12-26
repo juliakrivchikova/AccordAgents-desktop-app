@@ -63,7 +63,7 @@ export async function awaitMoveOffSsh(desktopApp: MoveOffSshApp, say: (message: 
         if (!desktopApp.machineLinkService?.isMachineConnected(machine.id)) void desktopApp.retryMachineUpdate?.(machine.id);
       }
     }
-    tell(connected ? "Updating the program on the cloud machine to work through the server…" : "Waiting for your cloud machine to connect…");
+    tell(connected ? "Updating the program on the cloud machine to work through the server…" : "Waiting for the cloud machine to connect…");
     if (connected) desktopApp.evaluateMachineUpdates?.();
     if (Date.now() >= deadline) {
       throw new Error(connected

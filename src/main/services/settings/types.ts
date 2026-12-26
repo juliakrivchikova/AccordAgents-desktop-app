@@ -143,8 +143,9 @@ export interface StoredSettings {
   /** What members on each machine get from this computer, as its owner chose
    *  at the machine's first connection (shared/machineSharing.ts): machine
    *  id → the choice, or that it waits for one (a machine that joined by a
-   *  link, until its owner chose). A machine without either gets everything. */
-  machineSharing?: Record<string, (MachineSharing & { chosenAt: string }) | { pending: true }>;
+   *  link, until its owner chose). A machine without either gets everything.
+   *  `projectsToCopy`: chosen there and not copied yet. */
+  machineSharing?: Record<string, (MachineSharing & { chosenAt: string; projectsToCopy?: string[] }) | { pending: true }>;
   /** Devices the User has said may use this desktop's machines. Their public
    *  keys are what a machine checks a command's signature against; there is
    *  nothing secret in them. */

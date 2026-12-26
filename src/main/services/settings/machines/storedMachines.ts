@@ -1,6 +1,6 @@
 import type { MachineRecord } from "../../../../shared/machineLink";
 import type { MachineInstallRecord } from "../../../../shared/machineInstall";
-import { MACHINE_SHARING_ITEMS, isMachineSharing, type MachineSharing } from "../../../../shared/machineSharing";
+import { SHARE_EVERYTHING, isMachineSharing, pickSharing } from "../../../../shared/machineSharing";
 import { isRecord } from "../../../../shared/stableJson";
 import type { StoredSettings } from "../types";
 
@@ -70,15 +70,18 @@ function serverMoveOf(value: unknown): Pick<MachineRecord, "serverMove"> | undef
 /** What each machine gets from this computer, read back: an entry that is
  *  neither a choice nor a wait for one is dropped (that machine gets
  *  everything); a machine still waiting for its owner's choice gets nothing
- *  until she chose. */
+ *  until she chose. A switch the choice was made without (Plugins, before
+ *  1.11.24-beta.37) is on: the machine got its item then. */
 export function normalizeMachineSharing(value: unknown): StoredSettings["machineSharing"] {
   if (!isRecord(value)) return undefined;
   const entries = Object.entries(value).flatMap(([id, entry]): Array<[string, NonNullable<StoredSettings["machineSharing"]>[string]]> => {
     if (!id || !isRecord(entry)) return [];
     if (entry.pending === true) return [[id, { pending: true }]];
-    const chosenAt = entry.chosenAt;
-    if (!isMachineSharing(entry) || typeof chosenAt !== "string") return [];
-    return [[id, { ...Object.fromEntries(MACHINE_SHARING_ITEMS.map((item) => [item, entry[item]])) as MachineSharing, chosenAt }]];
+    const { chosenAt, projectsToCopy } = entry;
+    const sharing = { ...SHARE_EVERYTHING, ...entry };
+    if (!isMachineSharing(sharing) || typeof chosenAt !== "string") return [];
+    const left = Array.isArray(projectsToCopy) ? projectsToCopy.filter((item): item is string => typeof item === "string" && Boolean(item)) : [];
+    return [[id, { ...pickSharing(sharing), chosenAt, ...(left.length ? { projectsToCopy: left } : {}) }]];
   });
   return entries.length ? Object.fromEntries(entries) : undefined;
 }

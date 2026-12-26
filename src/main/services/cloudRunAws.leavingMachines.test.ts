@@ -58,12 +58,12 @@ test("Delete whose machine removal fails still deletes; the machine is recorded 
   const deleted = await service.deleteWorker();
   assert.equal(deleted.configured, false, "Delete is not left half done");
   assert.equal(deleted.message, undefined);
-  assert.equal(deleted.notices?.join("\n"), "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.");
+  assert.equal(deleted.notices?.join("\n"), "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.");
   assert.equal(settings.handle, undefined);
   assert.equal(settings.credentials, undefined, "Delete forgets the keys, as it always did");
   assert.deepEqual(settings.leaving.map((entry) => entry.machineId), ["cloud", "older"], "recorded, so a restart finishes it");
   assert.equal((await service.status()).notices?.join("\n"),
-    "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.");
+    "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.");
 
   failing = false;
   now += 5 * 60_000;
@@ -199,7 +199,7 @@ test("a machine removal that fails while looking says why on the page, is retrie
   const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]), options);
   const first = await service.status();
   assert.deepEqual(first, { configured: false, operation: undefined,
-    notices: [GONE_NOTICE, "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself."] },
+    notices: [GONE_NOTICE, "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself."] },
     "both lines: AWS no longer has the instance, and its machine is still here");
   assert.equal(settings.handle, undefined, "the gone instance is forgotten all the same");
   assert.deepEqual(settings.credentials, OLD_CREDS);
@@ -343,7 +343,7 @@ test("Recreate whose machine removal fails still launches the new instance, and 
   assert.deepEqual(settings.leaving.map((entry) => entry.machineId), ["cloud", "older"]);
   const running = await service.status();
   assert.equal(running.configured, true);
-  assert.equal(running.notices?.join("\n"), "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.",
+  assert.equal(running.notices?.join("\n"), "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.",
     "said on the running instance's page too");
   failing = false;
   now += 5 * 60_000;
@@ -395,7 +395,7 @@ test("a new instance keeps the machines of a saved instance that is stopped or w
     assert.deepEqual(removed, [], "keys unreadable");
     assert.equal(other.describeCalls, 0, "the old instance is never looked up with someone else's keys");
     assert.deepEqual(settings.leaving.map((entry) => [entry.machineId, entry.unverified]), [["cloud", "unreadable"], ["older", "unreadable"]]);
-    assert.deepEqual((await service.status()).notices, ["We couldn't confirm your old cloud machine is gone, so it is still listed on this computer: "
+    assert.deepEqual((await service.status()).notices, ["The old cloud machine could not be confirmed gone, so it is still listed on this computer: "
       + "this computer can no longer read the keys its instance was made with."]);
   }
 });
@@ -420,7 +420,7 @@ test("one machine that cannot be removed does not stop the others, and the first
   const status = await service.status();
   assert.deepEqual(removed, ["older"], "the next machine is still removed");
   assert.deepEqual(settings.leaving.map((entry) => entry.machineId), ["cloud"]);
-  assert.deepEqual(status.notices, [GONE_NOTICE, "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself."],
+  assert.deepEqual(status.notices, [GONE_NOTICE, "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself."],
     "both lines, each while it holds");
 });
 
@@ -456,7 +456,7 @@ test("pasted keys that see another worker while AWS refuses the saved ones adopt
   assert.deepEqual(settings.leaving.map((entry) => [entry.machineId, entry.unverified]), [["cloud", "refused"], ["older", "refused"]]);
   const status = await service.status();
   assert.equal(status.configured, true);
-  assert.deepEqual(status.notices, ["We couldn't confirm your old cloud machine is gone, so it is still listed on this computer: "
+  assert.deepEqual(status.notices, ["The old cloud machine could not be confirmed gone, so it is still listed on this computer: "
     + "AWS refused the keys its instance was made with."]);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(removed, [], "never removed by a later look either");
@@ -525,7 +525,7 @@ test("an unconfirmed old instance is looked at again every five minutes and its 
   const client = new InstancesEc2Client({ ...OLD_RUNNING, state: "stopped" }, { ...OLD_RUNNING, instanceId: "i-shared" });
   const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]), { now: () => now, removeMachine });
   const first = await service.status();
-  assert.match(first.notices?.join("\n") ?? "", /We couldn't confirm your old cloud machine is gone/);
+  assert.match(first.notices?.join("\n") ?? "", /The old cloud machine could not be confirmed gone/);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(removed, [], "stopped is not gone");
   const looks = client.describeCalls;
@@ -623,7 +623,7 @@ test("a confirmation is kept when the removal after it fails, and the line then 
   assert.deepEqual(settings.leaving.map((entry) => [entry.machineId, entry.unverified]), [["cloud", undefined], ["older", undefined]],
     "AWS's answer is saved: these now wait for removal");
   assert.deepEqual((await service.status()).notices,
-    ["Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself."]);
+    ["The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself."]);
   // AWS forgets the terminated instance; the saved confirmation still holds.
   client.instances.delete(OLD_HANDLE.instanceId);
   failing = false;

@@ -276,7 +276,7 @@ test("a clean-up that could not remove something says why, not that it is in use
 
 test("a status read that loses contact with AWS does not keep an old-machine line that is gone", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
-  const line = "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.";
+  const line = "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.";
   // The access check the page then starts by itself stays pending, so what
   // is shown is the merged status of the failed read.
   const ui = await mount({ status: { ...RUNNING, notices: [line] } as AwsWorkerStatus, start: () => new Promise(() => undefined) });

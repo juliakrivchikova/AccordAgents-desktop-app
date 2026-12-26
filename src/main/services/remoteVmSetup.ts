@@ -8,7 +8,7 @@ import { machineDoctorReport } from "./awsWorkerSetup";
 import type { MachineOperationCall } from "./machineLink/machineOperations";
 import { SIGN_IN_STAGE, type MachineSignIns } from "./machineSignIns";
 import type { MachineFirstChoice } from "../../shared/machineSharing";
-import { runFirstChoiceSteps, waitsForChoice, type MachineFirstChoiceSteps } from "./machineFirstChoiceSteps";
+import { projectsToCopy, runFirstChoiceSteps, waitsForChoice, type MachineFirstChoiceSteps } from "./machineFirstChoiceSteps";
 
 /** What Finish setup needs of the link to the User's machines. */
 export interface RemoteVmSetupLink {
@@ -44,6 +44,8 @@ const TOOLS_SILENCE_MS = 15 * 60_000;
  */
 export class RemoteVmSetup {
   private readonly setups = new Map<string, RemoteVmSetupSnapshot>();
+  /** Setups that only finish copying projects, by VM (resumeCopies). */
+  private readonly copiesOnly = new Set<string>();
   private readonly now: () => Date;
 
   constructor(private readonly deps: RemoteVmSetupDeps) {
@@ -63,7 +65,21 @@ export class RemoteVmSetup {
    *  a later Finish setup has none. */
   start(machineId: string, choice?: MachineFirstChoice): RemoteVmSetupSnapshot {
     const running = this.setups.get(machineId);
+    // Asked for while its projects are still being copied, it goes on after them.
+    this.copiesOnly.delete(machineId);
     if (running?.phase === "running") return running;
+    return this.begin(machineId, choice);
+  }
+
+  /** Goes on with the projects a first setup was copying when the app closed,
+   *  and nothing else: the tools and the sign-ins wait for Finish setup. */
+  resumeCopies(machineId: string): void {
+    if (this.setups.get(machineId)?.phase === "running") return;
+    this.copiesOnly.add(machineId);
+    this.begin(machineId, undefined);
+  }
+
+  private begin(machineId: string, choice: MachineFirstChoice | undefined): RemoteVmSetupSnapshot {
     const snapshot: RemoteVmSetupSnapshot = {
       operationId: randomUUID(), machineId, phase: "running", message: "Checking the connection…",
       steps: [{ id: "connection", state: "current", startedAt: this.now().toISOString() }]
@@ -95,14 +111,17 @@ export class RemoteVmSetup {
           detail: hello?.appVersion ? `Version ${hello.appVersion}, installed when the VM was created.` : "Installed when the VM was created."
         }]
       });
-      if (choice) {
-        // What the VM gets, then the projects chosen to copy now (mockup H2).
-        emit({ steps: [...snapshot.steps, { id: "sharing", state: "pending" },
-          ...(choice.projects.length ? [{ id: "projects" as const, state: "pending" as const }] : [])] });
-        await runFirstChoiceSteps(this.deps.firstChoice, machineId, choice, (id, state, detail) => {
-          step(id, state, detail);
-          if (state === "current" && detail) emit({ message: detail });
-        });
+      // What the VM gets, then the projects chosen to copy (mockup H2).
+      const projects = await projectsToCopy(this.deps.firstChoice, machineId, choice);
+      emit({ steps: [...snapshot.steps, ...(choice ? [{ id: "sharing" as const, state: "pending" as const }] : []),
+        ...(projects.length ? [{ id: "projects" as const, state: "pending" as const }] : [])] });
+      await runFirstChoiceSteps(this.deps.firstChoice, machineId, choice, projects, (id, state, detail) => {
+        step(id, state, detail);
+        if (state === "current" && detail) emit({ message: detail });
+      });
+      if (this.copiesOnly.delete(machineId)) {
+        emit({ phase: "done", message: snapshot.steps.find((item) => item.id === "projects")?.detail ?? "Nothing to copy." });
+        return;
       }
       const scope = await this.deps.scope(machineId);
       let report = machineDoctorReport(await link.operateMachine(machineId, { op: "checks", scope }));

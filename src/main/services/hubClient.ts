@@ -208,10 +208,10 @@ export class HubClient {
     const health = await this.rawHealth(expected.hubKey ? challenge : undefined);
     const host = (() => { try { return new URL(this.base).host; } catch { return this.base; } })();
     if (expected.hubId && health.hubId !== expected.hubId) {
-      throw new HubIdentityError(`The server at ${host} is not your server any more (it answers as another one). Nothing was sent to it. Set your server up again in Settings → Your server.`);
+      throw new HubIdentityError(`The server at ${host} is no longer the one this computer was set up with (it answers as another one). Nothing was sent to it. Set the server up again in Settings → Server.`);
     }
     if (expected.hubKey && !hubProofVerifies(health, expected.hubId ?? health.hubId, expected.hubKey, challenge)) {
-      throw new HubIdentityError(`The server at ${host} could not prove it is your server. Nothing was sent to it. If you set it up again on purpose, set it up from this computer in Settings → Your server.`);
+      throw new HubIdentityError(`The server at ${host} could not prove it is the one this computer was set up with. Nothing was sent to it. If it was set up again on purpose, set it up from this computer in Settings → Server.`);
     }
   }
 

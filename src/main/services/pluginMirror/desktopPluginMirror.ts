@@ -24,6 +24,10 @@ export interface DesktopPluginMirrorOptions {
   computerName?: string;
 }
 
+/** Why a machine gets no plugins of this computer: its owner turned them off
+ *  for it, or has not chosen yet what it gets (shared/machineSharing.ts). */
+export type WithheldPlugins = "off" | "not-chosen";
+
 interface ProviderRead {
   plugins?: InstalledPlugin[];
   error?: string;
@@ -133,7 +137,7 @@ export class DesktopPluginMirror {
 
   /** Where an installed plugin stands on each of the User's computers;
    *  undefined when this computer set up no machine. */
-  places(provider: PluginMirrorProviderKind, pluginId: string): PluginPlace[] | undefined {
+  places(provider: PluginMirrorProviderKind, pluginId: string, withheld?: ReadonlyMap<string, WithheldPlugins>): PluginPlace[] | undefined {
     const machines = this.options.machines();
     if (machines.length === 0) return undefined;
     const local = this.reads[provider]?.plugins?.find((plugin) => plugin.pluginId === pluginId);
@@ -141,7 +145,7 @@ export class DesktopPluginMirror {
     const places: PluginPlace[] = [{ name: this.options.computerName ?? (process.platform === "darwin" ? "This Mac" : "This computer"), state: "installed" }];
     if (!local.enabled) return places;
     for (const machine of machines) {
-      places.push({ machineId: machine.machineId, name: machine.name, ...machinePlace(machine, provider, local) });
+      places.push({ machineId: machine.machineId, name: machine.name, ...machinePlace(machine, provider, local, withheld?.get(machine.machineId)) });
     }
     return places;
   }
@@ -213,7 +217,9 @@ function acceptedKey(provider: PluginMirrorProviderKind, pluginId: string): stri
   return `${provider}\0${pluginId}`;
 }
 
-function machinePlace(machine: MachineLinkStatus, provider: PluginMirrorProviderKind, local: InstalledPlugin): Omit<PluginPlace, "name" | "machineId"> {
+function machinePlace(machine: MachineLinkStatus, provider: PluginMirrorProviderKind, local: InstalledPlugin, withheld?: WithheldPlugins): Omit<PluginPlace, "name" | "machineId"> {
+  if (withheld === "off") return { state: "unavailable", message: `Plugins are turned off for ${machine.name} on its page in Settings → Machines.` };
+  if (withheld) return { state: "waiting", message: `Waits for the choice of what ${machine.name} gets, in Settings → Machines.` };
   if (local.localOnly) {
     return { state: "unavailable", message: "Its marketplace is a folder on this computer, which the machine does not have." };
   }

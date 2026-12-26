@@ -305,6 +305,9 @@ test("this computer gives its machines its enabled plugins from reachable market
     ["failed-box", "failed", "network down"]
   ]);
   assert.equal(mirror.places("claude-code", "mine@my-folder")?.[1]?.state, "unavailable");
+  // A machine whose owner turned plugins off, or has not chosen yet, is not told to be installing one.
+  const held = mirror.places("claude-code", "context7@claude-plugins-official", new Map([["m4", "off"], ["m5", "not-chosen"]]));
+  assert.deepEqual(held?.map((place) => place.state), ["installed", "installing", "waiting", "waiting", "unavailable", "waiting"]);
 
   const sha = "a".repeat(64);
   assert.deepEqual(await mirror.install("claude-code", "xcode@claude-plugins-official", sha), { ok: true });

@@ -460,8 +460,12 @@ export class SettingsService {
     return this.modules.machineRegistry.getMachineSharing(machineId);
   }
 
-  saveMachineSharing(machineId: string, sharing: MachineSharing): Promise<MachineSharingState> {
-    return this.modules.machineRegistry.saveMachineSharing(machineId, sharing);
+  saveMachineSharing(machineId: string, sharing: MachineSharing, projectsToCopy?: readonly string[]): Promise<MachineSharingState> {
+    return this.modules.machineRegistry.saveMachineSharing(machineId, sharing, projectsToCopy);
+  }
+
+  settleProjectCopies(machineId: string, projects: readonly string[]): Promise<void> {
+    return this.modules.machineRegistry.settleProjectCopies(machineId, projects);
   }
 
   removeMachineInstall(machineId: string): Promise<void> {

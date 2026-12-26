@@ -134,7 +134,7 @@ test("an instance that disappears while its page is open leaves for the list, wh
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const ui = await mount();
   assert.ok(ui.find("machine-instance-settings"));
-  ui.setStatus({ configured: false, notices: ["Your cloud machine no longer exists in AWS, so it was removed."] } as AwsWorkerStatus);
+  ui.setStatus({ configured: false, notices: ["The cloud machine no longer exists in AWS, so it was removed."] } as AwsWorkerStatus);
   await ui.tick(t, 30_000);
   assert.equal(ui.find("machine-instance-settings"), null);
   assert.match(ui.find("aws-instance-gone-notice")?.textContent ?? "", /no longer exists in AWS/);
@@ -175,11 +175,11 @@ test("Remote VM → Get link makes a new link each time it opens; the VM made wi
 });
 
 test("a link the server cannot make says why, with nothing to copy", async () => {
-  const ui = await mount({ listOnly: true, invite: async () => { throw new Error("Error invoking remote method 'machines:create-invite': Error: Set up your server first."); } });
+  const ui = await mount({ listOnly: true, invite: async () => { throw new Error("Error invoking remote method 'machines:create-invite': Error: Set up the server first."); } });
   await ui.click(ui.find("machines-add"));
   await ui.click(ui.find("machines-add-remote-vm"));
   const text = ui.find("machines-remote-vm-link")?.textContent ?? "";
-  assert.match(text, /Set up your server first\./);
+  assert.match(text, /Set up the server first\./);
   assert.doesNotMatch(text, /invoking remote method/);
   assert.equal(ui.find<HTMLButtonElement>("machines-remote-vm-link-copy")?.disabled, true);
   await unmount();

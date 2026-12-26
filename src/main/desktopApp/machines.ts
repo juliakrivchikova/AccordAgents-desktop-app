@@ -16,7 +16,7 @@ import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
 
 /** What Settings says where a machine would start without the User's server. */
-export const SET_UP_SERVER_FOR_MACHINES = "Set up your server first (Settings → Your server): cloud machines connect through it.";
+export const SET_UP_SERVER_FOR_MACHINES = "Set up the server first (Settings → Server): cloud machines connect through it.";
 
 export function createMachineServices(desktopApp: DesktopApp): void {
   /** Questions about machines that stopped being used, waiting for the User. */

@@ -225,7 +225,7 @@ Now:
   server rings the phone itself, desktop or no desktop; a push carries no
   message text.
 - A change the desktop or a machine cannot apply is held and tried again;
-  after two weeks it is given up, never in silence (Settings → Your server
+  after two weeks it is given up, never in silence (Settings → Server
   says so; `docs/parity-requirements.md`).
 - The queue is offered to the server for every chat at once on a send, on
   launch, when the network comes back and on return to the foreground, and

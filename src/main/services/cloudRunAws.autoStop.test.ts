@@ -74,7 +74,7 @@ test("the switch is on only with a stop key the User left on; Diagnostics names 
   assert.match((await autoStop())?.problem?.message ?? "", /has not finished yet; it keeps trying/);
   settings.machines[0] = { ...settings.machines[0], lastHello: { idleStopWarning: "Automatic idle stop is suspended: metadata unavailable" } };
   assert.deepEqual(await autoStop(), { ...ON, problem: { message:
-    "The cloud machine could not finish its check, so it stays on for now and tries again by itself. If this stays, stop the instance when you finish." } },
+    "The cloud machine could not finish its check, so it stays on for now and tries again by itself. If this stays, stop the instance by hand when it is not needed." } },
   "the machine's own fault is shown, in plain words");
   settings.changedAt = new Date(Date.now() - 60_000).toISOString();
   settings.machines[0] = { ...settings.machines[0], lastSeenAt: new Date(Date.now() - 120_000).toISOString(), lastHello: { autoStopEnabled: false } } as never;

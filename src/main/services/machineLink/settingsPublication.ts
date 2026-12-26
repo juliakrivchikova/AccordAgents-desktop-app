@@ -4,12 +4,24 @@ import type { DeviceIdentityRecord } from "../storage";
 import { deriveMachineChannelKey } from "../../../shared/machineChannelKey";
 import { sameHubUrl } from "../../../shared/machineJoin";
 import { agentSetupBodies } from "../../../shared/machineAgentSetup";
+import { awaitsSharingChoice } from "../../../shared/machineSharing";
+import type { PluginMirrorSet } from "../../../shared/pluginMirror";
 import { HubHttpError } from "../hubClient";
+import type { StoredSettings } from "../settings/types";
 import { sealChannelPayload } from "../machineChannelSealing";
 import { errorMessage, machineSettingsKey } from "./linkText";
 import type { MachineConnection } from "./types";
 import type { MachineLinkModules } from "./modules";
 import type { MachineLinkDependencies } from "./dependencies";
+
+const NO_PLUGINS: PluginMirrorSet = { "claude-code": [], "codex-cli": [] };
+
+/** The settings of a machine that waits for its owner's choice: only the
+ *  automatic-stop switch, by which the machine decides when to stop. */
+function settingsBeforeChoice(shared: MachineSettingsSnapshot): MachineSettingsSnapshot {
+  const { machineAutoStopEnabled, machineAutoStopChangedAt } = JSON.parse(shared.settingsJson) as Partial<StoredSettings>;
+  return { ...shared, settingsJson: JSON.stringify({ machineAutoStopEnabled, machineAutoStopChangedAt }), agentEnvironment: [] };
+}
 
 /** Sends machines the settings they need. */
 export class SettingsPublication {
@@ -65,17 +77,21 @@ export class SettingsPublication {
       try {
         shared ??= await this.deps.settings.exportMachineSettingsSnapshot();
         // Until its owner chose what it gets, a machine gets nothing of this
-        // computer's setup: no environment, agent setup, plugins or git
-        // identity, only what keeps it going (closing review, 2026-12-20).
-        const waiting = await this.deps.options.machineAwaitsChoice?.(record.id) === true;
-        // A machine its owner chose to give no environment variables gets none.
-        const snapshot: MachineSettingsSnapshot = waiting || await this.deps.options.machineGetsEnvironment?.(record.id) === false ? { ...shared, agentEnvironment: [] } : shared;
+        // computer's setup: no app settings (roles, chat rules, saved prompts,
+        // participant settings; the User, 2026-12-20), environment, agent
+        // setup, plugins or git identity, only what keeps it going (closing
+        // review, 2026-12-20).
+        const choice = await this.deps.options.machineSharing?.(record.id);
+        const waiting = awaitsSharingChoice(choice);
+        const snapshot: MachineSettingsSnapshot = waiting ? settingsBeforeChoice(shared)
+          : choice?.sharing.environment === false ? { ...shared, agentEnvironment: [] } : shared;
         const full: MachineMaintenanceDocument = await this.deps.options.machineMaintenance?.(record.id) ?? {};
         const maintenance: MachineMaintenanceDocument = waiting
           ? { ...(full.power ? { power: full.power } : {}), ...(full.server ? { server: full.server } : {}), ...(full.runtime ? { runtime: full.runtime } : {}) }
           : full;
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
-        const plugins = waiting ? undefined : this.deps.options.machinePlugins?.();
+        // Turned off: none, so the machine removes the ones it installed for this computer.
+        const plugins = waiting ? undefined : choice?.sharing.plugins === false ? NO_PLUGINS : this.deps.options.machinePlugins?.();
         places ??= await this.deps.options.memberPlaces?.() ?? null;
         const placesHere = waiting ? null : places;
         // What the server keeps while the document names it: the agent setup,

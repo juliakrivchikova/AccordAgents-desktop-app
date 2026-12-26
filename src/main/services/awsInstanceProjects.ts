@@ -79,7 +79,7 @@ export class AwsInstanceProjectsService {
     this.copying.set(localPath, controller);
     try {
       // Only this computer's projects go to the instance, never any folder.
-      if (!(await this.options.knownProjects()).some((project) => project.path === localPath)) throw new Error("Choose one of your projects to add.");
+      if (!(await this.options.knownProjects()).some((project) => project.path === localPath)) throw new Error("Choose one of the projects on this computer to add.");
       const record = await this.options.record();
       if (!record?.ready) throw new Error(AWS_PROJECTS_NOT_SET_UP);
       controller.signal.throwIfAborted();

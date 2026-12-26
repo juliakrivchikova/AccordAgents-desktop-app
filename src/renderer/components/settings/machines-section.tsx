@@ -164,7 +164,7 @@ export function MachinesSection(): JSX.Element {
           <div className="gen-row-text">
             <div className="gen-row-title">Computers that host members</div>
             <div className="gen-row-desc">
-              Choose Cloud run in a member’s settings to use your running AWS instance. The app connects and prepares it for you.
+              Choose Cloud run in a member’s settings to use the running AWS instance. The app connects to it and prepares it.
               Add other computers here to run members on them.
             </div>
           </div>
@@ -247,9 +247,9 @@ export function MachinesSection(): JSX.Element {
       <div className="gen-card" data-testid="machines-trust">
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Devices that may use your machines</div>
+            <div className="gen-row-title">Devices that may use the machines</div>
             <div className="gen-row-desc">
-              A machine answers these devices, so your work continues on it when this computer is closed. Each device
+              A machine answers these devices, so work continues on it when this computer is closed. Each device
               shows its own identity below; paste another device&apos;s identity here to let it in, and remove it to
               take that away.
             </div>

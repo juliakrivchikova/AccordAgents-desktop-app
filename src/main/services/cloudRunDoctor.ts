@@ -247,7 +247,7 @@ export class CloudRunDoctorService {
     }
 
     if (failing("git-identity")) {
-      await progress("git-identity", "Copying your git identity to the instance…");
+      await progress("git-identity", "Copying the git identity to the instance…");
       const identity = await this.localGitIdentity();
       const name = identity.name?.trim() || "AccordAgents Remote Agent";
       const email = identity.email?.trim() || "accordagents-remote@users.noreply.github.com";
@@ -595,7 +595,7 @@ function parseProbeOutput(output: string, options: CloudRunDoctorOptions): Cloud
     { id: "connect", label: CHECK_LABELS.connect, status: "pass" }
   ];
   checks.push(tool("sudo", false, "Automatic fixes need passwordless sudo."));
-  checks.push(tool("rsync", true, "Needed to sync your project to the worker."));
+  checks.push(tool("rsync", true, "Needed to sync the project to the worker."));
   checks.push(tool("git", true, "Needed for the agent to commit and push."));
   checks.push(tool("gh", true, "Needed for the agent to open pull requests."));
   checks.push(tool("java", true, "Needed to verify Java, Maven, and Gradle projects."));
@@ -651,7 +651,7 @@ function parseProbeOutput(output: string, options: CloudRunDoctorOptions): Cloud
     status: values.get("claude-auth") === "ok" ? "pass" : requiredChecks.has("claude-auth") ? "fail" : "warn",
     detail: values.get("claude-auth") === "ok"
       ? undefined
-      : "Claude Code is not signed in. Set up the worker to sign in through your browser.",
+      : "Claude Code is not signed in. Set up the worker to sign in through the browser.",
     fixable: true
   });
   const grokKeyed = Boolean(options.signedInByKey?.includes("grok-cli"));

@@ -149,7 +149,7 @@ export interface SignInTiming {
  */
 function rootCommandHere(request: MachineRootAction, helperPath: string): string {
   if (!existsSync(helperPath)) {
-    throw new Error("This machine cannot install tools as root: it was set up by hand, without the AccordAgents helper. Install what is missing on it yourself, then check again.");
+    throw new Error("This machine cannot install tools as root: it was set up by hand, without the AccordAgents helper. Install what is missing on it by hand, then check again.");
   }
   return machineRootCommand(request);
 }

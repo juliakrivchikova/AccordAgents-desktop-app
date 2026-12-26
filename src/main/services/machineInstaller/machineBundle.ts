@@ -87,7 +87,7 @@ export function readMachineBundle(bundleDir: string, options: ReadMachineBundleO
 
 function rebuildHint(source: MachineBundleSource, dir: string): string {
   if (source === "packaged") {
-    return "This copy of AccordAgents is incomplete; reinstall it from the release you downloaded.";
+    return "This copy of AccordAgents is incomplete; reinstall it from the downloaded release.";
   }
   if (source === "override") {
     return `ACCORDAGENTS_MACHINE_BUNDLE_DIR points at ${dir}; build a bundle there with \`npm run build:machine\`.`;

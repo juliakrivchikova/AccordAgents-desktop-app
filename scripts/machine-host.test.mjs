@@ -368,7 +368,7 @@ test("the hello says what runs here, what has not reached the server, and the au
   await settle();
   const hello = (await controlBodies(client, host.options.pairing)).filter((body) => body.type === "machine.hello").pop();
   assert.deepEqual(hello.activeRunIds.sort(), ["run-a", "run-b"], "a member's run, and a run still writing its end, count once each");
-  assert.equal(hello.unsentWarning, "2 changes from this machine have not reached your server yet: The server did not answer.");
+  assert.equal(hello.unsentWarning, "2 changes from this machine have not reached the server yet: The server did not answer.");
   assert.equal(hello.autoStopEnabled, false);
   assert.equal(hello.idleStopWarning, "Host-wide idle state cannot be saved.");
   assert.equal(hello.deviceId, MACHINE_ID);

@@ -8,15 +8,15 @@
  * before the choice existed has no record and gets everything, as before.
  */
 
-export type MachineSharingItem = "claudeMd" | "agentsMd" | "skills" | "rules" | "environment";
+export type MachineSharingItem = "claudeMd" | "agentsMd" | "skills" | "rules" | "plugins" | "environment";
 
 export type MachineSharing = Record<MachineSharingItem, boolean>;
 
-export const MACHINE_SHARING_ITEMS: readonly MachineSharingItem[] = ["claudeMd", "agentsMd", "skills", "rules", "environment"];
+export const MACHINE_SHARING_ITEMS: readonly MachineSharingItem[] = ["claudeMd", "agentsMd", "skills", "rules", "plugins", "environment"];
 
-export const SHARE_EVERYTHING: MachineSharing = { claudeMd: true, agentsMd: true, skills: true, rules: true, environment: true };
+export const SHARE_EVERYTHING: MachineSharing = { claudeMd: true, agentsMd: true, skills: true, rules: true, plugins: true, environment: true };
 
-export const SHARE_NOTHING: MachineSharing = { claudeMd: false, agentsMd: false, skills: false, rules: false, environment: false };
+export const SHARE_NOTHING: MachineSharing = { claudeMd: false, agentsMd: false, skills: false, rules: false, plugins: false, environment: false };
 
 /** A machine's choice as the computer keeps it. A machine that joined by a
  *  link waits for its owner's choice and gets nothing until then (no
@@ -25,6 +25,14 @@ export const SHARE_NOTHING: MachineSharing = { claudeMd: false, agentsMd: false,
 export interface MachineSharingState {
   sharing: MachineSharing;
   chosenAt?: string;
+  /** The projects chosen to copy at the first connection and not copied yet:
+   *  kept, so a setup the app closed during goes on with them. */
+  projectsToCopy?: string[];
+}
+
+/** The machine waits for its owner's choice, and gets nothing until then. */
+export function awaitsSharingChoice(state: MachineSharingState | null | undefined): boolean {
+  return Boolean(state && !state.chosenAt);
 }
 
 /** The choice made at a machine's first connection: what it gets, and the
@@ -47,9 +55,14 @@ export function isMachineFirstChoice(value: unknown): value is MachineFirstChoic
     choice.projects.every((item) => typeof item === "string" && item.length > 0 && item.length <= 4096);
 }
 
+/** The items of a choice alone, each on or off. */
+export function pickSharing(sharing: MachineSharing): MachineSharing {
+  return Object.fromEntries(MACHINE_SHARING_ITEMS.map((item) => [item, sharing[item] === true])) as MachineSharing;
+}
+
 /** The agent setup items of a choice as one key: "" for all of them (the
- *  bundle every machine got before), else the items left out. The
- *  environment is not part of the agent setup. */
+ *  bundle every machine got before), else the items left out. The plugins
+ *  and the environment are not part of the agent setup. */
 export function agentSetupVariant(sharing: MachineSharing | undefined): string {
   const off = (["claudeMd", "agentsMd", "skills", "rules"] as const).filter((item) => sharing && !sharing[item]);
   return off.length ? `without:${off.join(",")}` : "";
@@ -63,11 +76,11 @@ export function agentSetupVariantItems(variant: string): MachineSharingItem[] {
 
 /** Each item as the machine's page and the choice name it. */
 export const MACHINE_SHARING_LABEL: Record<MachineSharingItem, string> = {
-  claudeMd: "Global CLAUDE.md", agentsMd: "Global AGENTS.md", skills: "Skills", rules: "Rules", environment: "Environment variables"
+  claudeMd: "Global CLAUDE.md", agentsMd: "Global AGENTS.md", skills: "Skills", rules: "Rules", plugins: "Plugins", environment: "Environment variables"
 };
 
 const SHORT: Record<MachineSharingItem, string> = {
-  claudeMd: "CLAUDE.md", agentsMd: "AGENTS.md", skills: "skills", rules: "rules", environment: "environment variables"
+  claudeMd: "CLAUDE.md", agentsMd: "AGENTS.md", skills: "skills", rules: "rules", plugins: "plugins", environment: "environment variables"
 };
 
 /** "CLAUDE.md, skills, environment variables": what a machine gets, in one line. */
@@ -83,6 +96,8 @@ export interface MachineSharingSources {
   agentsMd: boolean;
   skills: number;
   rules: number;
+  /** Left out while the CLIs have not listed them yet. */
+  plugins?: number;
   environment: number;
   projects: Array<{ path: string; label: string }>;
 }

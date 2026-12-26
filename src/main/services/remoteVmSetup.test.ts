@@ -3,6 +3,7 @@ import test from "node:test";
 import type { MachineMaintenanceOperation } from "../../shared/machineMaintenance";
 import type { CloudCliKind, CloudRunWorkerCheck, CloudRunWorkerCheckId, CloudRunWorkerDoctorReport, CloudRunWorkerSetupProgress, RemoteVmSetupSnapshot } from "../../shared/types";
 import { RemoteVmSetup } from "./remoteVmSetup";
+import { runFirstChoiceSteps, type MachineFirstChoiceSteps } from "./machineFirstChoiceSteps";
 import { SHARE_EVERYTHING, SHARE_NOTHING, type MachineSharingState } from "../../shared/machineSharing";
 
 const check = (id: CloudRunWorkerCheckId, status: CloudRunWorkerCheck["status"]): CloudRunWorkerCheck => ({ id, label: id, status });
@@ -99,8 +100,47 @@ test("the first Finish setup gives the VM what was chosen and copies the chosen 
   assert.deepEqual(s.asked, ["save:no-skills", "ready", "copy:/Users/lena/site", "checks", "checks"]);
   assert.deepEqual(end.steps.map((step) => [step.id, step.state, step.detail]), [
     ["connection", "done", "Linux · arm64"], ["program", "done", "Version 1.11.24, installed when the VM was created."],
-    ["sharing", "done", "CLAUDE.md, AGENTS.md, rules, environment variables"], ["projects", "done", "Copied: site."]
+    ["sharing", "done", "CLAUDE.md, AGENTS.md, rules, plugins, environment variables"], ["projects", "done", "Copied: site."]
   ]);
+});
+
+test("after a restart the projects left are copied without the tools or a sign-in, which Finish setup asked meanwhile goes on with", async () => {
+  const before = report([check("codex", "pass"), check("codex-auth", "warn"), check("claude", "pass"), check("claude-auth", "pass")]);
+  const sharing: MachineSharingState = { sharing: SHARE_EVERYTHING, chosenAt: "now", projectsToCopy: ["/Users/lena/api"] };
+  const s = stand({ checks: [before], sharing });
+  s.setup.resumeCopies("vm-1");
+  const end = await s.ended();
+  assert.deepEqual([end.phase, end.message, s.asked], ["done", "Copied: api.", ["copy:/Users/lena/api"]]);
+
+  const asked = stand({ checks: [before], sharing });
+  asked.setup.resumeCopies("vm-1");
+  asked.setup.start("vm-1");
+  assert.equal((await asked.ended()).phase, "done");
+  assert.deepEqual(asked.asked, ["copy:/Users/lena/api", "checks", "sign-in:codex-cli", "checks"]);
+});
+
+test("a second setup of the same machine shows the copies under way and copies its own after them", async () => {
+  const events: string[] = [];
+  let finish = (): void => undefined;
+  const steps = (name: string, held?: Promise<void>) => ({
+    copy: async (_machineId: string, projects: readonly string[], say: (message: string) => void) => {
+      events.push(`${name} starts`);
+      await held;
+      say("site: 80%");
+      events.push(`${name} ends`);
+      return { copied: [...projects], failed: [] };
+    },
+    copiedText: () => "Copied."
+  }) as unknown as MachineFirstChoiceSteps;
+  const shown: string[] = [];
+  const first = runFirstChoiceSteps(steps("resume", new Promise((resolve) => { finish = resolve; })), "vm-1", undefined, ["/site"], () => undefined);
+  const second = runFirstChoiceSteps(steps("setup"), "vm-1", undefined, ["/site"], (_id, _state, detail) => { shown.push(detail ?? ""); });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(events, ["resume starts"]);
+  finish();
+  await Promise.all([first, second]);
+  assert.deepEqual(events, ["resume starts", "resume ends", "setup starts", "setup ends"]);
+  assert.deepEqual(shown.slice(0, 4), ["Copying…", "Copying…", "site: 80%", "Checking the room on the machine…"]);
 });
 
 test("a VM waiting for its owner's choice is not set up without one", async () => {

@@ -213,5 +213,5 @@ function idleWarningProblem(warning: string | undefined): AwsWorkerAutoStopProbl
     return { message: "The cloud machine is stopping the instance and has not finished yet; it keeps trying. Stop above stops it now." };
   }
   if (kind !== "fault") return undefined;
-  return { message: "The cloud machine could not finish its check, so it stays on for now and tries again by itself. If this stays, stop the instance when you finish." };
+  return { message: "The cloud machine could not finish its check, so it stays on for now and tries again by itself. If this stays, stop the instance by hand when it is not needed." };
 }
