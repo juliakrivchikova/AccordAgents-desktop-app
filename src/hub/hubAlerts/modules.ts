@@ -25,7 +25,7 @@ export function createHubAlertModules(deps: HubAlertDependencies): HubAlertModul
   modules.alertRecords = new AlertRecords(modules, deps);
   modules.alertSettings = new AlertSettings(modules, deps);
   modules.telegramAlerts = new TelegramAlerts(modules, deps);
-  modules.phoneLine = new PhoneLine(deps);
+  modules.phoneLine = new PhoneLine(modules, deps);
   modules.phoneCalls = new PhoneCalls(modules, deps);
   modules.phoneTests = new PhoneTests(modules, deps);
   return modules;

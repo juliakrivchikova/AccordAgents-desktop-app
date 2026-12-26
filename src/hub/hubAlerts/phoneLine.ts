@@ -4,6 +4,7 @@ import { AlertChannelError, TWILIO_FINAL_STATUSES, TwilioClient, type TwilioCall
 import { TwilioStudio, studioCallData, type StudioRun } from "../twilioStudio";
 import { callTwiml, delay, messageOf } from "./alertText";
 import type { CallNumbers, PhoneCall } from "./types";
+import type { HubAlertModules } from "./modules";
 import type { HubAlertDependencies } from "./dependencies";
 
 /** How long a run whose start was not answered is looked for, and how long a
@@ -24,6 +25,10 @@ const HANG_UP_POLLS = 15;
 const HANG_UP_TRIES = 5;
 /** The same for a leftover that stands in the way of the next call. */
 const LEFTOVER_POLLS = 3;
+/** Looks for the end of a call 1 was pressed on, half a poll apart. */
+const GOODBYE_LOOKS = 10;
+/** Times Studio is asked when it has a moment's trouble. */
+const STUDIO_TRIES = 3;
 /** Looks that find no call of an ended run before there is none. */
 const LOOKS_FOR_CALL = 5;
 
@@ -48,7 +53,9 @@ interface Held {
   until: number;
   /** Being placed; false when Twilio got nothing to ring. */
   placing?: Promise<boolean>;
+  /** Being hung up; it frees the line itself, as does the goodbye. */
   hangingUp?: Promise<void>;
+  goodbye?: boolean;
 }
 
 /** The start of a run went unanswered: it may ring all the same. */
@@ -69,7 +76,7 @@ export class PhoneLine {
   /** The alerts' flow of each account, looked up once. */
   private readonly flows = new Map<string, Promise<string>>();
 
-  constructor(private readonly deps: Pick<HubAlertDependencies, "fetchImpl" | "log" | "now" | "options">) {}
+  constructor(private readonly alerts: Pick<HubAlertModules, "alertFlow">, private readonly deps: Pick<HubAlertDependencies, "fetchImpl" | "log" | "now" | "options">) {}
 
   /** When the line is free at the latest; undefined when it is free now. */
   heldUntil(): number | undefined {
@@ -91,6 +98,12 @@ export class PhoneLine {
     this.known(call).until = this.now() + this.quietMs();
   }
 
+  /** The call as the line knows it: the kept copy is older when saving it
+   *  failed. */
+  latest(kept: PhoneCall): PhoneCall {
+    return this.held.get(kept.ref)?.call ?? kept;
+  }
+
   private known(call: PhoneCall, keys?: TwilioKeys): Held {
     const held: Held = this.held.get(call.ref) ?? { call, until: 0 };
     held.call = call;
@@ -99,9 +112,16 @@ export class PhoneLine {
     return held;
   }
 
-  /** The call is over; one being hung up frees the line itself. */
+  /** The call is over. */
   release(ref: string): void {
-    if (!this.held.get(ref)?.hangingUp) this.held.delete(ref);
+    const held = this.held.get(ref);
+    if (held && !held.hangingUp && !held.goodbye) this.free(ref);
+  }
+
+  /** Another alert's call may have waited for the line. */
+  private free(ref: string): void {
+    this.held.delete(ref);
+    this.alerts.alertFlow.reschedule();
   }
 
   /** Places it, noting in `call` how it is found again, or places it again
@@ -118,6 +138,8 @@ export class PhoneLine {
     } finally {
       delete held.placing;
       held.until = this.now() + this.quietMs();
+      // Sooner than an alert that waits was told.
+      this.alerts.alertFlow.reschedule();
     }
   }
 
@@ -126,7 +148,20 @@ export class PhoneLine {
     const held = this.known(call, keys);
     const seen = await this.read(keys, call);
     if (!held.hangingUp) held.until = this.now() + this.quietMs();
+    if (seen.pressed && !held.goodbye && !TWILIO_FINAL_STATUSES.has(seen.status)) {
+      held.goodbye = true;
+      void this.goodbye(keys, call).finally(() => this.free(call.ref));
+    }
     return seen;
+  }
+
+  /** "Got it. Goodbye." is said to its end before the next call. */
+  private async goodbye(keys: TwilioKeys, call: PhoneCall): Promise<void> {
+    for (let looks = 0; looks < GOODBYE_LOOKS; looks += 1) {
+      await delay((this.deps.options.callPollMs ?? 4_000) / 2);
+      const now = await this.twilio(keys).call(call.callSid ?? "").catch(() => undefined);
+      if (now && TWILIO_FINAL_STATUSES.has(now.status)) return;
+    }
   }
 
   /** Ends the call, whether it rings, talks or is only being placed, trying
@@ -141,7 +176,7 @@ export class PhoneLine {
       if (await held.placing === false) return;
       const usable = keys ?? held.keys;
       if (usable) await this.stop(usable, held.call, HANG_UP_POLLS);
-    })().finally(() => this.held.delete(given.ref));
+    })().finally(() => this.free(given.ref));
     await held.hangingUp;
   }
 
@@ -161,7 +196,7 @@ export class PhoneLine {
     call.startedAt = this.now();
     if (plain) return this.placePlain(keys, held, spoken);
     try {
-      const { flow, sid, createdAt } = await this.startRun(keys, held, spoken);
+      const { flow, sid, createdAt } = await this.patiently(() => this.startRun(keys, held, spoken));
       call.run = { flow, sid, createdAt, knownAt: this.now() };
     } catch (error) {
       if (error instanceof HungUp) throw error;
@@ -240,17 +275,32 @@ export class PhoneLine {
 
   // --- Twilio ----------------------------------------------------------------------
 
+  /** A moment's trouble does not cost the call its keys. Only for what
+   *  started no run: that one is looked for instead (RunUnanswered). */
+  private async patiently<T>(ask: () => Promise<T>): Promise<T> {
+    for (let tries = 1; ; tries += 1) {
+      try {
+        return await ask();
+      } catch (error) {
+        const passing = error instanceof AlertChannelError && (error.status === 0 || error.status === 429 || error.status >= 500);
+        if (!passing || tries >= STUDIO_TRIES) throw error;
+        await delay((this.deps.options.callPollMs ?? 4_000) / 4);
+      }
+    }
+  }
+
   private async startRun(keys: TwilioKeys, held: Held, spoken: string): Promise<StudioRun> {
     const { call } = held;
     const studio = this.studio(keys);
     const start = async (flow: string): Promise<StudioRun> => {
       if (held.hangingUp) throw new HungUp();
-      try {
-        return await studio.start(flow, call.from, call.to, studioCallData(call.ref, spoken));
-      } catch (error) {
+      const run = await studio.start(flow, call.from, call.to, studioCallData(call.ref, spoken)).catch((error: unknown) => {
         if (error instanceof AlertChannelError && (error.status === 0 || error.status >= 500)) throw new RunUnanswered(error.message);
         throw error;
-      }
+      });
+      // Taken, but the answer was cut off.
+      if (!run.sid) throw new RunUnanswered("Twilio did not say which run it started.");
+      return run;
     };
     const flow = await this.flow(keys);
     try {

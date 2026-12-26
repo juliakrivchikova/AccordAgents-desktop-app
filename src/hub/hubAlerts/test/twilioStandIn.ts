@@ -25,6 +25,10 @@ export interface StandInCall {
   said: string[];
   /** Status reads so far. */
   reads: number;
+  /** Ended from outside, not by the flow or the phone. */
+  cut?: boolean;
+  /** Reads until the flow's last words are said. */
+  closing?: number;
   plan: CallPlan;
   run?: StandInRun;
 }
@@ -72,6 +76,10 @@ export class TwilioStandIn {
     callReads: 0,
     /** The next start of a run goes through, but its answer is lost. */
     startUnanswered: false,
+    /** The same, but the answer breaks off in the middle. */
+    startCutOff: false,
+    /** The flow's last words take this many reads of the call. */
+    lastWords: 0,
     /** The next start of a run neither goes through nor is answered. */
     startLost: false,
     startDelayMs: 0,
@@ -141,6 +149,7 @@ export class TwilioStandIn {
     const call = this.calls.find((item) => path === `/Calls/${item.sid}.json`);
     if (!call) return refusal(404, "The requested resource was not found");
     if (posted) {
+      call.cut = !FINAL.has(call.status);
       if (form.Status === "completed" || call.status === "queued" || call.status === "ringing") this.finish(call, form.Status);
       return Response.json(shown(call));
     }
@@ -149,6 +158,7 @@ export class TwilioStandIn {
       return refusal(503, "Service Unavailable");
     }
     call.reads += 1;
+    if (call.closing !== undefined && (call.closing -= 1) <= 0) this.finish(call, "completed");
     if (call.status === "ringing" && call.reads > ("end" in call.plan ? call.plan.rings ?? 1 : 1)) this.pickUp(call);
     return Response.json(shown(call));
   }
@@ -229,6 +239,10 @@ export class TwilioStandIn {
       this.faults.startUnanswered = false;
       return refusal(503, "Service Unavailable");
     }
+    if (this.faults.startCutOff) {
+      this.faults.startCutOff = false;
+      return new Response("{\"sid\": \"FN", { status: 201 });
+    }
     return Response.json(shownRun(run), { status: 201 });
   }
 
@@ -253,7 +267,9 @@ export class TwilioStandIn {
         run.at = next(run, at, "audioComplete");
       } else throw new Error(`The flow led to ${at.name}, a ${at.type}.`);
     }
-    if (!run.at && !FINAL.has(call.status)) this.finish(call, "completed");
+    if (run.at || FINAL.has(call.status)) return;
+    if (this.faults.lastWords) call.closing = this.faults.lastWords;
+    else this.finish(call, "completed");
   }
 }
 

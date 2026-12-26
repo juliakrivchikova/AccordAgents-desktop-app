@@ -108,7 +108,6 @@ export class PhoneTests {
           else this.pollTest(run, 0);
         }, async (error: unknown) => {
           this.deps.log("hub.alert.test.poll-error", { message: messageOf(error) });
-          this.alerts.alertFlow.reschedule();
           // The keys were refused mid-call: that is known, and says the phone
           // needs attention. Lost for a few minutes: unknown, not "calling" for ever.
           if (error instanceof AlertChannelError && error.badCredentials) await this.refused(run, error);
@@ -133,11 +132,9 @@ export class PhoneTests {
     await this.recordTest(run);
   }
 
-  /** It is over: an alert's call that waited for it is placed. */
   private settle(run: PhoneTestRun, result: UrgentAlertPhoneTest): void {
     run.result = result;
     this.alerts.phoneLine.release(run.call.ref);
-    this.alerts.alertFlow.reschedule();
   }
 
   /** A test of exactly the saved account, number and phone is its last test. */

@@ -1,5 +1,5 @@
 import { URGENT_ALERT_RING_SECONDS } from "../shared/urgentAlerts";
-import { speakable, twilioRequest, voiceFor, type AlertFetch, type TwilioKeys } from "./alertChannels";
+import { AlertChannelError, speakable, twilioRequest, voiceFor, type AlertFetch, type TwilioKeys } from "./alertChannels";
 
 /**
  * Alert calls as runs of one Twilio Studio flow. Twilio itself asks for the
@@ -61,7 +61,8 @@ export class TwilioStudio {
     const made = await this.request<{ sid?: unknown }>("POST", "/Flows", {
       FriendlyName: ALERTS_FLOW_NAME, Status: "published", Definition: JSON.stringify(alertsFlowDefinition())
     });
-    return String(made.sid ?? "");
+    if (typeof made.sid !== "string") throw new AlertChannelError("Twilio did not say which flow it made.", 0);
+    return made.sid;
   }
 
   async start(flow: string, from: string, to: string, data: StudioCallData): Promise<StudioRun> {

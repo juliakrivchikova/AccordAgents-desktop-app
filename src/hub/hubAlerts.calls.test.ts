@@ -12,6 +12,8 @@ import { ACCOUNT_SID, AUTH_TOKEN, type StandInCall } from "./hubAlerts/test/twil
 
 const PROMPT = "Press 1 to confirm. Press 2 to hear it again.";
 const PHONE = { from: "+14155550134", to: "+35799000222" };
+/** For calls that come up late and are not lost, on a busy machine too. */
+const PATIENT = { callLostMs: 20_000 };
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A server with a phone connected, and an alert raised on it. */
@@ -115,7 +117,7 @@ test("Got it stops the call although Twilio fails some of the requests, or does 
     failing: { once: [/^GET .*\/Calls/, /^POST .*\/Executions\/FN/, /^POST .*\/Calls\/CA/] },
     "its start unanswered, not listed yet": { startUnanswered: true, runsUnlisted: 2 }
   })) {
-    const h = await hub(t);
+    const h = await hub(t, PATIENT);
     await seedChat(h);
     await connectPhone(h);
     const { twilio } = h.world;
@@ -133,20 +135,20 @@ test("Got it stops the call although Twilio fails some of the requests, or does 
 });
 
 test("a slow start is not taken for a lost one: one call, and 1 on it counts", async (t) => {
-  const h = await hub(t);
+  const h = await hub(t, { callLostMs: 2_000 });
   await seedChat(h);
   await connectPhone(h);
   // Longer than a lost call is waited for; its call is not listed at once.
-  Object.assign(h.world.twilio.faults, { startDelayMs: 800, callsUnlisted: 2 });
+  Object.assign(h.world.twilio.faults, { startDelayMs: 2_500, callsUnlisted: 2 });
   h.world.twilio.plans.push({ keys: ["1"] });
   const alertId = (await raise(h, h.owner)).value!.alertId;
-  await reaches(h, alertId, "acknowledged");
+  await reaches(h, alertId, "acknowledged", 15_000);
   assert.equal(h.world.calls.length, 1);
 });
 
 test("the phone changed while it rings: that call is followed and stopped where it rings, the next one goes to the new phone", async (t) => {
   for (const pressed of [true, false]) {
-    const h = await hub(t);
+    const h = await hub(t, PATIENT);
     await seedChat(h);
     await connectPhone(h);
     const { twilio } = h.world;
@@ -165,15 +167,24 @@ test("the phone changed while it rings: that call is followed and stopped where 
 });
 
 test("another alert does not wait for a call Twilio says nothing about", async (t) => {
-  const { h, twilio, alertId } = await alerted(t, [{ keys: [], hold: true }, { keys: ["1"] }]);
-  await talking(h);
-  twilio.faults.callReads = 1_000;
-  const second = (await raise(h, h.owner, "Second alert")).value!.alertId;
-  await until(() => h.world.calls[1], "the second alert's call");
-  assert.equal((await stateOf(h, alertId))?.state, "calling", "the first is still looked for");
-  twilio.faults.callReads = 0;
-  await reaches(h, second, "acknowledged");
-  await h.alerts(h.owner, { action: "close", alertId });
+  for (const placedAgain of [false, true]) {
+    const h = await hub(t);
+    await seedChat(h);
+    await connectPhone(h);
+    const { twilio } = h.world;
+    twilio.plans.push({ keys: [], hold: true }, { keys: ["1"] });
+    twilio.faults.startLost = placedAgain;
+    const alertId = (await raise(h, h.owner)).value!.alertId;
+    await (placedAgain ? until(() => !twilio.faults.startLost, "the first start to be lost") : talking(h));
+    // The second alert comes due while the lost call is being placed again.
+    Object.assign(twilio.faults, { callReads: 1_000, startDelayMs: placedAgain ? 1_500 : 0 });
+    const second = (await raise(h, h.owner, "Second alert")).value!.alertId;
+    await until(() => h.world.calls[1], `the second alert's call (placed again: ${placedAgain})`, 10_000);
+    assert.equal((await stateOf(h, alertId))?.state, "calling", "the first is still looked for");
+    twilio.faults.callReads = 0;
+    await reaches(h, second, "acknowledged");
+    await h.close();
+  }
 });
 
 test("a test call does not keep the dialog waiting for a slow Twilio, and its result still comes", async (t) => {
@@ -191,17 +202,60 @@ test("a call Twilio placed without answering is found again: 1 on it counts, and
   const h = await hub(t);
   await seedChat(h);
   await connectPhone(h);
-  h.world.twilio.faults.startUnanswered = true;
-  h.world.twilio.plans.push({ keys: ["1"] });
-  const alertId = (await raise(h, h.owner)).value!.alertId;
-  await reaches(h, alertId, "acknowledged");
-  assert.equal(h.world.calls.length, 1);
+  const { twilio } = h.world;
+  // No answer at all, and one that breaks off.
+  for (const [index, fault] of [{ startUnanswered: true }, { startCutOff: true }].entries()) {
+    Object.assign(twilio.faults, fault);
+    twilio.plans.push({ keys: ["1"] });
+    const alertId = (await raise(h, h.owner, `Alert ${index}`)).value!.alertId;
+    await reaches(h, alertId, "acknowledged");
+    assert.equal(h.world.calls.length, index + 1);
+  }
 
   // The same for a test call.
-  h.world.twilio.faults.startUnanswered = true;
-  h.world.twilio.plans.push({ keys: ["1"] });
-  const tried = await tryPhone(h);
-  assert.equal((await testEnds(h, tried.value!.testId)).state, "pressed");
+  twilio.faults.startUnanswered = true;
+  twilio.plans.push({ keys: ["1"] });
+  assert.equal((await testEnds(h, (await tryPhone(h)).value!.testId)).state, "pressed");
+});
+
+test("a moment's trouble in Studio or the database does not cost the call its 1", async (t) => {
+  for (const trouble of ["studio", "database"]) {
+    const h = await hub(t);
+    await seedChat(h);
+    await connectPhone(h);
+    const { twilio } = h.world;
+    twilio.plans.push({ keys: [], hold: true });
+    let failed = 0;
+    if (trouble === "studio") twilio.faults.once.push(/^GET .*Flows$/, /^GET .*Flows$/);
+    else {
+      const sql = h.storage.sqlExecutor();
+      // The first time the placed call is written down.
+      h.storage.sqlExecutor = () => ({ ...sql, runSql: async (query) => {
+        if (/^update urgent_alerts .*"run":/s.test(query) && !failed) {
+          failed += 1;
+          throw new Error("SQLite operation timed out.");
+        }
+        return sql.runSql(query);
+      } });
+    }
+    const alertId = (await raise(h, h.owner)).value!.alertId;
+    twilio.press(await talking(h), "1");
+    await reaches(h, alertId, "acknowledged");
+    assert.deepEqual([h.world.calls.length, failed], [1, trouble === "database" ? 1 : 0], trouble);
+    await h.close();
+  }
+});
+
+test("the goodbye after 1 is said to its end before another alert's call", async (t) => {
+  const { h, twilio, alertId } = await alerted(t, [{ keys: [], hold: true }, { keys: ["1"] }]);
+  const first = await talking(h);
+  const second = (await raise(h, h.owner, "Second alert")).value!.alertId;
+  await pause(300);
+  twilio.faults.lastWords = 6;
+  twilio.press(first, "1");
+  await reaches(h, alertId, "acknowledged");
+  await reaches(h, second, "acknowledged");
+  assert.deepEqual(h.world.calls.map((call) => Boolean(call.cut)), [false, false]);
 });
 
 test("a start Twilio lost is made again, in the same call of the three", async (t) => {

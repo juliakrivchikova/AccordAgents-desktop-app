@@ -80,7 +80,11 @@ export class PhoneCalls {
       seen = { status: "failed", pressed: false, refused: error instanceof AlertChannelError ? error : new AlertChannelError("Twilio could not be reached.", 0) };
       this.deps.log("hub.alert.call.failed", { alertId, message: messageOf(error) });
     }
-    return this.note(alertId, call, keys, seen);
+    return this.note(alertId, call, keys, seen).catch((error: unknown) => {
+      // Not written down, but it may ring: it is followed all the same.
+      this.deps.log("hub.alert.call.note-failed", { alertId, message: messageOf(error) });
+      return true;
+    });
   }
 
   /** A call that ended without Got it: another in a few minutes, or none left. */
@@ -113,8 +117,6 @@ export class PhoneCalls {
       }, (error: unknown) => {
         failingSince ??= this.deps.now().getTime();
         this.deps.log("hub.alert.poll.error", { alertId, message: messageOf(error) });
-        // Another alert does not wait long for a call nothing is known of.
-        this.alerts.alertFlow.reschedule();
         if (!this.alerts.alertFlow.closed) {
           const poll = setTimeout(tick, (this.deps.options.callPollMs ?? 4_000) * 3);
           poll.unref?.();
@@ -137,10 +139,10 @@ export class PhoneCalls {
   private async checkCall(alertId: string, ref: string, failingSince: number | undefined): Promise<boolean> {
     const record = await this.alerts.alertRecords.record(alertId);
     if (record?.call?.ref !== ref) {
-      this.over(ref);
+      this.alerts.phoneLine.release(ref);
       return false;
     }
-    const call = record.call;
+    const call = this.alerts.phoneLine.latest(record.call);
     const keys = await this.keysOf(call);
     if (!keys) {
       // The phone was disconnected while it rang.
@@ -191,23 +193,13 @@ export class PhoneCalls {
       return { going: false, record };
     });
     if (seen.refused && keys) await this.alerts.alertSettings.keysRefused(seen.refused, keys);
-    if (noted.record) {
-      this.alerts.alertFlow.reschedule();
-      void this.alerts.telegramAlerts.editTelegram(noted.record).catch(() => undefined);
-    }
+    if (noted.record) void this.alerts.telegramAlerts.editTelegram(noted.record).catch(() => undefined);
     return noted.going;
   }
 
   /** Got it came another way, or the phone is gone: the call stops. */
   async endCall(call: PhoneCall): Promise<void> {
     await this.alerts.phoneLine.hangUp(await this.keysOf(call).catch(() => undefined), call);
-    this.over(call.ref);
-  }
-
-  /** The line is free: another alert's call may be due. */
-  private over(ref: string): void {
-    this.alerts.phoneLine.release(ref);
-    this.alerts.alertFlow.reschedule();
   }
 
   /** The account a call was placed with, unless another is connected now. */
