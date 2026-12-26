@@ -661,6 +661,30 @@ test("a message that waits for its own turn is not given to another turn as unre
   assert.doesNotMatch(prompts[2]!, /of two\./);
 });
 
+test("a message passed over for its own turn is given with the next one when that turn ended before the member had it", async () => {
+  const claude = chatParticipant("claude-code");
+  const conversation = chatConversation([claude]);
+  const message = (id: string, content: string): ChatMessage => ({ id, role: "user", content, createdAt: new Date(Date.UTC(2026, 11, 26, 10, 0, Number(id.slice(1)))).toISOString(), status: "done", metadata: {} });
+  const waiting = { id: "waiting", role: "participant", participantId: claude.id, content: "", createdAt: message("m9", "").createdAt, status: "pending", metadata: { sourceMessageId: "m1" } } as ChatMessage;
+  conversation.messages = [message("m1", "Waits in line."), message("m2", "Urgent.")];
+  const { service } = testService({ conversation });
+  const { promptContext, store } = chatParts(service);
+  const live: Conversation = await store.requireChat(conversation.id);
+  live.messages.push(waiting);
+  const read = async (id: string) => {
+    const trigger = live.messages.find((item) => item.id === id)!;
+    const { block, pointerAdvance } = await promptContext.preparePromptContextForRun(live, live, claude, trigger, { type: "timeline" }, false);
+    commitPromptContextPointerAdvance(live, claude.id, pointerAdvance);
+    return block;
+  };
+  assert.doesNotMatch(await read("m2"), /Waits in line/);
+  // The app was quit before its turn: no reply to it.
+  live.messages = [...live.messages.filter((item) => item.id !== waiting.id), message("m3", "Next.")];
+  assert.match(await read("m3"), /Waits in line/);
+  live.messages.push(message("m4", "Last."));
+  assert.doesNotMatch(await read("m4"), /Waits in line/);
+});
+
 test("the read mark follows the server's order, not the clocks of those who wrote", () => {
   const conversation = chatConversation([chatParticipant("codex-cli")]);
   const written = (id: string, createdAt: string, serverSeq: number): ChatMessage => ({ id, role: "user", content: id, createdAt, status: "done", metadata: { serverSeq } });

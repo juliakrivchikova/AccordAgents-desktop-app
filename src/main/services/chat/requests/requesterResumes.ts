@@ -9,7 +9,7 @@ import {
   updateParticipantRequestBatch
 } from "./requestRecords";
 import { isWithdrawnItem } from "./requestAnswers";
-import { deepestRequest, requestsOfTheSameReply, type SharedReplies } from "./sharedReplies";
+import { deepestRequest, requestsOfTheSameReply } from "./sharedReplies";
 import { createChatMessage } from "../store/messages";
 import { emitChatRunFailure } from "../turns/replyMessages";
 import type { ProgressCallback } from "../types";
@@ -30,6 +30,9 @@ export class RequesterResumes {
   /** Requests being given back to their requester now, those that came
    *  back with another's reply (requestsOfTheSameReply) included. */
   private readonly resuming = new Set<string>();
+  /** Requests that come back with one asked in a turn of their requester
+   *  that still runs, by that turn: looked at again when it ends. */
+  private readonly waitingForTurn = new Map<string, Map<string, () => void>>();
 
   constructor(
     private readonly chat: Pick<
@@ -72,6 +75,7 @@ export class RequesterResumes {
     if (ownsEntry) this.participantRequestAutoResumes.add(requestMessageId);
     let backgroundStarted = false;
     let claimedGroupKey: string | undefined;
+    let claimedRequestIds: string[] = [];
     // The requests that went out in one turn with this one ended with it
     // (settleRequestsAnsweredWith): their requesters are resumed too.
     let answeredWith: string[] = [];
@@ -82,7 +86,7 @@ export class RequesterResumes {
       // chat as it is by then.
       let stillInWork: ReadonlyMap<string, string> | undefined;
       let tasksToRead: { ids: string[]; requesterId: string } | undefined;
-      let waitFor: SharedReplies["waitFor"];
+      let waitsForEnding = false;
       let waitedForEnding = false;
       const look = () => this.chat.activeRuns.withChatRunLock(conversationId, async () => {
         // Read as saved: a task of the same turn that ended a moment ago
@@ -194,9 +198,18 @@ export class RequesterResumes {
         // The other requests of its requester the same reply answers come back with it.
         const shared = requestsOfTheSameReply(conversation, group,
           ({ message }) => !this.resuming.has(message.id) && !this.chat.host.writtenElsewhere(conversation, message),
-          ({ batch: other }) => Boolean(other.delegation?.turnId) && this.chat.delegation.liveTurnSegments.has(turnSegmentKey(conversationId, other.delegation!.turnId!)));
-        if (shared.waitFor === "asking" || (shared.waitFor === "ending" && !waitedForEnding)) {
-          waitFor = shared.waitFor;
+          ({ batch: other }) => {
+            const turn = other.delegation?.turnId ? turnSegmentKey(conversationId, other.delegation.turnId) : undefined;
+            return turn && this.chat.delegation.liveTurnSegments.has(turn) ? turn : undefined;
+          });
+        if (shared.askedIn) {
+          const again = () => void this.autoResumeParticipantRequest(conversationId, requestMessageId, resumeProgress, options).catch(() => undefined);
+          this.waitingForTurn.set(shared.askedIn, new Map([...this.waitingForTurn.get(shared.askedIn) ?? [], [requestMessageId, again]]));
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "waiting-for-the-asking-turn", batch);
+          return;
+        }
+        if (shared.ending && !waitedForEnding) {
+          waitsForEnding = true;
           return undefined;
         }
         group = shared.group;
@@ -212,6 +225,7 @@ export class RequesterResumes {
           claimedGroupKey = groupKey;
         }
         const now = new Date().toISOString();
+        claimedRequestIds = group.map((entry) => entry.message.id);
         for (const entry of group) {
           this.resuming.add(entry.message.id);
           updateParticipantRequestBatch(conversation, entry.message.id, (current) => ({
@@ -279,14 +293,13 @@ export class RequesterResumes {
         };
       });
       let ingest = await look();
-      for (let until = Date.now() + SHARED_REPLY_WAIT_MS; !ingest && waitFor;) {
+      for (const until = Date.now() + SHARED_REPLY_WAIT_MS; !ingest && waitsForEnding;) {
         if (this.chat.appQuit.quitting) {
           this.chat.appQuit.resumesSkippedWhileQuitting.set(requestMessageId, { conversationId, options });
           return;
         }
-        if (waitFor === "asking") until = Date.now() + SHARED_REPLY_WAIT_MS;
         waitedForEnding = Date.now() >= until;
-        waitFor = undefined;
+        waitsForEnding = false;
         if (!waitedForEnding) await this.chat.store.nextChatSave(conversationId, 1_000, undefined);
         ingest = await look();
       }
@@ -317,7 +330,7 @@ export class RequesterResumes {
           });
         })
         .finally(() => {
-          for (const id of ingest.requestMessageIds) this.resuming.delete(id);
+          for (const id of claimedRequestIds) this.resuming.delete(id);
           if (ownsEntry) {
             this.participantRequestAutoResumes.delete(requestMessageId);
             this.autoResumeRechecks.delete(requestMessageId);
@@ -326,6 +339,7 @@ export class RequesterResumes {
         });
     } finally {
       if (!backgroundStarted) {
+        for (const id of claimedRequestIds) this.resuming.delete(id);
         if (ownsEntry) this.participantRequestAutoResumes.delete(requestMessageId);
         if (claimedGroupKey) this.delegationGroupResumes.delete(claimedGroupKey);
       }
@@ -424,8 +438,12 @@ export class RequesterResumes {
 
   /** The main session's turn that gave tasks is over: once all of them have
    *  ended it is resumed now, with every answer (autoResumeParticipantRequest
-   *  waits for the rest otherwise). */
+   *  waits for the rest otherwise). So is a request that waited to come back
+   *  with one asked in that turn. */
   resumeDelegationsOfEndedTurn(liveTurnKey: string): void {
+    const waiting = this.waitingForTurn.get(liveTurnKey);
+    this.waitingForTurn.delete(liveTurnKey);
+    for (const lookAgain of waiting?.values() ?? []) lookAgain();
     const delegating = this.chat.delegation.delegatingTurns.get(liveTurnKey);
     if (!delegating) return;
     this.chat.delegation.delegatingTurns.delete(liveTurnKey);

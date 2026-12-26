@@ -223,9 +223,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   a question that already stands as a card is not repeated in the chat. The
   marker works on every provider: the app takes the words out of the reply,
   while it streams too, and marks the reply `nothingNew`. A turn that answers
-  the User's own words or a member's request may not end so
-  (`turns/nothingNewTurns.ts`); neither does the turn that goes on after the
-  main session's own compaction.
+  the User's own words (a running one that such a wake-up joins included) or a
+  member's request owes an answer (`owesAnswer`, `turns/nothingNewTurns.ts`):
+  ended with the marker alone, it is shown as failed. The turn that goes on
+  after the main session's own compaction and a reply its CLI starts itself are
+  not told the marker, but may end with it.
 - **What is news** (`isReplyNews`): in a chat with a main session a member's
   answer to its requester is none, since the requester reports it, and neither
   is a reply marked `nothingNew`. What is no news sends no push and turns no

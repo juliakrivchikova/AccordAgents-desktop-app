@@ -379,7 +379,7 @@ export class ScheduledTasks {
       emitChatRunFailure(batchRunId, input.progress, error);
     }).finally(async () => {
       // A member that could not be started is said, never left out silently.
-      if (warnings.length > 0) await this.chat.store.appendConversationWarnings(ingest.conversation, warnings);
+      if (warnings.length > 0) await this.chat.store.appendConversationWarnings(ingest.conversation, warnings).catch(() => undefined);
     });
     return { messageId: ingest.message.id, runIds: [...targetRunIds.values()] };
   }

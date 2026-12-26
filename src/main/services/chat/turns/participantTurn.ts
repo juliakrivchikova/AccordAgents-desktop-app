@@ -41,7 +41,7 @@ import {
   cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
   mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
-import { handledMembers, mayHaveNothingNew, noteNothingNew, resultWithoutNothingNew } from "./nothingNewTurns";
+import { handledMembers, mayHaveNothingNew, noteNothingNew, owesAnswer, resultWithoutNothingNew } from "./nothingNewTurns";
 import { endQueuedReply } from "./takenBackMessages";
 import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
 import { memberSkillsLaunchDir } from "../../memberSkills";
@@ -154,7 +154,9 @@ export class ParticipantTurn {
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
-    const nothingNewAllowed = mayHaveNothingNew(conversation, participant, [triggerMessage, ...options.combinedTriggers ?? []]);
+    const triggers = [triggerMessage, ...options.combinedTriggers ?? []];
+    const owes = owesAnswer(conversation, participant, triggers, options.continuesRunIds);
+    const nothingNewAllowed = mayHaveNothingNew(participant, triggers, owes);
     const prepareContext = () => this.chat.promptContext.preparePromptContextForRun(
       conversation,
       promptConversation,
@@ -250,7 +252,7 @@ export class ParticipantTurn {
     // The message's pictures and attached files, prepared for the CLI.
     const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
     const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, filesNote: turnImages.filesNote, imageCount: turnImages.images?.items.length ?? 0,
-      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder, skillRestateNote: skillRestateNote || undefined };
+      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder, skillRestateNote: skillRestateNote || undefined, mayHaveNothingNew: nothingNewAllowed };
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
       turnNonce,
@@ -793,7 +795,7 @@ export class ParticipantTurn {
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
       updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
       const writtenBeforeEnd = pendingMessage.content;
-      result = resultWithoutNothingNew(participant, result);
+      result = resultWithoutNothingNew(participant, result, owes);
       pendingMessage.content = result.content;
       if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
@@ -853,7 +855,7 @@ export class ParticipantTurn {
           pendingMessage.metadata = { ...pendingMessage.metadata, workedMs };
         }
       }
-      if (nothingNewAllowed) noteNothingNew(pendingMessage);
+      if (!owes) noteNothingNew(participant, pendingMessage);
       recordReplySessionCut(pendingMessage, result);
       await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() });
       pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);

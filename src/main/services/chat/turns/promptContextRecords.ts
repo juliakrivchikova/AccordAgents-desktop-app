@@ -74,6 +74,20 @@ export function messagesOfOwnTurns(messages: readonly ChatMessage[], participant
       ? [message.metadata.sourceMessageId] : []));
 }
 
+/** The messages earlier turns left to turns of their own that have not given
+ *  them to the member: the turn still waits, or it ended before it ran (a
+ *  quit, a member that could not start). */
+export function recordsLeftBefore(
+  messages: readonly ChatMessage[], pointer: ChatPromptContextPointerEntry | undefined, saved: readonly ChatMessage[], participantId: string
+): PromptContextRecord[] {
+  const left = new Set(pointer?.leftIds);
+  for (const { status, metadata, ...reply } of left.size > 0 ? saved : []) {
+    if (reply.participantId !== participantId || (status !== "done" && metadata?.terminalReason !== "user-stopped")) continue;
+    for (const id of [metadata?.sourceMessageId, ...metadata?.combinedRequestMessageIds ?? []]) if (id) left.delete(id);
+  }
+  return left.size === 0 ? [] : messages.flatMap((message, sequence) => left.has(message.id) && isPromptContextMessage(message) ? [{ message, sequence }] : []);
+}
+
 export function selectPromptContextRecords(
   records: Array<{ message: ChatMessage; sequence: number }>,
   policy: ChatPromptContextScopeSettings
@@ -460,7 +474,7 @@ function normalizedPromptContextPointerEntry(raw: unknown): ChatPromptContextPoi
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
-  const record = raw as { messageId?: unknown; sequence?: unknown; createdAt?: unknown; serverSeq?: unknown; postsReadThrough?: unknown; committedAt?: unknown };
+  const record = raw as { messageId?: unknown; sequence?: unknown; createdAt?: unknown; serverSeq?: unknown; postsReadThrough?: unknown; leftIds?: unknown; committedAt?: unknown };
   if (typeof record.messageId !== "string" || !record.messageId.trim() || typeof record.sequence !== "number" || !Number.isFinite(record.sequence)) {
     return undefined;
   }
@@ -472,6 +486,7 @@ function normalizedPromptContextPointerEntry(raw: unknown): ChatPromptContextPoi
     ...(typeof record.postsReadThrough === "string" && lastMessageTimestamp(record.postsReadThrough) !== undefined
       ? { postsReadThrough: record.postsReadThrough }
       : {}),
+    ...(Array.isArray(record.leftIds) && record.leftIds.length > 0 ? { leftIds: record.leftIds.filter((id): id is string => typeof id === "string") } : {}),
     ...(typeof record.committedAt === "string" && lastMessageTimestamp(record.committedAt) !== undefined
       ? { committedAt: record.committedAt }
       : {})

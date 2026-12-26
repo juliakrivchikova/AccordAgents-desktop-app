@@ -11,7 +11,7 @@ import { chatParticipants, chatSessions } from "../members/identity";
 import { recordReplySessionCut } from "../sessions/forkNotes";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { createChatMessage } from "../store/messages";
-import { resultWithoutNothingNew } from "./nothingNewTurns";
+import { noteNothingNew, resultWithoutNothingNew } from "./nothingNewTurns";
 import {
   emitProgress, failedPrecreatedPendingMessageContent, markParticipantMessageSentNow, markParticipantMessageStoppedByUser,
   processingTranscriptWithTerminalMessage
@@ -200,6 +200,7 @@ export class SelfResumedTurns {
           pendingMessage.metadata = { ...pendingMessage.metadata, workedMs };
         }
       }
+      noteNothingNew(participant, pendingMessage);
       recordReplySessionCut(pendingMessage, result);
       const pendingChoice = !controller.signal.aborted && result.ok && result.content.trim()
         ? pendingChoiceFromAgentReply(result.content)

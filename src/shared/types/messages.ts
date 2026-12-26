@@ -435,6 +435,10 @@ export interface ChatPromptContextPointerEntry {
    *  read (pendingReplyPostsForPromptContext), when newer than the message
    *  above: its next turn reads only posts made after it. */
   postsReadThrough?: string;
+  /** Messages before it that a turn left to turns of their own, which waited
+   *  then (messagesOfOwnTurns): one whose turn ended before the member had it
+   *  is given with the next turn. */
+  leftIds?: string[];
   /** When this device wrote the pointer: a member's context that started
    *  over (forgottenAt) keeps only pointers written after it. */
   committedAt?: string;

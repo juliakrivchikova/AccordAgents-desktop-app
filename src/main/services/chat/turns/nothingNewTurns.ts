@@ -1,19 +1,26 @@
 import { MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
 import { NOTHING_NEW, withoutNothingNew } from "../../../../shared/nothingNew";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
+import { cliFailureNoticeText } from "../../../../shared/warnings";
+import type { ParticipantRunResult } from "../../providers";
 import { servedRequestId } from "../requests/requestAnswers";
 import { isUsersOwnWords } from "./promptSections";
 
+/** Whether a turn owes an answer: to the User's own words, those of the
+ *  running turn it joins included, or to a member's request. */
+export function owesAnswer(conversation: Pick<Conversation, "messages">, participant: ChatParticipant, triggers: readonly ChatMessage[], continuesRunIds: readonly string[] = []): boolean {
+  return triggers.some((trigger) => isUsersOwnWords(participant, trigger)) || Boolean(servedRequestId(conversation, triggers[0], participant.id)) ||
+    conversation.messages.some((reply) => reply.participantId === participant.id && Boolean(reply.metadata?.runId) && continuesRunIds.includes(reply.metadata!.runId!) &&
+      owesAnswer(conversation, participant, conversation.messages.filter((message) => message.id === reply.metadata?.sourceMessageId), reply.metadata?.continuesRunIds));
+}
+
 /**
- * Whether a member's turn may end without a word to the User (the User,
- * 2026-12-26): the main session's, when a member's answer or card, a task, a
- * scheduled task or another chat woke it. Her own words always get an answer,
- * and so does a member's request.
+ * Whether the main session is told that its turn may end without a word to
+ * the User (the User, 2026-12-26): when a member's answer or card, a task, a
+ * scheduled task or another chat woke it, and it owes no answer.
  */
-export function mayHaveNothingNew(conversation: Pick<Conversation, "messages">, participant: ChatParticipant, triggers: readonly ChatMessage[]): boolean {
-  return participant.roleConfigId === MAIN_SESSION_ROLE_ID && triggers.length > 0 &&
-    triggers.every((trigger) => !isUsersOwnWords(participant, trigger) && wakesByItself(trigger)) &&
-    !servedRequestId(conversation, triggers[0], participant.id);
+export function mayHaveNothingNew(participant: Pick<ChatParticipant, "roleConfigId">, triggers: readonly ChatMessage[], owes: boolean): boolean {
+  return participant.roleConfigId === MAIN_SESSION_ROLE_ID && !owes && triggers.length > 0 && triggers.every(wakesByItself);
 }
 
 function wakesByItself({ role, metadata }: ChatMessage): boolean {
@@ -34,12 +41,19 @@ export function handledMembers(participant: Pick<ChatParticipant, "roleConfigId"
   return participant.roleConfigId === MAIN_SESSION_ROLE_ID && ids?.length ? { handledMemberIds: ids } : {};
 }
 
-/** What the CLI answered, without the words the User is never shown. A run that failed may have answered nothing. */
-export function resultWithoutNothingNew<T extends { content: string }>(participant: Pick<ChatParticipant, "roleConfigId">, result: T): T {
-  return participant.roleConfigId === MAIN_SESSION_ROLE_ID && result.content ? { ...result, content: withoutNothingNew(result.content) } : result;
+/** What the CLI answered, without the words the User is never shown. A turn
+ *  that owed an answer and gave only them failed, as one that wrote nothing. */
+export function resultWithoutNothingNew(participant: Pick<ChatParticipant, "roleConfigId">, result: ParticipantRunResult, owes = false): ParticipantRunResult {
+  if (participant.roleConfigId !== MAIN_SESSION_ROLE_ID || !result.content) return result;
+  const content = withoutNothingNew(result.content);
+  if (content || !owes || !result.ok || result.turnContinues) return { ...result, content };
+  const error = "The turn ended without an answer.";
+  return { ...result, ok: false, content: cliFailureNoticeText(error, { label: result.participant.label }), error };
 }
 
-/** Marks a reply that ended with nothing said. */
-export function noteNothingNew(reply: ChatMessage): void {
-  if (reply.status === "done" && !reply.content.trim() && !reply.metadata?.turnContinues) reply.metadata = { ...reply.metadata, nothingNew: true };
+/** Marks the main session's reply that ended with nothing said. */
+export function noteNothingNew(participant: Pick<ChatParticipant, "roleConfigId">, reply: ChatMessage): void {
+  if (participant.roleConfigId === MAIN_SESSION_ROLE_ID && reply.status === "done" && !reply.content.trim() && !reply.metadata?.turnContinues) {
+    reply.metadata = { ...reply.metadata, nothingNew: true };
+  }
 }

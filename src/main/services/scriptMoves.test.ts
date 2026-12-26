@@ -187,6 +187,51 @@ test("a machine's task goes on running elsewhere only as the User approved it th
   assert.equal((await desktop.service.summary(free.scriptId)).enabled, true);
 });
 
+test("a task that arrived on another machine switched off wakes its members again once the User switches it on there", async (t) => {
+  const { machine, link, hub, restart, world } = await movingStand(t);
+  const { scriptId } = await approvedScript(machine);
+  // The machine's own task, on its way to a second machine (the desktop's service stands in for it).
+  world.machines = ["box", "other"];
+  world.member = { home: "other", createsWithoutCard: false };
+  const asDesktop = (host: string) => host === "other" ? "desktop" : host;
+  const moves = restart({ canMove: () => true, move: (host, operation) => hub.move(asDesktop(host), operation), read: (host) => hub.read(asDesktop(host)) });
+  await moves.memberMoved("chat-1", "p-taylor", "box");
+  assert.deepEqual(world.lines.map((line) => line.participantIds), [[]]);
+  await moves.switchedOn("another-task");
+  assert.equal(world.lines.length, 1);
+  await moves.switchedOn(scriptId);
+  await moves.switchedOn(scriptId);
+  assert.deepEqual(world.lines.slice(1).map((line) => [line.scriptId, line.participantIds]), [[scriptId, ["p-taylor"]]]);
+  assert.equal(link.breaks, undefined);
+});
+
+test("a member that came back before its task left keeps it there; one whose chat is gone leaves it where it runs", async (t) => {
+  const { desktop, machine, ids, link, restart, world } = await movingStand(t);
+  const slow = "await new Promise((resolve) => setTimeout(resolve, 1200));";
+  const { scriptId } = await approvedScript(desktop, { files: [{ path: "watch.mjs", content: slow }] }, {});
+  await desktop.service.runNow(scriptId);
+  await waitFor(async () => (await desktop.service.summary(scriptId)).running || undefined);
+  const moves = restart();
+  await moves.memberMoved("chat-1", "p-taylor", "desktop");
+  world.member = { home: "desktop", createsWithoutCard: false };
+  await moves.memberMoved("chat-1", "p-taylor", "box");
+  await finishedRuns(desktop, scriptId);
+  await moves.check();
+  const kept = await desktop.service.summary(scriptId);
+  assert.deepEqual([await ids(), kept.moving, kept.enabled], [{ desktop: [scriptId], machine: [] }, undefined, true]);
+  nothingLeft(world.stored);
+
+  world.member = { home: "box", createsWithoutCard: false };
+  link.breaks = (operation) => operation.op === "moveStart" ? "before" : undefined;
+  await moves.memberMoved("chat-1", "p-taylor", "desktop");
+  assert.equal((await machine.service.list())[0]?.moving, "in");
+  link.breaks = undefined;
+  world.member = undefined;
+  await moves.check();
+  assert.deepEqual([await ids(), (await desktop.service.summary(scriptId)).moving], [{ desktop: [scriptId], machine: [] }, undefined]);
+  nothingLeft(world.stored);
+});
+
 test("a machine removed in the middle: the task stays with the computer that still has it", async (t) => {
   const { desktop, ids, link, restart, world } = await movingStand(t);
   const { scriptId } = await approvedScript(desktop);

@@ -16,20 +16,22 @@ export interface AnsweredRequest { message: ChatMessage; batch: ChatParticipantR
 export interface SharedReplies {
   /** The requests to resume with these, in chat order. */
   group: AnsweredRequest[];
-  /** What these wait for, so that another request with the same reply comes
-   *  back with them: "ending", it is about to be written ended (its run
-   *  follows the turn to that reply, answerThroughJoinedTurn); "asking", its
-   *  requester's turn that asked it still runs, and theirs waits behind it. */
-  waitFor?: "ending" | "asking";
+  /** Another request with the same reply is about to be written ended (its
+   *  run follows the turn to that reply, answerThroughJoinedTurn), and comes
+   *  back with these. */
+  ending?: true;
+  /** The requester's turn still running that asked another request with the
+   *  same reply: these wait for its end, and come back with that one. */
+  askedIn?: string;
 }
 
 /** `resumable` leaves out the requests this device does not resume (another
- *  device's, one being resumed); `asking`: asked in a turn still running. */
+ *  device's, one being resumed); `askingTurn`: the running turn that asked it. */
 export function requestsOfTheSameReply(
   conversation: Conversation,
   own: AnsweredRequest[],
   resumable: (entry: AnsweredRequest) => boolean,
-  asking: (entry: AnsweredRequest) => boolean
+  askingTurn: (entry: AnsweredRequest) => string | undefined
 ): SharedReplies {
   const { requesterParticipantId, servesRequestId } = own[0]!.batch;
   const ownIds = new Set(own.map((entry) => entry.message.id));
@@ -39,7 +41,8 @@ export function requestsOfTheSameReply(
   })));
   if (replies.size === 0) return { group: own };
   const joined = new Map<string, AnsweredRequest>();
-  let waitFor: SharedReplies["waitFor"];
+  let ending: true | undefined;
+  let askedIn: string | undefined;
   for (const message of conversation.messages) {
     const batch = message.metadata?.participantRequest;
     if (!batch || ownIds.has(message.id) || joined.has(message.id) || batch.requesterParticipantId !== requesterParticipantId ||
@@ -47,12 +50,13 @@ export function requestsOfTheSameReply(
       batch.completedInToolCall || batch.requesterResumeEnded || batch.autoResumeMessageId || !resumable({ message, batch })) continue;
     if (batch.items.some((item) => isOpenParticipantRequestStatus(item.status) && [...replies.values()].some((reply) =>
       reply.participantId === item.targetParticipantId && endsRequestWith(conversation, message, item.replyMessageId, reply)))) {
-      waitFor ??= "ending";
+      ending = true;
       continue;
     }
     if (!batch.items.some((item) => item.replyMessageId && replies.has(item.replyMessageId))) continue;
-    if (asking({ message, batch })) {
-      waitFor = "asking";
+    const turnThatAsks = askingTurn({ message, batch });
+    if (turnThatAsks) {
+      askedIn = turnThatAsks;
       continue;
     }
     // The tasks of one turn come back together: with this one once all have ended.
@@ -60,11 +64,12 @@ export function requestsOfTheSameReply(
     if (turn.some((entry) => participantRequestHasUnfinishedItems(entry.batch))) continue;
     for (const entry of turn) if (!ownIds.has(entry.message.id)) joined.set(entry.message.id, entry);
   }
-  if (joined.size === 0) return { group: own, waitFor };
+  if (joined.size === 0) return { group: own, ending, askedIn };
   const all = new Set([...ownIds, ...joined.keys()]);
   return {
     group: conversation.messages.flatMap((message) => all.has(message.id) && message.metadata?.participantRequest ? [{ message, batch: message.metadata.participantRequest }] : []),
-    waitFor
+    ending,
+    askedIn
   };
 }
 

@@ -25,20 +25,31 @@ interface ScriptMove {
   scriptId: string;
   name: string;
   conversationId: string;
+  /** The member it goes after. */
+  participantId: string;
   from: string;
   to: string;
   step: "out" | "arrived" | "started" | "cancel";
-  /** Members it wakes, as the User approved them. */
+  /** Members it wakes. */
   participantIds: string[];
+  /** Not as she approved it: the chat's line lets it wake nobody. */
+  unapproved?: true;
   /** What the chat is told besides the move itself. */
   arrivedOff?: true;
   stateLeftOut?: true;
+}
+
+/** A task that arrived on a machine switched off: once the User switches it on
+ *  there (`on`), a line in the chat lets it wake the members it woke before. */
+interface ArrivedOff extends Pick<ScriptMove, "id" | "scriptId" | "name" | "conversationId" | "participantId" | "to" | "participantIds"> {
+  on?: true;
 }
 
 interface StoredMoves {
   version: 1;
   members: MemberMove[];
   scripts: ScriptMove[];
+  off: ArrivedOff[];
   /** Tasks of machines whose code the User approved on this computer. */
   approved: string[];
 }
@@ -68,6 +79,7 @@ export interface ScriptMovesOptions {
 
 const RETRY_MS = 60_000;
 const APPROVED_MAX = 2_000;
+const OFF_MAX = 200;
 
 /**
  * A member moved to another computer: its scheduled tasks go with it (the
@@ -110,6 +122,17 @@ export class ScriptMoves {
     });
   }
 
+  /** The User switched a task on in Settings, having read its code there. */
+  switchedOn(scriptId: string): Promise<void> {
+    return this.inTurn(async (moves) => {
+      const items = moves.off.filter((item) => item.scriptId === scriptId);
+      if (items.length === 0) return;
+      for (const item of items) item.on = true;
+      await this.save(moves);
+      await this.pass(moves);
+    });
+  }
+
   /** A machine connected, a task changed, or the app started. */
   check(): Promise<void> {
     return this.inTurn((moves) => this.pass(moves));
@@ -139,7 +162,7 @@ export class ScriptMoves {
   private inTurn(work: (moves: StoredMoves) => Promise<void>): Promise<void> {
     const run = this.queue.then(async () => {
       if (this.stopped) return;
-      this.moves ??= await this.options.read() ?? { version: 1, members: [], scripts: [], approved: [] };
+      this.moves ??= await this.options.read() ?? { version: 1, members: [], scripts: [], off: [], approved: [] };
       await work(this.moves);
     }).catch((error: unknown) => this.options.log("scripts.move.error", { message: messageOf(error) }));
     this.queue = run.then(() => this.again());
@@ -155,13 +178,14 @@ export class ScriptMoves {
   private again(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-    if (this.stopped || !this.moves || this.moves.members.length + this.moves.scripts.length === 0) return;
+    if (this.stopped || !this.moves || this.moves.members.length + this.moves.scripts.length + this.moves.off.filter((item) => item.on).length === 0) return;
     this.timer = setTimeout(() => void this.check(), RETRY_MS);
     this.timer.unref?.();
   }
 
   private async pass(moves: StoredMoves): Promise<void> {
     for (const move of [...moves.scripts]) await this.goOn(moves, move);
+    for (const item of moves.off.filter(({ on }) => on)) await this.sayItIsOn(moves, item);
     for (const member of [...moves.members]) {
       try {
         if (await this.followed(moves, member)) {
@@ -197,7 +221,7 @@ export class ScriptMoves {
         continue;
       }
       const move: ScriptMove = {
-        id: randomUUID(), scriptId: task.id, name: task.name, conversationId: member.conversationId, from: member.from, to: now.home,
+        id: randomUUID(), scriptId: task.id, name: task.name, conversationId: member.conversationId, participantId: member.participantId, from: member.from, to: now.home,
         step: "out", participantIds: task.permissions.participantIds
       };
       moves.scripts.push(move);
@@ -233,6 +257,8 @@ export class ScriptMoves {
    *  once its run is over; whatever goes wrong leaves it at the source. */
   private async carry(moves: StoredMoves, move: ScriptMove): Promise<void> {
     try {
+      const member = await this.options.member(move.conversationId, move.participantId);
+      if (!member || (member.home && member.home !== move.to)) throw new Error("Its member is somewhere else by now.");
       if (!this.options.hub.canMove(move.from) || !this.options.hub.canMove(move.to)) throw new Error("One of the two computers is not connected.");
       const taken = await this.take(move);
       if (taken === "running") return;
@@ -269,23 +295,25 @@ export class ScriptMoves {
     const { files, record } = script;
     move.name = record.name;
     if (script.stateLeftOut) move.stateLeftOut = true;
-    const member = await this.options.member(move.conversationId, record.createdByParticipantId);
+    const member = await this.options.member(move.conversationId, move.participantId);
     const hash = scriptContentHash(record.runtime, record.entry, files);
     const trusted = move.from === SCRIPT_DESKTOP_HOST_ID || member?.createsWithoutCard === true ||
       Boolean(this.moves?.approved.includes(approvalKey(record.id, hash, record)));
-    move.participantIds = trusted ? record.permissions.participantIds : [];
-    if (trusted || !record.enabled) return bytes;
+    move.participantIds = record.permissions.participantIds;
+    if (trusted) return bytes;
+    move.unapproved = true;
+    if (!record.enabled) return bytes;
     move.arrivedOff = true;
     return packScript({ ...script, record: { ...record, enabled: false } });
   }
 
   private async startThere(moves: StoredMoves, move: ScriptMove): Promise<void> {
-    // Its new machine is gone: the source, which still has it, keeps it.
-    if (!await this.options.hostExists(move.to)) return this.reach(moves, move, "cancel");
+    // Its new machine, its member or their chat is gone: the source, which still has it, keeps it.
+    if (!await this.options.hostExists(move.to) || !await this.options.member(move.conversationId, move.participantId)) return this.reach(moves, move, "cancel");
     // Before it runs: the server lets a machine's task wake the members this
     // line names (hubMachineScope machineTaskMayWake).
     await this.options.tell(move.conversationId, {
-      id: `script-moved-${move.id}`, scriptId: move.scriptId, participantIds: move.participantIds,
+      id: `script-moved-${move.id}`, scriptId: move.scriptId, participantIds: move.unapproved ? [] : move.participantIds,
       text: [
         `Moved the scheduled task "${move.name}" to ${this.options.hostPhrase(move.to)}.`,
         move.stateLeftOut ? "What it had saved for itself was too large to move, so it starts there without it." : "",
@@ -293,7 +321,24 @@ export class ScriptMoves {
       ].filter(Boolean).join(" ")
     });
     const there = await this.step(move.to, { op: "moveStart", scriptId: move.scriptId, moveId: move.id });
+    if (there && move.unapproved && move.to !== SCRIPT_DESKTOP_HOST_ID) {
+      const { id, scriptId, name, conversationId, participantId, to, participantIds } = move;
+      moves.off = [...moves.off.filter((item) => item.scriptId !== scriptId), { id, scriptId, name, conversationId, participantId, to, participantIds }].slice(-OFF_MAX);
+    }
     await this.reach(moves, move, there ? "started" : "cancel");
+  }
+
+  private async sayItIsOn(moves: StoredMoves, item: ArrivedOff): Promise<void> {
+    try {
+      if (await this.options.member(item.conversationId, item.participantId)) {
+        await this.options.tell(item.conversationId, { id: `script-switched-on-${item.id}`, scriptId: item.scriptId, participantIds: item.participantIds,
+          text: `Switched on the scheduled task "${item.name}" on ${this.options.hostPhrase(item.to)}.` });
+      }
+      moves.off = moves.off.filter((other) => other !== item);
+      await this.save(moves);
+    } catch (error) {
+      this.options.log("scripts.move.waits", { scriptId: item.scriptId, step: "on", message: messageOf(error) });
+    }
   }
 
   private step(host: string, operation: MachineScriptMoveOperation): Promise<unknown> {

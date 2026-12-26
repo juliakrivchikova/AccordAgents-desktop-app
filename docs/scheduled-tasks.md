@@ -44,7 +44,8 @@ so the card shows, and the approval binds, exactly what was read.
 - A machine's word is not the User's: a task that comes from a machine goes on
   running only with the code, chats, members and variables she approved on this
   computer (`noteApproved`), or when its member creates tasks without a card.
-  Otherwise it arrives switched off, and the line in the chat says so.
+  Otherwise it arrives switched off, and the line in the chat says so; once the
+  User switches it on in Settings, a second line lets it wake its members again.
 - A machine with a switched-on task stays awake, a moved one too.
 
 ## Tasks on other computers

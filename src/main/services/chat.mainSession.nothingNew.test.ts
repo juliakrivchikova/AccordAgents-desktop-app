@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chatNewsAtOf } from "../../shared/chatLastMessage";
 import { NOTHING_NEW, withoutNothingNew, withoutNothingNewYet } from "../../shared/nothingNew";
-import type { ChatMessage, Conversation } from "../../shared/types";
+import type { ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
 import { chatParts } from "./chat/test/chatParts";
 import { mainActor, waitFor } from "./chat/test/mainSessionFixtures";
 import { requestBy, scenario, settle, type Reply } from "./chat/test/ownRequestFixtures";
 import { followUpAnswerFor } from "./chat/requests/requestAnswers";
-import { NOTHING_NEW_NOTE } from "./chat/turns/nothingNewTurns";
+import { NOTHING_NEW_NOTE, owesAnswer } from "./chat/turns/nothingNewTurns";
 
 // The main session ends a turn that has nothing new for the User without a
 // message (the User, 2026-12-26): the reply keeps only "Worked for …" and
@@ -66,6 +66,23 @@ test("a member's question and the User's message always get an answer: the main 
   const asked = runs.filter((run) => run.participant.id === "main-id" && /Red or blue\?|How is it going\?/.test(run.prompt) && !run.prompt.includes("Auto-resumed"));
   assert.equal(asked.length >= 2, true);
   assert.deepEqual(asked.filter((run) => run.prompt.includes(NOTHING_NEW)), []);
+});
+
+test("the User's words are owed an answer, also in a turn a scheduled task's post joins; a reply the CLI starts itself is not", async () => {
+  const { service, storage } = scenario({ worker: async () => ({ ok: true, content: "Done." }), answer: async () => ({ ok: true, content: NOTHING_NEW }) });
+  await service.sendMessage({ conversationId: storage.current.id, content: "How is it going?" });
+  const last = () => storage.current.messages.filter((message: ChatMessage) => message.participantId === "main-id").at(-1) as ChatMessage;
+  await waitFor(() => last()?.status === "error");
+  assert.match(last().content, /ended without an answer/);
+  assert.equal(last().metadata?.nothingNew, undefined);
+
+  const main = (storage.current.metadata.participants as ChatParticipant[]).find((item) => item.id === "main-id")!;
+  const post = { id: "post", role: "script", content: "All green.", createdAt: "", status: "done", metadata: {} } as ChatMessage;
+  assert.deepEqual([[], [last().metadata!.runId!]].map((runIds) => owesAnswer(storage.current, main, [post], runIds)), [false, true]);
+
+  chatParts(service).selfResumedTurns.handleSelfResumedTurn(storage.current.id, "main-id", { attach: async () => ({ participant: main, ok: true, content: NOTHING_NEW }) } as never);
+  await waitFor(() => last().status === "done");
+  assert.deepEqual([last().content, last().metadata?.nothingNew], ["", true]);
 });
 
 test("the words are taken out wherever they end a text, and never flash while they are written", () => {
