@@ -15,9 +15,8 @@ import path from "node:path";
 import test, { after, before, beforeEach } from "node:test";
 import { webkit } from "playwright";
 import { build } from "vite";
-import { attachApp, freePort, launchChrome, serveMobileShell, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
+import { attachApp, launchChrome, serveMobileShell, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
 
-const CDP_PORT = await freePort();
 const WIDTH = 393;
 const HEIGHT = 852;
 const repoRoot = path.resolve(import.meta.dirname, "..");
@@ -103,8 +102,9 @@ before(async () => {
   await buildParts(folder);
   site = await serveMobileShell({ root: () => folder });
   profile = await tempProfile("accordagents-phone-app-");
-  chrome = launchChrome({ port: CDP_PORT, profile, url: site.origin });
-  app = await attachApp({ port: CDP_PORT, title: "Parts of the phone app" });
+  let port;
+  ({ chrome, port } = await launchChrome({ profile, url: site.origin }));
+  app = await attachApp({ port, title: "Parts of the phone app" });
   await app.send("Emulation.setTouchEmulationEnabled", { enabled: true });
 });
 after(async () => {
