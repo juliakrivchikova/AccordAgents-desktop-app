@@ -5,19 +5,19 @@ import { normalizeChatAgentPermissions } from "../../../shared/agentPermissions"
 import type { BrowserTabState } from "../../../shared/browser";
 import type { AppMcpActor } from "../appMcp";
 import type { AppToolAnswer } from "../appMcp/handlerTypes";
-import type { BrowserService } from "./browserService";
-import type { BrowserTab, OpenOutcome } from "./browserTab";
+import type { ChatBrowser } from "./chatBrowser";
+import type { OpenOutcome, PageTab } from "./pageTab";
 import { BrowserTools } from "./browserTools";
 import { PageControl } from "./pageControl";
 import { TabRecords } from "./tabRecords";
 
 /** A tab whose page Chromium would draw: it keeps what is sent to it. */
-class FakeTab {
+class FakeTab implements PageTab {
   readonly records = new TabRecords();
   readonly sent: Array<{ method: string; params: Record<string, any> }> = [];
   problem?: string;
   page = 1;
-  loading = false;
+  isLoading = false;
   /** What the page does when a command reaches it. */
   onSend: (method: string, params: Record<string, any>) => unknown = () => undefined;
 
@@ -26,29 +26,40 @@ class FakeTab {
   state(): BrowserTabState {
     return { id: this.id, url: this.url, title: "", loading: false, canGoBack: false, canGoForward: false, ...(this.problem ? { problem: this.problem } : {}) };
   }
+  readRecords = async (): Promise<TabRecords> => this.records;
   pageUrl = (): string => this.url;
+  isAt = (url: string): boolean => url === this.url;
   pageNumber = (): number => this.page;
+  start = (): void => undefined;
   started = (): boolean => true;
+  loading = (): boolean => this.isLoading;
   onScreen = (): boolean => false;
-  wasPainted = (): boolean => true;
+  takesInput = (): boolean => true;
+  capture = async (): Promise<string | undefined> => undefined;
   waiting = false;
   waits = (): boolean => this.waiting;
   arrival = async (): Promise<void> => undefined;
   inputScale = (): number => 1;
   fileFrames = (): string[] => [];
   onCdp = (): (() => void) => () => undefined;
-  contents = () => ({ isLoadingMainFrame: () => this.loading, navigationHistory: { canGoBack: () => false, canGoForward: () => false } });
   async open(url: string): Promise<OpenOutcome> {
     this.go(url);
     return "shown";
   }
   reload(): void { this.go(this.url); }
+  goBack = (): void => undefined;
+  goForward = (): void => undefined;
+  stop = (): void => undefined;
+  restart = (): void => undefined;
+  setViewport = (): void => undefined;
+  setColorScheme = (): void => undefined;
+  close = (): void => undefined;
   go(url: string): void {
     this.url = url;
     this.page += 1;
     this.problem = undefined;
   }
-  async send(method: string, params: Record<string, any> = {}): Promise<unknown> {
+  async send(method: string, params: Record<string, any> = {}): Promise<any> {
     this.sent.push({ method, params });
     if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
     if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
@@ -60,30 +71,37 @@ class FakeTab {
 function setUp(urls: string[] = []) {
   const tabs = urls.map((url, index) => new FakeTab(`user-${index + 1}`, url));
   const preferences = { keepCookies: true, membersMayUse: true, allowedSites: ["allowed.dev"] };
-  const controls = new Map<unknown, PageControl>();
-  const browser = {
+  const controls = new Map<PageTab, PageControl>();
+  const openers = new Map<string, string>();
+  const browser: ChatBrowser = {
     preferences: () => preferences,
     projectRoot: async () => tmpdir(),
     chatFolder: () => tmpdir(),
     tabs: () => tabs,
     activeTab: () => tabs[0],
-    addTab: (_conversationId: string, url: string) => {
+    showsUsersPage: () => !openers.has(tabs[0]?.id ?? ""),
+    openerOf: (tabId) => openers.get(tabId),
+    setOpener: (tabId, by) => { openers.set(tabId, by); },
+    selectTab: () => undefined,
+    addTab: (_conversationId, url, { opener } = {}) => {
       const tab = new FakeTab(`member-${tabs.length + 1}`, url);
       tabs.push(tab);
+      if (opener) openers.set(tab.id, opener);
       return tab;
     },
-    closeTab: (_conversationId: string, id: string) => { tabs.splice(tabs.findIndex((tab) => tab.id === id), 1); },
+    closeTab: (_conversationId, id) => { tabs.splice(tabs.findIndex((tab) => tab.id === id), 1); },
     showPanel: () => undefined,
     keepPicture: async () => undefined,
     devServers: {
       find: async () => ({ name: "web" }), isRunning: () => true, readLogs: () => "its output", failure: () => "It exited.",
       start: async () => ({ url: "http://localhost:3000/", ready: server.ready() })
-    },
-    control: (tab: unknown) => {
-      if (!controls.has(tab)) controls.set(tab, new PageControl(tab as BrowserTab, () => undefined));
-      return controls.get(tab);
+    } as unknown as ChatBrowser["devServers"],
+    control: (tab) => {
+      const control = controls.get(tab) ?? new PageControl(tab);
+      controls.set(tab, control);
+      return control;
     }
-  } as unknown as BrowserService;
+  };
   const asked: string[] = [];
   const opened: string[] = [];
   const user = { answers: () => "deny" };
@@ -102,7 +120,7 @@ function setUp(urls: string[] = []) {
   /** The page of a tab opens another one. */
   const popup = (from: FakeTab, tab: FakeTab): void => {
     tabs.push(tab);
-    browser.control(from as unknown as BrowserTab).pageOpened(tab as unknown as BrowserTab);
+    browser.control(from).pageOpened(tab);
   };
   return { tools, tabs, preferences, asked, opened, popup, user, server };
 }
@@ -283,9 +301,9 @@ test("a page the member was not let at tells it nothing, and gets no input meant
   // Enter sends the form, whose answer is on its way: the next line is not for whatever page comes.
   tab!.go("https://allowed.dev/");
   tab!.onSend = (method) => {
-    if (method !== "Input.dispatchKeyEvent" || tab!.loading) return;
-    tab!.loading = tab!.waiting = true;
-    setTimeout(() => { tab!.go("https://bank.dev/"); tab!.loading = tab!.waiting = false; }, 300);
+    if (method !== "Input.dispatchKeyEvent" || tab!.isLoading) return;
+    tab!.isLoading = tab!.waiting = true;
+    setTimeout(() => { tab!.go("https://bank.dev/"); tab!.isLoading = tab!.waiting = false; }, 300);
   };
   await assert.rejects(tools.call(member(), "app_browser_computer", { action: "type", text: "name\nsecret" }), /went to bank\.dev meanwhile/);
   assert.deepEqual(tab!.typed(), ["name"]);
@@ -296,7 +314,7 @@ test("a stopped call ends at once, though its page goes on loading", async () =>
   const given = new AbortController();
   tabs[0]!.onSend = (method, { type }) => {
     if (type !== "mouseReleased") return;
-    tabs[0]!.loading = true;
+    tabs[0]!.isLoading = true;
     setTimeout(() => given.abort(), 20);
   };
   const before = Date.now();
@@ -304,9 +322,9 @@ test("a stopped call ends at once, though its page goes on loading", async () =>
   assert.ok(Date.now() - before < 1_000);
   // Nothing goes on looking at the page either.
   let looked = 0;
-  tabs[0]!.contents = () => {
+  tabs[0]!.loading = () => {
     looked += 1;
-    return { isLoadingMainFrame: () => true, navigationHistory: { canGoBack: () => false, canGoForward: () => false } };
+    return true;
   };
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.equal(looked, 0);

@@ -20,6 +20,7 @@ import {
 } from "../../shared/machineLink";
 import { DesktopAsks } from "./machineHostDesktopAsks";
 import { MachineScriptRequests } from "./machineHostScripts";
+import type { MachineBrowserAsk, MachineBrowserNews } from "../../shared/machineBrowser";
 import type { MachinePluginReport } from "../../shared/pluginMirror";
 import type { MachineMaintenanceInputBody, MachineMaintenanceOp, MachineMaintenanceProgressBody, MachineMaintenanceRequestBody, MachineMaintenanceResultBody, MachineReport } from "../../shared/machineMaintenance";
 import { isMachineCopyPiece, type MachineCopyAckBody, type MachineCopyPieceBody } from "../../shared/machineProjectCopy";
@@ -29,6 +30,7 @@ import type { MachineProgressFrame } from "../../shared/machineProgress";
 import type { AgentHealth, ChatBackgroundTasksEvent, ReviewProgress } from "../../shared/types";
 import type { NativeRuntimeIdentity } from "../../shared/nativeCommands";
 import type { ChatService } from "./chat";
+import type { MachineBrowser } from "./machineBrowser/machineBrowser";
 import type { DebugLogService } from "./debugLogs";
 import type { DeviceIdentityRecord, StorageService } from "./storage";
 import { nextInstanceSequenceInFile } from "./machineTurnOutcome";
@@ -98,6 +100,8 @@ export interface MachineHostOptions {
   };
   /** Where the plugins its computer gave it stand (shared/pluginMirror.ts). */
   plugins?: () => MachinePluginReport[];
+  /** The browser of its members (machineBrowser/machineBrowser.ts). */
+  browser?: Pick<MachineBrowser, "supported" | "greet" | "computerLeft" | "ask" | "inUse">;
   /** Maintenance this machine does itself, asked by its computer through the
    *  server (machineOperations/runner.ts). */
   maintenance?: {
@@ -399,6 +403,8 @@ export class MachineHostService {
     if (this.closed || this.draining || this.held() || this.declinedWhileFenced) return "held";
     if (this.approvalExecutor.hasActiveWork() || this.choiceExecutor.hasActiveWork() || this.mentionExecutor.hasActiveWork()) return "answers";
     if (this.chat.activeParticipantRuns?.().length || this.chat.liveRunIds?.().length) return "runs";
+    // The User uses a page of its browser.
+    if (this.options.browser?.inUse()) return "browser";
     // A turn taken from the server that has not become a run yet.
     if (this.chat.serverTurnsStarting?.()) return "turns starting";
     // Its answer ends a waiting task here (RequestSettling), as a runner would.
@@ -517,6 +523,7 @@ export class MachineHostService {
     this.desktopDeviceId = undefined;
     void this.debugLogs.write("machine-host.desktop.away", { deviceId, reason });
     this.desktopAsks.failAll("The desktop went away before answering with this picture.");
+    this.options.browser?.computerLeft();
     // The next streams to it start whole.
     for (const sender of this.roomProgress.values()) sender.close();
     this.roomProgress.clear();
@@ -589,6 +596,7 @@ export class MachineHostService {
       liveModeChangeSupported: true,
       fileAttachmentsSupported: true,
       ...(this.options.plugins ? { pluginMirrorSupported: true } : {}),
+      ...(this.options.browser?.supported() ? { browserSupported: true } : {}),
       ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations, followsServer: this.options.maintenance.followsServer !== false,
         ...(this.options.maintenance.updatesItself ? { updatesItself: true } : {}), ...this.options.maintenance.powerKey?.() } } : {}),
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
@@ -604,6 +612,23 @@ export class MachineHostService {
     this.sendMemberBackgroundSnapshot(to);
     this.notePluginsChanged(to);
     this.noteReportChanged(to);
+    this.options.browser?.greet();
+  }
+
+  /** What its members' browser says to the computer; false while that is away. */
+  tellBrowser(news: MachineBrowserNews): boolean {
+    if (this.closed || !this.desktopDeviceId) return false;
+    void this.send({ type: "machine.browser", message: { from: "machine", news } }).catch(() => undefined);
+    return true;
+  }
+
+  private async answerBrowser(requestId: string, ask: MachineBrowserAsk): Promise<void> {
+    try {
+      const result = await this.options.browser?.ask(ask);
+      this.tellBrowser({ type: "answer", requestId, result });
+    } catch (error) {
+      this.tellBrowser({ type: "answer", requestId, error: errorMessage(error) });
+    }
   }
 
   /** This runtime's id, as its hello says it (maintenance requests name it). */
@@ -793,6 +818,10 @@ export class MachineHostService {
         return;
       case "machine.turns.release":
         this.releaseTurns("released");
+        return;
+      case "machine.browser":
+        // Off the inbound chain: the User may take her time picking an element.
+        if (body.message.from === "computer") void this.answerBrowser(body.message.requestId, body.message.ask);
         return;
       case "machine.scripts.request":
         this.scriptRequests.answer(body, replyTo);

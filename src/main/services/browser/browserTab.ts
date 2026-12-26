@@ -1,16 +1,18 @@
-import { WebContentsView, type BrowserWindow, type LoadURLOptions, type Rectangle, type Session, type WebContents } from "electron";
+import { nativeImage, WebContentsView, type BrowserWindow, type LoadURLOptions, type Rectangle, type Session, type WebContents } from "electron";
 import { withoutSignIn, type BrowserColorScheme, type BrowserTabState, type BrowserViewport } from "../../../shared/browser";
 import { readFavicon } from "./browserSession";
+import { pictureSize, type OpenOutcome, type PageTab, type PictureRequest } from "./pageTab";
+import { loadProblem, lookCommands, UNSEEN_SIZE } from "./pageLooks";
 import { hostPage, type PageHost } from "./tabContents";
 import { TabRecords } from "./tabRecords";
 
-/** A tab nobody has looked at yet is as large as this. */
-const UNSEEN_SIZE = { width: 1280, height: 800 };
 /** The panel draws the page's place with the same corners (--ui-radius-8). */
 const PANEL_RADIUS = 8;
 const COMMAND_TIMEOUT_MS = 30_000;
 /** Chromium's code for a load another one replaced: nothing went wrong. */
 const ERR_ABORTED = -3;
+/** What Chromium draws a picture with, before it is made the size asked for. */
+const CAPTURE_QUALITY = 90;
 
 export interface BrowserTabOptions {
   id: string;
@@ -26,10 +28,6 @@ export interface BrowserTabOptions {
   onNavigated: () => void;
 }
 
-/** `none`: the address has no page (a download, an empty answer), so the one
- *  before it stays. `replaced`: another was asked for before this one came. */
-export type OpenOutcome = "shown" | "none" | "replaced";
-
 interface Opening {
   url: string;
   title: string;
@@ -38,7 +36,7 @@ interface Opening {
 
 /** One tab. Its page starts when it is first shown or used, so the tabs of
  *  chats nobody opened cost nothing. */
-export class BrowserTab {
+export class BrowserTab implements PageTab {
   readonly id: string;
   records = new TabRecords();
   private view?: WebContentsView;
@@ -50,7 +48,7 @@ export class BrowserTab {
   /** What is on its way: until it answers, the page before it is there. */
   private opening?: Opening;
   /** Settles once the page asked for last came, failed, or turned out to be none. */
-  private loading: Promise<OpenOutcome> = Promise.resolve("shown");
+  private comes: Promise<OpenOutcome> = Promise.resolve("shown");
   private request?: LoadURLOptions;
   private favicon?: string;
   private iconRead?: AbortController;
@@ -96,8 +94,11 @@ export class BrowserTab {
     };
   }
 
-  /** The address of the page that is there now, which is whose page is read
-   *  and used; `state().url` may already be the one asked for after it. */
+  /** It hears all its page says as it is said. */
+  async readRecords(): Promise<TabRecords> {
+    return this.records;
+  }
+
   pageUrl(): string {
     return withoutSignIn(this.url);
   }
@@ -109,14 +110,32 @@ export class BrowserTab {
     return url === own || url === withoutSignIn(own);
   }
 
-  /** Which page it shows: another number is another page, at the same address too. */
   pageNumber(): number {
     return this.pages;
   }
 
-  /** The local files the page shows in frames. */
   fileFrames(): string[] {
     return (this.liveContents()?.mainFrame.framesInSubtree ?? []).map((frame) => frame.url).filter((url) => url.startsWith("file:"));
+  }
+
+  start(): void {
+    this.contents();
+  }
+
+  loading(): boolean {
+    return this.contents().isLoadingMainFrame();
+  }
+
+  goBack(): void {
+    this.contents().navigationHistory.goBack();
+  }
+
+  goForward(): void {
+    this.contents().navigationHistory.goForward();
+  }
+
+  stop(): void {
+    this.contents().stop();
   }
 
   /** The tab's page, started if it is not yet. */
@@ -163,7 +182,7 @@ export class BrowserTab {
     else this.contents();
     const stop = (): void => { if (this.opening === opening) this.liveContents()?.stop(); };
     signal?.addEventListener("abort", stop, { once: true });
-    return this.loading.finally(() => signal?.removeEventListener("abort", stop));
+    return this.comes.finally(() => signal?.removeEventListener("abort", stop));
   }
 
   private load(contents: WebContents, opening: Opening): void {
@@ -171,7 +190,7 @@ export class BrowserTab {
     // A form is sent once: the tab's next start only opens its address.
     this.request = undefined;
     // A failure is told by did-fail-load; a rejected load here says the same.
-    this.loading = contents.loadURL(opening.url, request).catch(() => undefined).then(() => {
+    this.comes = contents.loadURL(opening.url, request).catch(() => undefined).then(() => {
       if (opening.replaced) return "replaced";
       if (this.opening !== opening) return "shown";
       this.opening = undefined;
@@ -180,9 +199,8 @@ export class BrowserTab {
     });
   }
 
-  /** Settles once the page on its way came, failed, or turned out to be none. */
   arrival(): Promise<unknown> {
-    return this.loading;
+    return this.comes;
   }
 
   /** Draws the page in the window at `area`, or takes it off the window.
@@ -234,23 +252,19 @@ export class BrowserTab {
     return this.view?.getBounds() ?? { x: 0, y: 0, width: 0, height: 0 };
   }
 
-  /** Whether its page runs (one of a chat not opened yet does not). */
   started(): boolean {
     return this.liveContents() !== undefined;
   }
 
-  /** Whether a page is on its way that has not answered yet. Until it does,
-   *  Chromium holds back every command to the one that is there. */
+  /** Until it answers, Chromium holds back every command to the page that is there. */
   waits(): boolean {
     return this.liveContents()?.isWaitingForResponse() ?? false;
   }
 
-  /** Whether the User sees the page now. */
   onScreen(): boolean {
     return this.window !== undefined;
   }
 
-  /** What a coordinate of the page is on the drawn, maybe smaller, view. */
   inputScale(): number {
     return this.scale;
   }
@@ -287,20 +301,30 @@ export class BrowserTab {
     return () => this.cdpListeners.delete(listener);
   }
 
+  async capture(picture: PictureRequest): Promise<string | undefined> {
+    const { clip, beyondViewport, quality } = picture;
+    const { data } = await this.whilePaintable(() => this.send<{ data: string }>("Page.captureScreenshot", {
+      format: "jpeg", quality: CAPTURE_QUALITY, ...(clip ? { clip: { ...clip, scale: 1 } } : {}), ...(beyondViewport ? { captureBeyondViewport: true } : {})
+    }));
+    const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+    if (image.isEmpty()) return undefined;
+    return image.resize({ ...pictureSize(image.getSize(), picture), quality: "best" }).toJPEG(quality).toString("base64");
+  }
+
+  takesInput(): boolean {
+    return this.painted;
+  }
+
   /** Makes the page one that can be pictured for as long as `use` runs. */
-  async whilePaintable<T>(window: BrowserWindow | undefined, use: () => Promise<T>): Promise<T> {
+  private async whilePaintable<T>(use: () => Promise<T>): Promise<T> {
     this.contents();
     if (this.painted) return use();
     // One at a time: the first to end takes the page off the window.
-    const picture = this.painting.then(() => this.painted || this.window ? use() : this.inCorner(window, use));
+    const picture = this.painting.then(() => this.painted || this.window ? use() : this.inCorner(this.options.host.window(), use));
     this.painting = picture.then(() => undefined, () => undefined);
     const value = await picture;
     this.painted = true;
     return value;
-  }
-
-  wasPainted(): boolean {
-    return this.painted;
   }
 
   close(): void {
@@ -414,7 +438,7 @@ export class BrowserTab {
       if (!isMainFrame || code === ERR_ABORTED || !isPage()) return;
       this.url = url || this.target().url;
       this.opening = undefined;
-      this.fail(loadProblem(description, code));
+      this.fail(loadProblem(description || String(code), "This computer"));
     });
     contents.on("render-process-gone", (_event, details) => {
       if (details.reason === "clean-exit" || !isPage()) return;
@@ -431,13 +455,8 @@ export class BrowserTab {
   }
 
   private async applyEmulation(): Promise<void> {
-    const mobile = this.viewport?.mobile === true;
-    await Promise.all([
-      this.applyViewport(),
-      this.send("Emulation.setTouchEmulationEnabled", { enabled: mobile, ...(mobile ? { maxTouchPoints: 5 } : {}) }),
-      this.send("Emulation.setUserAgentOverride", { userAgent: mobile ? mobileUserAgent(this.contents().session.getUserAgent()) : "" }),
-      this.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: this.colorScheme ?? "" }] })
-    ]).catch(() => undefined);
+    const looks = lookCommands({ viewport: this.viewport, colorScheme: this.colorScheme, userAgent: () => this.contents().session.getUserAgent() });
+    await Promise.all([this.applyViewport(), ...looks.map(([method, params]) => this.send(method, params))]).catch(() => undefined);
   }
 
   private applyViewport(): Promise<unknown> {
@@ -445,20 +464,4 @@ export class BrowserTab {
       ? this.send("Emulation.setDeviceMetricsOverride", { ...this.viewport, deviceScaleFactor: 0, scale: this.scale })
       : this.send("Emulation.clearDeviceMetricsOverride")).catch(() => undefined);
   }
-}
-
-function loadProblem(description: string, code: number): string {
-  switch (description) {
-    case "ERR_CONNECTION_REFUSED": return "Nothing answers at this address. If it is a dev server, start it.";
-    case "ERR_NAME_NOT_RESOLVED": return "This site could not be found.";
-    case "ERR_INTERNET_DISCONNECTED": return "This computer is offline.";
-    case "ERR_FILE_NOT_FOUND": return "This file does not exist.";
-    default: return `The page did not open (${description || code}).`;
-  }
-}
-
-/** Android Chrome's user agent, with this browser's own version. */
-function mobileUserAgent(desktop: string): string {
-  const version = /Chrome\/(\d+)/.exec(desktop)?.[1] ?? "120";
-  return `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Mobile Safari/537.36`;
 }

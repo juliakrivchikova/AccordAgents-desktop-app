@@ -1,4 +1,3 @@
-import type { WebContentsConsoleMessageEventParams } from "electron";
 import { cutText } from "./toolTexts";
 
 /** What a page wrote to its console and asked the network for since it was
@@ -9,10 +8,19 @@ const RECORDS_MAX = 1_000;
 /** And of one console message: a page may write out all it holds. */
 const MESSAGE_MAX_CHARS = 10_000;
 
+/** A message as Chromium gives it. */
+export interface ConsoleMessage {
+  level: string;
+  message: string;
+  lineNumber: number;
+  sourceId: string;
+}
+
 export interface ConsoleRecord {
   level: string;
   text: string;
   source: string;
+  at: number;
 }
 
 export interface RequestRecord {
@@ -39,10 +47,12 @@ export class TabRecords {
   /** How many of the page's older ones are gone. */
   private lost = { console: 0, network: 0 };
 
-  noteConsole({ level, message, lineNumber, sourceId }: Pick<WebContentsConsoleMessageEventParams, "level" | "message" | "lineNumber" | "sourceId">): void {
+  /** `at`: when it was written, of one told only later. */
+  noteConsole({ level, message, lineNumber, sourceId }: ConsoleMessage, at = Date.now()): void {
     // Copied: a part cut out of a long text would keep all of it in memory.
     const text = Buffer.from(cutText(message, MESSAGE_MAX_CHARS)).toString();
-    this.consoleRecords.push({ level, text, source: sourceId ? `${sourceId}:${lineNumber}` : "" });
+    const later = this.consoleRecords.findIndex((record) => record.at > at);
+    this.consoleRecords.splice(later < 0 ? this.consoleRecords.length : later, 0, { level, text, source: sourceId ? `${sourceId}:${lineNumber}` : "", at });
     if (this.consoleRecords.length <= RECORDS_MAX) return;
     this.consoleRecords.shift();
     this.lost.console += 1;

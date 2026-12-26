@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { nativeImage, type BrowserWindow, type NativeImage } from "electron";
 import { setTimeout as delay } from "node:timers/promises";
 import { abortable } from "./abortable";
-import type { BrowserTab } from "./browserTab";
+import { CARD_PICTURE } from "./chatBrowser";
 import { keyPresses } from "./keyPresses";
 import { DESCRIBE_PICKED_ELEMENT, pageScript, type PageScript } from "./pageScripts";
+import type { PageTab, PictureRequest } from "./pageTab";
 
 /** The world of the page the tools' scripts run in. */
 const TOOLS_WORLD = "accordagents-browser";
@@ -38,7 +38,7 @@ export interface ActionOf {
   /** Whether it may be told what the page that is there now says. */
   hears: () => boolean;
   /** The page opened a tab meanwhile. */
-  opened?: (tab: BrowserTab) => void;
+  opened?: (tab: PageTab) => void;
 }
 
 /** Something a member does to the page. */
@@ -63,7 +63,7 @@ export class PageControl {
   /** Keys on their way to the page. */
   private keys = 0;
 
-  constructor(private readonly tab: BrowserTab, private readonly window: () => BrowserWindow | undefined) {
+  constructor(private readonly tab: PageTab) {
     tab.onCdp((method, params) => {
       if (method === "Page.javascriptDialogOpening") this.answerDialog(params.type, params.message);
       if (method === "Page.fileChooserOpened") this.note("The page asked for a file. Give it one with app_browser_upload.");
@@ -106,7 +106,7 @@ export class PageControl {
   }
 
   /** The page opened a tab: it is of the member whose action made it, if one did. */
-  pageOpened(tab: BrowserTab): void {
+  pageOpened(tab: PageTab): void {
     this.driver?.opened?.(tab);
   }
 
@@ -131,25 +131,33 @@ export class PageControl {
 
   async screenshot(region?: { x: number; y: number; width: number; height: number }): Promise<string> {
     const page = await this.run<{ width: number; height: number; scrollX: number; scrollY: number }>("size");
-    // Chromium cuts a part out of the whole page, a member out of what is in view.
-    const image = await this.picture(region && {
-      x: page.scrollX + region.x * this.pictureScale, y: page.scrollY + region.y * this.pictureScale,
-      width: region.width * this.pictureScale, height: region.height * this.pictureScale
-    });
-    const { width, height } = region ? image.getSize() : page;
-    const shrink = Math.min(1, SCREENSHOT_MAX_SIDE / Math.max(width, height));
-    if (!region) this.pictureScale = 1 / shrink;
-    return image.resize({ width: Math.round(width * shrink), height: Math.round(height * shrink), quality: "best" }).toJPEG(SCREENSHOT_QUALITY).toString("base64");
+    if (!region) this.pictureScale = Math.max(1, Math.max(page.width, page.height) / SCREENSHOT_MAX_SIDE);
+    const scale = this.pictureScale;
+    const image = await this.picture(region ? {
+      // Chromium cuts a part out of the whole page, a member out of what is in view.
+      clip: { x: page.scrollX + region.x * scale, y: page.scrollY + region.y * scale, width: region.width * scale, height: region.height * scale },
+      maxSide: SCREENSHOT_MAX_SIDE, quality: SCREENSHOT_QUALITY
+    } : { width: Math.round(page.width / scale), quality: SCREENSHOT_QUALITY });
+    if (!image) throw new Error("The page could not be pictured.");
+    return image;
   }
 
-  /** The page as it is drawn now, at the screen's own resolution. */
-  async picture(clip?: { x: number; y: number; width: number; height: number }, beyondViewport = false): Promise<NativeImage> {
-    const { data } = await this.tab.whilePaintable(this.window(), () => this.send<{ data: string }>("Page.captureScreenshot", {
-      format: "jpeg", quality: 90, ...(clip ? { clip: { ...clip, scale: 1 } } : {}), ...(beyondViewport ? { captureBeyondViewport: true } : {})
-    }));
+  /** The page as it is drawn now. */
+  async picture(picture: PictureRequest): Promise<string | undefined> {
+    await this.ready();
+    const image = await this.tab.capture(picture);
     // It may be of a page that came meanwhile.
     this.check();
-    return nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+    return image;
+  }
+
+  /** The page as its card in the chat shows it, unless another came to the
+   *  tab meanwhile. `shown`: the address the card names and which page that was. */
+  async cardPicture(shown: { url: string; page: number }): Promise<string | undefined> {
+    const { tab } = this;
+    const isThere = (): boolean => tab.started() && tab.pageNumber() === shown.page && tab.pageUrl() === shown.url && !tab.state().problem;
+    const image = isThere() ? await this.picture(CARD_PICTURE) : undefined;
+    return isThere() ? image : undefined;
   }
 
   /** A point of the last picture as a point of the page. */
@@ -265,8 +273,9 @@ export class PageControl {
     const { result, exceptionDetails } = await this.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: DESCRIBE_PICKED_ELEMENT, returnByValue: true });
     if (exceptionDetails) throw new Error("This element could not be read.");
     const { selector, html, box } = result.value;
-    const image = box.width > 0 && box.height > 0 ? await this.picture(box, true).catch(() => undefined) : undefined;
-    return { selector, html, ...(image && !image.isEmpty() ? { image: `data:image/jpeg;base64,${image.toJPEG(SCREENSHOT_QUALITY).toString("base64")}` } : {}) };
+    const image = box.width > 0 && box.height > 0
+      ? await this.picture({ clip: box, beyondViewport: true, quality: SCREENSHOT_QUALITY }).catch(() => undefined) : undefined;
+    return { selector, html, ...(image ? { image: `data:image/jpeg;base64,${image}` } : {}) };
   }
 
   /** Waits for what an action set off: a moment, then the page it opened. */
@@ -278,7 +287,7 @@ export class PageControl {
   /** The page as it is, or the one it is on the way to; a slow one is waited for only so long. */
   async loaded(signal = this.action.getStore()?.signal): Promise<void> {
     const until = Date.now() + LOAD_WAIT_MS;
-    while (this.tab.contents().isLoadingMainFrame() && Date.now() < until) await delay(SETTLE_MS, undefined, { signal });
+    while (this.tab.loading() && Date.now() < until) await delay(SETTLE_MS, undefined, { signal });
   }
 
   /** On screen with no member acting, the dialog is the User's to answer. */
@@ -329,7 +338,7 @@ export class PageControl {
    *  the page is hidden. */
   private async takeInput(): Promise<void> {
     this.drive();
-    if (!this.tab.wasPainted()) await this.picture();
+    if (!this.tab.takesInput()) await this.picture({ quality: SCREENSHOT_QUALITY });
     await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   }
 

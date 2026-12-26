@@ -12,9 +12,25 @@ export interface StoredTab {
   title: string;
 }
 
+/** One of a machine's Chrome, and its place among the chat's tabs. */
+export interface StoredMachineTab extends StoredTab {
+  machineId: string;
+  at: number;
+}
+
 export interface StoredChatTabs {
   tabs: StoredTab[];
+  /** Apart from the others, so an app from before leaves them alone. */
+  machineTabs?: StoredMachineTab[];
   activeTabId?: string;
+}
+
+/** Tabs the User closed that their machine may still have: it was away. */
+export interface MachineClosings {
+  add(machineId: string, tabId: string): void;
+  has(machineId: string, tabId: string): boolean;
+  /** The machine has only these now. */
+  keepOnly(machineId: string, tabIds: readonly string[]): void;
 }
 
 const SAVE_DELAY_MS = 500;
@@ -31,19 +47,34 @@ function storedPreferences(value: unknown): BrowserPreferences {
   };
 }
 
-function storedChat(value: unknown): StoredChatTabs | undefined {
-  if (!isRecord(value) || !Array.isArray(value.tabs)) return undefined;
-  const tabs = value.tabs.flatMap((tab): StoredTab[] =>
+function storedTabs(value: unknown): StoredTab[] {
+  return (Array.isArray(value) ? value : []).flatMap((tab): StoredTab[] =>
     isRecord(tab) && typeof tab.id === "string" && typeof tab.url === "string" && (tab.url === "" || isBrowserPageUrl(tab.url))
-      ? [{ id: tab.id, url: tab.url, title: typeof tab.title === "string" ? tab.title : "" }] : []);
-  return tabs.length > 0 ? { tabs, ...(typeof value.activeTabId === "string" ? { activeTabId: value.activeTabId } : {}) } : undefined;
+      ? [{ ...tab, id: tab.id, url: tab.url, title: typeof tab.title === "string" ? tab.title : "" }] : []);
+}
+
+function storedChat(value: unknown): StoredChatTabs | undefined {
+  if (!isRecord(value)) return undefined;
+  const tabs = storedTabs(value.tabs).map(({ id, url, title }) => ({ id, url, title }));
+  const machineTabs = storedTabs(value.machineTabs).flatMap((tab): StoredMachineTab[] => {
+    const { machineId, at } = tab as Partial<StoredMachineTab>;
+    return typeof machineId === "string" && typeof at === "number" ? [{ id: tab.id, url: tab.url, title: tab.title, machineId, at }] : [];
+  });
+  if (tabs.length === 0 && machineTabs.length === 0) return undefined;
+  return { tabs, ...(machineTabs.length ? { machineTabs } : {}), ...(typeof value.activeTabId === "string" ? { activeTabId: value.activeTabId } : {}) };
+}
+
+function storedClosings(value: unknown): Map<string, Set<string>> {
+  return new Map(Object.entries(isRecord(value) ? value : {}).flatMap(([machineId, ids]) =>
+    Array.isArray(ids) ? [[machineId, new Set(ids.filter((id): id is string => typeof id === "string"))] as const] : []));
 }
 
 /** What the browser keeps on this computer between starts: its settings,
  *  each chat's tabs, and the pictures its cards in the chat show. */
-export class BrowserStore {
+export class BrowserStore implements MachineClosings {
   preferences: BrowserPreferences;
   readonly chats: Map<string, StoredChatTabs>;
+  private readonly closings: Map<string, Set<string>>;
   private saving?: NodeJS.Timeout;
 
   constructor(private readonly dir: string, private readonly log: (event: string, payload: Record<string, unknown>) => void) {
@@ -53,6 +84,24 @@ export class BrowserStore {
       const chat = storedChat(value);
       return chat ? [[id, chat] as const] : [];
     }));
+    this.closings = storedClosings(saved.closings);
+  }
+
+  add(machineId: string, tabId: string): void {
+    this.closings.set(machineId, (this.closings.get(machineId) ?? new Set<string>()).add(tabId));
+    this.save();
+  }
+
+  has(machineId: string, tabId: string): boolean {
+    return this.closings.get(machineId)?.has(tabId) === true;
+  }
+
+  keepOnly(machineId: string, tabIds: readonly string[]): void {
+    const own = this.closings.get(machineId);
+    if (!own) return;
+    for (const id of own) if (!tabIds.includes(id)) own.delete(id);
+    if (own.size === 0) this.closings.delete(machineId);
+    this.save();
   }
 
   save(): void {
@@ -68,7 +117,10 @@ export class BrowserStore {
       refuseWhenDataGoneSync(this.file);
       mkdirSync(this.dir, { recursive: true });
       const temporary = `${this.file}.tmp`;
-      writeFileSync(temporary, JSON.stringify({ preferences: this.preferences, chats: Object.fromEntries(this.chats) }));
+      writeFileSync(temporary, JSON.stringify({
+        preferences: this.preferences, chats: Object.fromEntries(this.chats),
+        ...(this.closings.size ? { closings: Object.fromEntries([...this.closings].map(([machineId, ids]) => [machineId, [...ids]])) } : {})
+      }));
       renameSync(temporary, this.file);
     } catch (error) {
       this.log("browser.state-not-saved", { message: (error as Error).message });

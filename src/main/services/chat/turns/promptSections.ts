@@ -1,4 +1,3 @@
-import { chatParticipantHome } from "../../../../shared/chatParticipantHome";
 import { chatViewFor, isMainSessionChat, isMainSessionParticipant, MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
 import { CLAUDE_ASK_USER_QUESTION_TOOL, memberQuestionWay, type QuestionAsker } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
@@ -503,11 +502,9 @@ export function appToolCapabilitiesForRun(
   return [...capabilities, ...(way.app ? ["questions.ask" as const] : []), ...(browser ? ["browser.use" as const] : [])];
 }
 
-/** The chat's browser is on the User's computer: a member on a machine has
- *  none (docs/parity-requirements.md, open defects), one on an added
- *  provider runs here and has it. */
-export function memberHasBrowser(appMcp: ChatAppMcpGateway | undefined, participant: ChatParticipant): boolean {
-  return appMcp?.offersBrowserTools?.() === true && chatParticipantHome(participant).kind === "this-machine";
+/** A member uses the browser of the computer or the machine it runs on. */
+export function memberHasBrowser(appMcp: ChatAppMcpGateway | undefined, runsHere: boolean): boolean {
+  return runsHere && appMcp?.offersBrowserTools?.() === true;
 }
 
 /** The tools a member's chat and CLI decide, on top of its rights (the

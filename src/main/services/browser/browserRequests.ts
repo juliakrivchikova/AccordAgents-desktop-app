@@ -14,6 +14,11 @@ export function readConversationId(value: unknown): string {
   return id;
 }
 
+/** A machine of this computer's; none for the computer itself. */
+export function readMachineId(value: unknown): string | undefined {
+  return optional(value, "machineId", string);
+}
+
 /** An address as typed or named, with the home folder where it says `~`. */
 export function readAddress(value: unknown, name: string): string {
   return expandHomeFolder(string(value, name).trim(), homedir());
@@ -40,7 +45,7 @@ export function readBrowserCommand(value: unknown): BrowserCommand {
     case "new-tab": return { type: "new-tab", ...(request.url === undefined ? {} : { url: readAddress(request.url, "url") }) };
     case "close-tab":
     case "select-tab": return { type: request.type, tabId: string(request.tabId, "tabId") };
-    case "open": return { type: "open", address: readAddress(request.address, "address"), reuseTab: request.reuseTab === true };
+    case "open": return { type: "open", address: readAddress(request.address, "address"), reuseTab: request.reuseTab === true, machineId: readMachineId(request.machineId) };
     case "viewport": return { type: "viewport", viewport: readViewport(request.viewport) };
     case "color-scheme": return { type: "color-scheme", colorScheme: readColorScheme(request.colorScheme) };
     case "back":

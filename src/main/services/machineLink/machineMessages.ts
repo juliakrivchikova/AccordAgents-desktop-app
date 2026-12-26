@@ -24,7 +24,7 @@ export class MachineMessages {
   private readonly seenMessageIds = new Set<string>();
 
   constructor(
-    private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineScripts" | "machineOperations" | "settingsPublication" | "turnHolds">,
+    private readonly link: Pick<MachineLinkModules, "machineBrowsers" | "machineConnections" | "machineScripts" | "machineOperations" | "settingsPublication" | "turnHolds">,
     private readonly deps: Pick<MachineLinkDependencies, "debugLogs" | "now" | "options">
   ) {}
 
@@ -146,6 +146,7 @@ export class MachineMessages {
           try { listener(connection.record.id); } catch { /* a listener failure never breaks the link */ }
         }
         return;
+      case "machine.browser": return this.link.machineBrowsers.receive(connection, body);
       case "machine.attachment.request":
         // Served off the inbound chain: reading a chat and sending a picture
         // takes seconds on a large chat, and live progress must not wait.

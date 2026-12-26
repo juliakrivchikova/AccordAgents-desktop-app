@@ -13,8 +13,18 @@ export interface BrowserViewport {
 
 export type BrowserColorScheme = "light" | "dark";
 
+/** The machine whose Chrome has a tab's page. */
+export interface BrowserTabMachine {
+  id: string;
+  name: string;
+  /** `connecting`: lost a moment ago, or not reached yet; the last picture stays. */
+  link: "connected" | "connecting" | "away";
+}
+
 export interface BrowserTabState {
   id: string;
+  /** None: the page is on this computer. */
+  machine?: BrowserTabMachine;
   /** Empty: the start page (dev servers and the address field). */
   url: string;
   title: string;
@@ -104,7 +114,8 @@ export interface BrowserSlot {
 
 export type BrowserEvent =
   | { type: "tabs"; state: BrowserChatState }
-  | { type: "servers"; conversationId: string; servers: BrowserDevServers }
+  /** `machineId`: of the project's copy on a machine. */
+  | { type: "servers"; conversationId: string; machineId?: string; servers: BrowserDevServers }
   | { type: "preferences"; preferences: BrowserPreferences }
   /** The picture of a page a card shows is there now, or a newer one. */
   | { type: "picture"; conversationId: string; url: string }
@@ -112,18 +123,23 @@ export type BrowserEvent =
   | { type: "show"; conversationId: string }
   /** A shortcut pressed while the page has the keyboard. */
   | { type: "shortcut"; conversationId: string; shortcut: BrowserShortcut }
+  /** A page on a machine saved a download there. */
+  | { type: "saved"; conversationId: string; name: string; machine: string }
   | { type: "picking"; conversationId: string; active: boolean }
   | { type: "picked"; element: BrowserPickedElement };
 
 export type BrowserShortcut = "focus-address" | "toggle-panel" | "pick-element";
+
+/** One command a name, so each is told from the others by its type. */
+type Named<Type extends string> = Type extends string ? { type: Type } : never;
 
 export type BrowserCommand =
   | { type: "new-tab"; url?: string }
   | { type: "close-tab"; tabId: string }
   | { type: "select-tab"; tabId: string }
   /** What was typed in the address field, or a link: in the open tab, or in the tab that already shows it. */
-  | { type: "open"; address: string; reuseTab?: boolean }
-  | { type: "back" | "forward" | "reload" | "stop" | "open-outside" | "dev-tools" | "pick-element" | "cancel-pick" }
+  | { type: "open"; address: string; reuseTab?: boolean; /** Of a machine's member: a local address there is that machine's. */ machineId?: string }
+  | Named<"back" | "forward" | "reload" | "stop" | "open-outside" | "dev-tools" | "pick-element" | "cancel-pick">
   | { type: "viewport"; viewport?: BrowserViewport }
   | { type: "color-scheme"; colorScheme?: BrowserColorScheme };
 

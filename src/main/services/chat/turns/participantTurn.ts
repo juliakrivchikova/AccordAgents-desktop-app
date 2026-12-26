@@ -234,7 +234,7 @@ export class ParticipantTurn {
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
       ?? (importNotTold ? (session.providerSwitchedFrom ? providerSwitchedNote(participant, session.providerSwitchedFrom) : importedMainSessionNote(participant)) : undefined);
-    const browser = memberHasBrowser(this.deps.appMcp, participant);
+    const browser = memberHasBrowser(this.deps.appMcp, this.chat.host.ownsParticipant(participant));
     const access: ChatMemberAccess = {
       agentMode,
       permissions,

@@ -1,4 +1,5 @@
 import type { ChatScriptsElsewhereOperation, MachineMaintenanceDocument, MachineRecord, MachineServerAddress } from "../../../shared/machineLink";
+import type { MachineBrowserSettings } from "../../../shared/machineBrowser";
 import type { MobilePairingPackage } from "../../../shared/mobilePairing";
 import type { ChatBackgroundTasksEvent, ReviewProgress } from "../../../shared/types";
 import type { TunnelClient } from "../hubTunnelClient";
@@ -50,6 +51,8 @@ export interface MachineLinkOptions {
   /** The plugins this desktop's CLIs have, for its machines to have too
    *  (shared/pluginMirror.ts); undefined until they were read. */
   machinePlugins?: () => PluginMirrorSet | undefined;
+  /** How members use the browser, for the one on a machine (shared/machineBrowser.ts). */
+  machineBrowser?: () => MachineBrowserSettings;
   /** Where a main session's new member may run, with the CLIs ready there (MemberPlace[]). */
   memberPlaces?: () => Promise<unknown>;
   /** The maintenance part of each machine's document (git identity…). */
