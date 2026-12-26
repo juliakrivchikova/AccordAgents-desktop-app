@@ -61,33 +61,45 @@ export function launch(page, place) {
     const at = await screen();
     if (at !== wanted) throw new Error(`the phone is on "${at}", not on "${wanted}"`);
   });
+  /**
+   * Taps a thing and waits until it is `over`: until that did what it is for.
+   * The app moves some things by itself, also from under her finger: she taps
+   * such a one where it is now. One that stands under her finger and does
+   * nothing is not tapped again, and fails.
+   */
+  const tapUntil = (over, find, ...args) => {
+    let before;
+    let tapped = null;
+    return eventually(async () => {
+      const at = await page.run(`(see, last, ...given) => {
+        if ((${over})(see, ...given)) return { over: true };
+        const node = (${find})(see, ...given);
+        const box = node?.getBoundingClientRect();
+        const under = last && box && last.x >= box.left && last.x <= box.right && last.y >= box.top && last.y <= box.bottom;
+        return under ? { why: "a tap on it does nothing" } : see.spot(node);
+      }`, tapped, ...args);
+      if (at.over) return;
+      const settled = !at.why && !at.hadToScroll && at.x === before?.x && at.y === before?.y;
+      before = at;
+      if (settled) {
+        tapped = at;
+        await page.touch(at);
+      }
+      throw new Error(`no finger could do this: ${at.why || (settled ? "it was just tapped" : "it kept moving")}. ${JSON.stringify(args)} by ${find}`);
+    });
+  };
   /** What lies over the screen goes, by its own X; a menu has none and goes by a tap beside it. */
   const closeLayer = async () => {
     const beside = await page.run((see) => {
       const menu = see.layer()?.getAttribute("role") === "menu" && see.layer().getBoundingClientRect();
       return menu && { x: innerWidth / 2, y: menu.bottom + 24 < innerHeight ? menu.bottom + 24 : menu.top - 24 };
     });
-    const open = () => page.run((see) => { if (see.layer()) throw new Error("it is still open"); });
     if (beside) {
       await page.touch(beside);
-      return eventually(open);
+      return eventually(() => page.run((see) => { if (see.layer()) throw new Error("it is still open"); }));
     }
-    const cross = (see) => see.control("Close", see.layer());
-    let at = await page.locate(cross);
-    await page.touch(at);
-    await eventually(async () => {
-      try {
-        await open();
-      } catch (error) {
-        // A sheet that grew under the finger took its X away from it: she taps where it is now.
-        const now = await page.run((see) => see.control("Close", see.layer())?.getBoundingClientRect().toJSON());
-        if (now && Math.abs(now.y + now.height / 2 - at.y) > now.height / 2) {
-          at = await page.locate(cross);
-          await page.touch(at);
-        }
-        throw error;
-      }
-    });
+    // A sheet that comes in is there before its X can be seen; one that grew under the finger took its X away from it.
+    await tapUntil((see) => !see.covered() && !see.layer(), (see) => see.control("Close", see.layer()));
   };
   /**
    * The sheet of a request she is at. It stays open while she picks and
@@ -165,7 +177,7 @@ export function launch(page, place) {
   const yes = (see) => (/\?$/.test(see.words(see.one("h1", see.front()))) ? see.one("button", see.front()) : undefined);
 
   return {
-    ...around, screen, shows, turnTo, back, goToChats, closeLayer, scrollBy, tapThere, request,
+    ...around, screen, shows, turnTo, back, goToChats, closeLayer, scrollBy, tapThere, tapUntil, request,
     /** All the words on the screen: only to say that something is not there. */
     words: () => page.run((see) => [see.front(), ...see.all("[role=dialog], [role=menu], [role=status]")].map((node) => see.words(node)).join(" ")),
     async openSettings() {
