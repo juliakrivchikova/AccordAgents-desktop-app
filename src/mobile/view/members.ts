@@ -9,6 +9,7 @@ import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
 import { sessionsViewNames, sessionsViewText } from "../../shared/sessionsViewText";
 import { overRunningReplies } from "../../shared/timelineBottom";
 import type { ChatMessage, ChatParticipant, ChatProviderKind } from "../../shared/types";
+import { waitingRequests } from "../../shared/waitingMessages";
 import { keepSame } from "../data/store";
 import type { Card } from "../protocol/cards";
 import type { Chat, Member } from "../protocol/chats";
@@ -133,7 +134,9 @@ const workIn = ({ chat, rows: onPage, cards, entries }: OpenChat, now: number) =
 
   const stopOf = (id: string): MemberStop | undefined => {
     const running = rows.filter((row) => row.role === "participant" && row.status === "pending" && row.participantId === id && !over.has(row.id)).flatMap((row) => turnOf(row, chat.members ?? []) ?? []);
-    const turns = [...new Map([...running, ...asked.filter((turn) => turn.participantId === id)].map((turn) => [turn.runId, turn])).values()];
+    // Asked of it by another member, and still waiting on the device that asked: the computer's Stop takes them too.
+    const waiting = [...waitingRequests(plain, id)].flatMap(([messageId, { runId }]) => turnOf({ runId, sourceMessageId: messageId, participantId: id }, []) ?? []);
+    const turns = [...new Map([...running, ...waiting, ...asked.filter((turn) => turn.participantId === id)].map((turn) => [turn.runId, turn])).values()];
     const requests = waits.get(id)?.requestMessageIds ?? [];
     if (turns.length + requests.length === 0) return undefined;
     const stoppedRequests = new Set(entries.flatMap((entry) => isKind(entry, "request.stop") && entry.status !== "refused" && entry.payload.participantId === id ? entry.payload.requestMessageId : []));

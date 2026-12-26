@@ -179,8 +179,8 @@ export function chatLiveStepOf(events: readonly ChatAgentActivityEvent[], fallba
  * Steps folded into one quiet line, "N steps ›", which opens to them and
  * folds again (the User, 2026-11-27): a run of a running reply's steps
  * above the words that followed it (ChatStepRun), and a part of a turn the
- * User's next message joined (turnContinues), which has no "Worked for" of
- * its own. `folded` is what shows while it is closed.
+ * next message joined (turnContinues). `folded` is what shows while it is
+ * closed.
  */
 export function ChatStepsFold(props: { count: number; children: ReactNode; folded?: ReactNode; open?: boolean; onToggle?: () => void }): JSX.Element {
   const [ownOpen, setOwnOpen] = useState(false);

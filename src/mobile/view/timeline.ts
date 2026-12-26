@@ -2,7 +2,7 @@ import { orderTimelineBottom, overRunningReplies, queuedBeforeReply, withoutRemo
 import { buildSessionsViewIndex, sessionsViewLane } from "../../shared/mainSession";
 import type { ChatMessage } from "../../shared/types";
 import { hubTurnOfRun, hubTurnRunId } from "../../shared/hubOps";
-import { isTakeableMessage, isWaitingReply, userQueueOf, waitingMessagesOfAll, type WaitingMessage } from "../../shared/waitingMessages";
+import { isTakeableMessage, isWaitingReply, userQueueOf, waitingMessagesOfAll, waitingRequests, type WaitingMessage } from "../../shared/waitingMessages";
 import type { Chat, Member } from "../protocol/chats";
 import { isKind, type QueueEntry, type TurnName } from "../queue/entry";
 import { turnOf } from "../queue/operations";
@@ -10,11 +10,11 @@ import type { ChatDocuments } from "./documents";
 import { messagesOf } from "./message";
 import { withListed, type Row } from "./rows";
 
-/** The rows in the order they are read: by their moment, answers being written last, her messages nobody has taken yet under them. */
-export const inOrder = (rows: readonly Row[], messages: readonly ChatMessage[]): Row[] => {
+/** The rows in the order they are read: by their moment, answers being written last, her messages nobody has taken yet under them. `memberId`: whose session it is, where what others ask of it waits there too. */
+export const inOrder = (rows: readonly Row[], messages: readonly ChatMessage[], memberId?: string): Row[] => {
   const byId = new Map(messages.map((message) => [message.id, message]));
   const messageOf = (row: Row): ChatMessage | undefined => byId.get(row.id);
-  return orderTimelineBottom(withoutRemovedMessages(rows, messageOf, messages), messageOf, (row) => row.createdAt, withoutRefused(rows, messages));
+  return orderTimelineBottom(withoutRemovedMessages(rows, messageOf, messages), messageOf, (row) => row.createdAt, withoutRefused(rows, messages), memberId);
 };
 
 /** One her server refused waits for nobody. The shared rules know no such message: they would keep it in her queue. */
@@ -122,13 +122,18 @@ export const notesOf = ({ chat, rows, apart, entries, memberId, inThread = false
   const known = messagesOf(all, []);
   // One that is over by what came after it is not what her message waits for.
   const over = overRunningReplies(known);
-  const waiting = waitingMessagesOfAll(known.filter(({ id }) => !over.has(id)));
+  const current = known.filter(({ id }) => !over.has(id));
+  const waiting = waitingMessagesOfAll(current);
+  const requests = memberId ? waitingRequests(current, memberId) : undefined;
   const { queued } = userQueueOf(known);
   const unanswered = queuedBeforeReply(withoutRefused(rows, known), memberId);
   const { stopped, joined } = pressedIn(entries);
   const members = new Map(chat.members?.map((member) => [member.id, member]));
   const isAbout = ({ participantId }: { participantId: string }): boolean => !memberId || participantId === memberId;
-  const waitsFor = (id: string): WaitingMessage[] => (waiting.get(id) ?? []).filter(isAbout);
+  const waitsFor = (id: string): readonly WaitingMessage[] => {
+    const request = requests?.get(id);
+    return request ? [request] : (waiting.get(id) ?? []).filter(isAbout);
+  };
   const nowOf = (messageId: string, wait: WaitingMessage): SendNow | undefined => wait.behind && {
     running: turnOf({ runId: wait.behind.runId, sourceMessageId: wait.behind.messageId, participantId: wait.participantId }, chat.members ?? []) ??
       { runId: hubTurnOfRun(wait.behind.runId), messageId: "", participantId: wait.participantId },

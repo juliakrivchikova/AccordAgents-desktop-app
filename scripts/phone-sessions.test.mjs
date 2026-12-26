@@ -98,16 +98,16 @@ test("SESS-2: a task and a member's name in the text lead to that member's sessi
   await phone.sessions.openTask("Login tests");
   assert.equal(await phone.chat.title(), "Login tests");
   await eventually(async () => assert.equal(await phone.chat.pointedAt("All 42 login tests pass."), true));
-  assert.deepEqual(await said(phone), [["member", "All 42 login tests pass. Details below."]]);
+  assert.deepEqual(await said(phone), [["app", "Message from the main session: Run the login tests"], ["member", "All 42 login tests pass. Details below."]]);
   await phone.chat.back();
   await phone.chat.says("Rome.");
 
   await phone.sessions.openMember("I split this", BUTTON);
   assert.equal(await phone.chat.title(), BUTTON);
   await eventually(async () => assert.equal(await phone.chat.pointedAt("Looking at the button styles"), true));
-  assert.deepEqual(await said(phone), [["me", "Drew, keep the old colour for now"], ["member", "Looking at the button styles"]]);
-  const { provider, about, status, canStop, task: given } = await phone.sessions.read();
-  assert.deepEqual([provider, status.replace(/ for( \d+[hms])+$/, ""), canStop, given], ["claude-code", "Running", true, BUTTON]);
+  assert.deepEqual(await said(phone), [["me", "Drew, keep the old colour for now"], ["app", "Message from the main session: Restyle the login button Use the new tokens."], ["member", "Looking at the button styles"]]);
+  const { provider, about, status, canStop } = await phone.sessions.read();
+  assert.deepEqual([provider, status.replace(/ for( \d+[hms])+$/, ""), canStop], ["claude-code", "Running", true]);
   for (const part of ["Claude Code", "Default effort", "Manual", "This computer"]) assert.ok(about.includes(part), `${part}: which model, how it works and where`);
   assert.equal((await phone.composer.read()).hint, "Message this member");
   assert.equal(await phone.canMention(), false);
@@ -153,9 +153,8 @@ test("SESS-3: the side panel has the Accord, who works now with a Stop, and fold
   await phone.sidePanel.unfold("Removed");
   await eventually(async () => assert.deepEqual((await phone.sidePanel.read()).agents.filter(({ removed }) => removed).map(({ name, canStop }) => [name, canStop]), [["Summarise the old report", false]]));
   await phone.sidePanel.openAgent("Summarise the old report");
-  assert.deepEqual(await said(phone), [["member", "The old report is about logins."]]);
+  assert.deepEqual(await said(phone), [["app", "Message from the main session: Summarise the old report"], ["member", "The old report is about logins."]]);
   assert.deepEqual([(await phone.sessions.read()).about, (await phone.sessions.read()).canStop, await phone.composer.read()], ["Removed from the chat", false, undefined], "read, and nothing written there");
-  assert.equal((await phone.sessions.read()).task, "Summarise the old report");
   await phone.chat.back();
   await eventually(async () => assert.equal((await phone.composer.read()).hint, "Ask anything"));
 }));
@@ -293,7 +292,7 @@ test("SESS-6: what the main session answers a member is a Replied row on the mai
   const session = await said(phone);
   for (const words of ["Which shade?", "Which palette?", "Use the darker shade. Note for the User: the palette changed."]) assert.ok(session.some(([, one]) => one === words), words);
   assert.deepEqual([(await phone.replies.read("palette changed")).provider, (await phone.chat.message("palette changed")).who], ["claude-code", ""], "the main session is told by its logo, and named by nothing");
-  assert.doesNotMatch(session.flat().join(), /main session|Replied/i);
+  assert.doesNotMatch(session.filter(([who]) => who !== "app").flat().join(), /main session|Replied/i);
 }));
 
 test("SESS-6: a turn that answers a member shows its words, its steps and its cards; only the answer is the Replied row, and none for a part that said nothing", () => {

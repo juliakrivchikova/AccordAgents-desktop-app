@@ -5,7 +5,7 @@ import { machineWakeRequest, webCryptoMachineWake, type MachineWakeSubtleCrypto 
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation, ReviewProgress } from "../shared/types";
 import type { HubNotice } from "../main/services/hubStorage";
 import type { StorageService } from "../main/services/storage";
-import { handledMembersOf, mobileInterimPosts, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
+import { handledMembersOf, mobileInterimPosts, phoneCombinedRequests, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
 import { answeredThroughGoOnLines, mainSessionParticipantId } from "../shared/mainSession";
 import { timelinePlacedAt } from "../shared/timelineBottom";
 import { chatInterimPostsOf } from "../shared/interimPosts";
@@ -181,6 +181,7 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       // With the run id, what a Stop names the turn on the server by.
       ...(message.participantId ? { participantId: message.participantId } : {}),
       ...(sourceMessageId ? { sourceMessageId } : {}),
+      ...phoneCombinedRequests(message),
       ...(answersMessageId ? { answersMessageId } : {}),
       ...handledMembersOf(message),
       content,

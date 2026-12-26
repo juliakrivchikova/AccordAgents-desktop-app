@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
-import { hasReplyBeingWritten, isTakenBackReply, isWaitingReply, runningReplyOf, waitingMessages, waitingMessagesOfAll } from "./waitingMessages";
+import { hasReplyBeingWritten, isTakenBackReply, isWaitingReply, PARTICIPANT_REQUEST_WITHDRAWN, requestsLeftQueue, runningReplyOf, waitingMessages, waitingMessagesOfAll, waitingRequests } from "./waitingMessages";
 import type { ChatMessage } from "./types";
 
 const message = (id: string, role: ChatMessage["role"], extra: Record<string, unknown> = {}): ChatMessage =>
@@ -45,6 +45,21 @@ test("a message to two members waits in each one's session on its own, a schedul
     ["u2", { participantId: "main", runId: "run-a2", behind }], ["s1", { participantId: "main", runId: "run-a3", behind }]
   ]);
   assert.deepEqual([...waitingMessages(messages, "drew")], [["u2", { participantId: "drew", runId: "run-b2", behind: { runId: "run-b1", messageId: "u1" } }]]);
+});
+
+test("a request waits in the asked member's session, and leaves it taken back there or withdrawn by its requester", () => {
+  const request = (id: string, error?: string, waitsAsRunId?: string, status = "running") => message(id, "participant", { participantId: "main", metadata: { participantRequest: { requesterParticipantId: "main", items: [
+    { targetParticipantId: "drew", error, waitsAsRunId, status }, { targetParticipantId: "gera", status }
+  ] } } });
+  const messages = [message("u1", "user"), reply("a1", "drew", "u1"), request("r1"), reply("a2", "drew", "r1", { turnQueued: true }), reply("b2", "gera", "r1"), reply("c1", "main", "r1", { turnQueued: true })];
+  assert.deepEqual([...waitingRequests(messages, "drew")], [["r1", { participantId: "drew", runId: "run-a2", behind: { runId: "run-a1", messageId: "u1" } }]]);
+  assert.deepEqual([waitingRequests(messages, "gera").size, waitingRequests(messages, "main").size, waitingMessages(messages, "drew").size], [0, 0, 0], "one taken; its own request; not hers");
+  const asked = [message("u1", "user"), reply("a1", "drew", "u1"), request("r3", undefined, "local-3"), request("r4", undefined, "local-4", "interrupted"), request("r5", undefined, "local-5"), reply("a5", "drew", "r5")];
+  assert.deepEqual([...waitingRequests(asked, "drew")], [["r3", { participantId: "drew", runId: "local-3", behind: { runId: "run-a1", messageId: "u1" } }]], "on the device that asked, until it ends or has a reply");
+  const mark = (hiddenFromTimeline?: boolean) => message("t", "system", { metadata: { takenBack: { participantId: "drew", messageId: "r1" }, hiddenFromTimeline } });
+  assert.deepEqual([...requestsLeftQueue([request("r1"), mark(true), request("r2", PARTICIPANT_REQUEST_WITHDRAWN), request("r3", "Failed.")], "drew")], ["r1", "r2"]);
+  assert.equal(requestsLeftQueue([request("r1"), mark(true), request("r2", PARTICIPANT_REQUEST_WITHDRAWN)], "gera").size, 0);
+  assert.equal(requestsLeftQueue([request("r1"), mark()], "drew").size, 0, "stopped, not taken back");
 });
 
 test("a reply that only waits is not being written: the status line of the compaction it waits behind stays", () => {

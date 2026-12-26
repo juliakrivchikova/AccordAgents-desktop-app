@@ -19,7 +19,7 @@ import { appendTurnFinishedNote } from "../store/messages";
 import { hasSelectedSkillFinalStatus } from "./promptSections";
 import {
   appendChatActivity, emitProgress, failedPrecreatedPendingMessageContent, processingTranscriptFromContent,
-  withCliStartedReplyStart
+  withCliStartedReplyStart, type CliStartedReply
 } from "./replyMessages";
 import { TurnFileEdits } from "./turnFileEdits";
 import type { ChatActivityAccumulator } from "./types";
@@ -117,7 +117,7 @@ export class PendingReplies {
   }
 
   /** The reply's start as its CLI said (cliStartedReplyStart), in the chat. */
-  async noteCliStartedReply(conversation: Conversation, pendingMessageId: string, started: { turnStartedAt?: string }): Promise<void> {
+  async noteCliStartedReply(conversation: Conversation, pendingMessageId: string, started: CliStartedReply): Promise<void> {
     await this.chat.store.withChatMutation(conversation, async () => {
       const index = conversation.messages.findIndex((message) => message.id === pendingMessageId);
       const reply = index >= 0 ? conversation.messages[index] : undefined;

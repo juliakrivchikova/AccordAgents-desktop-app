@@ -5,7 +5,8 @@ import type { Member } from "../protocol/chats";
 import type { NewEntry, QueueEntry } from "../queue/entry";
 import { sendMessage, sendNow, stopTurn } from "../queue/operations";
 import type { Row } from "./rows";
-import { chatRowsOf, notesOf } from "./timeline";
+import { messagesOf } from "./message";
+import { chatRowsOf, inOrder, notesOf } from "./timeline";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
 const members = ["a", "b"].map((id): Member => ({ id, handle: id, mentionHandle: id, displayName: `@${id}`, roleLabel: "", kind: "claude-code" }));
@@ -52,6 +53,23 @@ test("with a main session the chat's queue is what waits for it, a member's what
   const chat = { members, mainSessionParticipantId: "a" };
   assert.deepEqual([notes(rows, [], { chat }).q3?.queued?.sendAll?.count, notes(rows, [], { chat }).b2?.queued], [2, undefined]);
   assert.deepEqual([notes(rows, [], { chat, memberId: "b" }).q3, notes(rows, [], { chat, memberId: "b" }).b2?.queued?.sendAll?.count], [undefined, 1]);
+});
+
+test("what another member asked waits in the asked one's session, with her Send now and ×, and nowhere else", () => {
+  const asked = row("ask", 5, { participantId: "b", participantRequest: { id: "ask", requesterParticipantId: "b", requesterHandle: "b", resumeRequester: true,
+    items: [{ targetParticipantId: "a", targetHandle: "a", prompt: "Which shade?", status: "running", waitsAsRunId: "chat-local", createdAt: at(5) }] } as Row["participantRequest"] });
+  const rows = [...BUSY.slice(0, 2), asked];
+  const chat = { members, mainSessionParticipantId: "b" };
+  const now = { running: { ...turn("q1"), rowRunId: turn("q1").runId }, waiting: { runId: "turn-chat-local", messageId: "ask", participantId: "a" } };
+  assert.deepEqual(notes(rows, [], { chat, memberId: "a" }).ask?.waits?.map((wait) => [wait.turn, wait.now]), [[now.waiting, now]]);
+  assert.deepEqual([notes(rows, [], { chat }).ask, notes(rows, [], { chat, memberId: "b" }).ask], [undefined, undefined]);
+});
+
+test("requests one turn took together stand above its answer in the order they were asked", () => {
+  const ask = (id: string, minute: number) => row(id, minute, { participantId: "b", participantRequest: { id, requesterParticipantId: "b", requesterHandle: "b", resumeRequester: true,
+    items: [{ targetParticipantId: "a", targetHandle: "a", prompt: id, status: "answered", createdAt: at(minute) }] } as Row["participantRequest"] });
+  const rows = [ask("one", 1), ask("two", 2), row("before", 3, { participantId: "a" }), row("answer", 4, { participantId: "a", sourceMessageId: "one", combinedRequestMessageIds: ["two"] })];
+  assert.deepEqual(inOrder(rows, messagesOf(rows, []), "a").map(({ id }) => id), ["before", "one", "two", "answer"]);
 });
 
 test("an earlier Send now does not hold back a later message, and one that failed holds nothing", () => {

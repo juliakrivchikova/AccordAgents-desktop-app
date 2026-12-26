@@ -15,7 +15,7 @@ import { draftKey, isEmptyDraftText, memberDraftKey, setStoredDraft, storedDraft
 import { DREW, GERA, MAIN, PARTICIPANTS, chatMessage, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
 import { noop, textOf, byTestId, openProviders, STATUSES, SETTINGS, renderLiveSession, sessionHead, renderSession } from "./chat-sessions-panels.test-helpers";
 
-test("a member's session shows its task folded to one line, its messages without avatars, and its composer writes to that member only", async () => {
+test("a member's session shows its task as a message from the main session, its messages without avatars, and its composer writes to that member only", async () => {
   const messages = sessionsMessages();
   const index = buildSessionsViewIndex(messages, MAIN.id);
   const session = memberSessionMessages(messages, DREW.id, index);
@@ -67,15 +67,9 @@ test("a member's session shows its task folded to one line, its messages without
     );
   });
   const root = renderer!.root;
-  const fold = root.find(byTestId("chat-member-task"));
-  assert.match(textOf(fold), /^Task/, "the main session's task is the task: no label for the main session");
-  assert.doesNotMatch(textOf(fold), /main session/i);
-  assert.match(textOf(fold), /Task for drew: fix the drew part/);
-  assert.doesNotMatch(textOf(fold), /with every detail/, "folded to its first line");
-  act(() => fold.findAll((node) => node.type === "button")[0]!.props.onClick());
-  assert.match(textOf(root.find(byTestId("chat-member-task"))), /with every detail/, "opens to the whole task");
+  const [task, ...articles] = root.findAll((node) => node.type === "article");
+  assert.match(textOf(task!), /^Message from the main session[^]*Task for drew: fix the drew part[^]*with every detail/, "whole, not folded");
 
-  const articles = root.findAll((node) => node.type === "article");
   assert.deepEqual(articles.map((article) => article.props["data-message-id"]), ["drew-question", "main-answer", "to-drew", "drew-running"]);
   assert.ok(articles.every((article) => article.props["data-presentation"] === "sessions"));
   assert.equal(root.findAll((node) => typeof node.type === "string" && typeof node.props.className === "string" && node.props.className.split(" ").includes("message-avatar")).length, 0);
@@ -100,6 +94,37 @@ test("a member's session shows its task folded to one line, its messages without
   }], "no @ needed: the message goes to this member only");
   assert.equal(storedDraft(draft, ""), "", "the panel's draft is cleared once sent");
   act(() => renderer!.unmount());
+});
+
+test("a request the member has not taken has Send now and ×; the one it works on has neither", () => {
+  const messages = sessionsMessages();
+  const session = memberSessionMessages(messages, DREW.id, buildSessionsViewIndex(messages, MAIN.id));
+  const task = session.find((message) => message.metadata?.participantRequest)!;
+  const items = task.metadata!.participantRequest!.items.map((one) => ({ ...one, prompt: "Use blue.\n\nAnd keep the border." }));
+  const later: ChatMessage = { ...task, id: "later-request", metadata: { ...task.metadata, participantRequest: { ...task.metadata!.participantRequest!, id: "later", items } } };
+  const pressed: unknown[] = [];
+  const panel = (waiting: boolean) => {
+    const renderer = renderLiveSession({ messages: [...session, later], ...(waiting ? { waiting: new Map([[later.id, [{ runId: "run-later", behindRunId: "run-drew" }]]]) } : {}),
+      messageProps: (message) => ({ activityDisclosure: disclosure(), message, conversationId: "chat-sessions", participants: PARTICIPANTS, participantStatusById: STATUSES, busy: false,
+        onApproveMentions: noop, onRejectMentions: noop, onRespondToChoice: noop, onToggleReaction: noop,
+        onStopRun: (runId) => pressed.push(["x", runId]), onSendNow: (behind, runId) => pressed.push(["now", behind, runId]) }) });
+    return renderer;
+  };
+  const cardsOf = ({ root }: ReturnType<typeof panel>) => root.findAll(byTestId("chat-member-request"));
+  const buttonsOf = (card: ReturnType<typeof cardsOf>[number]) => card.findAll((node) => node.type === "button");
+  const waits = panel(true);
+  const [first, card] = cardsOf(waits);
+  assert.equal(buttonsOf(first!).length, 0, "the task it works on");
+  assert.match(textOf(card!), /Use blue\.[^]*And keep the border\./);
+  act(() => buttonsOf(card!).find((node) => node.props["data-testid"] === "chat-waiting-send-now")!.props.onClick());
+  act(() => waits.unmount());
+  const again = panel(true);
+  act(() => buttonsOf(cardsOf(again)[1]!).at(-1)!.props.onClick({ defaultPrevented: false }));
+  act(() => again.unmount());
+  assert.deepEqual(pressed, [["now", "run-drew", "run-later"], ["x", "run-later"]]);
+  const taken = panel(false);
+  assert.deepEqual(cardsOf(taken).map((one) => buttonsOf(one).length), [0, 0]);
+  act(() => taken.unmount());
 });
 
 test("a running member's session has no Running label, no time and no Stop in its header: Stop is the composer's button and stops the runs the header's did", () => {
@@ -142,7 +167,7 @@ test("a former member's session is read-only: no composer, no Stop, a line sayin
   assert.equal(root.findAll((node) => node.props?.testId === "chat-member-composer").length, 0);
   assert.equal(root.findAll(byTestId("chat-member-session-stop")).length, 0);
   assert.match(textOf(root.find(byTestId("chat-member-session-gone"))), /Removed from the chat/);
-  assert.deepEqual(root.findAll((node) => node.type === "article").map((article) => article.props["data-message-id"]), ["gera-reply"], "its session stays readable");
+  assert.deepEqual(root.findAll((node) => node.type === "article").map((article) => article.props["data-message-id"]), ["tasks", "gera-reply"], "its session stays readable");
   act(() => renderer.unmount());
 });
 
@@ -153,34 +178,38 @@ test("a former member's session head keeps the provider logo its task named", ()
   act(() => renderer.unmount());
 });
 
-test("opened at a message, a member's session scrolls to it and marks it for a moment", () => {
+test("opened at a message, a member's session scrolls to it, to the beginning of one taller than the panel, and marks it for a moment", () => {
   const host = document.createElement("div");
   const target = document.createElement("article");
   target.dataset.messageId = "gera-reply";
   host.append(target);
-  let scrolled = false;
-  target.scrollIntoView = () => { scrolled = true; };
-  const body = { querySelector: (selector: string) => (selector.includes("gera-reply") ? target : null), scrollTop: 0, scrollHeight: 10 };
+  let height = 100;
+  Object.defineProperty(target, "offsetHeight", { get: () => height });
+  const scrolled: unknown[] = [];
+  target.scrollIntoView = (to) => { scrolled.push(to); };
+  const body = { querySelector: (selector: string) => (selector.includes("gera-reply") ? target : null), scrollTop: 0, scrollHeight: 10, clientHeight: 600 };
   const shared = document.createElement("div");
   const messages = sessionsMessages();
   const index = buildSessionsViewIndex(messages, MAIN.id);
+  const panel = (nonce: number): JSX.Element => (
+    <TooltipProvider>
+      <ChatMemberSessionPanel
+        member={{ id: GERA.id }} title="Task for gera" detail="" readOnly focus={{ messageId: "gera-reply", nonce }} mainSessionId={MAIN.id} status="done"
+        runIds={[]} messages={memberSessionMessages(messages, GERA.id, index)} messageProps={(message) => ({
+          activityDisclosure: disclosure(), message, conversationId: "chat-sessions", participants: PARTICIPANTS, participantStatusById: STATUSES, busy: false,
+          onApproveMentions: noop, onRejectMentions: noop, onRespondToChoice: noop, onToggleReaction: noop
+        })} appSettings={SETTINGS} conversationId="chat-sessions" busy={false} hasOlderMessages={false} olderMessagesLoading={false}
+        onLoadOlderMessages={noop} onSend={async () => true} onBack={noop} onClose={noop}
+      />
+    </TooltipProvider>
+  );
   let renderer: ReturnType<typeof create> | undefined;
   act(() => {
-    renderer = create(
-      <TooltipProvider>
-        <ChatMemberSessionPanel
-          member={{ id: GERA.id }} title="Task for gera" detail="" readOnly focus={{ messageId: "gera-reply", nonce: 1 }} mainSessionId={MAIN.id} status="done"
-          runIds={[]} messages={memberSessionMessages(messages, GERA.id, index)} messageProps={(message) => ({
-            activityDisclosure: disclosure(), message, conversationId: "chat-sessions", participants: PARTICIPANTS, participantStatusById: STATUSES, busy: false,
-            onApproveMentions: noop, onRejectMentions: noop, onRespondToChoice: noop, onToggleReaction: noop
-          })} appSettings={SETTINGS} conversationId="chat-sessions" busy={false} hasOlderMessages={false} olderMessagesLoading={false}
-          onLoadOlderMessages={noop} onSend={async () => true} onBack={noop} onClose={noop}
-        />
-      </TooltipProvider>,
-      { createNodeMock: (element) => (typeof element.props?.className === "string" && element.props.className.includes("chat-member-session-body") ? body : shared) }
-    );
+    renderer = create(panel(1), { createNodeMock: (element) => (typeof element.props?.className === "string" && element.props.className.includes("chat-member-session-body") ? body : shared) });
   });
-  assert.equal(scrolled, true, "scrolled to the task's reply");
+  height = 900;
+  act(() => renderer!.update(panel(2)));
+  assert.deepEqual(scrolled, [{ block: "center" }, { block: "start" }], "scrolled to the task's reply");
   assert.ok(target.classList.contains("message-focused"), "marked for a moment");
   act(() => renderer!.unmount());
 });

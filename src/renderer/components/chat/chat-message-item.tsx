@@ -240,10 +240,10 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
             authorMark={props.authorMark}
             inThread={props.inThread}
           />
-          {/* One quiet "Worked for …" for every reply of the sessions view, then its turn in place: its words and each block of its steps as a folded line of its own (a part its turn went on from has no "Worked for"). */}
-          {sessions && continued ? (turn || props.sessionsWork?.length ? (
+          {/* One quiet "Worked for …" for every reply of the sessions view, then its turn in place: its words and each block of its steps as a folded line of its own. A part its turn went on from says its own time (the User, 2026-12-26; one from before that has none), and its tasks stay open. */}
+          {sessions && continued ? (showWorkedRow || turn || props.sessionsWork?.length ? (
             <div className="chat-turn-continues" data-testid="chat-turn-continues">
-              {turn}
+              {showWorkedRow ? <ChatWorkedFold workedMs={workedMs!} entries={NO_SESSIONS_WORK} turn={turn} /> : turn}
               {props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}</div>) : null)
           : (props.sessionsWork?.length || (sessions && (showWorkedRow || turn))) && !isStreaming
             ? <ChatWorkedFold workedMs={workedMs ?? undefined} entries={props.sessionsWork ?? NO_SESSIONS_WORK} participants={props.participants} onOpenTask={props.onOpenTask}

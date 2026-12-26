@@ -53,31 +53,90 @@ export function runningReplyOf<T extends WaitingSource>(messages: readonly T[], 
  *  hers, a scheduled task's post, a task's notice to that member, or a message
  *  to it from another chat. A notice waits as the User's message does: a
  *  member that cannot take it mid-turn takes it after its running turn,
- *  unless she sends it now. What another member asked waits without a line:
- *  its task says so. */
+ *  unless she sends it now. What another member asked waits without a line
+ *  on the main timeline, where its task says so; the asked member's session
+ *  has one under its card (waitingRequests). */
 export function isTakeableMessage(message: Pick<ChatMessage, "role" | "metadata">, participantId: string): boolean {
   return message.role === "user" || message.role === "script" ||
     noticedParticipantId(message) === participantId;
+}
+
+/** A request another member (the main session included) made of this one. */
+export function isRequestTo(message: Pick<ChatMessage, "metadata">, participantId: string): boolean {
+  const batch = message.metadata?.participantRequest;
+  return batch !== undefined && batch.requesterParticipantId !== participantId &&
+    batch.items.some((item) => item.targetParticipantId === participantId);
+}
+
+/** The run a request waits as on the device that asked it of this member
+ *  (ChatParticipantRequestItem.waitsAsRunId). A reply to it, once one is in
+ *  the chat, says better where it stands. */
+export function requestWaitsAs(message: Pick<ChatMessage, "metadata">, participantId: string): string | undefined {
+  if (!isRequestTo(message, participantId)) return undefined;
+  const item = message.metadata!.participantRequest!.items.find((candidate) => candidate.targetParticipantId === participantId);
+  return item?.status === "running" ? item.waitsAsRunId : undefined;
+}
+
+/** A request its requester withdrew before its member started on it
+ *  (app_chat_change_request), and one it withdrew to deliver it now instead,
+ *  as a new request. */
+export const PARTICIPANT_REQUEST_WITHDRAWN = "Withdrawn by its requester before the member started on it.";
+export const PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW = "Withdrawn by its requester to be delivered now instead, as a new request.";
+
+/** The requests that left this member's queue before it took them: taken
+ *  back by the User's × (the hidden mark takenBackLine or isTakenBackReply
+ *  leaves) or withdrawn by their requester. Its session shows none of them,
+ *  as no timeline shows a message of hers taken back. */
+export function requestsLeftQueue(messages: readonly Pick<ChatMessage, "id" | "metadata">[], participantId: string): ReadonlySet<string> {
+  return new Set(messages.flatMap((message) => {
+    const mark = message.metadata?.takenBack;
+    if (mark) return mark.participantId === participantId && message.metadata?.hiddenFromTimeline === true ? [mark.messageId] : [];
+    const error = message.metadata?.participantRequest?.items.find((item) => item.targetParticipantId === participantId)?.error;
+    return error === PARTICIPANT_REQUEST_WITHDRAWN || error === PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW ? [message.id] : [];
+  }));
+}
+
+/** A message whose member, asked to leave it while it waits, stops nothing:
+ *  it only leaves the member's queue. */
+export function canLeaveQueue(message: Pick<ChatMessage, "role" | "metadata">, participantId: string): boolean {
+  return isTakeableMessage(message, participantId) || isRequestTo(message, participantId);
 }
 
 /** The User's messages (and a scheduled task's posts, the server's notices) one member has not
  *  taken yet, by the message's id (a message to several members waits in each one's session on
  *  its own; isTakeableMessage). A placeholder queued on the member's device has no controls until its own bubble. */
 export function waitingMessages(messages: readonly WaitingSource[], participantId: string): ReadonlyMap<string, WaitingMessage> {
-  const waiting = new Map<string, WaitingMessage>();
+  return waitingSources(messages, participantId, isTakeableMessage);
+}
+
+/** What other members asked of this one that it has not taken yet, by the
+ *  request's id: its session draws each as a message from another chat, with
+ *  the same Send now and × while it waits (the User, 2026-12-26). One waits
+ *  on the device that asked, which its item says, or, once the member's CLI
+ *  or its own device has it, by a reply as a message of hers does. */
+export function waitingRequests(messages: readonly WaitingSource[], participantId: string): ReadonlyMap<string, WaitingMessage> {
+  const replied = new Set(messages.flatMap((message) => (message.participantId === participantId && message.metadata?.sourceMessageId ? [message.metadata.sourceMessageId] : [])));
+  const runs = new Map(messages.flatMap((message): [string, string][] => {
+    const runId = replied.has(message.id) ? undefined : requestWaitsAs(message, participantId);
+    return runId ? [[message.id, runId]] : [];
+  }));
+  return waitingSources(messages, participantId, isRequestTo, runs);
+}
+
+/** `runs`: the run each message known to wait otherwise than by a reply waits as. */
+function waitingSources(
+  messages: readonly WaitingSource[], participantId: string, counts: (message: WaitingSource, participantId: string) => boolean, runs = new Map<string, string>()
+): ReadonlyMap<string, WaitingMessage> {
   const replies = messages.filter((message) => message.participantId === participantId && isWaitingReply(message));
-  if (replies.length === 0) return waiting;
-  const asked = new Set(messages.filter((message) => isTakeableMessage(message, participantId)).map((message) => message.id));
-  const running = runningReplyOf(messages, participantId);
+  if (replies.length === 0 && runs.size === 0) return new Map();
+  const asked = new Set(messages.filter((message) => counts(message, participantId)).map((message) => message.id));
   for (const { metadata } of replies) {
     if (!metadata?.runId || !metadata.sourceMessageId || !asked.has(metadata.sourceMessageId) || (metadata.serverPlaceholder && !metadata.queuedBehind)) continue;
-    waiting.set(metadata.sourceMessageId, {
-      participantId,
-      runId: metadata.runId,
-      ...(running ? { behind: { runId: running.metadata!.runId!, ...(running.metadata!.sourceMessageId ? { messageId: running.metadata!.sourceMessageId } : {}) } } : {})
-    });
+    runs.set(metadata.sourceMessageId, metadata.runId);
   }
-  return waiting;
+  const running = runningReplyOf(messages, participantId);
+  const behind = running ? { behind: { runId: running.metadata!.runId!, ...(running.metadata!.sourceMessageId ? { messageId: running.metadata!.sourceMessageId } : {}) } } : {};
+  return new Map([...runs].map(([messageId, runId]) => [messageId, { participantId, runId, ...behind }]));
 }
 
 /** The User's queue, as Claude desktop's (the User, 2026-12-18: «сделай все

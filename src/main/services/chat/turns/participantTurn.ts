@@ -39,11 +39,12 @@ import {
   combinedRequestDepth, memberHasBrowser, newMessageNonce, preauthorizedAppMcpToolNamesFor
 } from "./promptSections";
 import {
-  cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
-  mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
+  cliStartedReplyStart, emitProgress, endReplyPart, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
+  mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart, withWorkedTime
 } from "./replyMessages";
 import { handledMembers, mayHaveNothingNew, noteNothingNew, owesAnswer, resultWithoutNothingNew } from "./nothingNewTurns";
 import { endQueuedReply } from "./takenBackMessages";
+import { requestsTaken } from "./waitingRequests";
 import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
 import { memberSkillsLaunchDir } from "../../memberSkills";
 import type { MessageWriteGate } from "./types";
@@ -86,7 +87,6 @@ export class ParticipantTurn {
       participantRequestBatchId?: string;
       chainRootId?: string;
       turnSegmentId: string;
-      queuedBehindHandle?: string;
       existingPendingMessage?: ChatMessage;
       writeGate?: MessageWriteGate;
       /** Its message waits in the member's CLI behind the running step
@@ -151,7 +151,8 @@ export class ParticipantTurn {
       if (this.chat.activeRuns.takenBackRunIds.has(runId)) return "taken-back";
       return signal.reason === ARCHIVE_STOP || signal.reason === MEMBER_STOP ? "ended" : "stopped";
     };
-    const droppedWaitingByMemberStop = (): boolean => Boolean(signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId) && signal?.reason === MEMBER_STOP && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
+    // Its waiting bubble was made before its turn (ParticipantBatch), which takes it away: a member Stop dropped it from the queue.
+    const droppedWaitingByMemberStop = (): boolean => Boolean(options.existingPendingMessage && signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId) && signal?.reason === MEMBER_STOP && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
@@ -351,8 +352,8 @@ export class ParticipantTurn {
           participantRequestBatchId: options.participantRequestBatchId,
           participantRequestChainRootId: options.chainRootId,
           combinedRequestMessageIds, ...(options.continuesRunIds?.length ? { continuesRunIds: options.continuesRunIds } : {}),
-          queuedBehind: options.queuedBehindHandle ? { handle: options.queuedBehindHandle } : undefined,
-          turnQueued: options.queuedBehindHandle ? true : undefined
+          queuedBehind: options.queuedInCli ? { handle: participant.handle } : undefined,
+          turnQueued: options.queuedInCli ? true : undefined
         },
         "pending"
       );
@@ -360,6 +361,7 @@ export class ParticipantTurn {
       await this.chat.store.withChatMutation(conversation, async () => {
         this.chat.approvalDecisions.resolveSupersededParticipantInteractions(conversation, participant.id, pendingMessage.id);
         conversation.messages.push(pendingMessage);
+        requestsTaken(conversation, participant.id, [triggerMessage.id, ...combinedRequestMessageIds ?? []]);
         this.chat.choiceExpiry.noteChoiceExpiry(conversation);
         recordLastMessageByParticipant(conversation, pendingMessage);
         conversation.updatedAt = new Date().toISOString();
@@ -843,17 +845,9 @@ export class ParticipantTurn {
         options.warnings.push(`@${participant.handle}: ${result.error}`);
       }
       if ((result.ok && result.turnContinues && !signal?.aborted) || sentNow) {
-        // The turn goes on in the next message's reply (as in the CLI's
-        // transcript): no "Worked for" of its own, its steps stay open.
-        const { workedMs: _workedMs, ...metadata } = pendingMessage.metadata ?? {};
-        pendingMessage.metadata = { ...metadata, turnContinues: true };
+        endReplyPart(pendingMessage, now);
       } else {
-        // Worked from its own turn's start: a reply that waited in the queue
-        // does not count the wait (turnStartedAt).
-        const workedMs = Date.parse(now) - Date.parse(pendingMessage.metadata?.turnStartedAt ?? pendingMessage.createdAt);
-        if (Number.isFinite(workedMs) && workedMs >= 0) {
-          pendingMessage.metadata = { ...pendingMessage.metadata, workedMs };
-        }
+        pendingMessage.metadata = withWorkedTime(pendingMessage.metadata, pendingMessage.createdAt, now);
       }
       if (!owes) noteNothingNew(participant, pendingMessage);
       recordReplySessionCut(pendingMessage, result);

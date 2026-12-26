@@ -122,7 +122,7 @@ export function chat(page, { shows, turnTo, closeLayer, back, scrollBy, tapThere
        * `stop` (its Stop, as it reads), `replies`, `pictures` drawn, `attached`.
        * What stands over a member's session is not one: sessions.read says it.
        */
-      messages: () => page.run((see) => see.rows().filter((row) => !row.contains(see.givenTask())).map((row) => see.readMessage(row))),
+      messages: () => page.run((see) => see.rows().map((row) => see.readMessage(row))),
       /** The newest one that says this; fails while there is none. */
       message: (words) => page.run((see, text) => {
         const row = see.message(text);

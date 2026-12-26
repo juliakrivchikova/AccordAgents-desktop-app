@@ -231,7 +231,7 @@ export interface CliAgentReplyStart {
    *  message of the chat started that step (not for a step the CLI started on its own: its origin is the older reply
    *  whose background work finished). */
   joinedReply?: CliAgentReplyOrigin;
-  /** When that running step began (epoch ms). Like the CLI's one spinner, the work counts from it. */
+  /** When that running step began (epoch ms): the turn it goes on in counts from it, as the CLI's one spinner does. */
   joinedStepStartedAt?: number;
 }
 

@@ -1326,10 +1326,14 @@ once, in the main session's text, which every CLI's main session gets.
     the call), while a refusal keeps its reason. Claude's ExitPlanMode and
     EnterPlanMode get no row: the CLI draws nothing at the call, and the
     plan card is ExitPlanMode's dialog.
-    A message the User sends while a Claude member works waits until its
-    CLI hands it to the running step at the next tool result; from then its
-    reply is the turn's one "Working for", counted
-    from the start of the step it joined, as the CLI's one spinner is. The member's words, its posts
+    A message the User sends while a Claude member works, or a request
+    delivered to it now, waits until its CLI hands it to the running step at
+    the next tool result. From then the reply so far says its own "Worked
+    for" above its steps, and the message's reply is the turn's one
+    "Working for", counted from when the member took it (the User,
+    2026-12-26; an approved exception, `docs/parity-requirements.md`); the
+    member's own row, and how long its task took, count the whole turn
+    (`turnBeganAt`, `sessionsTaskDurationMs`). The member's words, its posts
     and its notices about the run itself (a stalled provider, a re-sign-in,
     a background task running or finished: `chatActivityStandsAlone`) stay
     in the reply in order, never folded into a run; its turn's tasks
@@ -1338,7 +1342,20 @@ once, in the main session's text, which every CLI's main session gets.
     text typed; a member's session head stops the member). A reply that
     has not started has no row (the User, 2026-11-25: as Claude does, no
     "Queued"); the message it answers has "Send now" and a × that takes the
-    message back (`waitingMessages.ts`, desktop and phone). Send now is not a
+    message back (`waitingMessages.ts`, desktop and phone). What another
+    member or the main session asks of a member stands in the member's
+    session as a message from another chat does (the User, 2026-12-26): a
+    card "Message from the main session", its words whole, with the same
+    "Send now" and × while it waits; its first task is such a message too,
+    never folded. A request that waits for
+    its member's turn has no reply yet: its item says the run it waits as
+    (`ChatParticipantRequestItem.waitsAsRunId`, `waitingRequests.ts`), which
+    every device reads, so one the member has not taken is never a second
+    "Working". Its × takes it back as a message of hers (`takenBackLine`):
+    the member goes on, never gets it, and its requester is told the User
+    took it back, not that the member was stopped
+    (`PARTICIPANT_REQUEST_TAKEN_BACK`); a request taken back or withdrawn
+    leaves the session (`requestsLeftQueue`). Send now is not a
     Stop (`RunCancel.sendNow`): the message goes into the member's running
     turn the same way a request the main session delivers now goes there
     (`TurnQueue.joinRunningTurn`: Claude Code's live CLI, Codex's steer,

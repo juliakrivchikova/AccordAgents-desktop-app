@@ -71,6 +71,9 @@ test("the bubble shown for a member on a machine says it is queued from its firs
   // Marked again once the running reply came after a placeholder that said it waited for its machine: queued now.
   const shownFirst = reply("p2", "main", "u2", 3, { serverPlaceholder: true, machinePending: waiting }, "pending");
   assert.deepEqual(remotePlaceholderMarks([sent, ...running, shownFirst], { id: "main", homeMachineId: "m1" }, sent, () => waiting), { turnQueued: true });
+  // The running reply joined a turn that began before her message: its own time counts from later.
+  const joined = reply("a1", "main", "u1", 1, { turnStartedAt: at(4), turnBeganAt: at(1) }, "pending");
+  assert.deepEqual(remotePlaceholderMarks([sent, joined], { id: "main", homeMachineId: "m1" }, sent, () => waiting), { turnQueued: true });
   // Bare, it put her message above the running reply until the machine's
   // own queued bubble came (2026-12-21).
   const placeholder = reply("p2", "main", "u2", 3, { serverPlaceholder: true, ...marks("main") }, "pending");
@@ -155,6 +158,19 @@ test("a member's request is not her message: it stays where it was made", () => 
   const request = message("r1", "participant", 1, { participantId: "main", metadata: { participantRequest: { id: "b" } } });
   const messages = [request, message("note", "system", 2), reply("d1", "drew", "r1", 1, { turnStartedAt: at(3) })];
   assert.deepEqual(order(messages), ["r1", "note", "d1"]);
+});
+
+test("in the asked member's session its request waits at the bottom and stands where it was taken, as her message does", () => {
+  const request = message("r1", "participant", 2, { participantId: "main", metadata: { participantRequest: { requesterParticipantId: "main", items: [{ targetParticipantId: "drew" }] } } });
+  const inSession = (running: string, ...rest: ChatMessage[]) => {
+    const messages = [message("u1", "user", 1), reply("d1", "drew", "u1", 1, {}, running), request, ...rest];
+    return orderTimelineBottom(messages, (row) => row, (row) => row.createdAt, messages, "drew").map((row) => row.id);
+  };
+  assert.deepEqual(inSession("pending", reply("d2", "drew", "r1", 2, { turnQueued: true }, "pending"), message("note", "system", 3)), ["u1", "note", "d1", "r1", "d2"]);
+  assert.deepEqual(inSession("done", reply("d2", "drew", "r1", 2, { takenAt: at(4) }, "pending"), message("note", "system", 3)), ["u1", "d1", "note", "r1", "d2"]);
+  request.metadata!.participantRequest!.items[0] = { ...request.metadata!.participantRequest!.items[0]!, status: "running", waitsAsRunId: "run-1" };
+  assert.deepEqual(inSession("pending", message("note", "system", 3)), ["u1", "note", "d1", "r1"], "on the device that asked it has no reply yet");
+  assert.deepEqual(inSession("done", message("note", "system", 3), reply("d2", "drew", "r1", 4, {}, "pending")), ["u1", "d1", "note", "r1", "d2"]);
 });
 
 test("her message a member takes mid-turn never jumps over its running reply, while that reply is marked done", () => {

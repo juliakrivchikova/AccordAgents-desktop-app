@@ -18,7 +18,7 @@ export interface HeldRun {
   /** The User's message or a scheduled task's post, which her composer's
    *  send-now sends. */
   sendable: boolean;
-  /** One she can take back while it waits (isTakeableMessage, waitsForPlace). */
+  /** One she can take back while it waits (canLeaveQueue, waitsForPlace). */
   takeable: boolean;
   /** A request that an urgent one of the same requester takes along. */
   goesAlong: boolean;

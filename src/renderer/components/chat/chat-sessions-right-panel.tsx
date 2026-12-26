@@ -22,7 +22,7 @@ import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-member-session-panel";
 import { chatRoleLabel, participantProviderLabel } from "./chat-mention-directory";
 import { ChatBackgroundTasksContext, type ChatParticipantRosterStatus } from "./chat-roster-status";
-import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages";
+import { isWaitingReply, waitingMessages, waitingRequests } from "../../../shared/waitingMessages";
 import { orderTimelineBottom, withoutRemovedMessages } from "../../../shared/timelineBottom";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { chatWaitingLines, composerSendNow } from "./chat-waiting-message";
@@ -135,9 +135,9 @@ export function ChatSessionsRightPanel(props: {
     [conversation.messages, memberId, sessions.index]
   );
   const orderedMessages = useMemo(
-    () => withoutRemovedMessages(orderTimelineBottom(sessionMessages, (message) => message, (message) => message.createdAt, conversation.messages),
+    () => withoutRemovedMessages(orderTimelineBottom(sessionMessages, (message) => message, (message) => message.createdAt, conversation.messages, memberId),
       (message) => message, conversation.messages),
-    [conversation.messages, sessionMessages]
+    [conversation.messages, memberId, sessionMessages]
   );
   // Its cards here as on the main timeline: waiting ones pinned above its
   // composer, answered ones in its replies (chat-member-session-cards.ts).
@@ -152,7 +152,8 @@ export function ChatSessionsRightPanel(props: {
   const queued = useQueuedRows(useMemo(() => queuedRowsOf(sessionMessages, conversation.messages, memberId), [conversation.messages, memberId, sessionMessages]));
   // Its own session: what can be done for it alone, naming nobody.
   const waiting = useMemo(() => memberId
-    ? chatWaitingLines(new Map([...waitingMessages(conversation.messages, memberId)].map(([id, one]) => [id, [one]])), () => undefined, () => "")
+    ? chatWaitingLines(new Map([...waitingMessages(conversation.messages, memberId), ...waitingRequests(conversation.messages, memberId)].map(([id, one]) => [id, [one]])),
+      () => undefined, () => "")
     : undefined, [conversation.messages, memberId]);
   const ownCount = useMemo(() => orderedMessages.filter((message) => message.participantId === memberId).length, [orderedMessages, memberId]);
   const loadOlder = useLoadOlderUntilMember(ownCount, props.hasOlderMessages, props.olderMessagesLoading, props.onLoadOlderMessages);
