@@ -1,4 +1,4 @@
-import type { MobileControlCard } from "../../shared/mobileControlCards";
+import type { MobileCardTaskBlock, MobileControlCard } from "../../shared/mobileControlCards";
 import type { ChatChoiceOption, ChatUserQuestion, ChatUserQuestionOption } from "../../shared/types";
 import { asSent, count, list, moment, name, oneOf, or, shape, words, yes, yesOrNo, type Reader } from "./read";
 
@@ -8,7 +8,7 @@ export type Card = MobileControlCard;
 const readQuestion = shape<ChatUserQuestion>({
   id: name,
   question: words,
-  options: list(shape<ChatUserQuestionOption>({ label: words }, { description: words })),
+  options: list(shape<ChatUserQuestionOption>({ label: words }, { description: words, declines: yes })),
   multiSelect: or(yesOrNo, false),
   allowsOther: or(yesOrNo, false)
 }, { header: name, secret: yes });
@@ -61,6 +61,8 @@ export const readCard = shape<Card>({
     feedbackPlaceholder: or(words, "")
   }, {}),
   questions: readQuestions,
+  proposal: yes,
+  blocksTask: shape<MobileCardTaskBlock>({ taskId: name, title: or(words, ""), participantId: name, handle: name }, { failure: yes }),
   used: asSent(),
   usedIcon: oneOf("question", "plan", "terminal", "card")
 });

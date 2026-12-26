@@ -1,5 +1,5 @@
 import type { ConversationSummary, ConversationUpdate } from "../../shared/types";
-import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
+import { chatCardWaits, isPendingReply } from "../../shared/chatActiveRuns";
 import { chatActivityIso, chatActivityTime, chatLastMessageAt } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
@@ -186,10 +186,10 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
   // some messages, so it says whether the whole chat has one; a full update
   // or a loaded chat is read as it is.
   const replyPending = conversation.messageDelta?.replyPending === true || conversation.messages.some(isPendingReply);
-  // The same for a member's choice card waiting for the User.
+  // The same for a card waiting for the User.
   const waitingChoice = conversation.messageDelta
     ? conversation.messageDelta.waitingChoice === true
-    : conversation.messages.some(isWaitingChoice);
+    : chatCardWaits(conversation);
   // The whole chat's, which a delta says itself.
   const lastMessageAt = conversation.messageDelta ? conversation.messageDelta.lastMessageAt : chatLastMessageAt(conversation.messages);
   // And whether all its work waits for her answer on a card.

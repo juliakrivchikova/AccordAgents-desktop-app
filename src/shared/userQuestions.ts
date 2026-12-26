@@ -139,6 +139,7 @@ function optionalString(value: unknown): boolean {
 function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
   const set = asRecord(value);
   if (!set || !optionalString(set.title) || !Array.isArray(set.questions) || set.questions.length === 0 || set.questions.length > MAX_QUESTIONS) return false;
+  if (set.proposal !== undefined && (set.proposal !== true || set.questions.length !== 1)) return false;
   return set.questions.every((item) => {
     const question = asRecord(item);
     return Boolean(question) && typeof question!.id === "string" && typeof question!.question === "string" && optionalString(question!.header) &&
@@ -146,7 +147,7 @@ function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
       (question!.secret === undefined || typeof question!.secret === "boolean") &&
       Array.isArray(question!.options) && question!.options.length <= MAX_OPTIONS && question!.options.every((choice) => {
         const option = asRecord(choice);
-        return Boolean(option) && typeof option!.label === "string" && optionalString(option!.description);
+        return Boolean(option) && typeof option!.label === "string" && optionalString(option!.description) && (option!.declines === undefined || option!.declines === true);
       });
   });
 }
@@ -184,9 +185,36 @@ export function userQuestionCardTitle(set: ChatUserQuestionSet): string {
   return USER_QUESTION_CARD_TITLE;
 }
 
+/** A proposal's text as its card shows it: its one question, and the rest of
+ *  the text, what it is about. The question is its last sentence or line that
+ *  asks (some put the reason after it), else its last one. */
+export function proposalParts(text: string): { about?: string; ask: string } {
+  const whole = text.trim();
+  const ends = [...whole.matchAll(/(?:[.!?…]["'»”)\]]*\s+|[。！？]["'」』”）]*|\n)(?=\S)/gu)].map((end) => end.index + end[0].length);
+  const pieces = [0, ...ends].map((from, index) => ({ from, to: ends[index] ?? whole.length }));
+  const { from, to } = pieces.filter((piece) => /[?？؟]["'»”)\]」』）]*$/u.test(whole.slice(piece.from, piece.to).trim())).at(-1) ?? pieces.at(-1)!;
+  const about = [whole.slice(0, from), whole.slice(to)].map((part) => part.trim()).filter(Boolean).join("\n");
+  return { ...(about ? { about } : {}), ask: whole.slice(from, to).trim() };
+}
+
+/** What a card asks, without what a proposal says before it. */
+export function userQuestionAsk(set: ChatUserQuestionSet): string {
+  const question = set.questions[0]?.question ?? USER_QUESTION_CARD_TITLE;
+  return set.proposal ? proposalParts(question).ask : question;
+}
+
+/** The answers given, as an answered card's line says them; none when none was. */
+export function userQuestionAnswerLine(set: ChatUserQuestionSet, answers: ChatUserQuestionAnswers | undefined): string {
+  return set.questions.flatMap((question) => {
+    const answer = answers?.[question.id];
+    const words = answer ? [...answer.selected, ...(answer.other ? [answer.other] : []), ...(answer.hidden ? ["(hidden)"] : [])].join(", ") : "";
+    return words ? [words] : [];
+  }).join("; ");
+}
+
 /** The card's one-line summary: its first question. */
 export function userQuestionSummary(set: ChatUserQuestionSet): string {
-  const first = set.questions[0]?.question ?? USER_QUESTION_CARD_TITLE;
+  const first = userQuestionAsk(set).replace(/\s+/g, " ");
   const more = set.questions.length > 1 ? ` (+${set.questions.length - 1} more)` : "";
   return `${first.length > 160 ? `${first.slice(0, 159)}…` : first}${more}`;
 }

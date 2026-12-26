@@ -16,7 +16,7 @@
 
 import type {
   ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantChangeRequest, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
-  ChatUserQuestionAnswers, Conversation
+  ChatTaskBlock, ChatUserQuestionAnswers, Conversation
 } from "./types";
 import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
 import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
@@ -42,7 +42,8 @@ import type { HubCard } from "./hubOps";
 import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalAnswer, memberApprovalChoices } from "./memberApprovalChoices";
 import { approvalInstallsScriptCode, isChatScriptChangeRequest, scriptChangeTakesKeys } from "./scripts";
 import { choiceOutcome, usedChoiceView, type UsedCardView } from "./usedCards";
-import { approvalHoldsTurn } from "./mainSessionView";
+import { approvalHoldsTurn, type SessionsWaitingApproval } from "./mainSessionView";
+import { taskBlockOf } from "./taskCards";
 
 export type MobileControlCardKind = "permission" | "choice";
 
@@ -119,12 +120,20 @@ export interface MobileControlCard {
   /** A member's CLI asking with its own question tool: its questions,
    *  answered together as the answer's questionAnswers, or cancelled. */
   questions?: ChatUserQuestion[];
+  /** Its only question is a proposal (proposalParts): answered by a button
+   *  per option, the first one recommended, or in her own words. */
+  proposal?: true;
+  /** The task it blocks: it goes on waiting when she writes in the chat. */
+  blocksTask?: MobileCardTaskBlock;
   /** A used card, opened: what it asked and the answer given, as the
    *  desktop's opened line shows it (src/shared/usedCards.ts). */
   used?: UsedCardView;
   /** A used approval's line icon, as the desktop's. */
   usedIcon?: "question" | "plan" | "terminal" | "card";
 }
+
+/** What the phone is told of the task a card blocks (ChatTaskBlock). */
+export type MobileCardTaskBlock = Pick<ChatTaskBlock, "taskId" | "title" | "participantId" | "handle" | "failure">;
 
 /** What one of a CLI's choices answers its card with: the CLI's own
  *  decision, by its id. */
@@ -199,7 +208,20 @@ export function controlCardFromApproval(conversationId: string, approval: ChatAp
   return {
     ...card,
     ...(typeof approval.requesterParticipantId === "string" && approval.requesterParticipantId ? { requesterParticipantId: approval.requesterParticipantId } : {}),
-    ...(approvalHoldsTurn(approval) ? { holdsTurn: true as const } : {})
+    // On a card that blocks its task a member waits between its turns.
+    ...(!card.blocksTask && approvalHoldsTurn(approval) ? { holdsTurn: true as const } : {})
+  };
+}
+
+/** The phone's card as the rule of who waits for the User reads it
+ *  (sessionsMembersWaitingSince). */
+export function waitingApprovalOfCard({ requesterParticipantId, holdsTurn, blocksTask, createdAt }: MobileControlCard): SessionsWaitingApproval {
+  return {
+    status: "pending",
+    createdAt,
+    ...(requesterParticipantId ? { requesterParticipantId } : {}),
+    ...(holdsTurn ? { holdsTurn } : {}),
+    ...(blocksTask ? { request: { kind: "userQuestion", blocksTask } } : {})
   };
 }
 
@@ -334,7 +356,9 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
   const question = chatUserQuestionSet(approval.request);
   if (question) {
     // A member's CLI asking with its own question tool: the desktop's
-    // question card (src/shared/userQuestions.ts).
+    // question card (src/shared/userQuestions.ts). Neither a card that
+    // blocks a task nor a proposal has a Cancel (the User, 2026-12-26).
+    const block = taskBlockOf(approval);
     return {
       id: approval.id,
       kind: "permission",
@@ -346,10 +370,12 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       machineName: (approval as { machineName?: string }).machineName,
       options: [],
       allowsCustomAnswer: false,
-      allowsCancel: true,
+      allowsCancel: !block && !question.proposal,
       status: "pending",
       createdAt: approval.createdAt,
-      questions: question.questions
+      questions: question.questions,
+      ...(question.proposal ? { proposal: true as const } : {}),
+      ...(block ? { blocksTask: { taskId: block.taskId, title: block.title, participantId: block.participantId, handle: block.handle, ...(block.failure ? { failure: true as const } : {}) } } : {})
     };
   }
   if (isClaudePlanApprovalRequest(approval.request)) {

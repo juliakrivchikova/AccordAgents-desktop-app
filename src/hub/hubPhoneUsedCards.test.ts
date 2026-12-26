@@ -57,7 +57,7 @@ test("an answered question card stands under the reply that asked it, opened as 
   const timeline = await client.getJson<{ cards: Array<{ id: string; status: string; sourceMessageId?: string; title: string; outcome?: string;
     used?: { questions?: Array<{ note?: string; options: Array<{ label: string; picked?: boolean }> }> } }> }>("/v1/phone/timeline", { conversationId: "chat-1" });
   assert.deepEqual(timeline.cards.map((card) => [card.id, card.status, card.sourceMessageId, card.title, card.outcome]),
-    [["question-1", "answered", "reply-1", "Question", "Answered"]]);
+    [["question-1", "answered", "reply-1", "Which color?", "Blue · you"]]);
   const opened = timeline.cards[0].used?.questions?.[0];
   assert.deepEqual(opened?.options.map((option) => [option.label, Boolean(option.picked)]), [["Red", false], ["Blue", true]]);
   assert.equal(opened?.note, "darker");

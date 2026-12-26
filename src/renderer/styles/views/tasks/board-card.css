@@ -167,6 +167,15 @@
   color: var(--ui-text-2);
 }
 
+/* At work on what the answers given unblocked, while the rest wait. */
+.tasks-board-working {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ui-link);
+  font-weight: 500;
+}
+
 .tasks-board-step {
   color: var(--ui-text-2);
 }

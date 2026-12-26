@@ -64,6 +64,12 @@ test("a chat with a member's choice card waiting for the User is listed so, and 
     assert.equal((await waiting()).waits, false, "answered");
     await storage.saveConversation(chat("waits", [asked, card("cancelled")]));
     assert.equal((await waiting()).waits, false, "closed");
+    // A question that blocks a task waits with nobody at work in the chat.
+    const block = (status: string) => ({ pendingAppToolApprovals: [{ id: "q", requesterParticipantId: "victor", toolName: "app_chat_ask_user", status, createdAt: "2026-11-01T10:00:02.000Z" }] });
+    await storage.saveConversation(chat("waits", [asked], block("pending")));
+    assert.equal((await waiting()).waits, true, "a card above the composer");
+    await storage.saveConversation(chat("waits", [asked], block("approved")));
+    assert.equal((await waiting()).waits, false, "answered above the composer");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

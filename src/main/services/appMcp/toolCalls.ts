@@ -288,9 +288,6 @@ export class ToolCalls {
       return toolTextResult(await this.mcp.toolHandlers.chatCompactParticipantHandler(actor, record.arguments));
     }
     if (record.name === APP_CHAT_ASK_USER_TOOL) {
-      if (!hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
-        throw new Error("Your CLI asks User with its own question tool here.");
-      }
       if (!this.mcp.toolHandlers.chatAskUserHandler) {
         throw new Error("Asking User questions is not available.");
       }

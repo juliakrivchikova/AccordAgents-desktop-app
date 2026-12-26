@@ -322,7 +322,7 @@ export class ClaudeRuns {
           ? claudeFinalText(streamState, extractClaudeWarmResultText(streamState.resultEvent))
           : extractClaudeText(result.stdout)
       ).trim();
-      if (!content && !options.allowEmptyContent) {
+      if (!content && !options.allowEmptyContent && !options.mayEndSilently) {
         throw new Error("Claude Code completed without response content.");
       }
       return this.cli.claudeSettings.withClaudePermissionDenialWarning(withAppMcpClientStatus({
@@ -365,7 +365,7 @@ export class ClaudeRuns {
         );
       }
       const again = keptOptions(options, ["persistSession", "extraReadableDirs", "memberSkillsDir", "images", "agentMode", "permissions", "appMcp",
-        "agentEnv", "claudeEnvDefaults", "agentEnvKey", "onOutput", "onSessionId", "timeoutMs", "nativeGoal", "onProviderActivity"]);
+        "agentEnv", "claudeEnvDefaults", "agentEnvKey", "onOutput", "onSessionId", "timeoutMs", "mayEndSilently", "nativeGoal", "onProviderActivity"]);
       // The session it resumes or forks is gone: a new one from the saved
       // chat context, as the warning that follows says. A fork only when its
       // source is gone (not for any other "not found").
@@ -467,7 +467,7 @@ export class ClaudeRuns {
             onMessageWritten: warm.onMessageWritten,
             onWithdrawable: warm.onWithdrawable,
             onPromptSuggestion: warm.onPromptSuggestion,
-            allowEmptyContent: options.allowEmptyContent,
+            allowEmptyContent: options.allowEmptyContent || options.mayEndSilently,
             roleRuntime: options.role && !options.sessionId && !options.forkFromSessionId ? "claude-agent" : undefined,
             images: options.images?.items,
             byUser: warm.byUser

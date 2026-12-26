@@ -25,8 +25,9 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
   timeline: ChatTimelineViewport;
   dismissMessageFocus: (target?: EventTarget | null) => boolean;
   focusChatMessage: (messageId: string, threadRootId?: string) => boolean;
-  /** Brings a pending card into view where the chat shows it and marks it. */
-  focusApproval: (approvalId: string) => void;
+  /** Brings a pending card into view where the chat shows it (in a member's
+   *  open session when one is named) and marks it. */
+  focusApproval: (approvalId: string, participantId?: string) => void;
   isStuckToBottom: boolean;
   markUserScrollIntent: () => void;
   scrollToChatBottom: () => void;

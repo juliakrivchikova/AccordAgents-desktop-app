@@ -30,6 +30,8 @@ export function ChatUsedApprovalLine(props: {
   preview: string;
   /** How it ended, in a word or two. */
   ended: string;
+  /** The whole ending, instead of who asked and `ended` (a question's answer and who gave it). */
+  outcome?: string;
   /** Leave out the time (a line whose ending already names one). */
   withoutTime?: boolean;
   /** More than the line says: why it ended so. */
@@ -52,7 +54,7 @@ export function ChatUsedApprovalLine(props: {
   const by = props.approval.answeredBy;
   // "the main session", not its handle, which the sessions view leaves out.
   const ended = by ? `${props.ended} by the main session${by.forRequestMessageId ? " for its request" : ""}` : props.ended;
-  const outcome = `${requester ? `${requester} · ` : ""}${appText(ended)}${when ? ` ${when}` : ""}`;
+  const outcome = `${props.outcome ?? `${requester ? `${requester} · ` : ""}${appText(ended)}`}${when ? ` ${when}` : ""}`;
   const [open, setOpen] = useState(false);
   const settleClass = useCardSettleClass(props.approval.id);
   const view = useMemo(() => (open ? usedApprovalView(props.approval) : undefined), [open, props.approval]);

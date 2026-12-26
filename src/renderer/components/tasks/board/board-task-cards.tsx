@@ -9,7 +9,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
-import { taskCards, type TaskCard } from "../task-cards-data";
+import { taskCardMember, taskCards, type TaskCard } from "../task-cards-data";
 import { TaskWaitCards } from "../task-wait-cards";
 import { markTyped } from "./unsaved-text";
 
@@ -121,6 +121,7 @@ const AnsweredCards = ({ title, conversation, settings, cards, reload, onAnswere
     onAnswered();
     await reload();
   };
+  const mainId = mainSessionParticipantId(conversation.metadata);
   const submitting = new Set([...answers].filter(([, answer]) => answer === "sending" || answer === conversation).map(([id]) => id));
   const respond = (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope, draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string, planDecision?: ChatClaudePlanDecision, questionAnswers?: ChatUserQuestionAnswers,
@@ -142,7 +143,7 @@ const AnsweredCards = ({ title, conversation, settings, cards, reload, onAnswere
         onRespondChoice={(messageId, choiceId, response) => void run(choiceId, () => window.consensus.respondToChatChoice({
           conversationId, sourceMessageId: messageId, choiceId, ...response
         }))}
-        onOpenInChat={(card) => onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id })}
+        onOpenInChat={(card) => onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id, participantId: taskCardMember(card, mainId) })}
       />
     </ChatSessionsPresentationContext.Provider>
   );

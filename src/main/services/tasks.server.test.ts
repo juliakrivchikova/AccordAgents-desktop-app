@@ -347,7 +347,7 @@ test("the computer's windows are told of changes made here at once, and of other
 });
 
 test("the computer reads each change once, from where it stopped, and starts at the head the first time", async (t) => {
-  const { tool, desktopLink } = await setup(t);
+  const { tool, oldTool, desktopLink } = await setup(t);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Before the computer looked" }));
   const kept: { place?: number } = {};
   const seen: Array<{ after: number; ids: string[] }> = [];
@@ -368,7 +368,7 @@ test("the computer reads each change once, from where it stopped, and starts at 
   // A restart goes on from the kept place: the same move is not told again; a new one is.
   const placed = kept.place as number;
   const second = make();
-  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Needs the AWS key" }));
+  ok(await oldTool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Needs the AWS key" }));
   second.start();
   t.after(() => second.stop());
   await until(async () => seen.length, (count) => count >= 2);

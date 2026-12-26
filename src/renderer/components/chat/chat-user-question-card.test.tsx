@@ -90,7 +90,7 @@ test("a CLI's questions are one card: every question with its options, own words
 test("an answered question card folds to one line: what she answered, a secret hidden; a closed one says it was not answered", () => {
   const answered = render(questionCard({ status: "approved", questionAnswers: { q1: { selected: ["Blue"], note: "A darker one" },
     q2: { selected: ["Banana"], other: "Mango" }, token: { selected: [], hidden: true } }, answeredBy: { participantId: "p-main", handle: "main" } }));
-  assert.match(answered.text(), /Answered/);
+  assert.match(answered.text(), /Blue; Banana, Mango; \(hidden\) · main session/);
   assert.doesNotMatch(answered.text(), /Submit/);
   // Opened (the User, 2026-12-13): every question as it asked, what was picked,
   // the words typed, a secret's left out, and who answered.

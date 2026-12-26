@@ -1,6 +1,7 @@
 import { APP_CHAT_ASK_USER_TOOL, APP_TOOL_PERMISSION_TOOL } from "./appMcpToolContracts/toolNames";
 import { CLAUDE_PLAN_KEEP_PLANNING_ID, claudePlanApprovalOptions, isClaudePlanApprovalRequest } from "./claudePlanApproval";
 import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, GROK_PLAN_APPROVAL_METHOD, isCodexGuardianDeniedApprovalMethod } from "./codexApproval";
+import { taskBlockOf } from "./taskCards";
 import { chatToolPermissionIsScoped, chatToolPermissionScopeOptionLabel } from "./toolPermissionScope";
 import type {
   ChatAppToolApproval, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatCodexApprovalRequest, ChatToolPermissionRequest, ChatUserQuestionAnswers
@@ -55,6 +56,8 @@ export function isMemberCliApproval(approval: Pick<ChatAppToolApproval, "toolNam
 /** The choices a member's approval card offers, in its order; undefined for
  *  a card that is not a member's CLI approval. */
 export function memberApprovalChoices(approval: Pick<ChatAppToolApproval, "toolName" | "request">): MemberApprovalChoice[] | undefined {
+  // A card that blocks a task has no Cancel: it stays until it is answered.
+  if (taskBlockOf(approval)) return QUESTION_CHOICES.slice(0, 1);
   if (isMemberCliApproval(approval) && chatUserQuestionSet(approval.request)) return QUESTION_CHOICES;
   if (approval.toolName === MEMBER_CLI_CODEX_APPROVAL_TOOL && isCodexApproval(approval.request)) {
     const request = approval.request;

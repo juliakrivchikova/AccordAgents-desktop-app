@@ -1,4 +1,4 @@
-import type { ChatAppToolApproval, ChatMessage, ChatToolPermissionRequest } from "./types";
+import type { ChatAppToolApproval, ChatMessage, ChatToolPermissionRequest, ChatUserQuestionSet } from "./types";
 import {
   APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
   APP_SCRIPTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
@@ -9,7 +9,7 @@ import { isConnectorSignInRequest } from "./connectorSignIn";
 import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalChoices } from "./memberApprovalChoices";
 import { controlCardFromApproval, type MobileControlCard } from "./mobileControlCards";
 import { usedQuestions, type UsedCardView } from "./usedCards";
-import { chatUserQuestionSet, userQuestionCardTitle } from "./userQuestions";
+import { chatUserQuestionSet, userQuestionAnswerLine, userQuestionSummary } from "./userQuestions";
 
 /** The app's own cards that leave their line in the chat once used. */
 const APP_CARD_TOOLS: ReadonlySet<string> = new Set([
@@ -194,16 +194,35 @@ function askingReply(approval: ChatAppToolApproval, messages: readonly ChatMessa
   return before.filter((message) => message.participantId === approval.requesterParticipantId).at(-1) ?? before.at(-1);
 }
 
+/** A question's or a proposal's line: what was asked, the answer and who
+ *  gave it (the User, 2026-12-26), else how it closed without one. */
+export function usedQuestionLine(approval: ChatAppToolApproval, set: ChatUserQuestionSet): { preview: string; ended: string; answered?: true; detail?: string } {
+  const preview = userQuestionSummary(set);
+  if (approval.status === "approved") {
+    // Recorded, but its call ended and it could not be sent on (the chat
+    // archived, the member gone): the card says so, as the chat does.
+    const undelivered = approval.questionDetachedAt ? approval.error : undefined;
+    return {
+      preview, answered: true, ...(undelivered ? { detail: undelivered } : {}),
+      ended: `${userQuestionAnswerLine(set, approval.questionAnswers) || "Answered"} · ${approval.answeredBy ? "main session" : "you"}`
+    };
+  }
+  // She wrote to the member instead (the User, 2026-12-01).
+  if (approval.declinedByMessageId) return { preview, ended: "Declined", detail: `You wrote to @${approval.requesterHandle} instead.` };
+  if (approval.taskCardClosed) return { preview, ended: approval.taskCardClosed };
+  // Her Cancel (or the main session's); a card its turn closed says why.
+  if ((approval.status === "denied" || approval.status === "cancelled") && !approval.error) return { preview, ended: "Cancelled" };
+  return { preview, ended: "Not answered", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };
+}
+
 /** The used card's one line on the phone: what it was about and how it
  *  ended, in the desktop line's words where they are shared. */
 export function usedApprovalLine(approval: ChatAppToolApproval): { preview: string; ended: string; icon: "question" | "plan" | "terminal" | "card" } {
   const byMain = approval.answeredBy ? " by the main session" : "";
   const question = chatUserQuestionSet(approval.request);
   if (question) {
-    const ended = approval.status === "approved" ? "Answered"
-      : approval.declinedByMessageId ? "Declined"
-        : (approval.status === "denied" || approval.status === "cancelled") && !approval.error ? "Cancelled" : "Not answered";
-    return { preview: userQuestionCardTitle(question), ended: ended + (ended === "Not answered" ? "" : byMain), icon: "question" };
+    const { preview, ended, answered } = usedQuestionLine(approval, question);
+    return { preview, ended: ended + (answered || ended === "Not answered" ? "" : byMain), icon: "question" };
   }
   if (isClaudePlanApprovalRequest(approval.request)) {
     const picked = claudePlanApprovalOption(approval.request.planApproval, approval.planDecision?.optionId);

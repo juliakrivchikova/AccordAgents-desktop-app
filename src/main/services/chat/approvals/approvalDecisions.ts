@@ -2,6 +2,7 @@ import { CLAUDE_PLAN_KEEP_PLANNING_ID, isClaudePlanApprovalRequest } from "../..
 import { APP_ASK_USER_TOOL, chatUserQuestionSet } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type { HubApprovalCardAnswer } from "../../../../shared/hubCards";
+import { taskBlockOf } from "../../../../shared/taskCards";
 import type {
   ChatAppToolApproval, ChatParticipant, ChatParticipantChangeRequest, ChatRosterChangeParticipantInput, ChatRosterChangeRequest, Conversation, RespondToChatAppToolApprovalRequest
 } from "../../../../shared/types";
@@ -101,6 +102,7 @@ export class ApprovalDecisions {
     if (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) {
       throw new Error("This request is answered on the device its member runs on.");
     }
+    if (taskBlockOf(approval)) throw new Error("This card is answered on your server.");
     const approvalOwner = chatParticipants(conversation).find(item => item.id === approval.requesterParticipantId);
     if (approvalOwner) this.chat.host.assertOwnsParticipant(approvalOwner);
     // A question answered as a message: the app's own tool's, Antigravity's,

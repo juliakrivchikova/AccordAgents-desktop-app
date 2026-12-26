@@ -1,7 +1,8 @@
 import { TASK_CHECKLIST_ITEM_MAX_CHARS, TASK_CHECKLIST_MAX } from "../taskChecklist";
 import { TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS } from "../tasks";
+import { TASK_OPEN_CARDS_MAX } from "../taskCards";
 import {
-  APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL,
+  APP_TASKS_BLOCK_TOOL, APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL,
   APP_TASKS_SUBSCRIBE_TOOL, APP_TASKS_UPDATE_TOOL
 } from "./toolNames";
 import { READ_ONLY, type AppMcpToolContract } from "./types";
@@ -141,8 +142,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
           "notes": { "type": "string", "description": "The task's description (shown as Description): what and why in a few lines, then where the work stands. At most 20,000 characters." },
           "type": { "type": "string", "description": "Required: a type of the board (app_tasks_board), e.g. Bug, Feature, Analysis; pick the one that fits the work." },
           "priority": { "type": "string", "description": "A priority of the board, e.g. Blocker, Critical, Major, Minor, Trivial; Major when left out." },
-          "column": { "type": "string", "description": "A column of the board; default the backlog one." },
-          "reason": { "type": "string", "description": "Why it is blocked, when it is made in a blocked column (required there): one short line its card shows." },
+          "column": { "type": "string", "description": "A column of the board; default the backlog one. Not a blocked one: block the task with app_tasks_block once it exists." },
           "fields": FIELDS,
           "links": { "type": "array", "items": LINK, "maxItems": 50 },
           "checklist": CHECKLIST_ITEMS("What must be done before the task can go to a done column, as your skill or the User names it (e.g. \"Close the Jira ticket\", \"Remove the worktree\", \"Stop the local services\"); " +
@@ -161,7 +161,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Update Task",
-      "description": "Change a task on this chat's project board; fields you omit stay. Move it with column (a column's name or id; app_tasks_list gives each column's kind; on a task split among members, a member that is not its assignee moves only its own part with column, by the same kinds, and its part in the working column puts the task there too), set type, priority, custom fields or assignee (a member of the task's chat; an empty string unassigns; a task split among members keeps the chat's main session as its assignee), add links with addLinks (a PR, a branch, a Jira issue), keep its checklist with checklist (tick each item as you do it; a task with an item open cannot go to a done column, whoever moves it; edit its items in place by id — rename, move, order, insert, remove — never remove them all and add them again). The board is read by its columns, and a task's assignee keeps its column true itself, by the columns' kinds: the working column (In progress) as it starts on it (rework included) and only while it works on it; the paused one (Paused) when it switches to another of its tasks; a blocked one while it waits for another member or the main session, saying why with reason (required there: one short line its card shows, e.g. \"Waits for @main: which API to use\"); a done one when nothing is left; when it hands the work back, the column for that (In review, kind other). The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs), such as a review column to park a task in while a background task waits for the result, come first; these moves apply where they say nothing. When your work is a task, keep it current instead of a status memory note: its column, notes (its description: what and why on top, then where it stands: branch, what is done, what is open) and links. Changing the title, the notes or all links (links) needs baseVersion from app_tasks_read; a stale one is refused with the task as it stands: redo the change on top of it.",
+      "description": "Change a task on this chat's project board; fields you omit stay. Move it with column (a column's name or id; app_tasks_list gives each column's kind; on a task split among members, a member that is not its assignee moves only its own part with column, by the same kinds, and its part in the working column puts the task there too), set type, priority, custom fields or assignee (a member of the task's chat; an empty string unassigns; a task split among members keeps the chat's main session as its assignee), add links with addLinks (a PR, a branch, a Jira issue), keep its checklist with checklist (tick each item as you do it; a task with an item open cannot go to a done column, whoever moves it; edit its items in place by id — rename, move, order, insert, remove — never remove them all and add them again). The board is read by its columns, and a task's assignee keeps its column true itself, by the columns' kinds: the working column (In progress) as it starts on it (rework included) and only while it works on it; the paused one (Paused) when it switches to another of its tasks; a done one when nothing is left; when it hands the work back, the column for that (In review, kind other). A blocked column is not for this tool: a task that cannot go on without an answer or a step of the User is blocked with app_tasks_block, which puts its question on a card, and it stays blocked while one of its cards waits. Work that waits for another member goes on in the working column (its card shows whom it waits for). The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs), such as a review column to park a task in while a background task waits for the result, come first; these moves apply where they say nothing. When your work is a task, keep it current instead of a status memory note: its column, notes (its description: what and why on top, then where it stands: branch, what is done, what is open) and links. Changing the title, the notes or all links (links) needs baseVersion from app_tasks_read; a stale one is refused with the task as it stands: redo the change on top of it.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -179,7 +179,6 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
           "assignee": { "type": "string", "description": "A member of the task's chat by handle, \"self\", or \"\" to unassign; a task split among members keeps the chat's main session." },
           "historyNote": { "type": "string", "description": "A line for the task's history, e.g. \"Rework: review findings\"." },
           "checklist": CHECKLIST_CHANGE,
-          "reason": { "type": "string", "description": "Why it (or your part) is blocked: required when you move it to a blocked column, one short line its card shows, e.g. \"Waits for @main: which API to use\", \"Needs the AWS key\". Sent again in that column, it replaces the reason." },
           "requestId": { "type": "string", "description": "Optional; send the same value again when retrying the same change." }
         },
         "required": ["taskId"]
@@ -258,6 +257,58 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
         "required": ["taskId", "steps"]
       },
       "annotations": { ...CHANGES, "idempotentHint": true }
+    }
+  },
+  {
+    name: APP_TASKS_BLOCK_TOOL,
+    policyOrder: 66,
+    effect: "app-managed",
+    desktop: {
+      "title": "Block Task",
+      "description": "Block a task of this chat's project board: its work cannot go on until someone answers. You name what it waits for as cards, at least one, and the task goes to Blocked with them (your own part of it on a task split among members). User sees each card in the task on the board, in the chat above the message field, in your session and on her phone, and the chat's main session sees it too; the first answer counts. Each answer comes to you as your next message, or into the turn you are in, and starts you: do the part it unblocks. When the last card is answered the task goes back to work by itself. Use it only when the work cannot go on without the answer, ask everything you need at once, each question as its own card, and do not write the questions as text in the chat as well. After the call do what does not depend on the answers, then end your turn. Called again, it adds cards. withdraw takes back cards you no longer need, one User answered in words instead among them (their ids are in app_tasks_read): when none is left, the task goes back to work. Not for waiting for another member's answer or for a check (ask with app_chat_request_participants and stay in the working column, or use the project's own column for that), and not for a question that holds no task. The chat's main session blocks its own tasks with it, and a member's: the answers then go to that member.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "taskId": { "type": "string" },
+          "cards": {
+            "type": "array",
+            "maxItems": TASK_OPEN_CARDS_MAX,
+            "description": "What the task waits for, the most important first, one thing per card.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "type": "string", "enum": ["question", "proposal", "step"], "description": "question: something to choose or to say. proposal: you suggest something and need a yes or a no. step: something only User can do herself (a sign-in, a payment); its buttons are Done and Not now." },
+                "text": { "type": "string", "description": "question: the whole question, with what is needed to answer it. proposal: a few sentences that end with one question; the board and a folded card show only that question, so it names what it asks about (\"Publish the release notes now?\", not \"Do you approve?\"). step: what to do. Write it to be read without your work at hand." },
+                "header": { "type": "string", "description": "question only, optional: a very short label above it (up to about 12 characters)." },
+                "options": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "question: 2-4 distinct answers, or none for one in her own words. proposal: its buttons, the one you recommend first, and one that says no, marked declines: true. Her own words are always offered besides.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": { "type": "string", "description": "The answer, or the words on the button (1-5 words)." },
+                      "description": { "type": "string", "description": "Optional, question only: what choosing it means." },
+                      "declines": { "type": "boolean", "description": "proposal: this button says no." }
+                    },
+                    "required": ["label"]
+                  }
+                },
+                "multiSelect": { "type": "boolean", "description": "question: several options may be chosen." }
+              },
+              "required": ["kind", "text"]
+            }
+          },
+          "withdraw": { "type": "array", "items": { "type": "string" }, "maxItems": TASK_OPEN_CARDS_MAX, "description": "Ids of cards no longer needed." },
+          "member": { "type": "string", "description": "The main session only, on a task split among members: whose part is blocked (its handle)." },
+          "requestId": { "type": "string", "description": "Optional; send the same value again when retrying the same call." }
+        },
+        "required": ["taskId"]
+      },
+      "annotations": CHANGES
     }
   },
   {

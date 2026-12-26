@@ -207,6 +207,33 @@ test("CARD-5: a CLI's own questions are one card, answered together or cancelled
   });
 });
 
+test("CARD-9: a card that blocks a task takes a proposal's answer by one button or in her own words, and has no Cancel", () => {
+  const blocks = (id, text, options, failure) => approval(id, DREW, { toolName: "app_chat_ask_user", capability: "questions.ask", summary: text, request: { kind: "userQuestion",
+    blocksTask: { taskId: "t-1", title: "Move the store", participantId: DREW.id, handle: "drew", batchId: "b-1", ...(failure ? { failure } : {}) },
+    userQuestion: { ...(options ? { proposal: true } : {}), questions: [{ id: "q1", question: text, options: options ?? [], multiSelect: false, allowsOther: true }] } } });
+  const rename = [{ label: "Rename" }, { label: "Not now", declines: true }];
+  const old = "The old name is in two places. Rename the column now?";
+  return inChat({ ...homeScreen(), cards: [blocks("taken", old, rename), blocks("worded", "Drop the index too?", rename), blocks("plain", "Which region?"), blocks("failed", "@drew stopped: CLI error.", [{ label: "Continue" }], true)] }, async ({ phone, hub }) => {
+    const proposal = await phone.cards.read("Rename the column now?");
+    assert.deepEqual([proposal.answers.map(({ label }) => label), proposal.canCancel, proposal.canSubmit], [["Own answer", "Not now", "Rename"], false, undefined], "the recommended one last, at the right");
+    assert.match(proposal.says, /The old name is in two places\. Rename the column now\?/);
+    await phone.cards.pick("Rename the column now?", "Rename");
+    await eventually(async () => assert.deepEqual(await answerOf(hub, "taken"), { approve: true, questionAnswers: { q1: { selected: ["Rename"] } } }));
+
+    await phone.cards.pick("Drop the index too?", "Own answer");
+    await phone.cards.write("Own answer", "Your answer", "Only the unused one");
+    await phone.cards.submit("Own answer");
+    await eventually(async () => assert.deepEqual(await answerOf(hub, "worded"), { approve: true, questionAnswers: { q1: { selected: [], other: "Only the unused one" } } }));
+
+    assert.doesNotMatch((await phone.cards.read("CLI error")).says, /asks/, "the app's own card after a failure: nobody asks");
+    const plain = await phone.cards.read("Which region?");
+    assert.equal(plain.canCancel, false);
+    await phone.cards.write("Which region?", "Your answer", "Frankfurt");
+    await phone.cards.submit("Which region?");
+    await eventually(async () => assert.deepEqual(await answerOf(hub, "plain"), { approve: true, questionAnswers: { q1: { selected: [], other: "Frankfurt" } } }));
+  });
+});
+
 test("CARD-6: a removal is asked in plain words, and once approved it says what it waits for until it is applied", () => {
   const request = { kind: "participant_removal", operations: [{ type: "remove_participant_from_chat", participantId: GERA.id, handle: "gera" }] };
   return inChat({ members: [DREW, GERA], cards: [approval("removal", DREW, { toolName: "app_participants_request_change", capability: "participants.manage", request, summary: "Remove @gera from this chat" })] }, async ({ phone, hub }) => {

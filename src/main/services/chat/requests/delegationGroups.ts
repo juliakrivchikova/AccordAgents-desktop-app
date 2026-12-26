@@ -60,10 +60,11 @@ export function delegationGroupResumeText(
   const moved = (item: ChatParticipantRequestItem): string => {
     const entry = group.find((candidate) => candidate.batch.items.includes(item));
     const note = entry ? taskMoveNote(conversation, entry.message, item) : "";
+    if (item.taskId && item.status === "failed") return `${note}; AccordAgents blocks its task with a card that gives User the reason and Continue, so do not ask her whether to go on`;
     const answered = Boolean(item.taskId) && (item.status === "answered" || item.status === "completed");
     if (answered && backgroundOn(item)) return `${note}; its background work on task ${item.taskId} still runs: the work is not over, leave the task where it stands`;
     const column = answered ? stillInWork.get(item.taskId!) : undefined;
-    return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review, Done or Blocked) with app_tasks_update` : note;
+    return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review or Done) with app_tasks_update, or block it with app_tasks_block when it waits for an answer` : note;
   };
   const outcome = (item: ChatParticipantRequestItem): string => {
     const reply = item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;

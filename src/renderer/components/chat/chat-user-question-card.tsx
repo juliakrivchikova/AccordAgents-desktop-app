@@ -11,12 +11,15 @@ import type {
   ChatUserQuestionSet
 } from "../../../shared/types";
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
-import { USER_QUESTION_ANSWER_MAX_CHARS, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "../../../shared/userQuestions";
+import { taskBlockOf } from "../../../shared/taskCards";
+import { usedQuestionLine } from "../../../shared/usedCardView";
+import { USER_QUESTION_ANSWER_MAX_CHARS, detachedQuestionNote, userQuestionAsk, userQuestionCardTitle } from "../../../shared/userQuestions";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { participantProviderLabel } from "./chat-conversation-data";
 import { ChatMemberMark } from "./chat-member-mark";
+import { ChatProposalBlock } from "./chat-proposal-block";
 import { formatChatTime } from "./chat-format";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
@@ -46,22 +49,6 @@ export function userQuestionDraftAnswers(set: ChatUserQuestionSet, drafts: Recor
   return answers;
 }
 
-/** How an answered question card ended, for its one line. */
-function questionEnding(approval: ChatAppToolApproval, set: ChatUserQuestionSet): { ended: string; detail?: string } {
-  if (approval.status === "approved") {
-    // Recorded, but its call ended and it could not be sent on (the chat
-    // archived, the member gone): the card says so, as the chat does.
-    const answered = userQuestionAnswersSummary(set, approval.questionAnswers);
-    const undelivered = approval.questionDetachedAt ? approval.error : undefined;
-    return { ended: "Answered", detail: undelivered ? [answered, undelivered].filter(Boolean).join(" · ") : answered || undefined };
-  }
-  // She wrote to the member instead (the User, 2026-12-01).
-  if (approval.declinedByMessageId) return { ended: "Declined", detail: `You wrote to @${approval.requesterHandle} instead.` };
-  // Her Cancel (or the main session's); a card its turn closed says why.
-  if ((approval.status === "denied" || approval.status === "cancelled") && !approval.error) return { ended: "Cancelled" };
-  return { ended: "Not answered", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };
-}
-
 /**
  * A member's CLI asking with its own question tool (Claude Code's
  * AskUserQuestion, Codex's request_user_input, Grok's ask_user_question;
@@ -69,7 +56,9 @@ function questionEnding(approval: ChatAppToolApproval, set: ChatUserQuestionSet)
  * several where it takes several), "Write your own answer" where the CLI
  * offers it, a note under what was picked, then one Cancel and one Submit
  * for the whole card. Her answers go back to the CLI, which goes on with
- * them in the same turn; Cancel is the CLI's Esc.
+ * them in the same turn; Cancel is the CLI's Esc. A card that blocks a task
+ * has no Cancel: not wanting to choose is an answer too, in her own words
+ * (the User, 2026-12-26). A proposal is its buttons (ChatProposalBlock).
  */
 export function ChatUserQuestionCard(props: {
   approval: ChatAppToolApproval;
@@ -88,7 +77,7 @@ export function ChatUserQuestionCard(props: {
     ? avatarForChatParticipant(requester, requesterLabel)
     : avatarForParticipant(requesterLabel, approval.requesterParticipantId);
   const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
-  const title = userQuestionCardTitle(set);
+  const title = set.proposal ? userQuestionAsk(set) : userQuestionCardTitle(set);
   const queuedDecision = approval.machineDecisionPending;
 
   if (queuedDecision) {
@@ -104,7 +93,8 @@ export function ChatUserQuestionCard(props: {
   }
 
   if (approval.status !== "pending") {
-    return <ChatUsedApprovalLine approval={approval} kind="Question" icon={ChatCircleDotsIcon} preview={title} {...questionEnding(approval, set)} />;
+    const { answered, ended, ...line } = usedQuestionLine(approval, set);
+    return <ChatUsedApprovalLine approval={approval} kind="Question" icon={ChatCircleDotsIcon} {...line} {...(answered ? { ended: "Answered", outcome: ended } : { ended })} />;
   }
 
   const answers = userQuestionDraftAnswers(set, drafts);
@@ -114,9 +104,8 @@ export function ChatUserQuestionCard(props: {
     setDrafts((current) => ({ ...current, [id]: change(current[id] ?? EMPTY_QUESTION_DRAFT) }));
   }
 
-  function submit(): void {
-    if (!canSubmit) return;
-    void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, answers);
+  function answer(given: ChatUserQuestionAnswers): void {
+    void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given);
   }
 
   function cancel(): void {
@@ -140,27 +129,31 @@ export function ChatUserQuestionCard(props: {
           <span className="message-when">{formatChatTime(approval.createdAt)}</span>
         </div>
         <div className="chat-app-tool-approval-panel">
-          <h3>{title}</h3>
+          {!set.proposal && <h3>{title}</h3>}
           {lastRefusal && <div className="chat-app-tool-approval-reason">Your earlier answer was not applied: {appText(lastRefusal.reason)}</div>}
           {approval.questionDetachedAt && <p className="chat-question-detached">{appText(detachedQuestionNote(approval.requesterHandle, set))}</p>}
-          {set.questions.map((question) => (
-            <ChatQuestionBlock
-              key={question.id}
-              cardId={approval.id}
-              question={question}
-              label={question.header}
-              draft={drafts[question.id] ?? EMPTY_QUESTION_DRAFT}
-              submitting={props.submitting}
-              onChange={(change) => update(question.id, change)}
-            />
-          ))}
-          <div className="chat-choice-actions chat-question-actions">
-            <button type="button" className="chat-choice-cancel" disabled={props.submitting} onClick={cancel}>Cancel</button>
-            <Button variant="default" size="sm" className="chat-approval-submit" disabled={!canSubmit} onClick={submit}>
-              <span>Submit</span>
-              <ArrowElbowDownLeftIcon size={14} aria-hidden />
-            </Button>
-          </div>
+          {set.proposal ? <ChatProposalBlock set={set} submitting={props.submitting} onAnswer={answer} /> : (
+            <>
+              {set.questions.map((question) => (
+                <ChatQuestionBlock
+                  key={question.id}
+                  cardId={approval.id}
+                  question={question}
+                  label={question.header === title ? undefined : question.header}
+                  draft={drafts[question.id] ?? EMPTY_QUESTION_DRAFT}
+                  submitting={props.submitting}
+                  onChange={(change) => update(question.id, change)}
+                />
+              ))}
+              <div className="chat-choice-actions chat-question-actions">
+                {!taskBlockOf(approval) && <button type="button" className="chat-choice-cancel" disabled={props.submitting} onClick={cancel}>Cancel</button>}
+                <Button variant="default" size="sm" className="chat-approval-submit" disabled={!canSubmit} onClick={() => answer(answers)}>
+                  <span>Submit</span>
+                  <ArrowElbowDownLeftIcon size={14} aria-hidden />
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </section>

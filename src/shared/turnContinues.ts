@@ -1,4 +1,5 @@
 import { chatInterimPostsOf } from "./interimPosts";
+import { THOUGHT_LABEL } from "./sessionsActivity";
 import type { ChatMessage } from "./types";
 
 /** The note the app itself adds under a reply that left work running
@@ -9,12 +10,14 @@ const LEFT_RUNNING_NOTE = /^Running in the background: /;
  *  tasks, questions or cards. A part of a turn the User's next message joined
  *  (ChatMessageMetadata.turnContinues), or a step Claude Code started and
  *  ended by itself with nothing to do (replies kept from before the app left
- *  those out). As in the CLI's transcript, no row is drawn for it. */
+ *  those out), or a turn a notice woke that thought and had nothing to say.
+ *  As in the CLI's transcript, no row is drawn for it. */
 export function isEmptyFinishedReply(message: ChatMessage): boolean {
   if (message.role !== "participant" || message.status !== "done" || message.content.trim()) return false;
   const metadata = message.metadata;
   if (!metadata) return false;
-  const steps = (metadata.activityEvents ?? []).filter((event) => !(event.kind === "status" && LEFT_RUNNING_NOTE.test(event.label)));
+  const steps = (metadata.activityEvents ?? []).filter((event) =>
+    !(event.kind === "status" && LEFT_RUNNING_NOTE.test(event.label)) && !THOUGHT_LABEL.test(event.label));
   return steps.length === 0 && !metadata.processingTranscript?.content?.trim() &&
     !(Array.isArray(metadata.plan) && metadata.plan.length > 0) && !metadata.fileChanges?.files?.length &&
     chatInterimPostsOf(message).length === 0 && !(Array.isArray(metadata.imageAttachments) && metadata.imageAttachments.length > 0) &&

@@ -14,6 +14,7 @@ import { overRunningReplies } from "./timelineBottom";
 import {
   APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
 } from "./appMcpToolContracts/toolNames";
+import { taskBlockOf } from "./taskCards";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatProviderKind } from "./types";
 
 /** The ordinary member's role: the sessions view names no role for it. */
@@ -91,7 +92,8 @@ export function sessionsTaskWaitsOn(
 ): Omit<SessionsOwnRequestWait, "requestMessageId" | "requestMessageIds"> | undefined {
   if (item.status !== "running" || !item.replyMessageId) return undefined;
   const answer = messagesById.get(item.replyMessageId)?.metadata?.requestAnswer;
-  if (answer?.state !== "interim") return undefined;
+  // On cards that block its task it waits for the User (sessionsMembersWaitingSince) or its answer is on the way.
+  if (answer?.state !== "interim" || answer.onTaskCards) return undefined;
   const handles: string[] = [];
   let decision = false;
   for (const id of answer.waitingOn ?? []) {
@@ -736,7 +738,7 @@ const BLOCKING_APPROVAL_TOOLS: ReadonlySet<string> = new Set([APP_TOOL_PERMISSIO
  *  (Codex's "Needs input"). */
 export function sessionsMembersWaitingForUser(
   messages: readonly ChatMessage[],
-  approvals?: readonly Partial<Pick<ChatAppToolApproval, "status" | "requesterParticipantId" | "toolName" | "resumeContext" | "createdAt">>[]
+  approvals?: readonly SessionsWaitingApproval[]
 ): Set<string> {
   return new Set(sessionsMembersWaitingSince(messages, approvals).keys());
 }
@@ -775,6 +777,13 @@ export function sessionsMembersWaitingSince(
   }
   for (const approval of Array.isArray(approvals) ? approvals : []) {
     if (approval?.status !== "pending" || typeof approval.requesterParticipantId !== "string") continue;
+    // A card that blocks a task holds the member whose work it is, whoever
+    // raised it, and only between that member's turns.
+    const block = taskBlockOf(approval);
+    if (block) {
+      if (!turnStartedAt.has(block.participantId)) note(block.participantId, approval.createdAt);
+      continue;
+    }
     if (approval.holdsTurn !== true && !approvalHoldsTurn(approval)) continue;
     // A card raised before its member's turn in progress began is one the
     // member went on from, as a choice is (a question answered by its next
@@ -792,6 +801,8 @@ export function sessionsMembersWaitingSince(
  *  reads it: a chat's pending approval, or the phone's card for one, which
  *  says by itself that it holds the turn (`holdsTurn`, approvalHoldsTurn). */
 export type SessionsWaitingApproval = Partial<Pick<ChatAppToolApproval, "status" | "requesterParticipantId" | "toolName" | "resumeContext" | "createdAt">> & {
+  /** What it asks: read for the task it blocks (taskBlockOf). */
+  request?: unknown;
   holdsTurn?: boolean;
 };
 

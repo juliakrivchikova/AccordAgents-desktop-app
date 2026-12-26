@@ -126,7 +126,7 @@ export interface ChatMessageMetadata {
   /** A comment under a task the member works on or follows, or its move to
    *  a blocked or done column (shared/tasks.ts TaskNotice): written into the
    *  member's chat by the User's server alone, with the turn that wakes it. */
-  taskNotice?: import("../tasks").TaskNotice;
+  taskNotice?: import("../tasks").TaskNotice | import("../taskCards").TaskCardNotice;
   /** A message a member of another chat of the project sent this one
    *  (shared/crossChat.ts CrossChatNotice), written the same way. */
   crossChat?: import("../crossChat").CrossChatNotice;

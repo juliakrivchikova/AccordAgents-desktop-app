@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import type { ChatMessage, Conversation, ConversationUpdate } from "../../shared/types";
-import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
+import { chatCardWaits, isPendingReply } from "../../shared/chatActiveRuns";
 import { isOpenUrgentAlertMessage } from "../../shared/urgentAlerts";
 import { chatLastMessageAtOf } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
@@ -109,7 +109,7 @@ export function buildConversationSnapshot(
       tailCount: tail.length,
       removedIds: removedMessageIds,
       replyPending: rows.some((row) => isPendingReply(row.message)),
-      waitingChoice: rows.some((row) => isWaitingChoice(row.message)),
+      waitingChoice: chatCardWaits(snapshot),
       waitsForUser: chatWorkWaitsForUser(snapshot),
       openUrgentAlert: rows.some((row) => isOpenUrgentAlertMessage(row.message)),
       ...withLastMessageAt(chatLastMessageAtOf(rows, (row) => row.message))

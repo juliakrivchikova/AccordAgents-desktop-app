@@ -19,7 +19,9 @@ import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turn
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { HubServer } from "./hubServer";
 import type { MachineKeyNotice } from "./hubServer/machineDiskKeys";
+import type { ChatAppToolApproval } from "../shared/types";
 import { machineStartNotice } from "../shared/machineStartTexts";
+import { taskBlockOf } from "../shared/taskCards";
 import { readCloudInstanceId } from "./hubInstance";
 import { MACHINE_SETTINGS_PIN_REASON } from "./hubServer/requestChecks";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
@@ -172,6 +174,8 @@ export function composeHub(options: {
     const home = participants.find((participant) => participant?.id === participantId)?.homeMachineId;
     return typeof home === "string" && home ? home : undefined;
   };
+  /** The app_tasks_block call whose cards rang the phone last. */
+  let rungBatch: string | undefined;
   ops.onApplied(({ entry, conversation, previous }) => {
     const effect = entry.effect;
     // A document changed: no chat did (its note is a message of its own). A
@@ -182,10 +186,15 @@ export function composeHub(options: {
     // it waits (what it shows changed), it keeps the moment it was raised.
     // One its member's device decided itself (an addition its policy
     // allowed, shown waiting to be made) asks nothing and rings nobody; nor
-    // does one the phone does not show (mentions of an older message).
+    // does one the phone does not show (mentions of an older message). Cards
+    // that block a task and were raised together ring once, and the app's own
+    // after a failure not at all: the failed reply said it.
     const asked = (effect.kind === "card.raise" ? (effect.card.card as { approval?: { status?: unknown } }).approval?.status : undefined) ?? "pending";
     if (effect.kind === "card.raise" && conversation && effect.card.state === "pending" && effect.card.raisedAt === entry.acceptedAt && asked === "pending" &&
         effect.card.cardKind !== "mention") {
+      const block = taskBlockOf((effect.card.card as { approval?: ChatAppToolApproval }).approval);
+      if (block?.failure || (block && block.batchId === rungBatch)) return;
+      if (block) rungBatch = block.batchId;
       void notify(cardNotice(conversation, effect.card)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
       return;
     }
@@ -263,6 +272,8 @@ export function composeHub(options: {
   // written into the chat of each member it concerns, with the turn that
   // wakes it there (HubOps.writeServerNotice).
   tasks.useNotices(ops);
+  // The cards that block tasks are the server's own (shared/taskCards.ts).
+  tasks.useCards(ops);
   // Messages between chats, and chats a main session starts (shared/crossChat.ts).
   const crossChat = new HubCrossChat(storage, ops, log);
   // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts). Local QA

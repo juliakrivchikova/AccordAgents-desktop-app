@@ -1,6 +1,7 @@
 import { newOpId } from "../../chatServerOps";
 import type { HubCard } from "../../../../shared/hubOps";
-import type { HubApprovalCardAnswer, HubApprovalCardPayload, HubCardOutcome } from "../../../../shared/hubCards";
+import { isServerCard, type HubApprovalCardAnswer, type HubApprovalCardPayload, type HubCardOutcome } from "../../../../shared/hubCards";
+import { taskBlockOf } from "../../../../shared/taskCards";
 import type { ChatAppToolApproval, ChatMessageMetadata, ChatServerCardMark, Conversation } from "../../../../shared/types";
 import { StorageService } from "../../storage";
 import { chatAppToolApprovals, upsertAppToolApproval } from "../approvals/approvalRecords";
@@ -119,7 +120,7 @@ export class ServerCardMirrors {
         void this.deps.debugLogs.write("chat.choice.expiry-resume-error", { message: error instanceof Error ? error.message : String(error) });
       });
     }
-    if (!this.chat.host.machineRuntime) await this.reconcileCardMirrors(read.cards.filter((card) => card.raisedBy !== me), local, read.head);
+    await this.reconcileCardMirrors(read.cards.filter((card) => card.raisedBy !== me && (!this.chat.host.machineRuntime || isServerCard(card))), local, read.head);
   }
 
   /** The desktop's view of other devices' cards, as the server holds them
@@ -150,7 +151,15 @@ export class ServerCardMirrors {
         let changed = shown() !== before;
         const now = new Date().toISOString();
         for (const approval of chatAppToolApprovals(conversation)) {
-          if (!approval.homeMachineId || approval.homeMachineId === this.chat.host.hostMachineId || open.has(approval.id) || newer(approval.id)) continue;
+          if (open.has(approval.id) || newer(approval.id)) continue;
+          // A task's card settled while this device could not hear of it.
+          if (taskBlockOf(approval)) {
+            if (approval.status !== "pending") continue;
+            upsertAppToolApproval(conversation, { ...approval, status: "cancelled", updatedAt: laterThan(approval.updatedAt) });
+            changed = true;
+            continue;
+          }
+          if (this.chat.host.machineRuntime || !approval.homeMachineId || approval.homeMachineId === this.chat.host.hostMachineId) continue;
           if (approval.status !== "pending" && !approval.machineDecisionPending) continue;
           upsertAppToolApproval(conversation, { ...approval, machineDecisionPending: undefined,
             ...(approval.status === "pending" ? { status: "expired" as const, error: "This request is not waiting on its machine any more." } : {}),
@@ -159,7 +168,7 @@ export class ServerCardMirrors {
         }
         conversation.messages = conversation.messages.map((message) => {
           const mark = message.metadata?.serverCard;
-          if (!mark || open.has(mark.cardId) || newer(mark.cardId)) return message;
+          if (!mark || this.chat.host.machineRuntime || open.has(mark.cardId) || newer(mark.cardId)) return message;
           const { serverCard: _gone, ...metadata } = message.metadata!;
           changed = true;
           return { ...message, metadata };
@@ -208,8 +217,10 @@ export class ServerCardMirrors {
     }
     const payload = card.card as Partial<HubApprovalCardPayload>;
     const raised = payload.approval;
-    if (!raised || raised.id !== card.cardId || raised.requesterParticipantId !== card.participantId || !homeMachineId) return false;
+    if (!raised || raised.id !== card.cardId || raised.requesterParticipantId !== card.participantId) return false;
     const current = chatAppToolApprovals(conversation).find((item) => item.id === card.cardId);
+    if (isServerCard(card)) return mirrorTaskCard(conversation, kind, card, raised, current);
+    if (!homeMachineId) return false;
     // Made here already (a machine member's roster change): no older word
     // from the machine brings the waiting state back.
     const settledHere = current?.rosterChangeSettledAt;
@@ -276,4 +287,14 @@ export class ServerCardMirrors {
       this.mirroredCardSeqs.delete(oldest);
     }
   }
+}
+
+/** A card that blocks a task, as the User's server holds it: the same on
+ *  every device, whichever its member runs on. */
+function mirrorTaskCard(conversation: Conversation, kind: "card.raise" | "card.answer" | "card.settle", card: HubCard, raised: ChatAppToolApproval,
+  current: ChatAppToolApproval | undefined): boolean {
+  const next = kind === "card.settle" ? (card.outcome as Partial<HubCardOutcome> | undefined)?.approval : raised;
+  if (!next || next.id !== card.cardId || (current && stableJson({ ...current, updatedAt: "" }) === stableJson({ ...next, updatedAt: "" }))) return false;
+  upsertAppToolApproval(conversation, { ...next, conversationId: conversation.id, updatedAt: laterThan(current?.updatedAt) });
+  return true;
 }

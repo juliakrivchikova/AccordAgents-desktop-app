@@ -93,7 +93,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
     readChat: (conversationId) => desktopApp.storageService.getConversation(conversationId)
   });
   desktopApp.chatService.onBackgroundTasksChanged((event) => desktopApp.taskSync.noteBackground(event));
-  desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
+  desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed(), () => desktopApp.desktopTasks.refresh());
   // Messages to other chats and new chats: the server writes them.
   desktopApp.chatService.crossChat.setAccess(() => desktopApp.serverChatLink);
   wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());

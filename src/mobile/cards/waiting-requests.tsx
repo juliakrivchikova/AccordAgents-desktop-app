@@ -13,12 +13,12 @@ import { Sheet, type Reading } from "../kit/sheet";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { sentence } from "../protocol/failures";
-import { answerLabel, askerOf, cardLabel, requesterOf, type Standing } from "../view/cards";
+import { answerLabel, askerOf, cardLabel, requesterOf, waitsOf, type Standing } from "../view/cards";
 import { MachineSheet } from "./machine-sheet";
-import { PlanWordsSheet } from "./plan-words-sheet";
 import { ClosedSheet, RequestSheet } from "./request-sheet";
 import { useNames } from "../app/use-names";
 import { useRequests, type Requests } from "./use-requests";
+import { ownWordsOf, WordsSheet } from "./words-sheet";
 
 interface WaitingRequestsProps {
   /** None on New chat: only the machines that ask to be started. */
@@ -32,11 +32,17 @@ interface Item {
   label: string;
   start?: JSX.Element;
   note?: string;
+  /** It holds a task: the line above the composer says who asked and how long it waits. */
+  isHolding?: boolean;
 }
 
-const cardItem = (card: Card, chat: Chat, names: SessionsViewNames | undefined): Item => {
+const cardItem = (card: Card, chat: Chat, names: SessionsViewNames | undefined, now: number): Item => {
   const member = requesterOf(card, chat);
-  return { id: card.id, label: cardLabel(card, names), note: askerOf(card, chat, names), start: member && <ProviderMark provider={member.kind} size={18} /> };
+  const waits = waitsOf(card, now);
+  return {
+    id: card.id, label: cardLabel(card, names), note: [askerOf(card, chat, names), waits].filter(Boolean).join(" · ") || undefined, isHolding: waits !== undefined,
+    start: member && <ProviderMark provider={member.kind} size={18} />
+  };
 };
 
 const machineItem = ({ requestId, machineName }: MachineStart): Item => ({ id: MACHINE_START + requestId, label: machineStartTitle(machineName), note: "Remote VM" });
@@ -52,9 +58,9 @@ export const WaitingRequests = ({ chat, memberId }: WaitingRequestsProps): JSX.E
   const nav = useNav();
   const names = useNames(chat);
   const requests = useRequests(chat);
-  const { asking, settling, asksToStart, standing } = requests;
-  const items = [...(chat ? asking.map((card) => cardItem(card, chat, names)) : []), ...asksToStart.map(machineItem)];
-  const answered = chat ? settling.map((card) => ({ ...cardItem(card, chat, names), note: settlingWords(card, standing(card.id), names) })) : [];
+  const { asking, settling, asksToStart, standing, now } = requests;
+  const items = [...(chat ? asking.map((card) => cardItem(card, chat, names, now)) : []), ...asksToStart.map(machineItem)];
+  const answered = chat ? settling.map((card) => ({ ...cardItem(card, chat, names, now), note: settlingWords(card, standing(card.id), names) })) : [];
   const [first] = items;
   const last = settling.at(-1);
   // Where each request was read, for as long as its chat is on the screen.
@@ -68,8 +74,9 @@ export const WaitingRequests = ({ chat, memberId }: WaitingRequestsProps): JSX.E
     }
     if (chat && id.startsWith(NOTIFIED)) return <NotifiedRequest key={id} id={id.slice(NOTIFIED.length)} chat={chat} requests={requests} draw={(found) => draw({ name, id: found })} />;
     const card = requests.card(id);
-    // Forward of the browser leads to words for a plan that is answered too.
-    if (name === "request-words" && card?.plan && standing(id).kind === "open") return <PlanWordsSheet card={card} plan={card.plan} give={requests.give} />;
+    // Forward of the browser leads to words for a request that is answered too.
+    const words = name === "request-words" && standing(id).kind === "open" && card && ownWordsOf(card);
+    if (words) return <WordsSheet card={card} words={words} give={requests.give} />;
     return chat
       ? <RequestSheet key={id} id={id} chat={chat} memberId={memberId} requests={requests} reading={readings.current[id] ??= { current: [] }} />
       : <ClosedSheet title="Request" chat={chat} requests={requests} />;
@@ -82,7 +89,10 @@ export const WaitingRequests = ({ chat, memberId }: WaitingRequestsProps): JSX.E
             <div className="flex divide-x divide-ui-border rounded-ui-8 border border-ui-border bg-ui-panel">
               <Button variant="text" className="min-w-0 flex-1 justify-start gap-2 px-3 py-2 text-note text-ui-text" onClick={() => review(first.id)}>
                 <SignalMark signal="waiting" />
-                <span className="line-clamp-2 min-w-0 flex-1 text-start">{first.label}</span>
+                <span className="min-w-0 flex-1 text-start">
+                  <span className="line-clamp-2">{first.label}</span>
+                  {first.isHolding && <span className="block truncate text-caption text-quiet">{first.note}</span>}
+                </span>
                 <span className="font-medium text-ui-link">Review</span>
               </Button>
               {items.length > 1 && (

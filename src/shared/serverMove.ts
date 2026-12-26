@@ -41,7 +41,7 @@ export interface TaskImportValue {
 export const TASK_COPY_COLUMNS = [
   "id", "project", "title", "type", "priority", "column_id", "column_at", "column_seq", "moved_by", "fields_json", "conversation_id",
   "assignee_id", "assignee_handle", "links_json", "plan_json", "live_json", "version", "created_at", "updated_at", "created_by",
-  "updated_by", "history_json", "notes", "search_text", "column_note", "column_note_at", "members_json", "checklist_json"
+  "updated_by", "history_json", "notes", "search_text", "column_note", "column_note_at", "members_json", "checklist_json", "cards_json"
 ] as const;
 export const TASK_BOARD_COPY_COLUMNS = ["project", "board_json", "version", "updated_at", "updated_by"] as const;
 export const TASK_COMMENT_COPY_COLUMNS = [

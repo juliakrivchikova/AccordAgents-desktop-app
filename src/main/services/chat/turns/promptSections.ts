@@ -10,6 +10,7 @@ import { chatMessageMemberText } from "../../../../shared/interimPosts";
 import { splitPickedElements } from "../../../../shared/pickedElements";
 import { crossChatOfMessage, type CrossChatNotice } from "../../../../shared/crossChat";
 import { taskNoticeOfMessage, taskNoticeWhy, type TaskNotice } from "../../../../shared/tasks";
+import { taskAnswerNote, taskCardNoticeOf, taskCardNoticeText, type TaskCardNotice } from "../../../../shared/taskCards";
 import {
   effectiveChatAgentPermissionsForProvider, normalizeChatParticipantRequestPermission, normalizeChatAgentPermissions,
   resolveChatManageRolesParticipantsPermission, chatAgentModeForKind, normalizeChatAgentMode
@@ -76,6 +77,8 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   }
   const notice = taskNoticeOfMessage(message);
   if (notice?.kind === "comment" && notice.participantId === participant.id) return taskCommentPromptText(notice, nonce);
+  const cards = taskCardNoticeOf(message);
+  if (cards?.participantId === participant.id) return taskCardPromptText(participant, cards, nonce);
   const fromChat = crossChatOfMessage(message);
   if (fromChat?.participantId === participant.id) return crossChatPromptText(fromChat, nonce);
   const request = message.metadata?.participantRequest;
@@ -146,6 +149,27 @@ function taskCommentPromptText(notice: TaskNotice, nonce: string): string {
   ].join("\n");
 }
 
+/** Grok Build takes a turn that ends without words for a failed one and asks
+ *  its model again, up to 15 times (grok-4.5, 2026-12-26). */
+const GROK_ENDS_WITH_WORDS = "\nWhere this says to end your turn without a message, end it with one short line instead: Grok Build does not end a turn without words.";
+
+/** What starts a member about cards that block a task: an answer to one of
+ *  its own (User's as her own words, after the app's note; a member's as its
+ *  message), or, for the main session, members' cards and the tasks left
+ *  blocked without one. The note quotes what agents asked, so it is an app
+ *  event, not an APP note. */
+function taskCardPromptText(participant: ChatParticipant, notice: TaskCardNotice, nonce: string): string {
+  const event = (text: string): string => `<<<EVENT ${nonce}>>>\n${text}${participant.kind === "grok-cli" ? GROK_ENDS_WITH_WORDS : ""}\n<<<END EVENT ${nonce}>>>`;
+  if (notice.kind !== "answer") return event(taskCardNoticeText(notice));
+  const note = event(taskAnswerNote(notice));
+  // The button of a card after a failure is the note's: no words of hers.
+  if (notice.cardKind === "failure") return note;
+  const { answer, by } = notice.answered;
+  return by === "User"
+    ? `${note}\n\n${notAsCliCommand(answer)}`
+    : `${note}\n<<<MESSAGE ${nonce} from ${by}>>>\n${answer.trim()}\n<<<END MESSAGE ${nonce}>>>`;
+}
+
 function oneLineText(value: string): string {
   return value.replace(/\s+/g, " ").trim().slice(0, 200);
 }
@@ -158,12 +182,16 @@ const PLAN_HINT = " For work of more than a few steps, keep your plan of steps o
  *  as they do them, and the server holds Done until all are ticked. */
 const CHECKLIST_HINT = " If the task has a checklist (app_tasks_read), tick each item as you do it with checklist of app_tasks_update: a task with an item open never goes to a done column.";
 
+/** When its work cannot go on without an answer (the User, 2026-12-26: a
+ *  blocked task always has a card with what it waits for). */
+const BLOCK_HINT = "When the work cannot go on without an answer or a step of User, block it with app_tasks_block, each question its own card, all of them in one call: that is the only way into a blocked column, and its answers start you again. While you wait for another member, it stays in the working column.";
+
 /** The app's note with a request that is a task on the board: its assignee
  *  keeps the task's column true itself (the User, 2026-12-02: "the member
  *  is responsible for statuses: it takes the task and moves it to In
  *  progress itself"). */
 export function delegatedTaskNote(taskId: string): string {
-  return `This request is task ${taskId} on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update (taskId ${taskId}); the board is read by its columns. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move it by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session, saying why with reason (one short line its card shows); to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left. The working column means you are working on it right now. Keep its notes current as your work goes.${CHECKLIST_HINT}${PLAN_HINT}`;
+  return `This request is task ${taskId} on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update (taskId ${taskId}); the board is read by its columns. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move it by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left. The working column means you are working on it right now. ${BLOCK_HINT} Keep its notes current as your work goes.${CHECKLIST_HINT}${PLAN_HINT}`;
 }
 
 /** The app's note with a request that is a part of a split task: the main
@@ -171,7 +199,7 @@ export function delegatedTaskNote(taskId: string): string {
  *  only its own part's column true (the User, 2026-12-03: "the main session
  *  leads, each member does its part"). */
 export function delegatedTaskPartNote(taskId: string): string {
-  return `This request is your part of task ${taskId} on the project's board: several members work on it, and the main session is its assignee, which keeps the task's own column. You keep your part's column true yourself, with app_tasks_update (taskId ${taskId}, column): moving your part never moves the task, except that your part going to the working column puts the task there too. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move your part by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session, saying why with reason (one short line its card shows); to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left of your part. The task's description is the main session's: add to it only what the others need to know.${CHECKLIST_HINT}${PLAN_HINT}`;
+  return `This request is your part of task ${taskId} on the project's board: several members work on it, and the main session is its assignee, which keeps the task's own column. You keep your part's column true yourself, with app_tasks_update (taskId ${taskId}, column): moving your part never moves the task, except that your part going to the working column puts the task there too. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move your part by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left of your part. ${BLOCK_HINT} The task's description is the main session's: add to it only what the others need to know.${CHECKLIST_HINT}${PLAN_HINT}`;
 }
 
 /** Said with requests from other members that waited for the member while
@@ -403,8 +431,9 @@ export function hasSelectedSkillFinalStatus(content: string): boolean {
 export function mainSessionMemberRules(mainSessionHandle: string, askUser?: string): string[] {
   return [
     `- This chat has a main session, @${mainSessionHandle}: it works with User and gives other members their tasks.`,
-    `- When you need a decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` (target \`${mainSessionHandle}\`) instead of asking User; it answers from what it knows of User's intent and asks User itself when it must, and its answer comes back to you in a fresh turn.`,
-    `- Do not put a question to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to${askUser ? `; then ${askUser}` : "."}`,
+    `- When the work on your own task on the board cannot go on without a decision or a step of User, block the task with \`app_tasks_block\` (see Task board): User and @${mainSessionHandle} see its cards at the same moment, and the first answer counts.`,
+    `- When you need any other decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` (target \`${mainSessionHandle}\`) instead of asking User; it answers from what it knows of User's intent and asks User itself when it must, and its answer comes back to you in a fresh turn.`,
+    `- Do not put any other question or proposal to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to${askUser ? `; then ${askUser}` : "."}`,
     `- Start an Accord only with \`app_chat_start_accord\`; when you do not have that tool and one is needed, ask @${mainSessionHandle}.`
   ];
 }

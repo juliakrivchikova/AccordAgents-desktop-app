@@ -146,7 +146,7 @@ const ChatTaskMembers = (props: {
   <ul className="chat-task-members" data-testid="chat-task-members">
     {(props.task.members ?? []).map((member) => {
       const live = props.lives.get(memberLiveKey(props.task.id, member.participantId));
-      const status = taskMemberStatus(member, live, props.now);
+      const status = taskMemberStatus(member, live, props.now, props.task.cards);
       const kind = props.kindOf?.(member.participantId);
       const parts = taskStatusParts(status);
       if (member.progress && status.tone !== "wait") parts.push(<span key="progress" className="tabular-nums">{member.progress.done}/{member.progress.total}</span>);
