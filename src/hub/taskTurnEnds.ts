@@ -51,9 +51,9 @@ type TurnMessage = Pick<ChatMessage, "id" | "role" | "participantId" | "status" 
  * not a request's (the User's own message to it, its follow-up, an answer to
  * a card that blocks its task, whichever request that task is). A member
  * with another turn still running in the chat (`messages`) works on: none of
- * its ends count. A request withdrawn, cut for a message delivered now (its
- * member goes on), or ended by the chat's archive (followChats moves those
- * tasks) is none of these.
+ * its ends count. A request withdrawn or taken back before its member took it,
+ * cut for a message delivered now (its member goes on), or ended by the
+ * chat's archive (followChats moves those tasks) is none of these.
  */
 export function taskTurnEnds(previous: TurnMessage | undefined, message: TurnMessage, messages?: readonly TurnMessage[]): TaskTurnEnd[] {
   const ends = [...requestEnds(previous, message, messages), ...replyEnds(previous, message, messages)];

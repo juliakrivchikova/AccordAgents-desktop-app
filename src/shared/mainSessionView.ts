@@ -15,6 +15,7 @@ import {
   APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
 } from "./appMcpToolContracts/toolNames";
 import { taskBlockOf } from "./taskCards";
+import { requestsLeftQueue } from "./waitingMessages";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatProviderKind } from "./types";
 
 /** The ordinary member's role: the sessions view names no role for it. */
@@ -183,7 +184,7 @@ export function sessionsMemberActivity(messages: readonly ChatMessage[], liveRun
     if (!finishedAt.has(message.participantId)) finishedAt.set(message.participantId, message.createdAt);
   }
   const runningSince = new Map<string, string>();
-  for (const [participantId, message] of runningReply) runningSince.set(participantId, sessionsReplyStartedAt(message));
+  for (const [participantId, message] of runningReply) runningSince.set(participantId, turnBeganAt(message));
   return { runningSince, finishedAt, runningReply };
 }
 
@@ -221,6 +222,13 @@ function runningRepliesByMember(
 export function sessionsReplyStartedAt(message: Pick<ChatMessage, "createdAt" | "metadata">): string {
   const started = message.metadata?.turnStartedAt;
   return remoteRunStreamingStartedAt(typeof started === "string" && started ? started : message.createdAt, message.metadata?.remoteRunStatus);
+}
+
+/** When the turn a reply is part of began: a reply to a message its member
+ *  took mid-turn counts its own time (sessionsReplyStartedAt), and the member
+ *  works on since before it. */
+function turnBeganAt(reply: Pick<ChatMessage, "createdAt" | "metadata">): string {
+  return reply.metadata?.turnBeganAt || sessionsReplyStartedAt(reply);
 }
 
 /** An unknown start time cannot claim to be first; on a tie the one earlier
@@ -460,6 +468,12 @@ export function sessionsMemberDetail(parts: {
   return [parts.provider, parts.model, parts.effort, parts.mode, role].map((part) => part?.trim()).filter(Boolean).join(separator);
 }
 
+/** Over what another member asked of the one whose session it is: who asks
+ *  (the User, 2026-12-26). None: the main session. */
+export function sessionsRequestTitle(requester?: { title?: string }): string {
+  return `Message from ${!requester ? "the main session" : requester.title ? `“${requester.title}”` : "another session"}`;
+}
+
 /** The summary heading the delegations inside a reply's "Worked for …". */
 export function sessionsDelegationSummary(count: number): string {
   return `Delegated ${count} ${count === 1 ? "task" : "tasks"}`;
@@ -614,14 +628,28 @@ export function sessionsCompactDuration(ms: number): string {
   return `${Math.floor(minutes / 6) / 10}h`;
 }
 
-/** How long a task took, once it ended: the time its reply worked, else from
- *  when it was given to its last change; none when neither reads. */
+/** How long the turn a finished reply ended worked, with its parts before
+ *  this one (each counts its own time, turnContinues). */
+export function turnWorkedMs({ createdAt, metadata }: Pick<ChatMessage, "createdAt" | "metadata">): number | undefined {
+  const { workedMs, turnBeganAt: began, turnStartedAt } = metadata ?? {};
+  return workedMs === undefined || !began ? workedMs : Date.parse(turnStartedAt ?? createdAt) - Date.parse(began) + workedMs;
+}
+
+/** How long a task took, once it ended: the time its reply worked, with the
+ *  parts of that turn before it (each counts its own time, turnContinues),
+ *  else from when it was given to its last change; none when neither reads. */
 export function sessionsTaskDurationMs(
-  item: Pick<ChatParticipantRequestItem, "replyMessageId" | "createdAt" | "updatedAt">,
+  item: Pick<ChatParticipantRequestItem, "replyMessageId" | "earlierReplyMessageIds" | "createdAt" | "updatedAt">,
   messagesById: ReadonlyMap<string, ChatMessage>
 ): number | undefined {
-  const reply = item.replyMessageId ? messagesById.get(item.replyMessageId) : undefined;
-  const worked = typeof reply?.metadata?.workedMs === "number" && Number.isFinite(reply.metadata.workedMs) ? reply.metadata.workedMs : undefined;
+  const workedMs = (id: string | undefined): number | undefined => {
+    const worked = id ? messagesById.get(id)?.metadata?.workedMs : undefined;
+    return typeof worked === "number" && Number.isFinite(worked) ? worked : undefined;
+  };
+  const last = workedMs(item.replyMessageId);
+  const worked = last === undefined ? undefined : (item.earlierReplyMessageIds ?? [])
+    .filter((id) => messagesById.get(id)?.metadata?.turnContinues)
+    .reduce((sum, id) => sum + (workedMs(id) ?? 0), last);
   const elapsed = item.updatedAt ? Date.parse(item.updatedAt) - Date.parse(item.createdAt) : NaN;
   const duration = worked ?? elapsed;
   return Number.isFinite(duration) && duration >= 0 ? duration : undefined;
@@ -636,14 +664,16 @@ export function sessionsTaskRunningSince(
   // The reply it works on now (never one queued behind it), if made for
   // this task; one from before is an earlier turn the task waits behind.
   const running = runningRepliesByMember(messages, item.targetParticipantId).get(item.targetParticipantId);
-  return running && running.createdAt >= item.createdAt ? sessionsReplyStartedAt(running) : item.createdAt;
+  if (!running || running.createdAt < item.createdAt) return item.createdAt;
+  const began = turnBeganAt(running);
+  return began >= item.createdAt ? began : sessionsReplyStartedAt(running);
 }
 
 /** When a member's reply in progress began, if it is answering now
  *  (sessionsMemberActivity's rule). */
 export function memberRunningSince(participantId: string, messages: readonly ChatMessage[]): string | undefined {
   const running = runningRepliesByMember(messages, participantId).get(participantId);
-  return running ? sessionsReplyStartedAt(running) : undefined;
+  return running ? turnBeganAt(running) : undefined;
 }
 
 export interface SessionsMemberTask {
@@ -652,20 +682,25 @@ export interface SessionsMemberTask {
   item: ChatParticipantRequestItem;
 }
 
-/** Each member's latest task: the newest request item that names it. */
+/** Each member's latest task: the newest request item that names it. One it
+ *  was never given (taken back, withdrawn) says nothing of the member while it
+ *  has another: its row stood "Stopped" after a × on a request that waited. */
 export function latestTaskByMember(messages: readonly ChatMessage[]): Map<string, SessionsMemberTask> {
-  const tasks = new Map<string, SessionsMemberTask>();
+  const given = new Map<string, SessionsMemberTask>();
+  const left = new Map<string, SessionsMemberTask>();
+  const leftQueue = new Map<string, ReadonlySet<string>>();
   for (const message of messages) {
     const batch = message.metadata?.participantRequest;
     if (!batch) continue;
     for (const item of batch.items) {
-      const current = tasks.get(item.targetParticipantId);
-      if (!current || current.item.createdAt <= item.createdAt) {
-        tasks.set(item.targetParticipantId, { messageId: message.id, batch, item });
-      }
+      const id = item.targetParticipantId;
+      if (!leftQueue.has(id)) leftQueue.set(id, requestsLeftQueue(messages, id));
+      const tasks = leftQueue.get(id)!.has(message.id) ? left : given;
+      const current = tasks.get(id);
+      if (!current || current.item.createdAt <= item.createdAt) tasks.set(id, { messageId: message.id, batch, item });
     }
   }
-  return tasks;
+  return new Map([...left, ...given]);
 }
 
 /** The task each member is named by (sessionsMemberTitle), as T3 Code
@@ -762,7 +797,7 @@ export function sessionsMembersWaitingSince(
   const turnStartedAt = new Map<string, string>();
   const turnRunId = new Map<string, string>();
   for (const [participantId, message] of runningRepliesByMember(messages, undefined, liveRunIds)) {
-    turnStartedAt.set(participantId, sessionsReplyStartedAt(message));
+    turnStartedAt.set(participantId, turnBeganAt(message));
     if (typeof message.metadata?.runId === "string") turnRunId.set(participantId, message.metadata.runId);
   }
   // A choice or mention question holds its member once its turn is over: one

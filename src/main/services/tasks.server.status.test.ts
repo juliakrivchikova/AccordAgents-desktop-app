@@ -6,6 +6,7 @@ import { changedBoard } from "../../hub/taskRows";
 import { taskTurnEnds } from "../../hub/taskTurnEnds";
 import { RequestIndex } from "../../shared/taskLive";
 import { APP_TASKS_BOARD_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
+import { PARTICIPANT_REQUEST_TAKEN_BACK } from "./chat/constants";
 import { chatParts } from "./chat/test/chatParts";
 import { CHAT_A, CHAT_B, CHAT_C, drew, main, notices, ok, refused, save, setup, taylor, until } from "./test/tasksServer";
 
@@ -181,6 +182,7 @@ test("which request ends move a task, and why its card says so", () => {
   const message = (...items: ChatParticipantRequestItem[]) => ({ metadata: { participantRequest: { items } } }) as unknown as ChatMessage;
   const ends = (before: ChatParticipantRequestItem, after: ChatParticipantRequestItem) => taskTurnEnds(message(before), message(after)).map((end) => `${end.to}: ${end.note}`);
   assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by User.")), ["paused: Stopped by you"]);
+  assert.deepEqual(ends(item("running"), item("interrupted", PARTICIPANT_REQUEST_TAKEN_BACK)), [], "its member goes on");
   assert.deepEqual(ends(item("running"), item("interrupted", "Request was interrupted before completion.")), ["blocked: Interrupted"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora: Claude AI usage limit reached|1764680400")), ["blocked: Usage limit"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora: You've hit your usage limit. Try again in 2 hours.")), ["blocked: Usage limit · resets in 2 hours"]);

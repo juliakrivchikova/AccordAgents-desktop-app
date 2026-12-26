@@ -325,9 +325,10 @@ test("SESS-13: a compaction leaves one line in its own session, in the words of 
     await eventually(async () => assert.deepEqual(await messagesSay(phone), main));
     await phone.sessions.unfold("I asked a member to test it.");
     await phone.sessions.openTask("Login tests");
-    await eventually(async () => assert.deepEqual(await messagesSay(phone), ["All 42 login tests pass.", "Context compacted", "Context compacted"]));
+    const given = "Message from the main session: Run the login tests";
+    await eventually(async () => assert.deepEqual(await messagesSay(phone), [given, "All 42 login tests pass.", "Context compacted", "Context compacted"]));
     await hub.addMessages("compact", [compacted("t-live", TAYLOR, "completed", 1, "codex-cli")]);
-    await eventually(async () => assert.deepEqual(await phone.sessions.lines(), Array(3).fill("Context compacted")));
+    await eventually(async () => assert.deepEqual(await phone.sessions.lines(), [given, ...Array(3).fill("Context compacted")]));
     await phone.chat.back();
     await eventually(async () => assert.deepEqual(await messagesSay(phone), main));
 

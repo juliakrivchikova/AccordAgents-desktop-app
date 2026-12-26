@@ -52,7 +52,8 @@ export function endQueuedReply(reply: ChatMessage, how: "taken-back" | "stopped"
   if (!reply.metadata?.queuedBehind && !reply.metadata?.turnQueued) return;
   const mark = how === "ended" ? undefined : takenBackMark(reply);
   const { queuedBehind: _queuedBehind, turnQueued: _turnQueued, ...metadata } = reply.metadata;
-  reply.metadata = { ...metadata, ...mark, ...(mark && how === "taken-back" ? { hiddenFromTimeline: true } : {}) };
+  // What went out with a message taken back goes to the member on its own (TurnQueue settleCombined).
+  reply.metadata = { ...metadata, ...mark, ...(mark && how === "taken-back" ? { hiddenFromTimeline: true, combinedRequestMessageIds: undefined } : {}) };
 }
 
 /** The messages this member is not given: taken back from it, or from

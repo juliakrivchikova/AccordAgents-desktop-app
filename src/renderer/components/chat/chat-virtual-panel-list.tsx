@@ -243,22 +243,24 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
         stuckRef.current = false;
         userScrollUntilRef.current = 0;
         cancelPinFrame();
-        const scrollToTarget = (): void => {
+        const scrollToTarget = (align: "center" | "start" = "center"): void => {
           if (
             targetIndex >= 0
             && virtualScrollElRef.current
-            && scrolledFocusNonceRef.current !== focus.nonce
+            && (align === "start" || scrolledFocusNonceRef.current !== focus.nonce)
             && typeof window.requestAnimationFrame === "function"
           ) {
             scrolledFocusNonceRef.current = focus.nonce;
-            virtualizer.scrollToIndex(targetIndex, { align: "center" });
+            virtualizer.scrollToIndex(targetIndex, { align });
           }
         };
         const markTarget = (target: HTMLElement): void => {
           focusedNonceRef.current = focus.nonce;
           cancelFocusWork();
-          scrollToTarget();
-          target.scrollIntoView?.({ block: "center" });
+          // One taller than the panel, a long task, opens at its beginning.
+          const align = target.offsetHeight > body.clientHeight ? "start" : "center";
+          scrollToTarget(align);
+          target.scrollIntoView?.({ block: align });
           lastScrollTopRef.current = body.scrollTop;
           target.classList.add("message-focused");
           focusedElementRef.current = target;

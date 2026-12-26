@@ -9,6 +9,7 @@ const SEND_NOW_WAIT_MS = 100;
  *  anyway, as one whose prompt went, so the message is not held behind it. */
 const PROMPT_SENT_WAIT_MS = 30_000;
 import type { ChatMessage, Conversation } from "../../../../shared/types";
+import { hubTurnOfRun, isHubTurnRunId } from "../../../../shared/hubOps";
 import { readActiveRunIds, withParticipantCompactionsForRunRemoved } from "../../../../shared/chatRunState";
 import { chatParticipants } from "../members/identity";
 import { memberDeliveryWay, type DeliveryWay } from "../members/roleRuntime";
@@ -51,7 +52,8 @@ export class RunCancel {
   async sendNow(runId: string, waitingRunId?: string): Promise<void> {
     const targetRunId = runId.trim();
     if (!targetRunId) return;
-    const waitingRun = waitingRunId?.trim() || undefined;
+    const named = waitingRunId?.trim() || undefined;
+    const waitingRun = named && await this.askedOfItsDevice(named);
     const controllers = this.chat.activeRuns.chatRunControllers.get(targetRunId);
     if (!controllers || controllers.size === 0) {
       void this.cancelStoredRun(targetRunId, { sendNow: true, waitingRunId: waitingRun }).catch((error) => {
@@ -120,6 +122,20 @@ export class RunCancel {
     // A reply is cut only for a message that really waits behind it.
     if (!stillWanted() || !waits()) return;
     this.cutForMessageTakenNow(targetRunId, () => stillWanted() && waits());
+  }
+
+  /** A request waits here even for a member on another device: sent now, it
+   *  leaves the queue here, and Send now is asked of that device once it has
+   *  the request's turn. The run it names the message by there. */
+  private async askedOfItsDevice(waitingRunId: string): Promise<string> {
+    const turn = this.chat.turnQueue.waitsForPlace(waitingRunId) ? this.chat.turnQueue.memberOfRun(waitingRunId) : undefined;
+    const conversation = turn && await this.chat.store.requireChat(turn.conversationId).catch(() => undefined);
+    const member = conversation && chatParticipants(conversation).find((participant) => participant.id === turn?.participantId);
+    if (!turn || !member || this.chat.host.runsHere(member)) return waitingRunId;
+    this.chat.turnQueue.joinRunningTurn(turn.conversationId, turn.participantId, waitingRunId);
+    const serverRunId = hubTurnOfRun(waitingRunId);
+    await this.chat.serverTurns.waitForServerTurn(serverRunId, ({ state }) => state !== "requested", AbortSignal.timeout(this.promptSentWaitMs)).catch(() => undefined);
+    return serverRunId;
   }
 
   /** A steer waits for the original turn to start. Recover a hung start
@@ -345,14 +361,14 @@ export class RunCancel {
     if (!turn) return false;
     // The message Send now was pressed on, by its turn on the server.
     const waitingRow = waitingRunId ? conversation.messages.find((message) => message.role === "participant" && message.metadata?.runId === waitingRunId) : undefined;
-    const waitingTurn = waitingRunId ? this.chat.serverTurns.knownServerTurn(conversation, waitingRunId, waitingRow) : undefined;
+    const waitingTurn = waitingRunId ? this.chat.serverTurns.knownServerTurn(conversation, waitingRunId, waitingRow)?.runId ?? (isHubTurnRunId(waitingRunId) ? waitingRunId : undefined) : undefined;
     const named = { conversationId: conversation.id, runId: turn.runId, messageId: turn.messageId, participantId: turn.participantId };
     if (sendNow) {
       // Send now is a command of its own, never a Stop: the member's device
       // takes the message into its running turn (RunCancel.sendNow there).
       // A server of an older program knows it only as a mark on a Stop
       // (`turn.stop` `sendNow`, which it never took for a Stop either).
-      const waiting = waitingTurn ? { waitingRunId: waitingTurn.runId } : {};
+      const waiting = waitingTurn ? { waitingRunId: waitingTurn } : {};
       // (HubOpsClient asks it so, from its queue, which outlives a restart.)
       await link.enqueue([{ opId: newOpId(), kind: "turn.sendNow", ...named, ...waiting }]);
       void this.deps.debugLogs.write("chat.send-now.server", { conversationId: conversation.id, runId: turn.runId, participantId: turn.participantId });

@@ -243,11 +243,11 @@ export interface ChatMessageMetadata {
    *  made: the machine lets the member's held turns go. */
   memberMoveCancelled?: { participantId: string; runId: string };
   workedMs?: number;
-  /** Not the end of its turn: Claude Code handed the User's next message to
-   *  the step this reply was answering, and the turn went on in that
-   *  message's reply. As in the CLI's transcript, it has no "Worked for" of
-   *  its own and its steps stay open; the turn's "Worked for" is on its last
-   *  part (counted from the turn's start, turnStartedAt). */
+  /** Not the end of its turn: its member took the next message in the middle
+   *  of it, and the turn went on in that message's reply. As in the CLI's
+   *  transcript its steps stay open; each part has a "Worked for" of its own
+   *  (the User, 2026-12-26; a part from before that has none, and its turn's
+   *  last part counts the whole turn). */
   turnContinues?: true;
   /** A reply to a message delivered now (Send now, a request with `deliver:
    *  "now"`): the runs of its member's turn that were running when it was
@@ -284,9 +284,11 @@ export interface ChatMessageMetadata {
    *  own turn: its "Working for …" counts from here, not from when it was
    *  queued (desktop and phone). */
   turnStartedAt?: string;
+  /** When the turn a message joined began, on that message's reply (its own
+   *  clock starts at turnStartedAt): the member's row counts from here. */
+  turnBeganAt?: string;
   /** When its member took the message a queued reply answers: the moment a
-   *  Claude Code member took it mid-turn (its turnStartedAt is then that
-   *  turn's start, earlier), or its own turn began. The reply, and a message
+   *  Claude Code member took it mid-turn, or its own turn began. The reply, and a message
    *  of the User's it answers, stand there in the timeline
    *  (shared/timelineBottom.ts). */
   takenAt?: string;

@@ -43,7 +43,8 @@ function picturesInOrder(message: ChatMessage): ChatImageAttachment[] {
 export function chatFeedPictures(chat: FeedChat, feed: ChatPictureFeed): ChatFeedPicture[] {
   const self = (message: ChatMessage): ChatMessage => message;
   const rows = feedMessages(chat, feed);
-  const ordered = withoutRemovedMessages(orderTimelineBottom(rows, self, (message) => message.createdAt, chat.messages), self, chat.messages);
+  const ordered = withoutRemovedMessages(orderTimelineBottom(rows, self, (message) => message.createdAt, chat.messages,
+    feed.kind === "member" ? feed.participantId : undefined), self, chat.messages);
   const seen = new Set<string>();
   return ordered.flatMap((message) => picturesInOrder(message).flatMap((picture) => {
     if (seen.has(picture.id)) return [];

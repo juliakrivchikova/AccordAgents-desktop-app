@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { participantRequestVisibleRootId } from "../../shared/chatParticipantRequestThreads";
+import { waitingRequests } from "../../shared/waitingMessages";
 import { chatParts } from "./chat/test/chatParts";
 import { chatParticipant, selfCompactingChat, waitFor } from "./chat/test/compactionFixtures";
 import * as fixtures from "./chat/test/permissionFixtures";
@@ -57,6 +58,7 @@ test("three requests queued for a busy member go out in one turn when it frees u
   await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin do the long task" });
   await waitFor(() => adminPrompts(chat).length === 1, 5_000);
   for (const asker of ["asker1", "asker2", "asker3"]) await ask(chat, asked, asker);
+  await waitFor(() => waitingRequests(chat.storage.current.messages, "codex-admin").size === 3, 5_000);
   releaseBusy();
   await waitFor(() => ["asker1", "asker2", "asker3"].every((asker) => chat.prompts.filter((item) => item.participantId === asker).length === 2), 8_000);
   const prompts = adminPrompts(chat);
@@ -578,4 +580,35 @@ test("a request its machine did not take together keeps its place: it runs befor
   await fixtures.memberDeviceAnswers(service, turnRequests()[1], { participant: target, content: "Answered two." });
   await fixtures.waitFor(() => turnRequests().length >= 3, 5_000);
   assert.equal(turnRequests()[2].messageId, requestMessage("three").id, "the request that waited goes first");
+});
+
+test("Send now on one of the requests that wait puts that one into the running turn; the others keep waiting", async () => {
+  let takeIn = () => {};
+  const asked: Record<string, any> = {};
+  const chat = selfCompactingChat({
+    others: ["asker1", "asker2"].map((id) => chatParticipant({ id, handle: id, ...ASKS })),
+    turn: async ({ participantId, actor, service, call, options }) => {
+      if (participantId !== "codex-admin") {
+        if (call === 1) asked[participantId] = await service.requestParticipantsFromTool(actor, { requests: [{ target: "admin", prompt: `Question from ${participantId}` }] });
+        return "Asked.";
+      }
+      if (call === 1) {
+        await new Promise<void>((resolve) => { takeIn = resolve; });
+        return { content: "Half.", turnContinues: true };
+      }
+      (options.steerIntoRunningTurn as ((outcome: "steered") => void) | undefined)?.("steered");
+      takeIn();
+      return "Done.";
+    }
+  });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin do the long task" });
+  await waitFor(() => adminPrompts(chat).length === 1, 5_000);
+  for (const asker of ["asker1", "asker2"]) await ask(chat, asked, asker);
+  await waitFor(() => waitingRequests(chat.storage.current.messages, "codex-admin").size === 2, 5_000);
+  const [running] = chatParts(chat.service).turnQueue.runningTurnRunIds(chat.conversation.id, "codex-admin");
+  await chat.service.sendNow(running!, itemFor(chat, "asker1").waitsAsRunId);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  const questions = adminPrompts(chat).slice(1).map((prompt) => [...prompt.matchAll(/Question from (asker\d)/g)].map((match) => match[1]));
+  assert.deepEqual(questions.map((ids) => ids.at(-1)), ["asker1", "asker2"], "each in a turn of its own");
+  assert.ok(!questions[0]!.includes("asker2"));
 });

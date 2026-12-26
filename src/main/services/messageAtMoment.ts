@@ -20,7 +20,7 @@ const SETTLED_FIELDS = [
   "threadId", "parentMessageId", "chatThreadRootId", "mentions", "skillMentions", "repoFileMentions", "imageAttachments",
   "fileAttachments", "hiddenFromTimeline", "sourceMessageId", "requesterParticipantId", "runId", "turnSegmentId",
   "participantRequestDepth", "participantRequestBatchId", "participantRequestChainRootId", "combinedRequestMessageIds",
-  "nativeCommand", "workedMs", "sessionCut", "importNotice", "turnStartedAt", "takenAt", "appMessageSource", "scriptId",
+  "nativeCommand", "workedMs", "sessionCut", "importNotice", "turnStartedAt", "turnBeganAt", "takenAt", "appMessageSource", "scriptId",
   "scriptName", "artifactEventId", "accordLaunchMessageId", "interimPosts", "processingTranscript", "fileChanges", "openedSites", "activityEvents", "terminalReason",
   "editedAt", "compaction", "memberStop", "accordResolution", "askedParticipantIds", "continuesRunIds", "taskNotice", "crossChat",
   "accordLaunch", "accordLaunchByMainSession", "providerSwitch", "scriptFollowUpOf"
@@ -44,8 +44,9 @@ export function messageSettledBefore(message: Pick<ChatMessage, "role" | "create
     const start = Date.parse(typeof metadata?.turnStartedAt === "string" ? metadata.turnStartedAt : message.createdAt);
     return start + worked < bound;
   }
-  // A member's turn reply whose end was not recorded (a turn that went on in
-  // the next reply, one that failed): when it got its words is unknown.
+  // A member's turn reply whose end was not recorded (one that failed, or
+  // went on in the next reply before such parts recorded theirs): when it got
+  // its words is unknown.
   return !(message.role === "participant" && metadata?.runId !== undefined && metadata.appMessageSource === undefined);
 }
 

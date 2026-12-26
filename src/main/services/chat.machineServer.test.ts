@@ -4,14 +4,16 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { hubTurnRunId, type HubMachineSettings } from "../../shared/hubOps";
+import { hubTurnOfRun, hubTurnRunId, type HubMachineSettings, type HubOp } from "../../shared/hubOps";
+import { waitingRequests } from "../../shared/waitingMessages";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
-import type { ChatImageAttachment, ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
+import type { ChatImageAttachment, ChatMessage, ChatParticipant, ChatParticipantRequestItem, Conversation } from "../../shared/types";
 import { isDeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { TURN_FINISHED_NOTE_SOURCE } from "../../shared/turnFinishedNoteSource";
 import { participantRequestVisibleRootId } from "../../shared/chatParticipantRequestThreads";
 import { ACCORD_CLOSED_SOURCE, accordClosedLaunchId, accordRefusedLines } from "../../shared/accordProgress";
 import { ChatService } from "./chat";
+import { PARTICIPANT_REQUEST_TAKEN_BACK } from "./chat/constants";
 import { chatParts } from "./chat/test/chatParts";
 import { buildChatParticipantStatusMap } from "../../shared/chatRosterStatus";
 import { DeviceIdentityService } from "./deviceIdentity";
@@ -131,6 +133,41 @@ test("a computer member's request to a machine member is answered in the request
   const root = participantRequestVisibleRootId(desktop.messages, request);
   assert.ok(root);
   assert.equal(answer.metadata?.chatThreadRootId, root, "in the request's thread, where its requester's resume reads it");
+});
+
+test("a request that waits on the computer for a busy machine member reads waiting on every device, which take it back or send it now", async (t) => {
+  const asker: ChatParticipant = { ...desk, permissions: remote.permissions }, busy: ChatParticipant = { ...remote, kind: "claude-code" };
+  const h = await linked(t, localChat("chat-w", { metadata: { participants: [asker, busy], participantSessions: [], running: false, warnings: [] } as never }));
+  h.machineControl.hold = true;
+  await h.desktopChat.sendMessage({ conversationId: "chat-w", content: "@drew long job" } as never);
+  const [{ runId, triggerId }] = await until(async () => h.turns, (turns) => turns.length === 1);
+  const ask = async (prompt: string) => {
+    void h.desktopChat.requestParticipantsFromTool({ conversationId: "chat-w", participantId: asker.id, roleConfigId: asker.roleConfigId, roleConfigVersion: 1, capabilities: ["participants.request"],
+      triggerMessageId: triggerId, triggerThreadId: triggerId, snapshotMaxSequence: 0, continuation: false, participantRequestDepth: 0
+    } as never, { requests: [{ target: busy.handle, prompt }], timeoutMs: 20_000, resumeRequester: false });
+    const { messages } = await until(() => h.page("chat-w"), (page) => page.messages.some((message) => message.metadata?.participantRequest?.items[0]?.prompt === prompt && waitingRequests(page.messages, busy.id).has(message.id)));
+    const id = messages.find((message) => message.metadata?.participantRequest?.items[0]?.prompt === prompt)!.id, waits = waitingRequests(messages, busy.id).get(id)!;
+    assert.deepEqual(waits.behind, { runId, messageId: triggerId });
+    return { id, waitsAs: hubTurnOfRun(waits.runId), runId: waits.runId };
+  };
+  const phoneAsks = async (op: object) => assert.equal((await h.desktopHub.writeOps([{ opId: randomBytes(8).toString("hex"), conversationId: "chat-w", participantId: busy.id, ...op } as HubOp])).results[0]!.status, "accepted");
+  const itemOf = (id: string, done: (item: ChatParticipantRequestItem) => boolean) =>
+    until(async () => (await h.page("chat-w")).messages.find((message) => message.id === id)!.metadata!.participantRequest!.items[0]!, done);
+
+  const gone = await ask("Not needed");
+  await phoneAsks({ kind: "turn.stop", runId: gone.waitsAs, messageId: gone.id });
+  await itemOf(gone.id, (item) => item.error === PARTICIPANT_REQUEST_TAKEN_BACK);
+  const now = await ask("Use blue");
+  await phoneAsks({ kind: "turn.sendNow", runId, messageId: triggerId, waitingRunId: now.waitsAs });
+  await until(async () => h.turns, (turns) => turns.length === 2);
+  const own = await ask("Use red");
+  await chatParts(h.desktopChat).runCancel.sendNow(runId, own.runId);
+  await until(async () => h.turns, (turns) => turns.length === 3);
+  assert.deepEqual(h.turns.map((turn) => [turn.device, turn.triggerId, turn.signal?.aborted]), [["machine", triggerId, false], ["machine", now.id, false], ["machine", own.id, false]]);
+  for (const release of h.machineControl.releases) release();
+  for (const { id } of [now, own]) await itemOf(id, (item) => item.status === "answered" && item.waitsAsRunId === undefined);
+  await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+  assert.equal((await h.page("chat-w")).messages.some((message) => /stopped/i.test(message.content)), false, "taken back, nobody was stopped");
 });
 
 test("the machine applies the settings the computer published before it runs a member's turn, including where the chat's project is", async (t) => {

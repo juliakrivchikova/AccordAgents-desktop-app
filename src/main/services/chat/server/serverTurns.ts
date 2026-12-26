@@ -1,6 +1,7 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP, REQUEST_WITHDRAWN } from "../requests/requestAnswers";
-import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
+import { hubTurnOfRun, hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
+import { isRequestTo } from "../../../../shared/waitingMessages";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import type { AgentToolSurface } from "../../../../shared/agentToolSurface";
@@ -104,6 +105,13 @@ export class ServerTurns {
     return undefined;
   }
 
+  /** How a run's turn was stopped where its member runs, or before that
+   *  device took it: with its member, or its message alone (its ×). */
+  stoppedElsewhere(localRunId: string): "member" | "message" | undefined {
+    const turn = this.serverTurnStates.get(hubTurnOfRun(localRunId));
+    return turn?.outcome === "stopped" ? (turn.memberStop ? "member" : "message") : undefined;
+  }
+
   /** The server's turn of a run of this device, once it is asked for there. */
   serverRunIdOfLocalRun(localRunId: string): string | undefined {
     return this.serverRunOfLocal.get(localRunId)?.runId;
@@ -121,6 +129,14 @@ export class ServerTurns {
         if (local && this.remoteRuns.delete(local)) this.forgetServerMapping(local);
       }
     }
+  }
+
+  /** This device's run of a server's turn. A request that waits here for its
+   *  member's turn has no turn on the server yet (it is opened as its place
+   *  comes): other devices name it by the run its item says (waitsAsRunId). */
+  private localRun(serverRunId: string): string {
+    const waiting = serverRunId.slice("turn-".length);
+    return this.localRunOfServer.get(serverRunId) ?? (this.chat.activeRuns.messageWaits(waiting) ? waiting : serverRunId);
   }
 
   private rememberServerTurn(turn: HubTurn): void {
@@ -155,7 +171,13 @@ export class ServerTurns {
     }
     if (turn.state === "claimed" && turn.sendNowRequestedAt && !turn.stopRequestedAt && turn.executorDeviceId === me) {
       const waiting = turn.sendNowWaitingRunId;
-      void this.chat.runCancel.sendNow(this.localRunOfServer.get(turn.runId) ?? turn.runId, waiting ? this.localRunOfServer.get(waiting) ?? waiting : undefined);
+      void this.chat.runCancel.sendNow(this.localRun(turn.runId), waiting ? this.localRun(waiting) : undefined);
+      return;
+    }
+    // Send now, asked on another device, of a request that waits here for a member elsewhere (RunCancel.askedOfItsDevice).
+    if (turn.state === "claimed" && turn.sendNowRequestedAt && turn.sendNowWaitingRunId && !turn.stopRequestedAt) {
+      const waiting = this.localRun(turn.sendNowWaitingRunId);
+      if (this.chat.turnQueue.waitsForPlace(waiting)) void this.chat.runCancel.sendNow(turn.runId, waiting);
       return;
     }
     if (turn.state === "claimed" && turn.editRequest && !turn.stopRequestedAt && turn.executorDeviceId === me) {
@@ -183,6 +205,12 @@ export class ServerTurns {
       return;
     }
     if (turn.state === "stopped" && !turn.executorDeviceId) {
+      // A request taken back on another device while it waits here (localRun).
+      const waiting = this.localRun(turn.runId);
+      if (waiting !== turn.runId && this.chat.activeRuns.messageWaits(waiting)) {
+        this.chat.runCancel.cancelRun(waiting, turn.memberStop ? MEMBER_STOP : undefined);
+        return;
+      }
       this.chat.selfCompactionResumes.noteMemberStopped(turn.conversationId, turn.participantId, Date.parse(turn.finishedAt ?? ""));
       // Stopped before anyone took it: a start waiting here never begins, and
       // the member's own device says so in the chat, once.
@@ -222,6 +250,8 @@ export class ServerTurns {
     const participant = chatParticipants(conversation).find((item) => item.id === turn.participantId);
     const message = conversation.messages.find((item) => item.id === turn.messageId);
     if (!participant || !message || !this.chat.host.runsHere(participant)) return;
+    // Never asked of this device: a request taken back while it waited on the device that asked, which says so itself.
+    if (!turn.request && isRequestTo(message, participant.id)) return;
     if (turnShown(conversation, message, participant, turn.runId)) return;
     await this.noteTurnStoppedBeforeStart(conversation, message, participant);
   }

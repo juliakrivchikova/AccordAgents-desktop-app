@@ -5,11 +5,14 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { hubTurnRunId, type HubChatPage, type HubOp, type HubOpsResponse } from "../../shared/hubOps";
+import { hubTurnOfRun, hubTurnRunId, type HubChatPage, type HubOp, type HubOpsResponse } from "../../shared/hubOps";
 import type { ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
+import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
+import { waitingRequests } from "../../shared/waitingMessages";
 import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
 import { ChatService, REPLIES_REPAIRED_KEY } from "./chat";
+import { PARTICIPANT_REQUEST_TAKEN_BACK } from "./chat/constants";
 import { endAbortedServerTurn } from "./chat/runs/runOwnerRecords";
 import { takenBackMessageIds } from "./chat/turns/takenBackMessages";
 import { chatParts } from "./chat/test/chatParts";
@@ -92,7 +95,7 @@ async function setup(t: test.TestContext) {
       });
     }
     if ((signal as AbortSignal | undefined)?.aborted) throw new Error("Chat run cancelled.");
-    const pending = (options as { existingPendingMessage?: ChatMessage }).existingPendingMessage as ChatMessage;
+    const pending = (options as { existingPendingMessage?: ChatMessage }).existingPendingMessage ?? { id: `reply-${runId}`, role: "participant", createdAt: new Date().toISOString() } as ChatMessage;
     pending.content = `reply to ${(trigger as ChatMessage).content}`;
     pending.status = "done";
     return [pending];
@@ -353,6 +356,45 @@ test("Send now from the phone takes a message waiting for the computer's member 
   h.release();
   const ended = await until(() => h.page("chat-s"), (page) => page.turns.filter((turn) => turn.state === "finished").length === 2);
   assert.equal(ended.turns.find((turn) => turn.runId === hubTurnRunId(firstId, desk.id))?.outcome, "done");
+});
+
+test("a request that waits here for its member's turn, not on the server yet, is taken back and sent now from the phone by the run it waits as", async (t) => {
+  const h = await setup(t);
+  const chat = localChat("chat-r", [{ id: "ask", role: "user", content: "ask taylor", createdAt: "2026-10-28T08:01:00.000Z", status: "done" }]);
+  const asker = { ...desk, id: "22222222-2222-4222-8222-222222222222", handle: "drew", permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) };
+  chat.metadata = { ...chat.metadata, participants: [{ ...desk, kind: "codex-cli" }, asker] } as Conversation["metadata"];
+  await save(h.chat, chat);
+  await h.link.start();
+  await until(async () => (await h.link.status())?.ready ?? false, (ready) => ready);
+  h.hold();
+  await h.chat.sendMessage({ conversationId: "chat-r", content: "@taylor first" } as never);
+  await until(async () => h.turns.length, (count) => count === 1);
+  const asked: Promise<unknown>[] = [];
+  const ask = (prompt: string, wants: number) => {
+    asked.push(h.chat.requestParticipantsFromTool({ conversationId: "chat-r", participantId: asker.id, roleConfigId: asker.roleConfigId, roleConfigVersion: 1, capabilities: ["participants.request"],
+      triggerMessageId: "ask", triggerThreadId: "ask", snapshotMaxSequence: 0, continuation: false, participantRequestDepth: 0
+    } as never, { requests: [{ target: desk.handle, prompt }], timeoutMs: 20_000, resumeRequester: false }));
+    return until(async () => [...waitingRequests((await h.page("chat-r")).messages, desk.id)], (waiting) => waiting.length === wants);
+  };
+  const itemOf = async (messageId: string) => (await h.page("chat-r")).messages.find((message) => message.id === messageId)!.metadata!.participantRequest!.items[0]!;
+  const phoneAsks = async (kind: "turn.stop" | "turn.sendNow", messageId: string, runId: string, more: object = {}) =>
+    assert.equal((await h.phoneWrite({ opId: `op-${kind}-${messageId}`, kind, conversationId: "chat-r", runId: hubTurnOfRun(runId), messageId, participantId: desk.id, ...more } as HubOp)).results[0].status, "accepted");
+
+  const [[gone, waiting]] = await ask("Not needed", 1);
+  await phoneAsks("turn.stop", gone, waiting.runId);
+  await until(() => itemOf(gone), (item) => item.error === PARTICIPANT_REQUEST_TAKEN_BACK);
+  await until(async () => waitingRequests((await h.page("chat-r")).messages, desk.id).size, (count) => count === 0);
+  assert.equal(h.turns[0].signal?.aborted, false, "the running turn is not stopped");
+
+  const [[now, second]] = await ask("Use blue", 1);
+  await phoneAsks("turn.sendNow", second.behind!.messageId!, second.behind!.runId, { waitingRunId: hubTurnOfRun(second.runId) });
+  await until(async () => h.turns.length, (count) => count === 2);
+  assert.deepEqual([h.turns[1].triggerId, typeof h.turns[1].options?.steerIntoRunningTurn, h.turns[0].signal?.aborted], [now, "function", false]);
+  h.release();
+  for (const turn of h.turns) turn.finish?.();
+  await until(() => itemOf(now), (item) => item.status === "answered");
+  await Promise.all(asked);
+  assert.equal(await h.chat.waitForRunsToEnd(10_000), true);
 });
 
 test("a claim stopped before it ran is never left taken: taken back if unsent, finished as stopped if the server gave it", async () => {

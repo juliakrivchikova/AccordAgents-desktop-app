@@ -18,8 +18,6 @@ export function sessions(page, { turnTo, closeLayer }) {
       return { fold, said: fold ? see.words(fold) : said.trim() };
     },
     foldOf: (see, name) => see.all("button[aria-expanded]", see.layer()).find((node) => see.pieces(node)[0] === name),
-    /** The task a member was given, at the start of its session. */
-    givenTask: (see) => see.all("[role=log] button[aria-expanded]", see.front()).find((node) => /^Task\b/.test(see.pieces(node).at(-1))),
     /** One session's line in the sheet: its title, its state in words, how long. */
     agentRows: (see) => {
       const removed = see.foldOf("Removed");
@@ -49,23 +47,20 @@ export function sessions(page, { turnTo, closeLayer }) {
       openTask: (title) => turnTo("inside a chat", () => page.tap((see, name) => see.rows().flatMap((row) => see.workRows(row)).find((row) => row.title === name)?.node, title)),
       /** Opens it by the member's chip in a message. */
       openMember: (words, title) => turnTo("inside a chat", () => page.tap((see, text, name) => see.control(name, see.message(text)), words, title)),
-      /** A member's session, opened: whose model, how it runs and where, what it does now, its task (its first words until `taskOpen`). */
+      /** A member's session, opened: whose model, how it runs and where, what it does now. */
       read: () => page.run((see) => {
         const header = see.one("header", see.front());
         const about = see.one("h1", header).nextElementSibling;
         const state = [...header.children].slice(1).map((node) => see.pieces(node)).flat();
         const stop = see.control("Stop", header);
-        const task = see.givenTask();
-        const taskOpen = task?.getAttribute("aria-expanded") === "true";
         return {
           provider: see.providerIn(about) ?? "", about: see.words(about), status: state.filter((part) => !/^Stop/.test(part)).join(" "), canStop: Boolean(stop && !stop.disabled),
-          task: taskOpen ? see.words(document.getElementById(task.getAttribute("aria-controls"))) : task ? see.pieces(task)[0] : "", taskOpen, empty: see.rows().length ? "" : see.words(see.one("h2", see.front()))
+          empty: see.rows().length ? "" : see.words(see.one("h2", see.front()))
         };
       }),
-      unfoldTask: () => page.tap((see) => see.givenTask()),
       stop: () => page.tap((see) => see.control("Stop", see.one("header", see.front()))),
-      /** Quiet lines of the chat that are nobody's message: a compaction, a script's post. */
-      lines: () => page.run((see) => see.rows().filter((row) => !see.one("article, [role=group], section", row) && !row.contains(see.givenTask())).map((row) => see.words(row))),
+      /** Quiet lines of the chat: a compaction, a script's post, what another member asks of this one. */
+      lines: () => page.run((see) => see.rows().filter((row) => !see.one("article, [role=group], section", row)).map((row) => see.words(row))),
       toggleLine: (words) => page.tap((see, text) => see.one("button", see.message(text)), words)
     },
 

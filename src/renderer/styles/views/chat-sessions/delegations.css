@@ -23,14 +23,20 @@
   cursor: default;
 }
 
-/* A part of a turn the User's next message joined: no "Worked for" of its
-   own; its steps fold into "N steps ›" (the User, 2026-11-27), its tasks stay. */
+/* A part of a turn the next message joined: its own "Worked for", its steps
+   folded into "N steps ›" (the User, 2026-11-27), its tasks stay open. */
 .chat-turn-continues {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0 0 6px;
   min-width: 0;
+}
+
+/* Its last line keeps the distance to the next message any reply does. */
+.chat-turn-continues > .chat-worked-fold:last-child,
+.chat-turn-continues > .chat-worked-fold:last-child > :last-child {
+  margin-bottom: 0;
 }
 
 .chat-delegations {

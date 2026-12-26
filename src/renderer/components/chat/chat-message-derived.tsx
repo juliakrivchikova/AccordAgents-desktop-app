@@ -148,9 +148,9 @@ export function deriveChatMessage(
   const sessionsTurn = props.presentation === "sessions" && !isStreaming && sessionsReplyHasActivity(placedActivityEvents, sessionsFoldView)
     ? <ChatSessionsFinishedTurn view={sessionsFoldView} activityEvents={placedActivityEvents} foldSteps={foldSteps} />
     : undefined;
-  // A part of a turn the User's next message joined (turnContinues): no
-  // "Worked for" of its own, its steps folded into "N steps ›" (the User,
-  // 2026-11-27), and a part with nothing in it is not drawn at all.
+  // A part of a turn the next message joined (turnContinues): its steps are
+  // folded into "N steps ›" (the User, 2026-11-27), and a part with nothing
+  // in it is not drawn at all.
   const continued = message.role === "participant" && message.status === "done" && message.metadata?.turnContinues === true;
   const delivery = messageDelivery(message);
   const sessions = props.presentation === "sessions";

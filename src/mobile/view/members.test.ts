@@ -125,6 +125,15 @@ test("a reply left running from before its member's later turn is not stopped, o
   assert.deepEqual([stops(), stops(queued)], [undefined, ["u6"]]);
 });
 
+test("a Stop takes the requests that wait for the member too, as the computer's does", () => {
+  const later = asks("main", "drew", 6, "running", { id: "later" });
+  const request = later.participantRequest!;
+  const waits: Row = { ...later, participantRequest: { ...request, items: request.items.map((item) => ({ ...item, waitsAsRunId: "run-later" })) } };
+  const drew = (...entries: QueueEntry[]) => sessions([...WORK, waits], entries).find(({ id }) => id === "p-drew")!.stop!;
+  assert.deepEqual(drew().turns.map(({ runId, messageId }) => [runId, messageId]), [["turn-run", "one"], ["turn-run-later", "later"]]);
+  assert.equal(drew(...kept(drew().turns.flatMap((turn) => stopTurn("c", { ...turn, memberStop: true })), "queued")).sent, true);
+});
+
 test("one her message waits for stands among those at work, has a Stop and is not counted", () => {
   const asked: Row = { id: "u", role: "you", content: "Go", status: "done", createdAt: at(39), turns: [{ runId: "run-2", participantId: "p-taylor", state: "requested" }] };
   const rows = sessions([...WORK, asked]);
