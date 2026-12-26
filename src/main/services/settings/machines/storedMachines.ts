@@ -71,7 +71,7 @@ function serverMoveOf(value: unknown): Pick<MachineRecord, "serverMove"> | undef
  *  neither a choice nor a wait for one is dropped (that machine gets
  *  everything); a machine still waiting for its owner's choice gets nothing
  *  until she chose. A switch the choice was made without (Plugins, before
- *  1.11.24-beta.37) is on: the machine got its item then. */
+ *  1.11.24-beta.38) is on: the machine got its item then. */
 export function normalizeMachineSharing(value: unknown): StoredSettings["machineSharing"] {
   if (!isRecord(value)) return undefined;
   const entries = Object.entries(value).flatMap(([id, entry]): Array<[string, NonNullable<StoredSettings["machineSharing"]>[string]]> => {
