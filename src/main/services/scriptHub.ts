@@ -1,4 +1,5 @@
-import type { MachineScriptsOperation } from "../../shared/machineLink";
+import type { MachineScriptMoveOperation, MachineScriptsOperation } from "../../shared/machineLink";
+import { USER_COMPUTER_NAME } from "../../shared/memberSessionMove";
 import {
   SCRIPT_DESKTOP_HOST_ID,
   machineScriptHostPhrase,
@@ -7,7 +8,7 @@ import {
   type ScriptRunRow
 } from "../../shared/scripts";
 import type { MachineScriptHost } from "./machineLink";
-import type { ScriptService } from "./scripts";
+import { handleScriptsOperation, type ScriptService } from "./scripts";
 
 /** What the hub needs from the machine link. */
 export interface ScriptMachinesPort {
@@ -28,6 +29,7 @@ export class ScriptHub {
   private readonly machineCache = new Map<string, ScheduledScriptSummary[]>();
   /** At most one list request per machine at a time; later callers share it. */
   private readonly inflight = new Map<string, Promise<ScheduledScriptSummary[] | undefined>>();
+  private moves?: { destinationOf(item: ScheduledScriptSummary): string | undefined };
 
   constructor(
     private readonly local: ScriptService,
@@ -84,17 +86,84 @@ export class ScriptHub {
    *  none is known yet. */
   async list(refresh?: string[]): Promise<ScheduledScriptSummary[]> {
     const own = await this.local.list();
+    const remote = await Promise.all(this.machineHosts().map((host) => this.onHost(host, refresh)));
+    return this.shown([...own, ...remote.flatMap(({ scripts }) => scripts)]);
+  }
+
+  /** Every script but those on one host, asked afresh, and the names of the
+   *  machines that cannot be read now and never said what they have. */
+  async elsewhere(except: string): Promise<{ scripts: ScheduledScriptSummary[]; unread: string[] }> {
+    const own = except === SCRIPT_DESKTOP_HOST_ID ? [] : await this.local.list();
+    const hosts = this.machineHosts().filter((host) => host.machineId !== except);
+    const remote = await Promise.all(hosts.map((host) => this.onHost(host)));
+    return {
+      scripts: this.shown([...own, ...remote.flatMap(({ scripts }) => scripts)]),
+      unread: hosts.filter((host, index) => remote[index]!.unread).map((host) => host.name)
+    };
+  }
+
+  private machineHosts(): MachineScriptHost[] {
+    return (this.machines()?.scriptHosts() ?? []).filter((host) => host.supported || this.machineCache.has(host.machineId));
+  }
+
+  /** One machine's scripts: as it says now, or as it last said. */
+  private async onHost(host: MachineScriptHost, refresh?: string[]): Promise<{ scripts: ScheduledScriptSummary[]; unread?: true }> {
     const port = this.machines();
-    const hosts = (port?.scriptHosts() ?? []).filter((host) => host.supported || this.machineCache.has(host.machineId));
-    const remote = await Promise.all(hosts.map(async (host) => {
-      const ask = host.connected && host.supported && (!refresh || refresh.includes(host.machineId) || !this.machineCache.has(host.machineId));
-      const fresh = ask && port ? await this.fetchMachine(port, host) : undefined;
-      if (fresh) return fresh;
-      const cached = this.machineCache.get(host.machineId) ?? [];
-      const reachable = host.connected && host.supported && !ask;
-      return cached.map((item) => this.stamp(host, item, reachable));
-    }));
-    return [...own, ...remote.flat()].sort((a, b) => a.name.localeCompare(b.name));
+    const ask = host.connected && host.supported && (!refresh || refresh.includes(host.machineId) || !this.machineCache.has(host.machineId));
+    const fresh = ask && port ? await this.fetchMachine(port, host) : undefined;
+    if (fresh) return { scripts: fresh };
+    const cached = this.machineCache.get(host.machineId);
+    const reachable = host.connected && host.supported && !ask;
+    return { scripts: (cached ?? []).map((item) => this.stamp(host, item, reachable)), ...(cached ? {} : { unread: true }) };
+  }
+
+  /** By name; a script on its way between two hosts once, where it leaves. */
+  private shown(scripts: ScheduledScriptSummary[]): ScheduledScriptSummary[] {
+    const leaving = new Set(scripts.filter((item) => item.moving === "out").map((item) => item.id));
+    return scripts
+      .filter((item) => item.moving !== "in" || !leaving.has(item.id))
+      .map((item) => {
+        const movesTo = this.moves?.destinationOf(item);
+        return movesTo ? { ...item, movesTo } : item;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Who says where a script moves with its member (ScriptMoves). */
+  setMoves(moves: { destinationOf(item: ScheduledScriptSummary): string | undefined }): void {
+    this.moves = moves;
+  }
+
+  /** A host as a sentence names it. */
+  hostPhrase(hostId: string): string {
+    const machineId = this.machineHost(hostId);
+    if (!machineId) return USER_COMPUTER_NAME;
+    const name = this.machines()?.scriptHosts().find((item) => item.machineId === machineId)?.name;
+    return name ? machineScriptHostPhrase(name) : "its machine";
+  }
+
+  /** One step of a move, on the host it is about. */
+  move(hostId: string, operation: MachineScriptMoveOperation): Promise<unknown> {
+    const machineId = this.machineHost(hostId);
+    return machineId ? this.onMachine(machineId, operation) : handleScriptsOperation(this.local, operation);
+  }
+
+  /** One host's scripts as it has them now; throws when it cannot say. */
+  async read(hostId: string): Promise<ScheduledScriptSummary[]> {
+    const machineId = this.machineHost(hostId);
+    if (!machineId) return this.local.list();
+    const host = this.machines()?.scriptHosts().find((item) => item.machineId === machineId);
+    if (!host) throw new Error("That machine is not set up on this computer.");
+    return (await this.onMachine<ScheduledScriptSummary[]>(machineId, { op: "list" })).map((item) => this.stamp(host, item, true));
+  }
+
+  /** Whether a script can move to or from this host now: it is this
+   *  computer, or a connected machine whose program hands them over. */
+  canMove(hostId: string): boolean {
+    const machineId = this.machineHost(hostId);
+    if (!machineId) return true;
+    const host = this.machines()?.scriptHosts().find((item) => item.machineId === machineId);
+    return Boolean(host?.connected && host.movesSupported);
   }
 
   private async onMachine<T>(machineId: string, operation: MachineScriptsOperation): Promise<T> {

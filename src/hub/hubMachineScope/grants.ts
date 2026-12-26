@@ -1,6 +1,6 @@
 import {
   APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_PERMISSIONS_REQUEST_CHANGE_TOOL,
-  APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
+  APP_ROSTER_REQUEST_CHANGE_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
 } from "../../shared/appMcpToolContracts";
 import { isClaudePlanApprovalRequest } from "../../shared/claudePlanApproval";
 import type { HubCard, HubUserApproval } from "../../shared/hubOps";
@@ -140,7 +140,7 @@ export function approvedMessageId(card: HubCard): string | undefined {
 
 /** What of an approved card the server keeps to hold a machine to: member
  *  requests, member changes and mentions as she saw them; a right she
- *  granted a member for the chat; for a tool
+ *  granted a member for the chat; whom a scheduled task may wake; for a tool
  *  permission she allowed for the chat, only which tool (its input, a file's
  *  content say, is not needed); nothing else. */
 export function keptApproval(card: HubCard): HubCard | undefined {
@@ -168,6 +168,15 @@ export function keptApproval(card: HubCard): HubCard | undefined {
   if (typeof target === "string") {
     const { draftOverride: _draft, ...answer } = (card.answer ?? {}) as Record<string, unknown>;
     return { ...card, answer, card: { approval: { ...approval, request: { type: "self_compaction", targetParticipantId: target } as ChatAppToolApproval["request"] } } };
+  }
+  // A scheduled task she approved: which one, and the members it may wake
+  // (machineTaskMayWake); nothing of what it runs.
+  if (approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL) {
+    const { op, permissions, scriptId } = approval.request as { op?: unknown; permissions?: { participantIds?: unknown }; scriptId?: unknown };
+    if (op !== "create" && op !== "update") return undefined;
+    const { draftOverride: _draft, ...answer } = (card.answer ?? {}) as Record<string, unknown>;
+    return { ...card, answer, card: { approval: { ...approval,
+      request: { op, scriptId, permissions: { participantIds: permissions?.participantIds } } as unknown as ChatAppToolApproval["request"] } } };
   }
   if ((card.answer as { scope?: unknown } | undefined)?.scope !== "chat") return undefined;
   // A right she granted for the chat: what it grants, so the machine may

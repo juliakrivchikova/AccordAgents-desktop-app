@@ -2,7 +2,7 @@ import { isMachineCopyAck } from "../../../shared/machineProjectCopy";
 import { randomUUID } from "node:crypto";
 import {
   MACHINE_LINK_PROTOCOL, backgroundTasksFromWire, isMachineLinkEnvelope, MACHINE_ATTACHMENT_PART_BYTES, machineSigningKey,
-  type MachineAttachmentRequestBody, type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
+  type MachineAttachmentRequestBody, type MachineChatScriptsRequestBody, type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
 } from "../../../shared/machineLink";
 import { decodeMachineProgress, type MachineProgressFrame } from "../../../shared/machineProgress";
 import { machinePluginReportsFromWire } from "../../../shared/pluginMirror";
@@ -155,6 +155,9 @@ export class MachineMessages {
       case "machine.environment.state":
         void this.answerEnvironment(connection, body);
         return;
+      case "machine.chat-scripts.request":
+        void this.answerChatScripts(connection, body);
+        return;
       case "machine.plugins.state":
         // Kept with the machine, so Settings → Plugins says where they
         // stand there while it is away too.
@@ -297,6 +300,22 @@ export class MachineMessages {
       await this.send(connection, { ...reply, ok: true, result });
     } catch (error) {
       void this.deps.debugLogs.write("machine-link.environment.refused", { machineId: connection.record.id, name: body.name, message: errorMessage(error) });
+      await this.send(connection, { ...reply, ok: false, error: errorMessage(error) }).catch(() => undefined);
+    }
+  }
+
+  /** A member on the machine works with its chat's scheduled tasks that run
+   *  elsewhere. */
+  private async answerChatScripts(connection: MachineConnection, body: MachineChatScriptsRequestBody): Promise<void> {
+    const reply = { type: "machine.chat-scripts.answer" as const, requestId: body.requestId };
+    try {
+      if (!this.deps.options.chatScripts) throw new Error("This computer cannot reach scheduled tasks elsewhere.");
+      if (typeof body.conversationId !== "string" || !body.operation || typeof body.operation !== "object") throw new Error("The request is not readable.");
+      const result = await this.deps.options.chatScripts(connection.record.id, body.conversationId, body.operation);
+      await this.send(connection, { ...reply, ok: true, result });
+    } catch (error) {
+      void this.deps.debugLogs.write("machine-link.chat-scripts.refused", { machineId: connection.record.id, conversationId: body.conversationId,
+        op: body.operation?.op, message: errorMessage(error) });
       await this.send(connection, { ...reply, ok: false, error: errorMessage(error) }).catch(() => undefined);
     }
   }

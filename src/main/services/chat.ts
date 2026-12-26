@@ -13,7 +13,7 @@ import type { MachineSettingsDocument } from "../../shared/machineLink";
 import type { MemberPlace } from "../../shared/subagentReadiness";
 import type {
   AgentContextUsage, AddChatParticipantRequest, ChatAttachment, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatMessage, ChatParticipant,
-  ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
+  ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
   ChatProviderKind, ChatRosterAvailableOptions, CompactChatParticipantRequest, RestartChatParticipantRequest, Conversation,
   ConversationSummary, ConversationUpdate, ChatPromptSuggestion, ChatPromptSuggestionsUpdate, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, ChatFeedPicture, ListChatAttachmentsRequest, ListChatAttachmentsResult, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, RenameChatConversationRequest,
@@ -43,6 +43,7 @@ import type { ParticipantMoveApplied } from "./chat/members/chatMembers";
 import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
 import type { ServerChat } from "./chat/server/serverChat";
+import type { ChatParticipantActivityAnswer } from "./chat/tools/activityAnswer";
 import type { ChatScriptHost } from "./chat/tools/scheduledTasks";
 import type { ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback } from "./chat/types";
 import type { AccordCollectionOrigin } from "./chat/accord/chatAccord";
@@ -65,6 +66,7 @@ export class ChatService {
   /** Messages to members of other chats, and chats main sessions start. */
   readonly crossChat: ChatModules["crossChat"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
+  /** Members' scheduled tasks. */ readonly scheduledTasks: ChatModules["scheduledTasks"];
   /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"];
 
   constructor(
@@ -81,7 +83,7 @@ export class ChatService {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
     this.crossChat = this.modules.crossChat;
-    this.environmentSaves = this.modules.environmentSaves;
+    this.environmentSaves = this.modules.environmentSaves; this.scheduledTasks = this.modules.scheduledTasks;
     this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches;
   }
 
@@ -502,6 +504,7 @@ export class ChatService {
     conversationId: string;
     scriptId: string;
     scriptName: string;
+    owner?: NonNullable<ChatMessage["metadata"]>["scriptOwner"];
     content: string;
     participantIds: string[];
     followUpOf?: ChatScriptFollowUpLink;
@@ -542,7 +545,7 @@ export class ChatService {
     return this.modules.chatReadTools.describeChatParticipantsForTool(actor);
   }
 
-  describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivitySnapshot> {
+  describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivityAnswer> {
     return this.modules.chatReadTools.describeChatParticipantActivityForTool(actor, rawRequest);
   }
 

@@ -25,7 +25,7 @@ export class Scheduler {
   private claiming = 0;
 
   constructor(
-    private readonly scripts: Pick<ScriptModules, "scriptHost" | "scriptRecords" | "scriptRuns">,
+    private readonly scripts: Pick<ScriptModules, "heldMessages" | "scriptHost" | "scriptRecords" | "scriptRuns">,
     private readonly deps: Pick<ScriptDependencies, "now" | "options" | "tickMs">
   ) {}
 
@@ -163,9 +163,9 @@ export class Scheduler {
 
   /** Keeps the set behind keepsHostAwake in step with a record; a change is
    *  announced, so a machine tells the desktop at once whether it may stop. */
-  noteScheduled(id: string, record: Pick<ScriptRecord, "approvedHash" | "enabled"> | undefined): void {
+  noteScheduled(id: string, record: Pick<ScriptRecord, "approvedHash" | "enabled" | "moving"> | undefined): void {
     const before = this.scheduledIds.has(id);
-    const after = Boolean(record?.approvedHash && record.enabled);
+    const after = Boolean(record?.approvedHash && record.enabled && !record.moving);
     if (after) this.scheduledIds.add(id);
     else this.scheduledIds.delete(id);
     if (before !== after) this.scripts.scriptHost.changed();
@@ -183,8 +183,12 @@ export class Scheduler {
       }
       return undefined;
     }
-    if (!record.enabled) return undefined;
+    if (!record.enabled || record.moving) return undefined;
     if (this.startsHeld || this.closing) return undefined;
+    // Off the pass: a slow chat save never holds the other tasks up.
+    void this.scripts.heldMessages.deliverDue(record).catch((error) => {
+      this.scripts.scriptHost.log("scripts.held.error", { scriptId: id, message: errorMessage(error) });
+    });
     let claimed = false;
     try {
       return await this.takeDueRun(id, record, now, () => {
@@ -223,7 +227,7 @@ export class Scheduler {
       this.scripts.scriptHost.changed();
       return due.nextAt;
     }
-    if (this.scripts.scriptRuns.running.has(id) || this.scripts.scriptRuns.starting.has(id)) {
+    if (this.scripts.scriptRuns.isBusy(id)) {
       await this.scripts.scriptRuns.recordRun(id, { status: "skipped", at: now, messagesSent: 0, detail: "The previous run was still going." });
       this.scripts.scriptHost.changed();
       return due.nextAt;

@@ -368,6 +368,7 @@ export class RequestSettling {
         parentMessageId: request.id,
         chatThreadRootId: participantRequestVisibleRootId(conversation.messages, request),
         sourceMessageId: request.id,
+        fromMemberIds: [followUp.participantId],
         followUpWake: { requestMessageId: followUp.requestMessageId, replyMessageId: followUp.replyMessageId }
       });
       conversation.messages.push(line);

@@ -123,6 +123,16 @@ export interface ChatMessageMetadata {
   /** The line that told the chat's main session a task got to a blocked or
    *  done column (ChatTasks): once per move. */
   taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };
+  /** On a line that woke a requester or the main session: the members whose
+   *  answer, follow-up, card, comment or move of a task it is about. */
+  fromMemberIds?: string[];
+  /** On the main session's reply to such a line: whose message it handles
+   *  ("Handled message from …"). */
+  handledMemberIds?: string[];
+  /** The main session ended a turn the User did not ask for with nothing new
+   *  for her (shared/nothingNew.ts): only "Worked for …" is drawn, nobody is
+   *  notified, and the chat keeps its place in the lists. */
+  nothingNew?: true;
   /** A comment under a task the member works on or follows, or its move to
    *  a blocked or done column (shared/tasks.ts TaskNotice): written into the
    *  member's chat by the User's server alone, with the turn that wakes it. */
@@ -203,10 +213,10 @@ export interface ChatMessageMetadata {
   participantRequestDepth?: number;
   participantRequestBatchId?: string;
   participantRequestChainRootId?: string;
-  /** A reply to requests from other members that waited for the member
-   *  while it was busy and went out with its trigger in one turn: their
-   *  request messages' ids (the trigger's own is sourceMessageId). Each of
-   *  them is answered by this reply. */
+  /** A reply to requests from other members, or to scheduled tasks' posts,
+   *  that waited for the member while it was busy and went out with its
+   *  trigger in one turn: their messages' ids (the trigger's own is
+   *  sourceMessageId). Each of them is answered by this reply. */
   combinedRequestMessageIds?: string[];
   nativeCommand?: {
     name: "goal";
@@ -284,6 +294,14 @@ export interface ChatMessageMetadata {
   /** Set on messages a scheduled script posted. */
   scriptId?: string;
   scriptName?: string;
+  /** On a scheduled task's message: the member that created the task and its
+   *  chat, whose rights and approvals there decide on the server whom a task
+   *  on a machine may wake. */
+  scriptOwner?: { conversationId: string; participantId: string };
+  /** On the computer's line about a scheduled task that moved with its
+   *  member: the task, and the members it wakes. A machine it moved to goes
+   *  on waking them (hubMachineScope machineTaskMayWake). */
+  scriptMoved?: { scriptId: string; participantIds: string[] };
   /** On a scheduled task's message that wakes the member which created the
    *  task while it answered a request: that request. Every reply of a turn
    *  it wakes that member in is a follow-up of it, as a background command's
@@ -410,10 +428,17 @@ export interface ChatPromptContextPointerEntry {
   messageId: string;
   sequence: number;
   createdAt?: string;
+  /** Its place in the server's order, once the server took it: the order the
+   *  chat is read in (sortByServerOrder), which the devices' clocks may not keep. */
+  serverSeq?: number;
   /** The newest post of a reply still being written that the member has
    *  read (pendingReplyPostsForPromptContext), when newer than the message
    *  above: its next turn reads only posts made after it. */
   postsReadThrough?: string;
+  /** Messages before it that a turn left to turns of their own, which waited
+   *  then (messagesOfOwnTurns): one whose turn ended before the member had it
+   *  is given with the next turn. */
+  leftIds?: string[];
   /** When this device wrote the pointer: a member's context that started
    *  over (forgottenAt) keeps only pointers written after it. */
   committedAt?: string;

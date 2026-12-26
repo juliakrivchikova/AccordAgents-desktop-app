@@ -142,6 +142,9 @@ export interface MachineHelloBody {
   unsentWarning?: string;
   /** This runtime hosts scheduled scripts (absent before scripts existed). */
   scriptsSupported?: boolean;
+  /** This runtime hands scheduled tasks over and takes them (moveOut…);
+   *  absent before, when a moved member's tasks wait for its update. */
+  scriptMovesSupported?: boolean;
   /** The maintenance operations this runtime does itself through the
    *  server (shared/machineMaintenance.ts); absent before they existed, when
    *  the computer that set it up maintains it over SSH. */
@@ -382,7 +385,42 @@ export type MachineScriptsOperation =
   | { op: "runNow"; scriptId: string }
   | { op: "delete"; scriptId: string }
   | { op: "releaseHeld"; scriptId: string }
-  | { op: "discardHeld"; scriptId: string };
+  | { op: "discardHeld"; scriptId: string }
+  | MachineScriptMoveOperation;
+
+/** A scheduled task moving to another computer with the member that created
+ *  it, step by step; the desktop leads (src/main/services/scriptMoves.ts).
+ *  Every step may be asked again and then does nothing twice. */
+export type MachineScriptMoveOperation =
+  /** At the source: it starts no more, and its next part is handed over
+   *  (a ScriptMoveOutResult). */
+  | { op: "moveOut"; scriptId: string; moveId: string; part: number }
+  /** At the destination: a part arrives; with the last one the task is
+   *  there, not running yet. */
+  | { op: "moveIn"; scriptId: string; moveId: string; part: number; parts: number; dataBase64: string }
+  /** At the destination: it runs there from now on. */
+  | { op: "moveStart"; scriptId: string; moveId: string }
+  /** At the source: it is gone from there. */
+  | { op: "moveDone"; scriptId: string; moveId: string }
+  /** At either: the source keeps it and runs it again, the destination
+   *  drops what arrived. */
+  | { op: "moveCancel"; scriptId: string; moveId: string };
+
+/** What the source of a move answers: a part of the task, or why there is
+ *  none now (its last run is still going, or it is gone). */
+export type ScriptMoveOutResult =
+  | { state: "part"; part: number; parts: number; dataBase64: string }
+  | { state: "running" }
+  | { state: "gone" };
+
+/** What a member on a machine asks about the scheduled tasks of its chat
+ *  that run elsewhere: on the User's computer or on another machine. */
+export type ChatScriptsElsewhereOperation =
+  | { op: "list" }
+  | { op: "runs"; scriptId: string }
+  | { op: "setEnabled"; scriptId: string; enabled: boolean }
+  | { op: "runNow"; scriptId: string }
+  | { op: "delete"; scriptId: string };
 
 export interface MachineScriptsRequestBody {
   type: "machine.scripts.request";
@@ -407,6 +445,27 @@ export interface MachineScriptsResultBody {
 /** Machine -> desktop: its scheduled scripts changed; ask for the list again. */
 export interface MachineScriptsChangedBody {
   type: "machine.scripts.changed";
+}
+
+/** Machine -> desktop: a member on the machine works with the scheduled
+ *  tasks of its chat that run elsewhere. The desktop, which reaches every
+ *  one of the User's machines, does it for a chat that has a member on that
+ *  machine, and only for that chat's tasks; a change comes after the User's
+ *  card, or without one when she lets the member manage tasks itself. */
+export interface MachineChatScriptsRequestBody {
+  type: "machine.chat-scripts.request";
+  requestId: string;
+  conversationId: string;
+  operation: ChatScriptsElsewhereOperation;
+}
+
+/** Desktop -> machine: the answer to one machine.chat-scripts.request. */
+export interface MachineChatScriptsAnswerBody {
+  type: "machine.chat-scripts.answer";
+  requestId: string;
+  ok: boolean;
+  result?: unknown;
+  error?: string;
 }
 
 /** Machine -> desktop: a member on the machine saves a value into the
@@ -464,6 +523,8 @@ export type MachineLinkMessage =
   | MachineEnvironmentSaveBody
   | MachineEnvironmentStateBody
   | MachineEnvironmentAnswerBody
+  | MachineChatScriptsRequestBody
+  | MachineChatScriptsAnswerBody
   | MachinePluginsStateBody
   | MachineMaintenanceRequestBody
   | MachineMaintenanceProgressBody
@@ -497,6 +558,8 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.environment.save": true,
   "machine.environment.state": true,
   "machine.environment.answer": true,
+  "machine.chat-scripts.request": true,
+  "machine.chat-scripts.answer": true,
   "machine.plugins.state": true,
   "machine.maintenance.request": true,
   "machine.maintenance.progress": true,

@@ -161,8 +161,11 @@ export function servedRequestId(conversation: Pick<Conversation, "messages">, tr
  *  (ScriptRecord.createdForRequestMessageId), or to the member's own reply
  *  to it, whose background work its CLI went on with. None through a line
  *  that woke a requester with a follow-up, a request asked of the member
- *  (servedRequestId reads those), another member's reply or task. */
-function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
+ *  (servedRequestId reads those), another member's reply or task. Of posts
+ *  that reached the member together (TurnQueue otherPosts), the first that
+ *  has such a request, the turn's own first; `reply`: the turn's, when the
+ *  chat may not have it yet. */
+function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string, reply?: ChatMessage): string | undefined {
   // Each round of asking and being resumed adds two lines to the walk.
   const seen = new Set<string>();
   let message = trigger;
@@ -170,7 +173,8 @@ function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: C
     seen.add(message.id);
     const metadata = message.metadata;
     if (message.role === "script") {
-      return metadata?.scriptFollowUpOf?.participantId === participantId ? metadata.scriptFollowUpOf.requestMessageId : undefined;
+      return [message, ...postsTakenAlong(conversation, message, participantId, reply)].map((post) => post.metadata?.scriptFollowUpOf)
+        .find((link) => link?.participantId === participantId)?.requestMessageId;
     }
     if (metadata?.participantRequest) {
       // A request it made: on to the start of the turn that made it.
@@ -184,6 +188,14 @@ function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: C
     message = messageById(conversation, metadata?.sourceMessageId);
   }
   return undefined;
+}
+
+/** The posts a member took in one turn with `post`, as that turn's reply names them. */
+function postsTakenAlong(conversation: Pick<Conversation, "messages">, post: ChatMessage, participantId: string, reply?: ChatMessage): ChatMessage[] {
+  const turn = [...(reply ? [reply] : []), ...conversation.messages].find((message) =>
+    message.role === "participant" && message.participantId === participantId && message.metadata?.sourceMessageId === post.id && message.metadata.combinedRequestMessageIds?.length);
+  const taken = new Set(turn?.metadata?.combinedRequestMessageIds);
+  return taken.size > 0 ? conversation.messages.filter((message) => taken.has(message.id)) : [];
 }
 
 /** How far back requestAddedTo looks: some thirty rounds of asking. */
@@ -311,7 +323,7 @@ export function requestAnswerNotContinued(conversation: Conversation, reply: Cha
  *  to resume it (the turn that resumes is marked). `conversation` is the
  *  chat as saved now. */
 export function addedAnswerFor(conversation: Pick<Conversation, "messages">, participantId: string, trigger: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
-  const requestMessageId = requestAddedTo(conversation, trigger, participantId);
+  const requestMessageId = requestAddedTo(conversation, trigger, participantId, reply);
   const metadata = reply.metadata;
   if (!requestMessageId || reply.status !== "done" || metadata?.turnContinues || metadata?.terminalReason) return undefined;
   if (metadata?.selfCompaction && metadata.selfCompaction.state !== "ended") return undefined;

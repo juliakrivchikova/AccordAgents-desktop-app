@@ -3,6 +3,8 @@ import type {
   ChatProcessingTranscript, Conversation, ParticipantConfig
 } from "../../../../shared/types";
 import { liveRunPositions } from "./liveRunPositions";
+import { MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
+import { withoutNothingNewYet } from "../../../../shared/nothingNew";
 import { withOpenedSite } from "../../../../shared/openedSites";
 import { applyPlanOp, planSteps, type PlanStep } from "../../../../shared/taskPlan";
 import type { CliAgentOutputEvent } from "../../cliAgents";
@@ -12,6 +14,7 @@ import { chatSkillMentions } from "../choices/mentions";
 import { chatParticipants } from "../members/identity";
 import { isKnownRoleRuntime } from "../members/roleRuntime";
 import { recordLastMessageByParticipant, upsertCompletedMessage } from "../store/lastMessages";
+import { removePendingBubble } from "../store/mergeStoredChat";
 import { appendTurnFinishedNote } from "../store/messages";
 import { hasSelectedSkillFinalStatus } from "./promptSections";
 import {
@@ -164,6 +167,15 @@ export class PendingReplies {
     });
   }
 
+  /** The bubble that showed a message waiting for the member goes: another turn took the message in (TurnQueue.takeInto). */
+  async dropWaitingBubble(conversation: Conversation, pendingMessageId: string): Promise<void> {
+    await this.chat.store.withChatMutation(conversation, async () => {
+      if (!removePendingBubble(conversation, pendingMessageId)) return;
+      conversation.updatedAt = new Date().toISOString();
+      this.chat.store.queueSnapshot(conversation);
+    });
+  }
+
   async finalizePendingParticipantMessage(
     conversation: Conversation,
     participant: ChatParticipant,
@@ -304,7 +316,10 @@ export class PendingReplies {
   } {
     const participantLabel = `@${participant.handle}`;
     let finished = false;
+    // What its CLI wrote so far, and that as it is shown (nothingNew.ts).
+    let written = "";
     let cumulative = "";
+    const shown = participant.roleConfigId === MAIN_SESSION_ROLE_ID ? withoutNothingNewYet : (text: string): string => text;
     let activity: ChatActivityAccumulator = {
       events: [],
       sequence: 0,
@@ -401,7 +416,8 @@ export class PendingReplies {
         if (!event.text.trim()) return;
       }
       if (event.kind === "text") {
-        const next = event.cumulative ?? cumulative + event.text;
+        written = event.cumulative ?? written + event.text;
+        const next = shown(written);
         if (next === cumulative) {
           return;
         }
@@ -426,6 +442,7 @@ export class PendingReplies {
       if (finished) {
         return;
       }
+      written = "";
       cumulative = "";
       activity = {
         events: [],

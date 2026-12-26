@@ -6,7 +6,7 @@ import { useNav, usePhone } from "../app/nav";
 import type { Place } from "../app/places";
 import { useStore } from "../data/store";
 import { ProviderMark } from "../kit/marks";
-import { memberNamed } from "../view/sessions";
+import { memberNamed, type LinkedMember } from "../view/sessions";
 import { CodeBlock, TableFrame } from "./message-code";
 
 const INLINE = { emphasis: true, keepsAddresses: true };
@@ -99,10 +99,11 @@ const ChatLink = ({ to, label, chatId }: { to: string; label: string; chatId: st
 /** Where a main session leads the chat a member is its task and opens its session; elsewhere its handle. */
 const Mention = ({ handle, chatId }: { handle: string; chatId: string }): JSX.Element => {
   const member = useStore(usePhone().sessions, (sessions) => sessions && memberNamed(sessions, handle));
-  if (!member) return <span className="font-medium">@{handle}</span>;
-  return (
-    <Way to={{ kind: "session", chatId, memberId: member.id, messageId: member.messageId }} start={member.kind && <ProviderMark provider={member.kind} size={16} />}>
-      {member.title}
-    </Way>
-  );
+  return member ? <MemberWay member={member} chatId={chatId} /> : <span className="font-medium">@{handle}</span>;
 };
+
+export const MemberWay = ({ member, chatId }: { member: LinkedMember; chatId: string }): JSX.Element => (
+  <Way to={{ kind: "session", chatId, memberId: member.id, messageId: member.messageId }} start={member.kind && <ProviderMark provider={member.kind} size={16} />}>
+    {member.title}
+  </Way>
+);

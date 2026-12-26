@@ -237,7 +237,6 @@
 }
 
 .scripts-settings-status.is-waiting-for-keys,
-.scripts-settings-status.is-holding-messages,
 .scripts-settings-status.is-needs-approval {
   border-color: var(--app-status-warning-border);
   background: var(--app-status-warning-bg);

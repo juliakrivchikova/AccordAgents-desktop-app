@@ -238,6 +238,8 @@ test("what a scheduled task keeps: the request its member works for in the turn 
   assert.deepEqual(addedAnswerFor(conversation, member, wake, reply()), { requestMessageId: "task", state: "follow-up" });
   assert.deepEqual(addedAnswerFor(conversation, member, goOn, reply()), { requestMessageId: "task", state: "follow-up" }, "the turn it goes on in after its own compaction");
   assert.equal(addedAnswerFor(conversation, member, plain, reply()), undefined);
+  // The plain task's message and the linked one reached the member in one turn: its reply adds to the answer too.
+  assert.deepEqual(addedAnswerFor(conversation, member, plain, reply({ sourceMessageId: "plain", combinedRequestMessageIds: ["wake"] })), { requestMessageId: "task", state: "follow-up" });
   assert.equal(addedAnswerFor(conversation, "someone-else", wake, reply()), undefined);
   assert.equal(addedAnswerFor(conversation, member, wake, reply({}, "error")), undefined);
   assert.equal(addedAnswerFor(conversation, member, wake, reply({ terminalReason: "user-stopped" })), undefined);

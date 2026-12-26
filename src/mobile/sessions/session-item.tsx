@@ -13,7 +13,7 @@ import { ProviderMark } from "../kit/marks";
 import type { Chat } from "../protocol/chats";
 import type { SessionItem, WorkRow } from "../view/session-items";
 import { clockOf } from "../view/time";
-import { TurnHead } from "./turn-head";
+import { HandledFrom, TurnHead } from "./turn-head";
 import { WorkRows } from "./work-rows";
 
 /** Which folds stand open is kept above the rows: a turn is another row once it has ended, and one scrolled away comes back as she left it. */
@@ -26,7 +26,7 @@ const Tasks = ({ rows, chat }: { rows: readonly WorkRow[]; chat: Chat }): JSX.El
 
 type ItemOf<K extends SessionItem["is"]> = Extract<SessionItem, { is: K }>;
 
-const Turn = ({ item: { id, row, head, tasks, replied, by }, chat }: { item: ItemOf<"turn">; chat: Chat }): JSX.Element => {
+const Turn = ({ item: { id, row, head, handled, tasks, replied, by }, chat }: { item: ItemOf<"turn">; chat: Chat }): JSX.Element => {
   const fold = useFold(`${id} tasks`);
   const isFolded = tasks !== undefined && head?.is === "worked";
   // Its line has the time and Copy also when there is no more to say. A turn that went on has them where it ended.
@@ -44,6 +44,7 @@ const Turn = ({ item: { id, row, head, tasks, replied, by }, chat }: { item: Ite
             {head && <TurnHead head={head} fold={isFolded ? fold : undefined} />}
           </>
         )}
+        handled={handled && <HandledFrom members={handled} isRunning={row.status === "pending"} chatId={chat.id} />}
         tasks={tasks && (!isFolded || fold.open) && <Tasks rows={tasks} chat={chat} />}
       />
       <CardRow row={row} chat={chat} />

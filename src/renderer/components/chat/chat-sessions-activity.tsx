@@ -8,6 +8,7 @@ import { chatSegmentHasVisibleText, type ChatProcessingTranscriptView } from "..
 import type { TaskPlanStep } from "../../../shared/tasks";
 import type { ChatAgentActivityEvent, ChatImageAttachment, ChatInterimPost } from "../../../shared/types";
 import { ChatSessionsActivityRows, ChatSessionsRunFold } from "./chat-activity-rows";
+import { ChatHandledFrom } from "./chat-handled-from";
 import { ChatInterimPostBlock } from "./chat-interim-posts";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import { ChatPlanCard } from "./chat-plan-card";
@@ -117,6 +118,8 @@ export function statusShownAsLine(status: string | undefined): boolean {
 
 export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(props: {
   since?: string;
+  /** The members whose message this turn handles. */
+  handledMemberIds?: readonly string[];
   content?: string;
   activityEvents?: ChatAgentActivityEvent[];
   /** Where a run on a machine stands ("Preparing the workspace"), shown as
@@ -141,6 +144,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   return (
     <div className="chat-sessions-running" data-testid="chat-sessions-running" aria-live="polite">
       {props.since && <ChatSessionsWorkingHeader since={props.since} waitingForUser={props.waitingForUser} />}
+      {props.since && props.handledMemberIds && <ChatHandledFrom memberIds={props.handledMemberIds} isRunning />}
       {props.plan && props.plan.length > 0 && <ChatPlanCard plan={props.plan} live />}
       <div className="chat-sessions-activity">
         {props.machineWait

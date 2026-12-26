@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { ChatAgentPermissions, ChatAppToolApproval, ChatMessage, ChatParticipant, ChatScriptFollowUpLink, Conversation } from "../../../../shared/types";
 import { managesScheduledTasksItself, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { APP_SCRIPTS_LIST_TOOL, APP_SCRIPTS_READ_RUNS_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
-import type { ChatScriptChangeRequest, ScriptRunRow } from "../../../../shared/scripts";
+import { scheduleWithoutAskingOn } from "../../../../shared/newChatDefaults";
+import { SCRIPT_DESKTOP_HOST_ID, type ChatScriptChangeRequest, type ScriptRunRow } from "../../../../shared/scripts";
 import type { ProposeScriptChangeInput, ProposeScriptChangeResult, ScriptChatInfo } from "../../scripts";
 import {
   cancelWaitingScriptCards, chatAppToolApprovals, newAppToolApproval, scriptChangeKind, upsertAppToolApproval
@@ -14,32 +15,53 @@ import { emitChatRunFailure } from "../turns/replyMessages";
 import type { ChatAppMcpActor, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
+import { withScriptFilesRead } from "./scriptFiles";
 
 /** The scheduled-scripts service on this host, as the chat side uses it. */
 export interface ChatScriptHost {
   proposeChange(input: ProposeScriptChangeInput): Promise<ProposeScriptChangeResult>;
   attachApproval(scriptId: string, approvalId: string, revisionId: string | undefined): Promise<void>;
-  assertApprovable(request: ChatScriptChangeRequest): Promise<void>;
-  applyApproved(request: ChatScriptChangeRequest): Promise<string>;
+  assertApprovable(request: ChatScriptChangeRequest, conversationId: string): Promise<void>;
+  applyApproved(request: ChatScriptChangeRequest, conversationId: string): Promise<string>;
   rejectPending(request: ChatScriptChangeRequest): Promise<void>;
   /** A waiting change replaced by a newer card or change: its proposed
    *  version is dropped. */
   dropReplacedProposal(request: ChatScriptChangeRequest): Promise<void>;
   /** Switches a task on or off as it is, without a proposal (an unrecorded
    *  switch put back). */
-  setEnabled(id: string, enabled: boolean): Promise<void>;
-  /** Scripts of this chat only. */
-  listForAgent(conversationId: string): Promise<Array<Record<string, unknown>>>;
-  /** Refuses a script of another chat when conversationId is given. */
-  runs(id: string, conversationId?: string, limit?: number): Promise<ScriptRunRow[]>;
+  setEnabled(id: string, enabled: boolean, conversationId: string): Promise<void>;
+  /** This chat's tasks, on every computer of the User's; the note says what
+   *  could not be read now. */
+  listForAgent(conversationId: string): Promise<{ scripts: Array<Record<string, unknown>>; note?: string }>;
+  /** Refuses a task of another chat. */
+  runs(id: string, conversationId: string, limit?: number): Promise<ScriptRunRow[]>;
+  /** Whether a task of this chat is switched on now; undefined when unknown. */
+  isOn(id: string, conversationId: string): Promise<boolean | undefined>;
 }
+
+/** The desktop: takes a member's tasks after it when it moves (ScriptMoves). */
+interface ChatScriptMoves {
+  memberMoved(conversationId: string, participantId: string, from: string): Promise<void>;
+  noteApproved(request: ChatScriptChangeRequest): Promise<void>;
+}
+
+/** How long the chat's line about a moved task may take to reach the server
+ *  before the move waits for its next try. */
+const TOLD_WAIT_MS = 20_000;
+
+/** The computer a member's tasks run on; undefined while the machine of a
+ *  Cloud member is not known yet. */
+const scriptHostOf = (member: Pick<ChatParticipant, "cloudRun" | "homeMachineId">): string | undefined =>
+  member.homeMachineId || (member.cloudRun ? undefined : SCRIPT_DESKTOP_HOST_ID);
 
 /** Members' scheduled tasks: created from a turn, and their messages in the chat. */
 export class ScheduledTasks {
   scriptHost?: ChatScriptHost;
+  /** Set on the desktop only: a machine moves nobody. */
+  moves?: ChatScriptMoves;
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "host" | "participantBatch" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "host" | "participantBatch" | "serverLink" | "store">,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "settings" | "storage">
   ) {}
 
@@ -62,7 +84,7 @@ export class ScheduledTasks {
     }
     this.chat.host.assertOwnsParticipant(requester);
     if (toolName === APP_SCRIPTS_LIST_TOOL) {
-      return { ok: true, scripts: await host.listForAgent(conversation.id) };
+      return { ok: true, ...await host.listForAgent(conversation.id) };
     }
     if (toolName === APP_SCRIPTS_READ_RUNS_TOOL) {
       const request = (rawRequest ?? {}) as { scriptId?: unknown; limit?: unknown };
@@ -79,7 +101,7 @@ export class ScheduledTasks {
       requesterParticipantId: requester.id,
       requesterLabel: `@${requester.handle}`,
       ...(servesRequestMessageId ? { servesRequestMessageId } : {}),
-      request: rawRequest
+      request: await withScriptFilesRead(rawRequest, conversation.repoPath)
     });
     if (proposal.kind === "ran") {
       return { ok: true, status: "started", scriptId: proposal.scriptId, summary: `Started "${proposal.name}" once.` };
@@ -153,7 +175,7 @@ export class ScheduledTasks {
   /** Settings → General → New chats → Manage scheduled tasks without asking,
    *  as it is now (a machine: as the computer that set it up published it). */
   private async scheduledTasksWithoutAskingOn(): Promise<boolean> {
-    return (await this.deps.settings.getPublicSettings()).newChatDefaults?.scheduleWithoutAsking === true;
+    return scheduleWithoutAskingOn((await this.deps.settings.getPublicSettings()).newChatDefaults);
   }
 
   private async applyScheduledTaskChangeWithoutCard(
@@ -163,10 +185,10 @@ export class ScheduledTasks {
     request: ChatScriptChangeRequest
   ): Promise<Record<string, unknown>> {
     // A switch the chat cannot record goes back as it was.
-    const wasOn = request.op === "enable" || request.op === "disable" ? await scheduledTaskOn(host, conversation.id, request.scriptId) : undefined;
+    const wasOn = request.op === "enable" || request.op === "disable" ? await host.isOn(request.scriptId, conversation.id) : undefined;
     let summary: string;
     try {
-      summary = await host.applyApproved(request);
+      summary = await host.applyApproved(request, conversation.id);
     } catch (error) {
       // Nothing was changed: the proposal is dropped as a declined card
       // drops it.
@@ -196,7 +218,7 @@ export class ScheduledTasks {
       // Never a task that runs with nothing in the chat about it, and never
       // a member told only that it failed when it was done: what can be
       // undone is, and the member learns where the task stands.
-      const where = await undoUnrecordedScheduledTaskChange(host, request, wasOn);
+      const where = await undoUnrecordedScheduledTaskChange(host, conversation.id, request, wasOn);
       throw new Error(`The chat could not record this change (${error instanceof Error ? error.message : String(error)}); ${where}`);
     }
     await this.dropReplacedProposals(host, conversation.id, replaced);
@@ -243,9 +265,42 @@ export class ScheduledTasks {
       participants: chatParticipants(conversation).map((participant) => ({
         id: participant.id,
         handle: participant.handle,
+        ...(participant.homeMachineId ? { homeMachineId: participant.homeMachineId } : {}),
         runsHere: this.chat.host.ownsParticipant(participant)
       }))
     };
+  }
+
+  // --- a member that moves --------------------------------------------------
+
+  /** A member as its tasks' move sees it now; undefined when it is gone. */
+  async movingMember(conversationId: string, participantId: string): Promise<{ home?: string; createsWithoutCard: boolean } | undefined> {
+    const conversation = await this.deps.storage.getConversation(conversationId);
+    const member = conversation?.kind === "chat" ? chatParticipants(conversation).find((item) => item.id === participantId) : undefined;
+    if (!conversation || !member) return undefined;
+    return { home: scriptHostOf(member), createsWithoutCard: await this.managesScheduledTasksWithoutCard(conversation, member) };
+  }
+
+  /** The member was saved somewhere else than it was. */
+  noteMemberPlace(conversationId: string, before: ChatParticipant, after: ChatParticipant): void {
+    const from = scriptHostOf(before);
+    if (from && from !== scriptHostOf(after)) void this.moves?.memberMoved(conversationId, after.id, from);
+  }
+
+  /** The chat's line about a task that moved, written once; returns when the
+   *  User's server has it (or there is no server to have it). */
+  async tellTaskMoved(conversationId: string, line: { id: string; text: string; scriptId: string; participantIds: string[] }): Promise<void> {
+    const conversation = await this.chat.store.requireChat(conversationId);
+    if (!conversation.messages.some((message) => message.id === line.id)) {
+      await this.chat.store.saveChatChange(conversation, () => {
+        const message = createChatMessage("system", line.text, undefined, { threadId: "system" });
+        message.id = line.id;
+        message.metadata = { ...message.metadata, scriptMoved: { scriptId: line.scriptId, participantIds: line.participantIds } };
+        conversation.messages.push(message);
+      });
+    }
+    const accepted = await this.chat.serverLink.current?.messageAccepted(conversationId, line.id, AbortSignal.timeout(TOLD_WAIT_MS));
+    if (accepted?.status === "rejected") throw new Error(accepted.reason);
   }
 
   /** A scheduled script posts into a chat: the message is authored by the
@@ -256,6 +311,7 @@ export class ScheduledTasks {
     conversationId: string;
     scriptId: string;
     scriptName: string;
+    owner?: NonNullable<ChatMessage["metadata"]>["scriptOwner"];
     content: string;
     participantIds: string[];
     followUpOf?: ChatScriptFollowUpLink;
@@ -281,7 +337,8 @@ export class ScheduledTasks {
         const message = createChatMessage("script", input.content, undefined, {
           appMessageSource: "script",
           scriptId: input.scriptId,
-          scriptName: input.scriptName
+          scriptName: input.scriptName,
+          ...(input.owner ? { scriptOwner: input.owner } : {})
         });
         message.participantLabel = input.scriptName;
         // Each wake-up starts its own thread, so one alert burst and the
@@ -320,23 +377,20 @@ export class ScheduledTasks {
       { targetRunIds }
     ).catch((error) => {
       emitChatRunFailure(batchRunId, input.progress, error);
+    }).finally(async () => {
+      // A member that could not be started is said, never left out silently.
+      if (warnings.length > 0) await this.chat.store.appendConversationWarnings(ingest.conversation, warnings).catch(() => undefined);
     });
     return { messageId: ingest.message.id, runIds: [...targetRunIds.values()] };
   }
 }
 
 
-/** Whether a task of this chat is switched on now; undefined when unknown. */
-async function scheduledTaskOn(host: ChatScriptHost, conversationId: string, scriptId: string): Promise<boolean | undefined> {
-  const task = (await host.listForAgent(conversationId).catch(() => [])).find((item) => item.scriptId === scriptId);
-  return typeof task?.enabled === "boolean" ? task.enabled : undefined;
-}
-
 /** A change made without a card that the chat could not record: undone as
  *  far as it can be (a new task removed, a changed one switched off, a
  *  switch put back as it was; a deletion stays), and where the task stands
  *  now, for the member. */
-async function undoUnrecordedScheduledTaskChange(host: ChatScriptHost, request: ChatScriptChangeRequest, wasOn: boolean | undefined): Promise<string> {
+async function undoUnrecordedScheduledTaskChange(host: ChatScriptHost, conversationId: string, request: ChatScriptChangeRequest, wasOn: boolean | undefined): Promise<string> {
   try {
     switch (request.op) {
       case "create":
@@ -347,11 +401,11 @@ async function undoUnrecordedScheduledTaskChange(host: ChatScriptHost, request: 
         return "its new version is installed but switched off.";
       case "enable":
         if (wasOn === true) return "it was on already and stays on.";
-        await host.setEnabled(request.scriptId, false);
+        await host.setEnabled(request.scriptId, false, conversationId);
         return "it was switched off again.";
       case "disable":
         if (wasOn !== true) return "it stays switched off.";
-        await host.setEnabled(request.scriptId, true);
+        await host.setEnabled(request.scriptId, true, conversationId);
         return "it was switched on again.";
       case "delete":
         return "the task was deleted anyway.";

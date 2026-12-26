@@ -17,7 +17,7 @@ import { requesterReplyText } from "./delegationGroups";
 import { answerThroughJoinedTurn, continuesTurn, settleJoinedTurnItem } from "./joinedTurns";
 import { chatParticipants, participantForRun } from "../members/identity";
 import { memberDeliveryWay } from "../members/roleRuntime";
-import { CombinedTurnStopped } from "../turns/turnQueue";
+import { CombinedTurnStopped } from "../turns/heldTurn";
 import {
   awaitParticipantRequestRunner, formatParticipantRequestMessage, isOpenParticipantRequestStatus, normalizeParticipantRequest,
   participantRequestBatchForTool, participantRequestFailedToolResult, participantRequestLimitError, participantRequestSummary,
@@ -380,6 +380,8 @@ export class ParticipantRequests {
         throw new Error("A member cannot request itself.");
       }
       if (targets.has(target.id)) {
+        // Said, never dropped: the member would get only the first.
+        if (source === "mcp") throw new Error(`Two requests to @${target.handle} in one call: put them in one prompt, or ask in two calls.`);
         continue;
       }
       targets.set(target.id, target);

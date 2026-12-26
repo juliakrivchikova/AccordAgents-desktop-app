@@ -28,6 +28,10 @@ import type { ChatDependencies } from "../dependencies";
  *  member's last bubble before it is sent anyway. */
 const DEFERRED_SERVER_FINISH_MS = 10_000;
 
+/** How long a turn asked of a member here waits for the ones asked before it
+ *  to take their place in the member's queue. */
+const EARLIER_TURNS_PLACED_MS = 5_000;
+
 /** Members' turns the server asks for, and their ends told to it. */
 export class ServerTurns {
   /** This machine knows which turns wait for it on the server (resumeServerTurns). */
@@ -59,6 +63,9 @@ export class ServerTurns {
   readonly serverTurnStates = new Map<string, HubTurn>();
   /** Turns the feed asked this device to run, while they are being started. */
   private readonly pendingServerTurns = new Map<string, AbortController>();
+  /** By member: when every turn asked of it here so far has its place in its
+   *  queue, needs none, or was waited for EARLIER_TURNS_PLACED_MS. */
+  private readonly turnsPlaced = new Map<string, Promise<void>>();
 
   constructor(
     private readonly chat: Pick<
@@ -236,17 +243,39 @@ export class ServerTurns {
     // turn starts (startServerTurnNow).
     const releaseMemberClaim = this.chat.members.claimMemberWork(turn.conversationId, [turn.participantId]);
     let started = false;
+    // The server's order is the order they were sent: a later one never takes its place first.
+    const member = `${turn.conversationId}:${turn.participantId}`;
+    const earlier = this.turnsPlaced.get(member) ?? Promise.resolve();
+    let placed!: () => void;
+    const own = new Promise<void>((resolve) => { placed = resolve; });
+    const last = earlier.then(() => Promise.race([own, new Promise<void>((resolve) => { setTimeout(resolve, EARLIER_TURNS_PLACED_MS).unref?.(); })]));
+    this.turnsPlaced.set(member, last);
+    void last.then(() => { if (this.turnsPlaced.get(member) === last) this.turnsPlaced.delete(member); });
     try {
-      started = await this.startServerTurnNow(turn, controller);
+      started = await this.startServerTurnNow(turn, controller, { earlier, placed });
     } finally {
+      placed();
       releaseMemberClaim();
       if (!started) release();
     }
   }
 
+  /** Whether a run the server asked for is an operation on the member (a
+   *  compaction, a restart, a move): the message it stands on is not its to give. */
+  isOperationRun(runId: string): boolean {
+    const kind = this.serverTurnStates.get(runId)?.request?.kind;
+    return kind !== undefined && kind !== "turn";
+  }
+
+  /** Until every turn asked of the member here so far has its place in its
+   *  queue: what piled up while this device was off is there together. */
+  turnsOfMemberPlaced(conversationId: string, participantId: string): Promise<void> | undefined {
+    return this.turnsPlaced.get(`${conversationId}:${participantId}`);
+  }
+
   /** startServerTurn once the turn is reserved here; false when it was not
    *  started (not this device's, or this device takes nothing now). */
-  private async startServerTurnNow(turn: HubTurn, controller: AbortController): Promise<boolean> {
+  private async startServerTurnNow(turn: HubTurn, controller: AbortController, order: { earlier: Promise<void>; placed: () => void }): Promise<boolean> {
     const runId = turn.runId;
     let conversation = await this.deps.storage.getConversation(turn.conversationId);
     // A chat (or the message it answers) this device has not read yet (it is
@@ -266,7 +295,7 @@ export class ServerTurns {
     if (moving && this.chat.host.machineRuntime) return false;
     if (moving) {
       await abortableWait(moving, controller.signal);
-      return this.startServerTurnNow(turn, controller);
+      return this.startServerTurnNow(turn, controller, order);
     }
     if (isMemberSessionExportTurnRequest(turn.request) && !this.chat.host.machineRuntime) return false;
     const message = conversation.messages.find((item) => item.id === turn.messageId);
@@ -280,6 +309,10 @@ export class ServerTurns {
     if (!prepared || controller.signal.aborted) return false;
     const warnings: string[] = [];
     const chat = await this.chat.store.requireChat(turn.conversationId);
+    // A Stop acts on what runs now; every other operation keeps the server's
+    // order too: a compaction never overtakes the work asked before it.
+    if (isMemberRestartTurnRequest(turn.request) && turn.request?.stop) order.placed();
+    else await order.earlier;
     try {
       if (isMemberRestartTurnRequest(turn.request)) {
         // Before the provider check: closing a process needs no provider, and
@@ -323,6 +356,7 @@ export class ServerTurns {
         const heldEarly = heldOwn
           ?? (request.kind === "compaction" && typeof request.requestedByParticipantId === "string"
             ? this.chat.turnQueue.reserveParticipantTurn(chat.id, participant.id, "exclusive", { operation: true }) : undefined);
+        if (heldEarly) order.placed();
         // A member's own compaction not taken here this time only because
         // the server could not be reached keeps its place for when it is
         // offered again: the turn it goes on in waits behind it. Stopped
@@ -416,6 +450,7 @@ export class ServerTurns {
         : message;
       await this.chat.participantBatch.runParticipantBatch(chat, [participant], trigger, runId, controller.signal, this.deps.onReviewProgress, warnings, {
         targetRunIds: new Map([[participant.id, runId]]),
+        onTurnPlaced: order.placed,
         ...(turn.pendingMessageId ? { pendingMessageIds: new Map([[participant.id, turn.pendingMessageId]]) } : {}),
         ...(combinedTriggers.length > 0 ? { combinedTriggers } : {})
       });
@@ -461,7 +496,9 @@ export class ServerTurns {
         void this.deps.debugLogs.write("chat.server-turn.orphan-error", { runId: turn.runId, message: error instanceof Error ? error.message : String(error) });
       });
     }
-    for (const turn of requested) await this.startServerTurn(turn).catch(() => undefined);
+    // All of them, in the server's order: none waits for another member's
+    // turn to end, and one member's posts go out together (turnsOfMemberPlaced).
+    await Promise.all(requested.map((turn) => this.startServerTurn(turn).catch(() => undefined)));
     void this.chat.crossChat.resumeQueued().catch((error) => {
       void this.deps.debugLogs.write("chat.new-chat.resume-error", { message: error instanceof Error ? error.message : String(error) });
     });

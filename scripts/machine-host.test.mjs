@@ -127,7 +127,7 @@ test("a picture arrives in parts and is reassembled; a refusal reaches the membe
   const inbound = (body) => deliver(host, client, body);
   await inbound({ type: "machine.hello.ack", desktopDeviceId: DESKTOP_ID, appVersion: "test", machineId: "test-home" });
 
-  const answered = host.requestAttachment("conv-1", "att-1", 5000);
+  const answered = host.desktopAsks.attachment("conv-1", "att-1", 5000);
   await settle();
   const request = (await controlBodies(client, host.options.pairing)).find((body) => body.type === "machine.attachment.request");
   assert.ok(request, "the machine asks the desktop");
@@ -140,19 +140,19 @@ test("a picture arrives in parts and is reassembled; a refusal reaches the membe
   assert.equal(Buffer.from(bytes.dataBase64, "base64").toString(), "PNG!");
   assert.equal(bytes.mediaType, "image/png"); assert.equal(bytes.fileName, "shot.png");
 
-  const refused = host.requestAttachment("conv-1", "att-2", 5000);
+  const refused = host.desktopAsks.attachment("conv-1", "att-2", 5000);
   await settle();
   const second = (await controlBodies(client, host.options.pairing)).filter((body) => body.type === "machine.attachment.request").at(-1);
   await inbound({ type: "machine.attachment.result", requestId: second.requestId, conversationId: "conv-1", attachmentId: "att-2", ok: false, error: "This chat is not on this desktop." });
   await assert.rejects(refused, /not on this desktop/);
 
-  const orphaned = host.requestAttachment("conv-1", "att-3", 60_000);
+  const orphaned = host.desktopAsks.attachment("conv-1", "att-3", 60_000);
   await settle();
   client.emit("peer", { type: "peer-disconnected", peer: { role: "desktop", deviceId: DESKTOP_ISSUER.originId } });
   await assert.rejects(Promise.race([orphaned, new Promise((_, reject) => setTimeout(() => reject(new Error("still waiting")), 1000))]),
     /desktop went away/, "a read outstanding when the desktop leaves fails now, not after the bound");
   // With no desktop in the room the read fails at once.
-  await assert.rejects(host.requestAttachment("conv-1", "att-4", 60_000), /not connected/);
+  await assert.rejects(host.desktopAsks.attachment("conv-1", "att-4", 60_000), /not connected/);
   host.close();
 });
 

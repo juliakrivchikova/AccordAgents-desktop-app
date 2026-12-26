@@ -42,6 +42,7 @@ import {
   cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
   mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
+import { handledMembers, mayHaveNothingNew, noteNothingNew, owesAnswer, resultWithoutNothingNew } from "./nothingNewTurns";
 import { endQueuedReply } from "./takenBackMessages";
 import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
 import { memberSkillsLaunchDir } from "../../memberSkills";
@@ -154,6 +155,9 @@ export class ParticipantTurn {
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
+    const triggers = [triggerMessage, ...options.combinedTriggers ?? []];
+    const owes = owesAnswer(conversation, participant, triggers, options.continuesRunIds);
+    const nothingNewAllowed = mayHaveNothingNew(participant, triggers, owes);
     const prepareContext = () => this.chat.promptContext.preparePromptContextForRun(
       conversation,
       promptConversation,
@@ -249,7 +253,7 @@ export class ParticipantTurn {
     // The message's pictures and attached files, prepared for the CLI.
     const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
     const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, filesNote: turnImages.filesNote, imageCount: turnImages.images?.items.length ?? 0,
-      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder, skillRestateNote: skillRestateNote || undefined };
+      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder, skillRestateNote: skillRestateNote || undefined, mayHaveNothingNew: nothingNewAllowed };
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
       turnNonce,
@@ -340,6 +344,7 @@ export class ParticipantTurn {
           sourceMessageId: triggerMessage.id,
           requesterParticipantId: options.continuation ? triggerMessage.participantId : undefined,
           approvedContinuation: options.continuation || undefined,
+          ...handledMembers(participant, triggerMessage),
           runId,
           turnSegmentId: options.turnSegmentId,
           participantRequestDepth: requestDepth,
@@ -581,7 +586,7 @@ export class ParticipantTurn {
         agentEnvGeneration,
         agentMode,
         permissions: cliPermissions,
-        nativeGoal, mayEndSilently: isServerNotice(triggerMessage),
+        nativeGoal, mayEndSilently: nothingNewAllowed || isServerNotice(triggerMessage),
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
         // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate); a steer accepted or a
@@ -790,6 +795,7 @@ export class ParticipantTurn {
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
       updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
       const writtenBeforeEnd = pendingMessage.content;
+      result = resultWithoutNothingNew(participant, result, owes);
       pendingMessage.content = result.content;
       if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
@@ -849,6 +855,7 @@ export class ParticipantTurn {
           pendingMessage.metadata = { ...pendingMessage.metadata, workedMs };
         }
       }
+      if (!owes) noteNothingNew(participant, pendingMessage);
       recordReplySessionCut(pendingMessage, result);
       await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() });
       pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);
@@ -862,9 +869,7 @@ export class ParticipantTurn {
       if (processingTranscript) pendingMessage.metadata = { ...pendingMessage.metadata, processingTranscript };
       // A reply Send now cut short read its prompt as one that finished did, and so did one with no words.
       const promptRead = (!signal?.aborted && result.ok) || sentNow;
-      if (sentNow || (promptRead && !result.content.trim())) commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
       if (!signal?.aborted && result.ok && result.content.trim()) {
-        commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
         this.chat.pendingReplies.logMissingSelectedSkillStatus(triggerMessage, participant, pendingMessage, runId);
         const pendingMentions: ChatPendingMention[] = [];
         const pendingChoice = pendingChoiceFromAgentReply(result.content);
@@ -888,6 +893,8 @@ export class ParticipantTurn {
       const promptDelivered = cliHas() && !this.chat.activeRuns.waitingRunIds.has(runId);
       const told = promptRead || (replyStarted && promptDelivered);
       if (told) noteSaid();
+      // So is the chat it was given, a turn that was stopped or failed on the way included: its session holds it.
+      if (promptRead || (told && session.sessionId?.trim() && !(forkStartedClean && forkStartedCleanThisTurn))) commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
       this.chat.turnPrompt.finishTurnCompactionState(conversation, participant, session, promptTriggerMessage, access, {
         ...said, told, promptDelivered, promptWritten: written(), signal, runId,
         replyContent: !signal?.aborted && result.ok ? result.content : undefined, completedCleanly: !signal?.aborted && result.ok

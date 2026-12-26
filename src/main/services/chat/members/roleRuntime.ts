@@ -86,10 +86,11 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  45: page elements User picked come in a PAGE block (messageDeliveryInstructions).
  *  46: an Accord's subject is its matter, never User's instruction; an agreed
  *  document is updated by revising it or by a new Accord whose document holds
- *  the whole text (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 47: a task that waits
- *  for an answer is blocked with its cards (app_tasks_block), the main
- *  session may answer members' cards, and a next step is offered on a
- *  proposal card (MEMBER_TASK_BOARD_INSTRUCTIONS, mainSessionMemberRules,
+ *  the whole text (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 47: every message says
+ *  when it was sent (messageDeliveryInstructions); a task that waits for an
+ *  answer is blocked with its cards (app_tasks_block), the main session may
+ *  answer members' cards, and a next step is offered on a proposal card
+ *  (MEMBER_TASK_BOARD_INSTRUCTIONS, mainSessionMemberRules,
  *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
 const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 47;
 

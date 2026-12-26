@@ -252,7 +252,7 @@ export class TaskComments {
         ...(actor.kind === "member" && actor.conversationId === recipient.conversationId ? { byThisChat: true } : {}),
         ...(actor.kind === "member" && actor.conversationId !== recipient.conversationId && comment.chatTitle ? { byChatTitle: comment.chatTitle } : {}),
         commentId: comment.id, body: comment.body, ...(comment.replyTo ? { replyTo: comment.replyTo } : {})
-      }), (recipient) => `comment\n${comment.id}\n${recipient.conversationId}\n${recipient.participantId}`);
+      }), (recipient) => `comment\n${comment.id}\n${recipient.conversationId}\n${recipient.participantId}`, actor);
       deliveries = told.deliveries;
       quiet = told.quiet;
     }
@@ -299,7 +299,7 @@ export class TaskComments {
       participantId: recipient.participantId, reason: recipient.reason, by,
       ...(moverChat && moverChat === recipient.conversationId ? { byThisChat: true } : {}),
       ...(moverChat && moverChat !== recipient.conversationId && moverTitle ? { byChatTitle: moverTitle } : {})
-    }), (recipient) => `moved\n${task.id}\n${task.version}\n${recipient.conversationId}\n${recipient.participantId}`);
+    }), (recipient) => `moved\n${task.id}\n${task.version}\n${recipient.conversationId}\n${recipient.participantId}`, mover);
     this.store.log("hub.tasks.move-told", { taskId: task.id, column: column.kind, told: told.deliveries.filter((item) => item.outcome === "delivered").length,
       notTold: told.deliveries.filter((item) => item.outcome !== "delivered").length, ...(told.quiet ? { quiet: true } : {}), ms: Date.now() - started });
   }
@@ -432,9 +432,10 @@ export class TaskComments {
   }
 
   /** Writes a notice for each member into its chat, within the task's
-   *  hourly limit of wakes. */
-  private async tell(task: TaskRow, recipients: Recipient[], noticeFor: (recipient: Recipient) => TaskNotice, seedFor: (recipient: Recipient) => string):
-    Promise<{ deliveries: TaskDelivery[]; quiet?: string }> {
+   *  hourly limit of wakes. `by`: a member of that chat is named on it
+   *  (ChatMessageMetadata.fromMemberIds). */
+  private async tell(task: TaskRow, recipients: Recipient[], noticeFor: (recipient: Recipient) => TaskNotice, seedFor: (recipient: Recipient) => string,
+    by: TaskCommentActor | { kind: "app" }): Promise<{ deliveries: TaskDelivery[]; quiet?: string }> {
     const now = this.store.now();
     const hourAgo = new Date(now.getTime() - HOUR_MS).toISOString();
     await this.store.run(`delete from hub_task_wakes where at <= ${quote(hourAgo)};`);
@@ -467,7 +468,8 @@ export class TaskComments {
         content: noticeText(notice, task.id),
         createdAt: now.toISOString(),
         status: "done",
-        metadata: { taskNotice: notice, askedParticipantIds: [recipient.participantId] }
+        metadata: { taskNotice: notice, askedParticipantIds: [recipient.participantId],
+          ...(by.kind === "member" && by.conversationId === recipient.conversationId ? { fromMemberIds: [by.participantId] } : {}) }
       };
       const outcome = this.notices
         ? await this.notices.writeServerNotice(recipient.conversationId, message, recipient.participantId).catch((error: unknown) => ({

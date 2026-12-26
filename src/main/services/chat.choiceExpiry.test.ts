@@ -7,6 +7,7 @@ import { choiceCardId } from "../../shared/hubCards";
 import type { ChatMessage, ChatParticipant, ChatRoleConfig, Conversation, ParticipantConfig } from "../../shared/types";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
+import { withoutSentTimes } from "./chat/test/sentTimes";
 
 /**
  * A member's choice card closes (the User, 2026-11-15) as soon as a message
@@ -58,7 +59,7 @@ function harness(initial: Conversation, replies: Record<string, string[]> = {}) 
     async detectAgents() { return [{ kind: "codex-cli", label: "Codex CLI", installed: true }]; },
     async run(participant: ParticipantConfig, prompt: string) {
       runs.push(participant.id);
-      prompts.push(prompt);
+      prompts.push(withoutSentTimes(prompt));
       const content = replies[participant.id]?.shift() ?? "ok";
       return { participant, ok: true, content, durationMs: 1 };
     }

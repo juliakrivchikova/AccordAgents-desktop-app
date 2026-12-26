@@ -30,6 +30,7 @@ import { FileChangesCard } from "../files/file-changes-card";
 import { AgentAvatarWithDetails } from "../content/participant-hover-card";
 import { WorkedRow } from "./chat-worked-row";
 import { ChatDelegationRows, ChatWorkedFold } from "./chat-delegation-fold";
+import { ChatHandledFrom } from "./chat-handled-from";
 import { mainSessionMemberOf, sessionsCompactionLineOf } from "../../../shared/mainSession";
 import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
@@ -137,7 +138,7 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
     streamingStartedAt, participant, participantStatus, choice: choiceOfMessage, choiceAnswered, participantRequest,
     queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
     replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsTurn,
-    continued, delivery, sessions
+    continued, delivery, sessions, handledMemberIds
   } = d;
   // A choice still waiting for her answer is pinned above the composer
   // (shared/awaitingItems.ts): nothing stands here until it is answered.
@@ -155,6 +156,8 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
 
 
   const openedSites = chatOpenedSitesOf(message);
+  // What stands under "Worked for …": whose message the turn handled, then its words and steps.
+  const turn = handledMemberIds ? <><ChatHandledFrom memberIds={handledMemberIds} />{sessionsTurn}</> : sessionsTurn;
   const threadActions = showThreadActions && (replyCount > 0 || participantRequest) ? (
     <button type="button" className="chat-thread-pill" onClick={() => props.onOpenThread?.(message.id)}>
       {replyPreviewAvatars.length > 0 && (
@@ -228,13 +231,13 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
             inThread={props.inThread}
           />
           {/* One quiet "Worked for …" for every reply of the sessions view, then its turn in place: its words and each block of its steps as a folded line of its own (a part its turn went on from has no "Worked for"). */}
-          {sessions && continued ? (sessionsTurn || props.sessionsWork?.length ? (
+          {sessions && continued ? (turn || props.sessionsWork?.length ? (
             <div className="chat-turn-continues" data-testid="chat-turn-continues">
-              {sessionsTurn}
+              {turn}
               {props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}</div>) : null)
-          : (props.sessionsWork?.length || (sessions && (showWorkedRow || sessionsTurn))) && !isStreaming
+          : (props.sessionsWork?.length || (sessions && (showWorkedRow || turn))) && !isStreaming
             ? <ChatWorkedFold workedMs={workedMs ?? undefined} entries={props.sessionsWork ?? NO_SESSIONS_WORK} participants={props.participants} onOpenTask={props.onOpenTask}
-                turn={sessionsTurn}
+                turn={turn}
                 stream={hasProcessingTranscript && !repliedRows && !sessionsTurn ? { open: processingTranscriptOpen, toggle: () => props.activityDisclosure.toggleProcessingTranscript(message.id) } : undefined} />
             : showWorkedRow && <WorkedRow workedMs={workedMs!} />}
           {/* Every rendering of the content (streaming, transcript, final) knows its author. */}

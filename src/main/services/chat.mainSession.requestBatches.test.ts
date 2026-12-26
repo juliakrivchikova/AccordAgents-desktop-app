@@ -34,6 +34,15 @@ const resumeLines = (conversation: Conversation, requestId: string) => conversat
  *  CLI calls it (same turn, same run). */
 const askingTurn = () => mainActor(undefined, { turnSegmentId: "turn-ask", runId: "run-ask" });
 
+test("two requests to one member in one call are refused whole and said, never cut to the first", async () => {
+  const main = mainSession("codex-cli", { model: undefined });
+  const { service, storage, runs } = testService({ conversation: mainSessionChat([main, member("alpha-id", "alpha")], { participantSessions: [sessionRecord(main, "main-thread")] }) });
+  const answer = await service.requestParticipantsFromTool(askingTurn(), { requests: [{ target: "alpha", prompt: "Count the files." }, { target: "alpha", prompt: "Count the tests." }] });
+  assert.equal(answer.ok, false);
+  assert.match(JSON.stringify(answer), /Two requests to @alpha in one call/);
+  assert.deepEqual([requestMessages(storage.current).length, runs.length], [0, 0]);
+});
+
 test("a turn makes a second request while its first still waits, and each resumes the requester once with its own replies", async () => {
   const main = mainSession("codex-cli", { model: undefined });
   const held = heldRuns();

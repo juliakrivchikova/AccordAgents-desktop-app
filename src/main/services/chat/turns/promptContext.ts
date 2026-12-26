@@ -4,9 +4,9 @@ import type {
 import { cappedTaskReplyRecords } from "../requests/delegationGroups";
 import { participantRequestReplyIdsFor } from "../requests/requestRecords";
 import {
-  inFlightPromptContextKey, isParticipantOwnPromptContextMessage, isPromptContextMessage, newestPostsReadThrough,
-  normalizedPromptContextPointers, promptContextBlock, promptContextPointerAtOrAfter, promptContextPointerForScope,
-  promptContextRecordsAfterPointer, selectPromptContextRecords
+  inFlightPromptContextKey, isParticipantOwnPromptContextMessage, isPromptContextMessage, messagesOfOwnTurns, newestPostsReadThrough,
+  normalizedPromptContextPointers, placedByServer, promptContextBlock, promptContextPointerAtOrAfter, promptContextPointerForScope,
+  promptContextRecordsAfterPointer, recordsLeftBefore, selectPromptContextRecords
 } from "./promptContextRecords";
 import { newMessageNonce } from "./promptSections";
 import { takenBackMessageIds } from "./takenBackMessages";
@@ -37,7 +37,7 @@ export class PromptContext {
   private readonly messageWriteOrder = new Map<string, Promise<void>>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "store" | "serverTurns">,
     private readonly deps: Pick<ChatDependencies, "settings">
   ) {}
 
@@ -69,23 +69,27 @@ export class PromptContext {
     await this.chat.store.withChatMutation(conversation, async () => {
       const pointers = normalizedPromptContextPointers(conversation.metadata.promptContextPointers);
       const participantPointers = pointers[participant.id] ?? {};
-      const committed = promptContextPointerForScope(participantPointers, scope);
+      const committed = placedByServer(promptContextPointerForScope(participantPointers, scope), conversation.messages);
       const inFlightKey = inFlightPromptContextKey(conversation.id, participant.id, scope);
       const inFlight = this.inFlightPromptContextFloor(inFlightKey);
       const pointer = inFlight && !promptContextPointerAtOrAfter(committed, inFlight) ? inFlight : committed;
       // Her queued messages as she saved them since the turn's copy was made (QueueEdits).
       const edited = new Map(conversation.messages.flatMap((message) => message.metadata?.editedAt ? [[message.id, message.content] as const] : []));
-      const records = promptContextRecordsAfterPointer(promptConversation.messages.map((message) => edited.has(message.id) ? { ...message, content: edited.get(message.id)! } : message),
-        scope, pointer, triggerMessage.id);
+      const messages = promptConversation.messages.map((message) => edited.has(message.id) ? { ...message, content: edited.get(message.id)! } : message);
+      const records = [...recordsLeftBefore(messages, pointer, conversation.messages, participant.id),
+        ...promptContextRecordsAfterPointer(messages, scope, pointer, triggerMessage.id)];
+      const ownTurns = messagesOfOwnTurns(conversation.messages, participant.id, (runId) => this.chat.serverTurns.isOperationRun(runId));
       const takenBack = takenBackMessageIds([...promptConversation.messages, ...conversation.messages], participant.id);
       const renderCandidates = records.filter((record) => record.message.id !== triggerMessage.id &&
-        !combinedMessageIds.includes(record.message.id) && !takenBack.has(record.message.id) && !record.message.metadata?.takenBack);
+        !combinedMessageIds.includes(record.message.id) && !ownTurns.has(record.message.id) && !takenBack.has(record.message.id) && !record.message.metadata?.takenBack);
       const resumedRenderCandidates = isResumingSession
         ? renderCandidates.filter((record) => !isParticipantOwnPromptContextMessage(record.message, participant.id))
         : renderCandidates;
       // A running reply's posts are read but never passed: the pointer stops
       // before the reply unless a finished message after it is read too.
-      const advanceTo = [...records].reverse().find((record) => !record.interimPostsOnly);
+      // Nor does it stop at a message left to its own turn; one it passes is noted (leftIds).
+      const advanceTo = [...records].reverse().find((record) => !record.interimPostsOnly &&
+        (record.message.id === triggerMessage.id || !ownTurns.has(record.message.id)));
       const selection = selectPromptContextRecords(resumedRenderCandidates, policy);
       const fallbackSelection = resumedRenderCandidates === renderCandidates
         ? selection
@@ -126,16 +130,18 @@ export class PromptContext {
           advanceTo.message.createdAt,
           [pointer?.postsReadThrough, ...records.flatMap((record) => record.interimPostsOnly ? [record.message.createdAt] : [])]
         );
+        const leftIds = records.flatMap(({ message, sequence }) => message.id !== triggerMessage.id && ownTurns.has(message.id) && sequence < advanceTo.sequence ? [message.id] : []);
         pointerAdvance = {
           scope,
-          entry: {
+          entry: placedByServer<ChatPromptContextPointerEntry>({
             messageId: advanceTo.message.id,
             sequence: advanceTo.sequence,
             ...(typeof advanceTo.message.createdAt === "string" && advanceTo.message.createdAt.trim()
               ? { createdAt: advanceTo.message.createdAt }
               : {}),
-            ...(postsReadThrough ? { postsReadThrough } : {})
-          }
+            ...(postsReadThrough ? { postsReadThrough } : {}),
+            ...(leftIds.length > 0 ? { leftIds } : {})
+          }, conversation.messages)
         };
         if (runId) {
           this.registerInFlightPromptContext(conversation.id, participant.id, pointerAdvance, runId);

@@ -113,6 +113,12 @@ export function accordFromAnySessionOn(defaults: unknown): boolean {
   return normalizeNewChatDefaults(defaults).accordFromAnySession === true;
 }
 
+/** Settings → General → New chats → "Manage scheduled tasks without asking",
+ *  as it is now. Off unless turned on. */
+export function scheduleWithoutAskingOn(defaults: unknown): boolean {
+  return normalizeNewChatDefaults(defaults).scheduleWithoutAsking === true;
+}
+
 /** Settings → General → New chats → "Save environment variables without
  *  asking", as it is now (the User, 2026-12-02): a member in a mode that runs
  *  commands without asking saves a new variable into Settings → Environment

@@ -10,7 +10,7 @@ const textOf = (node: ReactTestInstance | string): string =>
   typeof node === "string" ? node : node.children.map(textOf).join("");
 
 const REQUEST = {
-  op: "create", scriptId: "s1", revisionId: "r1", name: "My PRs auto-review", hostLabel: "This Mac", hostPhrase: "this Mac", scheduleText: "Every minute",
+  op: "create", scriptId: "s1", revisionId: "r1", name: "My PRs auto-review", hostId: "desktop", hostLabel: "This Mac", hostPhrase: "this Mac", scheduleText: "Every minute",
   description: "Reads PR links from new messages and wakes the chat for a review.", reason: "Moved from the old chat.", runtime: "node", fileCount: 2, totalBytes: 13_005,
   timeoutSeconds: 120, secretNames: ["SLACK_TOKEN"], chatLabels: { c1: "Auto-review" }, participantLabels: {},
   permissions: { chatIds: ["c1"], participantIds: [], maxWakeupsPerHour: 30 }
@@ -55,7 +55,7 @@ test("the key is saved as she approves, on the computer that runs the task, and 
   await type("xoxp-1");
   assert.equal(card.button("Approve and run").props.disabled, false);
   await card.press("Approve and run");
-  assert.deepEqual(saved, [{ scriptId: "s1", name: "SLACK_TOKEN", value: "xoxp-1" }]);
+  assert.deepEqual(saved, [{ scriptId: "s1", hostId: "desktop", name: "SLACK_TOKEN", value: "xoxp-1" }]);
   assert.deepEqual(card.answers, [["a1", true, "once"]]);
 
   const refused = await rendered(async () => { throw new Error("The keychain is locked."); });
@@ -75,7 +75,7 @@ test("switching on a task asks for its missing key on the card and saves it as s
   assert.equal(card.button("Switch on").props.disabled, true, "no key yet");
   await act(async () => { card.root.find((node) => node.type === "input").props.onChange({ target: { value: "xoxp-2" } }); });
   await card.press("Switch on");
-  assert.deepEqual(saved, [{ scriptId: "s1", name: "SLACK_TOKEN", value: "xoxp-2" }]);
+  assert.deepEqual(saved, [{ scriptId: "s1", hostId: "desktop", name: "SLACK_TOKEN", value: "xoxp-2" }]);
   assert.deepEqual(card.answers, [["a1", true, "once"]]);
   await card.press("Details");
   const details = textOf(card.root.findByProps({ className: "chat-script-approval-details" }));

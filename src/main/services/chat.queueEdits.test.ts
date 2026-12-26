@@ -5,6 +5,7 @@ import type { HubOp, HubTurn } from "../../shared/hubOps";
 import type { ChatMessage } from "../../shared/types";
 import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./cliAgents/claude/constants";
 import { chatConversation, chatParticipant, fakeServerLink, pendingParticipantMessage, testService, timelineMessage, waitFor } from "./chat/test/permissionFixtures";
+import { withoutSentTimes } from "./chat/test/sentTimes";
 
 test("her queued message held for an edit waits with what was sent after it; saved, it goes with the new text, in order", async () => {
   const participant = chatParticipant("codex-cli");
@@ -15,7 +16,7 @@ test("her queued message held for an edit waits with what was sent after it; sav
   const { service, storage, tempRoot } = testService({
     conversation,
     run: async (runParticipant, prompt) => {
-      prompts.push(prompt);
+      prompts.push(withoutSentTimes(prompt));
       if (prompts.length === 1) await firstCanFinish;
       return { participant: runParticipant, ok: true, content: `reply ${prompts.length}`, durationMs: 1, sessionId: `session-${prompts.length}` };
     }
@@ -60,7 +61,7 @@ for (const { name, from, to, goal } of TEXT_EDITS) {
       const { service, storage, tempRoot } = testService({
         conversation,
         run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options: any) => {
-          runs.push({ prompt, goal: options?.nativeGoal, activity: chatParts(service).turnQueue.memberActivity(conversation.id, participant.id).running });
+          runs.push({ prompt: withoutSentTimes(prompt), goal: options?.nativeGoal, activity: chatParts(service).turnQueue.memberActivity(conversation.id, participant.id).running });
           if (runs.length === 1) await firstCanFinish;
           return { participant: runParticipant, ok: true, content: `reply ${runs.length}`, durationMs: 1, sessionId: "session" };
         }
@@ -129,7 +130,7 @@ test("her edit asked from her phone (turn.edit) is done here as one asked here; 
   const { service, storage, tempRoot } = testService({
     conversation,
     run: async (runParticipant, prompt) => {
-      prompts.push(prompt);
+      prompts.push(withoutSentTimes(prompt));
       if (prompts.length === 1) await firstCanFinish;
       return { participant: runParticipant, ok: true, content: `reply ${prompts.length}`, durationMs: 1, sessionId: `session-${prompts.length}` };
     }
@@ -260,7 +261,7 @@ function claudeCli() {
       takeNext();
     },
     run: async (participant: unknown, prompt: string, _path: unknown, _timeout: unknown, _kind: unknown, signal: AbortSignal | undefined, options: any) => {
-      const text = prompt.split("\n").filter(Boolean).at(-1) ?? prompt;
+      const text = withoutSentTimes(prompt).split("\n").filter(Boolean).at(-1) ?? prompt;
       return await new Promise((resolve) => {
         const entry: Entry = {
           text,
@@ -272,7 +273,7 @@ function claudeCli() {
         };
         queue.push(entry);
         written.push(text);
-        cli.prompts.push(prompt);
+        cli.prompts.push(withoutSentTimes(prompt));
         cli.byUser.push(options?.warm?.byUser);
         options?.warm?.onWithdrawable?.(async () => {
           if (entry.started || !queue.includes(entry)) return false;
@@ -321,7 +322,7 @@ test("a Claude Code member's queued message held for an edit: it and what follow
   assert.deepEqual(await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "save", content: "@drew second, edited" }), { ok: true });
   await waitFor(() => cli.written.length === 6);
   assert.deepEqual(cli.written.slice(3), ["@drew second, edited", "@drew third", "@drew fourth"], "written again in the order she sent them");
-  assert.ok(cli.prompts.slice(0, 3).some((prompt) => prompt.split("\n").slice(0, -1).includes("@drew second")), "a later message reads her earlier ones as chat");
+  assert.ok(cli.prompts.slice(0, 3).every((prompt) => !prompt.split("\n").slice(0, -1).includes("@drew second")), "a later message does not repeat the ones its CLI has");
   assert.ok(cli.prompts.slice(3).every((prompt) => !prompt.split("\n").includes("@drew second")), "what is written again reads her saved text, never the old one");
   for (let step = 0; step < 3; step += 1) cli.finishRunning();
   await waitFor(() => ["second, edited", "third", "fourth"].every((text) => storage.current.messages.some((message: ChatMessage) => message.content === `Done: @drew ${text}`)));

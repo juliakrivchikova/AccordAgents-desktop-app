@@ -47,9 +47,9 @@ test("a task given to a second member splits: the main session leads it, each me
   assert.equal(again.version, split.version);
 
   // Taylor hands its part back: its part moves, the task stays.
-  ok(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "In review" }));
+  const handedBack = ok<Record<string, unknown>>(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "In review" }));
   let task = await read(made.id);
-  assert.equal(task.labels.column, "In progress");
+  assert.deepEqual(handedBack, { id: made.id, version: task.version, column: "In progress", columnKind: "working", yourPart: "In review" });
   assert.equal(task.members?.find((member) => member.handle === "taylor")?.columnName, "In review");
   // The main session moves the task to Paused; Drew starting its part puts it back to work.
   ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-4", taskId: made.id, column: "Paused" }));

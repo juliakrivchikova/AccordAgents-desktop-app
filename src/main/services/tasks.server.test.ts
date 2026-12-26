@@ -30,18 +30,21 @@ import { CHAT_A, CHAT_B, CHAT_C, CHAT_D, PROJECT, chat, drew, main, notices, ok,
 
 test("a member's task is on its chat's project board, seen and changed by that project's members on the computer and a machine alike", async (t) => {
   const { tool, desktopLink, machineLink } = await setup(t);
-  const created = ok<{ id: string; column: string; chat: string; version: number }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, {
+  const created = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, {
     title: "SQLite hangs on a large search", type: "bug", priority: "Critical", notes: "Found: a 6 MB response blocks storage.",
     links: [{ label: "Sentry D", url: "https://sentry.io/issues/D" }]
   }));
-  // It lands in the backlog, in this chat, with the board's names.
-  assert.equal(created.column, "Backlog");
-  assert.equal(created.chat, "this chat");
-  assert.equal(created.version, 1);
+  // It lands in the backlog, in this chat, with the board's names. The answer is short: what its author cannot know itself.
+  assert.deepEqual(created, { id: created.id, version: 1, column: "Backlog", columnKind: "backlog" });
+  type Read = { chat: string; chatId?: string; links: Array<{ label: string }>; history?: Array<{ by: string; text: string }> };
+  const readFrom = async (chatId: string, more = {}) => ok<Read>(await tool("desktop", chatId, taylor, APP_TASKS_READ_TOOL, { taskId: created.id, ...more }));
+  assert.deepEqual([(await readFrom(CHAT_A)).chat, "chatId" in await readFrom(CHAT_A)], ["this chat", false]);
 
-  // Another chat of the same project sees it (named by its chat); another project does not.
-  const fromB = ok<{ tasks: Array<{ id: string; chat: string; type: string; priority: string }> }>(await tool("desktop", CHAT_B, taylor, APP_TASKS_LIST_TOOL));
-  assert.deepEqual(fromB.tasks.map((task) => [task.id, task.chat, task.type, task.priority]), [[created.id, "Tasks and board", "Bug", "Critical"]]);
+  // Another chat of the same project sees it (named by its chat, with the id to write there by); another project does not. A list gives no links.
+  const fromB = ok<{ tasks: Array<{ id: string; chat: string; chatId: string; type: string; priority: string }> }>(await tool("desktop", CHAT_B, taylor, APP_TASKS_LIST_TOOL));
+  assert.deepEqual(fromB.tasks.map((task) => [task.id, task.chat, task.chatId, task.type, task.priority, "links" in task]),
+    [[created.id, "Tasks and board", CHAT_A, "Bug", "Critical", false]]);
+  assert.equal((await readFrom(CHAT_B)).chatId, CHAT_A);
   assert.deepEqual(ok<{ tasks: unknown[] }>(await tool("desktop", CHAT_C, taylor, APP_TASKS_LIST_TOOL)).tasks, []);
   refused(await tool("desktop", CHAT_C, taylor, APP_TASKS_READ_TOOL, { taskId: created.id }), "not_found");
   // Only this chat's tasks.
@@ -49,12 +52,13 @@ test("a member's task is on its chat's project board, seen and changed by that p
 
   // The machine's member moves it and adds its PR; the computer cannot act for it.
   refused(await tool("desktop", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: created.id, column: "In review" }), "access_denied");
-  const moved = ok<{ column: string; links: Array<{ label: string }>; history: Array<{ by: string; text: string }> }>(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, {
+  assert.deepEqual(ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, {
     taskId: created.id, column: "in review", addLinks: [{ label: "PR #412", url: "https://github.com/o/r/pull/412" }], assignee: "self"
-  }));
-  assert.equal(moved.column, "In review");
+  })), { id: created.id, version: 2, column: "In review", columnKind: "other" });
+  assert.equal("history" in await readFrom(CHAT_A), false, "history comes only when asked");
+  const moved = await readFrom(CHAT_A, { history: true });
   assert.deepEqual(moved.links.map((link) => link.label), ["Sentry D", "PR #412"]);
-  assert.deepEqual(moved.history.map((entry) => `${entry.by} ${entry.text}`), [
+  assert.deepEqual(moved.history?.map((entry) => `${entry.by} ${entry.text}`), [
     "@taylor Created in Backlog", "@taylor Type: Bug", "@taylor Priority: Critical",
     "@drew Moved to In review", "@drew Link added: PR #412", "@drew Assigned to @drew"
   ]);
@@ -63,7 +67,7 @@ test("a member's task is on its chat's project board, seen and changed by that p
   const list = ok<TaskListValue>(await desktopLink.tasks({ action: "list", project: PROJECT }));
   assert.equal(list.tasks.length, 1);
   assert.equal(list.tasks[0].assignee?.handle, "drew");
-  assert.equal(list.tasks[0].movedBy, "@drew");
+  assert.deepEqual([list.tasks[0].movedBy, list.tasks[0].movedIn], ["@drew", CHAT_A]);
   assert.equal(list.tasks[0].labels.columnKind, "other");
   assert.equal(list.tasks[0].chatTitle, "Tasks and board");
   // The machine is not the owner: it does not read every board, nor act for a member not in the chat.
@@ -98,8 +102,9 @@ test("Start on the board: the User's backlog task gets a chat of its project, it
 });
 
 test("rewrites need the version read; retries change nothing twice; limits are kept", async (t) => {
-  const { tool } = await setup(t);
+  const { tool, desktopLink } = await setup(t);
   const task = ok<{ id: string; version: number }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Board on the phone", requestId: "create-1" }));
+  const historyLines = async () => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).history.length;
   // The same create sent again: the same task.
   assert.equal(ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Board on the phone", requestId: "create-1" })).id, task.id);
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Something else", requestId: "create-1" }), "invalid_request");
@@ -107,18 +112,20 @@ test("rewrites need the version read; retries change nothing twice; limits are k
   assert.notEqual(ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Board on the phone", requestId: "create-1" })).id, task.id);
 
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, notes: "No version" }), "invalid_request");
-  const changed = ok<{ version: number; notes: string; history: unknown[] }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, {
+  const changed = ok<{ version: number }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, {
     taskId: task.id, baseVersion: task.version, notes: "Columns as swipeable pages.", requestId: "notes-1"
   }));
   assert.equal(changed.version, 2);
+  const lines = await historyLines();
   // The same change again (its answer was lost): no new version, no second history line.
-  const again = ok<{ version: number; history: unknown[] }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, {
+  const again = ok<{ version: number }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, {
     taskId: task.id, baseVersion: task.version, notes: "Columns as swipeable pages.", requestId: "notes-1"
   }));
   assert.equal(again.version, 2);
-  assert.equal(again.history.length, changed.history.length);
+  assert.equal(await historyLines(), lines);
   const stale = refused(await tool("desktop", CHAT_A, main, APP_TASKS_UPDATE_TOOL, { taskId: task.id, baseVersion: 1, notes: "Overwrite" }), "conflict");
-  assert.equal((stale.current as { notes: string }).notes, "Columns as swipeable pages.");
+  const { notes, version, ...current } = stale.current as { notes: string; version: number };
+  assert.deepEqual([notes, version, "history" in current], ["Columns as swipeable pages.", 2, false], "refused with the task as it stands");
   // A move needs no version; an unchanged value is no change.
   assert.equal(ok<{ version: number }>(await tool("desktop", CHAT_A, main, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Backlog" })).version, 2);
 
@@ -132,26 +139,29 @@ test("rewrites need the version read; retries change nothing twice; limits are k
 
 test("every task has a type of its board: a new one without it is refused, its priority is Major unless named, its type is never cleared", async (t) => {
   const { tool, desktopLink } = await setup(t);
+  const read = async (chatId: string, taskId: string) => ok<{ type?: string; priority: string }>(await tool("desktop", chatId, taylor, APP_TASKS_READ_TOOL, { taskId }));
   // The User, 2026-12-02: the agent picks one of the project's types.
   assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "No type" }), "invalid_request").message,
     /needs a type: one of Bug, Feature, Analysis/);
   assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Epic", type: "Epic" }), "invalid_request").message, /no type "Epic"/);
   assert.match(refused(await desktopLink.tasks({ action: "create", requestId: "untyped", project: PROJECT, title: "From the board" }), "invalid_request").message, /needs a type/);
-  const made = ok<{ id: string; type: string; priority: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Typed", type: "analysis" }));
-  assert.deepEqual([made.type, made.priority], ["Analysis", "Major"]);
-  const named = ok<{ priority: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Urgent", type: "Bug", priority: "Critical" }));
-  assert.equal(named.priority, "Critical");
+  const made = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Typed", type: "analysis" }));
+  const typed = await read(CHAT_A, made.id);
+  assert.deepEqual([typed.type, typed.priority], ["Analysis", "Major"]);
+  const named = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Urgent", type: "Bug", priority: "Critical" }));
+  assert.equal((await read(CHAT_A, named.id)).priority, "Critical");
   // "No priority" picked on purpose stays so.
   const plain = ok<TaskRecord>(await desktopLink.tasks({ action: "create", requestId: "no-priority", project: PROJECT, title: "Plain", type: "bug", priority: null }));
   assert.equal(plain.priority, undefined);
   assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, type: "" }), "invalid_request").message, /keeps a type/);
-  assert.equal(ok<{ type: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, type: "Feature" })).type, "Feature");
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, type: "Feature" }));
+  assert.equal((await read(CHAT_A, made.id)).type, "Feature");
   // The types its tasks have stay on the board; a board with no types left takes tasks without one.
   const board = ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL));
   assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: board.version, change: { types: [] } }), "invalid_request").message,
     /^Types "Bug" \(2 tasks\), "Feature" \(1 task\) are used by tasks, and every task keeps a type: keep a type for them to move to\.$/);
   ok(await tool("desktop", CHAT_C, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { types: [] } }));
-  const untyped = ok<{ type?: string; priority: string }>(await tool("desktop", CHAT_C, taylor, APP_TASKS_CREATE_TOOL, { title: "Anything" }));
+  const untyped = await read(CHAT_C, ok<{ id: string }>(await tool("desktop", CHAT_C, taylor, APP_TASKS_CREATE_TOOL, { title: "Anything" })).id);
   assert.deepEqual([untyped.type, untyped.priority], [undefined, "Major"]);
 });
 
@@ -232,7 +242,7 @@ test("the board is the project's: columns, types, priorities and fields change b
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 1, change: { columns: [{ name: "Done", kind: "done" }] } }), "invalid_request");
 
   // The task left the removed column for one of its kind, else the Backlog, and its removed type for the one named, both in its history.
-  const read = ok<{ column: string; type?: string; version: number; history: Array<{ by: string; text: string }> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_READ_TOOL, { taskId: task.id }));
+  const read = ok<{ column: string; type?: string; version: number; history: Array<{ by: string; text: string }> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_READ_TOOL, { taskId: task.id, history: true }));
   assert.equal(read.column, "Backlog");
   assert.equal(read.type, "Feature");
   assert.equal(read.version, 2, "one write for both");
@@ -240,7 +250,8 @@ test("the board is the project's: columns, types, priorities and fields change b
     "@taylor Moved to Backlog (column Paused removed)", "@taylor Type: Feature (type Analysis removed)"
   ]);
   assert.deepEqual(ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL)).typeUse, { feature: 1 });
-  const sized = ok<{ fields: Record<string, string> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, fields: { size: "m" } }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, fields: { size: "m" } }));
+  const sized = ok<{ fields: Record<string, string> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_READ_TOOL, { taskId: task.id }));
   assert.deepEqual(sized.fields, { Size: "M" });
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, fields: { Size: "XXL" } }), "invalid_request");
 
@@ -406,7 +417,9 @@ test("a comment reaches the task's assignee and followers in their chats, on the
   assert.equal(turn?.requestedBy, "server");
   assert.equal(turn?.participantId, drew.id);
   // The follower on the computer, in its own chat; the author is told nothing.
-  assert.equal((await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1))[0].metadata?.taskNotice?.byThisChat, true);
+  const fromHere = (await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1))[0].metadata;
+  assert.equal(fromHere?.taskNotice?.byThisChat, true);
+  assert.equal(fromHere?.fromMemberIds?.length, 1, "and names the member whose comment it is");
   assert.deepEqual(await notices(page, CHAT_B, taylor.id), []);
 
   // Sent again with its requestId: the same comment, nobody told twice.
@@ -419,9 +432,10 @@ test("a comment reaches the task's assignee and followers in their chats, on the
   assert.equal((await notices(page, CHAT_A, drew.id)).length, 1);
 
   // The task as it is read: its comment, and who follows it (the author now too, for the answers to its comment).
-  const read = ok<{ comments: Array<{ id: string; seq: number; by: string; text: string }>; subscribers: string[] }>(await tool("machine", CHAT_A, drew, APP_TASKS_READ_TOOL, { taskId: task.id }));
-  assert.deepEqual(read.comments.map((comment) => [comment.id, comment.by]), [[sent.comment.id, "@taylor (Other chat, same project)"]]);
-  assert.deepEqual(read.subscribers, ["@main (Other chat, same project): Done · all comments", "@taylor (Other chat, same project): replies to its comments"]);
+  const read = ok<{ comments: Array<{ id: string; seq: number; by: string; chatId?: string; text: string }>; subscribers: string[] }>(await tool("machine", CHAT_A, drew, APP_TASKS_READ_TOOL, { taskId: task.id }));
+  assert.deepEqual(read.comments.map((comment) => [comment.id, comment.by, comment.chatId]), [[sent.comment.id, "@taylor (Other chat, same project)", CHAT_B]]);
+  assert.deepEqual(read.subscribers, [`@main (Other chat, same project, chatId ${CHAT_B}): Done · all comments`,
+    `@taylor (Other chat, same project, chatId ${CHAT_B}): replies to its comments`]);
   const listed = ok<TaskListValue>(await desktopLink.tasks({ action: "list", project: PROJECT }));
   assert.equal(listed.tasks.find((item) => item.id === task.id)?.commentCount, 1);
   // Another project's member does not see it; a comment too long is refused.

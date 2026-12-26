@@ -16,16 +16,14 @@
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import {
-  MACHINE_LINK_PROTOCOL, backgroundTasksToWire, isMachineLinkEnvelope, type MachineAttachmentResultBody, type MachineEnvironmentAnswerBody,
-  type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage,
-  type MachineScriptsOperation
+  MACHINE_LINK_PROTOCOL, backgroundTasksToWire, isMachineLinkEnvelope, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage, type MachineScriptsOperation
 } from "../../shared/machineLink";
+import { DesktopAsks } from "./machineHostDesktopAsks";
 import { MachineScriptRequests } from "./machineHostScripts";
 import type { MachinePluginReport } from "../../shared/pluginMirror";
 import type { MachineMaintenanceInputBody, MachineMaintenanceOp, MachineMaintenanceProgressBody, MachineMaintenanceRequestBody, MachineMaintenanceResultBody, MachineReport } from "../../shared/machineMaintenance";
 import { isMachineCopyPiece, type MachineCopyAckBody, type MachineCopyPieceBody } from "../../shared/machineProjectCopy";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
-import { isEnvironmentNameState, isEnvironmentSaveResult, type EnvironmentNameState, type EnvironmentSaveResult } from "../../shared/environmentSave";
 import type { CliStartDefaultsFeed } from "./cliStartDefaultsFeed";
 import type { MachineProgressFrame } from "../../shared/machineProgress";
 import type { AgentHealth, ChatBackgroundTasksEvent, ReviewProgress } from "../../shared/types";
@@ -121,13 +119,6 @@ export interface MachineHostOptions {
   };
 }
 
-/** How long one part of a picture may take to arrive from the desktop before
- *  the member's read fails. Restarted by every part, so it bounds silence,
- *  not the whole transfer. */
-const ATTACHMENT_PART_TIMEOUT_MS = 120_000;
-/** How long a member's save into Settings → Environment waits for the
- *  desktop: one settings write there. */
-const ENVIRONMENT_SAVE_TIMEOUT_MS = 30_000;
 /** One run changes several things at once; the desktop hears about them together. */
 const SCRIPTS_CHANGED_COALESCE_MS = 250;
 /** How often a running member's text goes to the server for the phone. */
@@ -136,19 +127,6 @@ const SERVER_PROGRESS_TEXT_FLUSH_MS = 1_000;
 const LIVE_PROGRESS_TEXT_FLUSH_MS = 100;
 /** Runs whose progress is sent at once, at most (the oldest stop). */
 const PROGRESS_RUNS_MAX = 32;
-
-interface MachineAttachmentBytes { dataBase64: string; mediaType?: string; fileName?: string }
-
-interface MachineAttachmentWaiter {
-  resolve: (value: MachineAttachmentBytes) => void;
-  reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-  timeoutMs: number;
-  chunks: Map<number, Buffer>;
-  parts?: number;
-  mediaType?: string;
-  fileName?: string;
-}
 
 type HostChat = Pick<ChatService, "respondToChoice" | "respondToAppToolApproval" | "respondToMentions"> &
   Partial<Pick<ChatService, "activeParticipantRuns" | "liveRunIds" | "onParticipantRunSettled" | "conversationIdForRun" | "setPromptSuggestionForwarder" |
@@ -186,17 +164,6 @@ export class MachineHostService {
   private fencedFeedResume?: () => void;
   private unsubscribeRunSettled?: () => void;
   private unsubscribeBackgroundTasks?: () => void;
-  /** requestId -> whoever is waiting for those picture bytes. */
-  private readonly pendingAttachments = new Map<string, MachineAttachmentWaiter>();
-  /** requestId -> a member's save into Settings → Environment (or its
-   *  question where a name stands there) waiting for the desktop's answer. */
-  private readonly pendingEnvironment = new Map<string, {
-    accepts: (result: unknown) => boolean;
-    resolve: (result: string) => void;
-    reject: (error: Error) => void;
-    timer: ReturnType<typeof setTimeout>;
-    awayMessage: string;
-  }>();
   /** Live progress of each run, to the computer's window (in the room) and
    *  to the server (for the phone): one stream each per run. */
   private readonly roomProgress = new Map<string, MachineProgressSender<void>>();
@@ -305,7 +272,7 @@ export class MachineHostService {
   }
 
   close(): void {
-    this.failAllAttachments("The machine runtime is closing; this picture was not fetched.");
+    this.desktopAsks.failAll("The machine runtime is closing; this picture was not fetched.");
     this.closed = true;
     for (const sender of [...this.roomProgress.values(), ...this.serverProgress.values()]) sender.close();
     this.roomProgress.clear();
@@ -537,136 +504,10 @@ export class MachineHostService {
     return identity;
   }
 
-  // --- pictures -------------------------------------------------------------
+  // --- what is asked of the desktop -----------------------------------------
 
-  /**
-   * The bytes of a picture this chat carries, from the desktop that holds it.
-   * The picture arrives in parts; the wait is bounded per part, so a desktop
-   * that stops answering fails the read rather than leaving the member waiting
-   * for the rest of its turn.
-   */
-  async requestAttachment(conversationId: string, attachmentId: string, timeoutMs = ATTACHMENT_PART_TIMEOUT_MS): Promise<MachineAttachmentBytes> {
-    const requestId = randomUUID();
-    const pending = new Promise<MachineAttachmentBytes>((resolve, reject) => {
-      const waiter: MachineAttachmentWaiter = {
-        resolve, reject, timeoutMs, chunks: new Map(),
-        timer: setTimeout(() => this.failAttachment(requestId, "The desktop did not answer with this attachment in time."), timeoutMs)
-      };
-      waiter.timer.unref?.();
-      this.pendingAttachments.set(requestId, waiter);
-    });
-    try {
-      await this.send({ type: "machine.attachment.request", requestId, conversationId, attachmentId });
-    } catch (error) {
-      this.failAttachment(requestId, errorMessage(error));
-    }
-    return pending;
-  }
-
-  private failAttachment(requestId: string, message: string): void {
-    const waiter = this.pendingAttachments.get(requestId);
-    if (!waiter) return;
-    this.pendingAttachments.delete(requestId);
-    clearTimeout(waiter.timer);
-    waiter.reject(new Error(message));
-  }
-
-  private failAllAttachments(message: string): void {
-    for (const requestId of [...this.pendingAttachments.keys()]) this.failAttachment(requestId, message);
-  }
-
-  private receiveAttachmentPart(body: MachineAttachmentResultBody): void {
-    const waiter = this.pendingAttachments.get(body.requestId);
-    if (!waiter) return;
-    if (!body.ok || typeof body.dataBase64 !== "string") {
-      this.failAttachment(body.requestId, body.error ?? "The desktop could not read this attachment.");
-      return;
-    }
-    const parts = Number.isInteger(body.parts) && (body.parts as number) > 0 ? (body.parts as number) : 1;
-    const part = Number.isInteger(body.part) && (body.part as number) >= 0 ? (body.part as number) : 0;
-    if (part >= parts) return;
-    waiter.parts = parts;
-    waiter.chunks.set(part, Buffer.from(body.dataBase64, "base64"));
-    if (body.mediaType) waiter.mediaType = body.mediaType;
-    if (body.fileName) waiter.fileName = body.fileName;
-    if (waiter.chunks.size < parts) {
-      // Progress: the bound restarts with every part that arrives.
-      clearTimeout(waiter.timer);
-      waiter.timer = setTimeout(() => this.failAttachment(body.requestId, "The desktop stopped sending this attachment."), waiter.timeoutMs);
-      waiter.timer.unref?.();
-      return;
-    }
-    this.pendingAttachments.delete(body.requestId);
-    clearTimeout(waiter.timer);
-    const ordered = Array.from({ length: parts }, (_, index) => waiter.chunks.get(index) as Buffer);
-    waiter.resolve({
-      dataBase64: Buffer.concat(ordered).toString("base64"),
-      ...(waiter.mediaType ? { mediaType: waiter.mediaType } : {}),
-      ...(waiter.fileName ? { fileName: waiter.fileName } : {})
-    });
-  }
-
-  // --- Settings → Environment ----------------------------------------------
-
-  /**
-   * A member here saves a value into the User's Settings → Environment, which
-   * the desktop keeps: sent to it sealed, through the User's server. Fails at
-   * once when the desktop is not connected, and after a bounded wait when it
-   * does not answer; nothing is kept here to send later.
-   */
-  async requestEnvironmentSave(name: string, value: string, replace: boolean, timeoutMs = ENVIRONMENT_SAVE_TIMEOUT_MS): Promise<EnvironmentSaveResult> {
-    return await this.askEnvironment({ type: "machine.environment.save", name, value, replace }, isEnvironmentSaveResult, timeoutMs, {
-      timeout: "The User's computer did not answer in time, so it is not known whether the value was saved.",
-      away: "The User's computer went away before it answered; the value may not have been saved."
-    }) as EnvironmentSaveResult;
-  }
-
-  /** Where a name stands in the User's Settings → Environment, asked of the
-   *  desktop that keeps it (as a member there sees it). */
-  async requestEnvironmentState(name: string, timeoutMs = ENVIRONMENT_SAVE_TIMEOUT_MS): Promise<EnvironmentNameState> {
-    return await this.askEnvironment({ type: "machine.environment.state", name }, isEnvironmentNameState, timeoutMs, {
-      timeout: "The User's computer did not answer in time.",
-      away: "The User's computer went away before it answered."
-    }) as EnvironmentNameState;
-  }
-
-  private async askEnvironment(
-    body: Omit<MachineEnvironmentSaveBody, "requestId"> | Omit<MachineEnvironmentStateBody, "requestId">,
-    accepts: (result: unknown) => boolean,
-    timeoutMs: number,
-    words: { timeout: string; away: string }
-  ): Promise<string> {
-    if (!this.desktopDeviceId) throw new Error("The User's computer is not connected, and Settings → Environment is kept there; nothing was saved. Try again once it is on.");
-    const requestId = randomUUID();
-    const pending = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => this.failEnvironment(requestId, words.timeout), timeoutMs);
-      timer.unref?.();
-      this.pendingEnvironment.set(requestId, { accepts, resolve, reject, timer, awayMessage: words.away });
-    });
-    try {
-      await this.send({ ...body, requestId } as MachineEnvironmentSaveBody | MachineEnvironmentStateBody);
-    } catch (error) {
-      this.failEnvironment(requestId, `It could not be sent to the User's computer: ${errorMessage(error)}`);
-    }
-    return pending;
-  }
-
-  private failEnvironment(requestId: string, message: string): void {
-    const waiter = this.pendingEnvironment.get(requestId);
-    if (!waiter) return;
-    this.pendingEnvironment.delete(requestId);
-    clearTimeout(waiter.timer);
-    waiter.reject(new Error(message));
-  }
-
-  private receiveEnvironmentAnswer(body: MachineEnvironmentAnswerBody): void {
-    const waiter = this.pendingEnvironment.get(body.requestId);
-    if (!waiter) return;
-    this.pendingEnvironment.delete(body.requestId);
-    clearTimeout(waiter.timer);
-    if (body.ok && typeof body.result === "string" && waiter.accepts(body.result)) waiter.resolve(body.result);
-    else waiter.reject(new Error(body.error || "The User's computer could not do it."));
-  }
+  /** What this machine asks of the User's computer for its members. */
+  readonly desktopAsks = new DesktopAsks({ desktopHere: () => Boolean(this.desktopDeviceId), send: (body) => this.send(body) });
 
   // --- the desktop in the room ----------------------------------------------
 
@@ -675,8 +516,7 @@ export class MachineHostService {
     const deviceId = this.desktopDeviceId;
     this.desktopDeviceId = undefined;
     void this.debugLogs.write("machine-host.desktop.away", { deviceId, reason });
-    this.failAllAttachments("The desktop went away before answering with this picture.");
-    for (const [requestId, waiter] of [...this.pendingEnvironment]) this.failEnvironment(requestId, waiter.awayMessage);
+    this.desktopAsks.failAll("The desktop went away before answering with this picture.");
     // The next streams to it start whole.
     for (const sender of this.roomProgress.values()) sender.close();
     this.roomProgress.clear();
@@ -754,6 +594,7 @@ export class MachineHostService {
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {
         scriptsSupported: true,
+        scriptMovesSupported: true,
         keepAwake: this.options.scripts.keepsHostAwake(),
         keepAwakeScripts: this.options.scripts.scheduledCount?.() ?? 0
       } : {})
@@ -941,10 +782,11 @@ export class MachineHostService {
         if (this.desktopInRoom) this.setDesktop(this.options.pairing.issuer.originId, { announce: true });
         return;
       case "machine.attachment.result":
-        this.receiveAttachmentPart(body);
+        this.desktopAsks.receiveAttachmentPart(body);
         return;
       case "machine.environment.answer":
-        this.receiveEnvironmentAnswer(body);
+      case "machine.chat-scripts.answer":
+        this.desktopAsks.receiveAnswer(body);
         return;
       case "machine.turns.hold":
         this.holdTurns(body.until, body.reason);

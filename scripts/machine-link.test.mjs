@@ -200,13 +200,13 @@ test("through the server's room the desktop and its machine greet each other, an
   assert.deepEqual(suggestions[0], { machineId: "machine-1", conversationId: "chat-1", runId: "turn-1", participantId: "p1", suggestion: "Run the tests next" });
 
   // A picture a member there reads from this desktop.
-  const bytes = await host.requestAttachment("chat-1", "a1", 10_000);
+  const bytes = await host.desktopAsks.attachment("chat-1", "a1", 10_000);
   assert.ok(Buffer.from(bytes.dataBase64, "base64").equals(picture));
   assert.equal(bytes.mediaType, "image/png");
-  await assert.rejects(host.requestAttachment("chat-elsewhere", "a1", 10_000), /not on this desktop/);
+  await assert.rejects(host.desktopAsks.attachment("chat-elsewhere", "a1", 10_000), /not on this desktop/);
 
   // Its scheduled scripts.
-  assert.deepEqual(link.scriptHosts(), [{ machineId: "machine-1", name: "Box", connected: true, supported: true }]);
+  assert.deepEqual(link.scriptHosts(), [{ machineId: "machine-1", name: "Box", connected: true, supported: true, movesSupported: true }]);
   assert.deepEqual(await link.scriptsRequest("machine-1", { op: "list" }), [{ id: "s1" }]);
   assert.deepEqual(handled, ["list"]);
 
@@ -215,7 +215,7 @@ test("through the server's room the desktop and its machine greet each other, an
   link.close();
   await waitFor(() => !host.isDesktopConnected(), 10_000, "the machine to see the desktop leave");
   assert.equal(host.takesNewWork(), true, "the machine keeps working without its desktop");
-  await assert.rejects(host.requestAttachment("chat-1", "a1", 10_000), /not connected/, "a picture is read only from a desktop that is there");
+  await assert.rejects(host.desktopAsks.attachment("chat-1", "a1", 10_000), /not connected/, "a picture is read only from a desktop that is there");
   // And finds it again when it is back.
   const again = new MachineLinkService(machineSettings([record], [pairing]), { write: async () => undefined }, {
     appVersion: "desktop-v", desktopDeviceId: desktop.deviceId, deviceIdentity: desktop.deviceIdentity, createClient: desktopRoomClient(desktop) });
