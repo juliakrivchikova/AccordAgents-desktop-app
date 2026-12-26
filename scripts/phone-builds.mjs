@@ -10,7 +10,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import { after } from "node:test";
 import { build } from "esbuild";
-import { mobileRoot, openChat, serveMobileShell, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
+import { keepsOnly, mobileRoot, openChat, serveMobileShell, sleep, takesUpdate, tempProfile } from "./mobile-hub-fixture.mjs";
 import { buildOldPhoneApp } from "./old-phone-app.mjs";
 import { takeTurns } from "./phone-driver/lockScreen.mjs";
 import { engineWatch, makesEveryKey } from "./phone-engine.mjs";
@@ -97,12 +97,9 @@ export async function startPhone({ engine, hub }) {
     /** The site serves this build from now on. */
     deploy(next) { deployed = next; },
     /** The page that is open learns of it, as it does within a day or at the next start. */
-    async update() {
-      await app.evaluate("navigator.serviceWorker.ready.then((registration) => registration.update()).then(() => true)");
-      await phone.updated();
-    },
+    update: () => app.waitFor(takesUpdate(deployed.files), `the update to ${deployed.files}`),
     /** The worker of the build the site serves has taken over, and cleared the other's files. */
-    updated: () => app.waitFor(`caches.keys().then((names) => names.length === 1 && names[0].startsWith(${JSON.stringify(deployed.files)}))`, `only ${deployed.files}'s files are kept`),
+    updated: () => app.waitFor(keepsOnly(deployed.files), `only ${deployed.files}'s files are kept`),
     /** The open app has kept that the server took these: closed before that, it would send them again. */
     keptAsTaken: (ids) => app.waitFor(`new Promise((resolve, reject) => {
       const opening = indexedDB.open("accordagents-mobile-control");
