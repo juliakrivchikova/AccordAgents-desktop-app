@@ -10,7 +10,7 @@ import { createDeviceIdentity } from "./deviceIdentity";
 import { signHubText } from "./hubAuth";
 import { hubProofSigningText } from "../../shared/hubProtocol";
 import { buildHubSetupCommand, hubLaunchScript } from "./hubProvisioning";
-import { HubInstaller, hubActivateScript, hubAllowedAddressesScript, hubCertificateScript, hubLauncher, hubPrepareScript, hubServiceScript, hubServiceUnit, hubSetOwnerScript, hubStartOverScript, removeStaleHubTemp, sshQuoted, type HubLinkRequest } from "./hubInstaller";
+import { HubInstaller, hubActivateScript, hubAllowedAddressesScript, hubCertificateRepair, hubCertificateScript, hubLauncher, hubPrepareScript, hubServiceScript, hubServiceUnit, hubSetOwnerScript, hubStartOverScript, removeStaleHubTemp, sshQuoted, type HubLinkRequest } from "./hubInstaller";
 
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG0eZ0lJqBq3mH5w2m7uQx0w8Y7j1o0a2n4b6c8d0e2f accordagents-hub";
 
@@ -259,6 +259,34 @@ test("the hub's heap is three quarters of the server's memory, at least 320 MB, 
   assert.equal(await startedWith("MemTotal:         300000 kB\n"), `--max-old-space-size=320 ${hub}`);
   assert.equal(await startedWith(undefined), `--max-old-space-size=320 ${hub}`, "no memory figure: the smallest server's heap");
   assert.equal(await startedWith("MemTotal: unknown\n"), `--max-old-space-size=320 ${hub}`);
+});
+
+test("before each start, certificate copies left empty are put back from certbot's, and only then", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-cert-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tls = path.join(dir, "tls"), live = path.join(dir, "live"), hook = path.join(dir, "hook"), ran = path.join(dir, "ran");
+  await mkdir(live);
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=hub", "-days", "1", "-keyout", path.join(live, "privkey.pem"), "-out", path.join(live, "fullchain.pem")], { stdio: "ignore" });
+  await writeFile(hook, `#!/bin/sh\ntouch ${ran}\ncp "$RENEWED_LINEAGE"/*.pem ${tls}/\n`, { mode: 0o755 });
+  const repair = hubCertificateRepair().replaceAll("/etc/accordagents-hub/tls", tls).replaceAll("/etc/letsencrypt/live/accordagents-hub", live).replaceAll("/usr/local/sbin/accordagents-hub-cert-deploy", hook);
+  const start = async (copies: "none" | "empty" | "good"): Promise<boolean> => {
+    await rm(tls, { recursive: true, force: true }); await rm(ran, { force: true }); await mkdir(tls);
+    for (const name of ["fullchain.pem", "privkey.pem"]) if (copies !== "none") await writeFile(path.join(tls, name), copies === "good" ? await readFile(path.join(live, name)) : "");
+    execFileSync("sh", ["-c", repair]);
+    return (await readdir(dir)).includes("ran");
+  };
+  assert.equal(await start("empty"), true);
+  assert.equal(await readFile(path.join(tls, "fullchain.pem"), "utf8"), await readFile(path.join(live, "fullchain.pem"), "utf8"));
+  assert.equal(await start("good"), false);
+  assert.equal(await start("none"), false, "before the first certificate");
+  execFileSync("openssl", ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", path.join(dir, "other.pem")], { stdio: "ignore" });
+  await start("good"); await writeFile(path.join(tls, "privkey.pem"), await readFile(path.join(dir, "other.pem")));
+  execFileSync("sh", ["-c", repair]);
+  assert.equal(await readFile(path.join(tls, "privkey.pem"), "utf8"), await readFile(path.join(live, "privkey.pem"), "utf8"), "a new key beside the old certificate");
+  await writeFile(path.join(live, "fullchain.pem"), "");
+  assert.equal(await start("empty"), false, "certbot's own copy unreadable too: nothing to put back");
+  const line = hubServiceUnit().split("\n").find((l) => l.startsWith("ExecStartPre=-+/bin/sh -c '"));
+  assert.equal(line?.slice("ExecStartPre=-+/bin/sh -c '".length, -1).replaceAll("$$", "$"), hubCertificateRepair(), "systemd runs this same command");
 });
 
 test("chat copies an older setup left behind are removed, and only old ones", async (t) => {

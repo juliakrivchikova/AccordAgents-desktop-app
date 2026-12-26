@@ -463,6 +463,17 @@ test("a renewed certificate is noticed though its chain ends the same as before"
   assert.notEqual(certStamp(files), before);
 });
 
+test("a certificate left empty by a sudden stop keeps the hub running on plain HTTP", async (t) => {
+  const h = await hub(t);
+  const files = { cert: path.join(h.dir, "fullchain.pem"), key: path.join(h.dir, "privkey.pem") };
+  await writeFile(files.cert, "");
+  await writeFile(files.key, "");
+  const https = await h.server.listenHttps(0, files, "127.0.0.1");
+  assert.ok((https.address() as AddressInfo).port > 0);
+  // The certificate check and the health check still answer.
+  assert.equal((await fetch(`${h.base}/v1/health`)).status, 200);
+});
+
 test("closing the hub ends connections that are still open at once", async (t) => {
   const h = await hub(t);
   const net = await import("node:net");
