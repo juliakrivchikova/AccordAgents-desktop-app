@@ -3,6 +3,7 @@ import { messageForServer, newOpId, serverSeqOf, sortByServerOrder, turnsOfEffec
 import { LOCAL_MESSAGE_METADATA_KEYS, SHARED_CONVERSATION_METADATA_KEYS } from "../../chatChanges";
 import type { HubFeedEntry, HubOp, HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
+import { isServerCard } from "../../../../shared/hubCards";
 import { accordClosedLaunchId } from "../../../../shared/accordProgress";
 import { endedWaitMarks, withPlaceholderWaitMarks } from "../../../../shared/remotePlaceholders";
 import { normalizeAgentContextUsage } from "../../../../shared/agentContext";
@@ -30,7 +31,7 @@ export class ServerChat {
     private readonly chat: Pick<
       ChatModules,
       | "autoWatch" | "deletion" | "host" | "list" | "memberMoves" | "members" | "queuedRosterChanges" | "replicatedChats" | "requestSettling"
-      | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store" | "unsentAlertCards"
+      | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store" | "tasks" | "unsentAlertCards"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
@@ -348,10 +349,11 @@ export class ServerChat {
       case "card.settle":
         // A card of a member elsewhere, as the desktop shows it. Cards this
         // device raised are its own (noteServerCardEntries); a machine shows
-        // nothing.
-        if (this.chat.host.machineRuntime || effect.card.raisedBy === me) return;
+        // nothing, but keeps those that block tasks: its main session answers them.
+        if ((this.chat.host.machineRuntime && !isServerCard(effect.card)) || effect.card.raisedBy === me) return;
         this.chat.serverCardMirrors.noteMirroredCardSeq(effect.card.cardId, entry.seq);
         this.chat.serverCardMirrors.mirrorServerCard(conversation, effect.kind, effect.card, entry.opId);
+        if (isServerCard(effect.card)) this.chat.tasks.cardsMoved();
         return;
       case "conversation.delete":
       case "chat.import":

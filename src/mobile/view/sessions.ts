@@ -6,6 +6,7 @@ import {
   type SessionsMemberActivity, type SessionsMemberTask, type SessionsOwnRequestWait, type SessionsWorkStatus
 } from "../../shared/mainSessionView";
 import { buildChatParticipantStatusMap } from "../../shared/chatRosterStatus";
+import { waitingApprovalOfCard } from "../../shared/mobileControlCards";
 import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
 import { sessionsViewText, type SessionsViewNames } from "../../shared/sessionsViewText";
 import { overRunningReplies } from "../../shared/timelineBottom";
@@ -83,7 +84,7 @@ export const sessionsOf = (chat: Chat, rows: readonly Row[], waiting: readonly C
     names: namesIn(chat, messages),
     statuses,
     activity: sessionsMemberActivity(messages),
-    waiting: sessionsMembersWaitingSince(messages, waiting.map(({ requesterParticipantId, holdsTurn, createdAt }) => ({ status: "pending", requesterParticipantId, holdsTurn, createdAt }))),
+    waiting: sessionsMembersWaitingSince(messages, waiting.map(waitingApprovalOfCard)),
     asking: sessionsMembersWaitingOnOwnRequests(messages),
     tasks: latestTaskByMember(messages)
   };

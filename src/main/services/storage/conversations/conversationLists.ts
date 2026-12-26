@@ -71,6 +71,9 @@ export class ConversationLists {
              and json_extract(m.payload_json, '$.role') = 'participant'
              and json_extract(m.payload_json, '$.metadata.pendingChoice.status') = 'pending'
              and coalesce(json_extract(m.payload_json, '$.metadata.serverCard.state'), '') <> 'answered'
+         ) or exists (
+           select 1 from json_each(coalesce(nullif(body_json, ''), payload_json), '$.metadata.pendingAppToolApprovals') as approval
+           where json_extract(approval.value, '$.status') = 'pending'
          ) as waitingChoice,
          json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.participants') as chatParticipantsJson,
          json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.mainSessionParticipantId') as mainSessionParticipantId

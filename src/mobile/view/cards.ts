@@ -4,7 +4,9 @@ import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
 import { sessionsMentionText, sessionsViewLabel, sessionsViewSummaryText, type SessionsViewNames } from "../../shared/sessionsViewText";
 import { toolPermissionFields, type ToolPermissionField } from "../../shared/toolPermissionInput";
 import { browserPermissionUse } from "../../shared/toolPermissionScope";
+import { taskAge } from "../../shared/taskView";
 import type { ChatToolPermissionRequest } from "../../shared/types";
+import { proposalParts } from "../../shared/userQuestions";
 import type { ChatPage } from "../data/page";
 import type { ChatList } from "../data/server";
 import type { Card } from "../protocol/cards";
@@ -189,7 +191,7 @@ const wordsOf = (card: Card, chat: Chat, names: Names): CardText => {
     };
   }
   if (card.plan) return { heading: `${name} wrote a plan`, fields: [] };
-  if (card.questions) return { heading: `${name} asks`, note: summaryOf(card, names) || undefined, fields: [] };
+  if (card.questions) return { heading: `${name} ${card.blocksTask?.failure ? "stopped" : "asks"}`, note: summaryOf(card, names) || undefined, fields: [] };
   if (card.kind === "choice") {
     const question = sessionsMentionText(card.summary || card.title, names);
     return { heading: question, note: card.title === "Choice" || card.title === card.summary || !card.summary ? undefined : sessionsMentionText(card.title, names), fields: [] };
@@ -206,11 +208,20 @@ const wordsOf = (card: Card, chat: Chat, names: Names): CardText => {
   return { heading, note: summary.includes(text) ? undefined : note, command, fields: [], after };
 };
 
+/** A member's proposal: what it says first, its one question, and a button per answer, the recommended one first. */
+export const proposalOf = (card: Card): { about?: string; ask: string; question: NonNullable<Card["questions"]>[number] } | undefined => {
+  const question = card.proposal && card.questions?.[0];
+  return question ? { ...proposalParts(question.question), question } : undefined;
+};
+
+/** How long a card that blocks a task has waited. The others go with her next message. */
+export const waitsOf = (card: Card, now: number): string | undefined => card.blocksTask && `waits ${taskAge(Math.max(0, now - Date.parse(card.createdAt)))}`;
+
 /** A request in a few words, where the card itself is not drawn. */
 export const cardLabel = (card: Card, names: Names): string => {
   const { questions, summary, title } = card;
   if (questions && questions.length > 1) return `${questions.length} questions`;
-  const asked = questions ? questions[0]?.question : card.kind === "choice" ? summary : undefined;
+  const asked = questions ? proposalOf(card)?.ask ?? questions[0]?.question : card.kind === "choice" ? summary : undefined;
   if (asked) return visible(sessionsMentionText(asked, names));
   return visible((card.optionAnswers && summary) || sessionsViewSummaryText(title, names)) || "Request";
 };

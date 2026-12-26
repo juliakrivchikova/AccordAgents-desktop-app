@@ -1,6 +1,6 @@
 import { approvedMessageId, keptApproval } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
-import { HUB_CARD_ANSWERED_FIRST, isApprovalAnsweredBy } from "../../shared/hubCards";
+import { HUB_CARD_ANSWERED_FIRST, isApprovalAnsweredBy, isServerCard } from "../../shared/hubCards";
 import { chatMessageAddressees, mainSessionParticipantId } from "../../shared/mainSession";
 import { isMemberCliApproval } from "../../shared/memberApprovalChoices";
 import type { ChatAppToolApproval, Conversation } from "../../shared/types";
@@ -14,7 +14,7 @@ import type { HubOpsDependencies } from "./dependencies";
 /** Cards the User answers. */
 export class Cards {
   constructor(
-    private readonly ops: Pick<HubOpsModules, "chatCache">,
+    private readonly ops: Pick<HubOpsModules, "chatCache" | "serverCards">,
     private readonly deps: Pick<HubOpsDependencies, "storage">
   ) {}
 
@@ -32,11 +32,11 @@ export class Cards {
     if (!conversation) return reject(opId, "There is no such chat.");
     const current = await store.card(op.cardId);
     if (current && current.conversationId !== op.conversationId) return reject(opId, "This card belongs to another chat.");
-    const placeCard = async (card: HubCard, alsoSql = ""): Promise<Outcome> => {
-      const effect: HubOpEffect = { kind: op.kind, card } as HubOpEffect;
+    const placeCard = async (card: HubCard, alsoSql = "", kind: "card.raise" | "card.answer" | "card.settle" = op.kind): Promise<Outcome> => {
+      const effect: HubOpEffect = { kind, card } as HubOpEffect;
       const result: HubOpResult = { opId, status: "accepted", seq, card };
       const entry: HubFeedEntry = { seq, opId, deviceId: device.deviceId, conversationId: op.conversationId, acceptedAt, effect };
-      await store.execute(`${store.cardSql(card)} ${alsoSql} ${store.insertSql({ ...entry, kind: op.kind, result })}`);
+      await store.execute(`${store.cardSql(card)} ${alsoSql} ${store.insertSql({ ...entry, kind, result })}`);
       return { result, applied: { deviceId: device.deviceId, entry, conversation } };
     };
     if (op.kind === "card.raise") {
@@ -62,6 +62,11 @@ export class Cards {
     if (!current) return reject(opId, "There is no such card.");
     if (op.kind === "card.answer") {
       if (current.state !== "pending") return reject(opId, "This card was already answered.");
+      // A card that blocks a task is the server's own: answered, it is done.
+      if (isServerCard(current)) {
+        const answered = this.ops.serverCards.answer(device, op, current, conversation, devices, acceptedAt);
+        return "card" in answered ? placeCard(answered.card, "", "card.settle") : answered;
+      }
       // The chat's main session answers its members' approval cards as the
       // User lets it (the User, 2026-11-30): as itself, and only from the
       // device it runs on (a machine's main session from that machine). A

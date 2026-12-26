@@ -21,12 +21,21 @@ export function isPendingReply(message: Pick<ChatMessage, "role" | "status">): b
 }
 
 /** A member's choice card that still waits for the User's answer: not one
- *  she answered on her server that the member's machine has not applied yet.
- *  The chat list (`ConversationSummary.waitingChoice`,
- *  `StorageService.listConversations`) states the same rule in SQL. */
+ *  she answered on her server that the member's machine has not applied yet. */
 export function isWaitingChoice(message: Pick<ChatMessage, "role" | "metadata">): boolean {
   return message.role === "participant" && message.metadata?.pendingChoice?.status === "pending" &&
     message.metadata?.serverCard?.state !== "answered";
+}
+
+/** Whether a card in the chat waits for the User: a choice card, or one of
+ *  the cards above the composer. A question that blocks a task and a
+ *  proposal wait after their turn is over, when nobody works in the chat
+ *  (`chatWorkWaitsForUser` is about work a card holds). The chat list
+ *  (`ConversationSummary.waitingChoice`, `StorageService.listConversations`)
+ *  states the same rule in SQL. */
+export function chatCardWaits(conversation: ConversationRunState): boolean {
+  const approvals = conversation.metadata?.pendingAppToolApprovals;
+  return (Array.isArray(approvals) && approvals.some((approval) => approval?.status === "pending")) || conversation.messages.some(isWaitingChoice);
 }
 
 export function activeRunIdsForConversation(conversation: ConversationRunState): string[] {

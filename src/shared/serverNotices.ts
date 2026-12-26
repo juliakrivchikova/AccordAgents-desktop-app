@@ -1,4 +1,5 @@
 import { crossChatOfMessage, crossChatUserText } from "./crossChat";
+import { taskCardNoticeOf } from "./taskCards";
 import { taskNoticeOfMessage, taskNoticeUserText } from "./tasks";
 import type { ChatMessage } from "./types";
 
@@ -11,6 +12,12 @@ import type { ChatMessage } from "./types";
 export function noticedParticipantId(message: Pick<ChatMessage, "role" | "metadata">): string | undefined {
   if (message.role !== "system") return undefined;
   return message.metadata?.taskNotice?.participantId ?? message.metadata?.crossChat?.participantId;
+}
+
+/** Whether a server wrote this message for a member: a device never makes one,
+ *  and a chat that moves to another server keeps it as a server's. */
+export function isServerNotice(message: Pick<ChatMessage, "role" | "metadata">): boolean {
+  return Boolean(taskNoticeOfMessage(message) || taskCardNoticeOf(message) || crossChatOfMessage(message));
 }
 
 /** Such a message in words for the User (the phone's row, a chat's preview),

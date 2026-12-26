@@ -6,6 +6,7 @@ import type { TaskStatusView } from "../../../../shared/taskView";
 import type { ConversationSummary } from "../../../../shared/types";
 import { ChatProviderMark } from "../../chat/chat-member-mark";
 import { IconButton, type AppSelectOption } from "../../primitives";
+import { TaskAnsweredCards } from "../task-answered-cards";
 import { TaskSelect, type TaskUpdate } from "../task-fields";
 import { BoardTaskStatus, chatMember } from "./board-card";
 import { BoardTaskCards } from "./board-task-cards";
@@ -65,7 +66,8 @@ export const BoardTaskAgent = ({ task, chat, live, status, update, onOpenInChat,
             : <span className="truncate">{name}</span>}</>
             : <span className="task-muted">Not assigned yet</span>}
         </span>
-        {(assignee || task.columnNote) && <BoardTaskStatus status={status} live={live} task={task} />}
+        {/* Its cards, below, say what it waits for. */}
+        {(assignee || task.columnNote) && <BoardTaskStatus status={status} live={live} task={task} withoutNote={Boolean(task.cards?.length)} />}
         {openSession && (
           <IconButton icon={ArrowUpRightIcon} size="xs" label={`Open @${name}'s session`} tooltip={`Open @${name}'s session`}
             className="tasks-board-agent-open" onClick={openSession} data-testid="task-open-session" />
@@ -76,6 +78,7 @@ export const BoardTaskAgent = ({ task, chat, live, status, update, onOpenInChat,
         <ul className="task-stoppedbox-list">{live.backgroundLabels.map((label, index) => <li key={index}>{label}</li>)}</ul>
       ) : null}
       {status.tone === "wait" && assignee && conversationId && <BoardTaskCards key={conversationId} task={task} conversationId={conversationId} onOpenInChat={onOpenInChat} />}
+      <TaskAnsweredCards cards={task.cards} />
     </section>
   );
 };

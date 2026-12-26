@@ -1,10 +1,12 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { useArrivalClass, useSettled } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
-import type { AppSettings, ChatAppToolApproval, ChatParticipant } from "../../../shared/types";
+import type { AppSettings, ChatAppToolApproval, ChatMessage, ChatParticipant } from "../../../shared/types";
 import { authorForMessage } from "../conversation/conversation-display";
 import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
+import { ChatAwaitingFold } from "./chat-awaiting-fold";
+import { useAwaitingFolds } from "./chat-card-folds";
 import { ChatChoiceCard } from "./chat-choice-card";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { ChatSessionsChoiceRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
@@ -13,6 +15,8 @@ import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
 
 interface ChatAwaitingDockSlotProps {
   items: readonly ChatAwaitingItem[];
+  /** The chat's messages: once she wrote after a task's card, it is folded. */
+  messages: readonly ChatMessage[];
   conversationId: string;
   participants: ChatParticipant[];
   settings: Pick<AppSettings, "chatParticipantConfigs" | "cliProviderHosts" | "chatRoleConfigs">;
@@ -29,7 +33,8 @@ interface ChatAwaitingDockSlotProps {
 
 /**
  * The cards that wait for the User's answer, right above the composer (the
- * Accord above them), in the order they were asked: chatAwaitingItems. The
+ * Accord above them), in the order they were asked: chatAwaitingItems. One
+ * stands open, the others are lines under it (useAwaitingFolds). The
  * area is height-limited and scrolls, so cards never cover the chat (why the
  * phone's strip was removed on 2026-09-24), and nothing in it is focused
  * from script (that raised the phone's keyboard over its fields).
@@ -40,6 +45,7 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
   keepAtLatest.current = props.keepAtLatest;
   const pinned = props.items.length > 0;
   const settled = useSettled(props.conversationId);
+  const { open, toggle } = useAwaitingFolds(props.items, props.messages);
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap || typeof ResizeObserver === "undefined") return undefined;
@@ -60,10 +66,15 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
       {props.children}
       {pinned && (
         // The 6px a card rises from is room of the dock's own, under the composer: past its end it would show a scrollbar.
-        <div className="chat-awaiting-dock -mb-1.5 pb-1.5" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock">
+        <div className="chat-awaiting-dock -mb-1.5 pb-1.5" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock"
+          style={{ "--awaiting-lines": props.items.length - open.size } as CSSProperties}>
           {props.items.map((item) => (
             <ChatAwaitingDockItem key={item.id} kind={item.kind} arrives={settled}>
-              <ChatAwaitingCard item={item} {...props} />
+              {item.kind === "alert" ? <ChatAwaitingCard item={item} {...props} /> : (
+                <ChatAwaitingFold item={item} participants={props.participants} open={open.has(item.id)} onToggle={() => toggle(item.id)}>
+                  <ChatAwaitingCard item={item} {...props} />
+                </ChatAwaitingFold>
+              )}
             </ChatAwaitingDockItem>
           ))}
         </div>

@@ -119,6 +119,8 @@ test("a chat's pin state is taken without its other fields, and a full update ca
   };
   const full = upsertConversationSummary([], chat([asked, asking], { pinned: true, pinnedAt: "2026-11-15T11:00:00.000Z" }))[0];
   assert.deepEqual([full.pinned, full.pinnedAt, full.waitingChoice], [true, "2026-11-15T11:00:00.000Z", true]);
+  const block = (status: string) => ({ pendingAppToolApprovals: [{ id: "q", status }] }) as unknown as Conversation["metadata"];
+  assert.deepEqual(["pending", "approved"].map((status) => upsertConversationSummary([], chat([asked], block(status)))[0].waitingChoice), [true, undefined], "a card that blocks a task");
   // A delta speaks for the whole chat: the card may be older than what it carries.
   const delta: ConversationUpdate = { ...chat([asked]), messageDelta: { totalMessages: 300, tailCount: 1, removedIds: [], waitingChoice: true } };
   assert.equal(upsertConversationSummary([], delta)[0].waitingChoice, true);

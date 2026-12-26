@@ -9,7 +9,7 @@ import type { TaskTurnEnd } from "./taskTurnEnds";
 import { madeAfter } from "./taskPlans";
 import { memberReason } from "./taskReasons";
 import { blockedForWait, partBlockedForWait } from "./taskWaits";
-import { TASK_BUMP_SQL, TASK_SEQ_SQL, checkedLive, checkedPlan, membersJson, rowHistory, rowMembers, rowPlanOf, withHistory, type StoredMember, type TaskRow } from "./taskRows";
+import { TASK_BUMP_SQL, TASK_SEQ_SQL, cardsJson, checkedLive, checkedPlan, membersJson, rowCards, rowHistory, rowMembers, rowPlanOf, withHistory, type StoredMember, type TaskRow } from "./taskRows";
 
 /**
  * A task split among members (the User, 2026-12-03): the chat's main
@@ -122,11 +122,12 @@ export function partMoved(row: TaskRow, members: StoredMember[], part: StoredMem
 /** A member's turn on its part was stopped or failed: its part, in the work
  *  column (or in Blocked while it waited for an answer, taskWaits), goes
  *  where the task would (HubTasks.turnEndedOn); the task stays where its
- *  assignee keeps it. The change to write, or none. */
-export function partTurnEndSql(found: TaskRow, end: TaskTurnEnd, board: TaskBoard, at: string): { sql: string; to: string } | undefined {
+ *  assignee keeps it. `cardsSql`: the task without the part's answered cards,
+ *  when it has any (taskChats). The change to write, or none. */
+export function partTurnEndSql(found: TaskRow, end: TaskTurnEnd, board: TaskBoard, at: string, cardsSql = ""): { sql: string; to: string } | undefined {
   const work = workColumn(board);
   const part = rowMembers(found).find((member) => member.participantId === end.participantId);
-  if (!work || !part || (part.column !== work.id && !partBlockedForWait(part, board))) return undefined;
+  if (!work || !part || (part.column !== work.id && !partBlockedForWait(part, board) && !cardsSql)) return undefined;
   const moveTo = appMoveColumn(board, end.to);
   if (!moveTo) return undefined;
   const { waits: _waits, ...moved } = part;
@@ -136,7 +137,7 @@ export function partTurnEndSql(found: TaskRow, end: TaskTurnEnd, board: TaskBoar
   const stored = membersJson(members);
   return {
     to: moveTo.id,
-    sql: `${TASK_BUMP_SQL} update hub_tasks set members_json = ${stored === null ? "null" : quote(stored)}, history_json = ${quote(JSON.stringify(history))},
+    sql: `${TASK_BUMP_SQL} update hub_tasks set${cardsSql} members_json = ${stored === null ? "null" : quote(stored)}, history_json = ${quote(JSON.stringify(history))},
       version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)}, change_seq = ${TASK_SEQ_SQL}
       where id = ${quote(found.id)} and version = ${Number(found.version)};`
   };
@@ -151,7 +152,9 @@ export function removedMembersSql(found: TaskRow, removed: readonly string[], at
   if (!gone.length) return undefined;
   const history = withHistory(rowHistory(found), gone.map((member) => ({ at, by: TASK_APP_ACTOR, text: `@${member.handle} removed from the chat: no longer works on a part` })));
   const stored = membersJson(members.filter((member) => !removed.includes(member.participantId)));
-  return `${TASK_BUMP_SQL} update hub_tasks set members_json = ${stored === null ? "null" : quote(stored)}, history_json = ${quote(JSON.stringify(history))},
+  // The cards that held their parts go with them (taskCards).
+  const cards = cardsJson(rowCards(found).filter((card) => !gone.some((member) => member.participantId === card.toId)));
+  return `${TASK_BUMP_SQL} update hub_tasks set members_json = ${stored === null ? "null" : quote(stored)}, cards_json = ${cards === null ? "null" : quote(cards)}, history_json = ${quote(JSON.stringify(history))},
     version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)}, change_seq = ${TASK_SEQ_SQL}
     where id = ${quote(found.id)} and version = ${Number(found.version)};`;
 }

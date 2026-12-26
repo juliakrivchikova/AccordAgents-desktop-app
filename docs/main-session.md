@@ -32,7 +32,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     "own_initiative").
   There is no card of its own for this (the User, 2026-12-03: "отдельную
   карточку не нужно"): it is the question card she already answers (the CLI's
-  own question tool, or `app_chat_ask_user`). As in Desktop, the fix for what
+  own question tool, or `app_chat_ask_user`); one thing it suggests doing next
+  is that tool's proposal card, with buttons (the User, 2026-12-26). As in
+  Desktop, the fix for what
   the main session just diagnosed stays with it; a new message about something
   else mid-task hands the task off to a member first (a fork or clean by the
   same rule as any task; its brief carries what was found so far, and nothing
@@ -216,9 +218,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   its own.
 - **A wake-up with nothing new for the User ends without a message** (the
   User, 2026-12-26). When only the app or a scheduled task woke the main
-  session (a member's answer, follow-up, waiting card or board event, a post
-  from another chat), its prompt says how to end silently: write exactly
-  `[[nothing new]]` (`src/shared/nothingNew.ts`), after checking the result.
+  session (a member's answer, follow-up, waiting card, cards that block its
+  task or board event, a post from another chat), its prompt says how to end
+  silently: write exactly `[[nothing new]]` (`src/shared/nothingNew.ts`),
+  after checking the result.
   A result, a failure or a decision the User is needed for is always written;
   a question that already stands as a card is not repeated in the chat. The
   marker works on every provider: the app takes the words out of the reply,
@@ -1210,7 +1213,10 @@ once, in the main session's text, which every CLI's main session gets.
     and the answered lines of its requests ("Timer: … Created"). Waiting,
     it is pinned above the main composer and above the member's own
     composer; an answer in either place closes it in both, since both draw
-    the chat's one card. Answered, it stands in the member's session inside
+    the chat's one card. Of several that wait there the first is open and the
+    others are rows, and a card that blocks a task folds to its row when the
+    User writes without answering it (the User, 2026-12-26;
+    `docs/tasks-and-board.md`, "A blocked task has a card"). Answered, it stands in the member's session inside
     the reply whose turn asked it, and on the main timeline as a row of its
     own where it was asked (a member's choice as "… asked" with its answer
     and the files its turn changed), never inside the member's turn there,

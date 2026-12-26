@@ -4,7 +4,8 @@ import { CHAT_PROMPT_SUGGESTION_LOCAL_SOURCE } from "../../chatPromptSuggestions
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { agentToolSurfaceByParticipant } from "../members/toolSurfaces";
 import { chatParticipants } from "../members/identity";
-import { deliversNow, isPostFromOutside, memberDeliveryWay, participantTurnMode, takesTaskNoticeMidTurn } from "../members/roleRuntime";
+import { deliversNow, isPostFromOutside, memberDeliveryWay, takesTaskNoticeMidTurn } from "../members/roleRuntime";
+import { CardAnswerTurns } from "./cardAnswerTurns";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { isTakeableMessage } from "../../../../shared/waitingMessages";
 import { turnSegmentKey } from "../requests/delegationGroups";
@@ -88,6 +89,9 @@ export class TurnQueue {
   private readonly joinedRuns = new Set<string>();
   /** Each member turn's place, by its run, while it waits or runs here (joinRunningTurn). */
   private readonly heldRuns = new Map<string, HeldRun>();
+
+  /** Answers to cards that block a task: into the running turn, or after it. */
+  readonly cardAnswers = new CardAnswerTurns((conversationId, participantId) => this.runningTurnRunIds(conversationId, participantId));
 
   constructor(
     private readonly chat: Pick<
@@ -852,9 +856,9 @@ export class TurnQueue {
 
   /** The turn this run took, wherever it runs, by the reservation's order:
    *  a turn delivered now goes before the waiting ones (deliveryPriority).
-   *  `sentNow`: into the member's running turn, if one runs here (postJoinsRunningTurn). */
+   *  `sentNow`: into the member's running turn, if one runs here (CardAnswerTurns.joins). */
   reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage, sentNow = false): ParticipantTurnReservation {
-    const mode = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "");
+    const mode = this.cardAnswers.mode(conversation, participant, triggerMessage);
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
     // A comment under a task goes into a Claude Code member's running turn
     // without being a request delivered now: nothing is cut or answered for

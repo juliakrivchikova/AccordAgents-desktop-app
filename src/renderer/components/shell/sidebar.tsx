@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import { ArrowSquareInIcon, GearSixIcon, MagnifyingGlassIcon, NotePencilIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
@@ -27,19 +27,10 @@ import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-
 import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { chatActivityIso } from "../../../shared/chatLastMessage";
 import { isMacPlatform } from "../../lib/platform";
+import { useMinuteNow } from "../../lib/use-minute-now";
 
 const INITIAL_PROJECT_SESSION_LIMIT = 5;
 const NO_SESSIONS: ConversationSummary[] = [];
-const RELATIVE_TIME_TICK_MS = 60_000;
-
-function useMinuteNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), RELATIVE_TIME_TICK_MS);
-    return () => window.clearInterval(id);
-  }, []);
-  return now;
-}
 
 export interface ProjectSessionGroup {
   key: string;

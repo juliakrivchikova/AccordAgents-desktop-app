@@ -212,14 +212,14 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     capability: "participants.control",
     desktop: {
       "title": "Answer a Member's Approval Card",
-      "description": "Answer an approval card a member's CLI is waiting on (it asks to run a command, edit files, use a tool, approve its plan, or asks User questions with its own question tool) with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one. Only cards a member's CLI raised, not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
+      "description": "Answer a member's card: one that blocks its task (app_tasks_block, also when you raised it for that member), or an approval card its CLI is waiting on (it asks to run a command, edit files, use a tool, approve its plan, or asks User questions with its own question tool), with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one; the cards of a blocked task are in app_tasks_read with their ids, and their one choice is \"answer\". Not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "approvalId": {
             "type": "string",
-            "description": "The card's id (approvalId in app_chat_get_participant_activity or in the note that woke you)."
+            "description": "The card's id (approvalId in app_chat_get_participant_activity or in the note that woke you; a blocked task's card: its id in app_tasks_read)."
           },
           "choice": {
             "type": "string",

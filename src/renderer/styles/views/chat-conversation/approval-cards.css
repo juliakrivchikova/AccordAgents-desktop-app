@@ -69,10 +69,12 @@
 
 .chat-app-tool-approval-meta .message-provider,
 .chat-app-tool-approval-meta .message-when {
+  flex: none;
   color: var(--app-muted);
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .chat-app-tool-approval-panel {

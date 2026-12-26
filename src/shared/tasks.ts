@@ -9,6 +9,7 @@
 
 import type { TaskChecklistChange, TaskChecklistItem, TaskChecklistProgress } from "./taskChecklist";
 import type { TaskCopyRow } from "./serverMove";
+import type { TaskCard } from "./taskCards";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
 
 /** Where the server keeps tasks (protocol v3, signed requests). */
@@ -339,6 +340,9 @@ export interface TaskSummary {
    *  assignee could not: "Stopped by you", "Usage limit", "CLI error",
    *  "Interrupted"). */
   columnNote?: string;
+  /** The cards that hold it blocked: those waiting for an answer, and those
+   *  answered whose member has not gone on with it yet (taskCards). */
+  cards?: TaskCard[];
   /** Names of the ids above, as the board has them now. */
   labels: TaskLabels;
   /** Comments under it (only the count: lists never carry their text). */
@@ -561,6 +565,9 @@ export interface TaskFieldsChange {
    *  member moving it to a blocked column, one short line its card shows
    *  (the User, 2026-12-03: "of course there must be a reason"). */
   reason?: string;
+  /** The member has app_tasks_block: a move into a Blocked column is refused
+   *  (it goes with a card). A program from before it says why with `reason`. */
+  blocksWithCards?: boolean;
   /** The chat's main session gives a member (by id and handle) a part of
    *  the task (a delegation of a task already on the board): a task with no
    *  assignee becomes the member's; one given to another member is split,
@@ -591,6 +598,24 @@ export interface TaskUpdateRequest extends TaskFieldsChange {
   /** The User only: the chat the task is worked in now, of its project
    *  (Start on the board makes one). */
   chat?: string;
+}
+
+/** A member blocks a task with cards, or withdraws cards it raised
+ *  (app_tasks_block; the cards as taskCardFromInput reads them). */
+export interface TaskBlockRequest {
+  requestId: string;
+  taskId: string;
+  cards?: unknown;
+  /** Ids of open cards no longer needed. */
+  withdraw?: unknown;
+  /** The chat's main session on a split task: whose part it blocks. */
+  member?: string;
+}
+
+/** What a block did: the task as it stands and the cards it raised. */
+export interface TaskBlocked {
+  task: TaskRecord;
+  raised: TaskCard[];
 }
 
 export interface TaskBoardChange {
@@ -655,7 +680,8 @@ export interface TaskChatTarget {
   /** A pending request card of the chat (a question, a permission), which
    *  belongs to no message: the chat opens on it. */
   approvalId?: string;
-  /** A member of the chat: its session opens (a member of a split task). */
+  /** A member of the chat: its session opens (a member of a split task), on
+   *  its `approvalId` card when one is named. */
   participantId?: string;
 }
 
@@ -665,6 +691,12 @@ export interface TasksUpdatedEvent {
   head?: number;
   /** Tasks waiting for the User's answer (the sidebar's count). */
   waiting?: number;
+}
+
+/** What a `cards-ready` did: the chats asked now, and those still to ask. */
+export interface TaskCardsAsked {
+  asked: number;
+  left: number;
 }
 
 /** A task's notice in a chat (TaskNotice), only as the server wrote it: a
@@ -702,6 +734,7 @@ export type HubTasksRequest =
   | ({ action: "read"; taskId: string } & TaskMemberRef)
   | ({ action: "create" } & TaskMemberRef & TaskCreateRequest)
   | ({ action: "update" } & TaskMemberRef & TaskUpdateRequest)
+  | ({ action: "block" } & TaskMemberRef & TaskBlockRequest)
   | ({ action: "board"; project?: string; /** With typeUse (removing a type). */ typeUse?: boolean } & TaskMemberRef)
   | ({ action: "board-update"; requestId: string; project?: string; baseVersion: number } & TaskMemberRef & TaskBoardChange)
   /** A comment under a task; its assignee, members and the subscribers that
@@ -721,6 +754,10 @@ export type HubTasksRequest =
    *  they replace what it chose. */
   | ({ action: "subscribe"; taskId: string; on: boolean; member?: { conversationId: string; participantId: string };
     columns?: string[]; comments?: TaskFollowComments } & TaskMemberRef)
+  /** The device's members have app_tasks_block: the main sessions of its
+   *  chats are asked, once, about tasks blocked without a card, one chat per
+   *  call (TaskCardsAsked). */
+  | { action: "cards-ready" }
   // The owner only.
   | { action: "projects" }
   /** The members of the project's chats not archived: who the User may
@@ -739,7 +776,7 @@ export type HubTasksRequest =
   | { action: "import"; tasks?: TaskCopyRow[]; comments?: TaskCopyRow[]; subscriptions?: TaskCopyRow[]; boards?: TaskCopyRow[] };
 
 /** The task actions that change something (sent as POST); the rest only read. */
-export const TASK_CHANGE_ACTIONS = ["create", "update", "board-update", "sync", "delete", "comment", "subscribe", "plan", "import"] as const;
+export const TASK_CHANGE_ACTIONS = ["create", "update", "block", "cards-ready", "board-update", "sync", "delete", "comment", "subscribe", "plan", "import"] as const;
 
 export function isTaskChangeAction(action: string): boolean {
   return (TASK_CHANGE_ACTIONS as readonly string[]).includes(action);

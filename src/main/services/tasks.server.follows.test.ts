@@ -13,10 +13,10 @@ import { CHAT_A, CHAT_B, drew, main, notices, ok, refused, setup, taylor, until 
  */
 
 test("a follower names the columns that wake it: nothing named is Done only; sent again it replaces them; on: false stops; a wrong column is refused", async (t) => {
-  const { tool, desktopLink, page } = await setup(t);
+  const { tool, oldTool, desktopLink, page } = await setup(t);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Release 1.12", type: "Feature", column: "In progress", assignee: "drew" }));
   const mine = async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === task.id);
-  const move = async (column: string) => ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column, ...(column === "Blocked" ? { reason: "Waits for @main" } : {}) }));
+  const move = async (column: string) => ok(await oldTool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column, ...(column === "Blocked" ? { reason: "Waits for @main" } : {}) }));
   const quiet = () => new Promise((resolve) => setTimeout(resolve, 300));
 
   // Nothing named: Done only, no comments.
@@ -93,14 +93,14 @@ test("comments wake a follower as it chose: all, or only the answers to its own;
 });
 
 test("a follower from before the choice is woken as following meant then: blocked and done columns, every comment", async (t) => {
-  const { tool, desktopLink, page, tasks } = await setup(t);
+  const { tool, oldTool, desktopLink, page, tasks } = await setup(t);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Old follower", type: "Feature", column: "In review", assignee: "drew" }));
   await (tasks as unknown as { run(sql: string): Promise<void> }).run(`insert into hub_task_subscriptions(task_id, conversation_id, participant_id, handle, at, by)
     values ('${task.id}', '${CHAT_B}', '${main.id}', 'main', '2026-12-01T09:00:00.000Z', 'User');`);
   assert.deepEqual(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.map((item) => [item.handle, item.columns, item.comments]),
     [["main", ["Blocked", "Done"], "all"]]);
   ok(await tool("machine", CHAT_A, drew, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text: "Heads up." }));
-  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Waits for @main" }));
+  ok(await oldTool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Waits for @main" }));
   const told = await until(async () => (await notices(page, CHAT_B, main.id)).map((message) => message.metadata?.taskNotice?.kind), (kinds) => kinds.length === 2);
   assert.deepEqual(told.sort(), ["comment", "moved"]);
   // The User subscribing a member from the task: Done and every comment.

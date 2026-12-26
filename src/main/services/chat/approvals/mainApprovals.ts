@@ -5,6 +5,7 @@ import { isMainSessionParticipant, mainSessionParticipantId } from "../../../../
 import {
   isMemberCliApproval, memberApprovalAnswer, memberApprovalChoices, memberApprovalDeclineChoice, type MemberApprovalChoice
 } from "../../../../shared/memberApprovalChoices";
+import { taskBlockOf } from "../../../../shared/taskCards";
 import { chatUserQuestionSet, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
 import { chatAppToolApprovals } from "./approvalRecords";
@@ -72,7 +73,10 @@ export class MainApprovals {
     if (!isMemberCliApproval(approval)) {
       return refused("rejected", "This card is the app's own (rights, members, a scheduled task, a sign-in), not one a member's CLI raised: User answers it.");
     }
-    if (approval.requesterParticipantId === caller.id) return refused("rejected", "Your own cards are User's to answer.");
+    const block = taskBlockOf(approval);
+    if ((block?.participantId ?? approval.requesterParticipantId) === caller.id) {
+      return refused("rejected", `Your own cards are User's to answer.${block ? " When she answered one in words in the chat, take it back (app_tasks_block with withdraw) and go on." : ""}`);
+    }
     if (approval.status !== "pending" || approval.machineDecisionPending) {
       const state = approval.status === "pending" ? "answered already and being applied" : `${approval.status} already`;
       return refused("already_answered", `This card is ${state}${approval.answeredBy ? ` (by @${approval.answeredBy.handle})` : ""}.`);
@@ -115,8 +119,8 @@ export class MainApprovals {
       status: "answered",
       approvalId,
       answered: choice.label,
-      member: `@${approval.requesterHandle}`,
-      next: `Your answer is on User's server; @${approval.requesterHandle} goes on with it. The card shows that you answered it.`
+      member: `@${block?.handle ?? approval.requesterHandle}`,
+      next: `Your answer is on User's server; @${block?.handle ?? approval.requesterHandle} goes on with it. The card shows that you answered it.`
     };
   }
 

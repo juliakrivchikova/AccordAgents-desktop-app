@@ -6,14 +6,17 @@ import path from "node:path";
 import type test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../../shared/agentPermissions";
 import type { HubChatPage } from "../../../shared/hubOps";
-import type { TaskResult } from "../../../shared/tasks";
-import type { ChatParticipant, Conversation } from "../../../shared/types";
+import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../../shared/chatPromptContext";
+import { taskCardNoticeOf, type TaskCardNotice } from "../../../shared/taskCards";
+import type { TaskNotice, TaskResult } from "../../../shared/tasks";
+import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation, ParticipantConfig } from "../../../shared/types";
 import { HubCrossChat } from "../../../hub/hubCrossChat";
 import { HubOps } from "../../../hub/hubOps";
 import { HubServer } from "../../../hub/hubServer";
 import { HubTasks } from "../../../hub/hubTasks";
 import { ChatService } from "../chat";
 import { chatParts } from "../chat/test/chatParts";
+import { GENERIC_ROLE } from "../chat/test/mainSessionFixtures";
 import { MAIN_SESSION_ROLE } from "../chat/test/permissionFixtures";
 import { ChatSearchService } from "../chatSearch";
 import { DeviceIdentityService } from "../deviceIdentity";
@@ -45,13 +48,26 @@ export function trace(device: string, event: string, payload: Record<string, unk
   if (process.env.ACCORD_TEST_TRACE) process.stderr.write(`${device} ${event} ${JSON.stringify(payload).slice(0, 300)}\n`);
 }
 
-export function chatService(storage: StorageService, device: string): ChatService {
+/** What a member's CLI does in its turn, given its prompt; without one, no turn of the test runs. */
+export type MemberRun = (participant: ParticipantConfig, prompt: string, signal: AbortSignal | undefined) => Promise<string>;
+
+export function chatService(storage: StorageService, device: string, run?: MemberRun): ChatService {
+  const publicSettings = () => ({
+    chatRoleConfigs: [MAIN_SESSION_ROLE, ...(run ? [GENERIC_ROLE] : [])], chatParticipantConfigs: [], providers: [{ kind: "claude-code", enabled: true }, { kind: "codex-cli", enabled: true }],
+    ...(run ? { chatPromptContext: DEFAULT_CHAT_PROMPT_CONTEXT, cliAgentRunTimeoutMs: 60_000 } : {})
+  });
   const settings = {
-    async getPublicSettings() {
-      return { chatRoleConfigs: [MAIN_SESSION_ROLE], chatParticipantConfigs: [], providers: [{ kind: "claude-code", enabled: true }, { kind: "codex-cli", enabled: true }] };
-    }
+    async getPublicSettings() { return publicSettings(); },
+    ...(run ? {
+      async ensureAssistantProviderDefault() { return publicSettings(); }, async ensureGenericChatParticipantSeeds() { return publicSettings(); },
+      async recordSuccessfulChatProvider() {}, async listMachines() { return []; }, async getChatParticipantRequestMaxDepth() { return 8; },
+      async getChatParticipantRequestPromptMaxChars() { return 100_000; }
+    } : {})
   };
-  const cliRunner = { async detectAgents() { return []; }, async contextUsageForSession() { return undefined; }, async closeConversationSessions() { return undefined; } };
+  const cliRunner = { async detectAgents() { return []; }, async contextUsageForSession() { return undefined; }, async closeConversationSessions() { return undefined; },
+    ...(run ? { async run(participant: ParticipantConfig, prompt: string, _path: unknown, _diff: unknown, _kind: unknown, signal: AbortSignal | undefined) {
+      return { participant, ok: true, content: await run(participant, prompt, signal), durationMs: 1 };
+    } } : {}) };
   const chat = new ChatService(storage as never, settings as never, cliRunner as never, { async write(event: string, payload: Record<string, unknown>) { trace(device, event, payload); } } as never);
   (chatParts(chat).chatHistory as unknown as { ensureHistoryFiles: () => Promise<string> }).ensureHistoryFiles = async () => tmpdir();
   return chat;
@@ -91,7 +107,7 @@ export function refused(result: unknown, code: string): { message: string; curre
   return (answer as { error: { message: string; current?: unknown } }).error;
 }
 
-export async function setup(t: test.TestContext) {
+export async function setup(t: test.TestContext, run?: MemberRun) {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-tasks-"));
   const desktopStorage = new StorageService({ dbPath: path.join(dir, "desktop.sqlite3") });
   const desktopEvents = new DeviceIdentityService(desktopStorage);
@@ -109,6 +125,7 @@ export async function setup(t: test.TestContext) {
   const tasks = new HubTasks(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now);
   tasks.followChats(ops);
   tasks.useNotices(ops);
+  tasks.useCards(ops);
   const crossChat = new HubCrossChat(hubStorage, ops, (event, payload) => trace("hub", event, payload), () => clock.now);
   const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops, tasks, crossChat });
   // The live links are the programs' own (hub/main.ts, machine/main.ts), not these.
@@ -117,8 +134,8 @@ export async function setup(t: test.TestContext) {
   const http = await server.listenHttp(0, "127.0.0.1");
   const hubUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 
-  const desktopChat = chatService(desktopStorage, "desktop");
-  const machineChat = chatService(machineStorage, "machine");
+  const desktopChat = chatService(desktopStorage, "desktop", run);
+  const machineChat = chatService(machineStorage, "machine", run);
   machineChat.setHostMachineId("box");
   const chats = [
     chat(CHAT_A, PROJECT, [main, taylor, drew], "Tasks and board"),
@@ -156,22 +173,35 @@ export async function setup(t: test.TestContext) {
   for (const conversation of chats) await until(() => page(conversation.id), (current) => Boolean(current.messages?.length));
   await machineLink.start();
   desktopChat.crossChat.setAccess(() => desktopLink);
+  desktopChat.tasks.setAccess(() => desktopLink);
   machineChat.crossChat.setAccess(() => machineLink);
   await until(async () => (await machineLink.status())?.ready, (ready) => ready === true);
 
   /** One member's tool call, from the device it runs on (or another, to test refusals). */
   const tool = (device: "desktop" | "machine", conversationId: string, member: ChatParticipant, name: string, args: Record<string, unknown> = {}) =>
     callTaskTool(device === "desktop" ? desktopLink : machineLink, { conversationId, participantId: member.id }, name, args);
+  /** The same call from a program from before cards that block a task. */
+  const oldTool: typeof tool = (device, conversationId, member, name, args = {}) => callTaskTool(
+    { tasks: ({ blocksWithCards: _new, ...request }: Record<string, unknown>) => (device === "desktop" ? desktopLink : machineLink).tasks(request as never) } as never,
+    { conversationId, participantId: member.id }, name, args);
   /** The User's computer as the server knows it (a request of hers made
    *  without the link, to a HubTasks of its own: the server after a restart). */
   const owner = { deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, role: "owner" as const, name: "Desktop", addedAt: "" };
   /** The server's database, for a row stored by an earlier version. */
   const hubDb = path.join(dir, "hub.sqlite3");
-  return { clock, tasks, desktopLink, machineLink, connected, machineDeviceId: machineIdentity.originId, tool, hubUrl, desktopChat, machineChat, machineStorage, page, hubStorage, hubDb, ops, owner };
+  return { clock, tasks, desktopLink, machineLink, connected, machineDeviceId: machineIdentity.originId, tool, oldTool, hubUrl, desktopChat, machineChat, machineStorage, page, hubStorage, hubDb, ops, owner };
 }
 
-/** The notices a chat holds on the server, for one member. */
+type NoticeOf<T> = ChatMessage & { metadata: ChatMessageMetadata & { taskNotice: T } };
+
+/** The notices of comments and moves a chat holds on the server, for one member. */
 export async function notices(page: (conversationId: string) => Promise<HubChatPage>, conversationId: string, participantId: string) {
   const messages = (await page(conversationId)).messages ?? [];
-  return messages.filter((message) => message.metadata?.taskNotice?.participantId === participantId);
+  return messages.filter((message): message is NoticeOf<TaskNotice> => message.metadata?.taskNotice?.participantId === participantId && !taskCardNoticeOf(message));
+}
+
+/** The notices about cards that block tasks, likewise. */
+export async function cardNotices(page: (conversationId: string) => Promise<HubChatPage>, conversationId: string, participantId: string) {
+  const messages = (await page(conversationId)).messages ?? [];
+  return messages.filter((message): message is NoticeOf<TaskCardNotice> => taskCardNoticeOf(message)?.participantId === participantId);
 }

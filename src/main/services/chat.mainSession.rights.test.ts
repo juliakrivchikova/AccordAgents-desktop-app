@@ -294,7 +294,7 @@ test("members of a main-session chat ask the main session, not User, and do not 
   assert.match(workerInstructions, /ask @main with `app_chat_request_participants` \(target `main`\) instead of asking User/);
   // How to ask User is said once: in the rule that says when (the main
   // session asked it to), not again in the response rules or the tools.
-  assert.match(workerInstructions, /Do not put a question to User \(your CLI's own question tool, or `app_chat_ask_user`\) unless @main asked you to; then ask with/);
+  assert.match(workerInstructions, /Do not put any other question or proposal to User \(your CLI's own question tool, or `app_chat_ask_user`\) unless @main asked you to; then ask with/);
   assert.doesNotMatch(workerInstructions, /Only when @main asked you to put a question to User/);
   // A Codex member: its own request_user_input in Plan mode, the app's otherwise; no `User choice:` block.
   assert.match(workerInstructions, /request_user_input\) in Plan mode.*outside Plan mode, with `app_chat_ask_user`/);

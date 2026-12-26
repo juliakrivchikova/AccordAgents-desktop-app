@@ -8,6 +8,8 @@ import {
   type TaskLink, type TaskLive, type TaskLiveState, type TaskMember, type TaskPlanBy, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
 } from "../shared/tasks";
 import { checklistProgress, parsedChecklist } from "../shared/taskChecklist";
+import type { TaskCard, TaskCardAnswered } from "../shared/taskCards";
+import type { ChatUserQuestionSet } from "../shared/types";
 
 /** Tasks as the server's tables keep them (HubTasks). */
 
@@ -116,6 +118,8 @@ export const TASK_ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; 
   { table: "hub_tasks", column: "members_json", definition: "text" },
   // Its checklist (TaskChecklistItem[] as JSON, taskChecklist); null for none.
   { table: "hub_tasks", column: "checklist_json", definition: "text" },
+  // The cards that hold it blocked (StoredTaskCard[] as JSON, taskCards); null for none.
+  { table: "hub_tasks", column: "cards_json", definition: "text" },
   // What wakes a follower (taskFollows); null for one from before the choice.
   { table: "hub_task_subscriptions", column: "events_json", definition: "text" }
 ];
@@ -159,6 +163,7 @@ export interface TaskRow {
   checklistJson?: string | null;
   checklistTotal?: number;
   checklistDone?: number;
+  cardsJson?: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -179,7 +184,7 @@ const CHECKLIST_ITEMS_SQL = `json_each(case when json_valid(t.checklist_json) th
 /** A task's columns without its notes, history and checklist's items (lists). */
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
   t.column_seq as columnSeq, t.moved_by as movedBy, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
-  t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.members_json as membersJson, t.version,
+  t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.members_json as membersJson, t.cards_json as cardsJson, t.version,
   t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq,
   (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount,
   (select count(*) from ${CHECKLIST_ITEMS_SQL}) as checklistTotal,
@@ -296,6 +301,41 @@ function membersOf(row: Pick<TaskRow, "membersJson">, board: TaskBoard, closed: 
   });
 }
 
+/** A task's card as the server keeps it (TaskCard with what sends it on). */
+export interface StoredTaskCard extends TaskCard {
+  /** What it asks, whole: raised again on a server the task moved to. */
+  set: ChatUserQuestionSet;
+  /** The call that raised it. */
+  batchId: string;
+  /** The turn it was raised in, when that turn is its own member's. */
+  runId?: string;
+  /** Its answer whole, when `answer` is it shortened. */
+  answerWhole?: string;
+  /** The message that carries its answer to the member, once answered. */
+  noticeId?: string;
+  /** Answers the member may not have read when its turn failed (a failure card). */
+  earlier?: TaskCardAnswered[];
+}
+
+export function rowCards(row: Pick<TaskRow, "cardsJson">): StoredTaskCard[] {
+  const value = parsed<unknown>(row.cardsJson, []);
+  return Array.isArray(value) ? value.filter((card): card is StoredTaskCard => typeof card?.id === "string" && typeof card?.toId === "string" &&
+    (card?.state === "open" || card?.state === "answered") && Array.isArray(card?.set?.questions)) : [];
+}
+
+/** Cards as stored: null when there are none. */
+export function cardsJson(cards: readonly StoredTaskCard[]): string | null {
+  return cards.length ? JSON.stringify(cards) : null;
+}
+
+/** SQL: the task waits for an answer on a card (t. or a bare hub_tasks). */
+export const TASK_CARD_WAITS_SQL = `instr(coalesce(cards_json, ''), '"state":"open"') > 0`;
+
+/** The cards as lists and reads give them. */
+function cardsOf(row: Pick<TaskRow, "cardsJson">): TaskCard[] {
+  return rowCards(row).map(({ set: _set, batchId: _batch, runId: _run, answerWhole: _whole, noticeId: _notice, earlier: _earlier, ...card }) => card);
+}
+
 export function rowHistory(row: Pick<TaskRow, "historyJson">): TaskHistoryEntry[] {
   const value = parsed<unknown>(row.historyJson, []);
   return Array.isArray(value) ? value as TaskHistoryEntry[] : [];
@@ -329,6 +369,7 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
   const checklist = row.checklistJson !== undefined ? checklistProgress(parsedChecklist(row.checklistJson))
     : Number(row.checklistTotal) > 0 ? { done: Number(row.checklistDone ?? 0), total: Number(row.checklistTotal) } : undefined;
   const members = membersOf(row, board, closed, false);
+  const cards = closed ? [] : cardsOf(row);
   return {
     id: row.id,
     project: row.project,
@@ -356,6 +397,7 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     columnSeq: Number(row.columnSeq),
     movedBy: row.movedBy,
     ...(row.columnNote ? { columnNote: row.columnNote } : {}),
+    ...(cards.length ? { cards } : {}),
     labels: labelsOf(row, board),
     ...(Number(row.commentCount) > 0 ? { commentCount: Number(row.commentCount) } : {})
   };

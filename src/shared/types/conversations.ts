@@ -28,8 +28,8 @@ export interface ConversationSummary {
    *  updatedAt, which every save of the chat moves. Absent while it has none,
    *  and when the list was read without it. */
   lastMessageAt?: string;
-  /** A member's choice card in the chat waits for the User's answer
-   *  (`isWaitingChoice`): the chat list marks the chat with it. */
+  /** A card in the chat waits for the User's answer (`chatCardWaits`): the
+   *  chat list marks the chat with it. */
   waitingChoice?: boolean;
   /** The chat's work is all held up by her cards (`chatWorkWaitsForUser`:
    *  a question, a permission or a plan approval stops each member at
@@ -188,8 +188,8 @@ export interface ConversationMessageDelta {
    *  (`isPendingReply`): the carried messages may not include it
    *  (`ConversationSummary.replyPending`). */
   replyPending?: boolean;
-  /** Whether any member's choice card in the whole chat waits for the User
-   *  (`isWaitingChoice`; `ConversationSummary.waitingChoice`). */
+  /** Whether any card in the whole chat waits for the User
+   *  (`chatCardWaits`; `ConversationSummary.waitingChoice`). */
   waitingChoice?: boolean;
   /** The whole chat's last message (`ConversationSummary.lastMessageAt`). */
   lastMessageAt?: string;

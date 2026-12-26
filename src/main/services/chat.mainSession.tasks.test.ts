@@ -470,7 +470,7 @@ test("finished work nobody moved: a task answered while still In progress has it
   };
   // The User, 2026-12-02: agents keep their tasks current, the app does not guess.
   const stuck = await resumeOf("Left behind");
-  assert.match(stuck, /answered \(message [^)]+\); its task \S+ is still in In progress on the board: move it to where the work stands \(In review, Done or Blocked\) with app_tasks_update/);
+  assert.match(stuck, /answered \(message [^)]+\); its task \S+ is still in In progress on the board: move it to where the work stands \(In review or Done\) with app_tasks_update, or block it with app_tasks_block when it waits for an answer/);
   const moved = await resumeOf("Reviewed");
   assert.doesNotMatch(moved, /still in In progress/, "a task its member moved on is not asked about");
   // Its member's background work on it still runs (here of a runtime that

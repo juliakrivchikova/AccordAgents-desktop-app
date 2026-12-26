@@ -4,6 +4,7 @@ import type { TaskBoard, TaskRecord } from "../../shared/tasks";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestItem } from "../../shared/types";
 import { changedBoard } from "../../hub/taskRows";
 import { taskTurnEnds } from "../../hub/taskTurnEnds";
+import { RequestIndex } from "../../shared/taskLive";
 import { APP_TASKS_BOARD_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { chatParts } from "./chat/test/chatParts";
 import { CHAT_A, CHAT_B, CHAT_C, drew, main, notices, ok, refused, save, setup, taylor, until } from "./test/tasksServer";
@@ -52,6 +53,13 @@ test("a stopped, failed or cut-off turn on a task in the work column moves it: P
   await turn(limited, taylor, "failed", "@taylor: You've hit your session limit · resets 3pm (Europe/Nicosia)");
   const blocked = await until(() => read(limited), (task) => task.column === "blocked");
   assert.equal(blocked.columnNote, "Usage limit until 3pm (Europe/Nicosia)");
+  // Failed before its member took it up: Blocked too, with its card. Stopped then, it is still to be taken up.
+  const early = await make("Work never begun", "Backlog", taylor);
+  const untaken = await make("Work stopped before it began", "Backlog", taylor);
+  await turn(untaken, taylor, "interrupted", "Stopped by User.");
+  await turn(early, taylor, "failed", "@taylor: Claude Code was ended by SIGKILL.");
+  assert.equal((await until(() => read(early), (task) => task.column === "blocked")).columnNote, "CLI error");
+  assert.equal((await read(untaken)).column, "backlog");
   // A machine member's turn cut by a quit or a restart: Blocked, Interrupted.
   const quit = await make("Work a quit cut", "In progress", drew);
   await turn(quit, drew, "interrupted", "Request was interrupted before completion.");
@@ -211,6 +219,13 @@ test("which request ends move a task, and why its card says so", () => {
   assert.deepEqual(replyEnds(reply("error", "x", { turnContinues: true, terminalReason: "user-stopped" })), [], "its turn goes on in another reply");
   assert.deepEqual(replyEnds(reply("error", "@nora was interrupted: the chat was archived.", { terminalReason: "user-stopped" })), [], "archived: back to the backlog");
   assert.deepEqual(replyEnds(reply("error", "Half of it.\n\nInterrupted: the chat was archived.", { terminalReason: "user-stopped" })), []);
+  // A turn that went on from the answer to a card, after a compaction of its own, is on that card's task and says the answer again.
+  const line = (id: string, metadata: Record<string, unknown>) => ({ id, role: "system", content: "", createdAt: "", metadata }) as unknown as ChatMessage;
+  const answered = line("n", { serverWriter: "server", taskNotice: { kind: "answer", taskId: "task-2", participantId: "nora-id", cardKind: "question", answered: { question: "Which?", answer: "Postgres" } } });
+  const resumed = reply("error", "Claude Code exited with code 1.", { sourceMessageId: "go-on", requestAnswer: { requestMessageId: "r", state: "ended", reason: "failed" } });
+  const chat = [answered, line("go-on", { sourceMessageId: "n" }), resumed];
+  assert.deepEqual(taskTurnEnds(reply("pending"), resumed, chat).map((end) => [end.taskId, end.to, end.answer?.answered.answer]), [["task-2", "blocked", "Postgres"]]);
+  assert.deepEqual(new RequestIndex(chat).ofReply(resumed), ["task-2"]);
   // Another turn of the member still runs in the chat: it works on.
   const running = { ...reply("pending"), id: "reply-3" } as ChatMessage;
   assert.deepEqual(replyEnds(reply("error", "x", { terminalReason: "user-stopped" }), [running]), []);
@@ -219,7 +234,7 @@ test("which request ends move a task, and why its card says so", () => {
 
 
 test("the app's move of a task to a blocked column, its assignee's turn on it failed, is told to its followers, by AccordAgents", async (t) => {
-  const { tool, desktopLink, desktopChat, page } = await setup(t);
+  const { tool, oldTool, desktopLink, desktopChat, page } = await setup(t);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Ship it", type: "Feature", column: "In progress", assignee: "drew" }));
   ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: main.id }, columns: ["Blocked"] }));
   const conversation = await chatParts(desktopChat).store.requireChat(CHAT_A);
@@ -240,7 +255,7 @@ test("the app's move of a task to a blocked column, its assignee's turn on it fa
   const blocked = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id }));
   assert.equal(blocked.columnNote, "CLI error");
   // Its member says why it stays there: the block is its own now, not a second move its followers hear of.
-  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Codex needs a new sign-in" }));
+  ok(await oldTool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Codex needs a new sign-in" }));
   const said = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id }));
   assert.deepEqual([said.columnNote, said.columnSeq, said.movedBy], ["Codex needs a new sign-in", blocked.columnSeq, "@drew"]);
   await new Promise((resolve) => setTimeout(resolve, 300));

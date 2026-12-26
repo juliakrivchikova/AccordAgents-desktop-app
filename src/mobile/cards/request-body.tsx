@@ -10,7 +10,7 @@ import { Field } from "../kit/field";
 import { Option, Options } from "../kit/option";
 import { StatusLine } from "../kit/status";
 import type { Card } from "../protocol/cards";
-import type { CardText } from "../view/cards";
+import { proposalOf, type CardText } from "../view/cards";
 import { visible } from "../view/visible";
 import { Picks } from "./picks";
 import { Quote } from "./quote";
@@ -37,7 +37,7 @@ export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): 
         <p className="border-t border-ui-border-subtle pt-2.5 text-note text-ui-text-2">{card.plan.question}</p>
       </>
     )}
-    {(card.kind === "choice" || card.questions) && <Picks card={card} draft={draft} onChange={onChange} />}
+    {card.proposal ? <Proposal card={card} /> : (card.kind === "choice" || card.questions) && <Picks card={card} draft={draft} onChange={onChange} />}
     {card.signInUrl && <SignIn url={card.signInUrl} returns={card.signInReturnTo !== undefined} landed={draft?.signInUrl ?? ""} onLand={(signInUrl) => onChange({ signInUrl })} />}
     {card.meter && (
       <div className="grid gap-1.5">
@@ -53,6 +53,17 @@ export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): 
     )}
   </>
 );
+
+/** What a member proposes and its question. Its answers are the sheet's buttons. */
+const Proposal = ({ card }: { card: Card }): JSX.Element => {
+  const { about, ask } = proposalOf(card)!;
+  return (
+    <>
+      {about && <p className="text-body whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{visible(about)}</p>}
+      <h3 className="text-row whitespace-pre-wrap wrap-anywhere">{visible(ask)}</h3>
+    </>
+  );
+};
 
 const Written = ({ name, text, cut, copies }: ToolPermissionField & { copies?: boolean }): JSX.Element => (
   <div>

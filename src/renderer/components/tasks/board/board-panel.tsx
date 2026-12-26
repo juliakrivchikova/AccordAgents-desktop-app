@@ -132,7 +132,7 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
         <TabsContent value="overview" forceMount className="tasks-board-tab">
           {checklistFirst && checklist}
           {members?.length ? (
-            <TaskMembers members={members} liveOf={(id) => boardLive(members.find((member) => member.participantId === id)?.live, chat)}
+            <TaskMembers members={members} cards={task.cards} liveOf={(id) => boardLive(members.find((member) => member.participantId === id)?.live, chat)}
               kindOf={(id) => chatMember(chat, members.find((member) => member.participantId === id)?.handle ?? "")?.kind}
               onOpenMember={task.conversationId ? (participantId) => openInChat({ participantId }) : undefined} />
           ) : task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}

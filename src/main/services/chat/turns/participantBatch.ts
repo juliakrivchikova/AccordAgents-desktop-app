@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Conversation } from "../../../../shared/types";
 import { formatHandleList } from "../members/identity";
-import { participantTurnMode, postJoinsRunningTurn } from "../members/roleRuntime";
-import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { turnShown } from "../runs/runOwnerRecords";
 import { RemoteTurnNotStartedError } from "../server/remoteTurnErrors";
@@ -52,7 +50,7 @@ export class ParticipantBatch {
     // Taken before anything awaits, in the order the User sent the messages:
     // a Claude Code member gets them in that order even when they overlap.
     const writeGates = new Map(participants
-      .filter((participant) => participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared")
+      .filter((participant) => this.chat.turnQueue.cardAnswers.mode(conversation, participant, triggerMessage) === "shared")
       .map((participant) => [participant.id, this.chat.promptContext.openMessageWriteGate(conversation.id, participant.id)] as const));
     // Each member cannot be removed from here until its turn is registered
     // below (chatRunMeta), before that turn's first await.
@@ -159,10 +157,11 @@ export class ParticipantBatch {
             return;
           }
         }
-        // A scheduled task's post, or a message from another chat, goes into
-        // the member's running turn at once, as Send now takes it (postJoinsRunningTurn).
+        // A scheduled task's post, a message from another chat, or an answer to
+        // a card of the task it works on goes into the member's running turn at
+        // once, as Send now takes it (CardAnswerTurns.joins).
         const turnReservation = this.chat.turnQueue.reserveTurnFor(conversation, participant, triggerMessage,
-          postJoinsRunningTurn(participant, triggerMessage));
+          this.chat.turnQueue.cardAnswers.joins(conversation, participant, triggerMessage));
         // Its CLI holds a message sent while the member works (behindMemberTurn)
         // where the CLI runs: a member on a machine says so on its own bubble
         // (turnQueued), which replaces this one; a local mark here would stay.

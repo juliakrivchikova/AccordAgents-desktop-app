@@ -5,6 +5,7 @@ import { changesMembers, scopeMachineConversationUpdate } from "../hubMachineSco
 import type { HubDevice } from "../../shared/hubProtocol";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
 import { noticedParticipantId } from "../../shared/serverNotices";
+import { turnSourceIds } from "../../shared/taskCards";
 import {
   HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, hubOpShapeProblem, hubTurnRunId, isHubOpId, type HubClaimOutcome, type HubFeedEntry, type HubOp,
   type HubOpEffect, type HubOpResult, type HubOpsResponse, type HubTurn
@@ -17,6 +18,7 @@ import {
 import { HUB_SERVER_WRITER, NOTICE_EXISTS, NOTICE_REMOVED } from "./constants";
 import { mayWriteMessage } from "./messageRights";
 import { type HubOpApplied, HubOpsRequestError, type Outcome } from "./types";
+import type { TaskCardsChange } from "./serverCards";
 import type { ServerChatStart } from "./serverChats";
 import type { HubOpsModules } from "./modules";
 import type { HubOpsDependencies } from "./dependencies";
@@ -26,7 +28,7 @@ export class Operations {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly ops: Pick<HubOpsModules, "cards" | "chatCache" | "feed" | "imports" | "memberRules" | "serverChats" | "turns">,
+    private readonly ops: Pick<HubOpsModules, "cards" | "chatCache" | "feed" | "imports" | "memberRules" | "serverCards" | "serverChats" | "turns">,
     private readonly deps: Pick<HubOpsDependencies, "artifacts" | "log" | "now" | "storage">
   ) {}
 
@@ -111,18 +113,30 @@ export class Operations {
     return this.serverWrite(() => this.ops.serverChats.start(device, asked));
   }
 
+  /** Cards that block a task, raised or closed with the task's own change
+   *  (ServerCards.change): as one, in the order of devices' operations. */
+  changeTaskCards(conversationId: string, change: TaskCardsChange): Promise<{ seq?: number } | { refused: string }> {
+    return this.serverWrite(() => this.ops.serverCards.change(conversationId, change));
+  }
+
   /** A write of the server's own, in the same order as devices' operations,
    *  fed to every device once it is applied. */
-  private serverWrite(apply: () => Promise<{ applied: HubOpApplied } | { refused: string }>): Promise<{ seq: number } | { refused: string }> {
+  private serverWrite(apply: () => Promise<{ applied: HubOpApplied } | { refused: string }>): Promise<{ seq: number } | { refused: string }>;
+  private serverWrite(apply: () => Promise<{ applied: HubOpApplied[] } | { refused: string }>): Promise<{ seq?: number } | { refused: string }>;
+  private serverWrite(apply: () => Promise<{ applied: HubOpApplied | HubOpApplied[] } | { refused: string }>): Promise<{ seq?: number } | { refused: string }> {
     const run = this.queue.then(apply);
     this.queue = run.catch(() => undefined);
     return run.then((outcome) => {
       if (!("applied" in outcome)) return outcome;
+      const written = [outcome.applied].flat();
+      if (!written.length) return {};
       this.ops.feed.wake();
-      for (const listener of this.ops.feed.listeners) {
-        try { listener(outcome.applied); } catch { /* a listener never breaks the order */ }
+      for (const applied of written) {
+        for (const listener of this.ops.feed.listeners) {
+          try { listener(applied); } catch { /* a listener never breaks the order */ }
+        }
       }
-      return { seq: outcome.applied.entry.seq };
+      return { seq: written[written.length - 1]!.entry.seq };
     }, (error: unknown) => {
       this.ops.chatCache.cache.clear();
       throw error;
@@ -135,7 +149,8 @@ export class Operations {
     const loaded = await this.ops.chatCache.load(conversationId);
     if (!loaded) return { refused: "its chat is not on the server" };
     if (loaded.metadata?.archived === true) return { refused: "its chat is archived" };
-    if (loaded.messages.some((item) => item.id === message.id)) return { refused: NOTICE_EXISTS };
+    const copy = loaded.messages.find((item) => item.id === message.id);
+    if (copy && !await this.cameUntaken(loaded, copy)) return { refused: NOTICE_EXISTS };
     // A notice told again (its first telling was cut short) that the User
     // removed meanwhile stays removed.
     if (await this.deps.storage.hubOps().isRemoved(conversationId, message.id)) return { refused: NOTICE_REMOVED };
@@ -146,7 +161,7 @@ export class Operations {
     const modes = await this.ops.memberRules.cliModesRefusal(loaded, [participantId], devices);
     if (modes) return { refused: modes };
     const store = this.deps.storage.hubOps();
-    const conversation: Conversation = { ...loaded, messages: [...loaded.messages], metadata: { ...loaded.metadata } };
+    const conversation: Conversation = { ...loaded, messages: loaded.messages.filter((item) => item !== copy), metadata: { ...loaded.metadata } };
     const opId = randomUUID();
     const acceptedAt = this.deps.now().toISOString();
     const seq = (await store.head()) + 1;
@@ -167,6 +182,13 @@ export class Operations {
     const entry: HubFeedEntry = { seq, opId, deviceId: HUB_SERVER_WRITER, conversationId, acceptedAt, effect };
     await this.ops.chatCache.save(conversation, { result, entry }, (condition) => store.turnSql(turn, condition));
     return { applied: { deviceId: HUB_SERVER_WRITER, entry, conversation } };
+  }
+
+  /** A notice that came with its chat from another server, which its member
+   *  had not taken there: it has no turn here, so telling it again starts one. */
+  private async cameUntaken(conversation: Conversation, copy: ChatMessage): Promise<boolean> {
+    return copy.metadata?.serverSeq === 0 && !conversation.messages.some((item) => item.role === "participant" && turnSourceIds(item).includes(copy.id)) &&
+      (await this.deps.storage.hubOps().turnsFor(conversation.id, [copy.id])).length === 0;
   }
 
   private async applyServerMessage(conversationId: string, message: ChatMessage): Promise<{ applied: HubOpApplied } | { refused: string }> {

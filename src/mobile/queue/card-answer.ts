@@ -1,5 +1,6 @@
 import { compactionAnswerForChat } from "../../shared/compactionCard";
 import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatUserQuestionAnswers } from "../../shared/types";
+import { userQuestionAnswerLine } from "../../shared/userQuestions";
 import type { Card } from "../protocol/cards";
 import type { Payloads } from "./entry";
 
@@ -57,7 +58,8 @@ const planAnswer = (plan: NonNullable<Card["plan"]>, { option, feedback }: Optio
 
 const labelOf = (card: Card, given: CardAnswer): string => {
   if ("cancel" in given) return "Cancelled";
-  if ("questionAnswers" in given) return "Answered";
+  // Of a secret answer nothing is said.
+  if ("questionAnswers" in given) return userQuestionAnswerLine({ questions: (card.questions ?? []).filter(({ secret }) => !secret) }, given.questionAnswers) || "Answered";
   if ("custom" in given) return given.custom;
   const said = card.options.find((option) => option.id === given.option)?.label || given.option;
   return given.chatScope && card.chatScopeLabel ? compactionAnswerForChat(said) : said;

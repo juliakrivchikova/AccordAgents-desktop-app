@@ -13,11 +13,12 @@
  */
 
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROSTER_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
-import type { HubCardKind } from "./hubOps";
+import type { HubCard, HubCardKind } from "./hubOps";
 import { approvalHasCard } from "./mobileControlCards";
 import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_ID_MAX_CHARS, USER_QUESTION_LABEL_MAX_CHARS } from "./userQuestions";
 import { stableJson } from "./stableJson";
 import { MAX_SIGN_IN_RETURN_LENGTH } from "./connectorSignIn";
+import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
 import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
@@ -31,6 +32,12 @@ import type {
   ChatUserQuestionAnswers,
   Conversation
 } from "./types";
+
+/** A card the User's server holds itself: one that blocks a task
+ *  (taskCards.ts). No device raises it, applies its answer or settles it. */
+export function isServerCard(card: Pick<HubCard, "raisedBy">): boolean {
+  return card.raisedBy === URGENT_ALERT_SERVER_WRITER;
+}
 
 export function choiceCardId(messageId: string): string {
   return `choice:${messageId}`;

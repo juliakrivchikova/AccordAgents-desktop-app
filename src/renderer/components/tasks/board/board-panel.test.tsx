@@ -286,6 +286,7 @@ test("an answer being written keeps its task open, one sent does not; refused, i
   const shown = (): string | undefined => view.find("[data-testid=task-view]").dataset.taskId;
   const ANSWER = "textarea[aria-label='Your answer']";
   const OTHER = ".custom-answer-option input";
+  const SUBMIT = ".task-card-actions button:last-child";
   view.chat.read = {
     id: "chat-1", kind: "chat", metadata: {},
     messages: [{ id: "m", role: "participant", participantId: "p", status: "done", content: "Which?", createdAt: "2026-12-02T09:30:00.000Z", metadata: {
@@ -305,7 +306,7 @@ test("an answer being written keeps its task open, one sent does not; refused, i
     assert.equal(shown(), "a");
     assert.equal(document.activeElement?.getAttribute("aria-label"), "Your answer");
 
-    await view.click(".task-card-actions button");
+    await view.click(SUBMIT);
     await view.click("[data-testid=tasks-board-card][data-task-id=b]");
     assert.equal(shown(), "b");
     await settle(() => view.answers[0]!(new Error("Answered elsewhere")));
@@ -314,10 +315,10 @@ test("an answer being written keeps its task open, one sent does not; refused, i
     await view.click("[data-testid=tasks-board-card][data-task-id=a]");
     await view.click(OTHER);
     await view.type(ANSWER, "Neither");
-    await view.click(".task-card-actions button");
+    await view.click(SUBMIT);
     await settle(() => view.answers[1]!(new Error("Answered elsewhere")));
     assert.equal(view.find<HTMLTextAreaElement>(ANSWER).value, "Neither", "still there to send again");
-    await view.click(".task-card-actions button");
+    await view.click(SUBMIT);
     assert.equal(view.answers.length, 3);
   } finally {
     await view.done();

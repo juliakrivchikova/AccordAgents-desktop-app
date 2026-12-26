@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LOCAL_MESSAGE_METADATA_KEYS, SHARED_CONVERSATION_METADATA_KEYS, type ChatChange } from "./chatChanges";
 import { HUB_OP_MAX_BYTES, type HubCard, type HubConversationFields, type HubOp, type HubOpEffect, type HubTurn } from "../../shared/hubOps";
-import { crossChatOfMessage } from "../../shared/crossChat";
+import { isServerNotice } from "../../shared/serverNotices";
 import type { HubOpOutcome, HubOpWithdrawal } from "./hubOpsClient";
 import type { ChatMessage, Conversation } from "../../shared/types";
 
@@ -289,7 +289,7 @@ function messageForImport(message: ChatMessage): ChatMessage {
   const shared: Record<string, unknown> = { ...metadata };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete shared[key];
   delete shared.serverSeq;
-  // Only a server writes a message from another chat: it says so to the next.
-  if (!crossChatOfMessage(message)) delete shared.serverWriter;
+  // Only a server writes a message from another chat or a task's notice: it says so to the next.
+  if (!isServerNotice(message)) delete shared.serverWriter;
   return Object.keys(shared).length ? { ...rest, metadata: shared as ChatMessage["metadata"] } : { ...rest };
 }

@@ -60,12 +60,14 @@ const STATUS_MARKS: Record<TaskStatusView["tone"], ReactNode> = {
 
 /** How the task's agent is doing (a card's last line, the panel's agent
  *  box): the state in its colour, its step under it, why it stands there. */
-export const BoardTaskStatus = ({ status, live, task }: { status: TaskStatusView; live?: TaskLive; task: TaskSummary }): JSX.Element => {
+export const BoardTaskStatus = ({ status, live, task, withoutNote }: { status: TaskStatusView; live?: TaskLive; task: TaskSummary; withoutNote?: boolean }): JSX.Element => {
   const { tone, label, detail } = status;
-  const running = tone === "run";
+  // At work, also while questions of the task still wait.
+  const running = tone === "run" || status.working === true;
   const step = running ? live?.step ?? task.progress?.current : undefined;
   const background = running ? live?.backgroundTasks : undefined;
-  const note = task.columnNote && task.columnNote !== label && task.columnNote !== detail ? task.columnNote : undefined;
+  const why = status.question ?? task.columnNote;
+  const note = !withoutNote && why && why !== label && why !== detail ? why : undefined;
   return (
     <span className="tasks-board-status" data-tone={tone}>
       <span className="tasks-board-state-row">
@@ -75,10 +77,11 @@ export const BoardTaskStatus = ({ status, live, task }: { status: TaskStatusView
             <StackIcon size={14} aria-hidden="true" />{taskBackgroundLabel(background)}
           </Hint>
         ) : null}
-        {!running && detail && <span>{detail}</span>}
+        {tone !== "run" && detail && <span>{detail}</span>}
       </span>
-      {step && <span className="tasks-board-step">{step}</span>}
       {note && <span>{note}</span>}
+      {status.working && <span className="tasks-board-working">{STATUS_MARKS.run}Running</span>}
+      {step && <span className="tasks-board-step">{step}</span>}
     </span>
   );
 };

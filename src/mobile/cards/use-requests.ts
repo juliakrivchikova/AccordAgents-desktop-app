@@ -29,6 +29,8 @@ export interface Requests {
   asksToStart: readonly MachineStart[];
   elsewhere: readonly { chat: Chat; card: Card }[];
   standing: (id: string) => Standing;
+  /** By the minute. */
+  now: number;
   give: Give;
 }
 
@@ -67,6 +69,7 @@ export const useRequests = (chat: Chat | undefined): Requests => {
     asksToStart: askingStarts(starts ?? []),
     elsewhere,
     standing,
+    now,
     give
   };
 };

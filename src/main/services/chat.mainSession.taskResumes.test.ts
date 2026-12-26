@@ -205,8 +205,8 @@ test("a combined resume cuts oversized replies from their start: each to 12,000 
   assert.ok(kept.reduce((sum, count) => sum + count, 0) <= 60_000, "all of them at most 60,000");
   assert.equal(kept.filter((count) => count === 0).length, 1, "the budget is spent before the last reply: only its note");
   // 60,000 of replies, their notes, and the main session's instructions this
-  // resume carries (about 20,000; a Codex one's say how it reaches Chrome).
-  assert.ok(prompt.length < 82_000, `the prompt stays small: ${prompt.length}`);
+  // resume carries (about 21,000; a Codex one's say how it reaches Chrome).
+  assert.ok(prompt.length < 83_000, `the prompt stays small: ${prompt.length}`);
   // The stored replies are whole.
   assert.ok(storage.current.messages.filter((message: ChatMessage) => replyIds.includes(message.id)).every((message: ChatMessage) => message.content.length > 15_000));
 });

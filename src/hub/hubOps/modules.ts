@@ -7,6 +7,7 @@ import { Feed } from "./feed";
 import { Imports } from "./imports";
 import { MemberRules } from "./memberRules";
 import { Operations } from "./operations";
+import { ServerCards } from "./serverCards";
 import { ServerChats } from "./serverChats";
 import { Turns } from "./turns";
 
@@ -16,6 +17,7 @@ export interface HubOpsModules {
   readonly serverChats: ServerChats;
   readonly turns: Turns;
   readonly cards: Cards;
+  readonly serverCards: ServerCards;
   readonly imports: Imports;
   readonly memberRules: MemberRules;
   readonly feed: Feed;
@@ -31,6 +33,7 @@ export function createHubOpsModules(deps: HubOpsDependencies): HubOpsModules {
   modules.serverChats = new ServerChats(modules, deps);
   modules.turns = new Turns(modules, deps);
   modules.cards = new Cards(modules, deps);
+  modules.serverCards = new ServerCards(modules, deps);
   modules.imports = new Imports(modules, deps);
   modules.memberRules = new MemberRules(deps);
   modules.feed = new Feed(deps);

@@ -345,6 +345,20 @@
   border-top: 1px solid color-mix(in srgb, var(--ui-warning) 25%, transparent);
 }
 
+/* Answered, its member not on it yet (task-answered-cards.tsx). */
+.task-answered {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+}
+
+.tasks-board-agent .task-answered {
+  padding: 0;
+  border: 0;
+}
+
 .task-card-note {
   margin: 0;
   color: var(--ui-text-3);
@@ -417,6 +431,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 
@@ -434,13 +449,13 @@
   box-shadow: none;
 }
 
-/* Its own buttons and Open in chat in one row, as a question's here: from
-   the left, the main one first. */
+/* Its own buttons and Open in chat in one row, as a question's here: the
+   main one at the right end. */
 .task-card .chat-approval-footer,
 .task-card .chat-app-tool-approval-panel .chat-app-tool-review-footer,
 .task-card .chat-compaction-card-foot {
   flex-wrap: wrap;
-  justify-content: flex-start;
+  justify-content: flex-end;
   gap: 8px;
   padding: 0;
   border-top: 0;
@@ -449,7 +464,7 @@
 .task-card .chat-approval-submit,
 .task-card .chat-app-tool-review-submit,
 .task-card .chat-compaction-card-compact {
-  order: -1;
+  order: 1;
 }
 
 /* "Don't ask again in this chat" stays a line of its own, above the row. */

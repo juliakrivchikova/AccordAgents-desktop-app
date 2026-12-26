@@ -73,6 +73,7 @@ export async function chatsWorkWaitingForUser(
             'requesterParticipantId', json_extract(approval.value, '$.requesterParticipantId'),
             'toolName', json_extract(approval.value, '$.toolName'),
             'resumeContext', json_object('runId', json_extract(approval.value, '$.resumeContext.runId')),
+            'request', json_object('kind', json_extract(approval.value, '$.request.kind'), 'blocksTask', json_extract(approval.value, '$.request.blocksTask')),
             'createdAt', json_extract(approval.value, '$.createdAt')
           ))
           from json_each(${body}, '$.metadata.pendingAppToolApprovals') as approval

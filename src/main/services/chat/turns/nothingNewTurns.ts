@@ -30,7 +30,7 @@ function wakesByItself({ role, metadata }: ChatMessage): boolean {
 
 /** What the main session is told with the message of such a turn. */
 export const NOTHING_NEW_NOTE = [
-  `If nothing in this is new for User, end the turn with exactly ${NOTHING_NEW} and no other word: she gets no message and no notification.`,
+  `If nothing in this is new for User, or it says to end your turn without a message, end the turn with exactly ${NOTHING_NEW} and no other word: she gets no message and no notification.`,
   "A result, a failure and a decision she has to make are always new: write about them. Do not repeat a question that already waits for her on a card.",
   "If she writes to you meanwhile, answer her as always."
 ].join(" ");

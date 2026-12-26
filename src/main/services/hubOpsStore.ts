@@ -362,12 +362,13 @@ export class HubOpsStore {
   }
 
   /** Cards not settled yet (in one chat, or all), oldest first. */
-  async openCards(conversationId?: string, limit = 500, options: { newestFirst?: boolean; exceptKinds?: HubCardKind[] } = {}): Promise<HubCard[]> {
+  async openCards(conversationId?: string, limit = 500, options: { newestFirst?: boolean; exceptKinds?: HubCardKind[]; raisedBy?: string } = {}): Promise<HubCard[]> {
     await this.init();
     const except = (options.exceptKinds ?? []).map(quote).join(", ");
     const order = options.newestFirst ? "raised_at desc, card_id desc" : "raised_at, card_id";
     const rows = await this.database.query<CardRow>(`select ${CARD_COLUMNS} from hub_cards where state != 'settled'
       ${conversationId ? `and conversation_id = ${quote(conversationId)}` : ""} ${except ? `and card_kind not in (${except})` : ""}
+      ${options.raisedBy ? `and raised_by = ${quote(options.raisedBy)}` : ""}
       order by ${order} limit ${Math.max(1, Math.floor(limit))};`);
     return rows.map(cardFromRow);
   }

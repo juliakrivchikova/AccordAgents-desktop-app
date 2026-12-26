@@ -13,6 +13,7 @@ import { isMemoryChangeAction, type HubMemoryRequest, type MemoryResult } from "
 import type { CrossChatDelivered, CrossChatResult, HubCrossChatRequest } from "../../shared/crossChat";
 import { isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import type { MemoryMirror } from "./memoryMirror";
+import { announceTaskCards } from "./taskCardsReady";
 import { ServerCopies, memoryCopy, type CopyLink, type CopyServer, type ServerCopy } from "./serverCopies/serverCopies";
 import type { BackgroundFailures } from "./backgroundFailures";
 
@@ -552,6 +553,7 @@ export class ServerChatLink {
     await this.options.chat.resumeServerCards().catch((error) => {
       this.options.log("chat.server.cards-resume-error", { message: error instanceof Error ? error.message : String(error) });
     });
+    void announceTaskCards(() => this.tasksVia(client, { action: "cards-ready" }), () => this.linked(client), this.options.log).catch(() => undefined);
   }
 
   /** The copies' last read and leave, through a link proven as the server

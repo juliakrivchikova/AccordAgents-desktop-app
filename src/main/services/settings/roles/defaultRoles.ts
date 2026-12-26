@@ -22,7 +22,7 @@ export const DEFAULT_CHAT_ROLES: ChatRoleConfig[] = [
     id: MAIN_SESSION_ROLE_ID,
     label: "Main session",
     instructions: DEFAULT_MAIN_SESSION_INSTRUCTIONS,
-    version: 17,
+    version: 18,
     builtIn: true,
     appToolCapabilities: ["participants.manage", "participants.delegate", "accord.start"] satisfies ChatAppToolCapability[],
     participantDefaults: {
@@ -30,7 +30,7 @@ export const DEFAULT_CHAT_ROLES: ChatRoleConfig[] = [
       requestParticipants: "allow",
       manageRolesParticipants: "allow"
     } satisfies ChatRoleParticipantDefaults,
-    updatedAt: "2026-12-22T00:00:00.000Z"
+    updatedAt: "2026-12-26T00:00:00.000Z"
   },
   {
     id: "administrator",

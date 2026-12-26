@@ -2,11 +2,12 @@ import { memberPlanSeed, settleReplyFileChanges } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP, MEMBER_STOP } from "../requests/requestAnswers";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
-import { isMainSessionChat, mainSessionParticipantId } from "../../../../shared/mainSession";
+import { isMainSessionChat } from "../../../../shared/mainSession";
 import { isForkableSessionParticipant } from "../../../../shared/forkToNewChat";
 import type { ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation } from "../../../../shared/types";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { parseNativeGoalCommand } from "../../../../shared/nativeGoalCommand";
+import { isServerNotice } from "../../../../shared/serverNotices";
 import { chatParticipantHome, chatParticipantHomeUnassignedMessage, runsOnThisComputerOnly } from "../../../../shared/chatParticipantHome";
 import { claudeCodePermissionMode, isForkSourceMissingError, type ClaudePermissionMode, type CliAgentReplyStart } from "../../cliAgents";
 import type { ParticipantRunResult } from "../../providers";
@@ -19,7 +20,7 @@ import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { missingRunFolderText, startFailedOnMissingPath } from "../host/runFolders";
 import { claudeMemberMode, cliParticipantWithHost, lockParticipantRoleVersion, participantForRun, upsertSession } from "../members/identity";
 import {
-  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, participantTurnMode,
+  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession,
   runPathForParticipant, warmAgentContextKey
 } from "../members/roleRuntime";
 import { closedByQuit, INTERRUPTED_REPLY_TEXT, markStoppedByQuit } from "../runs/interruptions";
@@ -61,7 +62,7 @@ export class ParticipantTurn {
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
       | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "compactionRight" | "environmentSaves" | "executorLeases" | "forks" | "host"
       | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "queueEdits" | "requestSettling" | "scheduledTasks"
-      | "selfCompactionResumes" | "selfResumedTurns" | "store" | "tasks" | "turnPrompt"
+      | "selfCompactionResumes" | "selfResumedTurns" | "store" | "tasks" | "turnPrompt" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "appMcp" | "cliRunner" | "debugLogs">
   ) {}
@@ -139,7 +140,7 @@ export class ParticipantTurn {
     });
     // A Claude Code member may take this message while an earlier one is still waiting in its CLI; context counts as
     // delivered only once the CLI has handed that message to a step (onReplyStarted below).
-    const sharedClaudeTurn = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared";
+    const sharedClaudeTurn = this.chat.turnQueue.cardAnswers.mode(conversation, participant, triggerMessage) === "shared";
     // Its reply starts after the CLI's work before it (a goal she made of a message in the queue, too).
     const startsLater = sharedClaudeTurn || Boolean(options.queuedInCli);
     // How a reply its CLI never started ends (endQueuedReply): taken back while its message waited
@@ -585,8 +586,7 @@ export class ParticipantTurn {
         agentEnvGeneration,
         agentMode,
         permissions: cliPermissions,
-        nativeGoal,
-        ...(nothingNewAllowed ? { allowEmptyContent: true } : {}),
+        nativeGoal, mayEndSilently: nothingNewAllowed || isServerNotice(triggerMessage),
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
         // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate); a steer accepted or a
@@ -867,7 +867,7 @@ export class ParticipantTurn {
         );
       }
       if (processingTranscript) pendingMessage.metadata = { ...pendingMessage.metadata, processingTranscript };
-      // A reply Send now cut short read its prompt as one that finished did.
+      // A reply Send now cut short read its prompt as one that finished did, and so did one with no words.
       const promptRead = (!signal?.aborted && result.ok) || sentNow;
       if (!signal?.aborted && result.ok && result.content.trim()) {
         this.chat.pendingReplies.logMissingSelectedSkillStatus(triggerMessage, participant, pendingMessage, runId);
