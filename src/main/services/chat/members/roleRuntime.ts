@@ -86,8 +86,12 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  45: page elements User picked come in a PAGE block (messageDeliveryInstructions).
  *  46: an Accord's subject is its matter, never User's instruction; an agreed
  *  document is updated by revising it or by a new Accord whose document holds
- *  the whole text (DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 46;
+ *  the whole text (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 47: this chat's
+ *  agreements load in full and are archived when dropped, a review her own
+ *  rules require is asked for, a task whose result is accepted goes to Done
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS); copies of Claude Code's memory are
+ *  only read (MEMBER_MEMORY_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 47;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

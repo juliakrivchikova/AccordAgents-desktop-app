@@ -227,6 +227,9 @@ test("the CLIs' memories become notes once, in the right place, and only changes
   const deniedRead = await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: laptop.id }) as MemoryResult<MemoryNote>;
   assert.equal(deniedRead.ok, false);
   assert.equal(!deniedRead.ok && deniedRead.error.code, "not_found");
+  // A member's own note under the title of a Claude Code copy, which is only read, is not sent to change it.
+  const sameTitle = await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", scope: "project", title: "Reply in Russian", body: "Mine." }) as MemoryResult<MemoryNote>;
+  assert.match(sameTitle.ok ? "" : sameTitle.error.message, /a copy of Claude Code's memory, which is only read/);
 
   // Nothing changed: no request, and none after a restart of the app either.
   assert.equal((await sync.syncNow()).sent, 0);
@@ -269,6 +272,10 @@ test("a note a member changed, wrote first, or the User deleted is never overwri
   assert.equal((await note("Ask one question at a time")).body, "Mine.");
   const after = await note("Edited by a member");
   assert.deepEqual([after.body, after.updatedBy], ["Corrected by taylor.", "taylor"]);
+  // Theirs now, so a second note under its title is sent to change it, as with any member's note.
+  const again = await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", scope: "project", title: "Edited by a member", body: "Again." }) as MemoryResult<MemoryNote>;
+  assert.equal(!again.ok && again.error.code, "duplicate");
+  assert.match(again.ok ? "" : again.error.message, new RegExp(`id ${after.id}, version ${after.version}\\)\\. Update that note`));
   const all = ok<MemoryOwnerListValue>(await desktopLink.memory({ action: "list" })).notes;
   assert.ok(!all.some((item) => item.title === "Deleted by the User"), "a note the User deleted is not made again");
   assert.ok(hubLog.some((entry) => entry.event === "hub.memory.cli-entry-not-applied" && entry.payload.outcome === "kept"), "what was kept is logged");

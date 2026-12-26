@@ -137,6 +137,8 @@ export interface ArtifactDiffResult {
   fromVersion: number;
   toVersion: number;
   diff: string;
+  /** As in a read: a signer of a later version reads only what changed and why. */
+  rationale?: string;
 }
 
 export type ArtifactErrorCode =

@@ -80,7 +80,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Compare Artifact Versions",
-      "description": "Return a unified line diff between two versions of an artifact instead of both full bodies. Pass conversationId for an artifact of another chat of this chat's project: reading only.",
+      "description": "Return a unified line diff between two versions of an artifact instead of both full bodies, with its rationale when it has one. Pass conversationId for an artifact of another chat of this chat's project: reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

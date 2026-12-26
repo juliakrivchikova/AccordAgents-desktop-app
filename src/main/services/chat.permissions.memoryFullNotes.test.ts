@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { memoryIndexKey } from "./chat/members/roleRuntime";
 import { chatParts } from "./chat/test/chatParts";
 import type { ChatMessage } from "../../shared/types";
 import { chatConversation, chatParticipant, NOW, testService, waitFor } from "./chat/test/permissionFixtures";
@@ -92,6 +93,14 @@ test("notes loaded in full: a new session has them whole with its instructions, 
   assert.deepEqual(given(), [{ id: "rule-tests", version: 1 }]);
   await send(7);
   assert.doesNotMatch(prompts[6], /No longer loaded in full|Never push to main/);
+  // Dropped while its context was compacted: the list it gets anew says so too, once.
+  server.state.secondRule = false;
+  chatParts(service).memberSessions.memoryIndexDue.add(memoryIndexKey(conversation.id, codex.id));
+  await send(8);
+  assert.match(prompts[7], /Release the beta[^]*No longer loaded in full \([^)]*\): rule-tes\. What you had of it no longer holds;/);
+  assert.deepEqual(given(), []);
+  await send(9);
+  assert.doesNotMatch(prompts[8], /No longer loaded in full/);
   // One read of the list a turn serves the instructions and the check alike.
   assert.equal(server.state.asked.filter((request) => request.action === "full-notes").length, 0);
 });

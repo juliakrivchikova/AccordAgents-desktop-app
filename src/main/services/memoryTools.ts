@@ -390,15 +390,18 @@ export async function memoryIndex(
   }
   // No task status is listed (an older server still sends them).
   const listed = result.value.notes.filter((note) => note.kind !== "status");
-  if (!listed.length && !result.value.more) {
-    // Its runbooks with a description may all be its skills.
-    const none = result.value.skills ? "No notes to list; the runbooks with a description you can see are in your skill list" : "No notes yet that you can see";
-    return { text: `${header}\n- ${none}. Write one with app_memory_write when you learn something worth keeping.`, delivered: true };
-  }
   // A server that takes short ids gets them; an older one, whole ids.
-  const shortIds = result.value.shortIds ? memoryShortIds(listed.map((note) => note.id)) : undefined;
+  // A note loaded in full can be a skill as well (this chat's agreements), so the list may lack it.
+  const shortIds = result.value.shortIds ? memoryShortIds([...listed, ...(result.value.fullNotes ?? [])].map((note) => note.id)) : undefined;
   // The notes loaded in full first; they are not listed again below.
   const full = fullNotesText(result.value.fullNotes ?? [], (id) => shortIds?.get(id) ?? id);
+  // What the session now has in full; an older server marks none.
+  const given = result.value.fullNotes ? { full: full.given } : {};
+  if (!listed.length && !result.value.more && !full.given.length) {
+    // Its runbooks with a description may all be its skills.
+    const none = result.value.skills ? "No notes to list; the runbooks with a description you can see are in your skill list" : "No notes yet that you can see";
+    return { text: `${header}\n- ${none}. Write one with app_memory_write when you learn something worth keeping.`, delivered: true, ...given };
+  }
   const fullIds = new Set(full.given.map((note) => note.id));
   const fullLeft = (result.value.fullNotesMore ?? 0) + (result.value.fullNotes?.length ?? 0) - full.given.length;
   // One line each, as long as the list stays a bounded part of the message.
@@ -412,14 +415,14 @@ export async function memoryIndex(
     lines.push(line);
     size += bytes;
   }
-  const left = result.value.more + listed.length - fullIds.size - lines.length;
+  const left = result.value.more + listed.filter((note) => !fullIds.has(note.id)).length - lines.length;
   return {
     text: [
       header,
       ...(full.given.length ? [
         `${FULL_NOTES_HEADING}:`,
         full.text,
-        ...(fullLeft > 0 ? [`- ${fullLeft} more marked to load in full did not fit; ${fullLeft === 1 ? "it is" : "they are"} in the list below.`] : []),
+        ...(fullLeft > 0 ? [`- ${fullLeft} more marked to load in full did not fit; ${fullLeft === 1 ? "it is" : "they are"} in the list below${result.value.skills ? " or in your skill list" : ""}.`] : []),
         ""
       ] : []),
       // Said only when it holds: a current server, told where the member's own CLI keeps its memory.
@@ -431,8 +434,7 @@ export async function memoryIndex(
       "Open a note with app_memory_read before relying on it."
     ].join("\n"),
     delivered: true,
-    // What the session now has in full; an older server marks none.
-    ...(result.value.fullNotes ? { full: full.given } : {})
+    ...given
   };
 }
 
@@ -498,21 +500,28 @@ export function memoryFullNotesChange(given: readonly MemoryShownNote[], notes: 
   const shortIds = memoryShortIds(notes.map((note) => note.id));
   const full = fullNotesText(notes, (id) => shortIds.get(id) ?? id);
   const current = full.given.map(({ id, version }) => ({ id, version }));
-  const currentIds = new Set(current.map((note) => note.id));
-  // Unmarked, archived or pushed past the shared bytes: the session still
-  // has the text it was given, so it is told once to drop it.
-  const removed = given.filter((note) => !currentIds.has(note.id));
-  const removedIds = memoryShortIds([...notes.map((note) => note.id), ...removed.map((note) => note.id)]);
+  const dropped = droppedFullNotes(given, current);
   const changed = full.given.filter((note) => had.get(note.id) !== note.version);
-  if (!changed.length && !removed.length) return { current };
+  if (!changed.length && !dropped) return { current };
   return {
     text: [
       ...(changed.length ? [`${FULL_NOTES_HEADING}, added or changed since this session got them; each replaces what you had of it:`,
         fullNotesText(changed, (id) => shortIds.get(id) ?? id).text] : []),
-      ...(removed.length ? [`No longer loaded in full (unmarked, archived, or past the ${MEMORY_FULL_NOTES_KB} KB they share): ${removed.map((note) => removedIds.get(note.id) ?? note.id).join(", ")}. What you had of ${removed.length === 1 ? "it" : "them"} no longer holds; one still in the list is a note like any other: open it with app_memory_read before relying on it.`] : [])
+      ...(dropped ? [dropped] : [])
     ].join("\n"),
     current
   };
+}
+
+/** What a session is told once about the notes it was given in full and no
+ *  longer gets so (unmarked, archived or pushed past the shared bytes): it
+ *  still has their text, or its summary after a compaction. */
+export function droppedFullNotes(given: readonly MemoryShownNote[], current: readonly Pick<MemoryShownNote, "id">[]): string | undefined {
+  const currentIds = new Set(current.map((note) => note.id));
+  const dropped = given.filter((note) => !currentIds.has(note.id));
+  if (!dropped.length) return undefined;
+  const shortIds = memoryShortIds([...current, ...dropped].map((note) => note.id));
+  return `No longer loaded in full (unmarked, archived, or past the ${MEMORY_FULL_NOTES_KB} KB they share): ${dropped.map((note) => shortIds.get(note.id) ?? note.id).join(", ")}. What you had of ${dropped.length === 1 ? "it" : "them"} no longer holds; a note that is not archived still stands, this chat's agreements too, in the list or in your skill list: open it with app_memory_read before relying on it.`;
 }
 
 /** How long a turn waits for the notes that fit its message. */

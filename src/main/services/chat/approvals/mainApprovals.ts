@@ -9,6 +9,7 @@ import { chatUserQuestionSet, normalizeUserQuestionAnswers } from "../../../../s
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
 import { chatAppToolApprovals } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
+import { requestWorkedFor } from "../requests/requestAnswers";
 import { createChatMessage } from "../store/messages";
 import { runMainSessionWake } from "../turns/mainSessionWakes";
 import type { ChatAppMcpActor } from "../types";
@@ -221,22 +222,22 @@ export class MainApprovals {
   }
 
   /** The main session's own request a card's task comes from: the request the
-   *  card's turn answers (by its batch, which Claude Code's cards name, or by
-   *  the turn's trigger, which every CLI's card names), or one up its chain
-   *  (a member doing a task of the main session asked this one). */
+   *  card's turn works for (requestWorkedFor, by the turn's trigger; the
+   *  batch a card names can be the member's own question to another, so it
+   *  counts only when the trigger is not in the chat), or one up its chain (a
+   *  member doing a task of the main session asked this one). */
   private requestOfMain(conversation: Conversation, approval: ChatAppToolApproval, mainId: string): ChatMessage | undefined {
-    const batchId = approval.resumeContext?.participantRequestBatchId;
-    const triggerId = approval.resumeContext?.triggerMessageId;
-    let request = batchId
-      ? conversation.messages.find((message) => message.metadata?.participantRequest?.id === batchId)
-      : conversation.messages.find((message) => message.id === triggerId && message.metadata?.participantRequest?.items
-        .some((item) => item.targetParticipantId === approval.requesterParticipantId));
+    const { triggerMessageId, participantRequestBatchId } = approval.resumeContext ?? {};
+    const messageOf = (id: string | undefined) => id ? conversation.messages.find((message) => message.id === id) : undefined;
+    let request = messageOf(triggerMessageId)
+      ? messageOf(requestWorkedFor(conversation, triggerMessageId, approval.requesterParticipantId))
+      : participantRequestBatchId ? conversation.messages.find((message) => message.metadata?.participantRequest?.id === participantRequestBatchId) : undefined;
     for (let step = 0; request && step < MAX_CHAIN_STEPS; step += 1) {
       const batch: ChatParticipantRequestBatch | undefined = request.metadata?.participantRequest;
       if (!batch) return undefined;
       if (batch.requesterParticipantId === mainId) return request;
-      const served = batch.servesRequestId;
-      request = served ? conversation.messages.find((message) => message.id === served) : undefined;
+      // Asked in a turn that only went on with the request, it names none.
+      request = messageOf(batch.servesRequestId ?? requestWorkedFor(conversation, request.metadata?.sourceMessageId, batch.requesterParticipantId));
     }
     return undefined;
   }

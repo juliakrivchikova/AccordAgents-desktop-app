@@ -489,8 +489,9 @@ export function memberAsItRunsNow(participant: ChatParticipant, mainSession: Cha
  * "Custom"; the User, 2026-11-22), with the main session's own say over
  * members (`base`: what its role gives a new main session). Never more than
  * the member has, besides that say. Settings → General's defaults for new
- * chats are not used: the fork is the member as it is (the User, 2026-11-22:
- * a forked member allowed to compact must not be asked).
+ * chats are not used: the fork is the member as it is (the User, 2026-11-22).
+ * Only whether it compacts without asking is the switch's to say, as in every
+ * chat (compactionRightNow; the User, 2026-12-03); a deny stays a deny.
  */
 export function forkedMainSessionAccess(
   base: ChatAgentPermissions,

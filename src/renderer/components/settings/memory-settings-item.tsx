@@ -20,7 +20,7 @@ function folderName(projectPath: string | undefined): string {
   return parts[parts.length - 1] ?? projectPath;
 }
 
-function unmatchedFolderLabel(folder: string | undefined): string {
+export function unmatchedFolderLabel(folder: string | undefined): string {
   if (!folder) return "hidden from members";
   if (/[\\/]/.test(folder)) return folderName(folder);
   const trimmed = folder.replace(/^-(?:Users|home)-[^-]+-/i, "").replace(/^-+/, "");

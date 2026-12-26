@@ -269,8 +269,7 @@ export class HubCliMemory {
     if (row) {
       if (row.author !== placed.author) return undefined;
       // Moved or changed by a member: theirs, kept as it is (applyTo writes nothing).
-      const onlySync = row.updatedBy === placed.author || row.updatedBy === "server";
-      if (onlySync && (row.scope !== placed.scope || row.scopeKey !== placed.scopeKey)) {
+      if (onlySyncWrote(row) && (row.scope !== placed.scope || row.scopeKey !== placed.scopeKey)) {
         // From another place only a note that is still this entry's (another
         // entry's since, on this server, is not taken over) and, for a cloud
         // machine, one its members could move themselves.
@@ -560,6 +559,12 @@ function withDevice(title: string, device: HubDevice): string {
   return `${chars.length > room ? `${chars.slice(0, room - 1).join("")}…` : title}${tail}`;
 }
 
+/** A copy as the sync left it: no member changed or moved it (then it is
+ *  theirs, and the sync writes nothing into it). */
+export function onlySyncWrote(note: { author: string; updatedBy: string }): boolean {
+  return note.updatedBy === note.author || note.updatedBy === "server";
+}
+
 /** Returns the unmatched folder key when a legacy `global` note is an untouched
  *  CLI import that belongs to a specific project folder (shared by startup
  *  migration and `importNotes` so imported notes never enter `global` or get
@@ -573,7 +578,7 @@ export function legacyUnmatchedFolder(note: {
   body: string;
 }): string | undefined {
   if (note.scope !== "global") return undefined;
-  if (note.updatedBy !== note.author && note.updatedBy !== "server") return undefined;
+  if (!onlySyncWrote(note)) return undefined;
   if (note.author === CLI_MEMORY_AUTHORS["claude-code"]) {
     return claudeFolderFromText(note.source ?? "") ?? "claude-code";
   }

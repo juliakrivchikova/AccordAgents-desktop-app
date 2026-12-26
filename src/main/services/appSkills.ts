@@ -468,7 +468,7 @@ export class AppSkillsService {
 
   private renderedSkillName(skill: CanonicalSkill): string {
     // Public skills keep their slash name (e.g. accord); internal bridge skills are renamed to
-    // the collision-safe generated name (e.g. accordagents-app-chat-request).
+    // the collision-safe generated name (accordagents-<folder>).
     return skill.visibility === "public" ? skill.canonicalName : skill.generatedName;
   }
 

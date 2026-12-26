@@ -55,7 +55,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           "agentMode": {
             "type": "string",
             "enum": ["default", "plan", "auto"],
-            "description": "Optional; defaults to yours and is never above yours."
+            "description": "Optional; defaults to yours and is never above yours. plan is the CLI's own plan mode, not a read-only mode: the member only plans and ends with a plan for User to approve, and Codex may not run the shell commands it reads with. For a review or an analysis leave agentMode out and say in the task that it changes no files: no mode keeps every CLI from changing any. The strictest is agentMode default with permissions.workspaceWrite false; some CLIs can still ask to edit."
           },
           "permissions": {
             "type": "object",

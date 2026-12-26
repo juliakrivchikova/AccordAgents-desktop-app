@@ -67,7 +67,7 @@ export function fromServer(deviceId: string, effect: HubOpEffect): HubFeedEntry 
  *  the app tools each turn acts with (the grant its CLI got). */
 export function selfCompactingChat(options: {
   participant?: Partial<ChatParticipant>;
-  /** Settings → General → New chats → Compact without asking (on unless set). */
+  /** Settings → General → New chats → Compact without asking (on here unless set). */
   compactWithoutAsking?: boolean;
   others?: ChatParticipant[];
   turn: (context: { prompt: string; participantId: string; actor: any; service: ChatService; call: number; signal?: AbortSignal; options: Record<string, unknown> }) => Promise<string | { content: string; turnContinues?: boolean }>;
@@ -117,8 +117,8 @@ export function testService(options: {
   run?: (participant: ParticipantConfig, prompt: string, repoPath: string | undefined, diffMode: undefined, kind: "chat", signal: AbortSignal | undefined, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
   appMcp?: Record<string, unknown>;
   debugEvents?: Array<{ event: string; payload: Record<string, unknown> }>;
-  /** Settings → General → New chats → Compact without asking (on unless
-   *  set); `settings.compactWithoutAsking` flips it later. */
+  /** Settings → General → New chats → Compact without asking (on here
+   *  unless set); `settings.compactWithoutAsking` flips it later. */
   compactWithoutAsking?: boolean;
 }): { service: ChatService; storage: any; settings: { compactWithoutAsking?: boolean; getPublicSettings: () => Promise<any> } } {
   const storage = {
@@ -135,7 +135,7 @@ export function testService(options: {
     }
   };
   const settings = {
-    compactWithoutAsking: options.compactWithoutAsking,
+    compactWithoutAsking: options.compactWithoutAsking ?? true,
     async getPublicSettings(): Promise<{ chatRoleConfigs: ChatRoleConfig[]; chatPromptContext: typeof DEFAULT_CHAT_PROMPT_CONTEXT; newChatDefaults?: { compactWithoutAsking: boolean } }> {
       return {
         chatRoleConfigs: [ROLE], chatPromptContext: DEFAULT_CHAT_PROMPT_CONTEXT,

@@ -280,7 +280,7 @@ export class ToolCalls {
     }
     if (record.name === APP_CHAT_COMPACT_PARTICIPANT_TOOL) {
       if (!hasChatAppToolCapability(actor.capabilities, "participants.compact")) {
-        throw new Error("Only the chat's main session compacts other members, and only while it compacts without asking.");
+        throw new Error("Only the chat's main session compacts other members, and not while its own compaction is denied in this chat.");
       }
       if (!this.mcp.toolHandlers.chatCompactParticipantHandler) {
         throw new Error("Compacting another member is not available.");

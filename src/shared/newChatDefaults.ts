@@ -6,7 +6,8 @@
 // (the computer's New chat offer carries them in its main session), and the
 // New chat screen's controls start from them; a choice there is that chat's
 // only. Fork to new chat does not use them: the fork keeps the member's own.
-// Existing chats keep their own settings.
+// Existing chats keep their own settings. `compactWithoutAsking` alone holds
+// in every chat at once, forks included (compactionRightNow).
 
 import { chatAccessModeSet, currentChatAccessId } from "./chatAccessModes";
 import { runsOnThisComputerOnly } from "./chatParticipantHome";
@@ -40,9 +41,8 @@ function accessFor(kind: ChatProviderKind | undefined, value: unknown): string |
 }
 
 /** What is stored, as Settings reads it: anything missing or invalid is the
- *  CLI's own; compaction without asking unless turned off, scheduled tasks
- *  and Environment saves without asking and Accords from any member only
- *  once turned on. */
+ *  CLI's own; compaction, scheduled tasks and Environment saves without
+ *  asking and Accords from any member only once turned on. */
 export function normalizeNewChatDefaults(value: unknown): NewChatDefaults {
   const record = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const kind = isChatProviderKind(record.kind) ? record.kind : undefined;
@@ -56,7 +56,7 @@ export function normalizeNewChatDefaults(value: unknown): NewChatDefaults {
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(access ? { access } : {}),
     ...(homeMachineId ? { homeMachineId } : {}),
-    compactWithoutAsking: record.compactWithoutAsking !== false,
+    compactWithoutAsking: record.compactWithoutAsking === true,
     ...(record.scheduleWithoutAsking === true ? { scheduleWithoutAsking: true as const } : {}),
     ...(record.saveEnvironmentWithoutAsking === true ? { saveEnvironmentWithoutAsking: true as const } : {}),
     ...(record.accordFromAnySession === true ? { accordFromAnySession: true as const } : {})
@@ -123,11 +123,11 @@ export function saveEnvironmentWithoutAskingOn(defaults: unknown): boolean {
 
 /** The main session's right to compact its context without a card. */
 export function newChatCompactionPermission(defaults: Pick<NewChatDefaults, "compactWithoutAsking"> | undefined): ChatParticipantRequestPermission {
-  return defaults?.compactWithoutAsking === false ? "ask" : "allow";
+  return defaults?.compactWithoutAsking === true ? "allow" : "ask";
 }
 
 /** Settings → General → New chats → "Compact without asking", as it is now:
- *  on unless turned off. */
+ *  off unless turned on. */
 export function compactWithoutAskingOn(defaults: unknown): boolean {
   return normalizeNewChatDefaults(defaults).compactWithoutAsking;
 }

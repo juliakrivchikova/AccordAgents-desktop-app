@@ -26,7 +26,8 @@ function computer(switchOn: boolean, states: Record<string, EnvironmentNameState
     cliAgentRunner: {
       environmentChanged: async () => { restarts += 1; },
       invalidateAgentReadiness: () => undefined
-    }
+    },
+    cliMemorySync: { projectsChanged: () => undefined }
   } as unknown as DesktopApp;
   const setSwitch = (on: boolean): void => {
     defaults = { compactWithoutAsking: true, ...(on ? { saveEnvironmentWithoutAsking: true as const } : {}) };

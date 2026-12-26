@@ -1,6 +1,6 @@
 import type { MemoryShownNote } from "../../../../shared/memory";
 import type { ChatParticipant, ChatParticipantSession, Conversation } from "../../../../shared/types";
-import { MEMORY_PICKS_OFF_MS, memoryAccessNow, memoryFullNotesChange, memoryFullNotesChanged, memoryIndex, memoryPicks } from "../../memoryTools";
+import { MEMORY_PICKS_OFF_MS, droppedFullNotes, memoryAccessNow, memoryFullNotesChange, memoryFullNotesChanged, memoryIndex, memoryPicks } from "../../memoryTools";
 import { memoryIndexKey } from "../members/roleRuntime";
 import type { MemberSessions } from "../sessions/memberSessions";
 
@@ -151,6 +151,8 @@ export function startTurnMemoryNotes(
           if (memoryIndexResult.picks) session.memoryNotesPicked = true;
           else delete session.memoryNotesPicked;
           given = memoryIndexResult.full?.map(({ id, version }) => ({ id, version }));
+          // The list has what holds now; a session going on also remembers what it was given before.
+          if (given && turn.isResumingSession) fullNotes = droppedFullNotes(session.memoryFullNotesGiven ?? [], given);
         }
       } else {
         // The session keeps the list it was given: only what changed of the

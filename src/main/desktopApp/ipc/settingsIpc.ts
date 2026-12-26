@@ -9,6 +9,7 @@ import type {
 import { stopCrashReporting } from "../../services/crashReporting";
 import { detectAgentsWithAppSkills } from "../agentDetection";
 import type { DesktopApp } from "../desktopApp";
+import { agentEnvironmentSaved } from "../memberEnvironment";
 
 export function registerSettingsIpc(desktopApp: DesktopApp): void {
   const catalogSettings = new RecentReads<AppSettings>(1_000, 1);
@@ -70,14 +71,15 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("settings:save-agent-environment-variable", async (_event, request: SaveAgentEnvironmentVariableRequest) => {
     const snapshot = await desktopApp.agentEnvironmentService.save(request);
-    // Work in progress keeps running with the values it started with; each
-    // member's process is replaced as soon as it holds no work.
-    await desktopApp.cliAgentRunner.environmentChanged();
-    desktopApp.cliAgentRunner.invalidateAgentReadiness();
+    await agentEnvironmentSaved(desktopApp);
     return snapshot;
   });
 
-  ipcMain.handle("settings:refresh-agent-environment", () => desktopApp.agentEnvironmentService.refresh());
+  ipcMain.handle("settings:refresh-agent-environment", async () => {
+    const snapshot = await desktopApp.agentEnvironmentService.refresh();
+    desktopApp.cliMemorySync.projectsChanged();
+    return snapshot;
+  });
 
   ipcMain.handle("settings:save-cli-provider-host", async (_event, update: CliProviderHostUpdate) => {
     const settings = await desktopApp.settingsService.saveCliProviderHost(update);
@@ -96,8 +98,7 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("settings:delete-agent-environment-variable", async (_event, request: DeleteAgentEnvironmentVariableRequest) => {
     const snapshot = await desktopApp.agentEnvironmentService.delete(request);
-    await desktopApp.cliAgentRunner.environmentChanged();
-    desktopApp.cliAgentRunner.invalidateAgentReadiness();
+    await agentEnvironmentSaved(desktopApp);
     return snapshot;
   });
 

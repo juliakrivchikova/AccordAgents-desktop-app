@@ -63,7 +63,7 @@ export function delegationGroupResumeText(
     const answered = Boolean(item.taskId) && (item.status === "answered" || item.status === "completed");
     if (answered && backgroundOn(item)) return `${note}; its background work on task ${item.taskId} still runs: the work is not over, leave the task where it stands`;
     const column = answered ? stillInWork.get(item.taskId!) : undefined;
-    return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review, Done or Blocked) with app_tasks_update` : note;
+    return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review, Done or Blocked) with app_tasks_update; a review or an analysis whose report is its result goes to Done` : note;
   };
   const outcome = (item: ChatParticipantRequestItem): string => {
     const reply = item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;

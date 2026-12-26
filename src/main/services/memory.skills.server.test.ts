@@ -101,6 +101,15 @@ test("a runbook with a description leaves the list and the picks of an app that 
   // Every note another chat sees a skill (its project's runbook): the list says where they are, not that there are none.
   const onlySkills = (await memoryIndex(desktopLink, { conversationId: CHAT_C, participantId: taylor.id }, undefined, false, [], true)).text;
   assert.match(onlySkills, /No notes to list; the runbooks with a description you can see are in your skill list\./);
+  // One of them loaded in full (a chat's first agreement) is given in full all the same; without it, the session hears it is gone.
+  const listNow = async () => memoryIndex(desktopLink, { conversationId: CHAT_C, participantId: taylor.id }, undefined, false, [], true);
+  assert.deepEqual((await listNow()).full, []);
+  ok(await desktopLink.memory({ action: "full-content", noteId: elsewhere.id, loadFullContent: true }));
+  const inFull = await listNow();
+  assert.deepEqual(inFull.full?.map((note) => note.id), [elsewhere.id]);
+  assert.match(inFull.text, /Other steps\./);
+  assert.match(inFull.text, new RegExp(`· ${elsewhere.id.slice(0, 8)}\\)`), "named by its short id, as every note of the list");
+  ok(await desktopLink.memory({ action: "full-content", noteId: elsewhere.id, loadFullContent: false }));
 
   semantic.closeness.set("Release the beta", 0.9).set("Run the tests", 0.9);
   const pick = async (skills: boolean) => ok<MemoryPickValue>(await desktopLink.memory({ action: "pick", conversationId: CHAT_A, participantId: taylor.id, text: "release",

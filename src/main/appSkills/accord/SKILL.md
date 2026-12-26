@@ -61,6 +61,15 @@ complete and that they request no changes — nothing less. Signing while
 requesting any change is a protocol violation by the signer: reply with the
 changes and withhold the signature instead.
 
+**What counts as a requested change.** Only what makes the resolution wrong or
+incomplete: a wrong fact, a missing requirement, a commitment that is wrong or
+cannot be kept. Anything else (wording, order, an example, a nice to have) is a
+**suggestion**: it is no requested change, it never withholds a signature, and
+the signer who has only suggestions signs and lists them in the reply under
+"Suggestions". You decide on each suggestion: put it into the next revision when
+a requested change makes one anyway, otherwise leave the text as it is and note
+it in the rationale in one line. Never revise for suggestions alone.
+
 **Signature/version semantics (stated once):** `app_artifact_revise` creates a new
 version that starts **unsigned**; signatures on earlier versions stay in history
 but no longer count. So any edit invalidates stale approvals and forces a fresh
@@ -170,11 +179,20 @@ never skip independent draft submission.
 8. **Verify.** `app_artifact_read` and confirm `approval.state === "approved"` and
    `signedCurrent` covers you and every selected participant (identity, not count).
    Then read every reply from the sign round: if any reply requests changes to
-   the resolution's text — corrections, additions, new open questions — the
+   the resolution's text — a correction, a missing part, a new open question, not a suggestion — the
    round is not complete regardless of signatures. A signer who requested
    changes violated the signing rule; do not claim consensus over known
    requested changes. Revise (accepted findings change the content, rejected
    ones go in the rationale) and run a fresh sign round.
+   Wait until every request of a round has ended before you revise, and put all
+   accepted changes into one revision: a revision per reply starts a sign round
+   per reply. A signer whose request failed or was cut off without a reply is
+   asked once more, on the version current then; if that fails too, stop and tell
+   User. If User denied or stopped it, ask User how to proceed.
+   From the second sign round on, ask each signer to read only what changed
+   since the version it reviewed (`app_artifact_diff` between the two versions)
+   and to answer for that change and its own earlier findings; a signer who has
+   not reviewed any version yet reads the whole text.
    Consensus is reached only when the current version is fully signed and no
    reply from its sign round requested changes.
 
@@ -280,15 +298,33 @@ Answer four questions explicitly in your reply before deciding:
    verification?
 4. Do you dispute any commitment, or how one of your concerns was handled?
 
+A change is something without which the document is wrong or incomplete: a wrong
+fact, a missing requirement, a commitment that is wrong or cannot be kept. Put
+everything else (wording, order, a nice to have) at the end under
+"Suggestions": it does not make an answer unclean and does not stop you from
+signing.
+
 Then exactly one outcome:
 - Approve — all four answers are clean: sign the current version.
 - Amend — something belongs in the document or can go from it: do not sign;
-  reply with the exact text-level changes.
+  reply with the exact text-level changes. Suggestions alone are no Amend: sign
+  and list them.
 - Dispute — a commitment, or how a concern was handled, is wrong: do not sign;
   name it.
 
 Sign only if you request no changes: a signature states the resolution is correct
 and complete. Your reply reaches everyone; do not repost it separately.
+```
+
+From the second sign round on, the same prompt with this in place of its first
+two paragraphs, naming both versions:
+
+```text
+The resolution changed after the last round: [the resolution](#artifact:ARTIFACT_ID).
+Version N is the only one under approval; you reviewed version M. Read the
+difference between the two and the rationale, not the whole document again, and
+check that your findings were taken in or answered. Stay skeptical about what
+changed; what did not change you have already reviewed.
 ```
 
 ## Resume

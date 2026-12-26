@@ -35,7 +35,7 @@ not checked; report remaining gaps without claiming the path is fully verified.
 
 ## Workflow
 
-1. Read `docs/parity-requirements.md` and the repository instructions. Confirm the user-visible requirement and acceptance criteria; ask the user only when a missing product decision would materially change behavior.
+1. Read the repository instructions. When the change touches what `docs/parity-requirements.md` covers (`AGENTS.md` lists it), read the matching section there and its approved exceptions, not the whole file. Confirm the user-visible requirement and acceptance criteria; ask the user only when a missing product decision would materially change behavior.
 2. Inspect the current data flow, ownership boundaries, working tree, and existing tests. Apply the lifecycle check above and preserve unrelated user changes.
 3. Implement the smallest correct change that satisfies every acceptance criterion. Cover the user-visible result and the failure cases the changed path can encounter.
 4. Read the resulting diff and run the focused checks. For a logic bug, cover the input that previously failed. Use the repository typecheck and build for broad changes or when the affected contract or real-surface check requires them.

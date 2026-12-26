@@ -198,7 +198,11 @@ machines and members reach them through it; nothing keeps a copy.
   it stands. The assignee moves it: In progress as it starts (rework too), In
   review when it hands the work back, Blocked while it waits for another
   member or the main session, Paused when it switches to another of its
-  tasks, Done when nothing is left. Its task note (`delegatedTaskNote`), the
+  tasks, Done when nothing is left. A review, an analysis or an answer whose
+  report is the result goes to Done with the report: In review is for work
+  somebody still has to check, and the main session moves such a task to Done
+  once it accepts the result (2026-12-24: 24 finished reviews and
+  analyses stood in In review for 12 days on average). Its task note (`delegatedTaskNote`), the
   members' instructions and `app_tasks_update` say so, for every CLI, here
   and on machines alike. A member of a split task does the same with its
   part (above).

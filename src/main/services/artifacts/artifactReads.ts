@@ -132,7 +132,8 @@ export class ArtifactReads {
       diff: unifiedLineDiff(from.content, to.content, {
         fromLabel: `${record.name} v${fromVersion}`,
         toLabel: `${record.name} v${toVersion}`
-      })
+      }),
+      ...(record.rationale ? { rationale: record.rationale } : {})
     });
   }
 
