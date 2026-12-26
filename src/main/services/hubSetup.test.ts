@@ -10,7 +10,7 @@ import { createDeviceIdentity } from "./deviceIdentity";
 import { signHubText } from "./hubAuth";
 import { hubProofSigningText } from "../../shared/hubProtocol";
 import { buildHubSetupCommand, hubLaunchScript } from "./hubProvisioning";
-import { HubInstaller, hubActivateScript, hubAllowedAddressesScript, hubCertificateScript, hubPrepareScript, hubServiceScript, hubServiceUnit, hubSetOwnerScript, hubStartOverScript, removeStaleHubTemp, sshQuoted, type HubLinkRequest } from "./hubInstaller";
+import { HubInstaller, hubActivateScript, hubAllowedAddressesScript, hubCertificateScript, hubLauncher, hubPrepareScript, hubServiceScript, hubServiceUnit, hubSetOwnerScript, hubStartOverScript, removeStaleHubTemp, sshQuoted, type HubLinkRequest } from "./hubInstaller";
 
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG0eZ0lJqBq3mH5w2m7uQx0w8Y7j1o0a2n4b6c8d0e2f accordagents-hub";
 
@@ -235,8 +235,30 @@ test("the service is never given up on, and every hub command keeps to the serve
   assert.match(hubServiceUnit(), /\[Unit\][^[]*^StartLimitIntervalSec=0$/m);
   assert.match(hubServiceUnit(), /^RestartMaxDelaySec=60$/m);
   assert.match(hubSetOwnerScript(), /systemd-run .*--on-active=\d+min \/bin\/systemctl start accordagents-hub/);
-  assert.match(hubSetOwnerScript(), /NODE_OPTIONS=--max-old-space-size=\d+ node /);
+  assert.match(hubSetOwnerScript(), /sudo -u accordhub \/opt\/accordagents-hub\/run-hub --user-data /);
+  assert.match(hubServiceUnit(), /^ExecStart=\/opt\/accordagents-hub\/run-hub --user-data /m);
+  assert.doesNotMatch(hubServiceUnit(), /max-old-space-size/, "the heap is worked out at start, not fixed at setup");
+  assert.ok(hubActivateScript("/home/ubuntu/accordagents-hub-1.0.0", "1.0.0").includes(`cat > /opt/accordagents-hub/run-hub.new <<'RUN'\n${hubLauncher()}\nRUN\n`));
   assert.match(hubPrepareScript(), /^set -eo pipefail$/m);
+});
+
+test("the hub's heap is three quarters of the server's memory, at least 320 MB, worked out at each start", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-heap-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "meminfo");
+  const startedWith = async (meminfo: string | undefined): Promise<string> => {
+    await rm(file, { force: true });
+    if (meminfo !== undefined) await writeFile(file, meminfo);
+    const launcher = hubLauncher().replace("/proc/meminfo", file).replace("exec node ", "exec echo ");
+    return execFileSync("sh", ["-c", launcher, "run-hub", "--user-data", "/data"], { encoding: "utf8" }).trim();
+  };
+  const hub = "/opt/accordagents-hub/current/accordagents-hub.cjs --user-data /data";
+  // A $12 server (2 GB) and a $5 one (512 MB), as Lightsail's Ubuntu reports them.
+  assert.equal(await startedWith("MemTotal:        2002004 kB\nMemFree:          100 kB\n"), `--max-old-space-size=1466 ${hub}`);
+  assert.equal(await startedWith("MemTotal:         457000 kB\n"), `--max-old-space-size=334 ${hub}`);
+  assert.equal(await startedWith("MemTotal:         300000 kB\n"), `--max-old-space-size=320 ${hub}`);
+  assert.equal(await startedWith(undefined), `--max-old-space-size=320 ${hub}`, "no memory figure: the smallest server's heap");
+  assert.equal(await startedWith("MemTotal: unknown\n"), `--max-old-space-size=320 ${hub}`);
 });
 
 test("chat copies an older setup left behind are removed, and only old ones", async (t) => {

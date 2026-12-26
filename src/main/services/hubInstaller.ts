@@ -45,8 +45,12 @@ const DEPLOY_HOOK = "/usr/local/sbin/accordagents-hub-cert-deploy";
 const CERT_NAME = "accordagents-hub";
 /** The certificate lives six days; it is renewed this long before its end. */
 const CERT_RENEW_BEFORE_DAYS = 2;
-/** Of the server's 512 MB: what the hub's JavaScript may use, swap beside it. */
-const HUB_HEAP_MB = 320;
+/** What the hub's JavaScript may use: three quarters of the server's memory,
+ *  at least this much (the smallest server has 512 MB, swap beside it). */
+const HUB_HEAP_MIN_MB = 320;
+/** Starts the hub with that heap, worked out on the server at each start: a
+ *  server moved to a bigger plan gets more without a new setup. */
+const HUB_LAUNCHER = `${HUB_ROOT}/run-hub`;
 /** Longer than any setup keeps the hub stopped. */
 const RESTART_GUARD_MIN = 45;
 
@@ -485,12 +489,26 @@ export function hubActivateScript(staging: string, version: string): string {
     `rm -rf ${release}.new && cp -r ${staging} ${release}.new && chown -R root:root ${release}.new && chmod 755 ${release}.new && chmod 644 ${release}.new/*`,
     `rm -rf ${release} && mv ${release}.new ${release}`,
     `ln -sfn ${release} ${HUB_ROOT}/current.new && mv -T ${HUB_ROOT}/current.new ${HUB_ROOT}/current`,
+    `cat > ${HUB_LAUNCHER}.new <<'RUN'`,
+    hubLauncher(),
+    "RUN",
+    `chown root:root ${HUB_LAUNCHER}.new && chmod 755 ${HUB_LAUNCHER}.new && mv ${HUB_LAUNCHER}.new ${HUB_LAUNCHER}`,
     `rm -rf ${staging}`
   ].join("\n");
 }
 
+/** Runs the hub with three quarters of the server's memory for its heap. */
+export function hubLauncher(): string {
+  return [
+    "#!/bin/sh",
+    `HEAP=$(awk '/^MemTotal:/ { m = int($2 / 1024 * 3 / 4); print (m < ${HUB_HEAP_MIN_MB} ? ${HUB_HEAP_MIN_MB} : m) }' /proc/meminfo 2>/dev/null)`,
+    `case "$HEAP" in ''|*[!0-9]*) HEAP=${HUB_HEAP_MIN_MB} ;; esac`,
+    `exec node --max-old-space-size="$HEAP" ${HUB_ROOT}/current/accordagents-hub.cjs "$@"`
+  ].join("\n");
+}
+
 function hubCli(args: string): string {
-  return `sudo -u ${HUB_SERVICE_USER} env NODE_OPTIONS=--max-old-space-size=${HUB_HEAP_MB} node ${HUB_ROOT}/current/accordagents-hub.cjs --user-data ${HUB_DATA} ${args}`;
+  return `sudo -u ${HUB_SERVICE_USER} ${HUB_LAUNCHER} --user-data ${HUB_DATA} ${args}`;
 }
 
 /** The owner's identity arrives on stdin. The service is stopped meanwhile:
@@ -533,7 +551,7 @@ export function hubServiceUnit(): string {
     "[Service]",
     `User=${HUB_SERVICE_USER}`,
     `Group=${HUB_SERVICE_USER}`,
-    `ExecStart=/usr/bin/env node ${HUB_ROOT}/current/accordagents-hub.cjs --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME} --allowed-addresses ${HUB_ALLOWED_ADDRESSES}`,
+    `ExecStart=${HUB_LAUNCHER} --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME} --allowed-addresses ${HUB_ALLOWED_ADDRESSES}`,
     "AmbientCapabilities=CAP_NET_BIND_SERVICE",
     "CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
     "NoNewPrivileges=true",
@@ -541,7 +559,6 @@ export function hubServiceUnit(): string {
     "ProtectHome=true",
     "PrivateTmp=true",
     `ReadWritePaths=${HUB_DATA}`,
-    `Environment=NODE_OPTIONS=--max-old-space-size=${HUB_HEAP_MB}`,
     "Restart=always",
     // Retried sooner at first, then once a minute: a hub that keeps failing
     // does not use up the small server's CPU (and with it SSH).
