@@ -1,20 +1,19 @@
-import { memo, useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import { useMessagesLiveProgress } from "../../app/progress-store";
 import { XIcon } from "@phosphor-icons/react";
-import { Fold, FoldCaret } from "@/components/ui/fold";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
-import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, type SessionsWorkStatus } from "../../../shared/mainSessionView";
+import { isOpeningTask } from "../../../shared/mainSession";
+import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, type SessionsWorkStatus } from "../../../shared/mainSessionView";
 import type { AppSettings, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
-import { MarkdownText } from "../content/markdown-text";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton, PanelBackButton } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
-import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
-import { sessionsMentionText } from "../../../shared/sessionsViewText";
+import { ChatMemberRequestCard, ChatMemberTaskFold, memberRequestOf } from "./chat-member-session-request";
+import { useSessionsViewText } from "./chat-sessions-links";
 import { ChatMessageItem } from "./chat-message-item";
 import { FilePanelOriginContext } from "../files/file-panel-context";
 import { memberSessionEntries, type MemberSessionEntry } from "../../../shared/memberSessionCards";
@@ -180,11 +179,13 @@ export function ChatMemberSessionPanel(props: {
     return list;
   }, [props.cards, props.hasOlderMessages, props.messages]);
 
-  const estimateRowSize = useCallback((row: MemberSessionRow): number => {
+  const isFolded = (message: ChatMessage): boolean => isOpeningTask(message, props.messages, !props.hasOlderMessages);
+  const estimateRowSize = (row: MemberSessionRow): number => {
     if (row.kind === "load-older") return 44;
     if (row.kind === "card") return 56;
-    return taskFor(row.message, member.id) ? 48 : 160;
-  }, [member.id]);
+    const request = memberRequestOf(row.message, member.id);
+    return request && isFolded(row.message) ? 48 : 160;
+  };
 
   const renderRow = (row: MemberSessionRow): JSX.Element => {
     if (row.kind === "load-older") {
@@ -200,15 +201,20 @@ export function ChatMemberSessionPanel(props: {
       return <div className="chat-member-session-answered-card" data-testid="chat-member-session-answered-card">{props.renderCard?.(row.approval)}</div>;
     }
     const { message } = row;
-    const task = taskFor(message, member.id);
-    if (task) {
+    const itemProps = props.messageProps(message);
+    const request = memberRequestOf(message, member.id);
+    if (request) {
+      const { batch, prompt } = request;
+      const fromMain = batch.requesterParticipantId === props.mainSessionId;
       return (
         <MessageChatContext.Provider value={props.conversationId}>
-          <ChatMemberTaskFold message={message} prompt={task.prompt} fromMain={task.requester === props.mainSessionId} />
+          {isFolded(message)
+            ? <ChatMemberTaskFold message={message} prompt={prompt} fromMain={fromMain} />
+            : <ChatMemberRequestCard message={message} prompt={prompt} fromHandle={fromMain ? undefined : batch.requesterHandle}
+                waiting={props.waiting?.get(message.id)} onStopRun={itemProps.onStopRun} onSendNow={itemProps.onSendNow} />}
         </MessageChatContext.Provider>
       );
     }
-    const itemProps = props.messageProps(message);
     // The main session's answer here is told apart by its provider's
     // logo, named by nothing (no label for it in this view).
     const mainSession = message.role === "participant" && message.participantId === props.mainSessionId
@@ -348,34 +354,3 @@ function mainSessionMark(member: Pick<ChatParticipant, "kind" | "hostLabel">): J
   }
   return mark;
 }
-
-/** The task a request message gives this member, unless the member asked it. */
-function taskFor(message: ChatMessage, participantId: string): { prompt: string; requester: string } | undefined {
-  const batch = message.metadata?.participantRequest;
-  if (!batch || batch.requesterParticipantId === participantId) return undefined;
-  const item = batch.items.find((candidate) => candidate.targetParticipantId === participantId);
-  return item ? { prompt: item.prompt, requester: batch.requesterParticipantId } : undefined;
-}
-
-/** The task the member was given, folded to one line; opens to the whole. */
-export const ChatMemberTaskFold = memo(function ChatMemberTaskFold(props: { message: ChatMessage; prompt: string; fromMain: boolean }): JSX.Element {
-  const [open, setOpen] = useState(false);
-  // The main session is named by nothing in the sessions view: its task is
-  // the task.
-  const label = props.fromMain ? "Task" : "Task from another session";
-  // The task is the main session's words: read by the view's mention rule.
-  const names = useSessionsViewNames();
-  const preview = useMemo(() => sessionsMentionText(firstTextLine(props.prompt), names), [props.prompt, names]);
-  return (
-    <div className={`chat-member-task ${open ? "is-open" : ""}`} data-message-id={props.message.id} data-testid="chat-member-task">
-      <button type="button" className="chat-member-task-toggle" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
-        <FoldCaret />
-        <span className="chat-member-task-label">{label}</span>
-        {!open && <span className="chat-member-task-preview">{preview}</span>}
-      </button>
-      <Fold open={open} motion="fade" className="chat-member-task-body">
-        <MarkdownText content={props.prompt} />
-      </Fold>
-    </div>
-  );
-});

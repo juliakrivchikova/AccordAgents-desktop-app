@@ -152,6 +152,9 @@ export interface MobileTimelineEvent {
   /** When a running reply's own turn began, when not when it was made (a
    *  run on a machine); its "Working for …" counts from it. */
   startedAt?: string;
+  /** When the turn its message joined began: its member's row counts from
+   *  then (ChatMessageMetadata.turnBeganAt). */
+  turnBeganAt?: string;
   runId?: string;
   messageId?: string;
   mobileEventId?: string;
@@ -175,6 +178,8 @@ export interface MobileTimelineEvent {
   /** A member's message: the message its turn answers. With the run id and
    *  the member it names the turn on the server, which a Stop names. */
   sourceMessageId?: string;
+  /** The requests its turn answers besides that one, which stand where it took them. */
+  combinedRequestMessageIds?: string[];
   /** The message it answers, when that source is a line the member went on
    *  from after a compaction, which the phone is not sent. */
   answersMessageId?: string;
@@ -207,6 +212,8 @@ export interface MobileTimelineEvent {
    *  that member's session, and waiting there while the member's turn runs,
    *  as the desktop does; the classic view shows it on the timeline. */
   taskNotice?: { participantId: string };
+  /** The hidden line of a message taken back before its member took it. */
+  takenBack?: { participantId: string; messageId: string };
   /** The User's message: the members it was addressed to where it was
    *  written (shared/mainSession.ts chatMessageAddressees), which the
    *  sessions view places it by. */
@@ -284,6 +291,8 @@ export interface MobileTaskBatch {
   /** Its requester is not to be resumed with the answers (a task waiting on
    *  it ends then). */
   requesterResumeEnded?: ChatParticipantRequestBatch["requesterResumeEnded"];
+  /** The task its member was made for (ChatParticipantRequestBatch.delegation). */
+  delegation?: true;
   items: MobileTaskItem[];
 }
 
@@ -306,6 +315,10 @@ export interface MobileTaskItem {
   /** When its status last changed: how long an ended task took. */
   updatedAt?: string;
   replyMessageId?: string;
+  /** The replies before it that did not end the task: how long it took. */
+  earlierReplyMessageIds?: string[];
+  /** The run it waits as on the device that asked (ChatParticipantRequestItem.waitsAsRunId). */
+  waitsAsRunId?: string;
   /** Why it failed, its first line. */
   error?: string;
   /** The member's provider when the task was given: its logo stays once the
@@ -448,7 +461,9 @@ function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, mes
   if (!messageIsVisibleOnPhone(message) && !isEmptyFinishedTurn(message)) {
     return false;
   }
-  return message.role === "participant" || !messageIsHiddenOnPhone(conversation, message);
+  // A message taken back leaves its member's queue on the phone too, by this
+  // mark: it travels as a hidden member message does.
+  return message.role === "participant" || Boolean(message.metadata?.takenBack) || !messageIsHiddenOnPhone(conversation, message);
 }
 
 export function timelineAttachmentsFromMessage(message: ChatMessage): MobileTimelineAttachment[] {
@@ -501,7 +516,7 @@ function timelineEventFromMessage(
   // A reply's step rows are the sessions view's (docs/main-session.md); a
   // classic chat's phone shows none, as its desktop does.
   const showsSteps = Boolean(conversation) && chatViewFor(conversation!.metadata) === "sessions";
-  const hidden = conversation && message.role === "participant" && messageIsHiddenOnPhone(conversation, message, { showsSteps });
+  const hidden = conversation && (message.role === "participant" || message.metadata?.takenBack) && messageIsHiddenOnPhone(conversation, message, { showsSteps });
   const midTurn = message.role === "participant" && message.status === "done" &&
     message.metadata?.appMessageSource === APP_CHAT_SEND_MESSAGE_TOOL;
   const finishedNote = turnFinishedNoteOf(message);
@@ -559,6 +574,7 @@ function timelineEventFromMessage(
     ...(message.role === "system" && message.metadata?.accordLaunch ? { accordLaunch: message.metadata.accordLaunch } : {}),
     ...(compaction ? { compaction } : {}),
     ...(notice !== undefined ? { taskNotice: { participantId: noticedParticipantId(message)! } } : {}),
+    ...(message.metadata?.takenBack ? { takenBack: message.metadata.takenBack } : {}),
     ...(addressees.length ? { addressees } : {}),
     ...(message.role === "user" && message.metadata?.queueEdit ? { queueEdit: message.metadata.queueEdit } : {}),
     ...(request ? { participantRequest: request } : {}),
@@ -577,6 +593,7 @@ function timelineEventFromMessage(
     ...(typeof message.metadata?.threadId === "string" && message.metadata.threadId !== message.id ? { threadId: message.metadata.threadId } : {}),
     ...(message.role === "participant" && typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId
       ? { sourceMessageId: message.metadata.sourceMessageId } : {}),
+    ...phoneCombinedRequests(message),
     ...(answersMessageId ? { answersMessageId } : {}),
     // A task's notice, or a message from another chat, reads to the User as
     // its card does on the desktop, without what the app tells the member in it.
@@ -609,13 +626,20 @@ function timelineEventFromMessage(
 export function phoneTurnTiming(
   message: Pick<ChatMessage, "createdAt" | "metadata">,
   remoteRunStatus = message.metadata?.remoteRunStatus
-): { queued?: true; startedAt?: string } {
+): { queued?: true; startedAt?: string; turnBeganAt?: string } {
   // Queued on its device (queuedBehind) or, read from the User's server,
   // by the shared word of it (turnQueued).
   if (message.metadata?.queuedBehind || message.metadata?.turnQueued) return { queued: true };
   // A reply that waited in the queue counts from its own turn's start.
   const startedAt = remoteRunStreamingStartedAt(message.metadata?.turnStartedAt ?? message.createdAt, remoteRunStatus);
-  return startedAt && startedAt !== message.createdAt ? { startedAt } : {};
+  const turnBeganAt = message.metadata?.turnBeganAt;
+  return { ...(startedAt && startedAt !== message.createdAt ? { startedAt } : {}), ...(turnBeganAt ? { turnBeganAt } : {}) };
+}
+
+/** The requests a member's reply answers besides its own (ChatMessageMetadata.combinedRequestMessageIds). */
+export function phoneCombinedRequests({ role, metadata }: Pick<ChatMessage, "role" | "metadata">): { combinedRequestMessageIds?: string[] } {
+  const ids = role === "participant" ? metadata?.combinedRequestMessageIds : undefined;
+  return Array.isArray(ids) && ids.length > 0 ? { combinedRequestMessageIds: ids } : {};
 }
 
 /** A reply's posts as the phone draws them: the words and which of the
@@ -654,6 +678,9 @@ export function mobileTaskBatch(batch: ChatParticipantRequestBatch | undefined):
       createdAt: typeof item.createdAt === "string" ? item.createdAt : batch.createdAt,
       ...(typeof item.updatedAt === "string" && item.updatedAt ? { updatedAt: item.updatedAt } : {}),
       ...(typeof item.replyMessageId === "string" && item.replyMessageId ? { replyMessageId: item.replyMessageId } : {}),
+      ...(Array.isArray(item.earlierReplyMessageIds) && item.earlierReplyMessageIds.length > 0
+        ? { earlierReplyMessageIds: item.earlierReplyMessageIds.slice(-PHONE_TASK_ITEMS_MAX) } : {}),
+      ...(typeof item.waitsAsRunId === "string" && item.waitsAsRunId ? { waitsAsRunId: item.waitsAsRunId } : {}),
       ...(error ? { error } : {}),
       ...(isChatProviderKind((item as { targetKind?: unknown }).targetKind) ? { targetKind: (item as { targetKind: ChatProviderKind }).targetKind } : {}),
       ...(Array.isArray(item.followUpReplyMessageIds) && item.followUpReplyMessageIds.length > 0
@@ -667,6 +694,7 @@ export function mobileTaskBatch(batch: ChatParticipantRequestBatch | undefined):
     requesterHandle: typeof batch.requesterHandle === "string" ? batch.requesterHandle : "",
     resumeRequester: batch.resumeRequester !== false,
     ...(typeof batch.autoResumeMessageId === "string" && batch.autoResumeMessageId ? { autoResumeMessageId: batch.autoResumeMessageId } : {}),
+    ...(batch.delegation ? { delegation: true as const } : {}),
     ...(batch.requesterResumeEnded ? { requesterResumeEnded: { reason: batch.requesterResumeEnded.reason, at: batch.requesterResumeEnded.at } } : {}),
     items
   };

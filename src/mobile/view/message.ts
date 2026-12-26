@@ -30,11 +30,13 @@ const messageOf = (row: Row, asks: boolean): ChatMessage => {
     participantRequest: row.participantRequest && requestOf(row.participantRequest),
     pendingChoice: isMember && asks ? WAITING_CHOICE : undefined,
     sourceMessageId: row.role === "you" ? undefined : row.sourceMessageId,
+    combinedRequestMessageIds: row.combinedRequestMessageIds,
     answersMessageId: row.answersMessageId,
     turnFinishedNote: isLine ? row.finishedNote : undefined,
     appMessageSource: isLine && row.finishedNote ? "app_turn_finished_note" : undefined,
     compaction: isLine && row.compaction ? { triggeredBy: "user", instructionsProvided: false, outcome: "completed", ...row.compaction } : undefined,
     taskNotice: isLine ? row.taskNotice as ChatMessageMetadata["taskNotice"] : undefined,
+    takenBack: row.takenBack,
     accordLaunchByMainSession: row.accordLaunchByMainSession,
     ...(isMember && row.urgentAlert ? { serverWriter: "server", urgentAlert: row.urgentAlert as ChatMessageMetadata["urgentAlert"] } : {}),
     workedMs: row.workedMs,
@@ -42,6 +44,7 @@ const messageOf = (row: Row, asks: boolean): ChatMessage => {
     // The server names a message that no run wrote by its own id: read as a run, it would end the turn it was written in.
     runId: row.runId === row.id ? undefined : row.runId,
     turnStartedAt: row.startedAt,
+    turnBeganAt: row.turnBeganAt,
     takenAt: row.placedAt
   };
   return {

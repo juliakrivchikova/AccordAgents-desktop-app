@@ -45,7 +45,7 @@ export class ActiveRuns {
    *  the member's session, as an interrupt in its own CLI does. Until the run
    *  unregisters. */
   readonly promptSentRunIds = new Set<string>();
-  /** Runs of a message the User can take back (isTakeableMessage) that
+  /** Runs of a message the User can take back (canLeaveQueue) that
    *  waits: in the queue here, its reply shown queued, until its turn begins
    *  (ParticipantBatch, TurnQueue), or in the member's live CLI until the CLI
    *  starts its reply (participantTurn onReplyStarted). With

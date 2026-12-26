@@ -11,7 +11,7 @@ import { promptContextScopeForTrigger } from "./promptContextRecords";
 import { emitProgress } from "./replyMessages";
 import { memberStoppedText } from "../../machineTurnOutcome";
 import { removeTakenBackMessage, takenBackLine, takenBackMark } from "./takenBackMessages";
-import { isTakeableMessage } from "../../../../shared/waitingMessages";
+import { canLeaveQueue } from "../../../../shared/waitingMessages";
 import { remotePlaceholderMarks } from "../../../../shared/remotePlaceholders";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -168,7 +168,7 @@ export class ParticipantBatch {
         // So does one to a member whose messages wait for her edit (QueueEdits.keepsOrder).
         const queuedHere = turnReservation.queued || (serverTurn.kind !== "remote" && (Boolean(turnReservation.behindMemberTurn) || this.chat.queueEdits.keepsOrder(conversation.id, participant.id)));
         // Its reply shows queued from now: taken back, it stops nothing (ActiveRuns.messageWaits).
-        if (queuedHere && isTakeableMessage(triggerMessage, participant.id)) this.chat.activeRuns.waitingRunIds.add(targetRunId);
+        if (queuedHere && canLeaveQueue(triggerMessage, participant.id)) this.chat.activeRuns.waitingRunIds.add(targetRunId);
         // Pre-create the pending message inside the shared mutation queue, before
         // the per-participant turn queue wait, so the queued/streaming bubble is
         // visible immediately even if a prior same-participant turn is still running.

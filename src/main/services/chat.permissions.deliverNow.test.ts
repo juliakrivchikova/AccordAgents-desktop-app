@@ -325,6 +325,7 @@ for (const [kind, cli] of Object.entries(TAKES_MID_TURN) as Array<[keyof typeof 
     const built = items.find((item: any) => item.prompt === "Build the old variant");
     assert.equal(built.status, "answered", "the turn went on, nothing was stopped: the earlier request gets the answer it ended with");
     assert.equal(built.replyMessageId, took.id);
+    assert.equal(took.metadata.turnBeganAt, before.metadata.turnStartedAt ?? before.createdAt, "the member's row counts the whole turn");
     assert.equal(items.find((item: any) => item.prompt === "Urgent correction").status, "answered");
     const said = chat.debugEvents.filter(({ event }) => event === "chat.deliver-now").map(({ payload }) => payload.way);
     assert.deepEqual(said, refuseSteer ? ["interrupt-and-restart"] : ["steered"]);
@@ -435,6 +436,36 @@ test("a Claude Code member takes a request delivered now in its live CLI, which 
     { targetParticipantId: "claude-worker", deliver: "now", replyMessageId: "earlier-reply" }
   ] } } } as never;
   assert.equal(parts.turnQueue.deliveryPriority(claude, answered), undefined);
+});
+
+test("the member's Stop while a request delivered now waits in its live CLI ends that request as stopped: no reply of it is left waiting", async () => {
+  const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "claude-code" },
+    others: [urgent],
+    turn: async ({ participantId, actor, service, call, signal, options }) => {
+      if (participantId === "asker-urgent") {
+        if (call === 1) await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Urgent correction" }], deliver: "now" });
+        return "Asked now.";
+      }
+      (options.warm as { onMessageWritten?: () => void } | undefined)?.onMessageWritten?.();
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+      return "";
+    }
+  });
+  chat.storage.current.metadata.mainSessionParticipantId = "asker-urgent";
+  const messages = (): any[] => chat.storage.current.messages;
+  const conversationId = chat.conversation.id;
+  await chat.service.sendMessage({ conversationId, runId: "long", content: "@worker build it" });
+  await waitFor(() => chat.prompts.length === 1, 5_000);
+  await chat.service.sendMessage({ conversationId, runId: "urgent-run", content: "@urgent tell worker now" });
+  await waitFor(() => messages().filter((message) => message.participantId === "worker" && message.status === "pending").length === 2, 5_000);
+  await waitFor(() => chat.prompts.length === 3, 5_000);
+  for (const runId of chatParts(chat.service).turnQueue.runningTurnRunIds(conversationId, "worker")) void chat.service.cancelRun(runId, { memberStop: true });
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  assert.deepEqual(messages().filter((message) => message.status === "pending" || message.metadata?.turnQueued), []);
+  const [item] = messages().flatMap((message) => message.metadata?.participantRequest?.items ?? []);
+  assert.equal(item.status, "interrupted");
 });
 
 test("the main session's task cut for a message to take now says so when it resumes the main session", () => {

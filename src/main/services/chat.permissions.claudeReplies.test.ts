@@ -136,7 +136,7 @@ test("a Claude member's app tools keep acting for the running reply until the CL
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Second done." && message.status === "done"));
 });
 
-test("a message sent while a Claude member works is queued until its CLI takes it, then counts from the running step's start", async () => {
+test("a message sent while a Claude member works is queued until its CLI takes it, then counts its own time, and the member's row the whole turn", async () => {
   const participant = chatParticipant("claude-code");
   const conversation = chatConversation([participant]);
   const runs: any[] = [];
@@ -170,23 +170,25 @@ test("a message sent while a Claude member works is queued until its CLI takes i
   assert.ok(queued.metadata?.queuedBehind);
 
   // The CLI hands it to the running step at the step's next tool result.
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const taken = new Date().toISOString();
   runs[1].warm.onReplyStarted({ joinedReply: runs[0].warm.origin });
   await waitFor(() => storage.current.messages.find((message: ChatMessage) => message.id === secondId)?.metadata?.turnStartedAt !== undefined);
   const started = storage.current.messages.find((message: ChatMessage) => message.id === secondId)!;
   assert.equal(started.metadata?.turnQueued, undefined);
   assert.equal(started.metadata?.queuedBehind, undefined);
-  assert.equal(started.metadata?.turnStartedAt, first.metadata?.turnStartedAt ?? first.createdAt, "one turn, one clock: it counts from the running step's start");
+  assert.ok(started.metadata!.turnStartedAt! >= taken, "its Working counts from when the member took it");
+  assert.equal(started.metadata?.turnBeganAt, first.metadata?.turnStartedAt ?? first.createdAt);
 
   releaseFirst();
   releaseSecond();
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.id === secondId && message.status === "done"));
   const done = storage.current.messages.find((message: ChatMessage) => message.id === secondId)!;
-  assert.equal(done.metadata?.turnStartedAt, first.metadata?.turnStartedAt ?? first.createdAt);
-  assert.ok((done.metadata?.workedMs ?? -1) >= Date.parse(done.createdAt) - Date.parse(first.createdAt), "its worked time covers the whole turn");
+  assert.ok(done.metadata!.workedMs! <= Date.now() - Date.parse(taken), "its worked time is its own");
   assert.equal(storage.current.messages.find((message: ChatMessage) => message.id === first.id)?.status, "done");
 });
 
-test("a Claude reply the next message joined is stored as part of a turn that goes on: no worked time of its own; the last part's covers the turn", async () => {
+test("a Claude reply the next message joined is stored as part of a turn that goes on: each part has its own worked time", async () => {
   const participant = chatParticipant("claude-code");
   const conversation = chatConversation([participant]);
   const runs: any[] = [];
@@ -217,12 +219,13 @@ test("a Claude reply the next message joined is stored as part of a turn that go
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Checking first." && message.status === "done"));
   const part = storage.current.messages.find((message: ChatMessage) => message.content === "Checking first.")!;
   assert.equal(part.metadata?.turnContinues, true);
-  assert.equal(part.metadata?.workedMs, undefined, "no Worked for of its own");
+  assert.ok(part.metadata!.workedMs! >= 0, "the time it worked before her message joined");
   releaseSecond();
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "All done." && message.status === "done"));
   const last = storage.current.messages.find((message: ChatMessage) => message.content === "All done.")!;
   assert.equal(last.metadata?.turnContinues, undefined);
-  assert.equal(last.metadata?.turnStartedAt, part.createdAt, "the turn's one Worked for counts from the turn's start");
+  assert.equal(last.metadata?.turnBeganAt, part.createdAt);
+  assert.ok(last.metadata!.turnStartedAt! >= last.createdAt, "its own time, not the turn's");
   assert.equal(typeof last.metadata?.workedMs, "number");
 });
 
@@ -394,7 +397,7 @@ test("a reply the Claude CLI starts on its own after background work becomes a n
   await waitFor(() => !(storage.current.metadata.activeRunIds ?? []).includes(pending.metadata.runId));
 });
 
-test("a reply the Claude CLI started on its own that her next message joins keeps its steps open with no Worked for of its own", async () => {
+test("a reply the Claude CLI started on its own that her next message joins keeps its steps and the time it worked", async () => {
   const participant = chatParticipant("claude-code");
   const conversation = chatConversation([participant]);
   let warmOptions: any;
@@ -424,7 +427,7 @@ test("a reply the Claude CLI started on its own that her next message joins keep
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.id === pending.id && message.status === "done"));
   const done = storage.current.messages.find((message: ChatMessage) => message.id === pending.id);
   assert.equal(done.metadata.turnContinues, true);
-  assert.equal(done.metadata.workedMs, undefined, "the clock goes on in the part her message joined");
+  assert.ok(done.metadata.workedMs >= 0);
   assert.ok(done.metadata.activityEvents?.some((event: { label: string }) => event.label === "Running tests"));
 });
 

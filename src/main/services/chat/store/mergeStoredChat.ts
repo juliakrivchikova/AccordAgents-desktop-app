@@ -245,6 +245,7 @@ function mergeStoredChatMessageMetadata(
   if (storedMetadata?.turnQueued) merged.turnQueued = true;
   else delete merged.turnQueued;
   if (storedMetadata?.turnStartedAt) merged.turnStartedAt = storedMetadata.turnStartedAt;
+  if (storedMetadata?.turnBeganAt) merged.turnBeganAt = storedMetadata.turnBeganAt;
   if (storedMetadata?.takenAt) merged.takenAt = storedMetadata.takenAt;
   if (storedMetadata?.activityEvents?.length && !currentMetadata?.activityEvents?.length) {
     merged.activityEvents = cloneJsonValue(storedMetadata.activityEvents);

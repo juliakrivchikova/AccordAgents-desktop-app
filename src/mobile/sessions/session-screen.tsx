@@ -76,7 +76,7 @@ export const SessionScreen = ({ chatId, memberId, messageId }: { chatId: string;
   const session = useLast(useStore(phone.sessions, (sessions) => {
     if (sessions?.chat.id !== chatId) return undefined;
     const member = sessions.members.get(memberId) ?? unknownMember(memberId);
-    const items = memberItems(sessions, memberId);
+    const items = memberItems(sessions, memberId, page !== undefined && !earlier);
     const isElsewhere = messageId !== undefined && sessions.messagesById.has(messageId) && sessionHolding(sessions, messageId) !== memberId && !items.some(({ id }) => id === messageId);
     return { chat: sessions.chat, member, state: sessionState(sessions, member), items, isElsewhere };
   }));

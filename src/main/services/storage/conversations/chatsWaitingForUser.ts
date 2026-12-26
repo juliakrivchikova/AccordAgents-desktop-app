@@ -29,6 +29,7 @@ const MESSAGE_METADATA_KEYS = [
   "queuedBehind",
   "turnQueued",
   "turnStartedAt",
+  "turnBeganAt",
   "remoteRunStatus",
   "hiddenFromTimeline",
   "pendingChoice",

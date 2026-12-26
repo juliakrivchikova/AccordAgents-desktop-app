@@ -184,7 +184,7 @@ async function hub(t: test.TestContext, options: { publicUrl?: boolean; dir?: st
   };
   t.after(async () => {
     await close();
-    if (!options.dir) await rm(dir, { recursive: true, force: true });
+    if (!options.dir) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const call = async <T = unknown>(identity: Identity, method: string, pathWithQuery: string, body?: unknown) => {
     const text = body === undefined ? "" : JSON.stringify(body);
@@ -456,7 +456,7 @@ test("a test call before Save: 1 on it is shown, Save keeps it, and a change of 
 
 test("one test call at a time, and one left ringing by a restart does not stay \"calling\"", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-alerts-test-restart-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const first = await hub(t, { publicUrl: true, dir });
   await first.storage.hub().setOwner({ deviceId: first.owner.originId, publicKeyDerBase64: first.owner.publicKeyDerBase64, name: "Mac", addedAt: new Date().toISOString() });
   await connectPhone(first);
@@ -806,7 +806,7 @@ test("a member raises alerts only from the device it runs on; a repeat is the sa
 
 test("a call due while the server was down is placed after it starts again", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-alerts-restart-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const first = await hub(t, { publicUrl: true, dir });
   // The first start sets the owner itself (no dir given would); do it here.
   await first.storage.hub().setOwner({ deviceId: first.owner.originId, publicKeyDerBase64: first.owner.publicKeyDerBase64, name: "Mac", addedAt: new Date().toISOString() });

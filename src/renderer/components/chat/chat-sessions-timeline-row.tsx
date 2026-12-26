@@ -4,7 +4,7 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 import { isWaitingChoice } from "../../../shared/chatActiveRuns";
 import { isMainSessionTaskMessage } from "../../../shared/mainSession";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
-import type { SessionsReplyEntry, SessionsTaskEntry } from "../../../shared/mainSessionView";
+import { turnWorkedMs, type SessionsReplyEntry, type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { FileChangesCard } from "../files/file-changes-card";
 import { ChatChoiceCard } from "./chat-choice-card";
@@ -142,7 +142,7 @@ export function ChatSessionsChangesRow(props: {
   const { message, participant } = props;
   const changes = message.metadata?.fileChanges;
   if (!changes) return null;
-  const workedMs = message.metadata?.workedMs;
+  const workedMs = turnWorkedMs(message);
   return (
     <div className="chat-sessions-choice chat-sessions-changes" data-message-id={message.id} data-participant-id={message.participantId} data-testid="chat-sessions-member-changes">
       <button

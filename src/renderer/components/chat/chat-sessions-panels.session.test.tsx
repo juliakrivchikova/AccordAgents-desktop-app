@@ -102,6 +102,35 @@ test("a member's session shows its task folded to one line, its messages without
   act(() => renderer!.unmount());
 });
 
+test("only the task a member's session opens with is folded: a later request stands whole, with Send now and × while the member has not taken it", () => {
+  const messages = sessionsMessages();
+  const session = memberSessionMessages(messages, DREW.id, buildSessionsViewIndex(messages, MAIN.id));
+  const task = session.find((message) => message.metadata?.participantRequest)!;
+  const items = task.metadata!.participantRequest!.items.map((one) => ({ ...one, prompt: "Use blue.\n\nAnd keep the border." }));
+  const later: ChatMessage = { ...task, id: "later-request", metadata: { ...task.metadata, participantRequest: { ...task.metadata!.participantRequest!, id: "later", items } } };
+  const pressed: unknown[] = [];
+  const panel = (waiting: boolean) => {
+    const renderer = renderLiveSession({ messages: [...session, later], ...(waiting ? { waiting: new Map([[later.id, [{ runId: "run-later", behindRunId: "run-drew" }]]]) } : {}),
+      messageProps: (message) => ({ activityDisclosure: disclosure(), message, conversationId: "chat-sessions", participants: PARTICIPANTS, participantStatusById: STATUSES, busy: false,
+        onApproveMentions: noop, onRejectMentions: noop, onRespondToChoice: noop, onToggleReaction: noop,
+        onStopRun: (runId) => pressed.push(["x", runId]), onSendNow: (behind, runId) => pressed.push(["now", behind, runId]) }) });
+    assert.equal(renderer.root.findAll(byTestId("chat-member-task")).length, 1);
+    return renderer;
+  };
+  const waits = panel(true);
+  const card = waits.root.find(byTestId("chat-member-request"));
+  assert.match(textOf(card), /Use blue\.[^]*And keep the border\./);
+  act(() => card.find((node) => node.type === "button" && node.props["data-testid"] === "chat-waiting-send-now").props.onClick());
+  act(() => waits.unmount());
+  const again = panel(true);
+  act(() => again.root.find(byTestId("chat-member-request")).findAll((node) => node.type === "button").at(-1)!.props.onClick({ defaultPrevented: false }));
+  act(() => again.unmount());
+  assert.deepEqual(pressed, [["now", "run-drew", "run-later"], ["x", "run-later"]]);
+  const taken = panel(false);
+  assert.equal(taken.root.find(byTestId("chat-member-request")).findAll((node) => node.type === "button").length, 0);
+  act(() => taken.unmount());
+});
+
 test("a running member's session has no Running label, no time and no Stop in its header: Stop is the composer's button and stops the runs the header's did", () => {
   const stopped: Array<readonly string[]> = [];
   const renderer = renderLiveSession({ onStopRuns: (runIds) => stopped.push(runIds) });

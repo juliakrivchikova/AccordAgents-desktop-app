@@ -7,6 +7,7 @@ import { chatParticipants } from "../members/identity";
 import { RemoteTurnNotStartedError } from "./remoteTurnErrors";
 import { createChatMessage } from "../store/messages";
 import { emitProgress } from "../turns/replyMessages";
+import { requestsTaken } from "../turns/waitingRequests";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -265,8 +266,10 @@ export class RemoteTurns {
       // Taken: why it waited no longer holds; its wait shows until the reply's own line (machineWaitOf, chat-machine-wait.ts).
       await setOnBubble(({ machinePending: was, ...rest }) => (was ? { ...rest, machinePending: { machineName: was.machineName, at: was.at } } : rest));
       // The member's device may have written its bubble before this one
-      // showed the placeholder: the placeholder goes.
+      // showed the placeholder: the placeholder goes. Until now the other
+      // devices showed the requests waiting: they have no placeholder.
       await this.chat.store.withChatMutation(conversation, async () => {
+        if (requestsTaken(conversation, participant.id, [triggerMessage.id, ...combined])) this.chat.store.queueSnapshot(conversation);
         const real = conversation.messages.some((message) => !message.metadata?.serverPlaceholder && message.participantId === participant.id && message.metadata?.runId === serverRunId);
         if (!real) return;
         this.chat.serverPlaceholders.removeServerPlaceholders(conversation, (message) => message.participantId === participant.id && message.metadata?.runId === serverRunId);

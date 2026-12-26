@@ -23,7 +23,7 @@ import { ChatSessionsLinksContext, ChatSessionsNamesContext, sessionsViewNamesFr
 import { chatDisplayContent } from "./chat-display-content";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 import { ChatSearchResults } from "../search/chat-search-results";
-import { ChatMemberTaskFold } from "./chat-member-session-panel";
+import { ChatMemberTaskFold } from "./chat-member-session-request";
 import { defaultChatAgentPermissions } from "../../../shared/agentPermissions";
 import { memberRestartLine } from "../../../shared/memberRestart";
 import { ChatAccessMenu } from "./chat-access-controls";

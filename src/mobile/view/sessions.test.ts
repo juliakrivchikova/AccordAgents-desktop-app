@@ -92,12 +92,12 @@ test("a tap on a task leads to its answer once that has a row, and her Stop of t
   assert.deepEqual(rowsOf({ status: "pending" }).map((row) => [row.status, row.canStop]), [["running", true], ["running", undefined]]);
 });
 
-test("a member's session has its task folded, what it asked without the main session's name, and the answer by the main session's mark", () => {
+test("a member's session has its task folded, a later request whole and named after its asker, what it asked without the main session's name, and the answer by the main session's mark", () => {
   const sessions = open([asks(1, MAIN, [task(1, DREW, "Restyle"), task(1, TAYLOR, "Test")]), mine(2, "Keep the colour", DREW), asks(3, DREW, [task(3, MAIN, "Which shade?")]),
     reply(4, MAIN, "Blue", { sourceMessageId: "m3" }), asks(5, TAYLOR, [task(5, DREW, "Is it done?", { titled: false })]), reply(6, DREW, "Yes", { sourceMessageId: "m5" })]);
   assert.deepEqual(memberItems(sessions, DREW.id).map((item) => [item.is, item.row.content, "from" in item ? item.from : undefined, "by" in item ? item.by : undefined]), [
     ["assignment", "Restyle", undefined, undefined], ["row", "Keep the colour", undefined, undefined], ["turn", "Which shade?", undefined, undefined],
-    ["turn", "Blue", undefined, "claude-code"], ["assignment", "Is it done?", "Test", undefined], ["turn", "Yes", undefined, undefined]
+    ["turn", "Blue", undefined, "claude-code"], ["row", "Message from “Test”:\n\nIs it done?", undefined, undefined], ["turn", "Yes", undefined, undefined]
   ]);
   assert.equal(sessions.members.get(DREW.id)?.title, "Restyle", "a task without a title of its own does not rename it");
   assert.deepEqual(["u2", "m3", "m4", "m1", "nowhere"].map((id) => sessionHolding(sessions, id)), [DREW.id, DREW.id, DREW.id, undefined, undefined]);

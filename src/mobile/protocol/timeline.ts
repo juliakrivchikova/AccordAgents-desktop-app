@@ -71,6 +71,8 @@ const readTask = shape<MobileTaskItem>({
 }, {
   updatedAt: moment,
   replyMessageId: name,
+  earlierReplyMessageIds: list(name),
+  waitsAsRunId: name,
   error: name,
   targetKind: providerKind,
   followUpReplyMessageIds: list(name)
@@ -107,6 +109,7 @@ const readEventFields = shape<TimelineEvent>({
   stopped: yes,
   queued: yes,
   startedAt: moment,
+  turnBeganAt: moment,
   runId: name,
   messageId: name,
   mobileEventId: name,
@@ -116,6 +119,7 @@ const readEventFields = shape<TimelineEvent>({
   participantId: name,
   threadId: name,
   sourceMessageId: name,
+  combinedRequestMessageIds: list(name),
   answersMessageId: name,
   turns: list(shape<MobileTimelineTurn>({ participantId: name, runId: name, state: oneOf("requested", "claimed", "stopped", "finished") }, {})),
   finishedNote: shape<ChatTurnFinishedNoteMetadata>({ messageId: name, participantId: name, participantLabel: or(words, "") }, {}),
@@ -125,6 +129,7 @@ const readEventFields = shape<TimelineEvent>({
   accordLaunch: shape<NonNullable<TimelineEvent["accordLaunch"]>>({ facilitator: name, members: or(list(name), []) }, {}),
   compaction: shape<NonNullable<TimelineEvent["compaction"]>>({ participantId: name }, { cli: providerKind }),
   taskNotice: shape<NonNullable<TimelineEvent["taskNotice"]>>({ participantId: name }, {}),
+  takenBack: shape<NonNullable<TimelineEvent["takenBack"]>>({ participantId: name, messageId: name }, {}),
   addressees: list(name),
   queueEdit: (value) => isRecord(value) && name(value.editId) && isRecord(value.states) ? asSent<NonNullable<TimelineEvent["queueEdit"]>>()(value) : undefined,
   participantRequest: shape<MobileTaskBatch>({
@@ -133,7 +138,7 @@ const readEventFields = shape<TimelineEvent>({
     requesterHandle: or(words, ""),
     resumeRequester: or(yesOrNo, true),
     items: or(list(readTask), [])
-  }, { autoResumeMessageId: name, requesterResumeEnded: asSent() }),
+  }, { autoResumeMessageId: name, requesterResumeEnded: asSent(), delegation: yes }),
   accordLaunchByMainSession: yes,
   workedMs: count,
   turnContinues: yes,

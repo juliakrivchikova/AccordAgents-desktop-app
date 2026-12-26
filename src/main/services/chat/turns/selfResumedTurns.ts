@@ -12,8 +12,8 @@ import { recordReplySessionCut } from "../sessions/forkNotes";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { createChatMessage } from "../store/messages";
 import {
-  emitProgress, failedPrecreatedPendingMessageContent, markParticipantMessageSentNow, markParticipantMessageStoppedByUser,
-  processingTranscriptWithTerminalMessage
+  emitProgress, endReplyPart, failedPrecreatedPendingMessageContent, markParticipantMessageSentNow, markParticipantMessageStoppedByUser,
+  processingTranscriptWithTerminalMessage, withWorkedTime
 } from "./replyMessages";
 import type { ChatAppMcpTokenGrant } from "../types";
 import type { ChatModules } from "../modules";
@@ -189,15 +189,10 @@ export class SelfResumedTurns {
         this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, pendingMessage.content, true);
       }
       if ((result.ok && result.turnContinues && !controller.signal.aborted) || sentNow) {
-        // The User's next message joined this step the CLI started itself:
-        // as on the main path, no "Worked for" of its own.
-        const { workedMs: _workedMs, ...metadata } = pendingMessage.metadata ?? {};
-        pendingMessage.metadata = { ...metadata, turnContinues: true };
+        // The User's next message joined this step the CLI started itself.
+        endReplyPart(pendingMessage, now);
       } else {
-        const workedMs = Date.parse(now) - Date.parse(pendingMessage.createdAt);
-        if (Number.isFinite(workedMs) && workedMs >= 0) {
-          pendingMessage.metadata = { ...pendingMessage.metadata, workedMs };
-        }
+        pendingMessage.metadata = withWorkedTime(pendingMessage.metadata, pendingMessage.createdAt, now);
       }
       recordReplySessionCut(pendingMessage, result);
       const pendingChoice = !controller.signal.aborted && result.ok && result.content.trim()

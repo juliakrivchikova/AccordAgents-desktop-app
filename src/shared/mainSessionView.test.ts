@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildSessionsViewIndex,
   isMainSessionTaskMessage,
+  isOpeningTask,
   isSessionsHiddenTurnFinishedNote,
   mainTimelineMessages,
   memberSessionMessages,
@@ -34,6 +35,8 @@ import {
   sessionsMemberDetail,
   sessionsMemberTitle,
   sessionsTitleWithoutHandles,
+  sessionsTaskDurationMs,
+  turnWorkedMs,
   sessionsTaskEntries,
   sessionsTaskStatus,
   sessionsTaskTitle,
@@ -659,6 +662,28 @@ test("a task entry carries its title, its state, its time and one line of its re
     ["p-gera", "Task for gera", "done", undefined, "Done: the token refresh is fixed"]
   ]);
   assert.equal(entries[1]!.durationMs, 0);
+});
+
+test("a turn a request joined is counted whole: by the member's row from its beginning, by its task with the parts before", () => {
+  const part = message("part", "participant", 1, { participantId: "p-drew", metadata: { turnContinues: true, workedMs: 230_000 } });
+  const joined = (extra: Partial<ChatMessage>) => message("joined", "participant", 5, { participantId: "p-drew", ...extra,
+    metadata: { runId: "run", turnStartedAt: at(5), turnBeganAt: at(1), ...extra.metadata } });
+  assert.equal(memberRunningSince("p-drew", [part, joined({ status: "pending" })]), at(1));
+  const byId = new Map([part, joined({ metadata: { workedMs: 60_000 } })].map((entry) => [entry.id, entry]));
+  const given = item("p-drew", "answered", 1, "joined");
+  assert.equal(sessionsTaskDurationMs({ ...given, earlierReplyMessageIds: ["part"] }, byId), 290_000);
+  assert.equal(sessionsTaskDurationMs(given, byId), 60_000);
+  assert.equal(turnWorkedMs(joined({ metadata: { workedMs: 60_000 } })), 300_000, "what the turn changed says the whole turn's time");
+});
+
+test("only the task a member was started with opens its session; a request taken back later is not in it", () => {
+  const request = (id: string, minute: number, extra: Partial<ChatParticipantRequestBatch> = {}) =>
+    message(id, "participant", minute, { participantId: "p-main", metadata: { participantRequest: batch(id, "p-main", [item("p-drew", "running", minute)], extra) } });
+  const messages = [request("task", 1), request("later", 2), request("gone", 3), request("delegated", 4, { delegation: { start: "clean" } }),
+    message("mark", "system", 5, { metadata: { takenBack: { participantId: "p-drew", messageId: "gone" }, hiddenFromTimeline: true } })];
+  const session = memberSessionMessages(messages, "p-drew", buildSessionsViewIndex(messages, "p-main"));
+  assert.deepEqual(session.map((entry) => [entry.id, isOpeningTask(entry, session, true), isOpeningTask(entry, session, false)]),
+    [["task", true, false], ["later", false, false], ["delegated", true, true]]);
 });
 
 test("the member-added card of the main session's delegation is not shown; cards that need the User stay", () => {

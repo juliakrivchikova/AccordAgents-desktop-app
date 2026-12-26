@@ -841,14 +841,38 @@ test("a running reply waiting behind its member's turn travels as queued; a mach
   assert.deepEqual([byId.get("local")?.queued, byId.get("local")?.startedAt], [undefined, undefined], "a local turn counts from its reply");
 });
 
+test("the mark of a message taken back reaches the phone hidden, so its member's session loses the message there too", () => {
+  const conversation = requestConversation("Task", 1);
+  const takenBack = { participantId: "drew", messageId: "request" };
+  conversation.messages.push({ id: "mark", role: "system", content: "@drew: taken back.", createdAt: "2026-11-20T10:07:00Z", status: "done", metadata: { takenBack, hiddenFromTimeline: true } });
+  const event = timelineEventsFromSnapshot(conversation).find((item) => item.id === "mark");
+  assert.deepEqual([event?.hidden, event?.takenBack], [true, takenBack]);
+});
+
 test("a reply that waited in the queue works, on the phone too, from when its own turn began", () => {
   const conversation = requestConversation("Task", 1);
   const turnStartedAt = "2026-11-20T10:07:45Z";
   conversation.messages.push({ id: "was-queued", role: "participant", participantId: "main", participantLabel: "@main", content: "", createdAt: "2026-11-20T10:07:00Z", status: "pending",
-    metadata: { runId: "run-w", turnStartedAt } });
+    metadata: { runId: "run-w", turnStartedAt, turnBeganAt: "2026-11-20T10:01:00Z" } });
   const event = timelineEventsFromSnapshot(conversation).find((item) => item.id === "was-queued");
+  assert.equal(event?.turnBeganAt, "2026-11-20T10:01:00Z");
   assert.equal(event?.queued, undefined);
   assert.equal(event?.startedAt, turnStartedAt, "not the time it was queued");
+});
+
+test("a request that waits for its busy member says so on the phone too, as the run its Send now and × name", () => {
+  const conversation = requestConversation("Task", 1);
+  const request = conversation.messages.find((message) => message.metadata?.participantRequest)!;
+  request.metadata!.participantRequest!.items[0]!.waitsAsRunId = "run-waiting";
+  const event = timelineEventsFromSnapshot(conversation).find((item) => item.id === request.id);
+  assert.equal(event?.participantRequest?.items[0]?.waitsAsRunId, "run-waiting");
+});
+
+test("a reply names on the phone every request its turn took together", () => {
+  const conversation = requestConversation("Task", 1);
+  conversation.messages.push({ id: "together", role: "participant", participantId: "drew", content: "Both", createdAt: "2026-11-20T10:07:00Z", status: "done",
+    metadata: { sourceMessageId: "one", combinedRequestMessageIds: ["two"] } });
+  assert.deepEqual(timelineEventsFromSnapshot(conversation).find((item) => item.id === "together")?.combinedRequestMessageIds, ["two"]);
 });
 
 test("a task travels to the phone saying whether the main session gave its title, so a follow-up never renames the member there", () => {

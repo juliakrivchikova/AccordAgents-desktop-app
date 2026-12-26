@@ -1,8 +1,8 @@
 import type { PhoneLiveOrder } from "../../shared/liveReplyOrder";
 import {
-  isMainSessionTaskMessage, isMainTimelineMessage, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsTaskPlacement, withoutLeadingMention
+  isMainSessionTaskMessage, isMainTimelineMessage, isOpeningTask, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsTaskPlacement, withoutLeadingMention
 } from "../../shared/mainSession";
-import { firstTextLine, sessionsReplyEntry, sessionsTaskEntries, SESSIONS_UNTITLED_MEMBER, type SessionsTaskEntry } from "../../shared/mainSessionView";
+import { firstTextLine, sessionsReplyEntry, sessionsRequestTitle, sessionsTaskEntries, SESSIONS_UNTITLED_MEMBER, type SessionsTaskEntry } from "../../shared/mainSessionView";
 import { sessionsMentionText, sessionsViewReplyText, sessionsViewText } from "../../shared/sessionsViewText";
 import type { ChatMessage, ChatParticipantRequestItem, ChatProviderKind } from "../../shared/types";
 import { isWaitingReply } from "../../shared/waitingMessages";
@@ -44,7 +44,7 @@ export type SessionItem = { id: string; row: Row } & (
   /** What a scheduled script wrote. */
   | { is: "script"; name: string; preview: string }
   | { is: "compaction"; words: string }
-  /** What a member was asked to do. */
+  /** The task a member's session opens with. */
   | { is: "assignment"; from?: string; preview: string }
   /** Her messages, lines of the app, requests: as in every chat. */
   | { is: "row" }
@@ -73,22 +73,24 @@ const askedIn = ({ rows, messagesById, index }: Sessions, cards: readonly Card[]
   });
 };
 
-/** One member's session: what it was asked, its messages, and what the main session and she wrote to it. */
-export const memberItems = (sessions: Sessions, memberId: string): SessionItem[] =>
-  itemsOf(sessions, memberSessionMessages(sessions.messages, memberId, sessions.index), (row, message) => {
+/** One member's session: what it was asked, its messages, and what the main session and she wrote to it. `isWhole`: no earlier messages are left to read. */
+export const memberItems = (sessions: Sessions, memberId: string, isWhole = true): SessionItem[] => {
+  const shown = memberSessionMessages(sessions.messages, memberId, sessions.index);
+  return itemsOf(sessions, shown, (row, message) => {
     const batch = message.metadata?.participantRequest;
     const given = batch && batch.requesterParticipantId !== memberId ? batch.items.find((item) => item.targetParticipantId === memberId) : undefined;
     if (batch && given) {
-      return {
-        is: "assignment",
-        row: { ...row, content: partOf(row.content, batch.items, given) },
-        from: sessions.members.get(batch.requesterParticipantId)?.title,
-        preview: sessionsMentionText(firstTextLine(given.prompt), sessions.names)
-      };
+      const content = partOf(row.content, batch.items, given);
+      const from = sessions.members.get(batch.requesterParticipantId)?.title;
+      if (isOpeningTask(message, shown, isWhole)) return { is: "assignment", row: { ...row, content }, from, preview: sessionsMentionText(firstTextLine(given.prompt), sessions.names) };
+      // In the look and the words of a message from another chat (the User, 2026-12-26).
+      const requester = batch.requesterParticipantId === sessions.main.id ? undefined : { title: from };
+      return { is: "row", row: { ...row, role: "system", content: `${sessionsRequestTitle(requester)}:\n\n${content}` } };
     }
     const item = turn(sessions, batch ? { ...row, content: withoutLeadingMention(row.content, sessions.main.handle) } : row);
     return row.participantId === sessions.main.id ? { ...item, by: sessions.main.kind } : item;
-  });
+  }, [], memberId);
+};
 
 /**
  * A request holds the tasks of all it asks in one text, each behind its
@@ -111,10 +113,10 @@ const partOf = (text: string, items: readonly ChatParticipantRequestItem[], want
 type Drawn<T = SessionItem> = T extends SessionItem ? Omit<T, "id" | "row"> & { row?: Row } : never;
 
 /** `answer` says what a member's own message is; the rest is the same in the chat and in a session. `more`: what stands among them and is no message. */
-const itemsOf = (sessions: Sessions, shown: readonly ChatMessage[], answer: (row: Row, message: ChatMessage) => Drawn, more: readonly SessionItem[] = []): SessionItem[] => {
+const itemsOf = (sessions: Sessions, shown: readonly ChatMessage[], answer: (row: Row, message: ChatMessage) => Drawn, more: readonly SessionItem[] = [], memberId?: string): SessionItem[] => {
   const messages = new Map(shown.map((message) => [message.id, message]));
   const others = new Map(more.map((item) => [item.id, item]));
-  return inOrder([...sessions.rows, ...more.map((item) => item.row)], sessions.messages).flatMap((row) => {
+  return inOrder([...sessions.rows, ...more.map((item) => item.row)], sessions.messages, memberId).flatMap((row) => {
     const message = messages.get(row.id);
     if (!message) return others.get(row.id) ?? [];
     // One that waits for its member's turn has no row: her message says so.
@@ -157,8 +159,8 @@ const turn = (sessions: Sessions, row: Row, tasks?: readonly WorkRow[]): Extract
 /** `always`: a finished turn has a head also where the server did not say how long it took. */
 const headOf = ({ waiting, activity, names }: Sessions, row: Row, always: boolean): TurnHead | undefined => {
   if (row.status !== "pending") {
-    // The turn went on under her next message, which has its time.
-    return row.turnContinues || (row.workedMs === undefined && !always) ? undefined : { is: "worked", ms: row.workedMs };
+    // A part of a turn that went on under the next message says its own time (one from before the User asked for it has none).
+    return row.workedMs === undefined && (row.turnContinues || !always) ? undefined : { is: "worked", ms: row.workedMs };
   }
   if (row.queued) return undefined;
   const memberId = row.participantId ?? "";

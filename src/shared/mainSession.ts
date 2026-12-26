@@ -31,6 +31,7 @@ import type {
 } from "./types";
 import { turnFinishedNoteOf } from "./turnFinishedNoteSource";
 import { urgentAlertOfMessage } from "./urgentAlerts";
+import { isRequestTo, requestsLeftQueue } from "./waitingMessages";
 
 export const MAIN_SESSION_ROLE_ID = "main-session";
 export const MAIN_SESSION_HANDLE = "main";
@@ -322,27 +323,35 @@ export function isMainSessionTaskMessage(message: ChatMessage, index: SessionsVi
 /** Every message of one member's session, in order: its own messages, what
  *  was asked of it (requests naming it, the User's messages to it) and the
  *  main session's answers to its questions, a reply to the User that closed
- *  one included. */
+ *  one included. Not a request that left its queue before it took it. */
 export function memberSessionMessages(
   messages: readonly ChatMessage[],
   participantId: string,
   index: SessionsViewIndex
 ): ChatMessage[] {
+  const leftQueue = requestsLeftQueue(messages, participantId);
   return messages.filter((message) => {
     const lane = sessionsViewLane(message, index);
     if (lane.kind === "member" && lane.participantId === participantId) return true;
     if (index.requestReplyRequesterById.get(message.id) === participantId && message.participantId === index.mainSessionParticipantId &&
       !index.autoResumeMessageIds.has(message.id)) return true;
     const batch = message.metadata?.participantRequest;
-    if (batch && batch.requesterParticipantId !== participantId) {
-      return batch.items.some((item) => item.targetParticipantId === participantId);
-    }
+    if (batch && batch.requesterParticipantId !== participantId) return isRequestTo(message, participantId) && !leftQueue.has(message.id);
     if (message.role === "user") {
       return chatMessageAddressees(message).includes(participantId)
         && !(lane.kind === "member" && lane.participantId === participantId);
     }
     return false;
   });
+}
+
+/** The task a member's session opens with: the one it was made for, or the
+ *  first message there. Its session shows it folded to a line, as it can be
+ *  pages long; what the member is asked later stands there in its own words
+ *  (the User, 2026-12-26). `session`: its messages in order; `whole`: from
+ *  the first. */
+export function isOpeningTask(message: Pick<ChatMessage, "id" | "metadata">, session: readonly Pick<ChatMessage, "id">[], whole: boolean): boolean {
+  return Boolean(message.metadata?.participantRequest?.delegation) || (whole && session[0]?.id === message.id);
 }
 
 /** A note that a member finished answering ("<X> finished answering"): the
