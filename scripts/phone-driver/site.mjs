@@ -48,14 +48,22 @@ export function pagesSite() {
     deploy() { deploys += 1; },
     down() { down = true; },
     up() { down = false; },
-    /** Waits until the worker of the last deploy is in charge on the phone. */
+    /**
+     * Waits until the worker of the last deploy is in charge on the phone.
+     * While a new one stands ready the old one is not asked: Chrome puts it
+     * aside once it has stopped, and a question that comes as it stops starts
+     * it again, over and over.
+     */
     taken: (page) => eventually(async () => {
       const at = await page.run(async () => {
-        const { active } = await navigator.serviceWorker.getRegistration();
+        const { installing, waiting, active } = await navigator.serviceWorker.getRegistration();
+        const next = installing || waiting;
+        if (next) return `${active ? "an earlier one" : "none"}, the next is ${next.state}`;
+        if (active.state !== "activated") return `none, it is ${active.state}`;
         const { port1, port2 } = new MessageChannel();
         const answer = new Promise((resolve) => { port1.onmessage = ({ data }) => resolve(data); });
         active.postMessage("which deploy?", [port2]);
-        return active.state === "activated" ? answer : `none, it is ${active.state}`;
+        return answer;
       });
       if (at !== deploys) throw new Error(`the worker in charge is of deploy ${at}, not ${deploys}`);
     })

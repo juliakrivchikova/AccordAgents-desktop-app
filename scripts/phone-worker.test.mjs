@@ -12,7 +12,7 @@ import test from "node:test";
 import { createRequire } from "node:module";
 import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { attachApp, launchChrome, member, mobileRoot, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+import { attachApp, launchChrome, member, mobileRoot, pairPage, serveMobileShell, sleep, startMobileHub, takesUpdate, tempProfile } from "./mobile-hub-fixture.mjs";
 import { buildOldPhoneApp } from "./old-phone-app.mjs";
 import { takeTurns } from "./phone-driver/lockScreen.mjs";
 
@@ -104,8 +104,7 @@ test("the new worker takes over, opens the app offline and shows what a push is 
 
   await t.test("a page of the old app, still open, hears the new worker and finds its pictures", async () => {
     root = mobileRoot;
-    await app.evaluate("navigator.serviceWorker.ready.then((registration) => registration.update()).then(() => true)");
-    await app.waitFor(`caches.keys().then((names) => names.length === 1 && names[0].startsWith("accordagents-phone-"))`, "only the new files are kept");
+    await app.waitFor(takesUpdate("accordagents-phone-"), "only the new files are kept");
     hub.setGate(onlyNotices);
     await hub.writeMessage("conv-b", reply("b-2", "News"));
     // Without the permission for a number on the icon the rest goes on.
