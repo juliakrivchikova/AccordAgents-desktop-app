@@ -5,7 +5,7 @@ import type {
 } from "../../../shared/machineLink";
 import type { MachineInstallRecord } from "../../../shared/machineInstall";
 import { publishHubRoster } from "../hubRoster";
-import { assertMachineId, machineListResult, trustedDevicesResult } from "../machineRequests";
+import { accountSignInRequest, assertMachineId, machineListResult, trustedDevicesResult } from "../machineRequests";
 import { createMachine, removeMachine } from "../machines";
 import { createMachineInvite } from "../machineInvites";
 import { createAwsMachine } from "../awsMachineJoin";
@@ -40,6 +40,9 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("machines:remote-vm-setup", (_event, machineId: string, choice?: unknown) =>
     desktopApp.remoteVmSetup.start(assertMachineId(machineId), machineFirstChoiceFrom(choice)));
   ipcMain.handle("machines:remote-vm-setups", () => desktopApp.remoteVmSetup.list());
+  // The accounts of the CLIs on a machine; its code and Cancel go the way of every sign-in (cloud-runs:submit-auth-code, cancel-auth).
+  ipcMain.handle("machines:account-sign-in", (_event, request: unknown) => desktopApp.machineAccountSignIns.start(accountSignInRequest(request)));
+  ipcMain.handle("machines:account-sign-ins", () => desktopApp.machineAccountSignIns.list());
   ipcMain.handle("machines:take-notice-opened", () => desktopApp.machineStartsWatch?.takeNoticeOpened() ?? false);
 
   // Virtual machines on this Mac (Hosted).

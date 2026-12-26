@@ -71,6 +71,11 @@ export async function operateAwsMachine(desktopApp: DesktopApp, instanceId: stri
 /** Providers found ready on a machine, per run of its program. */
 const readyProviders = new Map<string, Set<CloudCliKind>>();
 
+/** An account there changed: its next turn checks the sign-in again. */
+export function forgetReadyProviders(machineId: string): void {
+  for (const runKey of readyProviders.keys()) if (runKey.startsWith(`${machineId}:`)) readyProviders.delete(runKey);
+}
+
 /**
  * A Cloud run member's machine on an instance that joined the server by
  * itself, made ready the way the SSH path does it: the instance started for

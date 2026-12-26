@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { act } from "react";
 import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, HostedMachinesView, RemoteVmSetupSnapshot } from "../../../shared/types";
-import { HOSTED_NONE, LENA_VM, RUNNING, THIS_MAC, mount, unmount } from "./aws-settings-page-harness.test";
+import { CHECKS, DISK, HOSTED_NONE, LENA_VM, RUNNING, THIS_MAC, mount, unmount } from "./aws-settings-page-harness.test";
 
 test("Machines: This machine, then Remote with the AWS instance, whose row opens its page", async () => {
   const ui = await mount({ listOnly: true });
@@ -120,9 +120,10 @@ test("a first setup still running is not offered again: its window would stay st
 });
 
 test("the instance's mark is measured when Machines opens, before its page is", async () => {
-  const ui = await mount({ listOnly: true });
+  const ui = await mount({ listOnly: true, disk: { ...DISK, availableBytes: 30_000_000_000 },
+    checks: { ...CHECKS, checks: CHECKS.checks.map((check) => check.id === "gh" ? { ...check, status: "fail" as const } : check) } });
   assert.equal(ui.bridge.calls.diagnoseCloudRunWorker?.length, 1, "the setup checks run from the list");
-  assert.ok(ui.find("machines-aws-attention"), "a provider not signed in marks the instance");
+  assert.ok(ui.find("machines-aws-attention"), "something missing marks the instance");
   assert.equal(ui.find("machine-instance-settings"), null);
   await ui.click(ui.find("machines-aws"));
   assert.match(ui.find("aws-setup-meta")?.textContent ?? "", /1 of \d+ need attention/);

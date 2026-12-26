@@ -410,7 +410,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   const operations = new MachineOperationRunner({
     journalPath: path.join(userDataPath(), "maintenance-journal.json"),
     instanceId: () => host.runtimeInstanceId,
-    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(), program, copies,
+    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(), program, copies, accountChanged: (provider) => cliAgentRunner.signInChanged(provider),
       ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}) }, () => gitIdentity, agentSetup),
     send: (body) => host.sendMaintenance(body),
     changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back."

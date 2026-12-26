@@ -1,26 +1,22 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { CheckIcon, XIcon } from "@phosphor-icons/react";
-import type { CloudCliKind, CloudRunWorkerSetupProgress } from "../../../shared/types";
+import type { CloudRunWorkerSetupProgress } from "../../../shared/types";
 import { AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
 import { setupItems } from "./aws-setup-items";
-import { AwsSignInDialog, type AwsSignInRequest } from "./aws-sign-in-dialog";
 import { cleanError } from "./aws-shared";
 import type { AwsSetupChecks } from "./use-aws-setup-checks";
 import { Delayed } from "@/components/ui/delayed";
-import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 
 /**
  * Everything the agents need on the instance, checked by the app itself
  * (Machines runs the checks) and after every fix: problems first with their
- * fix, then what is ready. Signing a provider in opens the provider's own
- * sign-in.
+ * fix, then what is ready. Their accounts are in Accounts.
  */
 export function AwsSetupSection(props: { running: boolean; checks: AwsSetupChecks; settingUp?: boolean }): JSX.Element | null {
   const { report, checking, error } = props.checks;
   const [setupRunning, setSetupRunning] = useState(false);
   const [progress, setProgress] = useState<CloudRunWorkerSetupProgress>();
-  const [signIn, setSignIn] = useState<{ provider: CloudCliKind; open: boolean }>();
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
@@ -28,23 +24,21 @@ export function AwsSetupSection(props: { running: boolean; checks: AwsSetupCheck
       const finished = next.stage === "complete" || next.stage === "error";
       setSetupRunning(!finished);
       setProgress(finished ? undefined : next);
-      if (next.authUrl && !finished) setSignIn({ provider: isCloudCliKind(next.authProvider) ? next.authProvider : "codex-cli", open: true });
     };
     const off = window.consensus.onCloudRunSetupProgress((next) => { if (mounted.current) apply(next); });
     void window.consensus.getCloudRunSetupProgress?.().then((next) => { if (next && mounted.current) apply(next); }).catch(() => undefined);
     return off;
   }, []);
 
-  const runSetup = async (provider?: CloudCliKind): Promise<void> => {
+  const runSetup = async (): Promise<void> => {
     setSetupRunning(true);
     props.checks.fail(undefined);
-    if (provider) setSignIn({ provider, open: true });
     try {
-      props.checks.accept(await window.consensus.setupCloudRunWorker({ signIn: provider ?? "none" }));
+      props.checks.accept(await window.consensus.setupCloudRunWorker());
     } catch (cause) {
       props.checks.fail(cleanError(cause));
     } finally {
-      if (mounted.current) { setSetupRunning(false); setProgress(undefined); setSignIn(undefined); }
+      if (mounted.current) { setSetupRunning(false); setProgress(undefined); }
     }
   };
 
@@ -76,10 +70,10 @@ export function AwsSetupSection(props: { running: boolean; checks: AwsSetupCheck
                   desc={item.ok || !item.required ? item.detail : undefined}
                   error={!item.ok && item.required ? item.detail : undefined}
                   action={item.fix ? {
-                    label: item.fix === "sign-in" ? "Sign in…" : setupRunning ? "Working…" : item.fix === "install" ? "Install" : "Fix",
-                    // A setup running on the page installs and signs in already.
+                    label: setupRunning ? "Working…" : item.fix === "install" ? "Install" : "Fix",
+                    // A setup running on the page installs already.
                     disabled: setupRunning || checking || Boolean(props.settingUp),
-                    onClick: () => void runSetup(item.fix === "sign-in" ? item.provider : undefined),
+                    onClick: () => void runSetup(),
                     testId: `aws-setup-${item.key}-fix`
                   } : undefined} />
               </Fragment>
@@ -87,8 +81,6 @@ export function AwsSetupSection(props: { running: boolean; checks: AwsSetupCheck
           </>
         )}
       </div>
-      <AwsSignInDialog open={Boolean(signIn?.open)} provider={signIn?.provider ?? "codex-cli"}
-        request={progress as AwsSignInRequest | undefined} onClose={() => setSignIn((current) => current ? { ...current, open: false } : current)} />
     </section>
   );
 }

@@ -84,6 +84,9 @@ export interface CloudRunWorkerCheck {
   detail?: string;
   // True when "Set up worker" knows how to repair this check automatically.
   fixable?: boolean;
+  /** The email of the account the CLI is signed in to, on its passed sign-in
+   *  check, when the CLI and the machine's program say it. */
+  account?: string;
 }
 
 export interface CloudRunWorkerDoctorReport {

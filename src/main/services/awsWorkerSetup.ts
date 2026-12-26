@@ -477,7 +477,7 @@ function readyMessage(steps: AwsSetupStep[] | undefined): string {
     .map((kind) => PROVIDER_NAME[kind]);
   if (!notSignedIn.length) return "Ready.";
   const names = notSignedIn.length === 1 ? notSignedIn[0] : `${notSignedIn.slice(0, -1).join(", ")} and ${notSignedIn[notSignedIn.length - 1]}`;
-  return `Ready. ${names} ${notSignedIn.length === 1 ? "is" : "are"} not signed in; Setup on this page signs ${notSignedIn.length === 1 ? "it" : "them"} in later.`;
+  return `Ready. ${names} ${notSignedIn.length === 1 ? "is" : "are"} not signed in; Accounts on this page signs ${notSignedIn.length === 1 ? "it" : "them"} in later.`;
 }
 
 function mismatchMessage(prepared: PreparedAwsWorker): string {

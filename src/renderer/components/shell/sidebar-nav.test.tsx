@@ -24,7 +24,7 @@ import { chatsWithBackgroundWork } from "../../app/use-chats-with-background-wor
 beforeEach(() => {
   window.localStorage.removeItem(SIDEBAR_SECTIONS_STORAGE_KEY);
   reloadSidebarSections();
-  const calls = ["getMachineStarts", "onMachineStartsChanged", "listMachines", "onMachinesUpdated", "getAwsWorkerStatus", "getHostedMachines", "onHostedMachinesUpdated", "onRemoteVmSetupProgress"];
+  const calls = ["getMachineStarts", "onMachineStartsChanged", "listMachines", "onMachinesUpdated", "getAwsWorkerStatus", "getHostedMachines", "onHostedMachinesUpdated", "onRemoteVmSetupProgress", "onMachineAccountSignInProgress"];
   Object.assign(window, { consensus: Object.fromEntries(calls.map((name) => [name, name.startsWith("on") ? () => () => undefined : () => new Promise(() => undefined)])) });
 });
 

@@ -71,6 +71,11 @@ export class ModelCatalogs {
     return Object.keys(result).length > 0 ? result : undefined;
   }
 
+  /** The CLI is on another account, which may be offered other models. */
+  forget(kind: ChatProviderKind): void {
+    for (const [key, cached] of this.modelCatalogs) if (cached.catalog.kind === kind) this.modelCatalogs.delete(key);
+  }
+
   async listModelCatalog(kind: ChatProviderKind, configuredModel?: string, probeCwd?: string): Promise<ProviderModelCatalog> {
     const key = kind === "claude-code" && probeCwd ? JSON.stringify([kind, probeCwd]) : kind;
     const cached = this.modelCatalogs.get(key);

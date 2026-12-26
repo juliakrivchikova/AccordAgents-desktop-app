@@ -5,10 +5,12 @@ import path from "node:path";
 import { app, ipcMain } from "electron";
 import { DesktopProgressPublisher } from "./desktopProgressPublisher";
 import type { ReviewProgress } from "../../shared/types";
+import type { MachineToolsScope } from "../../shared/machineMaintenance";
 import { artifactMembersForConversation } from "../../shared/artifacts";
 import { ArtifactClient } from "../services/artifactClient";
 import { ArtifactStore } from "../services/artifactStore";
 import { ChatService } from "../services/chat";
+import { MachineAccountSignIns } from "../services/machineAccountSignIns";
 import { MachineSignIns } from "../services/machineSignIns";
 import { RemoteVmSetup } from "../services/remoteVmSetup";
 import { enabledCloudProviders, providersSignedInByKey } from "../services/cloudRunDoctor";
@@ -18,6 +20,8 @@ import { HostedMachines, runToItsEnd } from "../services/hostedMachines/hostedMa
 import { HostedPreparation } from "../services/hostedMachines/hostedPrepare";
 import { hostedLayout } from "../services/hostedMachines/hostLayout";
 import { readThisMachine } from "../services/hostedMachines/thisMachine";
+import { machineDoctorReport } from "../services/awsWorkerSetup";
+import { forgetReadyProviders } from "./awsJoinedMachine";
 import { machineLoader } from "./awsMachineJoin";
 import { machineRuntimePayload } from "./machines";
 import { sendToMainWindow } from "./windowState";
@@ -69,18 +73,29 @@ export function createChatServices(desktopApp: DesktopApp): void {
   desktopApp.machineSignIns = new MachineSignIns(() => desktopApp.machineLinkService, (url) => {
     void openExternalUrl(url).catch(() => undefined);
   });
+  const toolsScope = async (machineId: string): Promise<MachineToolsScope> => ({
+    providers: enabledCloudProviders((await desktopApp.settingsService.getPublicSettings()).providers),
+    // A VM given no environment variables has no keys to sign in with.
+    signedInByKey: (await desktopApp.settingsService.getMachineSharing(machineId))?.sharing.environment === false
+      ? [] : providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables())
+  });
   desktopApp.remoteVmSetup = new RemoteVmSetup({
     link: () => desktopApp.machineLinkService,
     signIns: desktopApp.machineSignIns,
     machine: async (machineId) => (await desktopApp.settingsService.listMachines()).find((machine) => machine.id === machineId),
-    scope: async (machineId) => ({
-      providers: enabledCloudProviders((await desktopApp.settingsService.getPublicSettings()).providers),
-      // A VM given no environment variables has no keys to sign in with.
-      signedInByKey: (await desktopApp.settingsService.getMachineSharing(machineId))?.sharing.environment === false
-        ? [] : providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables())
-    }),
+    scope: toolsScope,
     firstChoice: machineFirstChoiceSteps(desktopApp),
     publish: (snapshot) => sendToMainWindow(desktopApp, "machines:remote-vm-setup-progress", snapshot)
+  });
+  desktopApp.machineAccountSignIns = new MachineAccountSignIns({
+    signIns: desktopApp.machineSignIns,
+    checks: async (machineId) => {
+      const link = desktopApp.machineLinkService;
+      if (!link) throw new Error("The connection to the server has not started yet.");
+      return machineDoctorReport(await link.operateMachine(machineId, { op: "checks", scope: await toolsScope(machineId) }));
+    },
+    publish: (signIn) => sendToMainWindow(desktopApp, "machines:account-sign-in-progress", signIn),
+    onChanged: forgetReadyProviders
   });
 
   const hostedLayoutNow = hostedLayout();

@@ -4,9 +4,8 @@ import { AwsInstanceDiskService } from "../../services/awsInstanceDisk";
 import { ipcMain } from "electron";
 import type {
   AwsDiskChosenWork, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, ConnectAwsWorkerRequest,
-  AwsWorkerStartRequest, AwsDiskCleanCategory, SetAwsAutoStopRequest, CloudCliKind
+  AwsWorkerStartRequest, AwsDiskCleanCategory, SetAwsAutoStopRequest
 } from "../../../shared/types";
-import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 import { isMachineInstallTerminalPhase } from "../../../shared/machineInstall";
 import { enabledCloudProviders, providersSignedInByKey } from "../../services/cloudRunDoctor";
 import { knownProjects } from "../machineFirstChoice";
@@ -16,7 +15,6 @@ import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
 import { awsJoinedEnvironment, operateAwsMachine } from "../awsJoinedMachine";
 import { awaitMoveOffSsh } from "../awsMoveOffSsh";
-import { SIGN_IN_STAGE } from "../../services/machineSignIns";
 import { machineDoctorReport } from "../../services/awsWorkerSetup";
 
 const SET_UP_AWS_INSTANCE = "Set up the AWS instance in Settings → Machines → AWS instance.";
@@ -49,7 +47,7 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
     }
   });
 
-  ipcMain.handle("cloud-runs:setup-worker", (_event, options?: { signIn?: CloudCliKind | "none" }) =>
+  ipcMain.handle("cloud-runs:setup-worker", () =>
     desktopApp.cloudRunSetupSession.run(async publish => {
       let settings = await desktopApp.settingsService.getPublicSettings();
       if (settings.cloudRuns.mode !== "aws" || !settings.cloudRuns.awsHandle) throw new Error(SET_UP_AWS_INSTANCE);
@@ -60,24 +58,14 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
       }
       const joined = joinedInstanceId(settings.cloudRuns.awsHandle);
       if (!joined) throw new Error("The cloud machine was updated, but this computer could not switch it to the server. Try again.");
-      // Sign in… on one provider signs in that one; Install or Fix signs in
-      // nobody; the others stay as they are.
-      const signIn = isCloudCliKind(options?.signIn) ? options.signIn : undefined;
       const signedInByKey = providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables());
-      // Its machine installs what is missing itself, then signs the one
-      // provider in, both asked through the server.
+      // Its machine installs what is missing itself, asked through the
+      // server; nobody is signed in here (Accounts does).
       const scope = { providers: enabledCloudProviders(settings.providers), signedInByKey };
-      const report = machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "tools.setup", scope }, {
+      return machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "tools.setup", scope }, {
         onProgress: (progress) => { if (progress.message) publish({ stage: progress.phase, message: progress.message }); },
         silenceMs: 15 * 60_000
       }));
-      // Tools that did not install are the answer, not a sign-in that would fail for them.
-      if (!signIn || !report.ok || report.checks.find((check) => check.id === SIGN_IN_STAGE[signIn])?.status === "pass") return report;
-      const machineId = (await awsJoinedEnvironment(desktopApp, joined)).machineId;
-      if (!machineId) throw new Error("This computer's machine on the instance is not set up yet. Finish the setup on this page.");
-      await desktopApp.machineSignIns.run(machineId, signIn, publish);
-      publish({ stage: "diagnose", message: "Checking the instance again…" });
-      return machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "checks", scope }));
     }, progress => sendToMainWindow(desktopApp, "cloud-runs:setup-progress", progress)));
 
   ipcMain.handle("cloud-runs:get-setup-progress", () => desktopApp.cloudRunSetupSession.getProgress());

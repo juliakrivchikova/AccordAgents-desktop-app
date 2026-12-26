@@ -1,58 +1,80 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CopyButton } from "../primitives";
+import { Delayed } from "@/components/ui/delayed";
+import { Spinner } from "@/components/ui/spinner";
+import { CLOUD_CLI_NAME, signInSignsOutFirst } from "../../../shared/machineAccounts";
+import type { CloudCliKind } from "../../../shared/types";
+import { CopyButton, useCopyFeedback } from "../primitives";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { cleanError } from "./aws-shared";
-import { Spinner } from "@/components/ui/spinner";
-import { Delayed } from "@/components/ui/delayed";
-import type { CloudCliKind } from "../../../shared/types";
-import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 
-/** A provider sign-in the instance is waiting on, as setup reports it. */
-export interface AwsSignInRequest {
+/** What the page calls the machine. */
+export type MachinePlace = "VM" | "instance";
+
+/** A sign-in the machine is waiting on, as it reports it. */
+export interface MachineSignInPrompt {
   authUrl?: string;
   authCode?: string;
-  authProvider?: string;
   authRequestId?: string;
   message?: string;
 }
 
-const CLI_NAME: Record<CloudCliKind, string> = { "codex-cli": "Codex", "claude-code": "Claude Code", "grok-cli": "Grok" };
+export function machineSignInTitle(provider: CloudCliKind, place: MachinePlace, switching: boolean): string {
+  return switching ? `Switch the ${CLOUD_CLI_NAME[provider]} account on the ${place}` : `Sign in to ${CLOUD_CLI_NAME[provider]} on the ${place}`;
+}
+
+/** What to do, as in the CLI's own sign-in. */
+function instructions(provider: CloudCliKind, switchingFrom: { email?: string } | undefined): string {
+  const stays = switchingFrom && !signInSignsOutFirst(provider)
+    ? ` ${switchingFrom.email ?? "The account signed in now"} stays signed in until the new sign-in is finished.` : "";
+  if (provider === "claude-code") {
+    return `The same sign-in as /login in Claude Code. Open the sign-in page, ${switchingFrom ? "choose the other account there, " : ""}approve access, then paste the code Claude shows.${stays}`;
+  }
+  if (provider === "grok-cli") {
+    return `The same sign-in as grok login. Open the sign-in page${switchingFrom ? ", choose the other account" : ""} and confirm this code there.${stays}`;
+  }
+  return `The same sign-in as codex login. Copy the one-time code, open the sign-in page${switchingFrom ? ", choose the other account" : ""} and enter the code there.`;
+}
 
 /**
- * Signing a provider in on the instance, the way its own CLI does it: Codex
- * and Grok show a one-time code to enter on their page (`codex login
- * --device-auth`, `grok login --device-auth`); Claude Code approves in the
- * browser and gives a code to paste back (/login). Before the instance has
- * asked for anything the dialog says it is preparing.
+ * Signing a CLI in on a machine, the way it does it itself: Codex and Grok
+ * show a one-time code for their page (`codex login --device-auth`, `grok
+ * login --device-auth`); Claude Code approves in the browser and gives a code
+ * to paste back (/login). Before the machine has asked for anything the
+ * dialog says it is preparing. Mounted anew for each sign-in.
  */
-export function AwsSignInDialog(props: {
+export function MachineSignInDialog(props: {
   open: boolean;
   provider: CloudCliKind;
-  request?: AwsSignInRequest;
-  onClose: () => void;
+  place: MachinePlace;
+  /** Signed in now, to be switched to another account. */
+  switchingFrom?: { email?: string };
+  prompt?: MachineSignInPrompt;
+  /** The sign-in is over; the machine reads its account. */
+  checking?: boolean;
+  onClose?: () => void;
 }): JSX.Element {
-  const request = props.request?.authUrl ? props.request : undefined;
-  const provider: CloudCliKind = !request ? props.provider : isCloudCliKind(request.authProvider) ? request.authProvider : "codex-cli";
-  const name = CLI_NAME[provider];
+  const { provider, prompt } = props;
+  const url = prompt?.authUrl;
   const deviceCode = provider !== "claude-code";
   const [code, setCode] = useState("");
-  const [phase, setPhase] = useState<"input" | "submitting" | "submitted">("input");
+  const [phase, setPhase] = useState<"input" | "submitting" | "submitted" | "cancelling">("input");
   const [error, setError] = useState<string>();
-  useEffect(() => { setCode(""); setPhase("input"); setError(undefined); }, [request?.authRequestId, request?.authUrl, props.open]);
+  const link = useCopyFeedback();
+  useEffect(() => { setCode(""); setPhase("input"); setError(undefined); }, [prompt?.authRequestId, props.open]);
 
-  const open = async (): Promise<void> => {
-    if (!request?.authUrl) return;
+  const openPage = async (): Promise<void> => {
+    if (!url) return;
     setError(undefined);
-    try { await window.consensus.openExternal(request.authUrl); }
-    catch { setError(`Could not open the sign-in page: ${request.authUrl}`); }
+    try { await window.consensus.openExternal(url); }
+    catch { setError(`Could not open the sign-in page: ${url}`); }
   };
   const finish = async (): Promise<void> => {
-    if (!request?.authRequestId || !code.trim() || phase !== "input") return;
+    if (!prompt?.authRequestId || !code.trim() || phase !== "input") return;
     setPhase("submitting");
     setError(undefined);
     try {
-      await window.consensus.submitCloudRunAuthCode({ requestId: request.authRequestId, code });
+      await window.consensus.submitCloudRunAuthCode({ requestId: prompt.authRequestId, code });
       setCode("");
       setPhase("submitted");
     } catch (cause) {
@@ -60,59 +82,60 @@ export function AwsSignInDialog(props: {
       setPhase("input");
     }
   };
-  // Only Cancel ends the sign-in; the dialog closes once the instance let go.
-  const [cancelling, setCancelling] = useState(false);
-  const close = async (): Promise<void> => {
-    setCancelling(true);
-    try {
-      if (request?.authRequestId) await window.consensus.cancelCloudRunAuth(request.authRequestId).catch(() => undefined);
-    } finally {
-      setCancelling(false);
-      props.onClose();
-    }
+  // Only Cancel ends the sign-in; the dialog closes once the machine let go.
+  const cancel = async (): Promise<void> => {
+    setPhase("cancelling");
+    if (prompt?.authRequestId) await window.consensus.cancelCloudRunAuth(prompt.authRequestId).catch(() => undefined);
+    props.onClose?.();
   };
 
-  const waiting = !request
-    ? <AwsWaiting>{props.request?.message ?? "Preparing the sign-in on the instance…"}</AwsWaiting>
-    : deviceCode || phase === "submitted"
-      ? <AwsWaiting>Waiting for {name} to confirm…</AwsWaiting>
-      : undefined;
+  const over = phase === "cancelling" || Boolean(props.checking);
+  const waiting = props.checking ? prompt?.message
+    : phase === "cancelling" ? "Cancelling the sign-in…"
+    : !url ? prompt?.message ?? "Preparing the sign-in…"
+    : deviceCode || phase === "submitted" ? `Waiting for ${CLOUD_CLI_NAME[provider]} to confirm…` : undefined;
+  const openButton = (
+    <Button type="button" variant={deviceCode ? "default" : "outline"} size="sm" data-testid="machine-sign-in-open" disabled={!url || over}
+      onClick={() => void openPage()}>Open sign-in page</Button>
+  );
+  const copyButton = (
+    <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-copy-link" disabled={!url || over}
+      onClick={() => { if (url) void link.copy(url); }}>
+      {link.result === "copied" ? "Copied" : link.result === "failed" ? "Copy failed" : "Copy link"}
+    </Button>
+  );
+  const cancelButton = <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-cancel" disabled={over} onClick={() => void cancel()}>Cancel</Button>;
   return (
     <AwsDialog
       open={props.open}
-      title={`Sign in to ${name} on the instance`}
-      testId="aws-sign-in-dialog"
-      description={provider === "claude-code"
-        ? "The same sign-in as /login in Claude Code. Open the sign-in page, approve access, then paste the code Claude shows."
-        : `The same sign-in as ${provider === "grok-cli" ? "grok login" : "codex login"}. Copy the one-time code, open the sign-in page and enter the code there.`}
-      note={waiting}
+      title={machineSignInTitle(provider, props.place, Boolean(props.switchingFrom))}
+      testId="machine-sign-in-dialog"
+      description={instructions(provider, props.switchingFrom)}
+      note={waiting ? <AwsWaiting>{waiting}</AwsWaiting> : undefined}
       dismissible={false}
-      onClose={() => void close()}
-      actions={provider === "claude-code" ? <>
-        <Button type="button" variant="outline" size="sm" disabled={cancelling} onClick={() => void close()}>Cancel</Button>
-        <Button type="button" size="sm" data-testid="aws-sign-in-finish" disabled={!request || !code.trim() || phase !== "input"} onClick={() => void finish()}>
+      onClose={() => undefined}
+      actions={deviceCode ? <>{cancelButton}{copyButton}{openButton}</> : <>
+        {cancelButton}
+        <Button type="button" size="sm" data-testid="machine-sign-in-finish" disabled={!url || !code.trim() || phase !== "input" || over} onClick={() => void finish()}>
           {phase === "submitting" ? <Delayed><Spinner size={14} /></Delayed> : null}
           Finish sign-in
         </Button>
-      </> : <>
-        <Button type="button" variant="outline" size="sm" disabled={cancelling} onClick={() => void close()}>Cancel</Button>
-        <Button type="button" size="sm" data-testid="aws-sign-in-open" disabled={!request} onClick={() => void open()}>Open sign-in page</Button>
       </>}
     >
       {deviceCode ? (
-        request?.authCode ? (
+        prompt?.authCode ? (
           <div className="gen-aws-code">
-            <code data-testid="aws-sign-in-code">{request.authCode}</code>
-            <CopyButton text={request.authCode} label="Copy sign-in code" />
+            <code data-testid="machine-sign-in-code">{prompt.authCode}</code>
+            <CopyButton text={prompt.authCode} label="Copy sign-in code" />
           </div>
         ) : null
       ) : (
         <>
-          <div><Button type="button" variant="outline" size="sm" disabled={!request} data-testid="aws-sign-in-open" onClick={() => void open()}>Open sign-in page</Button></div>
+          <div className="flex gap-2">{openButton}{copyButton}</div>
           <label className="gen-aws-field">
             <span>Code from Claude</span>
             <input className="gen-input" type="password" autoComplete="off" spellCheck={false} aria-label="Code from Claude"
-              placeholder="Paste the code" maxLength={4096} value={code} disabled={!request || phase !== "input"}
+              placeholder="Paste the code" maxLength={4096} value={code} disabled={!url || phase !== "input" || over}
               onChange={(event) => setCode(event.currentTarget.value)} />
           </label>
         </>

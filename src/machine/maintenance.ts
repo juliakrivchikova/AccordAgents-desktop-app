@@ -3,6 +3,7 @@ import { userInfo } from "node:os";
 import {
   canonicalJson, MACHINE_SIGN_IN_GONE_MS, type MachineMaintenanceOp, type MachineMaintenanceOperation, type MachineToolsScope
 } from "../shared/machineMaintenance";
+import { CLOUD_CLI_NAME, signInSignsOutFirst } from "../shared/machineAccounts";
 import { assertAwsMachinePowerConfig, MACHINE_POWER_KEY_CHECK_MS, MachinePowerRefusal, type AwsMachinePowerConfig } from "../shared/machinePower";
 import { AwsMachinePowerClient, verifyMachinePowerKey } from "../shared/awsMachinePowerClient";
 import { assertCurrentAwsMachine } from "../main/services/awsMachineIdentity";
@@ -17,6 +18,7 @@ import { remoteProfileCommand } from "../main/services/remoteWorkerTarget";
 import { shellQuotePosix } from "../main/services/cloudRunWorkers";
 import type { MachineAgentSetupApplier } from "./agentSetup";
 import type { MachineProjectCopies } from "./projectCopy";
+import { withSignedInAccounts } from "./signedInAccounts";
 import { isEncryptedMachine, rootHelper, rootHelperKnows, type DiskPassHelper } from "./diskPass";
 
 /** What this program does itself (said in its hello). */
@@ -47,6 +49,9 @@ export interface MachineMaintenanceFolders {
   program?: { retry(): Promise<void> };
   /** The projects its computer copies to it (projectCopy.ts). */
   copies?: Pick<MachineProjectCopies, "receive" | "inspect">;
+  /** Told that a CLI's account here changed: members' processes started
+   *  before it keep the old one. */
+  accountChanged?: (provider: CloudCliKind) => void;
 }
 
 /**
@@ -71,13 +76,15 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
     signIn: "optional",
     offerSignIn: []
   });
+  const accounts = { home: folders.profileHome, pathFirst: timing.pathFirst };
   return async (operation: MachineMaintenanceOperation, context: MachineOperationContext): Promise<unknown> => {
     switch (operation.op) {
       case "checks":
         context.progress({ phase: "Checking the machine" });
-        return doctor.diagnose(settings, doctorOptions(operation.scope));
+        return withSignedInAccounts(await doctor.diagnose(settings, doctorOptions(operation.scope)), operation.scope.providers, accounts);
       case "tools.setup":
-        return doctor.setup(settings, (step) => { context.progress({ phase: step.stage, message: step.message }); }, doctorOptions(operation.scope));
+        return withSignedInAccounts(await doctor.setup(settings, (step) => { context.progress({ phase: step.stage, message: step.message }); }, doctorOptions(operation.scope)),
+          operation.scope.providers, accounts);
       case "disk": {
         const change = operation.request.mode === "clean" || operation.request.mode === "delete";
         context.progress({ phase: change ? "Cleaning up the disk" : "Measuring the disk" });
@@ -123,8 +130,6 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
   };
 }
 
-const CLI_NAME: Record<CloudCliKind, string> = { "claude-code": "Claude Code", "codex-cli": "Codex", "grok-cli": "Grok" };
-
 /** How long a sign-in goes on without a word from its computer, and how
  *  often that is looked at (shorter in tests). */
 export interface SignInTiming {
@@ -164,11 +169,13 @@ function rootCommandHere(request: MachineRootAction, helperPath: string): string
  */
 async function signInHere(doctor: CloudRunDoctorService, settings: CloudRunWorkerSettings, folders: MachineMaintenanceFolders,
   provider: CloudCliKind, context: MachineOperationContext, timing: SignInTiming): Promise<{ signedIn: true }> {
-  const name = CLI_NAME[provider];
+  const name = CLOUD_CLI_NAME[provider];
   const phase = `Sign in to ${name}`;
   let signInId: string | undefined;
   let gone = false;
   let asking = false;
+  /** Whether the CLI may be on another account now. */
+  let changed = signInSignsOutFirst(provider);
   const stop = (): void => { if (signInId) doctor.cancelAuth(signInId); };
   context.signal.addEventListener("abort", stop, { once: true });
   const watch = setInterval(() => {
@@ -184,6 +191,7 @@ async function signInHere(doctor: CloudRunDoctorService, settings: CloudRunWorke
       const value = await context.input({ phase, message, interaction: { url, prompt: "Code from Claude" } });
       try {
         doctor.submitAuthCode(id, value);
+        changed = true;
         context.progress({ phase, message: "Checking the Claude Code sign-in…" });
         return;
       } catch (error) {
@@ -210,6 +218,7 @@ async function signInHere(doctor: CloudRunDoctorService, settings: CloudRunWorke
       asking = true;
       void askForCode(step.authUrl, signInId).catch(() => undefined);
     }, { profileHome: folders.profileHome });
+    changed = true;
     return { signedIn: true };
   } catch (error) {
     if (gone) throw new Error(`The computer that asked for the ${name} sign-in stopped waiting for it, so it was ended.`);
@@ -218,6 +227,7 @@ async function signInHere(doctor: CloudRunDoctorService, settings: CloudRunWorke
   } finally {
     clearInterval(watch);
     context.signal.removeEventListener("abort", stop);
+    if (changed) folders.accountChanged?.(provider);
   }
 }
 
