@@ -164,9 +164,22 @@ test("what a joined machine gets and its project copies survive settings reload"
     const pending = await new SettingsService().getMachineSharing("vm");
     assert.equal(pending?.chosenAt, undefined, "still waiting for the owner's choice after a restart");
     assert.equal(pending?.sharing.environment, false);
-    await service.saveMachineSharing("vm", { claudeMd: true, agentsMd: false, skills: true, rules: false, environment: false });
+    const chosen = { claudeMd: true, agentsMd: false, skills: true, rules: false, plugins: false, environment: false };
+    await service.saveMachineSharing("vm", chosen, ["/Users/test/site", "/Users/test/api"]);
     const restarted = new SettingsService();
-    assert.deepEqual((await restarted.getMachineSharing("vm"))?.sharing, { claudeMd: true, agentsMd: false, skills: true, rules: false, environment: false });
+    assert.deepEqual((await restarted.getMachineSharing("vm"))?.sharing, chosen);
+    // The projects still to copy outlive a restart and a change of the switches; a copied one leaves.
+    await restarted.settleProjectCopies("vm", ["/Users/test/site"]);
+    await restarted.saveMachineSharing("vm", { ...chosen, plugins: true });
+    assert.deepEqual((await new SettingsService().getMachineSharing("vm"))?.projectsToCopy, ["/Users/test/api"]);
+    await restarted.settleProjectCopies("vm", ["/Users/test/api"]);
+    assert.equal((await new SettingsService().getMachineSharing("vm"))?.projectsToCopy, undefined);
+    // A choice made before the Plugins switch existed keeps its other switches; its machine had the plugins.
+    const file = path.join(dir, "settings.json");
+    const stored = JSON.parse(await readFile(file, "utf8"));
+    const { plugins: _plugins, ...older } = stored.machineSharing.vm;
+    await writeFile(file, JSON.stringify({ ...stored, machineSharing: { vm: older } }));
+    assert.deepEqual((await new SettingsService().getMachineSharing("vm"))?.sharing, { ...chosen, plugins: true });
     assert.deepEqual((await restarted.listMachineProjects()).vm, { "/Users/test/repo": "/home/ubuntu/own/workspace/mirrors/repo-1" });
   } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
 });

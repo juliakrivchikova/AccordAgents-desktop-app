@@ -139,7 +139,7 @@ const LAUNCH_APPEARING_MS = 60_000;
  *  invite kept for it (the first, when a later attempt's was left too). */
 async function launchedEarlier(desktopApp: DesktopApp, token: string, instance: AwsLaunchedInstance): Promise<CreateAwsMachineResult> {
   const invite = (await desktopApp.settingsService.listMachineInvites()).find((item) => item.aws?.launchToken === token && item.state !== "refused");
-  if (!invite) throw new Error(`The instance ${instance.instanceId} an earlier attempt launched can no longer join your server. Delete it, then try again.`);
+  if (!invite) throw new Error(`The instance ${instance.instanceId} an earlier attempt launched can no longer join the server. Delete it, then try again.`);
   if (!invite.aws!.instanceId) await desktopApp.settingsService.noteAwsMachineInvite(invite.inviteId, { instanceId: instance.instanceId, accountId: instance.accountId });
   void desktopApp.debugLogService.write("machine.aws.launch-found", { inviteId: invite.inviteId, instanceId: instance.instanceId, state: instance.state });
   scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);

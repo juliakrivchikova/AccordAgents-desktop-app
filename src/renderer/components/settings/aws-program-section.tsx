@@ -78,7 +78,7 @@ export function AwsProgramSection(props: {
       : runtime.unavailable ? { error: "The connection could not be checked." }
         : !runtime.loaded ? { desc: <AwsWaiting>Checking the connection…</AwsWaiting> }
           : runtime.machine ? { desc: <AwsWaiting>Reconnecting to this computer…</AwsWaiting> }
-            : { desc: "Not set up yet. It sets itself up when you choose this instance in a member's settings." };
+            : { desc: "Not set up yet. It sets itself up once this instance is chosen in a member's settings." };
   return (
     <Card title="Cloud program">
       {versionRow}

@@ -84,14 +84,14 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   let handle = (await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle;
   if (!handle) return undefined;
   if (!await desktopApp.settingsService.getHubConfig()) throw new Error(SET_UP_SERVER_FOR_MACHINES);
-  say("Checking your AWS instance…");
+  say("Checking the AWS instance…");
   const status = await desktopApp.cloudRunAwsService.status();
   if (status.state !== "running") {
     const startable = status.state === "stopped" || status.state === "stopping" || status.state === "pending";
     if (!request.startStopped || !startable) {
       throw new InstanceNotRunningError(status.message || "Start the AWS instance in Settings → Machines, then select Cloud run again.", startable);
     }
-    say("Starting your AWS instance…");
+    say("Starting the AWS instance…");
     await desktopApp.cloudRunAwsService.ensureInstanceRunning();
   }
   if (!handle.joined) {
@@ -102,7 +102,7 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   const environment = await awsJoinedEnvironment(desktopApp, handle.instanceId);
   if (!environment.machineId) throw new Error("This computer's machine on the instance is not set up yet. Finish the setup in Settings → Machines → AWS instance.");
   if (!environment.connected) {
-    say("Waiting for your cloud machine to connect…");
+    say("Waiting for the cloud machine to connect…");
     if (!await desktopApp.machineLinkService?.waitForConnected(environment.machineId, CONNECT_WAIT_MS)) {
       throw new Error("The cloud machine did not connect to the server. Check it in Settings → Machines → AWS instance.");
     }
@@ -114,7 +114,7 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   const runKey = `${machine.id}:${machine.lastHello?.instanceId ?? ""}`;
   if (readyProviders.get(runKey)?.has(request.provider)) return machine;
   const scope = { providers: [request.provider], signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()) };
-  say("Checking the provider on your cloud machine…");
+  say("Checking the provider on the cloud machine…");
   let checked = machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "checks", scope }));
   if (!checked.ok) {
     checked = machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "tools.setup", scope }, {

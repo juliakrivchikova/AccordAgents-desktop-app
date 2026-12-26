@@ -45,13 +45,13 @@ test("without the User's server the setup says so before anything is created or 
   const aws = { ...RUNNING_AWS, prepareWorker: async () => { prepared++; return { ...PREPARED }; } };
   const settings = { ...ALL_PROVIDERS, getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined };
   const program = { installed: async () => false,
-    ready: async () => { throw new Error("Set up your server first (Settings → Your server): cloud machines connect through it."); } };
+    ready: async () => { throw new Error("Set up the server first (Settings → Server): cloud machines connect through it."); } };
   const service = new AwsWorkerSetupService(aws as any, settings as any, program);
   const result = await service.start({ operationId: "no-server" });
   assert.equal(result.operation.phase, "error");
   assert.equal(prepared, 0, "no instance is created");
   assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [["instance", "failed"]]);
-  assert.match(result.operation.message, /Set up your server first/);
+  assert.match(result.operation.message, /Set up the server first/);
   // An instance whose program is set up starts without a server check.
   const started = new AwsWorkerSetupService(aws as any,
     { ...settings, listAgentEnvironmentVariables: async () => [], getPublicSettings: async () => ({ ...(await ALL_PROVIDERS.getPublicSettings()), cloudRuns: { awsHandle: { instanceId: "i-shared" } } }) } as any,
@@ -585,7 +585,7 @@ test("an instance this computer set up over SSH moves to the server first, then 
     ensureJoinedRunning: async () => { order.push("joined-running"); } };
   const program = { ...JOINED, awaitMove: async (say: (message: string) => void) => {
     order.push("move");
-    say("Updating the program on your cloud machine…");
+    say("Updating the program on the cloud machine…");
     handle = { ...handle, joined: true, keyName: "" };
   } };
   const result = await new AwsWorkerSetupService(aws as any, settings as any, program).start({ operationId: "legacy" });
@@ -608,7 +608,7 @@ test("the first setup asks what the machine gets once it joined, and goes on as 
   const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => previous, listAgentEnvironmentVariables: async () => [{ key: "OPENAI_API_KEY" }],
     saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { previous = value; } };
   const calls: string[] = [];
-  let sharing: { sharing: Record<string, boolean>; chosenAt?: string } = { sharing: { claudeMd: false, agentsMd: false, skills: false, rules: false, environment: false } };
+  let sharing: { sharing: Record<string, boolean>; chosenAt?: string; projectsToCopy?: string[] } = { sharing: { claudeMd: false, agentsMd: false, skills: false, rules: false, environment: false } };
   // Its machine joined during the first run: the answer's run finds it seen.
   let seen = false;
   const program = { installed: async () => false, joined: {
@@ -636,7 +636,7 @@ test("the first setup asks what the machine gets once it joined, and goes on as 
   // Put off, then Start again without an answer: asked again.
   assert.equal((await service.start({ operationId: "aws-first" })).operation.phase, "needs-decision");
 
-  const choice = { sharing: { claudeMd: true, agentsMd: true, skills: true, rules: true, environment: false }, projects: ["/Users/lena/site"] };
+  const choice = { sharing: { claudeMd: true, agentsMd: true, skills: true, rules: true, plugins: true, environment: false }, projects: ["/Users/lena/site"] };
   const done = await service.start({ operationId: "aws-first", machineChoice: choice });
   assert.equal(done.operation.phase, "ready", done.operation.message);
   // Without its environment variables the machine has no keys to sign in with.
@@ -644,4 +644,12 @@ test("the first setup asks what the machine gets once it joined, and goes on as 
   assert.deepEqual(done.operation.setupSteps?.map((step) => [step.id, step.state]),
     [["instance", "done"], ["program", "done"], ["sharing", "done"], ["projects", "done"], ["tools", "done"], ["sign-in-codex", "done"]]);
   assert.equal(done.operation.machineChoice, undefined);
+
+  // The app closed during the copies: Try again goes on with what is left.
+  sharing = { ...sharing, projectsToCopy: ["/Users/lena/api"] };
+  calls.length = 0;
+  const again = await service.start({ operationId: "aws-again" });
+  assert.equal(again.operation.phase, "ready", again.operation.message);
+  assert.deepEqual(calls, ["copy:/Users/lena/api", "tools.setup:[]"]);
+  assert.deepEqual(again.operation.setupSteps?.map((step) => [step.id, step.state]), [["instance", "done"], ["projects", "done"], ["tools", "done"]]);
 });

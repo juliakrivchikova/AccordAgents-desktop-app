@@ -38,7 +38,7 @@ test("a machine that stays away while a turn waits for its move has the move res
   await awaitMoveOffSsh(app, (message) => said.push(message), "Try again", TIMING);
   assert.deepEqual(retries, ["m-1"], "the cut-short move is resumed over SSH once");
   assert.ok(moved(), "the moved instance is noted");
-  assert.deepEqual(said, ["Waiting for your cloud machine to connect…"]);
+  assert.deepEqual(said, ["Waiting for the cloud machine to connect…"]);
 });
 
 test("a machine that stays away after its resumed move is not resumed again, and the turn ends with why", async () => {

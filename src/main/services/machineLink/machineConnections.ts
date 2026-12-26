@@ -90,7 +90,7 @@ export class MachineConnections {
     if (this.closed) return;
     // A machine is reached in its room on the User's server, nowhere else.
     const client = pairing.hubUrl ? this.deps.options.createClient?.(pairing) : undefined;
-    if (!client) throw new Error(`${record.name} is not set up with your server; choose Cloud run in a member's settings to set it up again.`);
+    if (!client) throw new Error(`${record.name} is not set up with the server; choose Cloud run in a member's settings to set it up again.`);
     const connection: MachineConnection = {
       record,
       pairing,

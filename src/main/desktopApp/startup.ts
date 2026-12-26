@@ -46,6 +46,7 @@ import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 import type { AppUpdateState } from "../../shared/types";
 import { memberEnvironmentState, saveMemberEnvironment } from "./memberEnvironment";
+import { resumeProjectCopies } from "./machineFirstChoice";
 import { agentSetupBodiesMissing, agentSetupFor, startMachineAgentSetupRefresh } from "./machineAgentSetup";
 import { machineThroughServer } from "../../shared/machineLink";
 
@@ -236,7 +237,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // Each machine's settings go to the User's server, sealed for it alone.
         publishSettings: async (machineId, sealed, bodies) => {
           const client = desktopApp.hubClient;
-          if (!client) throw new Error("This computer is not linked to your server.");
+          if (!client) throw new Error("This computer is not linked to the server.");
           await client.putMachineSettings({ machineId, sealed, ...(bodies.length ? { bodies } : {}) });
         },
         // A machine still on the server this computer left learns there where it moved.
@@ -249,11 +250,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // Where this desktop's projects were copied on each machine.
         machineProjects: (machineId) => desktopApp.cloudRunPreparation.machineProjects(machineId),
         // What its owner chose the machine gets (shared/machineSharing.ts).
-        machineGetsEnvironment: async (machineId) => (await desktopApp.settingsService.getMachineSharing(machineId))?.sharing.environment !== false,
-        machineAwaitsChoice: async (machineId) => {
-          const state = await desktopApp.settingsService.getMachineSharing(machineId);
-          return Boolean(state && !state.chosenAt);
-        },
+        machineSharing: (machineId) => desktopApp.settingsService.getMachineSharing(machineId),
         // Its machines have the plugins this computer has (shared/pluginMirror.ts), and know where a member may run.
         machinePlugins: () => desktopApp.pluginMirror.current(), memberPlaces: () => desktopApp.chatService.memberPlaces(),
         // Commits made on its machines carry this computer's git identity.
@@ -369,6 +366,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.machineLinkService.onStatus(() => {
         void machineListResult(desktopApp).then((result) => sendToMainWindow(desktopApp, "machines:updated", result));
       });
+      resumeProjectCopies(desktopApp);
       // A machine coming or going changes which scripts Settings can reach, and
       // a machine says when its own scripts changed.
       let scriptHostsKey = "";

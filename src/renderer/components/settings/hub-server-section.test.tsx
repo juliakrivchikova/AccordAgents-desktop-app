@@ -135,7 +135,7 @@ test("the start-over question stays with the line it was asked about", async () 
 });
 
 test("what this computer's link says is shown under the server, and only once it is set up", async () => {
-  const lines = ["2 changes from this computer are waiting to reach your server.", "Last attempt: The hub could not be reached."];
+  const lines = ["2 changes from this computer are waiting to reach the server.", "Last attempt: The hub could not be reached."];
   const ready = { status: "ready" as const, url: "https://3.14.15.92", reachable: false, notices: lines, bundledVersion: "1.0.0" };
   const view = await mount(ready, async () => ready);
   assert.deepEqual([...document.querySelectorAll("[data-testid=hub-server-notice]")].map((item) => item.textContent), lines);

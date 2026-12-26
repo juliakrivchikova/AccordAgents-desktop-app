@@ -80,9 +80,9 @@ test("a machine of another instance, an instance not set up, a failure and an un
   assert.equal(none.service.snapshot(request)?.phase, "error");
 
   const failing = harness();
-  failing.failJoin(new Error("Codex is not signed in on your cloud machine."));
+  failing.failJoin(new Error("Codex is not signed in on the cloud machine."));
   await assert.rejects(failing.service.prepare(request, () => undefined), /not signed in/);
-  assert.equal(failing.service.snapshot(request)?.message, "Codex is not signed in on your cloud machine.");
+  assert.equal(failing.service.snapshot(request)?.message, "Codex is not signed in on the cloud machine.");
 
   const unknown = harness();
   await assert.rejects(unknown.service.prepare({ operationId: "x", provider: "other" as never }, () => undefined), /supported provider/);

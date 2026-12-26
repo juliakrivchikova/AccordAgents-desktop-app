@@ -40,9 +40,9 @@ test("projects on the instance are listed, deleted after asking with their membe
   assert.equal(adding.find("aws-project-add-confirm")?.textContent, "Copy notes");
   await adding.click(adding.find("aws-project-add-confirm"));
   assert.deepEqual(adding.bridge.calls.addAwsInstanceProject, [["/Users/me/notes"]]);
-  await act(async () => { for (const listener of adding.bridge.projectProgress) listener({ localPath: "/Users/me/notes", message: "Copying your project to the cloud · 42%" }); });
+  await act(async () => { for (const listener of adding.bridge.projectProgress) listener({ localPath: "/Users/me/notes", message: "Copying the project to the cloud · 42%" }); });
   await adding.settle();
-  assert.match(adding.find("aws-project-add-dialog")?.textContent ?? "", /Copying your project to the cloud · 42%/);
+  assert.match(adding.find("aws-project-add-dialog")?.textContent ?? "", /Copying the project to the cloud · 42%/);
   assert.ok(adding.find<HTMLButtonElement>("aws-project-add-confirm")?.disabled);
   await act(async () => { finish(); });
   await adding.settle();

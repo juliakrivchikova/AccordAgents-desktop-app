@@ -21,6 +21,7 @@ const { isMachineLinkEnvelope, isMachineSettingsDocument, MACHINE_LINK_PROTOCOL,
 const { sealMachinePayload, openChannelPayload } = await import("../dist/main/main/services/machineChannelSealing.js");
 const { deriveMachineChannelKey } = await import("../dist/main/shared/machineChannelKey.js");
 const { createDeviceIdentity } = await import("../dist/main/main/services/deviceIdentity.js");
+const { SHARE_EVERYTHING, SHARE_NOTHING } = await import("../dist/main/shared/machineSharing.js");
 const { HUB_ROOM_MAX_MESSAGE_BYTES } = await import("../dist/main/shared/hubProtocol.js");
 
 const snapshotOf = (marker, token = "secret-token") => ({ version: 1, exportedAt: new Date().toISOString(),
@@ -338,14 +339,14 @@ test("a machine that waits for its owner's choice gets nothing of this computer'
   const pairing = offlinePairing();
   const records = [{ id: "a", name: "A", deviceId: machine.originId, devicePublicKeyDerBase64: machine.publicKeyDerBase64, pairingKey: pairing.rendezvousId, createdAt: new Date().toISOString() }];
   const published = [];
-  let waiting = true;
+  let sharing = { sharing: SHARE_NOTHING };
   const server = { url: "https://new.example", hubId: "hub-new", hubKey: "key-new" };
-  const link = new MachineLinkService(machineSettings(records, [pairing], () => snapshotOf("first")), { write: async () => undefined }, {
+  const link = new MachineLinkService(machineSettings(records, [pairing], () => ({ ...snapshotOf("first"), settingsJson: JSON.stringify({ machineAutoStopEnabled: false, savedPrompts: [{ id: "p1" }] }) })), { write: async () => undefined }, {
     appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity,
     publishSettings: async (machineId, sealed) => { published.push({ machineId, sealed }); },
-    machineAwaitsChoice: async () => waiting,
+    machineSharing: async () => sharing,
     machineMaintenance: async () => ({ gitIdentity: { name: "Lena", email: "lena@example.com" }, server }),
-    machinePlugins: () => ({ version: 1, plugins: [] })
+    machinePlugins: () => ({ "claude-code": [{ pluginId: "review@team" }] })
   });
   const open = (sealed) => openChannelPayload(sealed, deriveMachineChannelKey(machine, DESKTOP_ISSUER.publicKeyDerBase64, pairing.rendezvousId));
   await link.syncSettings();
@@ -353,12 +354,19 @@ test("a machine that waits for its owner's choice gets nothing of this computer'
   assert.deepEqual(before.settings.agentEnvironment, []);
   assert.deepEqual(before.maintenance, { server });
   assert.equal(before.plugins, undefined);
-  waiting = false;
+  // Of the app's settings only the automatic-stop switch goes before the choice.
+  assert.deepEqual(JSON.parse(before.settings.settingsJson), { machineAutoStopEnabled: false });
+  sharing = { sharing: SHARE_EVERYTHING, chosenAt: "now" };
   await link.syncSettings();
   const after = await open(published[1].sealed);
   assert.equal(after.settings.agentEnvironment[0].value, "secret-token");
   assert.deepEqual(after.maintenance.gitIdentity, { name: "Lena", email: "lena@example.com" });
-  assert.deepEqual(after.plugins, { version: 1, plugins: [] });
+  assert.deepEqual(after.plugins, { "claude-code": [{ pluginId: "review@team" }] });
+  assert.deepEqual(JSON.parse(after.settings.settingsJson).savedPrompts, [{ id: "p1" }]);
+  // Turned off, the machine is told to have none: it removes those it installed.
+  sharing = { sharing: { ...SHARE_EVERYTHING, plugins: false }, chosenAt: "later" };
+  await link.syncSettings();
+  assert.deepEqual((await open(published[2].sealed)).plugins, { "claude-code": [], "codex-cli": [] });
   link.close();
 });
 
@@ -505,7 +513,7 @@ test("every enrolled machine is met in its room on the server; one not set up wi
   try {
     await link.start();
     assert.equal(clients.length, 2, "each machine is met in its room on the server");
-    await assert.rejects(link.connectMachine(noServer), /not set up with your server/, "an enrollment that does not name the server has no room connection");
+    await assert.rejects(link.connectMachine(noServer), /not set up with the server/, "an enrollment that does not name the server has no room connection");
     assert.equal(clients.length, 2);
     assert.deepEqual(link.status().map((status) => [status.machineId, status.connected]), [["machine-0", false], ["machine-1", false]]);
   } finally { link.close(); }

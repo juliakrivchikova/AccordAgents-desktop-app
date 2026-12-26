@@ -16,12 +16,12 @@ const PHONE_INVITE_TTL_MS = 10 * 60_000;
  */
 export async function createPhoneInvite(desktopApp: DesktopApp, request: import("../../shared/types").CreatePhoneInviteRequest): Promise<import("../../shared/types").CreatePhoneInviteResult> {
   const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
-  if (!hub || !desktopApp.hubClient) throw new Error("Set up your server first (Your server, above): the phone connects through it.");
+  if (!hub || !desktopApp.hubClient) throw new Error("Set up the server first (Server, above): the phone connects through it.");
   const health = await desktopApp.hubClient.health();
   if (!Number.isSafeInteger(health.protocol) || health.protocol < HUB_PHONE_PROTOCOL_VERSION) {
-    throw new Error("Your server runs an older program. Update it from Settings → Your server, then pair the phone.");
+    throw new Error("The server runs an older program. Update it from Settings → Server, then pair the phone.");
   }
-  if (!desktopApp.hubOwnerConfirmed) throw new Error("Your server has not confirmed this computer yet. Try again in a moment.");
+  if (!desktopApp.hubOwnerConfirmed) throw new Error("The server has not confirmed this computer yet. Try again in a moment.");
   const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
   const token = randomBytes(32).toString("base64url");
   const issuedAt = new Date();

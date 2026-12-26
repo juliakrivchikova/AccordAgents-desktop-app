@@ -62,8 +62,8 @@ export async function machineInviteOwner(desktopApp: DesktopApp): Promise<{ clie
   const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
   const client = desktopApp.hubClient;
   if (!hub || !client) throw new Error(SET_UP_SERVER_FOR_MACHINES);
-  if (!hub.hubId || !hub.hubKey) throw new Error("This computer does not know the server's key yet. Update the server from Settings → Your server, then try again.");
-  if (!desktopApp.hubOwnerConfirmed) throw new Error("Your server has not confirmed this computer yet. Try again in a moment.");
+  if (!hub.hubId || !hub.hubKey) throw new Error("This computer does not know the server's key yet. Update the server from Settings → Server, then try again.");
+  if (!desktopApp.hubOwnerConfirmed) throw new Error("The server has not confirmed this computer yet. Try again in a moment.");
   const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
   return { client, hubId: hub.hubId, owner: { identity, hub: { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey }, ownerName: await ownerName() } };
 }
@@ -112,7 +112,7 @@ export async function putInvite(
   } catch (error) {
     runtimeOnServer.delete(key);
     if (error instanceof HubHttpError && error.status === 404) {
-      throw new Error("Your server runs an older program. Update it from Settings → Your server, then try again.");
+      throw new Error("The server runs an older program. Update it from Settings → Server, then try again.");
     }
     if (!known || !(error instanceof HubHttpError && error.status === 409)) throw error;
     await client.uploadBytes(runtime.bytes, runtime.offer.archive);

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { MachineFirstChoice } from "../../shared/machineSharing";
-import { runFirstChoiceSteps, waitsForChoice, type MachineFirstChoiceSteps } from "./machineFirstChoiceSteps";
+import { projectsToCopy, runFirstChoiceSteps, waitsForChoice, type MachineFirstChoiceSteps } from "./machineFirstChoiceSteps";
 import type {
   AwsSetupStep,
   AwsSetupStepId,
@@ -214,7 +214,7 @@ export class AwsWorkerSetupService {
           throw new Error("AWS cannot shrink an existing disk. Its current size has been kept.");
         }
       }
-      await emit("starting", "Looking for your AWS instance…");
+      await emit("starting", "Looking for the AWS instance…");
       // A setup that would have to install the program, and cannot, says so
       // before anything is created or anyone is asked to sign in.
       if (this.program?.ready) {
@@ -324,17 +324,20 @@ export class AwsWorkerSetupService {
     const firstChoice = joined.firstChoice;
     const onboarding = !environment.seen || Boolean(choice.given) || choice.asked ||
       Boolean(firstChoice && environment.machineId && await waitsForChoice(firstChoice, environment.machineId));
+    const projects = firstChoice && environment.machineId ? await projectsToCopy(firstChoice, environment.machineId, choice.given) : choice.given?.projects ?? [];
     const enabled = enabledCloudProviders((await this.settings.getPublicSettings()).providers);
     // The first setup of this desktop on the instance also signs the agents
     // in, each one skippable, as the setup over SSH does.
     const signIns = onboarding ? SIGN_IN_ORDER.filter((kind) => enabled.includes(kind)) : [];
     ui.setStep("instance", "done", `${prepared.actualSpec.instanceType} · ${prepared.actualSpec.rootVolumeSizeGb} GiB disk · ${prepared.handle.region}`);
+    // A setup of a machine that is there already starts with what is left.
+    const first = onboarding ? { state: "pending" as const } : { state: "current" as const, startedAt: this.now().toISOString() };
     ui.setSteps([
       ...(ui.steps() ?? []),
       ...(onboarding ? [{ id: "program" as const, state: "current" as const, startedAt: this.now().toISOString() }] : []),
       ...(onboarding && firstChoice ? [{ id: "sharing" as const, state: "pending" as const }] : []),
-      ...(onboarding && choice.given?.projects.length ? [{ id: "projects" as const, state: "pending" as const }] : []),
-      { id: "tools", state: onboarding ? "pending" : "current", ...(onboarding ? {} : { startedAt: this.now().toISOString() }) },
+      ...(firstChoice && projects.length ? [{ id: "projects" as const, ...first }] : []),
+      { id: "tools", ...(projects.length ? { state: "pending" as const } : first) },
       ...signIns.map((kind): AwsSetupStep => skippedBefore.has(SIGN_IN_STEP[kind])
         ? { id: SIGN_IN_STEP[kind], state: "skipped", detail: skippedBefore.get(SIGN_IN_STEP[kind]) }
         : { id: SIGN_IN_STEP[kind], state: "pending" })
@@ -364,32 +367,30 @@ export class AwsWorkerSetupService {
           // (agreement «единый механизм…», 2.7.5 (a)).
           : `The instance did not join the server in ${JOIN_WAIT_MS / 60_000} minutes, and nothing else reaches it. Delete the instance on this page, then set it up again.`);
       }
-      const message = environment.machineId ? "Connecting to your server…" : "The instance is installing the AccordAgents program and joining the server…";
+      const message = environment.machineId ? "Connecting to the server…" : "The instance is installing the AccordAgents program and joining the server…";
       if (message !== said) { said = message; await say(message); }
       await new Promise((resolve) => setTimeout(resolve, joined.pollMs ?? 3_000));
       environment = await joined.environment(instanceId);
     }
     const machineId = environment.machineId;
     if (onboarding) ui.setStep("program", "done", "Installed and connected.");
-    if (onboarding && firstChoice) {
+    if (firstChoice) {
       // What the machine gets is chosen at its first connection (mockup H1):
       // asked here, and the setup goes on with the answer.
-      if (choice.given) {
-        let said: Promise<unknown> = Promise.resolve();
-        await runFirstChoiceSteps(firstChoice, machineId, choice.given, (id, state, detail) => {
-          ui.setStep(id, state, detail);
-          if (state === "current" && detail) said = said.then(() => ui.emit("setting-up", detail)).catch(() => undefined);
-        });
-        await said;
-      } else if (await waitsForChoice(firstChoice, machineId)) {
+      if (!choice.given && await waitsForChoice(firstChoice, machineId)) {
         ui.setStep("sharing", "current", "Waiting for the choice of what the machine gets…");
         const operation = await ui.emit("needs-decision", "Choose what the machine gets from this computer.", { machineChoice: { machineId } });
         return { operation, status: await this.aws.status() };
-      } else {
-        ui.setSteps((ui.steps() ?? []).filter((step) => step.id !== "sharing" && step.id !== "projects"));
       }
+      if (!choice.given) ui.setSteps((ui.steps() ?? []).filter((step) => step.id !== "sharing"));
+      let said: Promise<unknown> = Promise.resolve();
+      await runFirstChoiceSteps(firstChoice, machineId, choice.given, projects, (id, state, detail) => {
+        ui.setStep(id, state, detail);
+        if (state === "current" && detail) said = said.then(() => ui.emit("setting-up", detail)).catch(() => undefined);
+      });
+      await said;
     }
-    if (onboarding) ui.setStep("tools", "current", "Setting up the tools the agents use…");
+    ui.setStep("tools", "current", "Setting up the tools the agents use…");
     await ui.emit("setting-up", "Setting up the tools the agents use…");
     // A machine given no environment variables has no keys to sign in with.
     const keys = (await firstChoice?.sharing(machineId))?.sharing.environment !== false;
@@ -476,7 +477,7 @@ function readyMessage(steps: AwsSetupStep[] | undefined): string {
     .map((kind) => PROVIDER_NAME[kind]);
   if (!notSignedIn.length) return "Ready.";
   const names = notSignedIn.length === 1 ? notSignedIn[0] : `${notSignedIn.slice(0, -1).join(", ")} and ${notSignedIn[notSignedIn.length - 1]}`;
-  return `Ready. ${names} ${notSignedIn.length === 1 ? "is" : "are"} not signed in; sign in from Setup on this page when you need ${notSignedIn.length === 1 ? "it" : "them"}.`;
+  return `Ready. ${names} ${notSignedIn.length === 1 ? "is" : "are"} not signed in; Setup on this page signs ${notSignedIn.length === 1 ? "it" : "them"} in later.`;
 }
 
 function mismatchMessage(prepared: PreparedAwsWorker): string {

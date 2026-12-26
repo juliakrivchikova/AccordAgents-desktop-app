@@ -5,7 +5,8 @@ import { assertRecoverableMachineEnrollment } from "../../../../shared/machineEn
 import { isDeepStrictEqual } from "node:util";
 import { sameHubUrl } from "../../../../shared/machineJoin";
 import type { SettingsModules } from "../modules";
-import { MACHINE_SHARING_ITEMS, SHARE_NOTHING, isMachineSharing, type MachineSharing, type MachineSharingState } from "../../../../shared/machineSharing";
+import type { StoredSettings } from "../types";
+import { SHARE_NOTHING, isMachineSharing, pickSharing, type MachineSharing, type MachineSharingState } from "../../../../shared/machineSharing";
 
 /** The machines added to this computer and what is installed on them. */
 export class MachineRegistry {
@@ -193,17 +194,34 @@ export class MachineRegistry {
     const found = stored.machineSharing?.[machineId];
     if (!found) return undefined;
     if (!isMachineSharing(found)) return { sharing: { ...SHARE_NOTHING } };
-    return { sharing: pickSharing(found), chosenAt: (found as { chosenAt?: string }).chosenAt ?? "" };
+    const { chosenAt, projectsToCopy } = found as { chosenAt?: string; projectsToCopy?: string[] };
+    return { sharing: pickSharing(found), chosenAt: chosenAt ?? "", ...(projectsToCopy?.length ? { projectsToCopy: [...projectsToCopy] } : {}) };
   }
 
-  /** Saves the choice for a machine that is still one of this computer's. */
-  async saveMachineSharing(machineId: string, sharing: MachineSharing): Promise<MachineSharingState> {
+  /** Saves the choice for a machine that is still one of this computer's.
+   *  `projectsToCopy` comes with the first choice; a later change of the
+   *  switches keeps what is still to be copied. */
+  async saveMachineSharing(machineId: string, sharing: MachineSharing, projectsToCopy?: readonly string[]): Promise<MachineSharingState> {
     const stored = await this.settings.settingsStore.readStored();
     if (!(stored.machines ?? []).some((machine) => machine.id === machineId)) throw new Error("Machine not found.");
     const chosen = pickSharing(sharing), chosenAt = new Date().toISOString();
-    stored.machineSharing = { ...stored.machineSharing, [machineId]: { ...chosen, chosenAt } };
+    const left = projectsToCopy ?? projectsLeft(stored.machineSharing?.[machineId]);
+    const entry = { ...chosen, chosenAt, ...(left.length ? { projectsToCopy: [...left] } : {}) };
+    stored.machineSharing = { ...stored.machineSharing, [machineId]: entry };
     await this.settings.settingsStore.writeStored(stored);
-    return { sharing: chosen, chosenAt };
+    return { sharing: chosen, chosenAt, ...(entry.projectsToCopy ? { projectsToCopy: entry.projectsToCopy } : {}) };
+  }
+
+  /** These chosen projects are on the machine, or wait for their first chat
+   *  there: a setup that goes on after a restart leaves them out. */
+  async settleProjectCopies(machineId: string, projects: readonly string[]): Promise<void> {
+    const stored = await this.settings.settingsStore.readStored();
+    const entry = stored.machineSharing?.[machineId];
+    const before = projectsLeft(entry), left = before.filter((project) => !projects.includes(project));
+    if (!entry || left.length === before.length) return;
+    const { projectsToCopy: _settled, ...choice } = entry as typeof entry & { projectsToCopy?: string[] };
+    stored.machineSharing = { ...stored.machineSharing, [machineId]: { ...choice, ...(left.length ? { projectsToCopy: left } : {}) } };
+    await this.settings.settingsStore.writeStored(stored);
   }
 
   async removeMachineInstall(machineId: string): Promise<void> {
@@ -214,8 +232,8 @@ export class MachineRegistry {
   }
 }
 
-function pickSharing(sharing: MachineSharing): MachineSharing {
-  return Object.fromEntries(MACHINE_SHARING_ITEMS.map((item) => [item, sharing[item] === true])) as MachineSharing;
+function projectsLeft(entry: NonNullable<StoredSettings["machineSharing"]>[string] | undefined): string[] {
+  return entry && "projectsToCopy" in entry ? entry.projectsToCopy ?? [] : [];
 }
 
 /** The record without one key; undefined once nothing is left in it. */

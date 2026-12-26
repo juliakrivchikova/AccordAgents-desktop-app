@@ -227,8 +227,8 @@ export class MachineAutoUpgradeService {
           this.waitingForServer.add(id);
           this.log("machines.auto-upgrade.waiting-server", { machineId: id, running, desktop: this.options.desktopVersion, server: server ?? null });
           this.options.onProgress(this.notice(id, "preflight", server === undefined
-            ? `Waiting for your server to answer before ${purpose}.`
-            : `Waiting for your server to update to ${this.options.desktopVersion} before ${purpose}.`));
+            ? `Waiting for the server to answer before ${purpose}.`
+            : `Waiting for the server to update to ${this.options.desktopVersion} before ${purpose}.`));
         }
         return;
       }

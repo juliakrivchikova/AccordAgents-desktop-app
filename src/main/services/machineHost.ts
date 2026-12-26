@@ -739,7 +739,7 @@ export class MachineHostService {
       instanceStartedAt: this.instanceStartedAt,
       ...(typeof this.instanceSequence === "number" ? { instanceSequence: this.instanceSequence } : {}),
       ...(unsent && unsent.queued > 0 && unsent.lastError
-        ? { unsentWarning: `${unsent.queued} change${unsent.queued === 1 ? "" : "s"} from this machine ha${unsent.queued === 1 ? "s" : "ve"} not reached your server yet: ${unsent.lastError}` }
+        ? { unsentWarning: `${unsent.queued} change${unsent.queued === 1 ? "" : "s"} from this machine ha${unsent.queued === 1 ? "s" : "ve"} not reached the server yet: ${unsent.lastError}` }
         : {}),
       ...(this.options.idleStopWarning?.() ? { idleStopWarning: this.options.idleStopWarning() } : {}),
       ...(typeof this.options.autoStopEnabled?.() === "boolean" ? { autoStopEnabled: this.options.autoStopEnabled() } : {}),

@@ -386,7 +386,7 @@ export class HubInstaller {
       const { nonce: _nonce, hostKeys: _hostKeys, ...where } = server;
       const record: HubServerRecord = { ...where, installedAt: this.now().toISOString(), installedVersion: version };
       await this.options.link({ url, hubId, ...(hubKey ? { hubKey } : {}), server: record });
-      this.progress("ready", "Your hub is ready.", { url, server: record });
+      this.progress("ready", "The server is ready.", { url, server: record });
       return this.withVersion(this.snapshot);
     } catch (error) {
       if (serviceMayBeStopped) {

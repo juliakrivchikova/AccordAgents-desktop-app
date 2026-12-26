@@ -1,6 +1,5 @@
 import { AwsInstanceProjectsService, AwsProjectAddCancelled } from "../../services/awsInstanceProjects";
 import { machineFirstChoiceFrom } from "./machineFilesIpc";
-import { newChatProjects } from "../../../shared/newChat";
 import { AwsInstanceDiskService } from "../../services/awsInstanceDisk";
 import { ipcMain } from "electron";
 import type {
@@ -10,6 +9,7 @@ import type {
 import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 import { isMachineInstallTerminalPhase } from "../../../shared/machineInstall";
 import { enabledCloudProviders, providersSignedInByKey } from "../../services/cloudRunDoctor";
+import { knownProjects } from "../machineFirstChoice";
 import { machineListResult } from "../machineRequests";
 import { DESKTOP_LINK_STARTUP_GRACE_MS } from "../usageSignals";
 import { sendToMainWindow } from "../windowState";
@@ -199,7 +199,7 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
       return record ? { machineId: record.machineId, projects: record.projects, ready: Boolean(record.installRoot) } : undefined;
     },
     listCopies: () => awsInstanceDisk.list("@mirrors"),
-    knownProjects: async () => newChatProjects(await desktopApp.storageService.listConversations(), undefined).projects,
+    knownProjects: () => knownProjects(desktopApp),
     copy: (machineId, localPath, signal, progress) => desktopApp.cloudRunPreparation.prepareProject(machineId, localPath, signal, progress, { checkCopy: true }),
     forget: async (machineId, localPaths) => {
       for (const localPath of localPaths) await desktopApp.cloudRunPreparation.forgetProject(machineId, localPath);

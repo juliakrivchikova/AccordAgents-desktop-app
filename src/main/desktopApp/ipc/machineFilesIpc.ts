@@ -4,7 +4,7 @@ import { isMachineFirstChoice, isMachineSharing } from "../../../shared/machineS
 import { AwsInstanceDiskService } from "../../services/awsInstanceDisk";
 import { AwsInstanceProjectsService } from "../../services/awsInstanceProjects";
 import { assertMachineId } from "../machineRequests";
-import { machineFirstChoiceSteps, machineSharingSources, saveMachineSharing } from "../machineFirstChoice";
+import { knownProjects, machineFirstChoiceSteps, machineSharingSources, saveMachineSharing } from "../machineFirstChoice";
 import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
 
@@ -35,7 +35,7 @@ export function registerMachineFilesIpc(desktopApp: DesktopApp): void {
       record: async () => ({ machineId, projects: await desktopApp.cloudRunPreparation.machineProjects(machineId),
         ready: Boolean(desktopApp.machineLinkService?.machineSupports(machineId, "project.copy")) }),
       listCopies: () => disk.list("@mirrors"),
-      knownProjects: async () => (await machineSharingSources(desktopApp)).projects,
+      knownProjects: () => knownProjects(desktopApp),
       copy: (target, localPath, signal, progress) => desktopApp.cloudRunPreparation.prepareProject(target, localPath, signal, progress, { checkCopy: true }),
       forget: async (target, localPaths) => { for (const localPath of localPaths) await desktopApp.cloudRunPreparation.forgetProject(target, localPath); },
       progress: (progress) => sendToMainWindow(desktopApp, "machines:project-progress", { ...progress, machineId })

@@ -39,7 +39,7 @@ export function setupItems(checks: CloudRunWorkerCheck[]): SetupItem[] {
     const ok = check.status === "pass";
     const tool = TOOLS[check.id];
     if (tool) { add({ key: check.id, label: tool.label, ok, required: check.status === "fail", detail: ok ? "Installed." : tool.missing, fix: !ok && check.fixable ? "install" : undefined }); continue; }
-    if (check.id === "git-identity") { add({ key: check.id, label: "Git identity", ok, required: check.status === "fail", detail: ok ? `Commits as ${check.detail ?? "your name"}.` : "Commits need a name and email.", fix: !ok && check.fixable ? "fix" : undefined }); continue; }
+    if (check.id === "git-identity") { add({ key: check.id, label: "Git identity", ok, required: check.status === "fail", detail: ok ? check.detail ? `Commits as ${check.detail}.` : "Set." : "Commits need a name and email.", fix: !ok && check.fixable ? "fix" : undefined }); continue; }
     if (check.id === "sudo") { add({ key: check.id, label: "Administrator rights", ok, required: check.status === "fail", detail: ok ? "The app can install what is missing." : "Without passwordless sudo the app cannot install what is missing." }); continue; }
     if (check.id === "userns") { add({ key: check.id, label: "Codex sandbox", ok, required: check.status === "fail", detail: ok ? "Allowed by the system." : "The system does not allow it: Codex cannot sandbox its commands.", fix: !ok && check.fixable ? "fix" : undefined }); continue; }
     if (check.id === "persistent-storage") { add({ key: check.id, label: "Session storage", ok, required: check.status === "fail", detail: ok ? "Kept on the disk; survives a restart." : "Sessions are on storage that does not survive a restart." }); continue; }

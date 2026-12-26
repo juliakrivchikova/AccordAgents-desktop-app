@@ -510,7 +510,7 @@ export class InstallRun {
         // Nothing is known of the runtime, only of this side: it is not
         // restarted, rolled back or given its previous stop key for that.
         // The key is handed over again later, which is harmless.
-        return await fail("needs-attention", "The machine runtime was started, but this computer could not see it connect: its own link to your server was down.", {
+        return await fail("needs-attention", "The machine runtime was started, but this computer could not see it connect: its own link to the server was down.", {
           kind: "new-runtime-installed-not-started",
           detail: "Nothing on the machine was undone. Retry once this computer is back online; the setup does not copy the runtime again.",
           activeVersion: bundle.version

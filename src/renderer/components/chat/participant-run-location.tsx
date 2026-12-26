@@ -116,7 +116,7 @@ export function ParticipantRunLocation(props: {
       {selectionError && <p role="alert" className="text-destructive text-xs">{selectionError}</p>}
       {props.locked && <p className="text-muted-foreground text-xs">{lockedReason}</p>}
       {moving && <p className="text-muted-foreground text-xs" role="status">{moving}</p>}
-      {props.cloudRun && preparing && <p className="text-muted-foreground text-xs" role="status">{progress.message} You can close this window.</p>}
+      {props.cloudRun && preparing && <p className="text-muted-foreground text-xs" role="status">{progress.message} This window can be closed.</p>}
       {props.cloudRun && preparing && progress.authUrl && <CloudProviderAuth authUrl={progress.authUrl} authCode={progress.authCode} authProvider={progress.authProvider} authRequestId={progress.authRequestId} />}
       {props.cloudRun && progress?.phase === "error" && <div className="text-xs"><p className="text-destructive" role="alert">{progress?.message}</p>
         <button type="button" className="gen-doctor-auth-link" disabled={preparing || props.disabled} onClick={() => prepare(props.cloudRun!)}>Retry Cloud setup</button></div>}

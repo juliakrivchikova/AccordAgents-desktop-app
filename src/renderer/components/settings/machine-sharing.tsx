@@ -23,6 +23,7 @@ export function sharingItemText(item: MachineSharingItem, sources: MachineSharin
     case "agentsMd": return sources.agentsMd ? "Codex’s instructions for every project." : "None on this computer.";
     case "skills": return sources.skills ? `${plural(sources.skills, "skill")} of Claude Code, Codex and Antigravity.` : "None on this computer.";
     case "rules": return sources.rules ? `${plural(sources.rules, "rule")} of Claude Code and Codex.` : "None on this computer.";
+    case "plugins": return sources.plugins === undefined ? "Plugins of Claude Code and Codex." : sources.plugins ? `${plural(sources.plugins, "plugin")} of Claude Code and Codex.` : "None on this computer.";
     case "environment": return sources.environment ? `${plural(sources.environment, "variable")} from Settings → Environment.` : "None in Settings → Environment.";
   }
 }
@@ -65,8 +66,8 @@ function useSharingSources(active: boolean): { sources?: MachineSharingSources; 
 /**
  * What a machine gets from this computer, chosen at its first connection
  * (mockup H1), the same for an AWS instance and a remote VM: its global
- * instructions, skills, rules and environment variables, and the projects
- * copied to it now. Members on the machine get only what is chosen.
+ * instructions, skills, rules, plugins and environment variables, and the
+ * projects copied to it now. Members on the machine get only what is chosen.
  */
 export function MachineChoiceDialog(props: {
   open: boolean; machineName: string; machineId: string | undefined; busy?: boolean; onCancel: () => void; onContinue: (choice: MachineFirstChoice) => void;

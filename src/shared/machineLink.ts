@@ -553,7 +553,7 @@ export interface CreateMachineInviteResult {
   expiresAt: string;
 }
 
-/** Remote → Add machine → On your AWS: a new instance that joins the User's
+/** Remote → Add machine → On AWS: a new instance that joins the User's
  *  server by itself (no key pair, no inbound port). */
 export interface CreateAwsMachineRequest {
   name: string;

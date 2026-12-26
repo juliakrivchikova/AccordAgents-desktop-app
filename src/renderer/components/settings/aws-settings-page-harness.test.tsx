@@ -55,7 +55,7 @@ export const PROJECTS: AwsInstanceProjects = {
   freeBytes: 3_700_000_000
 };
 
-export const SOURCES: MachineSharingSources = { claudeMd: true, agentsMd: false, skills: 12, rules: 3, environment: 2,
+export const SOURCES: MachineSharingSources = { claudeMd: true, agentsMd: false, skills: 12, rules: 3, plugins: 5, environment: 2,
   projects: [{ path: "/Users/me/IdeaProjects/landing", label: "landing" }, { path: "/Users/me/notes", label: "notes" }] };
 
 export const THIS_MAC: ThisMachineInfo = { model: "MacBook Pro", chip: "Apple M4 Pro", memoryBytes: 48 * 1024 ** 3, cores: 14, diskBytes: 994_662_584_320, canHostMachines: true };
@@ -334,7 +334,7 @@ export async function mount(options: {
     await act(async () => { t.mock.timers.tick(ms); });
     await settle();
   };
-  /** Machines → Add machine → On your AWS: the window that connects AWS. */
+  /** Machines → Add machine → On AWS: the window that connects AWS. */
   const openConnect = async (): Promise<void> => {
     await click(find("machines-add"));
     await click(find("machines-add-aws"));

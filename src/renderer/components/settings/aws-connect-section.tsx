@@ -7,7 +7,7 @@ import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
 
-/** Machines → Add machine → On your AWS: what connecting needs, the region,
+/** Machines → Add machine → On AWS: what connecting needs, the region,
  *  the setup command to run once with an AWS administrator account and the
  *  box for its result. With keys already saved (the instance was deleted) it
  *  only creates the instance. Once the setup runs, its own window takes over. */
@@ -37,8 +37,8 @@ export function AwsConnectDialog(props: { control: AwsWorkerControl; setupView: 
       busy={starting}
       onClose={onClose}
       description={props.hasCredentials
-        ? `The app creates a ${spec.instanceType} instance with a ${spec.rootVolumeSizeGb} GiB disk in your AWS account; you can change both later.`
-        : `The app creates a ${spec.instanceType} instance with a ${spec.rootVolumeSizeGb} GiB disk in your AWS account; you can change both later. ${ADMIN_COMMAND_TEXT}, then paste its result here.`}
+        ? `The app creates a ${spec.instanceType} instance with a ${spec.rootVolumeSizeGb} GiB disk in the AWS account; both can be changed later.`
+        : `The app creates a ${spec.instanceType} instance with a ${spec.rootVolumeSizeGb} GiB disk in the AWS account; both can be changed later. ${ADMIN_COMMAND_TEXT}, then paste its result here.`}
       actions={<>
         <Button type="button" variant="outline" size="sm" disabled={starting} onClick={onClose}>Cancel</Button>
         <Button type="button" size="sm" data-testid="aws-worker-connect-start" disabled={starting || !c.canStart}
@@ -62,7 +62,7 @@ export function AwsConnectDialog(props: { control: AwsWorkerControl; setupView: 
       )}
       {noServer ? (
         <div className="gen-row-error" role="note" data-testid="aws-connect-no-server">
-          Set up your server first (Settings → Your server): the program on the instance connects through it, so the setup stops before creating anything without it.
+          Set up the server first (Settings → Server): the program on the instance connects through it, so the setup stops before creating anything without it.
         </div>
       ) : null}
       {failed ? <div className="gen-row-error" role="alert">{failed}</div> : null}

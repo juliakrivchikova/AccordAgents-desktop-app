@@ -92,7 +92,7 @@ test("a machine is never given a runtime newer than her server's: it waits until
   await h.service.evaluate();
   assert.equal(h.upgrades.length, 0, "her server still runs the older program");
   assert.equal(h.service.hasWaiting(), true, "re-checked until it updates");
-  assert.match(h.progress[0].message, /Waiting for your server to update to 1\.10\.4-beta\.11 before updating its runtime/);
+  assert.match(h.progress[0].message, /Waiting for the server to update to 1\.10\.4-beta\.11 before updating its runtime/);
   await h.service.evaluate();
   assert.equal(h.progress.length, 1, "said once");
   // Her server cannot be asked: still waiting.
@@ -110,7 +110,7 @@ test("her server catching up while the machine is busy: the machine's own wait i
   let busy = true;
   const h = harness({ serverVersion: async () => server, activity: () => activity({ activeRunIds: busy ? ["run-1"] : [] }) });
   await h.service.evaluate();
-  assert.match(h.progress.at(-1)!.message, /Waiting for your server to update/);
+  assert.match(h.progress.at(-1)!.message, /Waiting for the server to update/);
   server = "1.10.4-beta.11";
   await h.service.evaluate();
   assert.match(h.progress.at(-1)!.message, /Waiting for Cloud run to finish its current work/, "now it waits for the machine, and says so");

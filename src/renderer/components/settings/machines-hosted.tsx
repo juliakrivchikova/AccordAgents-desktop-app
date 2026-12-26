@@ -53,7 +53,7 @@ export function HostedMachines(props: {
   if (!view) return props.error ? <Row title="Machines on this Mac" error={props.error} /> : <Row title={<AwsWaiting>Reading this Mac…</AwsWaiting>} />;
   if (view.host.otherAccount) {
     return <Row testId="machines-hosted-other-account" title="Prepared for another account"
-      desc="Another account of this Mac manages its machines. Create machine prepares this Mac for yours, with an administrator's password." />;
+      desc="Another account of this Mac manages its machines. Create machine prepares this Mac for machines of this account, with an administrator's password." />;
   }
   if (view.error && view.vms.length === 0) return <Row title="Machines on this Mac" error={view.error} />;
   if (view.vms.length === 0) return <HostedEmpty />;

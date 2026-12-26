@@ -318,7 +318,7 @@ test("a runtime this computer could not see connect, its own link to the server 
   assert.equal(h.calls.findIndex((call) => call.script.includes("--revert-power")), -1, "the previous key is not put back");
   assert.equal(h.calls.filter((call) => /systemctl.* start /.test(call.script)).length, 1, "the runtime is not started a second time");
   assert.equal(result.snapshot.phase, "needs-attention");
-  assert.match(result.snapshot.message, /could not see it connect: its own link to your server was down/);
+  assert.match(result.snapshot.message, /could not see it connect: its own link to the server was down/);
 });
 
 test("a runtime that the machine itself says is not running is handled as one that did not come back, even with this computer's link down", async () => {

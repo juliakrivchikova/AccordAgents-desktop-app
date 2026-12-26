@@ -183,7 +183,7 @@ export async function hubFeedReads(desktopApp: DesktopApp): Promise<Map<string, 
 }
 
 /**
- * Plain lines for Settings → Your server about this computer's link to it:
+ * Plain lines for Settings → Server about this computer's link to it:
  * what it wrote and has not got to the server yet, and why the last attempt
  * failed (the server keeps every failed attempt's reason, Д12).
  */
@@ -191,9 +191,9 @@ export async function hubLinkNotices(desktopApp: DesktopApp): Promise<string[]> 
   const status = await desktopApp.serverChatLink.status().catch(() => undefined);
   if (!status) return [];
   const lines: string[] = [];
-  if (!status.ready) lines.push("This computer is still moving its chats to your server; new messages wait for it.");
+  if (!status.ready) lines.push("This computer is still moving its chats to the server; new messages wait for it.");
   if (status.queued > 0 && (status.unreachableSince !== undefined || !status.ready)) {
-    lines.push(`${status.queued} change${status.queued === 1 ? "" : "s"} from this computer ${status.queued === 1 ? "is" : "are"} waiting to reach your server.`);
+    lines.push(`${status.queued} change${status.queued === 1 ? "" : "s"} from this computer ${status.queued === 1 ? "is" : "are"} waiting to reach the server.`);
   }
   if (status.lastError && status.unreachableSince !== undefined) lines.push(`Last attempt: ${status.lastError}`);
   return lines;

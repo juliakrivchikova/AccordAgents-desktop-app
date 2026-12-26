@@ -4,6 +4,7 @@ import type { ChatBackgroundTasksEvent, ReviewProgress } from "../../../shared/t
 import type { TunnelClient } from "../hubTunnelClient";
 import type { DeviceIdentityService } from "../deviceIdentity";
 import type { EnvironmentNameState, EnvironmentSaveResult } from "../../../shared/environmentSave";
+import type { MachineSharingState } from "../../../shared/machineSharing";
 import type { PluginMirrorSet } from "../../../shared/pluginMirror";
 import type { PendingMachineOperation } from "./machineOperations";
 
@@ -39,12 +40,10 @@ export interface MachineLinkOptions {
   agentSetupBodiesMissing?: (blobHashes: string[]) => Promise<void>;
   /** Where this desktop's projects live on a machine (by this desktop's path). */
   machineProjects?: (machineId: string) => Promise<Record<string, string>>;
-  /** Whether the machine's owner gave its members this computer's
-   *  environment variables (shared/machineSharing.ts); unset is yes. */
-  machineGetsEnvironment?: (machineId: string) => Promise<boolean>;
-  /** The machine waits for its owner's choice of what it gets: until then
-   *  it gets nothing of this computer's setup (mockup H1). Unset is no. */
-  machineAwaitsChoice?: (machineId: string) => Promise<boolean>;
+  /** What the machine's owner chose it gets from this computer, or that it
+   *  waits for the choice and gets nothing until then
+   *  (shared/machineSharing.ts); undefined is everything. */
+  machineSharing?: (machineId: string) => Promise<MachineSharingState | undefined>;
   /** The plugins this desktop's CLIs have, for its machines to have too
    *  (shared/pluginMirror.ts); undefined until they were read. */
   machinePlugins?: () => PluginMirrorSet | undefined;

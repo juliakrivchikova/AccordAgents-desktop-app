@@ -102,7 +102,7 @@ export class CloudRunPreparationService {
   async prepareProject(machineId: string, localPath: string, signal?: AbortSignal, progress?: (message: string) => void,
     options: { checkCopy?: boolean } = {}): Promise<void> {
     signal?.throwIfAborted();
-    progress?.("Preparing the project on your cloud machine…");
+    progress?.("Preparing the project on the cloud machine…");
     let started = false;
     const task = this.inProjectQueue(machineId, async () => {
       started = true;

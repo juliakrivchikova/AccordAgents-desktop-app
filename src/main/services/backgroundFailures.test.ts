@@ -75,7 +75,7 @@ test("network trouble is never counted: no connection, no answer, a server that 
   assert.equal(isNetworkFailure(new HubHttpError(500, "The hub answered 500.")), false);
   // A server that answered but is not hers (or no longer proves it is) is a
   // lasting fault, not a lost connection.
-  assert.equal(isNetworkFailure(new HubIdentityError("The server at x is not your server any more.")), false);
+  assert.equal(isNetworkFailure(new HubIdentityError("The server at x is no longer the one this computer was set up with.")), false);
   assert.equal(isNetworkFailure(sqliteFailure()), false);
   assert.equal(isNetworkFailure("database is locked"), false);
   failures.failed("server-ops-send", new HubHttpError(500, "The hub answered 500."));

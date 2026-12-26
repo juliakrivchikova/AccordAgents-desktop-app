@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { AwsDialog } from "./aws-dialog";
 
-/** Machines → Remote → Add machine: where the new machine runs. On your AWS
+/** Machines → Remote → Add machine: where the new machine runs. On AWS
  *  is the AWS setup; Remote VM gives a link for whoever creates it. */
 export function AddMachineDialog(props: {
   open: boolean;
@@ -27,7 +27,7 @@ export function AddMachineDialog(props: {
     >
       <div className="flex flex-col rounded-ui-8 border border-ui-border">
         <MachineOption
-          title="On your AWS"
+          title="On AWS"
           desc={props.awsInstance === "ready" ? "An AWS instance is already set up. It is in Remote."
             : props.awsInstance === "setting-up" ? "The AWS instance is being set up. Its progress is in Remote."
             : props.awsInstance === "checking" ? props.awsError ?? <Delayed>Checking for an AWS instance…</Delayed>

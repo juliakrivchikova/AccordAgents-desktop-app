@@ -74,7 +74,7 @@ export class CloudRunClaudeAuth {
           opened = true;
           login.state = url.searchParams.get("state") ?? undefined;
           published = Promise.resolve().then(() => progress({ stage: "claude-auth",
-            message: "Sign in to Claude in your browser, then paste the code here if prompted.",
+            message: "Sign in to Claude in the browser, then paste the code here if prompted.",
             authProvider: "claude-code", authUrl: url.href, authRequestId: id })).then(() => {
               // Do not open an authorization page before its interaction is saved and visible.
               if (!login.abort.signal.aborted) { try { this.openExternal?.(url.href); } catch { /* UI can retry opening. */ } }

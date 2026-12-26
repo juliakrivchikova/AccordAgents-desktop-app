@@ -223,7 +223,7 @@ test("Settings is told whether the hub answers now, what this desktop's link say
   assert.equal(state.status, "ready");
   assert.equal(state.reachable, false);
   // The link's own lines, and only with a server.
-  const lines = ["2 changes from this computer are waiting to reach your server."];
+  const lines = ["2 changes from this computer are waiting to reach the server."];
   (none.installer as unknown as { options: Record<string, unknown> }).options.notices = async () => lines;
   assert.equal((await none.installer.state()).notices, undefined, "nothing is said before a server is set up");
   (down.installer as unknown as { options: Record<string, unknown> }).options.notices = async () => lines;

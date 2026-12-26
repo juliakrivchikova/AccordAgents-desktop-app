@@ -139,7 +139,7 @@ export function DevicePairingSection(props: {
           <div className="gen-row-title">Mobile control</div>
           <div className="gen-row-desc" data-testid="device-pairing-desc">
             {serverReady === false
-              ? "Set up your server first (Your server, above): the phone connects through it."
+              ? "Set up the server first (Server, above): the phone connects through it."
               : "Scan the code with your phone to control this app from it. The pairing covers the whole app, not a single chat."}
           </div>
         </div>
