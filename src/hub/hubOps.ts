@@ -3,8 +3,9 @@ import type {
   HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactsResponse, HubChatPage, HubCard, HubChatsResponse, HubFeedResponse,
   HubOpsResponse, HubTurn
 } from "../shared/hubOps";
-import type { ChatMessage } from "../shared/types";
+import type { ChatMessage, Conversation } from "../shared/types";
 import type { HubOpApplied } from "./hubOps/types";
+import type { TaskCardsChange } from "./hubOps/serverCards";
 import type { ServerChatStart } from "./hubOps/serverChats";
 import { HubArtifacts } from "./hubArtifacts";
 import type { StorageService } from "../main/services/storage";
@@ -69,6 +70,27 @@ export class HubOps {
   /** A chat a main session starts, made by the server (ServerChats.start). */
   startServerChat(device: HubDevice, asked: ServerChatStart): Promise<{ seq: number } | { refused: string }> {
     return this.modules.operations.startServerChat(device, asked);
+  }
+
+  /** Cards that block a task, raised or closed with the task's own change
+   *  (ServerCards.change). */
+  changeTaskCards(conversationId: string, change: TaskCardsChange): Promise<{ seq?: number } | { refused: string }> {
+    return this.modules.operations.changeTaskCards(conversationId, change);
+  }
+
+  /** The server's copy of a chat; none when it has none. */
+  chat(conversationId: string): Promise<Conversation | undefined> {
+    return this.modules.chatCache.load(conversationId);
+  }
+
+  /** A card the server raised, by its id. */
+  taskCard(cardId: string): Promise<HubCard | undefined> {
+    return this.modules.serverCards.card(cardId);
+  }
+
+  /** The cards the server raised that still wait (in one chat, or all). */
+  openTaskCards(conversationId?: string): Promise<HubCard[]> {
+    return this.modules.serverCards.openCards(conversationId);
   }
 
   /** Cards not settled yet. */

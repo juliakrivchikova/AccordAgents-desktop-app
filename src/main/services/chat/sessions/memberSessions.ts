@@ -5,7 +5,7 @@ import type { ChatParticipant, ChatParticipantSession, ChatSkillMention, Convers
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
-import { questionToolInstruction, type QuestionAsker } from "../../../../shared/userQuestions";
+import { APP_ASK_USER_TOOL, questionToolInstruction, type QuestionAsker } from "../../../../shared/userQuestions";
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL } from "../../appMcp";
 import type { MemoryServerAccess, OwnCliMemoryPlaces } from "../../memoryTools";
@@ -95,7 +95,8 @@ const MEMBER_MEMORY_INSTRUCTIONS = [
  *  ships (the User, 2026-11-27). Its own section since 2026-12-04. */
 const MEMBER_TASK_BOARD_INSTRUCTIONS = [
   "Task board:",
-  "- Where your work stands goes on the board, not into memory: keep your task (`app_tasks_list`) current, its column, notes (where it stands) and links, with `app_tasks_update`; work of yours with a result to follow (a change, a fix, an investigation with a report) that is not on the board yet becomes a task with `app_tasks_create` (assignee `self`; with `checklist` when User or a skill names what must be done before it is done); a question, a lookup or a one-off check gets none. You move it yourself; In progress only while you work on it. Tick each item of its checklist with `app_tasks_update` as you do it: a task with an item open never goes to a done column. When you merge or release work, say so on the tasks it ships (merged or released, with the version), lasting knowledge kept as an article. For work of more than a few steps keep your plan of steps on it with `app_tasks_plan`, unless you have a plan or todo tool of your own (such as TodoWrite, TaskCreate, update_plan or update_steps; Codex and Grok Build always do), whose list the board shows by itself."
+  "- Where your work stands goes on the board, not into memory: keep your task (`app_tasks_list`) current, its column, notes (where it stands) and links, with `app_tasks_update`; work of yours with a result to follow (a change, a fix, an investigation with a report) that is not on the board yet becomes a task with `app_tasks_create` (assignee `self`; with `checklist` when User or a skill names what must be done before it is done); a question, a lookup or a one-off check gets none. You move it yourself; In progress only while you work on it. Tick each item of its checklist with `app_tasks_update` as you do it: a task with an item open never goes to a done column. When you merge or release work, say so on the tasks it ships (merged or released, with the version), lasting knowledge kept as an article. For work of more than a few steps keep your plan of steps on it with `app_tasks_plan`, unless you have a plan or todo tool of your own (such as TodoWrite, TaskCreate, update_plan or update_steps; Codex and Grok Build always do), whose list the board shows by itself.",
+  "- A Blocked column holds only tasks that wait for an answer, each with its card. When yours cannot go on without a decision or a step of User, block it with `app_tasks_block`: each question its own card, all in one call, not repeated as text; do what does not depend on the answers, then end your turn: each answer starts you, the last puts the task back to work. Never block it for what you can decide or find out yourself, nor while you wait for another member or a check."
 ] as const;
 
 /** When members alert the User outside the app (shared/urgentAlerts.ts):
@@ -326,7 +327,8 @@ export class MemberSessions {
       ...(mainSessionHandle
         ? mainSessionMemberRules(mainSessionHandle, questionToolInstruction(asker))
         : [
-            `- When goals, requirements, preferences, acceptance criteria or User's intent are unclear, or User must decide something before you can continue, ${questionToolInstruction(asker)} Do not ask another participant for what only User can answer.`
+            `- When goals, requirements, preferences, acceptance criteria or User's intent are unclear, or User must decide something before you can continue, ${questionToolInstruction(asker)} Do not ask another participant for what only User can answer. When the question holds up a task on the board, block the task instead (see Task board).`,
+            `- What you suggest beyond what User asked (a next step, a fix of what you found) goes on a card she accepts with one press, \`${APP_ASK_USER_TOOL}\` with \`proposal\`, not at the end of your text; never what she already asked for, nor one she passed over.`
           ]),
       // A member on a cloud machine: its files are not on User's computer, and
       // the app shows a path it writes as plain text that does not open

@@ -4,10 +4,12 @@ import { Button } from "@/components/ui/button";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
 import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
 import { chatUserQuestionSet, detachedQuestionLine } from "../../../shared/userQuestions";
-import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, ChatUserQuestionSet, CliProviderHost } from "../../../shared/types";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, ChatUserQuestionAnswers, ChatUserQuestionSet, CliProviderHost } from "../../../shared/types";
+import { taskBlockOf } from "../../../shared/taskCards";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { ChatAppToolApprovalList } from "../chat/chat-app-tool-approvals";
 import type { ChatChoiceResponse } from "../chat/chat-message-item";
+import { ChatProposalBlock } from "../chat/chat-proposal-block";
 import { ChatQuestionBlock, EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "../chat/chat-user-question-card";
 import { useSessionsViewText } from "../chat/chat-sessions-links";
 import { chatMessageCards } from "../chat/chat-server-card";
@@ -36,8 +38,8 @@ export interface TaskWaitCardsProps {
 
 /** What the assignee waits on her for, inside the task's one amber box
  *  (mockup v5, 02): each card as its question and its answers, no frame of
- *  its own, a hairline between cards; Submit, Cancel and Open in chat in one
- *  row. Answered through the same calls as the chat's cards. */
+ *  its own, a hairline between cards; its buttons in one row, the main one
+ *  at the right end (the User, 2026-12-26). Answered through the same calls as the chat's cards. */
 export const TaskWaitCards = (props: TaskWaitCardsProps): JSX.Element => (
   <div className="task-cards" data-card-copy data-testid="task-cards">
     {props.cards.map((card) => (
@@ -91,17 +93,19 @@ const OpenInChat = (props: { onOpen: () => void }): JSX.Element => (
   <Button type="button" variant="outline" size="sm" className="bg-transparent" data-testid="task-card-open-in-chat" onClick={props.onOpen}>Open in chat</Button>
 );
 
-/** Submit (primary once there is something to send), Cancel, Open in chat. */
-const TaskCardActions = (props: { canSubmit: boolean; submitting: boolean; onSubmit: () => void; onCancel: () => void; open: ReactNode }): JSX.Element => (
+/** Open in chat, Cancel (none on a card that blocks its task), and Submit,
+ *  primary once there is something to send. */
+const TaskCardActions = (props: { canSubmit: boolean; submitting: boolean; onSubmit: () => void; onCancel?: () => void; open: ReactNode }): JSX.Element => (
   <div className="task-card-actions">
-    <Button type="button" size="sm" variant={props.canSubmit ? "default" : "outline"} className={props.canSubmit ? undefined : "bg-transparent"} disabled={!props.canSubmit} onClick={props.onSubmit}>Submit</Button>
-    <Button type="button" size="sm" variant="ghost" disabled={props.submitting} onClick={props.onCancel}>Cancel</Button>
     {props.open}
+    {props.onCancel && <Button type="button" size="sm" variant="ghost" disabled={props.submitting} onClick={props.onCancel}>Cancel</Button>}
+    <Button type="button" size="sm" variant={props.canSubmit ? "default" : "outline"} className={props.canSubmit ? undefined : "bg-transparent"} disabled={!props.canSubmit} onClick={props.onSubmit}>Submit</Button>
   </div>
 );
 
-/** A CLI's own question (AskUserQuestion, request_user_input...): its
- *  questions, a chip over each only when there are several. */
+/** A question (a card that blocks the task, a CLI's own AskUserQuestion,
+ *  request_user_input...): its questions, a chip over each only when there
+ *  are several; or a proposal with its buttons. */
 const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuestionSet; submitting: boolean; onRespond: ApprovalRespond; open: ReactNode }): JSX.Element => {
   const { approval, set } = props;
   const appText = useSessionsViewText();
@@ -119,10 +123,17 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
   const canSubmit = !props.submitting && Object.keys(answers).length > 0;
   const refusal = approval.cardRefusals?.at(-1);
   const several = set.questions.length > 1;
-  return (
+  const answer = (given: ChatUserQuestionAnswers): void => { void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given); };
+  const notes = (
     <>
       {approval.questionDetachedAt && <p className="task-card-note" data-testid="task-card-detached">{detachedQuestionLine(set)}</p>}
       {refusal && <p className="task-card-note is-refused">Your earlier answer was not applied: {appText(refusal.reason)}</p>}
+    </>
+  );
+  if (set.proposal) return <>{notes}<ChatProposalBlock set={set} submitting={props.submitting} onAnswer={answer} /></>;
+  return (
+    <>
+      {notes}
       {set.questions.map((question) => (
         <ChatQuestionBlock
           key={question.id}
@@ -137,8 +148,8 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
       <TaskCardActions
         canSubmit={canSubmit}
         submitting={props.submitting}
-        onSubmit={() => { if (canSubmit) void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, answers); }}
-        onCancel={() => { if (!props.submitting) void props.onRespond(approval.id, false); }}
+        onSubmit={() => { if (canSubmit) answer(answers); }}
+        onCancel={taskBlockOf(approval) ? undefined : () => { if (!props.submitting) void props.onRespond(approval.id, false); }}
         open={props.open}
       />
     </>
@@ -183,15 +194,15 @@ const TaskMentions = (props: { message: ChatMessage; participants: ChatParticipa
     <>
       <p className="task-card-question">{names ? `Asks to bring in ${names}.` : "Asks whether to bring in the members it mentioned."}</p>
       <div className="task-card-actions">
+        {props.open}
         {mentions && ids.length > 0 && (
           <>
+            <Button type="button" size="sm" variant="ghost" onClick={() => mentions.reject(props.message.id, ids)}>Reject</Button>
             <Button type="button" size="sm" onClick={() => mentions.approve(props.message.id, ids, continueRequester)}>
               {appText(continueRequester ? `Ask ${target}, then return to ${author}` : `Ask ${target}`)}
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => mentions.reject(props.message.id, ids)}>Reject</Button>
           </>
         )}
-        {props.open}
       </div>
     </>
   );

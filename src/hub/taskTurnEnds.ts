@@ -3,6 +3,7 @@ import {
 } from "../main/services/chat/constants";
 import { INTERRUPTED_REPLY_TEXT } from "../main/services/chat/runs/interruptions";
 import type { ChatMessage, ChatParticipantRequestItem } from "../shared/types";
+import { goesOnFrom, taskCardNoticeOf, turnSourceIds, type TaskCardAnswered, type TaskCardNotice } from "../shared/taskCards";
 import { isTakenBackReply } from "../shared/waitingMessages";
 
 /** A member's turn that ended without its member being able to move its task
@@ -18,7 +19,14 @@ export interface TaskTurnEnd {
   to: "paused" | "blocked";
   /** Why, on its card and in its history. */
   note: string;
+  /** The turn's run, for the cards raised in it. */
+  runId?: string;
+  /** The answer that started the turn (taskCards), with those it took besides
+   *  (`earlier`): sent again with Continue. */
+  answer?: TaskAnswerNotice;
 }
+
+export type TaskAnswerNotice = Extract<TaskCardNotice, { kind: "answer" }>;
 
 /** Statuses of an item whose member had not finished with it. */
 const OPEN: ReadonlySet<ChatParticipantRequestItem["status"]> = new Set(["pending_approval", "running"]);
@@ -40,20 +48,21 @@ type TurnMessage = Pick<ChatMessage, "id" | "role" | "participantId" | "status" 
  * The turns a change of a message ended, and where their tasks go: a
  * request's item that went from open to interrupted or failed (the request
  * message), and a member's reply that went from running to an error that is
- * not a request's (the User's own message to it, its follow-up). A member
+ * not a request's (the User's own message to it, its follow-up, an answer to
+ * a card that blocks its task, whichever request that task is). A member
  * with another turn still running in the chat (`messages`) works on: none of
  * its ends count. A request withdrawn, cut for a message delivered now (its
  * member goes on), or ended by the chat's archive (followChats moves those
  * tasks) is none of these.
  */
 export function taskTurnEnds(previous: TurnMessage | undefined, message: TurnMessage, messages?: readonly TurnMessage[]): TaskTurnEnd[] {
-  const ends = [...requestEnds(previous, message), ...replyEnds(previous, message)];
+  const ends = [...requestEnds(previous, message, messages), ...replyEnds(previous, message, messages)];
   if (!messages) return ends;
   return ends.filter((end) => !messages.some((other) =>
     other.id !== message.id && other.role === "participant" && other.participantId === end.participantId && other.status === "pending"));
 }
 
-function requestEnds(previous: TurnMessage | undefined, message: TurnMessage): TaskTurnEnd[] {
+function requestEnds(previous: TurnMessage | undefined, message: TurnMessage, messages: readonly TurnMessage[] = []): TaskTurnEnd[] {
   const items = message.metadata?.participantRequest?.items ?? [];
   const before = new Map((previous?.metadata?.participantRequest?.items ?? []).map((item) => [item.targetParticipantId, item]));
   const ends: TaskTurnEnd[] = [];
@@ -62,6 +71,9 @@ function requestEnds(previous: TurnMessage | undefined, message: TurnMessage): T
     if (!was || !OPEN.has(was.status) || (item.status !== "interrupted" && item.status !== "failed")) continue;
     // A request given without a task counts once its member's turn on it ran.
     if (!item.taskId && (was.status !== "running" || !item.replyMessageId)) continue;
+    // It failed in the turn an answer to a card started: that reply's own end says so, with the answer.
+    const reply = item.replyMessageId ? messages.find((other) => other.id === item.replyMessageId) : undefined;
+    if (reply && replyEnd(reply) && answersTaken(reply, messages).some((answer) => !item.taskId || answer.taskId === item.taskId)) continue;
     // A failed item holds its reply's whole text: why it failed is at its end.
     const end = item.status === "interrupted" ? interruption(item.error) : failure(item.error?.slice(-REPLY_ERROR_TAIL_CHARS));
     if (end) ends.push({ ...(item.taskId ? { taskId: item.taskId } : {}), participantId: item.targetParticipantId, ...end });
@@ -70,23 +82,58 @@ function requestEnds(previous: TurnMessage | undefined, message: TurnMessage): T
 }
 
 /** A member's reply that ended its turn with an error, not answering a
- *  request (whose item says how it ended, requestEnds). */
-function replyEnds(previous: TurnMessage | undefined, message: TurnMessage): TaskTurnEnd[] {
-  if (message.role !== "participant" || !message.participantId || previous?.status !== "pending" || message.status !== "error") return [];
+ *  request (whose item says how it ended, requestEnds); one started by
+ *  answers to cards is on those cards' tasks, whatever it answers. */
+function replyEnds(previous: TurnMessage | undefined, message: TurnMessage, messages: readonly TurnMessage[] = []): TaskTurnEnd[] {
+  if (previous?.status !== "pending") return [];
+  const end = replyEnd(message);
+  if (!end) return [];
+  const answers = answersTaken(message, messages);
+  if (answers.length) return answers.map((answer) => ({ ...end, taskId: answer.taskId, answer }));
+  const mark = message.metadata?.requestAnswer;
+  if (!mark || mark.state === "follow-up") return [end];
+  // Its request's item ended before this turn (it failed, and Continue started
+  // the member again): no item will say how the turn ended.
+  const item = messages.find((other) => other.id === mark.requestMessageId)?.metadata?.participantRequest?.items.find((entry) => entry.targetParticipantId === message.participantId);
+  return item?.taskId && !OPEN.has(item.status) ? [{ ...end, taskId: item.taskId }] : [];
+}
+
+/** How a member's reply that failed or was stopped ended its turn; none if it did not end it. */
+function replyEnd(message: TurnMessage): TaskTurnEnd | undefined {
+  if (message.role !== "participant" || !message.participantId || message.status !== "error") return undefined;
   const metadata = message.metadata ?? {};
-  if (metadata.requestAnswer && metadata.requestAnswer.state !== "follow-up") return [];
   // Its turn goes on (in a message's reply, or after its own compaction), or
   // its machine never confirmed the Stop: it may still work. A message the
   // User took back before its turn began stopped nothing: the member works on.
-  if (metadata.turnContinues || metadata.terminalReason === "stop-unconfirmed" || isTakenBackReply(message)) return [];
-  if (metadata.selfCompaction && metadata.runId && metadata.terminalReason !== "user-stopped") return [];
+  if (metadata.turnContinues || metadata.terminalReason === "stop-unconfirmed" || isTakenBackReply(message)) return undefined;
+  if (metadata.selfCompaction && metadata.runId && metadata.terminalReason !== "user-stopped") return undefined;
   const text = message.content ?? "";
   // Ended by the chat's archive (followChats moves those tasks).
-  if (ARCHIVED_STOP.test(text)) return [];
+  if (ARCHIVED_STOP.test(text)) return undefined;
   const end: Pick<TaskTurnEnd, "to" | "note"> = metadata.staleRunRecovery || text.trim() === INTERRUPTED_REPLY_TEXT
     ? { to: "blocked", note: "Interrupted" }
     : metadata.terminalReason === "user-stopped" ? { to: "paused", note: "Stopped by you" } : failure(text.slice(-REPLY_ERROR_TAIL_CHARS));
-  return [{ participantId: message.participantId, ...end }];
+  return { participantId: message.participantId, ...end, ...(metadata.runId ? { runId: metadata.runId } : {}) };
+}
+
+/** The answers to cards a member's turn started with or took, one for each
+ *  task: the last, with the others of that task before it. */
+function answersTaken(reply: TurnMessage, messages: readonly TurnMessage[]): TaskAnswerNotice[] {
+  const byTask = new Map<string, TaskAnswerNotice>();
+  for (const id of new Set(turnSourceIds(reply))) {
+    let message = messages.find((other) => other.id === id);
+    for (let hops = 0, from = message && goesOnFrom(message); from && hops < 8; hops += 1, from = message && goesOnFrom(message)) message = messages.find((other) => other.id === from);
+    const notice = message && taskCardNoticeOf(message);
+    if (notice?.kind !== "answer" || notice.participantId !== reply.participantId) continue;
+    const before = byTask.get(notice.taskId);
+    byTask.set(notice.taskId, before ? { ...notice, earlier: [...answersOf(before), ...(notice.earlier ?? [])] } : notice);
+  }
+  return [...byTask.values()];
+}
+
+/** Every answer such a notice carries (Continue after a failure is none itself). */
+export function answersOf(notice: TaskAnswerNotice): TaskCardAnswered[] {
+  return [...(notice.earlier ?? []), ...(notice.cardKind === "failure" ? [] : [notice.answered])];
 }
 
 function interruption(error: string | undefined): Pick<TaskTurnEnd, "to" | "note"> | undefined {

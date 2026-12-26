@@ -144,8 +144,8 @@ export function withMoves(joined: JoinedBoard, moves: ReadonlyMap<string, Pendin
     if (!move || (move.version !== undefined && task.version >= move.version)) return task;
     if (task.labels.columnKind === "done") doneTotals[task.column] = Math.max(0, (doneTotals[task.column] ?? 0) - 1);
     if (move.target.kind === "done") doneTotals[move.column] = (doneTotals[move.column] ?? 0) + 1;
-    const { columnNote: _note, ...rest } = task;
-    return { ...rest, column: move.column, columnAt: move.at, updatedAt: move.at, labels: { ...task.labels, column: move.target.name, columnKind: move.target.kind } };
+    const { columnNote: _note, cards, ...rest } = task;
+    return { ...rest, ...(cards && move.target.kind === "blocked" ? { cards } : {}), column: move.column, columnAt: move.at, updatedAt: move.at, labels: { ...task.labels, column: move.target.name, columnKind: move.target.kind } };
   });
   return { ...joined, tasks, doneTotals };
 }

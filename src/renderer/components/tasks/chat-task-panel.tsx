@@ -8,7 +8,7 @@ import { useFocusChatMessage } from "../content/markdown-text";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { IconButton } from "../primitives";
 import { ApprovalLinkContext } from "./task-card-links";
-import { taskCards, type TaskCard } from "./task-cards-data";
+import { taskCardMember, taskCards, type TaskCard } from "./task-cards-data";
 import { TaskView } from "./task-view";
 import { TaskWaitCards } from "./task-wait-cards";
 import { useTaskRecord } from "./use-tasks";
@@ -72,7 +72,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             rewrite={rewrite}
             reload={reload}
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
-            cards={cards.length > 0 ? <ChatTaskCards cards={cards} messageContext={props.messageContext} /> : undefined}
+            cards={cards.length > 0 ? <ChatTaskCards cards={cards} mainSessionId={mainId} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere && assigneeId !== mainId ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
             members={{
               liveOf: (participantId) => props.memberLive?.(participantId),
@@ -90,7 +90,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
 
 /** The assignee's cards that wait for the User, oldest first, answered
  *  through the chat's own handlers; Open in chat marks the chat's card. */
-const ChatTaskCards = (props: { cards: readonly TaskCard[]; messageContext: ChatPanelMessageContext }): JSX.Element => {
+const ChatTaskCards = (props: { cards: readonly TaskCard[]; mainSessionId: string | undefined; messageContext: ChatPanelMessageContext }): JSX.Element => {
   const focusMessage = useFocusChatMessage();
   const focusApproval = useContext(ApprovalLinkContext);
   const { messageContext: context } = props;
@@ -107,7 +107,7 @@ const ChatTaskCards = (props: { cards: readonly TaskCard[]; messageContext: Chat
       onRespondApproval={context.onRespondToAppToolApproval}
       onRespondChoice={(messageId, choiceId, response) => void context.onRespondToChoice(messageId, choiceId, response)}
       mentions={{ approve: context.onApproveMentions, reject: context.onRejectMentions }}
-      onOpenInChat={(card) => card.kind === "message" ? focusMessage(card.message.id) : focusApproval?.(card.approval.id)}
+      onOpenInChat={(card) => card.kind === "message" ? focusMessage(card.message.id) : focusApproval?.(card.approval.id, taskCardMember(card, props.mainSessionId))}
     />
   );
 };

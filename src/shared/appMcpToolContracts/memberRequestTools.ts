@@ -118,25 +118,47 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
     },
   },
   {
-    // For a member whose CLI has no question tool of its own in this run
+    // A proposal with buttons, for every member (the User, 2026-12-26); and
+    // questions for one whose CLI has no question tool of its own in this run
     // (Codex outside Plan mode, Antigravity on a Gemini API key, Claude Code
     // in a classic mode): the same question card the CLIs' own tools raise
     // (src/shared/userQuestions.ts; the User, 2026-12-01).
     name: APP_CHAT_ASK_USER_TOOL,
     policyOrder: 54,
     effect: "app-managed",
-    capability: "questions.ask",
     desktop: {
       "title": "Ask User Questions",
-      "description": "Ask User one to four questions when you must have her answer to go on and your CLI has no question tool of its own here. She gets them as one card in this chat and on her phone: each question with your options (one answer, or several with multiSelect), and her own words always allowed. The call returns at once: end your turn after it, and her answers come as your next message. Use your CLI's own question tool instead whenever it has one (Claude Code's AskUserQuestion, Codex's request_user_input in Plan mode, Grok's ask_user_question, Antigravity's ask_question).",
+      "description": "Put a card in front of User in this chat and on her phone. questions: one to four questions when you must have her answer to go on and your CLI has no question tool of its own here, each with your options (one answer, or several with multiSelect), her own words always allowed; use your CLI's own question tool instead whenever it has one (Claude Code's AskUserQuestion, Codex's request_user_input in Plan mode, Grok's ask_user_question, Antigravity's ask_question). proposal: something you suggest doing next, that User accepts with one press, whatever your CLI; not for what she already asked you to do, and one she passed over is not repeated. Give questions or proposal, not both. When a task of the board cannot go on without the answer, block it with app_tasks_block instead. The call returns at once: end your turn after it, and her answer comes as your next message.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["questions"],
         "properties": {
           "title": {
             "type": "string",
             "description": "Optional: a short heading above the questions."
+          },
+          "proposal": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "options"],
+            "properties": {
+              "text": { "type": "string", "description": "A few sentences that end with one question. A folded card shows only the question, so it names what it asks about (\"Publish the release notes now?\", not \"Do you approve?\")." },
+              "options": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "description": "Its buttons, usually one or two, the one you recommend first. A button that says no is marked declines: true; add one only when saying no needs an answer. Her own words are always offered besides.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label"],
+                  "properties": {
+                    "label": { "type": "string", "description": "The words on the button (1-5 words)." },
+                    "declines": { "type": "boolean", "description": "This button says no." }
+                  }
+                }
+              }
+            }
           },
           "questions": {
             "type": "array",

@@ -13,6 +13,7 @@ import { AppSelect, IconButton } from "../primitives";
 import { TaskChecklist } from "./task-checklist";
 import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
 import { TaskComments, TaskSubscribers } from "./task-comments";
+import { TaskAnsweredCards } from "./task-answered-cards";
 import { TaskMembers, type TaskMembersProps } from "./task-members";
 import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
 import { textChangedMeanwhile, type TaskRecordState } from "./use-tasks";
@@ -91,6 +92,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
           {props.cards}
         </section>
       )}
+      <TaskAnsweredCards cards={task.cards} />
       {/* Its background work stopped without finishing: what it was, as its CLI described it. */}
       {status.tone === "stopped" && (
         <section className="task-stoppedbox" data-testid="task-background-stopped">
@@ -102,7 +104,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       )}
       {!notStarted && assignee}
       {!notStarted && checklist}
-      {split && <TaskMembers members={task.members!} liveOf={props.members?.liveOf ?? noLive} kindOf={props.members?.kindOf ?? noKind} onOpenMember={props.members?.onOpenMember} />}
+      {split && <TaskMembers members={task.members!} cards={task.cards} liveOf={props.members?.liveOf ?? noLive} kindOf={props.members?.kindOf ?? noKind} onOpenMember={props.members?.onOpenMember} />}
       {!split && task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its description says what it is, under no
           heading (mockup v5, 06). Stored as its notes; the User renamed them

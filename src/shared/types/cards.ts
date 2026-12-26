@@ -126,6 +126,8 @@ export interface ChatToolPermissionRequest {
 export interface ChatUserQuestionOption {
   label: string;
   description?: string;
+  /** The button of a proposal that says no to it. */
+  declines?: true;
 }
 
 /** One question a member's CLI asks the User with its own question tool
@@ -153,6 +155,10 @@ export interface ChatUserQuestionSet {
   /** Claude Code's optional heading above the questions. */
   title?: string;
   questions: ChatUserQuestion[];
+  /** A proposal (the User, 2026-12-26): its only question is a few sentences
+   *  that end with one question, and its options are the card's buttons, the
+   *  first one recommended. */
+  proposal?: true;
 }
 
 /** Her answer to one question: the options she picked, in the card's
@@ -265,6 +271,29 @@ export interface ChatUserQuestionRequest {
   /** Who asked: the app's tool, or agy's own (its tool call, by id). */
   via: "app" | "antigravity";
   toolCallId?: string;
+  /** The task this card blocks: the User's server raised it, holds it and
+   *  takes its answer (src/shared/taskCards.ts). */
+  blocksTask?: ChatTaskBlock;
+}
+
+/** What a card that blocks a task says of it (app_tasks_block; the User,
+ *  2026-12-26). */
+export interface ChatTaskBlock {
+  taskId: string;
+  title: string;
+  /** The member whose work it holds: the answer goes to it and starts it
+   *  (the member that asked, or the one the main session asked for). */
+  participantId: string;
+  handle: string;
+  /** Cards raised together share it: the main session is woken once. */
+  batchId: string;
+  /** The run that raised it, when that member did itself. */
+  runId?: string;
+  /** The chat's newest message when it was raised: what the User writes
+   *  after it, not answering, folds the card (src/shared/awaitingItems.ts). */
+  afterMessageId?: string;
+  /** The app's own card, after that member's turn failed: why, and Continue. */
+  failure?: true;
 }
 
 export interface ChatSelfCompactionRequest {
@@ -362,6 +391,9 @@ export interface ChatAppToolApproval {
    *  instead (that message): declined, as the CLI's Esc declines it, and her
    *  message went to the member (the User, 2026-12-01). */
   declinedByMessageId?: string;
+  /** A card that blocked a task, closed without an answer: why, as its row
+   *  says it ("No longer needed"). */
+  taskCardClosed?: string;
   /** A question card whose member's CLI no longer waits for it (its turn
    *  stopped, crashed, ran out of time, or the app or machine restarted):
    *  it stays open, and her answer goes to the member as a message with the

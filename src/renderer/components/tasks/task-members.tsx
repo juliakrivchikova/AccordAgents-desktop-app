@@ -3,7 +3,7 @@ import { ArrowUpRightIcon, CaretRightIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
 import { taskMemberStatus } from "../../../shared/taskView";
-import type { TaskLive, TaskMember } from "../../../shared/tasks";
+import type { TaskLive, TaskMember, TaskSummary } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "../chat/chat-member-mark";
 import { IconButton } from "../primitives";
@@ -12,6 +12,8 @@ import { TaskPlanSteps, TaskSectionHead } from "./task-sections";
 
 export interface TaskMembersProps {
   members: readonly TaskMember[];
+  /** The task's cards: a member's say what its part waits for. */
+  cards?: TaskSummary["cards"];
   /** How each member is doing on the task now. */
   liveOf: (participantId: string) => TaskLive | undefined;
   /** Its provider, when its chat is known here. */
@@ -35,7 +37,7 @@ export const TaskMembers = (props: TaskMembersProps): JSX.Element => {
       <ul className="task-members">
         {props.members.map((member) => {
           const live = props.liveOf(member.participantId);
-          const status = taskMemberStatus(member, live, now);
+          const status = taskMemberStatus(member, live, now, props.cards);
           const plan = member.plan ?? [];
           const open = plan.length > 0 && (toggled.get(member.participantId) ?? live?.state === "running");
           const kind = props.kindOf(member.participantId);

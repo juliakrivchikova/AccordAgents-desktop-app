@@ -133,10 +133,12 @@ export interface ChatParticipantRequestBatch {
 export interface ChatRequestAnswer {
   requestMessageId: string;
   /** `interim`: its turn ended while requests it made answering this one
-   *  (`waitingOn`) will resume it; `final`: its answer; `ended`: its turn
+   *  (`waitingOn`), or answers to the cards that block its task
+   *  (`onTaskCards`), will resume it; `final`: its answer; `ended`: its turn
    *  ended without one; `follow-up`: written on its own after it answered. */
   state: "interim" | "final" | "ended" | "follow-up";
   waitingOn?: string[];
+  onTaskCards?: true;
   /** ended: a Stop, a failure, or cut short (a quit, a restart) with no
    *  turn to go on in after its own compaction. */
   reason?: "stopped" | "failed" | "interrupted";

@@ -177,7 +177,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
     <ChatMembersWaitingForUserContext.Provider value={held.members}><ChatQueueEditContext.Provider value={queueEditor}>
     <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
-    <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
+    <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={model.openChatCard}>
       <ArtifactsContext.Provider value={artifacts.context}><ChatAnsweredCardsProvider items={awaitingItems}>
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
@@ -241,6 +241,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             />
             <ChatAwaitingDockSlot
               items={awaitingItems}
+              messages={props.conversation.messages}
               conversationId={props.conversation.id}
               participants={participants}
               settings={props.settings}

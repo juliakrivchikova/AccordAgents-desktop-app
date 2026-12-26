@@ -16,6 +16,8 @@ test("a finished reply with nothing in it is drawn no row for", () => {
   // As the User's chats hold them (2026-11-22): only the app's own note.
   assert.equal(isEmptyFinishedReply(withMeta({ activityEvents: [event("status", "Running in the background: Adversarial review of the release")] })), true);
   assert.equal(isEmptyFinishedReply(withMeta({ turnContinues: true })), true);
+  // Woken by a notice, it thought and had nothing to say.
+  assert.equal(isEmptyFinishedReply(withMeta({ activityEvents: [event("tool", "Thought for 1s")] })), true);
 });
 
 test("a reply that shows anything, or has not finished, keeps its row", () => {

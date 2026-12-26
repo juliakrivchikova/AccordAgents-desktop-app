@@ -17,7 +17,7 @@ import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { sentence } from "../protocol/failures";
 import type { CardAnswer } from "../queue/card-answer";
-import { answerLabel, approves, askerOf, cardLabel, requesterOf, type Standing, startingOption, textOf } from "../view/cards";
+import { answerLabel, approves, askerOf, cardLabel, proposalOf, requesterOf, type Standing, startingOption, textOf } from "../view/cards";
 import { givenBy, picksOf } from "../view/picks";
 import { clockOf } from "../view/time";
 import { visible } from "../view/visible";
@@ -25,6 +25,7 @@ import { NoteButton } from "./picks";
 import { RequestBody } from "./request-body";
 import { useCardDraft, type ChangeDraft } from "./use-card-draft";
 import type { Requests } from "./use-requests";
+import { OWN_ANSWER } from "./words-sheet";
 
 interface RequestSheetProps {
   id: string;
@@ -116,6 +117,18 @@ interface AnswersProps {
 const Answers = ({ card, draft, names, onChange, onGive }: AnswersProps): JSX.Element => {
   const nav = useNav();
   const cancel = card.allowsCancel && <Button className="text-answer" onClick={(event) => onGive({ cancel: true }, event)}>Cancel</Button>;
+  const proposed = proposalOf(card)?.question;
+  if (proposed) {
+    const [first] = proposed.options;
+    return (
+      <>
+        {proposed.allowsOther && <Button variant="text" className="text-answer" onClick={() => nav.show({ name: "request-words", id: card.id })}>{OWN_ANSWER}</Button>}
+        {[...proposed.options].reverse().map((option) => (
+          <AnswerButton key={option.label} {...option} isFirst={option === first} onClick={(event) => onGive({ questionAnswers: { [proposed.id]: { selected: [option.label] } } }, event)} />
+        ))}
+      </>
+    );
+  }
   if (card.kind === "choice" || card.questions) {
     const given = givenBy(card, picksOf(card, draft));
     return (
@@ -135,17 +148,34 @@ const Answers = ({ card, draft, names, onChange, onGive }: AnswersProps): JSX.El
   return (
     <>
       {card.options.map(({ id, label, description }) => (
-        <Button key={id} variant={id === starting ? "primary" : "outline"} disabled={isWaitingForAddress(id)} onClick={(event) => choose(id, event)}
-          className={cn("text-answer whitespace-pre-wrap", (approves(card, id) || description) && "w-full", description && "flex-col gap-0.5")}>
-          {answerLabel(card, label, names)}
-          {description && <span className={cn("text-note", id !== starting && "text-ui-text-2")}>{visible(description)}</span>}
-        </Button>
+        <AnswerButton key={id} label={answerLabel(card, label, names)} description={description} isFirst={id === starting} isWide={approves(card, id)}
+          disabled={isWaitingForAddress(id)} onClick={(event) => choose(id, event)} />
       ))}
       {cancel}
       {card.options.length === 0 && !card.allowsCancel && <BackToChat isInChat />}
     </>
   );
 };
+
+interface AnswerButtonProps {
+  label: string;
+  /** Under it: what this answer does. */
+  description?: string;
+  /** The one suggested. */
+  isFirst: boolean;
+  /** Takes its own line, as one with a description does. */
+  isWide?: boolean;
+  disabled?: boolean;
+  onClick: (event: MouseEvent<HTMLElement>) => void;
+}
+
+const AnswerButton = ({ label, description, isFirst, isWide = false, disabled, onClick }: AnswerButtonProps): JSX.Element => (
+  <Button variant={isFirst ? "primary" : "outline"} disabled={disabled} onClick={onClick}
+    className={cn("text-answer whitespace-pre-wrap", (isWide || description) && "w-full", description && "flex-col gap-0.5")}>
+    {label}
+    {description && <span className={cn("text-note", !isFirst && "text-ui-text-2")}>{visible(description)}</span>}
+  </Button>
+);
 
 const GONE = "It was answered elsewhere, or is no longer asked.";
 

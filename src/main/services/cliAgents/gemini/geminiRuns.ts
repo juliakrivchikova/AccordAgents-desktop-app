@@ -395,7 +395,8 @@ export class GeminiRuns {
       }
       if (!content && !options.allowEmptyContent) {
         // A tool it could not ask about was denied: say so in agy's words.
-        throw new Error(geminiHeadlessDenial(result.stderr) ?? "Antigravity CLI completed without response content.");
+        const denial = geminiHeadlessDenial(result.stderr);
+        if (denial || !options.mayEndSilently) throw new Error(denial ?? "Antigravity CLI completed without response content.");
       }
       const sessionId = parsed.conversationId ?? options.sessionId;
       reportSessionId(options.onSessionId, sessionId);
@@ -417,7 +418,7 @@ export class GeminiRuns {
     } catch (error) {
       // Live output and the caller's deadline go on with the restarted run; dropping them left restarts silent in the chat UI.
       const again = keptOptions(options, ["persistSession", "extraReadableDirs", "memberSkillsDir", "agentMode", "permissions", "appMcp", "agentEnv",
-        "agentEnvKey", "onSessionId", "onOutput", "timeoutMs", "allowEmptyContent"]);
+        "agentEnvKey", "onSessionId", "onOutput", "timeoutMs", "allowEmptyContent", "mayEndSilently"]);
       const rerun = await rerunOneShot(run, error, again, (next) => this.runGeminiOneShot(next), {
         cli: "Antigravity", sessionLost: Boolean(options.sessionId) && (error instanceof CliGeminiResumeMissError || isGeminiResumeMissText(errorText(error)))
       });

@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
-  APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL,
+  APP_TASKS_BLOCK_TOOL, APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL,
   APP_TASKS_SUBSCRIBE_TOOL, APP_TASKS_UPDATE_TOOL
 } from "../../shared/appMcpToolContracts";
 import {
-  TASK_SUBSCRIBERS_MAX, taskFollowLabel, type HubTasksRequest, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
+  TASK_SUBSCRIBERS_MAX, taskFollowLabel, type HubTasksRequest, type TaskBlocked, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
   type TaskListValue, type TaskPlanStep, type TaskPlanWritten, type TaskRecord, type TaskResult, type TaskSubscriber, type TaskSummary
 } from "../../shared/tasks";
+import type { TaskCard } from "../../shared/taskCards";
 import { CHECKLIST_NOT_KEPT_NOTE, CHECKLIST_ORDER_NOT_KEPT_NOTE, checklistOrderNotKept, type TaskChecklistChange } from "../../shared/taskChecklist";
 
 /** The one way to tasks: the User's server (ServerChatLink.tasks). */
@@ -91,20 +92,29 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
     case APP_TASKS_CREATE_TOOL: {
       const requestId = text(args.requestId) || randomUUID();
       const change = fieldsChange(args);
-      const result = await access.tasks<TaskRecord>({ action: "create", ...member, requestId, ...change });
+      const result = await access.tasks<TaskRecord>({ action: "create", ...member, requestId, blocksWithCards: true, ...change });
       return changeAnswer(result, requestId, actor.conversationId, change);
     }
     case APP_TASKS_UPDATE_TOOL: {
       const requestId = text(args.requestId) || randomUUID();
       const change = fieldsChange(args);
       const result = await access.tasks<TaskRecord>({
-        action: "update", ...member, requestId,
+        action: "update", ...member, requestId, blocksWithCards: true,
         taskId: text(args.taskId) ?? "",
         ...(typeof args.baseVersion === "number" ? { baseVersion: args.baseVersion } : {}),
         ...(typeof args.historyNote === "string" ? { historyNote: args.historyNote } : {}),
         ...change
       });
       return changeAnswer(result, requestId, actor.conversationId, change);
+    }
+    case APP_TASKS_BLOCK_TOOL: {
+      const requestId = text(args.requestId) || randomUUID();
+      const result = await access.tasks<TaskBlocked>({
+        action: "block", ...member, requestId, taskId: text(args.taskId) ?? "",
+        ...(args.cards !== undefined ? { cards: args.cards } : {}), ...(args.withdraw !== undefined ? { withdraw: args.withdraw } : {}),
+        ...(typeof args.member === "string" ? { member: args.member } : {})
+      });
+      return blockAnswer(result, requestId, actor.conversationId);
     }
     case APP_TASKS_BOARD_TOOL: {
       const change = args.change && typeof args.change === "object" && !Array.isArray(args.change) ? args.change as TaskBoardChange : undefined;
@@ -131,7 +141,7 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
 /** Whether a tool call changes tasks (the windows showing them are told). */
 export function isTaskChangeTool(toolName: string, raw: unknown): boolean {
   if (toolName === APP_TASKS_CREATE_TOOL || toolName === APP_TASKS_UPDATE_TOOL || toolName === APP_TASKS_COMMENT_TOOL || toolName === APP_TASKS_SUBSCRIBE_TOOL ||
-    toolName === APP_TASKS_PLAN_TOOL) return true;
+    toolName === APP_TASKS_PLAN_TOOL || toolName === APP_TASKS_BLOCK_TOOL) return true;
   const change = (raw as { change?: unknown } | null)?.change;
   return toolName === APP_TASKS_BOARD_TOOL && Boolean(change) && typeof change === "object";
 }
@@ -195,6 +205,28 @@ function planForMember(written: TaskPlanWritten): Record<string, unknown> {
     ...(progress ? { plan: progress } : { plan: "cleared" }),
     ...(written.part ? { of: "your part of the task" } : {}),
     ...(written.replacedCli ? { note: "This took the place of the plan your CLI kept on it. If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate, update_plan or update_steps), keep your plan there instead of app_tasks_plan: the board shows its list by itself." } : {})
+  };
+}
+
+/** What app_tasks_block did, as its member reads it. A server from before
+ *  cards raises none: the member says what it waits for in words. */
+function blockAnswer(result: TaskResult<TaskBlocked>, requestId: string, conversationId: string): unknown {
+  if (result.ok) {
+    return {
+      ok: true, value: { task: taskForMember(result.value.task, conversationId), raised: result.value.raised.map(cardForMember) },
+      ...(result.value.raised.length ? { note: "User has the cards now, and so does the chat's main session: do not repeat them in your reply. Go on only with what does not depend on them, then end your turn: each answer comes to you by itself." } : {})
+    };
+  }
+  if (result.error.code === "server_unavailable") return lostAnswer(result, requestId);
+  if (!result.error.message.startsWith("Unknown task action")) return result;
+  return { ok: false, error: { code: "server_unavailable", message: "The User's server is older than cards on tasks and raised none; it raises them once it updates. Until then write what the task waits for in its notes and ask User in your reply." } };
+}
+
+function cardForMember(card: TaskCard): Record<string, unknown> {
+  return {
+    id: card.id, kind: card.kind, question: card.question, raisedBy: `@${card.by}`, ...(card.toId === card.byId ? {} : { answerGoesTo: `@${card.to}` }),
+    state: card.state === "open" ? "waits for an answer" : "answered, its member has not gone on yet", askedAt: card.askedAt,
+    ...(card.answer !== undefined ? { answer: card.answer, answeredBy: card.answeredBy } : {})
   };
 }
 
@@ -269,7 +301,7 @@ function summaryForMember(task: TaskSummary, conversationId: string): Record<str
     column: task.labels.column ?? task.column,
     ...(task.labels.columnKind ? { columnKind: task.labels.columnKind } : {}),
     // Why it stands there: the app's reason (its assignee unable to move it), or the blocked reason its member gave.
-    ...(task.columnNote ? { movedBecause: task.columnNote } : {}),
+    ...(task.cards?.length ? { cards: task.cards.map(cardForMember) } : task.columnNote ? { movedBecause: task.columnNote } : {}),
     ...(task.labels.fields ? { fields: task.labels.fields } : {}),
     chat: task.conversationId ? (task.conversationId === conversationId ? "this chat" : task.chatTitle ?? task.conversationId) : "none",
     ...(task.assignee ? { assignee: `@${task.assignee.handle}` } : {}),

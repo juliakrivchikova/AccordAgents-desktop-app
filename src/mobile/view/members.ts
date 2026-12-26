@@ -4,6 +4,7 @@ import {
   sessionsMembersWaitingSince, sessionsMemberStatus, sessionsMemberStatusLabel, sessionsMemberTitle, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs,
   sessionsTaskRunningSince, titleTaskByMember, type SessionsMemberRow, type SessionsMemberTask, type SessionsWorkStatus
 } from "../../shared/mainSessionView";
+import { waitingApprovalOfCard } from "../../shared/mobileControlCards";
 import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
 import { sessionsViewNames, sessionsViewText } from "../../shared/sessionsViewText";
 import { overRunningReplies } from "../../shared/timelineBottom";
@@ -127,7 +128,7 @@ const workIn = ({ chat, rows: onPage, cards, entries }: OpenChat, now: number) =
   const status = statusesOf(chat, rows, plain);
 
   const messages = withTaskEnds(plain, new Set([...status.keys()].filter((id) => status.get(id) === "pending")));
-  const waitingSince = sessionsMembersWaitingSince(messages, waiting.map(({ requesterParticipantId, holdsTurn, createdAt }) => ({ status: "pending", requesterParticipantId, holdsTurn, createdAt })));
+  const waitingSince = sessionsMembersWaitingSince(messages, waiting.map(waitingApprovalOfCard));
   const waits = sessionsMembersWaitingOnOwnRequests(messages);
 
   const stopOf = (id: string): MemberStop | undefined => {

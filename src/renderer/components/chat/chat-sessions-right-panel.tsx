@@ -333,6 +333,7 @@ export function ChatSessionsRightPanel(props: {
       dock={(
         <ChatAwaitingDockSlot
           items={cards.awaiting}
+          messages={conversation.messages}
           conversationId={conversation.id}
           participants={props.participants}
           settings={settings}

@@ -5,6 +5,7 @@ import type {
   AddChatParticipantRequest, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantSession, ChatProviderKind,
   Conversation, UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest
 } from "../../../../shared/types";
+import { taskBlockOf } from "../../../../shared/taskCards";
 import { applySubagentProviderChange, chatSubagentProvidersOf } from "../../../../shared/subagentProviders";
 import { isChatProviderKind } from "../../../../shared/chatProviders";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
@@ -628,7 +629,8 @@ export class ChatMembers {
   private cleanupRemovedParticipantState(conversation: Conversation, participant: ChatParticipant, now: string): void {
     const removalError = "Member was removed from this chat.";
     const approvals = chatAppToolApprovals(conversation).map((approval) => {
-      if (approval.status !== "pending" || !appToolApprovalReferencesParticipant(conversation, approval, participant)) {
+      // A card that blocks a task closes on the server, with its task (hub/taskChats).
+      if (approval.status !== "pending" || taskBlockOf(approval) || !appToolApprovalReferencesParticipant(conversation, approval, participant)) {
         return approval;
       }
       if (approval.toolName === APP_CONNECTOR_SIGN_IN_TOOL) {

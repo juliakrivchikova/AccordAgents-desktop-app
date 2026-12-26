@@ -5,7 +5,7 @@ import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
 import { serverNoticeUserText } from "../../shared/serverNotices";
 import { MOBILE_CHAT_LIST_LIMIT, mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
-import type { MobileControlCard } from "../../shared/mobileControlCards";
+import { waitingApprovalOfCard, type MobileControlCard } from "../../shared/mobileControlCards";
 import { chatActivityIso, chatLastMessageAt } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { memberAsItRunsNow } from "../../shared/forkToNewChat";
@@ -181,12 +181,7 @@ function workHeldByCards(runState: Conversation | undefined, pendingCards: reado
   if (!runState) return false;
   return chatWorkWaitsForUser(runState, pendingCards
     .filter((card) => card.status === "pending")
-    .map((card) => ({
-      status: "pending" as const,
-      ...(card.requesterParticipantId ? { requesterParticipantId: card.requesterParticipantId } : {}),
-      ...(card.holdsTurn ? { holdsTurn: true } : {}),
-      createdAt: card.createdAt
-    })));
+    .map(waitingApprovalOfCard));
 }
 
 /** workHeldByCards, with the members waiting in their call read only when

@@ -21,12 +21,42 @@
 }
 
 .chat-awaiting-dock {
+  /* How many cards are folded to a line (chat-awaiting-dock.tsx sets it). */
+  --awaiting-lines: 0;
   display: grid;
-  gap: var(--space-3);
-  max-height: min(40vh, 360px);
+  /* As narrow as the panel it is in: a long line is cut, never the card. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  /* The open card's share and every folded line under it. */
+  max-height: min(60vh, calc(min(40vh, 360px) + var(--awaiting-lines) * 38px));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px 28px 0;
+}
+
+/* A card that folds (chat-awaiting-fold.tsx): the caret at its corner, the
+   line as wide as the card. */
+.chat-awaiting-fold {
+  position: relative;
+}
+
+.chat-awaiting-fold-caret {
+  position: absolute;
+  top: -2px;
+  right: 0;
+}
+
+/* The caret's place at the end of the card's head. */
+.chat-awaiting-fold[data-open] .chat-app-tool-approval-meta {
+  padding-right: 32px;
+}
+
+.chat-awaiting-fold > .chat-card-row {
+  max-width: none;
+}
+
+.chat-awaiting-fold > .chat-card-row .chat-card-row-icon {
+  color: var(--ui-warning-dot);
 }
 
 /* A member's session pins its own cards above its composer (the User,

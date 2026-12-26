@@ -367,7 +367,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     onLoadOlderMessages: props.onLoadOlderMessages,
     onLoadMessagePageForMessage: props.onLoadMessagePageForMessage
   });
-  useTaskChatFocus(props.conversation, { approval: viewport.focusApproval, member: rightPanel.openMember });
+  const openChatCard = useTaskChatFocus(props.conversation, { approval: viewport.focusApproval, member: rightPanel.openMember });
   viewportRootRef.current = viewport.viewRef;
 
   return {
@@ -380,7 +380,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
     sideFiles, sideLatestChanges, sidePullRequests, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
-    sessionsNames, headerState, mainSendNow, queuedRows, queueEdits, viewport
+    sessionsNames, headerState, mainSendNow, queuedRows, queueEdits, viewport, openChatCard
   };
 }
 

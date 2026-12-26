@@ -85,6 +85,11 @@ export class DesktopTasks {
     this.schedule(0);
   }
 
+  /** Something may have changed on the server: it is asked now, not at the next poll. */
+  refresh(): void {
+    this.schedule(0);
+  }
+
   /** The latest waiting count known (the sidebar asks when it mounts). */
   current(): TasksUpdatedEvent {
     return { ...(this.head !== undefined ? { head: this.head } : {}), ...(this.waiting !== undefined ? { waiting: this.waiting } : {}) };
@@ -103,7 +108,8 @@ export class DesktopTasks {
   private poll(): Promise<void> {
     this.polling ??= this.pollOnce().finally(() => {
       this.polling = undefined;
-      this.schedule(this.watchers.size ? this.options.watchedMs ?? TASK_POLL_WATCHED_MS : this.options.idleMs ?? TASK_POLL_IDLE_MS);
+      // Nothing heard yet (the app just started, its link not up): asked again soon, not in a minute.
+      this.schedule(this.watchers.size || this.head === undefined ? this.options.watchedMs ?? TASK_POLL_WATCHED_MS : this.options.idleMs ?? TASK_POLL_IDLE_MS);
     });
     return this.polling;
   }

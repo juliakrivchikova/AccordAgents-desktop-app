@@ -84,14 +84,15 @@ export function useChatMessageFocus(props: ChatConversationViewportProps, deps: 
     return chatRenderedMessageElement(viewRef.current, timelineRef.current, messageId, place);
   }
 
-  function renderedApprovalElement(approvalId: string): HTMLElement | undefined {
+  function renderedApprovalElement(approvalId: string, inMemberSession: boolean): HTMLElement | undefined {
     // The chat's own card, not a copy of it in the side panel (a task's cards).
     return Array.from(viewRef.current?.querySelectorAll<HTMLElement>("[data-app-tool-approval-id]") ?? [])
-      .find((candidate) => candidate.dataset.appToolApprovalId === approvalId && !candidate.closest("[data-card-copy]"));
+      .find((candidate) => candidate.dataset.appToolApprovalId === approvalId && !candidate.closest("[data-card-copy]") &&
+        (!inMemberSession || candidate.closest(".chat-member-session-panel")));
   }
 
-  function focusRenderedApproval(approvalId: string): boolean {
-    const approval = renderedApprovalElement(approvalId);
+  function focusRenderedApproval(approvalId: string, inMemberSession: boolean): boolean {
+    const approval = renderedApprovalElement(approvalId, inMemberSession);
     if (!approval) {
       return false;
     }
@@ -106,25 +107,25 @@ export function useChatMessageFocus(props: ChatConversationViewportProps, deps: 
     return alignRenderedMessageElementToTimelineStart(approval);
   }
 
-  function scheduleFocusRenderedApproval(approvalId: string): void {
+  function scheduleFocusRenderedApproval(approvalId: string, participantId?: string): void {
     const generation = focusAttemptGenerationRef.current;
     let focused = false;
-    const focus = (): boolean => {
+    // Named a member, its session is waited for; a member that has none (it
+    // left) has its card on the timeline.
+    const focus = (last = false): boolean => {
       if (focusAttemptGenerationRef.current !== generation) {
         return true;
       }
       if (!focused) {
-        focused = focusRenderedApproval(approvalId);
+        focused = focusRenderedApproval(approvalId, Boolean(participantId) && !last);
       }
       return focused;
     };
     window.requestAnimationFrame(() => {
       if (focus()) return;
-      window.requestAnimationFrame(focus);
-      window.setTimeout(focus, 80);
-      window.setTimeout(focus, 180);
-      window.setTimeout(focus, 320);
-      window.setTimeout(focus, 640);
+      window.requestAnimationFrame(() => focus());
+      for (const wait of [80, 180, 320]) window.setTimeout(focus, wait);
+      window.setTimeout(focus, 640, true);
     });
   }
 
@@ -366,7 +367,7 @@ export function useChatMessageFocus(props: ChatConversationViewportProps, deps: 
     []
   );
   const stableFocusApproval = useCallback(
-    (approvalId: string) => focusHandlersRef.current.scheduleFocusRenderedApproval(approvalId),
+    (approvalId: string, participantId?: string) => focusHandlersRef.current.scheduleFocusRenderedApproval(approvalId, participantId),
     []
   );
 
