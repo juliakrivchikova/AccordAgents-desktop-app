@@ -113,6 +113,8 @@ work the same for every provider (the User, 2026-12-02: «есть обычны�
   then works as on any message. A member on a cloud machine: its own device
   decides the same (a machine not upgraded yet keeps the post waiting, with
   Send now). Claude Code's part is an approved exception (below).
+  Posts that could not go at once and piled up reach the member all in one
+  message, in the order sent, each with its time (the User, 2026-12-26).
   A message from a member of another chat (`app_chat_message_member`,
   `docs/cross-chat-messages.md`) goes the same way (the User, 2026-12-23).
   Implemented in `postJoinsRunningTurn` and `participantTurnMode`

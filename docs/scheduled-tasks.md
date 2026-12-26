@@ -19,6 +19,9 @@ so the card shows, and the approval binds, exactly what was read.
 
 - The member that creates a task sets `maxWakeupsPerHour` for it. There is no
   default: without it nothing is created. Tasks from before keep theirs.
+- A member at work takes a message into its running turn at once. What its CLI
+  cannot take there waits, and goes out all together in one turn, from every
+  task, in order and with the time of each (`docs/main-session.md`).
 - Messages over the limit wait for nobody. As soon as it allows, everything
   that waits for the same chat and members goes out as one message, in order,
   each with its time (`scripts/posts/heldMessages.ts`). A new message never

@@ -10,12 +10,11 @@ import { chatSessions, isAdministratorSession, upsertSession } from "../members/
 import { memoryIndexKey } from "../members/roleRuntime";
 import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
-  combinedRequestsNote, compactedSkillRestatePromptSection, compactionAccessLines, handleWritingLines, isUsersOwnWords,
+  compactedSkillRestatePromptSection, compactionAccessLines, handleWritingLines, isUsersOwnWords,
   initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand, participantPermissionPolicy,
   participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines, browserAccessLines,
-  selectedSkillEndStatus, skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
+  selectedSkillEndStatus, skillMentionsPromptSection, stagedWorkCompactionNote, triggersPromptText
 } from "./promptSections";
-import { isUrgent, readingOrder } from "./sentTogether";
 import { sentTime } from "./sentTime";
 import type { ChatModules } from "../modules";
 import type { ChatMemberAccess } from "../types";
@@ -164,9 +163,7 @@ export class TurnPrompt {
     const promptContextBlock = options.promptContextBlock ?? "";
     const closedChoicesNote = this.closedChoicesPromptSection(conversation, participant, triggerMessage);
     const autoTitleBlock = initialAutoTitlePromptSection(conversation, participant, triggerMessage);
-    const combined = options.combinedTriggers ?? [];
-    const triggerBlock = readingOrder(triggerMessage, combined, participant.id).map((message) => triggerPromptText(participant, message, nonce)).join("\n\n");
-    const combinedNote = combined.length > 0 ? combinedRequestsNote(combined.length + 1, isUrgent(triggerMessage, participant.id)) : "";
+    const { text: triggerBlock, note: combinedNote } = triggersPromptText(participant, triggerMessage, options.combinedTriggers ?? [], nonce);
     // Any other message says it in its own marker (triggerPromptText).
     const sentNote = isUsersOwnWords(participant, triggerMessage) && sentTime(triggerMessage) ? `Sent ${sentTime(triggerMessage)}.` : "";
     const skillsBlock = skillMentionsPromptSection(triggerMessage, participant.kind) || options.skillRestateNote || "";
@@ -233,7 +230,7 @@ export class TurnPrompt {
         autoTitle: autoTitleBlock.length,
         memory: memoryIndexBlock.length,
         images: options.imageCount ?? 0,
-        combinedRequests: combined.length,
+        combinedRequests: options.combinedTriggers?.length ?? 0,
         total: prompt.length
       }
     };

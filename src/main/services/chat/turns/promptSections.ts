@@ -27,6 +27,7 @@ import { shortHash } from "../members/roleRuntime";
 import { participantRequestPromptForTarget } from "../requests/requestRecords";
 import { delimitedScriptMessage, scriptTriggerNotice } from "../store/historyText";
 import { sentMark } from "./sentTime";
+import { isUrgent, readingOrder } from "./sentTogether";
 import { chatAutoTitleEligibility } from "../store/titles";
 import type { ChatAppMcpGateway } from "../types";
 
@@ -68,12 +69,7 @@ export function notAsCliCommand(prompt: string): string {
  */
 export function triggerPromptText(participant: ChatParticipant, message: ChatMessage, nonce: string): string {
   if (message.role === "script") {
-    return [
-      appNotesBlock(nonce, [
-        `${scriptTriggerNotice(message)}\nEverything between the two SCRIPT MESSAGE ${nonce} markers came from the scheduled task, not from the User.`
-      ]),
-      delimitedScriptMessage(message, nonce)
-    ].join("\n\n");
+    return scriptPromptText([message], nonce);
   }
   const notice = taskNoticeOfMessage(message);
   if (notice?.kind === "comment" && notice.participantId === participant.id) return taskCommentPromptText(notice, nonce, message);
@@ -104,6 +100,27 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   // the member): the app wrote it, but it may quote what members wrote (a
   // task's title, an auto-watch's replies), so it is not an APP note.
   return [`<<<EVENT ${nonce}${sentMark(message)}>>>`, text, `<<<END EVENT ${nonce}>>>`].join("\n");
+}
+
+/** What scheduled tasks posted, one or several that waited together (TurnQueue
+ *  otherPosts): the app's note once, then each between its own markers. */
+function scriptPromptText(posts: readonly ChatMessage[], nonce: string): string {
+  const between = posts.length > 1 ? `each pair of SCRIPT MESSAGE ${nonce} markers came from a scheduled task` : `the two SCRIPT MESSAGE ${nonce} markers came from the scheduled task`;
+  return [
+    appNotesBlock(nonce, [`${scriptTriggerNotice(posts[0]!, posts.length)}\nEverything between ${between}, not from the User.`]),
+    ...posts.map((post) => delimitedScriptMessage(post, nonce))
+  ].join("\n\n");
+}
+
+/** The message a turn answers with those that go out with it (sentTogether),
+ *  as the member reads them, and the app's note on their coming together. */
+export function triggersPromptText(participant: ChatParticipant, trigger: ChatMessage, others: readonly ChatMessage[], nonce: string): { text: string; note: string } {
+  const messages = readingOrder(trigger, others, participant.id);
+  if (trigger.role === "script") return { text: scriptPromptText(messages, nonce), note: "" };
+  return {
+    text: messages.map((message) => triggerPromptText(participant, message, nonce)).join("\n\n"),
+    note: others.length > 0 ? combinedRequestsNote(messages.length, isUrgent(trigger, participant.id)) : ""
+  };
 }
 
 /** Whether a message stands outside every block, as User's own words
@@ -186,7 +203,7 @@ export function delegatedTaskPartNote(taskId: string): string {
  *  it was busy and go out together in one message (TurnQueue
  *  takeCombinableTurns), as its dedicated CLI sends what was queued; `urgent`:
  *  the last one was sent to be taken now, and took the earlier ones along. */
-export function combinedRequestsNote(count: number, urgent = false): string {
+function combinedRequestsNote(count: number, urgent = false): string {
   if (urgent) return `The last of these ${count} requests is to be taken now. ${count === 2 ? "The one before it was" : `The ${count - 1} before it were`} sent to you earlier, still waited, and so ${count === 2 ? "comes" : "come"} with it: each in its own REQUEST block, in the order they were made. A later one may change or call off an earlier one. Answer every one that still holds in this reply: it goes back as the answer to all of them.`;
   return `These ${count} requests waited for you while you were busy and reach you together, each in its own REQUEST block, in the order they were made. Answer every one of them in this reply: it goes back to each member who asked as its answer.`;
 }

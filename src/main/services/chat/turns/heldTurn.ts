@@ -54,6 +54,8 @@ export interface HeldTurn {
   /** Taken into the turn of the request before it: its reply answers it
    *  (`stopped`: that reply was stopped before the member started). */
   combinedInto?: Promise<CombinedReply>;
+  /** Its message goes to the member now: no other turn takes it any more. */
+  letGo?: boolean;
   /** Ends its wait once it is taken into another turn, or sent now. */
   wake?: () => void;
   /** Sent now (joinRunningTurn): it goes into the member's running turn, as

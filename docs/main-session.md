@@ -517,7 +517,7 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   correction undid it). They come in the order sent, the urgent one last, and
   its reply answers them all; what the User or anyone else sent keeps its
   place. It is done where the member runs (`sentTogether.ts`
-  `earlierRequests`, `TurnQueue.takeEarlierRequests`), so also for requests
+  `earlierRequests`, `TurnQueue.takeRuns`), so also for requests
   that wait on the member's machine: that machine's reply names the ones it
   took, the asking device ends their turns with it, and a machine that comes
   back takes the turns that waited there in the server's order first
@@ -1332,7 +1332,14 @@ once, in the main session's text, which every CLI's main session gets.
     it goes into a busy member's running turn at once, Claude Code's too,
     and never cuts a turn: a CLI that does not take it there runs it after
     that turn (always Antigravity on a Gemini API key), with Send now under
-    it (`postJoinsRunningTurn`). A Stop of a Claude Code member sends `spare_background_tasks`,
+    it (`postJoinsRunningTurn`). Posts that wait (behind such a turn, one
+    that waits on a card of hers, or a compaction) go out all at once (the
+    User, 2026-12-26): the first whose turn begins takes every other along,
+    from any scheduled task and past whatever stands between them, in the
+    order sent, up to 100,000 characters, and one reply answers them all
+    (`sentTogether.ts` `otherPosts`; that reply names them in
+    `combinedRequestMessageIds`, and follows up the request any of them was
+    made for). A Stop of a Claude Code member sends `spare_background_tasks`,
     so its background agents keep running, as with Esc in the CLI (since
     2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and
