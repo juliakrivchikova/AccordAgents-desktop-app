@@ -11,13 +11,13 @@ import { signHubText, verifyHubText } from "../../main/services/hubAuth";
 import { isAllowedPushEndpoint } from "../hubPush";
 import { HUB_PHONE_PATHS } from "../hubPhone";
 import { HUB_MEMBER_RULES_DOCUMENT, HubOpsRequestError } from "../hubOps";
-import { HUB_ALERTS_PATH, HUB_ALERTS_TWILIO_PATH } from "../../shared/urgentAlerts";
+import { HUB_ALERTS_PATH } from "../../shared/urgentAlerts";
 import { HUB_CROSS_CHAT_PATH } from "../../shared/crossChat";
 import { HUB_MEMORY_PATH } from "../../shared/memory";
 import { HUB_TASKS_PATH } from "../../shared/tasks";
 import { HUB_FEED_PATH, HUB_MACHINE_SETTINGS_PATH, HUB_ME_PATH, HUB_OPS_PATH, type HubMe } from "../../shared/hubOps";
 import {
-  BLOB_PATH, CONTROL_CHARACTER, ENROLL_MAX_BODY_BYTES, PHONE_UPLOAD_PIN_MS, SLOW_REQUEST_MS, TWILIO_MAX_BODY_BYTES, UPLOAD_PIN_MS
+  BLOB_PATH, CONTROL_CHARACTER, ENROLL_MAX_BODY_BYTES, PHONE_UPLOAD_PIN_MS, SLOW_REQUEST_MS, UPLOAD_PIN_MS
 } from "./constants";
 import { cors, HubRequestError, json, parseJson, readBody } from "./httpAnswers";
 import { blobReference, validInviteIds, validMachineWake, validMemberRules, validRoster } from "./requestChecks";
@@ -70,17 +70,6 @@ export class RequestRouter {
         return json(response, 200, { ok: true, publicKey: this.deps.options.vapidPublicKey });
       }
       if (openOnly) throw new HubRequestError(403, "Use HTTPS.");
-      if (this.deps.options.alerts && request.method === "POST" && url.pathname === HUB_ALERTS_TWILIO_PATH) {
-        // Unsigned by a device: Twilio signs it with the account's token,
-        // which only this server and Twilio hold (HubAlerts checks it).
-        const body = await readBody(request, TWILIO_MAX_BODY_BYTES);
-        const signature = request.headers["x-twilio-signature"];
-        const answer = await this.deps.options.alerts.twilioKey(url, body, typeof signature === "string" ? signature : undefined);
-        status = answer.status;
-        response.writeHead(answer.status, { "content-type": "text/xml; charset=utf-8", "cache-control": "no-store" });
-        response.end(answer.twiml);
-        return;
-      }
       if (request.method === "POST" && url.pathname === "/v1/phone/enroll") {
         // Unsigned: the phone is not on the roster yet. Its body proves the
         // key it enrolls, and the invite's token proves the owner sent it.

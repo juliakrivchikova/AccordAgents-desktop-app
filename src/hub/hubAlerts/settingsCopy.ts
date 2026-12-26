@@ -8,8 +8,7 @@ import type { StoredSettings } from "./types";
 const BOT_TOKEN = /^\d+:[A-Za-z0-9_-]{20,}$/;
 
 /** The settings as they move to another server (shared/serverMove.ts):
- *  what is this server's own (its public address, a test under way, the
- *  errors it saw) stays behind. Only the computer that set it up reads it. */
+ *  what is this server's own (a test under way, the errors it saw) stays behind. Only the computer that set it up reads it. */
 export function settingsCopyOf(settings: StoredSettings, explicitWait: boolean): AlertSettingsCopy {
   const telegram = settings.telegram;
   const phone = settings.phone;

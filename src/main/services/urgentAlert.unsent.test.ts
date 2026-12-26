@@ -240,7 +240,7 @@ test("a card put up before this computer ever linked to the server stays out of 
 
 test("merging a running turn's copy: a placeholder never wins over the server's message, and an alert's card is always the stored one", () => {
   const at = "2026-11-27T09:00:00.000Z";
-  const unsent = { id: "unsent-1", state: "unsent", createdAt: at, calls: [], phone: false, callMode: "answer", unsent: { reason: "unreachable", retrying: true } } as UrgentAlertView;
+  const unsent = { id: "unsent-1", state: "unsent", createdAt: at, calls: [], phone: false, callMode: "keypad", unsent: { reason: "unreachable", retrying: true } } as UrgentAlertView;
   const placeholder: ChatMessage = { id: "m1", role: "participant", participantId: member.id, content: "Down", createdAt: at, status: "done", metadata: { serverPlaceholder: true, urgentAlert: unsent } };
   const serverCard: ChatMessage = { ...placeholder, metadata: { serverSeq: 12, serverWriter: "server", urgentAlert: { ...unsent, id: "a1", state: "not_set_up", unsent: undefined } } };
   const [kept] = mergeStoredChatMessages([serverCard], [placeholder]);

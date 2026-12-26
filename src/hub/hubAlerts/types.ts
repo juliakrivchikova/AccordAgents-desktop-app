@@ -41,16 +41,37 @@ export interface StoredPhone {
   lastTest?: UrgentAlertPhoneTest;
 }
 
+/** Whose account a call is placed with, from which number, to which. */
+export type PhoneNumbers = Pick<StoredPhone, "accountSid" | "authToken" | "from" | "to">;
+
+/** What a call was placed with. Kept with it, as the settings may change
+ *  while it rings; the account's token is always the settings' own. */
+export type CallNumbers = Pick<StoredPhone, "accountSid" | "from" | "to">;
+
+/** A call on its way, as the server finds it again (phoneLine.ts). */
+export interface PhoneCall extends CallNumbers {
+  /** The server's own name of it, which its run in Studio carries. */
+  ref: string;
+  startedAt: number;
+  /** Its run in Twilio Studio; absent while Twilio's answer to the start is
+   *  missing, and on a plain call. `createdAt` is by Twilio's clock,
+   *  `knownAt` by the server's; `ended`: it ended without placing a call. */
+  run?: { flow: string; sid: string; createdAt: number; knownAt: number; ended?: boolean };
+  /** Twilio's call, once known. */
+  callSid?: string;
+  /** Placed without Studio, which did not take it: no key is heard on it. */
+  plain?: boolean;
+  /** Times it was placed: again when nothing came of it. */
+  starts?: number;
+  /** Times it was looked at since it ended. */
+  looksAfterEnd?: number;
+}
+
 /** A test call under way or just over (kept in memory: a test is for now). */
 export interface PhoneTestRun {
   id: string;
-  /** In the key-press address Twilio posts to, beside its signature. */
-  token: string;
-  credentials: { accountSid: string; authToken: string };
-  from: string;
-  to: string;
-  mode: "keypad" | "answer";
-  sid?: string;
+  phone: PhoneNumbers;
+  call: PhoneCall;
   result: UrgentAlertPhoneTest;
   startedAt: number;
 }
@@ -60,8 +81,6 @@ export interface StoredSettings {
   telegram?: StoredTelegram;
   phone?: StoredPhone;
   waitMinutes: number;
-  /** Where Twilio reaches this server, as the computer that set it up said. */
-  publicUrl?: string;
 }
 
 export interface AlertRecord {
@@ -79,12 +98,12 @@ export interface AlertRecord {
   requestKey: string;
   telegramChatId?: number;
   telegramMessageId?: number;
-  /** The call ringing or connected now. */
+  /** The call being placed, ringing or connected now. */
+  call?: PhoneCall;
+  /** That call as servers before Studio calls kept it. */
   callSid?: string;
   /** The next call, in ms since the epoch, while one is due. */
   nextCallAt?: number;
-  /** In the key-press address Twilio posts to, beside its signature. */
-  webhookToken: string;
 }
 
 export interface HubAlertsOptions {
@@ -94,16 +113,16 @@ export interface HubAlertsOptions {
   now?: () => Date;
   fetchImpl?: AlertFetch;
   telegramBaseUrl?: string;
+  /** A stand-in for all of Twilio's services (local QA, tests). */
   twilioBaseUrl?: string;
-  /** The server inside the app: Twilio can never reach it. */
+  /** The server inside the app: alerts go out only while it runs. */
   embedded?: boolean;
-  /** The server answers only listed addresses: Twilio's key presses come
-   *  from others, so a call is confirmed by answering it. */
-  addressesLimited?: boolean;
-  /** Local QA only: where Twilio reaches this server (a tunnel). */
-  publicUrlOverride?: string;
   callPollMs?: number;
+  /** Tests: how long a call nothing came of is looked for. */
+  callLostMs?: number;
   callRetryMs?: number;
+  /** Tests: how long the request for a test call waits for Twilio. */
+  testPlacedMs?: number;
   /** Tests: how long a minute of the wait before a call is. */
   minuteMs?: number;
   telegramRetryMs?: number;

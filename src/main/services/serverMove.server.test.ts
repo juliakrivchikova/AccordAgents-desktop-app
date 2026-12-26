@@ -84,7 +84,7 @@ async function twoServers(t: test.TestContext) {
     } : { version: 1, waitMinutes: 3 }, new Date().toISOString());
     const composed = composeHub({
       storage, hubId, version: "test", keys: vapid(), log: (event, payload) => trace(hubId, event, payload), fetchImpl: world.fetchFor(hubId),
-      alerts: { telegramBaseUrl: TELEGRAM, telegramWaitSeconds: 1, telegramRetryMs: 20, publicUrlOverride: "" }
+      alerts: { telegramBaseUrl: TELEGRAM, telegramWaitSeconds: 1, telegramRetryMs: 20 }
     });
     let http = await composed.server.listenHttp(0, "127.0.0.1");
     const port = (http.address() as AddressInfo).port;

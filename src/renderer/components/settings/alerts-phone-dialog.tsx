@@ -23,7 +23,7 @@ const TWILIO_VERIFIED = "https://console.twilio.com/us1/develop/phone-numbers/ma
 const TWILIO_TRUST_HUB = "https://console.twilio.com/us1/account/trust-hub/customer-profiles";
 /** What a number bought for alerts costs (Twilio's US local number). */
 const US_NUMBER_PRICE = "$1.15 / month";
-const PHONE_STEPS = ["Twilio account", "Call from", "Your phone", "Test call"] as const;
+const PHONE_STEPS = ["Twilio account", "Call from", "Phone", "Test call"] as const;
 
 /**
  * Connect (or change) the phone call one step at a time, as the User approved
@@ -49,10 +49,7 @@ export function PhoneConnectDialog(props: {
   const [busy, setBusy] = useState<"check" | "buy" | "try" | "save" | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [boughtNumbers, setBoughtNumbers] = useState<string[]>([]);
-  /** The test call, and how calls end on her server as of its last answer:
-   *  the test is judged as the page will judge it once saved, not by what
-   *  this page last read. */
-  const [test, setTest] = useState<{ id: string; result: UrgentAlertPhoneTest; from: string; to: string; callMode?: "keypad" | "answer" } | undefined>();
+  const [test, setTest] = useState<{ id: string; result: UrgentAlertPhoneTest; from: string; to: string } | undefined>();
   const sidField = useRef<HTMLInputElement>(null);
   const phoneField = useRef<HTMLInputElement>(null);
   /** Each opening and closing: an answer that comes back after the dialog
@@ -88,12 +85,12 @@ export function PhoneConnectDialog(props: {
     const timer = setTimeout(() => {
       void alertRequest<UrgentAlertPhoneTry>({ action: "phone.try-status", testId: test.id }).then((answer) => {
         if (stopped) return;
-        if (answer.ok) setTest((current) => current && current.id === answer.value.testId ? { ...current, result: answer.value.test, callMode: answer.value.callMode ?? current.callMode } : current);
+        if (answer.ok) setTest((current) => current && current.id === answer.value.testId ? { ...current, result: answer.value.test } : current);
         // The server no longer knows it: over. Any other failure (a moment
         // without the server): asked again while the call may still ring.
         else if (answer.error.code === "invalid_request") setTest((current) => current ? { ...current, result: { state: "failed", at: new Date().toISOString(), error: answer.error.message, lost: true } } : current);
         else if (Date.now() - Date.parse(test.result.at) > URGENT_ALERT_TEST_STALE_MS) {
-          setTest((current) => current ? { ...current, result: { state: "failed", at: new Date().toISOString(), error: "Your server stopped answering, so how the call went is unknown.", lost: true } } : current);
+          setTest((current) => current ? { ...current, result: { state: "failed", at: new Date().toISOString(), error: "The server stopped answering, so how the call went is unknown.", lost: true } } : current);
         } else setTest((current) => current ? { ...current } : current);
       });
     }, 1_500);
@@ -164,7 +161,7 @@ export function PhoneConnectDialog(props: {
     if (asked !== opening.current) return;
     setBusy(undefined);
     if (!result.ok) return setError(result.error.message);
-    setTest({ id: result.value.testId, result: result.value.test, from, to: normalizePhoneNumber(to) ?? to, ...(result.value.callMode ? { callMode: result.value.callMode } : {}) });
+    setTest({ id: result.value.testId, result: result.value.test, from, to: normalizePhoneNumber(to) ?? to });
   }
 
   const normalizedTo = normalizePhoneNumber(to);
@@ -182,12 +179,9 @@ export function PhoneConnectDialog(props: {
     props.onClose();
   }
 
-  // How a call ends, as her server last said: with the test's answers, else
-  // when the account was checked (both fresher than the page's).
-  const keypad = (matchingTest?.callMode ?? checked?.callMode ?? props.settings?.callMode) !== "answer";
   const verified = checked?.trial && checked.verified && normalizedTo ? checked.verified.includes(normalizedTo) : undefined;
   const currentTest = matchingTest?.result;
-  const passed = urgentAlertPhoneTestPassed(currentTest, keypad ? "keypad" : "answer");
+  const passed = urgentAlertPhoneTestPassed(currentTest);
   const calling = busy === "try" || currentTest?.state === "calling";
   // Twilio has not confirmed who she is: nothing can be bought or called until
   // it has, whatever she does here.
@@ -259,17 +253,17 @@ export function PhoneConnectDialog(props: {
       {identity && !(step === 1 && numbersLeft) ? <IdentityNeeded title={step === 1 ? "The number calls come from" : "Make sure it rings"} telegram={Boolean(props.settings?.telegram?.connected && !props.settings.telegram.error)} /> : step === 0 ? (checked ? <>
         <p className="alerts-wizard-text">Calls come from this Twilio account.</p>
         <div className="alerts-account">
-          <span className="alerts-account-name">{checked.accountName || "Your Twilio account"}</span>
+          <span className="alerts-account-name">{checked.accountName || "Twilio account"}</span>
           {checked.trial ? <span className="alerts-chip is-warn">Trial</span> : null}
           <button type="button" className="alerts-text-button" disabled={Boolean(busy)} onClick={() => { setChecked(undefined); setTest(undefined); }} data-testid="alerts-phone-other-keys">
             Use other keys
           </button>
         </div>
-        <p className="alerts-wizard-text">Balance and charges are in your Twilio Console.</p>
+        <p className="alerts-wizard-text">Balance and charges are in the Twilio Console.</p>
       </> : busy === "check" && saved && !accountSid ? (
-        <div className="alerts-waiting" role="status"><Spinner size={13} /> Checking your Twilio account…</div>
+        <div className="alerts-waiting" role="status"><Spinner size={13} /> Checking the Twilio account…</div>
       ) : <>
-        <p className="alerts-wizard-text">Calls come from your own Twilio account. You pay Twilio directly.</p>
+        <p className="alerts-wizard-text">Calls come from a personal Twilio account, billed by Twilio directly.</p>
         <div className="alerts-step-actions">
           <Button type="button" variant="outline" size="sm" onClick={() => void window.consensus.openExternal(TWILIO_CONSOLE)}>
             Open Twilio Console <ArrowSquareOutIcon size={13} aria-hidden />
@@ -292,11 +286,11 @@ export function PhoneConnectDialog(props: {
             </button>
           </span>
         </label>
-        <div className="alerts-hint">Kept on your server only.</div>
+        <div className="alerts-hint">Kept on the server only.</div>
       </>) : step === 1 ? <>
         <p className="alerts-wizard-title">The number calls come from</p>
         {identity ? <div className="alerts-identity" role="alert" data-testid="alerts-phone-identity">
-          <b>Twilio won't sell another number yet.</b> It first has to confirm who you are in Trust Hub; you can still use a number you have.
+          <b>Twilio won't sell another number yet.</b> It first has to confirm the account owner's identity in Trust Hub; a number already in the account still works.
         </div> : null}
         {checked?.numbers.length ? (
           <div className="alerts-choices" role="radiogroup" aria-label="Number to call from">
@@ -304,18 +298,18 @@ export function PhoneConnectDialog(props: {
               <label key={number} className={`alerts-choice${from === number ? " is-selected" : ""}`}>
                 <input type="radio" name="alerts-from" checked={from === number} onChange={() => setFrom(number)}
                   data-wizard-autofocus={from === number || (!from && number === checked.numbers[0]) ? true : undefined} />
-                <span className="alerts-number">{number}</span><small>{boughtNumbers.includes(number) ? "bought just now" : "in your account"}</small>
+                <span className="alerts-number">{number}</span><small>{boughtNumbers.includes(number) ? "bought just now" : "in the account"}</small>
               </label>
             ))}
           </div>
         ) : <>
-          <p className="alerts-wizard-text">Your Twilio account has no phone number yet. Buy one for alerts to call you from.</p>
-          <div className="alerts-hint">{US_NUMBER_PRICE.replace(" / ", " a ")}, billed by Twilio from your balance.</div>
+          <p className="alerts-wizard-text">The Twilio account has no phone number yet. Buy one for alerts to call from.</p>
+          <div className="alerts-hint">{US_NUMBER_PRICE.replace(" / ", " a ")}, billed by Twilio from the account balance.</div>
         </>}
       </> : step === 2 ? <>
         <p className="alerts-wizard-title">The phone that rings</p>
         <label className="alerts-field">
-          <span>Your phone</span>
+          <span>Phone number</span>
           <input ref={phoneField} data-wizard-autofocus className="gen-input alerts-input" value={to} placeholder="+357 99 123456" inputMode="tel" autoComplete="tel"
             aria-describedby="alerts-phone-to-hint" data-testid="alerts-phone-to" onChange={(event) => setTo(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && normalizedTo) goTo(3); }} />
@@ -323,7 +317,7 @@ export function PhoneConnectDialog(props: {
         <div className="alerts-hint" id="alerts-phone-to-hint">
           {verified === true ? <span className="alerts-ok-line"><CheckIcon size={13} aria-hidden /> Verified in Twilio</span>
             : verified === false ? <span className="alerts-warn-line">
-              <WarningIcon size={13} aria-hidden /> Not verified in Twilio. A trial account calls only numbers you verify there.{" "}
+              <WarningIcon size={13} aria-hidden /> Not verified in Twilio. A trial account calls only numbers verified there.{" "}
               <button type="button" className="alerts-text-button" onClick={() => void window.consensus.openExternal(TWILIO_VERIFIED)}>Verify it in Twilio</button>
             </span>
             : "With the country code."}
@@ -336,8 +330,8 @@ export function PhoneConnectDialog(props: {
           <ArrowRightIcon size={15} aria-hidden />
           <span><small>To</small><b>{normalizedTo ?? to}</b></span>
         </div>
-        <PhoneTestLine test={currentTest} to={normalizedTo} keypad={keypad} />
-        <div className="alerts-hint">Calls are billed by Twilio per minute. One alert rings up to {URGENT_ALERT_CALL_ATTEMPTS} times if you don't press Got it.</div>
+        <PhoneTestLine test={currentTest} to={normalizedTo} />
+        <div className="alerts-hint">Calls are billed by Twilio per minute. One alert rings up to {URGENT_ALERT_CALL_ATTEMPTS} times if Got it isn't pressed.</div>
       </>}
       {error && !alertsTwilioNeedsIdentity(error) ? <div className="gen-row-error" role="alert">{error}</div> : null}
     </AlertsWizard>
@@ -349,18 +343,18 @@ function IdentityNeeded(props: { title: string; telegram: boolean }): JSX.Elemen
   return <>
     <p className="alerts-wizard-title">{props.title}</p>
     <div className="alerts-identity" role="alert" data-testid="alerts-phone-identity">
-      <b>Twilio won't sell a number or place calls yet.</b> It first has to confirm who you are: fill in the primary profile in Trust Hub.
+      <b>Twilio won't sell a number or place calls yet.</b> It first has to confirm the account owner's identity: fill in the primary profile in Trust Hub.
       Twilio reviews it in about 2–8 days; then come back here.
     </div>
-    {props.telegram ? <p className="alerts-wizard-text">Alerts still reach you in Telegram.</p> : null}
+    {props.telegram ? <p className="alerts-wizard-text">Alerts still come in Telegram.</p> : null}
   </>;
 }
 
-function PhoneTestLine(props: { test?: UrgentAlertPhoneTest; to?: string; keypad: boolean }): JSX.Element {
-  const words = alertsDialogTestLine(props.test, props.to ?? "your phone", props.keypad);
+function PhoneTestLine(props: { test?: UrgentAlertPhoneTest; to?: string }): JSX.Element {
+  const words = alertsDialogTestLine(props.test, props.to ?? "the phone");
   const test = props.test;
   if (!test) return <div className="alerts-step-detail">{words}</div>;
   if (test.state === "calling") return <div className="alerts-waiting" role="status"><Spinner size={13} /> {words}</div>;
-  if (urgentAlertPhoneTestPassed(test, props.keypad ? "keypad" : "answer")) return <div className="alerts-ok-line" role="status"><CheckCircleIcon size={14} aria-hidden /> {words}</div>;
+  if (urgentAlertPhoneTestPassed(test)) return <div className="alerts-ok-line" role="status"><CheckCircleIcon size={14} aria-hidden /> {words}</div>;
   return <div className="alerts-warn-line" role="status"><WarningIcon size={13} aria-hidden /> {words}</div>;
 }

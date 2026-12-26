@@ -101,12 +101,6 @@ export class SettingsCopy implements ServerCopy {
             return carried.error.code === "access_denied" ? "denied" : "failed";
           }
           this.log("settings.copy.alerts-moved", { ...carried.value });
-          // Where Twilio reaches this server, as Settings → Alerts says it
-          // (a key press confirms a call only with it).
-          if (carried.value.phone) {
-            const said = await link.alerts({ action: "public-url", ...(/^https:\/\//.test(link.server.url) ? { url: link.server.url } : {}) });
-            if (!said.ok) this.log("settings.copy.public-url-failed", { message: said.error.message.slice(0, 200) });
-          }
         }
         if (kept.searchKey) {
           const carried = await link.memory<{ carried: boolean }>({ action: "semantic-key-carry", copy: kept.searchKey });

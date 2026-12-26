@@ -12,7 +12,7 @@ export async function alertRequest<T>(request: UrgentAlertUserRequest): Promise<
     const result = await window.consensus.urgentAlertRequest(request) as HubAlertResult<T>;
     // A server not yet updated to this app knows the alerts but not this step.
     if (!result.ok && /^Unknown alert action/.test(result.error.message)) {
-      return { ok: false, error: { code: result.error.code, message: "Your server is older than this app and can't do this yet; it will once it updates." } };
+      return { ok: false, error: { code: result.error.code, message: "The server is older than this app and can't do this yet; it will once it updates." } };
     }
     return result;
   } catch (error) {

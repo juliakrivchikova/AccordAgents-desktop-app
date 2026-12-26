@@ -22,6 +22,8 @@ const SETTINGS_DOCUMENT = "urgent-alerts";
  *  press while the first purchase still runs): each one is billed monthly. */
 const PURCHASE_REUSE_MS = 10 * 60_000;
 
+const CALL_UNDER_WAY = "A call is still ringing. Wait for it to end.";
+
 /** How the User is alerted, and what that needs. */
 export class AlertSettings {
   /** Numbers bought per Twilio account, kept for PURCHASE_REUSE_MS. */
@@ -39,15 +41,6 @@ export class AlertSettings {
     switch (request.action) {
       case "settings":
         return { ok: true, value: this.settingsView(await this.settings()) };
-      case "public-url": {
-        const url = typeof request.url === "string" && /^https:\/\/[^\s/]+/.test(request.url) ? request.url.replace(/\/+$/, "") : undefined;
-        const current = await this.settings();
-        if ((current.publicUrl ?? undefined) === url) return { ok: true, value: this.settingsView(current) };
-        const settings = await this.updateSettings((stored) => {
-          if (url) stored.publicUrl = url; else delete stored.publicUrl;
-        });
-        return { ok: true, value: this.settingsView(settings) };
-      }
       case "wait": {
         const minutes = Math.round(Number(request.minutes));
         if (!Number.isFinite(minutes) || minutes < URGENT_ALERT_WAIT_MINUTES_MIN || minutes > URGENT_ALERT_WAIT_MINUTES_MAX) {
@@ -110,8 +103,7 @@ export class AlertSettings {
           trial,
           numbers: numbers.map((number) => number.phoneNumber),
           ...(verified ? { verified } : {}),
-          ...(credentials.saved ? { saved: true } : {}),
-          callMode: this.callMode(await this.settings())
+          ...(credentials.saved ? { saved: true } : {})
         };
         return { ok: true, value };
       }
@@ -126,7 +118,7 @@ export class AlertSettings {
         const from = normalizePhoneNumber(String(request.from ?? ""));
         const to = normalizePhoneNumber(String(request.to ?? ""));
         if (!from) return failure("invalid_request", "Choose the number to call from.");
-        if (!to) return failure("invalid_request", "Enter your phone with the country code, like +357 99 123456.");
+        if (!to) return failure("invalid_request", "Enter the phone number with the country code, like +357 99 123456.");
         const account = await new TwilioClient(credentials.accountSid, credentials.authToken, this.deps.fetchImpl, this.deps.options.twilioBaseUrl).account()
           .catch(async (error: unknown) => {
             await this.keysRefused(error, credentials);
@@ -138,7 +130,7 @@ export class AlertSettings {
         const settings = await this.updateSettings((current) => {
           const same = (phone: { accountSid: string; authToken: string; from: string; to: string } | undefined) =>
             phone && sameKeys(phone, keys) && phone.from === from && phone.to === to;
-          const lastTest = same(tried ? { ...tried.credentials, from: tried.from, to: tried.to } : undefined) ? tried?.result
+          const lastTest = same(tried?.phone) ? tried?.result
             : same(current.phone) ? current.phone?.lastTest : undefined;
           current.phone = {
             ...keys, from, to, trial: account.type === "Trial",
@@ -154,22 +146,21 @@ export class AlertSettings {
         const from = normalizePhoneNumber(String(request.from ?? ""));
         const to = normalizePhoneNumber(String(request.to ?? ""));
         if (!from) return failure("invalid_request", "Choose the number to call from.");
-        if (!to) return failure("invalid_request", "Enter your phone with the country code, like +357 99 123456.");
-        const run = await this.alerts.phoneTests.startTest({ accountSid: credentials.accountSid, authToken: credentials.authToken }, from, to);
-        if (!run) return failure("invalid_request", "A test call is still ringing. Wait for it to end.");
-        return { ok: true, value: { testId: run.id, test: run.result, callMode: run.mode } };
+        if (!to) return failure("invalid_request", "Enter the phone number with the country code, like +357 99 123456.");
+        const run = await this.alerts.phoneTests.startTest({ accountSid: credentials.accountSid, authToken: credentials.authToken, from, to });
+        if (!run) return failure("invalid_request", CALL_UNDER_WAY);
+        return { ok: true, value: { testId: run.id, test: run.result } };
       }
       case "phone.try-status": {
         const run = typeof request.testId === "string" ? this.alerts.phoneTests.tests.get(request.testId) : undefined;
         if (!run) return failure("invalid_request", "That test call is no longer known. Call again.");
-        // How calls end now, as the page will judge the saved test by.
-        return { ok: true, value: { testId: run.id, test: run.result, callMode: this.callMode(await this.settings()) } };
+        return { ok: true, value: { testId: run.id, test: run.result } };
       }
       case "phone.test": {
-        const settings = await this.settings();
-        if (!settings.phone) return failure("not_set_up", "No phone is connected.");
-        const run = await this.alerts.phoneTests.startTest({ accountSid: settings.phone.accountSid, authToken: settings.phone.authToken }, settings.phone.from, settings.phone.to);
-        if (!run) return failure("invalid_request", "A test call is still ringing. Wait for it to end.");
+        const { phone } = await this.settings();
+        if (!phone) return failure("not_set_up", "No phone is connected.");
+        const run = await this.alerts.phoneTests.startTest({ accountSid: phone.accountSid, authToken: phone.authToken, from: phone.from, to: phone.to });
+        if (!run) return failure("invalid_request", CALL_UNDER_WAY);
         return { ok: true, value: this.settingsView(await this.settings()) };
       }
       // The computer's copy, put on a server it moves to (shared/serverMove.ts).
@@ -247,11 +238,6 @@ export class AlertSettings {
     return phone?.from ? { from: phone.from } : {};
   }
 
-  callMode(settings: StoredSettings): "keypad" | "answer" {
-    const unreachable = this.deps.options.embedded || this.deps.options.addressesLimited;
-    return !unreachable && (this.deps.options.publicUrlOverride || settings.publicUrl) ? "keypad" : "answer";
-  }
-
   private settingsView(settings: StoredSettings): UrgentAlertSettingsView {
     return {
       ...(settings.telegram ? {
@@ -276,7 +262,6 @@ export class AlertSettings {
         }
       } : {}),
       waitMinutes: settings.waitMinutes,
-      callMode: this.callMode(settings),
       ...(this.deps.options.embedded ? { embedded: true } : {})
     };
   }

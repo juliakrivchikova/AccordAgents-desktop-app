@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import {
   alertsBand,
   alertsFlowChannels,
-  alertsIntroCall,
   alertsPhoneProblem,
   alertsPhoneStatus,
   alertsPhoneTesting,
@@ -133,18 +132,17 @@ export function AlertsSettingsSection(): JSX.Element {
   const bandAction = band?.action === "reconnect-telegram" ? <Button type="button" size="sm" onClick={() => setDialog("telegram")}>Reconnect Telegram</Button>
     : band?.action === "reconnect-phone" ? <Button type="button" size="sm" onClick={() => setDialog("phone")}>Reconnect phone call</Button>
     : band?.action === "change-phone" ? <Button type="button" size="sm" onClick={() => setDialog("phone")}>Change phone call</Button>
-    : band?.action === "set-up-server" && actions ? <Button type="button" variant="outline" size="sm" onClick={() => actions.openServerSettings()}><HardDrivesIcon size={13} aria-hidden /> Set up your server</Button>
+    : band?.action === "set-up-server" && actions ? <Button type="button" variant="outline" size="sm" onClick={() => actions.openServerSettings()}><HardDrivesIcon size={13} aria-hidden /> Set up a server</Button>
     : undefined;
 
   const telegramStatus = settings ? alertsTelegramStatus(settings) : "not-set-up";
   const phoneStatus = settings ? alertsPhoneStatus(settings) : "not-set-up";
-  const bot = telegram?.botUsername ? `@${telegram.botUsername}` : "your bot";
-  const keypad = settings?.callMode !== "answer";
+  const bot = telegram?.botUsername ? `@${telegram.botUsername}` : "the bot";
   const testing = settings ? alertsPhoneTesting(settings) : false;
   return (
     <div className="alerts-settings" data-testid="alerts-settings">
       <p className="alerts-intro">
-        When a member raises an urgent alert, it comes to your Telegram with a <b>Got it</b> button. If you don't press Got it in time, you get a call that reads it out; {settings ? alertsIntroCall(settings) : "press 1 on the call for Got it."}
+        When a member raises an urgent alert, it comes to Telegram with a <b>Got it</b> button. If Got it isn't pressed in time, a call reads it out; press 1 on the call for Got it.
       </p>
       {/* When everything works the flow and the Ready pills say it: the band
           comes only when something needs her (the User, 2026-11-18). */}
@@ -155,7 +153,6 @@ export function AlertsSettingsSection(): JSX.Element {
         <AlertsFlow
           waitMinutes={settings.waitMinutes}
           {...alertsFlowChannels(settings)}
-          answerMode={!keypad}
           busy={Boolean(busy)}
           onWait={(minutes) => void act("wait", "wait", () => alertRequest({ action: "wait", minutes }))}
         />
@@ -169,8 +166,8 @@ export function AlertsSettingsSection(): JSX.Element {
               icon={<PaperPlaneTiltIcon size={17} />}
               name="Telegram"
               status={telegramStatus}
-              lines={telegramStatus === "not-set-up" ? [{ text: "Your own bot sends you each alert with a Got it button." }, errorFor("telegram")]
-                : telegramStatus === "not-finished" ? [{ text: telegram?.step === "test" ? `Waiting for you to press Got it on the test message from ${bot}` : `Waiting for you to press Start in ${bot}` }, errorFor("telegram")]
+              lines={telegramStatus === "not-set-up" ? [{ text: "A personal bot sends each alert with a Got it button." }, errorFor("telegram")]
+                : telegramStatus === "not-finished" ? [{ text: telegram?.step === "test" ? `Waiting for Got it on the test message from ${bot}` : `Waiting for Start in ${bot}` }, errorFor("telegram")]
                 : [
                   { text: `${bot}${telegram?.chatName ? ` → ${telegram.chatName}` : ""}` },
                   telegram?.error ? { text: telegram.error, tone: "error" } : { text: alertsTelegramTestLine(settings) ?? "" },
@@ -195,11 +192,11 @@ export function AlertsSettingsSection(): JSX.Element {
               icon={<DeviceMobileIcon size={17} />}
               name="Phone call"
               status={phoneStatus}
-              lines={!phone ? [{ text: "Calls you if you don't press Got it in Telegram." }, { text: "Needs a Twilio account · optional" }]
+              lines={!phone ? [{ text: "Calls if Got it isn't pressed in Telegram." }, { text: "Needs a Twilio account · optional" }]
                 : [
                   { text: `Calls ${phone.to} from ${phone.from}` },
                   phone.error ? { text: phone.error, tone: "error" }
-                    : { text: [keypad ? "On the call, press 1 for Got it" : "Answering the call counts as Got it", alertsPhoneTestLine(settings)].filter(Boolean).join(" · "), ...(alertsPhoneProblem(phone) ? { tone: "error" as const } : {}) },
+                    : { text: ["On the call, press 1 for Got it", alertsPhoneTestLine(settings)].filter(Boolean).join(" · "), ...(alertsPhoneProblem(phone) ? { tone: "error" as const } : {}) },
                   phone.trial ? { text: "Twilio trial: calls reach only numbers verified in Twilio and start with Twilio's notice.", tone: "warn" } : undefined,
                   errorFor("phone")
                 ]}
@@ -227,10 +224,10 @@ export function AlertsSettingsSection(): JSX.Element {
         open={Boolean(confirm)}
         title={confirm === "remove-phone" ? "Remove phone call?" : confirm === "different-bot" ? "Use a different bot?" : "Remove Telegram?"}
         description={confirm === "remove-phone"
-          ? "Alerts won't call you. Your Twilio account and its numbers stay as they are; a number bought for alerts keeps costing until you release it in Twilio."
+          ? "Alerts won't call. The Twilio account and its numbers stay as they are; a number bought for alerts keeps costing until it is released in Twilio."
           : confirm === "different-bot"
-            ? `Alerts stop coming from ${bot} until you connect the new bot.`
-            : `Alerts won't reach you in Telegram. ${bot} stays in Telegram; delete it in @BotFather if you no longer need it.`}
+            ? `Alerts stop coming from ${bot} until the new bot is connected.`
+            : `Alerts won't come in Telegram. ${bot} stays in Telegram; it can be deleted in @BotFather.`}
         confirmLabel={confirm === "different-bot" ? "Continue" : "Remove"}
         danger={confirm !== "different-bot"}
         pending={busy === "confirm"}
