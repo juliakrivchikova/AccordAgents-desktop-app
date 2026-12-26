@@ -52,6 +52,10 @@ export interface MobileChatListItem {
   updatedAt: string;
   /** Its last message (else its creation): the time the list shows. */
   lastMessageAt?: string;
+  /** For a chat with a main session: when it last had something for the User
+   *  (chatNewsAtOf), and its newest turns that ended with nothing new. */
+  newsAt?: string;
+  endedSilently?: string[];
   running: boolean;
   participants: string[];
   members?: MobileChatMember[];
@@ -178,6 +182,8 @@ export interface MobileTimelineEvent {
   /** The message it answers, when that source is a line the member went on
    *  from after a compaction, which the phone is not sent. */
   answersMessageId?: string;
+  /** On the main session's reply: whose message it handles. */
+  handledMemberIds?: string[];
   /** The User's message: each member it asked a turn of, and where that turn
    *  stands on the server (the phone shows a member's waiting row until the
    *  member's own device took it). */
@@ -357,7 +363,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     if (Date.parse(message.createdAt) < importedAtMs) continue;
     const status = message.status ?? "done";
     if (status === "done" && !(now - Date.parse(message.createdAt) <= PHONE_ACTIVITY_DONE_MS)) continue;
-    if (status !== "pending" && status !== "done") continue;
+    if ((status !== "pending" && status !== "done") || message.metadata?.nothingNew) continue;
     // Activity shows the text: no pictures, no task card or addressees, no
     // posts made during the turn (the chat's page carries them), and no
     // Accord launch mark or working time.
@@ -425,11 +431,18 @@ export function messageIsHiddenOnPhone(
       (message.metadata.activityEvents?.length ?? 0) > 0));
 }
 
+/** Whose message a reply of the main session handles, as its row says it. */
+export function handledMembersOf(message: ChatMessage): Pick<MobileTimelineEvent, "handledMemberIds"> {
+  const ids = message.metadata?.handledMemberIds;
+  return ids?.length ? { handledMemberIds: ids } : {};
+}
+
 /** A member's turn that ended with nothing to show (all it had to say went
  *  out as posts during the turn). It has no bubble, but it is the end of the
- *  turn: without it the phone's row for the turn would stay running. */
+ *  turn: without it the phone's row for the turn would stay running. Not one
+ *  whose line says that it worked for nothing new, or whose message it handled. */
 function isEmptyFinishedTurn(message: ChatMessage): boolean {
-  return message.role === "participant" && message.status !== "pending" &&
+  return !message.metadata?.nothingNew && !message.metadata?.handledMemberIds?.length && message.role === "participant" && message.status !== "pending" &&
     typeof message.metadata?.runId === "string" && Boolean(message.metadata.runId) &&
     message.metadata?.appMessageSource !== APP_CHAT_SEND_MESSAGE_TOOL &&
     !message.content.trim() && timelineAttachmentsFromMessage(message).length === 0 &&
@@ -578,6 +591,7 @@ function timelineEventFromMessage(
     ...(message.role === "participant" && typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId
       ? { sourceMessageId: message.metadata.sourceMessageId } : {}),
     ...(answersMessageId ? { answersMessageId } : {}),
+    ...handledMembersOf(message),
     // A task's notice, or a message from another chat, reads to the User as
     // its card does on the desktop, without what the app tells the member in it.
     content: notice ?? (compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"

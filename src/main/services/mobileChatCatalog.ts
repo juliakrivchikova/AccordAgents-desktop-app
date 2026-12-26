@@ -6,7 +6,7 @@ import { accordClosedLaunchId } from "../../shared/accordProgress";
 import { serverNoticeUserText } from "../../shared/serverNotices";
 import { MOBILE_CHAT_LIST_LIMIT, mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
-import { chatActivityIso, chatLastMessageAt } from "../../shared/chatLastMessage";
+import { chatActivityIso, chatLastMessageAt, chatNewsAtOf } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { memberAsItRunsNow } from "../../shared/forkToNewChat";
 import { memberRuntimeLine } from "../../shared/memberEffectiveRuntime";
@@ -122,6 +122,11 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
         lastMessageAt: summary.lastMessageAt ?? (conversation ? chatLastMessageAt(conversation.messages) : undefined),
         createdAt: summary.createdAt
       }),
+      // What turns it unread, where not every message does.
+      ...(mainId && conversation ? {
+        newsAt: chatNewsAtOf(conversation.metadata, conversation.messages, (message) => message) ?? summary.createdAt,
+        endedSilently: conversation.messages.filter((message) => message.metadata?.nothingNew).map((message) => message.id)
+      } : {}),
       running,
       participants: (summary.chatParticipants ?? [])
         .map((participant) => participant.handle.startsWith("@") ? participant.handle : `@${participant.handle}`)

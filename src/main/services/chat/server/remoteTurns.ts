@@ -7,6 +7,7 @@ import { chatParticipants } from "../members/identity";
 import { RemoteTurnNotStartedError } from "./remoteTurnErrors";
 import { createChatMessage } from "../store/messages";
 import { CombinedTurnStopped } from "../turns/heldTurn";
+import { handledMembers } from "../turns/nothingNewTurns";
 import { emitProgress } from "../turns/replyMessages";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -131,6 +132,7 @@ export class RemoteTurns {
           sourceMessageId: triggerMessage.id,
           requesterParticipantId: options.continuation ? triggerMessage.participantId : undefined,
           approvedContinuation: options.continuation || undefined,
+          ...handledMembers(participant, triggerMessage),
           runId: serverRunId,
           turnSegmentId: options.turnSegmentId
         },

@@ -1,6 +1,8 @@
 import { FoldCaret } from "@/components/ui/fold";
 import { Elapsed, WaitingForYou, Working } from "../chat/message-head";
+import { MemberWay } from "../chat/message-text";
 import type { TurnHead as Head } from "../view/session-items";
+import type { LinkedMember } from "../view/sessions";
 import { lengthOf } from "../view/time";
 
 interface TurnHeadProps {
@@ -31,3 +33,11 @@ export const TurnHead = ({ head, fold }: TurnHeadProps): JSX.Element => {
     }
   }
 };
+
+/** Whose message a turn of the main session handles. */
+export const HandledFrom = ({ members, isRunning, chatId }: { members: readonly LinkedMember[]; isRunning: boolean; chatId: string }): JSX.Element => (
+  <div className="-mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-quiet">
+    <span>{isRunning ? "Handling" : "Handled"} {members.length === 1 ? "message" : "messages"} from</span>
+    {members.map((member) => <MemberWay key={member.id} member={member} chatId={chatId} />)}
+  </div>
+);

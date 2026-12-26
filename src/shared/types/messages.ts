@@ -123,6 +123,16 @@ export interface ChatMessageMetadata {
   /** The line that told the chat's main session a task got to a blocked or
    *  done column (ChatTasks): once per move. */
   taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };
+  /** On a line that woke a requester or the main session: the members whose
+   *  answer, follow-up or card it is about. */
+  fromMemberIds?: string[];
+  /** On the main session's reply to such a line: whose message it handles
+   *  ("Handled message from …"). */
+  handledMemberIds?: string[];
+  /** The main session ended a turn the User did not ask for with nothing new
+   *  for her (shared/nothingNew.ts): only "Worked for …" is drawn, nobody is
+   *  notified, and the chat keeps its place in the lists. */
+  nothingNew?: true;
   /** A comment under a task the member works on or follows, or its move to
    *  a blocked or done column (shared/tasks.ts TaskNotice): written into the
    *  member's chat by the User's server alone, with the turn that wakes it. */

@@ -15,6 +15,7 @@ import {
   participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines, browserAccessLines,
   selectedSkillEndStatus, skillMentionsPromptSection, stagedWorkCompactionNote, triggersPromptText
 } from "./promptSections";
+import { mayHaveNothingNew, NOTHING_NEW_NOTE } from "./nothingNewTurns";
 import { sentTime } from "./sentTime";
 import type { ChatModules } from "../modules";
 import type { ChatMemberAccess } from "../types";
@@ -184,6 +185,7 @@ export class TurnPrompt {
     // (handleWritingLines), so there is nothing to warn about.
     const continuationNote = continuation && chatViewFor(conversation.metadata) !== "sessions" ? CONTINUATION_HANDLE_NOTE : "";
     const stagesNote = stagedWorkCompactionNote(triggerMessage, participant, options.permissions);
+    const nothingNewNote = mayHaveNothingNew(conversation, participant, [triggerMessage, ...options.combinedTriggers ?? []]) ? NOTHING_NEW_NOTE : "";
     // Antigravity in print mode has no read-only sandbox of its own
     // (geminiExec): a read-only member is reminded with every message.
     // (Not when its access is said in this message already.)
@@ -207,7 +209,7 @@ export class TurnPrompt {
       promptContextBlock,
       appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", combinedNote]),
       triggerBlock,
-      appNotesBlock(nonce, [sentNote, skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote, autoTitleBlock]),
+      appNotesBlock(nonce, [sentNote, skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote, nothingNewNote, autoTitleBlock]),
       memoryBlock
     ].filter(Boolean);
     const prompt = notAsCliCommand(orderedBlocks.join("\n\n"));

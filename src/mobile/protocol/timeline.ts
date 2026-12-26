@@ -117,6 +117,7 @@ const readEventFields = shape<TimelineEvent>({
   threadId: name,
   sourceMessageId: name,
   answersMessageId: name,
+  handledMemberIds: list(name),
   turns: list(shape<MobileTimelineTurn>({ participantId: name, runId: name, state: oneOf("requested", "claimed", "stopped", "finished") }, {})),
   finishedNote: shape<ChatTurnFinishedNoteMetadata>({ messageId: name, participantId: name, participantLabel: or(words, "") }, {}),
   urgentAlert: readUrgentAlert,

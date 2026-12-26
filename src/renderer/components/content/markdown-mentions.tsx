@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MentionDirectoryContext, ParticipantHoverCard, profileHandleLabel, useHoverCard } from "./participant-hover-card";
-import { useChatSessionsLinks, type ChatSessionsLinks } from "../chat/chat-sessions-links";
+import { useChatSessionsLinks, type ChatSessionsLinks, type ChatSessionsMemberLink } from "../chat/chat-sessions-links";
 import { ProviderIcon } from "../chat/provider-icon";
 
 // In the sessions view (docs/main-session.md) a member is a chip with its
@@ -13,6 +13,16 @@ function SessionsMention({ handle, links }: { handle: string; links: ChatSession
   if (!member) {
     return <>{`@${handle}`}</>;
   }
+  return <SessionsMemberChip member={member} openMember={links.openMember} />;
+}
+
+interface SessionsMemberChipProps {
+  member: ChatSessionsMemberLink;
+  openMember: ChatSessionsLinks["openMember"];
+}
+
+/** A member of the sessions view: its provider's logo and its task's title, opening its session. */
+export const SessionsMemberChip = ({ member, openMember }: SessionsMemberChipProps): JSX.Element => {
   return (
     <button
       type="button"
@@ -21,14 +31,14 @@ function SessionsMention({ handle, links }: { handle: string; links: ChatSession
       data-participant-id={member.id}
       onClick={(event) => {
         event.preventDefault();
-        links.openMember(member.id, member.focusMessageId);
+        openMember(member.id, member.focusMessageId);
       }}
     >
       {member.kind && <ProviderIcon className="chat-provider-icon is-chip" kind={member.kind} label={member.title} bare />}
       <span>{member.title}</span>
     </button>
   );
-}
+};
 
 export function Mention({ handle }: { handle: string }): JSX.Element {
   const links = useChatSessionsLinks();

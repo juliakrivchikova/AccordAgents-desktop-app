@@ -41,6 +41,7 @@ import {
   cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
   mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
+import { handledMembers, mayHaveNothingNew, noteNothingNew, resultWithoutNothingNew } from "./nothingNewTurns";
 import { endQueuedReply } from "./takenBackMessages";
 import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
 import { memberSkillsLaunchDir } from "../../memberSkills";
@@ -153,6 +154,7 @@ export class ParticipantTurn {
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
+    const nothingNewAllowed = mayHaveNothingNew(conversation, participant, [triggerMessage, ...options.combinedTriggers ?? []]);
     const prepareContext = () => this.chat.promptContext.preparePromptContextForRun(
       conversation,
       promptConversation,
@@ -339,6 +341,7 @@ export class ParticipantTurn {
           sourceMessageId: triggerMessage.id,
           requesterParticipantId: options.continuation ? triggerMessage.participantId : undefined,
           approvedContinuation: options.continuation || undefined,
+          ...handledMembers(participant, triggerMessage),
           runId,
           turnSegmentId: options.turnSegmentId,
           participantRequestDepth: requestDepth,
@@ -581,6 +584,7 @@ export class ParticipantTurn {
         agentMode,
         permissions: cliPermissions,
         nativeGoal,
+        ...(nothingNewAllowed ? { allowEmptyContent: true } : {}),
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
         // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate); a steer accepted or a
@@ -789,6 +793,7 @@ export class ParticipantTurn {
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
       updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
       const writtenBeforeEnd = pendingMessage.content;
+      result = resultWithoutNothingNew(participant, result);
       pendingMessage.content = result.content;
       if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
@@ -848,6 +853,7 @@ export class ParticipantTurn {
           pendingMessage.metadata = { ...pendingMessage.metadata, workedMs };
         }
       }
+      if (nothingNewAllowed) noteNothingNew(pendingMessage);
       recordReplySessionCut(pendingMessage, result);
       await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() });
       pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);

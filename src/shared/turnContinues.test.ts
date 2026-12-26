@@ -28,4 +28,6 @@ test("a reply that shows anything, or has not finished, keeps its row", () => {
   assert.equal(isEmptyFinishedReply(withMeta({ imageAttachments: [{ id: "i" }] })), false);
   assert.equal(isEmptyFinishedReply(withMeta({ pendingChoice: { title: "T" } })), false);
   assert.equal(isEmptyFinishedReply(withMeta({ participantRequest: { items: [] } })), false);
+  assert.equal(isEmptyFinishedReply(withMeta({ nothingNew: true })), false);
+  assert.equal(isEmptyFinishedReply(withMeta({ turnContinues: true, handledMemberIds: ["w"] })), false);
 });

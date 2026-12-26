@@ -158,9 +158,15 @@ export const taskLanding = ({ messagesById, answers }: Pick<Sessions, "messagesB
 };
 
 /** Whom an `@handle` in a text means, for the chip that stands for it. Undefined: the main session, or nobody here. */
-export const memberNamed = (sessions: Sessions, handle: string): (SessionMember & { messageId?: string }) | undefined => {
+export const memberNamed = (sessions: Sessions, handle: string): LinkedMember | undefined =>
   // One in the chat stands behind a removed one of the same handle.
-  const member = [...sessions.members.values()].filter((candidate) => bare(candidate.handle) === bare(handle)).at(-1);
+  linkedMember(sessions, [...sessions.members.values()].filter((candidate) => bare(candidate.handle) === bare(handle)).at(-1)?.id);
+
+/** A member and where its session opens: at its latest task. */
+export type LinkedMember = SessionMember & { messageId?: string };
+
+export const linkedMember = (sessions: Sessions, memberId: string | undefined): LinkedMember | undefined => {
+  const member = sessions.members.get(memberId ?? "");
   const task = member && sessions.tasks.get(member.id);
   return member && { ...member, messageId: task && taskLanding(sessions, task.messageId, task.item) };
 };

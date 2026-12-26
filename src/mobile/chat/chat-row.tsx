@@ -63,7 +63,7 @@ export const ChatRow = memo(({ row, chat, inThread }: ChatRowProps): JSX.Element
 ChatRow.displayName = "ChatRow";
 
 /** What the list says of a chat changes with every word a member writes, and no row shows it. */
-const OF_THE_LIST: ReadonlySet<string> = new Set<keyof Chat>(["snippet", "who", "updatedAt", "lastMessageAt", "activity"]);
+const OF_THE_LIST: ReadonlySet<string> = new Set<keyof Chat>(["snippet", "who", "updatedAt", "lastMessageAt", "newsAt", "endedSilently", "activity"]);
 
 export const isSameInRows = (last: Chat, next: Chat): boolean => last === next ||
   Object.keys({ ...last, ...next }).every((key) => OF_THE_LIST.has(key) || last[key as keyof Chat] === next[key as keyof Chat]);

@@ -244,7 +244,9 @@ export class RequesterResumes {
             threadId: first.metadata?.threadId ?? first.id,
             parentMessageId: first.id,
             chatThreadRootId: participantRequestRootId,
-            sourceMessageId: first.id
+            sourceMessageId: first.id,
+            // Not one she declined: nobody answered there, and she is told what comes of it.
+            fromMemberIds: [...new Set(group.flatMap((entry) => entry.batch.items.flatMap((item) => item.status === "denied" ? [] : [item.targetParticipantId])))]
           }
         );
         conversation.messages.push(trigger);

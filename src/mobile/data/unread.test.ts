@@ -9,6 +9,9 @@ const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minut
 const turn = (more: Partial<TimelineEvent> = {}): TimelineEvent => ({ id: "turn", role: "participant", content: "", status: "pending", createdAt: at(0), ...more });
 const chat = (more: Partial<Chat> = {}): Chat => ({ id: "c", title: "", group: "", snippet: "", updatedAt: at(5), lastMessageAt: at(5), running: false, participants: [], ...more });
 const later = { updatedAt: at(9) };
+/** A chat with a main session, whose server says when it last had something for her. */
+const main = (more: Partial<Chat> = {}): Chat => chat({ mainSessionParticipantId: "main", newsAt: at(5), ...more });
+const mainTurn = turn({ participantId: "main" });
 
 const CASES: Array<{ name: string; before: Chat; now: Chat; news: boolean }> = [
   { name: "a newer message", before: chat(), now: chat({ ...later, lastMessageAt: at(9) }), news: true },
@@ -16,6 +19,10 @@ const CASES: Array<{ name: string; before: Chat; now: Chat; news: boolean }> = [
   { name: "and is not even in the list's few any more", before: chat({ activity: [turn()] }), now: chat(later), news: true },
   { name: "a turn that goes on", before: chat({ activity: [turn()] }), now: chat({ ...later, activity: [turn()] }), news: false },
   { name: "a queued message she took back", before: chat({ activity: [turn({ queued: true })] }), now: chat(later), news: false },
+  { name: "a member's answer to the main session", before: main({ activity: [turn({ participantId: "worker" })] }), now: main({ ...later, lastMessageAt: at(9) }), news: false },
+  { name: "what the main session tells her", before: main(), now: main({ ...later, newsAt: at(9) }), news: true },
+  { name: "a turn of the main session that ended above newer messages", before: main({ activity: [mainTurn] }), now: main(later), news: true },
+  { name: "and one that ended with nothing new", before: main({ activity: [mainTurn] }), now: main({ ...later, endedSilently: ["turn"] }), news: false },
   { name: "a card alone", before: chat(), now: chat({ ...later, waitingChoice: true }), news: false }
 ];
 for (const { name, before, now, news } of CASES) test(name, () => assert.deepEqual(movedSince([before], [now], () => false), news ? ["c"] : []));

@@ -193,6 +193,10 @@ export interface ConversationMessageDelta {
   waitingChoice?: boolean;
   /** The whole chat's last message (`ConversationSummary.lastMessageAt`). */
   lastMessageAt?: string;
+  /** When the whole chat last had something for the User (`chatNewsAtOf`):
+   *  what turns it unread. Absent for a chat without a main session, which
+   *  any change turns unread. */
+  newsAt?: string;
   /** Whether the whole chat's work is held up by her cards
    *  (`chatWorkWaitsForUser`; `ConversationSummary.waitsForUser`). */
   waitsForUser?: boolean;

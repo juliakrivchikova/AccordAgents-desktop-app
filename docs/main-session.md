@@ -214,6 +214,24 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   to 5 seconds for the others that end with that reply, and while the turn
   that asked still runs. A request answered by another reply resumes it on
   its own.
+- **A wake-up with nothing new for the User ends without a message** (the
+  User, 2026-12-26). When only the app or a scheduled task woke the main
+  session (a member's answer, follow-up, waiting card or board event, a post
+  from another chat), its prompt says how to end silently: write exactly
+  `[[nothing new]]` (`src/shared/nothingNew.ts`), after checking the result.
+  A result, a failure or a decision the User is needed for is always written;
+  a question that already stands as a card is not repeated in the chat. The
+  marker works on every provider: the app takes the words out of the reply,
+  while it streams too, and marks the reply `nothingNew`. A turn that answers
+  the User's own words or a member's request may not end so
+  (`turns/nothingNewTurns.ts`); neither does the turn that goes on after the
+  main session's own compaction.
+- **What is news** (`isReplyNews`): in a chat with a main session a member's
+  answer to its requester is none, since the requester reports it, and neither
+  is a reply marked `nothingNew`. What is no news sends no push and turns no
+  chat unread, on the desktop or the phone; a silent reply does not move the
+  chat up the list either. A waiting card is news, as before. Chats without a
+  main session keep their rule.
 - **A member never gets broader rights than the main session** (repo, edits,
   web, shell and its rules, mode, member requests, member management).
 - **No limit** on how many members run at once; every member is listed in
@@ -1373,6 +1391,17 @@ once, in the main session's text, which every CLI's main session gets.
     turn showed while it ran (and the words it wrote between them, which
     its final text does not repeat), then its tasks; a reply with neither
     is the muted text alone; the classic view keeps its pill;
+  - a turn that a member's answer, follow-up or card started names that member
+    under its head line (the User, 2026-12-26): "Working for 5s", then
+    "Handling message from" with the member's chip as in a message's text,
+    then the steps; once over, "Worked for 6s", "Handled message from" and
+    the steps folded; what the main session has to say to the User stands
+    below, and nothing does when it ended silently. Each turn has its own
+    block, several in a row are never put together. The chip opens the
+    member's session. The wake-up's line carries `fromMemberIds`, the reply
+    `handledMemberIds`. A post from another chat or a scheduled task has its
+    own row already, so its turn has only "Worked for". The same on the phone
+    (`chat-handled-from.tsx`, the phone's `sessions/turn-head.tsx`);
   - one icon at the top right opens the side panel (a running count on it,
     a dot while an Accord is open); the view switch is in the chat title's
     menu and the roster's popover is not shown. The side panel has no title,

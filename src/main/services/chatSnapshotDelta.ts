@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { ChatMessage, Conversation, ConversationUpdate } from "../../shared/types";
 import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
 import { isOpenUrgentAlertMessage } from "../../shared/urgentAlerts";
-import { chatLastMessageAtOf } from "../../shared/chatLastMessage";
+import { chatLastMessageAtOf, chatNewsAtOf } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { CONVERSATION_UPDATE_TAIL_SIZE } from "../../shared/conversationUpdates";
 import type { SavedMessageRow } from "./storage";
@@ -99,6 +99,7 @@ export function buildConversationSnapshot(
   const changed = new Set(changedMessageIds);
   const changedOlder = rows.slice(0, tailStart).filter((row) => changed.has(row.id));
   const tail = rows.slice(tailStart);
+  const newsAt = chatNewsAtOf(body.metadata, rows, (row) => row.message);
   const update: ConversationUpdate = {
     ...body,
     messages: [...changedOlder, ...tail].map((row) => row.message),
@@ -112,7 +113,8 @@ export function buildConversationSnapshot(
       waitingChoice: rows.some((row) => isWaitingChoice(row.message)),
       waitsForUser: chatWorkWaitsForUser(snapshot),
       openUrgentAlert: rows.some((row) => isOpenUrgentAlertMessage(row.message)),
-      ...withLastMessageAt(chatLastMessageAtOf(rows, (row) => row.message))
+      ...withLastMessageAt(chatLastMessageAtOf(rows, (row) => row.message)),
+      ...(newsAt ? { newsAt } : {})
     }
   };
   return { snapshot, rows, update, changedMessageIds, removedMessageIds };
