@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { MachineListResult, MachineTrustedDevicesResult } from "../../shared/machineLink";
+import { isCloudCliKind } from "../../shared/cloudRunPreparation";
+import type { MachineAccountSignInRequest } from "../../shared/types";
 import type { DesktopApp } from "./desktopApp";
 
 // A machine enrollment is durable: it is installed once on the machine and
@@ -12,6 +14,13 @@ export function assertMachineId(value: unknown): string {
     throw new Error("Machine id is required.");
   }
   return id;
+}
+
+export function accountSignInRequest(value: unknown): MachineAccountSignInRequest {
+  const { machineId, provider, from } = (value ?? {}) as Partial<MachineAccountSignInRequest>;
+  if (!isCloudCliKind(provider)) throw new Error("This agent cannot be signed in on a machine.");
+  const email = from?.signedIn && typeof from.email === "string" ? from.email : undefined;
+  return { machineId: assertMachineId(machineId), provider, from: { signedIn: from?.signedIn === true, ...(email ? { email } : {}) } };
 }
 
 /** What Settings shows: this desktop's own identity, so it can be added on

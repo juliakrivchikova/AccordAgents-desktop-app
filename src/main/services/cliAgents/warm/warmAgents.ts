@@ -244,6 +244,8 @@ export class WarmAgents {
     // A process reads its plugins as it starts: a change after this point
     // is loaded before its next turn.
     const pluginsGeneration = this.pluginsGeneration;
+    // As it reads its account.
+    const signInGeneration = this.environment.currentSignInGeneration();
     const memberSkills = memberSkillsDir ? memberSkillsGeneration(memberSkillsDir) : undefined;
     const creating = (async () => {
       const refusal = await this.cli.cliRuns.hostRefusal("this native session");
@@ -258,6 +260,7 @@ export class WarmAgents {
       }
       entry.environmentGeneration = environmentGeneration;
       entry.pluginsGeneration = pluginsGeneration;
+      entry.signInGeneration = signInGeneration;
       entry.memberSkillsGeneration = memberSkills;
       this.entries.set(key, entry);
       return entry;
@@ -538,13 +541,16 @@ export class WarmAgents {
   }
 
   /** The process kept for `key` when a turn can run on it; one that closed,
-   *  broke, exited or is being retired (unless `withRetiring`) is closed
-   *  and forgotten, and a new one is to be started. */
+   *  broke, exited, is being retired (unless `withRetiring`) or is free and
+   *  still on the CLI's account from before a switch is closed and
+   *  forgotten, and a new one is to be started. */
   async keptEntry(key: string, withRetiring = false): Promise<WarmAgentEntry | undefined> {
     const kept = this.entries.get(key);
-    if (!kept || (canTakeTurns(kept) && (withRetiring || !kept.retiring))) return kept;
+    const usable = kept && canTakeTurns(kept) && (withRetiring || !kept.retiring);
+    const onEarlierAccount = usable && this.environment.replacedBySignIn(kept);
+    if (!kept || (usable && !onEarlierAccount)) return kept;
     this.entries.delete(key);
-    await this.cli.warmAgentClose.closeWarmAgent(kept, kept.unusable ? "unusable" : "stale");
+    await this.cli.warmAgentClose.closeWarmAgent(kept, onEarlierAccount ? "sign-in-changed" : kept.unusable ? "unusable" : "stale");
     return undefined;
   }
 

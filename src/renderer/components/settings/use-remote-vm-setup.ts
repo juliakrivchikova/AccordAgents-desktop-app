@@ -19,7 +19,7 @@ export function setupProgress(setup: RemoteVmSetupSnapshot | undefined): string 
  * time: the one the User opened, or one whose sign-in waits on the User.
  */
 export function useRemoteVmSetup(list: MachineListResult | undefined) {
-  const { need } = useRemoteVmNeeds(list);
+  const { need, checks } = useRemoteVmNeeds(list);
   const [setups, setSetups] = useState<ReadonlyMap<string, RemoteVmSetupSnapshot>>(new Map());
   const [shown, setShown] = useState<string>();
   const [error, setError] = useState<{ machineId: string; message: string }>();
@@ -62,6 +62,7 @@ export function useRemoteVmSetup(list: MachineListResult | undefined) {
   };
   return {
     need,
+    checks,
     running: (machineId: string): boolean => setups.get(machineId)?.phase === "running",
     /** The step a running setup is on, with its percent when it has one. */
     progress: (machineId: string): string | undefined => setupProgress(setups.get(machineId)),

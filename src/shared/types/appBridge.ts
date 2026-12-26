@@ -41,7 +41,7 @@ import type { StopWaitingTaskRequest } from "./memberRequests";
 import type { ChatSearchRequest, ChatSearchResponse } from "./chatSearch";
 import type { CliImportListResult, CliImportRequest, CliImportResult } from "./cliImport";
 import type {
-  CloudCliKind, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSetupProgress
+  CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSetupProgress
 } from "./cloudRuns";
 import type {
   ChatPromptSuggestion, ChatPromptSuggestionsUpdate, ChatRunningMessageTarget, Conversation, ConversationMessagePage,
@@ -155,9 +155,8 @@ export interface AppBridge {
   saveCloudRunsSettings(update: CloudRunsSettingsUpdate): Promise<AppSettings>;
   /** The checks of this computer's machine on the AWS instance. */
   diagnoseCloudRunWorker(): Promise<CloudRunWorkerDoctorReport>;
-  /** Installs what is missing there. `signIn`: sign in only this provider;
-   *  "none": nobody. */
-  setupCloudRunWorker(options?: { signIn?: CloudCliKind | "none" }): Promise<CloudRunWorkerDoctorReport>;
+  /** Installs what is missing there; it signs nobody in (Accounts does). */
+  setupCloudRunWorker(): Promise<CloudRunWorkerDoctorReport>;
   getCloudRunSetupProgress(): Promise<CloudRunWorkerSetupProgress | null>;
   submitCloudRunAuthCode(request: { requestId: string; code: string }): Promise<void>;
   cancelCloudRunAuth(requestId: string): Promise<void>;
@@ -486,6 +485,12 @@ export interface AppBridge {
   addMachineProject(machineId: string, localPath: string): Promise<void>;
   cancelMachineProjectAdd(machineId: string, localPath: string): Promise<void>;
   onMachineProjectProgress(callback: (progress: AwsInstanceProjectProgress & { machineId: string }) => void): () => void;
+  /** Signs a CLI on a machine in to another account, or to its first one; the
+   *  sign-in already running on the machine when there is one. */
+  signInMachineAccount(request: import("./machineAccounts").MachineAccountSignInRequest): Promise<import("./machineAccounts").MachineAccountSignIn>;
+  /** The last sign-in of each machine in this run of the app. */
+  listMachineAccountSignIns(): Promise<import("./machineAccounts").MachineAccountSignIn[]>;
+  onMachineAccountSignInProgress(callback: (signIn: import("./machineAccounts").MachineAccountSignIn) => void): () => void;
   listRemoteVmSetups(): Promise<import("./remoteVm").RemoteVmSetupSnapshot[]>;
   onRemoteVmSetupProgress(callback: (snapshot: import("./remoteVm").RemoteVmSetupSnapshot) => void): () => void;
   /** Machines the User is asked about because they stopped being used. */

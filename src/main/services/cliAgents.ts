@@ -163,6 +163,16 @@ export class CliAgentRunner {
     await Promise.all([this.modules.planUsage.environmentChanged(), this.modules.warmAgents.environmentChanged()]);
   }
 
+  /** This CLI was signed in to another account on this device, or signed out:
+   *  its members' processes keep the account they started with, so each is
+   *  replaced as for a changed environment, and the plan usage and models
+   *  shown are read again. */
+  signInChanged(provider: PlanUsageProvider): void {
+    this.modules.planUsage.invalidate(provider);
+    this.modules.modelCatalogs.forget(provider);
+    this.modules.warmAgents.environment.signInChanged(provider);
+  }
+
   /** The environment changes told so far: read before a turn reads the
    *  environment, and given with it as `agentEnvGeneration`. */
   environmentGeneration(): number {

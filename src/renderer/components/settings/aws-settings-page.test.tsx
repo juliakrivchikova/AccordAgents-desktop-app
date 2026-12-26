@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act } from "react";
 
-import type { AwsSetupStep, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerSetupProgress } from "../../../shared/types";
-import { RUNNING, SETTINGS, mount, unmount } from "./aws-settings-page-harness.test";
+import type { AwsSetupStep, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../../shared/types";
+import { CHECKS, RUNNING, SETTINGS, mount, unmount } from "./aws-settings-page-harness.test";
 
-test("the page is sections: status, program, instance, projects, disk and setup", async () => {
+test("the page is sections: status, program, accounts, instance, projects, disk and setup", async () => {
   const ui = await mount();
   assert.equal(ui.find("aws-worker-state")?.textContent, "Running · billable");
   const titles = [...document.querySelectorAll(".gen-section-title")].map((title) => title.textContent);
-  assert.deepEqual(titles, ["Cloud program", "Instance", "Projects on the instance", "Disk", "Setup"]);
+  assert.deepEqual(titles, ["Cloud program", "Accounts", "Instance", "Projects on the instance", "Disk", "Setup"]);
   assert.equal(document.querySelectorAll(".gen-aws-problem, .gen-aws-feedback").length, 0, "problems are red lines, not boxes");
   await unmount();
 });
@@ -168,22 +168,15 @@ test("the disk shows what fills it, warns when it is low, and cleans up only aft
   await unmount();
 });
 
-test("setup puts problems first and signs a provider in through its own sign-in", async () => {
-  const ui = await mount();
+test("setup puts problems first; an agent's CLI shows there only until it is installed, its account is in Accounts", async () => {
+  const ui = await mount({ checks: { ...CHECKS, checks: CHECKS.checks.map((check) => check.id === "claude" ? { ...check, status: "fail" as const, fixable: true } : check) } });
   const rows = [...document.querySelectorAll('[data-testid="aws-setup"] .gen-row[data-testid]')].map((row) => row.getAttribute("data-testid"));
-  assert.equal(rows[0], "aws-setup-codex-auth", "the problem comes first");
-  assert.ok(rows.includes("aws-setup-connect") && rows.includes("aws-setup-gh"));
-  assert.match(ui.find("aws-setup-meta")?.textContent ?? "", /1 of \d+ need attention/);
-  assert.match(ui.find("aws-setup-codex-auth")?.querySelector(".gen-row-error")?.textContent ?? "", /Not signed in/);
-  await ui.click(ui.find("aws-setup-codex-auth-fix"));
+  assert.deepEqual(rows, ["aws-setup-claude", "aws-setup-connect", "aws-setup-gh"], "the problem comes first");
+  assert.match(ui.find("aws-setup-meta")?.textContent ?? "", /1 of 3 need attention/);
+  assert.equal(ui.find("machine-account-claude-code"), null, "not before it is installed");
+  assert.match(ui.find("machine-account-codex-cli")?.textContent ?? "", /Not signed in: Codex members cannot run on the instance/);
+  await ui.click(ui.find("aws-setup-claude-fix"));
   assert.equal(ui.bridge.calls.setupCloudRunWorker?.length, 1);
-  assert.deepEqual(ui.bridge.calls.setupCloudRunWorker?.[0], [{ signIn: "codex-cli" }], "Sign in… signs in that provider only");
-  assert.match(ui.find("aws-sign-in-dialog")?.textContent ?? "", /Preparing the sign-in/);
-  await act(async () => { for (const listener of ui.bridge.progress) listener({ stage: "codex-auth", message: "Approve", authUrl: "https://auth.example/device", authCode: "K7QF-2M9D" } as CloudRunWorkerSetupProgress); });
-  await ui.settle();
-  assert.equal(ui.find("aws-sign-in-code")?.textContent, "K7QF-2M9D");
-  await ui.click(ui.find("aws-sign-in-open"));
-  assert.deepEqual(ui.bridge.calls.openExternal, [["https://auth.example/device"]]);
   await unmount();
 });
 
@@ -261,7 +254,7 @@ test("setting up shows every step as it runs, a sign-in in its own row with Skip
     { id: "sign-in-codex", state: "skipped", detail: "Codex sign-in skipped." },
     { id: "program", state: "current", detail: "Copying chats to the machine…", startedAt: new Date().toISOString() }
   ]));
-  assert.match(ui.find("aws-setup-step-sign-in-codex")?.textContent ?? "", /Codex sign-in skipped\. Sign in later from Setup/);
+  assert.match(ui.find("aws-setup-step-sign-in-codex")?.textContent ?? "", /Codex sign-in skipped\. Sign in later from Accounts/);
   await ui.click(ui.find("aws-setup-progress-hide"));
   assert.equal(ui.find("aws-setup-progress"), null);
   assert.match(ui.find("aws-setup-progress-line")?.textContent ?? "", /Cloud program: Copying chats to the machine…/);
@@ -277,7 +270,7 @@ test("setting up shows every step as it runs, a sign-in in its own row with Skip
   const done = setupSnapshot(operationId, [
     { id: "instance", state: "done" }, { id: "tools", state: "done" },
     { id: "sign-in-codex", state: "skipped", detail: "Codex sign-in skipped." }, { id: "program", state: "done", detail: "Installed and connected." }
-  ], { phase: "ready", message: "Ready. Codex is not signed in; Setup on this page signs it in later." });
+  ], { phase: "ready", message: "Ready. Codex is not signed in; Accounts on the AWS page signs it in later." });
   await act(async () => { finish({ operation: done, status: RUNNING }); });
   await ui.settle();
   assert.match(ui.find("aws-setup-progress-message")?.textContent ?? "", /Ready\. Codex is not signed in/);
@@ -337,16 +330,6 @@ test("a setup hidden while it ran shows again when it is tried again after it st
   // snapshot stamped the same as the failure is a late event and is dropped.
   await send(setupSnapshot(operationId, [{ id: "instance", state: "current", detail: "Looking…" }], { updatedAt: new Date(Date.now() + 1000).toISOString() }));
   assert.ok(ui.find("aws-setup-progress"), "the retried setup shows its steps again");
-  await unmount();
-});
-
-test("Install or Fix in Setup signs in nobody", async () => {
-  const ui = await mount({ checks: { ok: false, message: "1 problem", checks: [
-    { id: "connect", label: "SSH connection", status: "pass" },
-    { id: "gh", label: "GitHub CLI", status: "fail", fixable: true }
-  ] } });
-  await ui.click(ui.find("aws-setup-gh-fix"));
-  assert.deepEqual(ui.bridge.calls.setupCloudRunWorker?.[0], [{ signIn: "none" }]);
   await unmount();
 });
 

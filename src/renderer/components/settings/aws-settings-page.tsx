@@ -6,6 +6,7 @@ import { AwsSetupSection } from "./aws-setup-section";
 import type { AwsSetupView } from "./aws-setup-progress";
 import { AwsStatusSection } from "./aws-status-section";
 import { MachineSharingSection } from "./machine-sharing";
+import { MachineAccountsSection } from "./machine-accounts";
 import type { AwsInstanceChecks } from "./use-aws-instance-checks";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 
@@ -24,6 +25,8 @@ export function AwsInstancePage(props: { control: AwsWorkerControl; setupView: A
     <div className="gen-aws-page" data-testid="machine-instance-settings">
       <AwsStatusSection control={control} setupView={setupView} />
       <AwsProgramSection status={status} runtime={checks.runtime} onStatus={control.monitor.accept} locked={control.locked} />
+      <MachineAccountsSection machineId={props.machineId} place="instance" report={status.state === "running" ? checks.setup.report : undefined}
+        error={checks.setup.error} connected={status.state === "running"} locked={control.locked || setupView.live} />
       <AwsInstanceSection control={control} />
       <MachineSharingSection machineId={props.machineId} place="instance" />
       <AwsProjectsSection running={status.state === "running"} locked={control.locked} disk={checks.disk} />

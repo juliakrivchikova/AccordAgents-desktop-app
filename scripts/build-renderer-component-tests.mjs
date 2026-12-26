@@ -143,6 +143,7 @@ await build({
     "renderer/components/settings/machine-program-row.test.ts",
     "renderer/components/settings/aws-worker-auto-stop.test.tsx",
     "renderer/components/settings/machines-settings-page.test.tsx",
+    "renderer/components/settings/machine-accounts.test.tsx",
     "renderer/components/search/chat-search-escape.test.tsx",
     "renderer/components/shell/chat-search.test.tsx",
     "renderer/components/shell/sidebar-nav.test.tsx",

@@ -9,15 +9,26 @@ import { grokLaunchArgs } from "./grokLaunch";
 /** Grok answered the request with an error, in its own words. */
 export class GrokBillingError extends Error {}
 
+/** The account's plan usage as Grok's own `/usage` reads it. */
+export function readGrokBilling(executable: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<unknown> {
+  return askGrok("_x.ai/billing", executable, env, timeoutMs);
+}
+
+/** The account Grok is signed in to (`{ methodId, email, … }`, all null when
+ *  it is signed out; grok 1.0.116). */
+export function readGrokAccount(executable: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<unknown> {
+  return askGrok("_x.ai/auth/info", executable, env, timeoutMs);
+}
+
 /**
- * The account's plan usage as Grok's own `/usage` reads it: `x.ai/billing`
- * asked of a short-lived `grok agent stdio` (initialize, then the request;
- * no session, no model call; about a second on grok 1.0.104). Resolves with
- * Grok's answer; rejects with its error as a GrokBillingError, or when the
- * process ends or the time runs out first. The process (and whatever it
- * started) is stopped once the answer is in.
+ * One question about the account, asked of a short-lived `grok agent stdio`
+ * (initialize, then the request; no session, no model call; about a second
+ * on grok 1.0.104). Resolves with Grok's answer; rejects with its error as a
+ * GrokBillingError, or when the process ends or the time runs out first. The
+ * process (and whatever it started) is stopped once the answer is in. `env`
+ * is its whole environment.
  */
-export async function readGrokBilling(executable: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<unknown> {
+async function askGrok(question: "_x.ai/billing" | "_x.ai/auth/info", executable: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<unknown> {
   const input = new PassThrough();
   const stop = new AbortController();
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -31,7 +42,7 @@ export async function readGrokBilling(executable: string, env: NodeJS.ProcessEnv
     else waiting.resolve(message.result);
   });
   const run = runCommand(executable, grokLaunchArgs(), {
-    cwd: tmpdir(), env, inputStream: input, onStdout, signal: stop.signal, timeoutMs, killProcessGroup: true, killGroupOnExit: true
+    cwd: tmpdir(), env, exactEnv: true, inputStream: input, onStdout, signal: stop.signal, timeoutMs, killProcessGroup: true, killGroupOnExit: true
   });
   const ended = run.then(
     () => { throw new Error("Grok ended before it answered."); },
@@ -52,7 +63,7 @@ export async function readGrokBilling(executable: string, env: NodeJS.ProcessEnv
       clientInfo: { name: "AccordAgents", version: "1" },
       _meta: GROK_INITIALIZE_META
     });
-    return await request("_x.ai/billing", {});
+    return await request(question, {});
   } finally {
     input.end();
     stop.abort();

@@ -77,7 +77,7 @@ export function MachinesSettingsPage(props: {
   const awsMachineId = awsMachine?.id;
   // Measured here, not on the instance's page, so its mark in the list is
   // current when Machines opens.
-  const checks = useAwsInstanceChecks(control, setupView, awsMachine?.lastReport?.program);
+  const checks = useAwsInstanceChecks(control, setupView, awsMachine?.lastReport?.program, awsMachineId);
   const vmIds = remoteVms(machineList.machines).map((machine) => machine.id);
   const waiting = useWaitingForChoice(awsMachineId ? [...vmIds, awsMachineId] : vmIds,
     [page?.id, control.currentOperation?.phase, ...vmIds.map((id) => vmSetup.running(id))].join(":"));
@@ -128,7 +128,7 @@ export function MachinesSettingsPage(props: {
   </>;
   if (page?.id === "aws" && control.configured) return <>{dialogs}<AwsInstancePage control={control} setupView={setupView} checks={checks} machineId={awsMachineId} /></>;
   if (page?.id === "hosted") return <>{dialogs}<HostedVmPage view={hosted.view} vmId={page.vmId} onDeleted={() => onPage(undefined)} /></>;
-  if (page?.id === "remote-vm") return <>{dialogs}<RemoteVmPage list={machineList.machines} machineId={page.machineId} onRemoved={() => onPage(undefined)} /></>;
+  if (page?.id === "remote-vm") return <>{dialogs}<RemoteVmPage list={machineList.machines} machineId={page.machineId} checks={vmSetup.checks(page.machineId)} settingUp={vmSetup.running(page.machineId)} onRemoved={() => onPage(undefined)} /></>;
   // The first read of this computer is quick; until it is in, the page
   // shows no tabs that would change under the pointer.
   if (thisMachine === undefined) return <div className="relative" data-testid="machines-page-loading">{dialogs}<LoadingBar label="Reading this computer" /></div>;

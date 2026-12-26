@@ -1,3 +1,4 @@
+import type { ProviderKind } from "../../../../shared/types";
 import type { WarmAgentEntry } from "../types";
 import { warmKeyAgentEnvKey } from "./warmKeys";
 
@@ -35,6 +36,10 @@ export interface WarmEnvironmentHost {
  * The app sees the background work of a Claude Code process only: a process
  * of a CLI whose leftovers it cannot see (Codex) is replaced when the change
  * finds it idle, otherwise at the member's next turn, as before.
+ *
+ * A CLI signed in to another account on a machine (Settings → Machines) is
+ * the same change for its members: a process keeps the account it started
+ * with, so it is replaced by the same rules (`signInChanged`).
  */
 export class WarmEnvironment {
   /** What members get now, as last read; undefined until a change was told
@@ -44,6 +49,10 @@ export class WarmEnvironment {
   /** Counts the changes told: a process started before the latest one may be
    *  outdated, one started after it is judged by its next turn only. */
   private generation = 0;
+  /** Counts the changes of the CLIs' accounts, and says when each CLI's last
+   *  one was: a process started before it is still on the account before. */
+  private signInGeneration = 0;
+  private readonly signIns = new Map<ProviderKind, number>();
   /** Replacements waiting for their process to have stayed free: `due` moves
    *  on with every sign of life, `anyProvider` when a change found it. */
   private readonly timers = new Map<WarmAgentEntry, { due: number; anyProvider: boolean }>();
@@ -54,6 +63,24 @@ export class WarmEnvironment {
   /** The latest change, for a process that starts now. */
   currentGeneration(): number {
     return this.generation;
+  }
+
+  currentSignInGeneration(): number {
+    return this.signInGeneration;
+  }
+
+  /** This CLI's own sign-in changed here (another account, or none). */
+  signInChanged(provider: ProviderKind): void {
+    this.signIns.set(provider, ++this.signInGeneration);
+    for (const entry of Array.from(this.host.entries.values())) {
+      if (this.onEarlierSignIn(entry) && (entry.hasLiveBackgroundWork || this.free(entry))) this.schedule(entry, true);
+    }
+  }
+
+  /** Asked while the member's next turn prepares on this process: it holds
+   *  the account before a switch and no work, so the turn starts a new one. */
+  replacedBySignIn(entry: WarmAgentEntry): boolean {
+    return this.onEarlierSignIn(entry) && this.free(entry, 1);
   }
 
   /** The environment changed (a save, or a machine's imported settings).
@@ -81,7 +108,7 @@ export class WarmEnvironment {
   /** Whether this live member process still runs with the environment it
    *  started with while members get other values now. */
   pending(entry: WarmAgentEntry): boolean {
-    return this.host.entries.get(entry.key) === entry && this.outdated(entry);
+    return this.host.entries.get(entry.key) === entry && this.onEarlierEnvironment(entry);
   }
 
   /** The process may hold no work any more (a run on it settled, it went
@@ -89,7 +116,7 @@ export class WarmEnvironment {
    *  it has stayed so for a moment. Called on every line a Claude process
    *  prints: the cheap checks come first, the key is parsed last. */
   mayBeFree(entry: WarmAgentEntry): void {
-    if (this.version === undefined) return;
+    if (this.version === undefined && !this.signIns.size) return;
     const scheduled = this.timers.get(entry);
     if (!entry.hasLiveBackgroundWork) {
       // A turn ran on a process whose leftovers the app cannot see: it is
@@ -157,16 +184,28 @@ export class WarmEnvironment {
       if (this.host.entries.get(entry.key) !== entry || !this.outdated(entry) || !this.free(entry)) return;
       if (!entry.hasLiveBackgroundWork && !record.anyProvider) return;
       this.host.entries.delete(entry.key);
-      this.host.log("cli.agent-environment-replaced", { providerKind: entry.providerKind, scopeKey: entry.scopeKey });
-      void this.host.close(entry, "environment-changed").catch(() => undefined);
+      const reason = this.onEarlierEnvironment(entry) ? "environment-changed" : "sign-in-changed";
+      this.host.log("cli.agent-environment-replaced", { providerKind: entry.providerKind, scopeKey: entry.scopeKey, reason });
+      void this.host.close(entry, reason).catch(() => undefined);
     };
     setTimeout(fire, this.settleMs).unref();
+  }
+
+  private outdated(entry: WarmAgentEntry): boolean {
+    return this.onEarlierEnvironment(entry) || this.onEarlierSignIn(entry);
+  }
+
+  /** Started before its CLI's account last changed. A member on an added
+   *  provider does not use that account. */
+  private onEarlierSignIn(entry: WarmAgentEntry): boolean {
+    const changed = this.signIns.get(entry.providerKind);
+    return changed !== undefined && !entry.closed && (entry.signInGeneration ?? 0) < changed && !warmKeyAgentEnvKey(entry.key)?.includes("|");
   }
 
   /** Started before the latest change, with other values than members get
    *  now. Its key carries the version it started with; a member on an added
    *  provider has the provider's own part after a `|`. */
-  private outdated(entry: WarmAgentEntry): boolean {
+  private onEarlierEnvironment(entry: WarmAgentEntry): boolean {
     if (this.version === undefined || entry.closed || (entry.environmentGeneration ?? 0) >= this.generation) return false;
     const started = warmKeyAgentEnvKey(entry.key);
     return Boolean(started) && started!.split("|")[0] !== this.version;
@@ -175,10 +214,11 @@ export class WarmEnvironment {
   /** Nothing would be lost by closing the process now: no run is admitted or
    *  being prepared on it, no turn was routed into it, no reply is waiting,
    *  running or about to start on its own, and no background task runs (the
-   *  User, 2026-11-27: they are waited for, not stopped). */
-  private free(entry: WarmAgentEntry): boolean {
+   *  User, 2026-11-27: they are waited for, not stopped). `ownPreparations`:
+   *  the preparations of the caller itself. */
+  private free(entry: WarmAgentEntry, ownPreparations = 0): boolean {
     if (entry.closed || entry.activeRuns || entry.environmentHolds) return false;
-    if (Array.from(this.host.warmPreparations).some((value) => value.key === entry.key)) return false;
+    if (Array.from(this.host.warmPreparations).filter((value) => value.key === entry.key).length > ownPreparations) return false;
     return entry.isIdle?.() !== false && !entry.hasLiveBackgroundWork?.();
   }
 }

@@ -6,21 +6,31 @@ import { useMachineStarts } from "../../app/use-machine-starts";
 import { Card, Row, Summary } from "./aws-row";
 import { RemoteVmState, remoteVmConnectionText, remoteVmMoveText, remoteVmMoveUnfinished, remoteVmSpecs } from "./machines-remote-vm";
 import { MachineRemoveDialog } from "./machine-remove-dialog";
+import { MachineAccountsSection } from "./machine-accounts";
 import { MachineProgramRow } from "./machine-program-row";
+import type { RemoteVmChecks } from "../../app/use-remote-vm-needs";
 import { MachineFilesContext, remoteVmFiles } from "./machine-files-api";
 import { MachineSharingSection } from "./machine-sharing";
 import { AwsProjectsSection } from "./aws-projects-section";
 import { MachineDiskSection } from "./aws-disk-section";
 import { useAwsDisk } from "./use-aws-disk";
 
+interface RemoteVmPageProps {
+  list: MachineListResult | undefined;
+  machineId: string;
+  checks: RemoteVmChecks;
+  settingUp: boolean;
+  onRemoved: () => void;
+}
+
 /**
  * Settings → Machines → a remote VM (mockups B6, H3, D5–D8): its state, the
- * program on it and its connection, what it gets from this computer, its
+ * program on it and its connection, its agents' accounts, what it gets from this computer, its
  * projects and disk (the AWS instance's own sections), its encrypted disk and
  * Remove from my machines. No Stop: a remote VM always runs (the User,
  * 2026-12-17). Whoever hosts it sets its size.
  */
-export function RemoteVmPage(props: { list: MachineListResult | undefined; machineId: string; onRemoved: () => void }): JSX.Element | null {
+export function RemoteVmPage(props: RemoteVmPageProps): JSX.Element | null {
   const files = useMemo(() => remoteVmFiles(props.machineId), [props.machineId]);
   return (
     <MachineFilesContext.Provider value={files}>
@@ -29,7 +39,7 @@ export function RemoteVmPage(props: { list: MachineListResult | undefined; machi
   );
 }
 
-function RemoteVmPageBody(props: { list: MachineListResult | undefined; machineId: string; onRemoved: () => void }): JSX.Element | null {
+function RemoteVmPageBody(props: RemoteVmPageProps): JSX.Element | null {
   const [confirming, setConfirming] = useState(false);
   const machine = props.list?.machines.find((item) => item.id === props.machineId);
   const link = props.list?.status.find((item) => item.machineId === props.machineId);
@@ -55,6 +65,7 @@ function RemoteVmPageBody(props: { list: MachineListResult | undefined; machineI
           ? <Row testId="remote-vm-connection" title="Connection" error={remoteVmMoveText(machine)} />
           : <Row testId="remote-vm-connection" title="Connection" desc={remoteVmConnectionText(machine, connected, start?.requestedAt)} />}
       </Card>
+      <MachineAccountsSection machineId={machine.id} place="VM" report={props.checks.report} error={props.checks.error} connected={connected} locked={props.settingUp} />
       <MachineSharingSection machineId={machine.id} place="VM" />
       <AwsProjectsSection running={connected} disk={disk} />
       <MachineDiskSection running={connected} disk={disk} />

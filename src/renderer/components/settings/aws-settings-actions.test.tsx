@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act } from "react";
 
-import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerSetupProgress } from "../../../shared/types";
+import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../../shared/types";
 import { DISK, RUNNING, mount, unmount } from "./aws-settings-page-harness.test";
 import { AWS_TRANSITION_POLL_MS } from "./use-aws-worker-status";
 
@@ -178,21 +178,6 @@ test("Fix access with the app's AWS user waits for the policy, checks every 15 s
   assert.equal(dialog(), null, "access is back: nothing left to fix");
   await ui.tick(t, 45_000);
   assert.equal(checks, 3, "no checks after it closed");
-  await unmount();
-});
-
-test("a sign-in closes only through Cancel, which ends it on the instance", async () => {
-  const ui = await mount();
-  await ui.click(ui.find("aws-setup-codex-auth-fix"));
-  await act(async () => { for (const listener of ui.bridge.progress) listener({ stage: "codex-auth", message: "Approve", authUrl: "https://auth.example/device", authCode: "K7QF-2M9D", authRequestId: "auth-1" } as CloudRunWorkerSetupProgress); });
-  await ui.settle();
-  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-  await ui.settle();
-  assert.ok(ui.find("aws-sign-in-dialog"), "Escape does not end a sign-in");
-  assert.equal(ui.bridge.calls.cancelCloudRunAuth, undefined);
-  await ui.click(ui.button("Cancel", ui.find("aws-sign-in-dialog")!));
-  assert.deepEqual(ui.bridge.calls.cancelCloudRunAuth, [["auth-1"]]);
-  assert.equal(ui.find("aws-sign-in-dialog"), null);
   await unmount();
 });
 

@@ -8,7 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type {
   AwsDiskReport, AwsInstanceProjectProgress, AwsInstanceProjects, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerDoctorReport,
   CloudRunWorkerSetupProgress, CloudRunsSettings, CreateHostedVmRequest, HostedCreateSnapshot, HostedMachinesView, HostedPrepareSnapshot,
-  RemoteVmSetupSnapshot, ThisMachineInfo
+  MachineAccountSignIn, MachineAccountSignInRequest, RemoteVmSetupSnapshot, ThisMachineInfo
 } from "../../../shared/types";
 import type { MachineCopyRoom, MachineFirstChoice, MachineSharing, MachineSharingSources, MachineSharingState } from "../../../shared/machineSharing";
 import { type MachinePage, MachinesSettingsPage } from "./machines-settings-page";
@@ -39,7 +39,7 @@ export const DISK: AwsDiskReport = { totalBytes: 40_500_000_000, usedBytes: 36_8
 export const CHECKS: CloudRunWorkerDoctorReport = { ok: false, message: "1 problem", checks: [
   { id: "connect", label: "SSH connection", status: "pass" },
   { id: "codex", label: "Codex CLI", status: "pass" },
-  { id: "codex-auth", label: "Codex signed in", status: "fail", detail: "Codex is not signed in on the worker.", fixable: true },
+  { id: "codex-auth", label: "Codex signed in", status: "warn", detail: "Codex is not signed in on the worker.", fixable: true },
   { id: "claude", label: "Claude Code CLI", status: "pass" },
   { id: "claude-auth", label: "Claude Code signed in", status: "pass" },
   { id: "gh", label: "GitHub CLI", status: "pass", fixable: true }
@@ -81,6 +81,7 @@ interface Bridge {
   projectProgress: Array<(progress: AwsInstanceProjectProgress) => void>;
   operations: Array<(operation: AwsWorkerOperationSnapshot) => void>;
   vmSetup: Array<(snapshot: RemoteVmSetupSnapshot) => void>;
+  accounts: Set<(signIn: MachineAccountSignIn) => void>;
   hostedPrepare: Array<(snapshot: HostedPrepareSnapshot) => void>;
   hostedCreate: Array<(snapshot: HostedCreateSnapshot) => void>;
   hostedViews: Array<(view: HostedMachinesView) => void>;
@@ -123,6 +124,8 @@ export async function mount(options: {
   /** A remote VM's checks, and its Finish setup. */
   vmChecks?: (machineId: string) => Promise<CloudRunWorkerDoctorReport>;
   vmSetup?: (machineId: string) => Promise<RemoteVmSetupSnapshot>;
+  /** The machines' account sign-ins from before the page opened. */
+  accountSignIns?: MachineAccountSignIn[];
   /** Hosted: the machines on this Mac, read each time it is asked. */
   hosted?: () => HostedMachinesView;
   /** What every machine gets from this computer; none recorded unless a test says. */
@@ -137,7 +140,7 @@ export async function mount(options: {
   forgetThisMachine();
   clearAwsAttention();
   let status = options.status ?? RUNNING;
-  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [], vmSetup: [], hostedPrepare: [], hostedCreate: [], hostedViews: [], machineLists: [] };
+  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [], vmSetup: [], accounts: new Set(), hostedPrepare: [], hostedCreate: [], hostedViews: [], machineLists: [] };
   const hostedView = (): HostedMachinesView => options.hosted?.() ?? HOSTED_NONE;
   // As the main process does after a change: the new view goes out to every window.
   const publishHosted = (): HostedMachinesView => { const next = hostedView(); for (const listener of bridge.hostedViews) listener(next); return next; };
@@ -186,6 +189,12 @@ export async function mount(options: {
       if (options.room) return options.room(machineId, projects);
       return { sizes: Object.fromEntries(projects.map((path) => [path, 1_000_000_000])), neededBytes: projects.length * 1_000_000_000, availableBytes: 100_000_000_000 };
     },
+    signInMachineAccount: async (request: MachineAccountSignInRequest): Promise<MachineAccountSignIn> => {
+      record("signInMachineAccount", request);
+      return { ...request, id: `sign-in-${bridge.calls.signInMachineAccount?.length}`, phase: "running", message: "Preparing the sign-in…" };
+    },
+    listMachineAccountSignIns: async () => options.accountSignIns ?? [],
+    onMachineAccountSignInProgress: (listener: (signIn: MachineAccountSignIn) => void) => { bridge.accounts.add(listener); return () => { bridge.accounts.delete(listener); }; },
     listRemoteVmSetups: async () => [],
     onRemoteVmSetupProgress: (listener: (snapshot: RemoteVmSetupSnapshot) => void) => {
       bridge.vmSetup.push(listener);
@@ -255,11 +264,11 @@ export async function mount(options: {
     listMachineProjects: async (machineId: string) => { record("listMachineProjects", machineId); return options.projects ? options.projects() : PROJECTS; },
     onMachineProjectProgress: () => () => undefined,
     diagnoseCloudRunWorker: async () => { record("diagnoseCloudRunWorker"); return options.checks ?? CHECKS; },
-    setupCloudRunWorker: async (setupOptions?: unknown) => { record("setupCloudRunWorker", setupOptions); return new Promise(() => undefined); },
+    setupCloudRunWorker: async () => { record("setupCloudRunWorker"); return new Promise(() => undefined); },
     onCloudRunSetupProgress: (listener: (progress: CloudRunWorkerSetupProgress) => void) => { bridge.progress.push(listener); return () => undefined; },
     getCloudRunSetupProgress: async () => undefined,
     openExternal: async (url: string) => { record("openExternal", url); },
-    submitCloudRunAuthCode: async () => undefined,
+    submitCloudRunAuthCode: async (request: unknown) => { record("submitCloudRunAuthCode", request); },
     cancelCloudRunAuth: async (requestId: string) => { record("cancelCloudRunAuth", requestId); },
     isCloudRunAuthActive: async () => true
   };
