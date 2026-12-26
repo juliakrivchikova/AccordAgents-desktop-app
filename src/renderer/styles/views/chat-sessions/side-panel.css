@@ -423,29 +423,6 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
   box-shadow: 0 0 0 2px var(--ui-focus-ring);
 }
 
-.chat-member-task {
-  margin-bottom: 14px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-8);
-  background: var(--ui-bg-subtle);
-}
-
-.chat-member-task-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  padding: 7px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--ui-text);
-  font: inherit;
-  font-size: var(--ui-fs-12);
-  text-align: left;
-  cursor: pointer;
-}
-
 /* Compact 28px single-line rows across Changes, PRs, Background, Artifacts, Attachments, MCP. */
 .chat-side-empty {
   margin: 0;

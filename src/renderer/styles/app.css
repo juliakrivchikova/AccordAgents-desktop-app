@@ -93,7 +93,7 @@
 @import "./views/tasks/board-menus.css" layer(components);
 @import "./views/tasks/board-panel.css" layer(components);
 @import "./views/tasks/board-settings.css" layer(components);
-@import "./views/chat-sessions/member-tasks.css" layer(components);
+@import "./views/chat-sessions/accord-row.css" layer(components);
 @import "./views/chat-sessions/accord.css" layer(components);
 @import "./views/chat-sessions/title-menu.css" layer(components);
 @import "./views/chat-sessions/delegations.css" layer(components);

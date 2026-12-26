@@ -23,7 +23,7 @@ import { ChatSessionsLinksContext, ChatSessionsNamesContext, sessionsViewNamesFr
 import { chatDisplayContent } from "./chat-display-content";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 import { ChatSearchResults } from "../search/chat-search-results";
-import { ChatMemberTaskFold } from "./chat-member-session-request";
+import { ChatMemberRequestCard } from "./chat-member-session-request";
 import { defaultChatAgentPermissions } from "../../../shared/agentPermissions";
 import { memberRestartLine } from "../../../shared/memberRestart";
 import { ChatAccessMenu } from "./chat-access-controls";
@@ -315,16 +315,13 @@ test("search results and add-member cards of a sessions-view chat name nobody an
   classicLine.unmount();
 });
 
-test("a member's session: its task from the main session is \"Task\" and its first line reads the main session as a plain word, no handle or label", () => {
-  const task = chatMessage("t", "participant", 1, { participantId: MAIN.id });
-  const fold = render(true, <ChatMemberTaskFold message={task} prompt="First, ask @main which colour to use, then tell @drew." fromMain />);
-  assert.match(fold.text, /^Task/);
-  assert.match(fold.text, /First, ask main which colour to use, then tell Fix the logout\./);
-  assert.doesNotMatch(fold.text, /@main|@drew|main session/i);
-  fold.unmount();
-  const classic = render(false, <ChatMemberTaskFold message={task} prompt="First, ask @main which colour to use." fromMain />);
-  assert.match(classic.text, /@main/, "outside the sessions view the words stay as written");
-  classic.unmount();
+test("a member's session: what the main session asks of it reads the main session as a plain word, no handle", () => {
+  const request = chatMessage("t", "participant", 1, { participantId: MAIN.id });
+  const card = render(true, <ChatMemberRequestCard message={request} prompt="First, ask @main which colour to use, then tell @drew." />);
+  assert.match(card.text, /^Message from the main session/);
+  assert.match(card.text, /First, ask main which colour to use, then tell Fix the logout\./);
+  assert.doesNotMatch(card.text, /@main|@drew/i);
+  card.unmount();
 });
 
 test("the controls under its composers and in its menus name nobody: a member's … menu, the chat title's menu, a held mode, the chips, Restart's lines", async () => {

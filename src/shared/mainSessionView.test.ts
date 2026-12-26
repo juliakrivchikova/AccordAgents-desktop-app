@@ -4,7 +4,6 @@ import test from "node:test";
 import {
   buildSessionsViewIndex,
   isMainSessionTaskMessage,
-  isOpeningTask,
   isSessionsHiddenTurnFinishedNote,
   mainTimelineMessages,
   memberSessionMessages,
@@ -676,14 +675,12 @@ test("a turn a request joined is counted whole: by the member's row from its beg
   assert.equal(turnWorkedMs(joined({ metadata: { workedMs: 60_000 } })), 300_000, "what the turn changed says the whole turn's time");
 });
 
-test("only the task a member was started with opens its session; a request taken back later is not in it", () => {
-  const request = (id: string, minute: number, extra: Partial<ChatParticipantRequestBatch> = {}) =>
-    message(id, "participant", minute, { participantId: "p-main", metadata: { participantRequest: batch(id, "p-main", [item("p-drew", "running", minute)], extra) } });
-  const messages = [request("task", 1), request("later", 2), request("gone", 3), request("delegated", 4, { delegation: { start: "clean" } }),
+test("a request taken back is not in the member's session", () => {
+  const request = (id: string, minute: number) =>
+    message(id, "participant", minute, { participantId: "p-main", metadata: { participantRequest: batch(id, "p-main", [item("p-drew", "running", minute)]) } });
+  const messages = [request("task", 1), request("later", 2), request("gone", 3),
     message("mark", "system", 5, { metadata: { takenBack: { participantId: "p-drew", messageId: "gone" }, hiddenFromTimeline: true } })];
-  const session = memberSessionMessages(messages, "p-drew", buildSessionsViewIndex(messages, "p-main"));
-  assert.deepEqual(session.map((entry) => [entry.id, isOpeningTask(entry, session, true), isOpeningTask(entry, session, false)]),
-    [["task", true, false], ["later", false, false], ["delegated", true, true]]);
+  assert.deepEqual(memberSessionMessages(messages, "p-drew", buildSessionsViewIndex(messages, "p-main")).map((entry) => entry.id), ["task", "later"]);
   const latest = (ids: string[]) => latestTaskByMember(messages.filter((entry) => ids.includes(entry.id))).get("p-drew")?.messageId;
   assert.deepEqual([latest(["later", "gone", "mark"]), latest(["gone", "mark"])], ["later", "gone"], "nor does it set the state of the member's row, unless it was its only one");
 });

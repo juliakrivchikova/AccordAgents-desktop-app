@@ -3,7 +3,6 @@ import { useMessagesLiveProgress } from "../../app/progress-store";
 import { XIcon } from "@phosphor-icons/react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
-import { isOpeningTask } from "../../../shared/mainSession";
 import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, type SessionsWorkStatus } from "../../../shared/mainSessionView";
 import type { AppSettings, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
@@ -12,7 +11,7 @@ import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
-import { ChatMemberRequestCard, ChatMemberTaskFold, memberRequestOf } from "./chat-member-session-request";
+import { ChatMemberRequestCard, memberRequestOf } from "./chat-member-session-request";
 import { useSessionsViewText } from "./chat-sessions-links";
 import { ChatMessageItem } from "./chat-message-item";
 import { FilePanelOriginContext } from "../files/file-panel-context";
@@ -71,8 +70,8 @@ const emptyRoleLabel = (): string => "";
 type MemberSessionRow = { kind: "load-older"; id: string } | MemberSessionEntry;
 
 /**
- * One member's whole session in the sessions view's right panel: its task
- * folded to one line, its replies, its questions and the main session's
+ * One member's whole session in the sessions view's right panel: what it was
+ * asked, its replies, its questions and the main session's
  * answers, the User's messages to it, and a composer that writes to it only.
  * A member no longer in the chat is read-only: no composer, so no Stop. Opened
  * from a task or a mention, it shows the message that was about.
@@ -179,12 +178,10 @@ export function ChatMemberSessionPanel(props: {
     return list;
   }, [props.cards, props.hasOlderMessages, props.messages]);
 
-  const isFolded = (message: ChatMessage): boolean => isOpeningTask(message, props.messages, !props.hasOlderMessages);
   const estimateRowSize = (row: MemberSessionRow): number => {
     if (row.kind === "load-older") return 44;
     if (row.kind === "card") return 56;
-    const request = memberRequestOf(row.message, member.id);
-    return request && isFolded(row.message) ? 48 : 160;
+    return 160;
   };
 
   const renderRow = (row: MemberSessionRow): JSX.Element => {
@@ -208,10 +205,8 @@ export function ChatMemberSessionPanel(props: {
       const fromMain = batch.requesterParticipantId === props.mainSessionId;
       return (
         <MessageChatContext.Provider value={props.conversationId}>
-          {isFolded(message)
-            ? <ChatMemberTaskFold message={message} prompt={prompt} fromMain={fromMain} />
-            : <ChatMemberRequestCard message={message} prompt={prompt} fromHandle={fromMain ? undefined : batch.requesterHandle}
-                waiting={props.waiting?.get(message.id)} onStopRun={itemProps.onStopRun} onSendNow={itemProps.onSendNow} />}
+          <ChatMemberRequestCard message={message} prompt={prompt} fromHandle={fromMain ? undefined : batch.requesterHandle}
+            waiting={props.waiting?.get(message.id)} onStopRun={itemProps.onStopRun} onSendNow={itemProps.onSendNow} />
         </MessageChatContext.Provider>
       );
     }

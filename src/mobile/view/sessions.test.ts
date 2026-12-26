@@ -92,19 +92,19 @@ test("a tap on a task leads to its answer once that has a row, and her Stop of t
   assert.deepEqual(rowsOf({ status: "pending" }).map((row) => [row.status, row.canStop]), [["running", true], ["running", undefined]]);
 });
 
-test("a member's session has its task folded, a later request whole and named after its asker, what it asked without the main session's name, and the answer by the main session's mark", () => {
+test("a member's session has its first task and every later request whole and named after its asker, what it asked without the main session's name, and the answer by the main session's mark", () => {
   const sessions = open([asks(1, MAIN, [task(1, DREW, "Restyle"), task(1, TAYLOR, "Test")]), mine(2, "Keep the colour", DREW), asks(3, DREW, [task(3, MAIN, "Which shade?")]),
     reply(4, MAIN, "Blue", { sourceMessageId: "m3" }), asks(5, TAYLOR, [task(5, DREW, "Is it done?", { titled: false })]), reply(6, DREW, "Yes", { sourceMessageId: "m5" })]);
-  assert.deepEqual(memberItems(sessions, DREW.id).map((item) => [item.is, item.row.content, "from" in item ? item.from : undefined, "by" in item ? item.by : undefined]), [
-    ["assignment", "Restyle", undefined, undefined], ["row", "Keep the colour", undefined, undefined], ["turn", "Which shade?", undefined, undefined],
-    ["turn", "Blue", undefined, "claude-code"], ["row", "Message from “Test”:\n\nIs it done?", undefined, undefined], ["turn", "Yes", undefined, undefined]
+  assert.deepEqual(memberItems(sessions, DREW.id).map((item) => [item.is, item.row.content, "by" in item ? item.by : undefined]), [
+    ["row", "Message from the main session:\n\nRestyle", undefined], ["row", "Keep the colour", undefined], ["turn", "Which shade?", undefined],
+    ["turn", "Blue", "claude-code"], ["row", "Message from “Test”:\n\nIs it done?", undefined], ["turn", "Yes", undefined]
   ]);
   assert.equal(sessions.members.get(DREW.id)?.title, "Restyle", "a task without a title of its own does not rename it");
   assert.deepEqual(["u2", "m3", "m4", "m1", "nowhere"].map((id) => sessionHolding(sessions, id)), [DREW.id, DREW.id, DREW.id, undefined, undefined]);
 });
 
 test("each member reads its own part of a task given to several, and all of it where the parts cannot be told apart", () => {
-  const given = (content: string) => (who: Member) => memberItems(open([asks(1, MAIN, [task(1, DREW, "Restyle it"), task(1, TAYLOR, "Test it")], { content })]), who.id)[0]?.row.content;
+  const given = (content: string) => (who: Member) => memberItems(open([asks(1, MAIN, [task(1, DREW, "Restyle it"), task(1, TAYLOR, "Test it")], { content })]), who.id)[0]?.row.content.split(":\n\n")[1];
   const text = "@drew Restyle it\n@taylor will test it.\n@taylor Test it\non two phones";
   assert.deepEqual([DREW, TAYLOR].map(given(text)), ["Restyle it\n@taylor will test it.", "Test it\non two phones"]);
   assert.equal(given("@drew Restyle it, and @taylor tests")(DREW), "Restyle it, and @taylor tests");

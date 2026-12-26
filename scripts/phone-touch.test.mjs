@@ -405,8 +405,7 @@ test("TOUCH-4: with the longest names no screen has to be moved sideways: a chat
     await fits("the side panel", async () => (await phone.sidePanel.read()).agents.length === 2);
     await phone.sidePanel.close();
     await phone.sessions.openTask(`Paint ${NAME}`);
-    await phone.sessions.unfoldTask();
-    await fits("a member's own session", async () => (await phone.sessions.read()).taskOpen);
+    await fits("a member's own session", () => phone.chat.message("Message from the main session"));
     await phone.back();
     await phone.accord.open();
     await fits("the Accord", async () => (await phone.accord.read()).includes(WORDS));

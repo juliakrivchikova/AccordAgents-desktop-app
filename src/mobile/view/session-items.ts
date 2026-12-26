@@ -1,6 +1,6 @@
 import type { PhoneLiveOrder } from "../../shared/liveReplyOrder";
 import {
-  isMainSessionTaskMessage, isMainTimelineMessage, isOpeningTask, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsTaskPlacement, withoutLeadingMention
+  isMainSessionTaskMessage, isMainTimelineMessage, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsTaskPlacement, withoutLeadingMention
 } from "../../shared/mainSession";
 import { firstTextLine, sessionsReplyEntry, sessionsRequestTitle, sessionsTaskEntries, SESSIONS_UNTITLED_MEMBER, type SessionsTaskEntry } from "../../shared/mainSessionView";
 import { sessionsMentionText, sessionsViewReplyText, sessionsViewText } from "../../shared/sessionsViewText";
@@ -44,8 +44,6 @@ export type SessionItem = { id: string; row: Row } & (
   /** What a scheduled script wrote. */
   | { is: "script"; name: string; preview: string }
   | { is: "compaction"; words: string }
-  /** The task a member's session opens with. */
-  | { is: "assignment"; from?: string; preview: string }
   /** Her messages, lines of the app, requests: as in every chat. */
   | { is: "row" }
 );
@@ -78,24 +76,20 @@ const askedIn = ({ rows, messagesById, index }: Sessions, cards: readonly Card[]
   });
 };
 
-/** One member's session: what it was asked, its messages, and what the main session and she wrote to it. `isWhole`: no earlier messages are left to read. */
-export const memberItems = (sessions: Sessions, memberId: string, isWhole = true): SessionItem[] => {
-  const shown = memberSessionMessages(sessions.messages, memberId, sessions.index);
-  return itemsOf(sessions, shown, (row, message) => {
+/** One member's session: what it was asked, its messages, and what the main session and she wrote to it. */
+export const memberItems = (sessions: Sessions, memberId: string): SessionItem[] =>
+  itemsOf(sessions, memberSessionMessages(sessions.messages, memberId, sessions.index), (row, message) => {
     const batch = message.metadata?.participantRequest;
     const given = batch && batch.requesterParticipantId !== memberId ? batch.items.find((item) => item.targetParticipantId === memberId) : undefined;
     if (batch && given) {
       const content = partOf(row.content, batch.items, given);
-      const from = sessions.members.get(batch.requesterParticipantId)?.title;
-      if (isOpeningTask(message, shown, isWhole)) return { is: "assignment", row: { ...row, content }, from, preview: sessionsMentionText(firstTextLine(given.prompt), sessions.names) };
       // In the look and the words of a message from another chat (the User, 2026-12-26).
-      const requester = batch.requesterParticipantId === sessions.main.id ? undefined : { title: from };
+      const requester = batch.requesterParticipantId === sessions.main.id ? undefined : { title: sessions.members.get(batch.requesterParticipantId)?.title };
       return { is: "row", row: { ...row, role: "system", content: `${sessionsRequestTitle(requester)}:\n\n${content}` } };
     }
     const item = turn(sessions, batch ? { ...row, content: withoutLeadingMention(row.content, sessions.main.handle) } : row);
     return row.participantId === sessions.main.id ? { ...item, by: sessions.main.kind } : item;
   }, [], memberId);
-};
 
 /**
  * A request holds the tasks of all it asks in one text, each behind its

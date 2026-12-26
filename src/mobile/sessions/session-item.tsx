@@ -1,5 +1,5 @@
 import { CalendarBlankIcon } from "@phosphor-icons/react";
-import { memo, type ReactNode } from "react";
+import { memo } from "react";
 import { sessionsDelegationSummary, SESSIONS_REPLIED_SUMMARY } from "../../shared/mainSessionView";
 import { usePhone } from "../app/nav";
 import { CardRow } from "../cards/card-row";
@@ -53,36 +53,25 @@ const Turn = ({ item: { id, row, head, handled, tasks, replied, by }, chat }: { 
   );
 };
 
-interface FoldedProps {
-  item: ItemOf<"script" | "assignment">;
-  chat: Chat;
-  icon?: ReactNode;
-  /** Whose it is, and when. */
-  detail: string;
-}
-
-/** A message that is its first words until she opens it. */
-const Folded = ({ item: { id, row, preview }, chat, icon, detail }: FoldedProps): JSX.Element => {
+/** What a scheduled script wrote: its first words until she opens it, and what can be done while nobody has taken it. */
+const Script = ({ item: { id, row, name, preview }, chat }: { item: ItemOf<"script">; chat: Chat }): JSX.Element => {
   const fold = useFold(id);
   const label = (
     <>
-      {icon}
+      <CalendarBlankIcon size={16} aria-hidden className="shrink-0" />
       <span className="min-w-0 flex-1">
         {!fold.open && <span dir="auto" className="block truncate">{preview}</span>}
-        <span className="block truncate text-caption text-quiet">{detail}</span>
+        <span className="block truncate text-caption text-quiet">{[name, clockOf(row.createdAt)].filter(Boolean).join(", ")}</span>
       </span>
     </>
   );
-  return <Disclosure still label={label} {...fold}><div className="border-s-2 border-ui-border ps-3"><Message row={row} chat={chat} /></div></Disclosure>;
+  return (
+    <div className="flex flex-col">
+      <Disclosure still label={label} {...fold}><div className="border-s-2 border-ui-border ps-3"><Message row={row} chat={chat} /></div></Disclosure>
+      <UnderRow row={row} chat={chat} note={useNote(id)} />
+    </div>
+  );
 };
-
-/** What a scheduled script wrote, and what can be done while nobody has taken it. */
-const Script = ({ item, chat }: { item: ItemOf<"script">; chat: Chat }): JSX.Element => (
-  <div className="flex flex-col">
-    <Folded item={item} chat={chat} icon={<CalendarBlankIcon size={16} aria-hidden className="shrink-0" />} detail={[item.name, clockOf(item.row.createdAt)].filter(Boolean).join(", ")} />
-    <UnderRow row={item.row} chat={chat} note={useNote(item.id)} />
-  </div>
-);
 
 /** One item of a chat with a main session or of a member's session. */
 export const Item = memo(({ item, chat }: { item: SessionItem; chat: Chat }): JSX.Element => {
@@ -95,8 +84,6 @@ export const Item = memo(({ item, chat }: { item: SessionItem; chat: Chat }): JS
       return <CardRow row={item.row} chat={chat} cardId={item.cardId} />;
     case "script":
       return <Script item={item} chat={chat} />;
-    case "assignment":
-      return <Folded item={item} chat={chat} detail={item.from ? `Task from ${item.from}` : "Task"} />;
     case "compaction":
       return <p className="text-caption text-quiet">{item.words}</p>;
     case "row":

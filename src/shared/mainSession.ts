@@ -345,15 +345,6 @@ export function memberSessionMessages(
   });
 }
 
-/** The task a member's session opens with: the one it was made for, or the
- *  first message there. Its session shows it folded to a line, as it can be
- *  pages long; what the member is asked later stands there in its own words
- *  (the User, 2026-12-26). `session`: its messages in order; `whole`: from
- *  the first. */
-export function isOpeningTask(message: Pick<ChatMessage, "id" | "metadata">, session: readonly Pick<ChatMessage, "id">[], whole: boolean): boolean {
-  return Boolean(message.metadata?.participantRequest?.delegation) || (whole && session[0]?.id === message.id);
-}
-
 /** A note that a member finished answering ("<X> finished answering"): the
  *  sessions view shows none, the main session's own included (the User,
  *  2026-11-21): a member's task row already says it is done, and the main

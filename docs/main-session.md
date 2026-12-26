@@ -1346,8 +1346,8 @@ once, in the main session's text, which every CLI's main session gets.
     member or the main session asks of a member stands in the member's
     session as a message from another chat does (the User, 2026-12-26): a
     card "Message from the main session", its words whole, with the same
-    "Send now" and × while it waits; only the task the session opens with
-    (`isOpeningTask`) is folded to one "Task" line. A request that waits for
+    "Send now" and × while it waits; its first task is such a message too,
+    never folded. A request that waits for
     its member's turn has no reply yet: its item says the run it waits as
     (`ChatParticipantRequestItem.waitsAsRunId`, `waitingRequests.ts`), which
     every device reads, so one the member has not taken is never a second
