@@ -206,3 +206,39 @@ test("a task opened in the drawer comes into sight on the board, and stays there
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", keptWidth);
   }
 });
+
+test("a card can be dropped on a column left off the board as empty", async () => {
+  const tasks = [summary("t")];
+  const joined = joinProjectLists([{ project: board.project, value: { board, tasks, doneTotals: {} } }]);
+  const view = { ...DEFAULT_VIEW, showEmpty: false };
+  const moved: string[] = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const ids = (within: string) => [...host.querySelectorAll<HTMLElement>(`${within} [data-column-id]`)].map((element) => element.dataset.columnId);
+  const keptAt = document.elementFromPoint;
+  let under: Element | null = null;
+  document.elementFromPoint = () => under;
+  const pointer = (type: string, clientX: number, buttons: number) => act(async () => {
+    host.querySelector("[data-task-id=t]")!.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 1, button: type === "pointermove" ? -1 : 0, buttons, clientX, clientY: 9 }));
+  });
+  try {
+    await act(async () => root.render(<TooltipProvider><BoardColumns view={view} onOpenTask={noop} onShowMore={noop}
+      lanes={boardLanes({ joined, tasks, columns: board.columns, summaries: new Map(), view, doneLimit: 9, now: Date.now() })}
+      moveTo={(_task, columnId) => ({ target: board.columns.find((column) => column.id === columnId) })} onMove={(task, columnId) => moved.push(`${task.id} to ${columnId}`)} /></TooltipProvider>));
+    host.querySelector<HTMLElement>("[data-board-steps]")!.setPointerCapture = noop;
+    const [shown, strip] = ["[data-testid=tasks-board-columns]", "[data-testid=tasks-board-strip]"];
+    assert.deepEqual([ids(shown), ids(strip)], [["backlog"], []]);
+    await pointer("pointerdown", 0, 1);
+    await pointer("pointermove", 20, 1);
+    assert.deepEqual([ids(shown), ids(strip)], [["backlog"], board.columns.map((column) => column.id)], "held: every column is offered, and none on the board moves");
+    under = host.querySelector(`${strip} [data-column-id=blocked]`);
+    await pointer("pointermove", 40, 1);
+    await pointer("pointerup", 40, 0);
+    assert.deepEqual([moved, ids(strip)], [["t to blocked"], []]);
+  } finally {
+    document.elementFromPoint = keptAt;
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+});

@@ -23,7 +23,7 @@ import { createRequire } from "node:module";
 import { createServer, request as httpRequest } from "node:http";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { spawn, execSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -448,22 +448,31 @@ export async function serveMobileShell({ port = 0, hubOrigins = [], intercept, r
   return { server, origin: `http://127.0.0.1:${bound}`, port: bound, close: () => closeServer(server) };
 }
 
-/** A port nothing listens on, so that two worktrees can run the same test at once. */
-export async function freePort() {
-  const server = createServer();
-  const port = await listen(server, 0);
-  await closeServer(server);
-  return port;
+/** The debugging port a Chrome started on this new profile with `--remote-debugging-port=0` picked, once it listens there. */
+export async function pickedPort(chrome, profile, timeoutMs = 15_000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const port = Number((await readFile(path.join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0]);
+    if (port) return port;
+    if (chrome.exitCode !== null || chrome.signalCode !== null) throw new Error(`Chrome ended with ${chrome.exitCode ?? chrome.signalCode}`);
+    if (Date.now() >= end) throw new Error("Chrome names no debugging port");
+    await sleep(60);
+  }
 }
 
-/** Headless Chrome on its own profile and debugging port. */
-export function launchChrome({ port, profile, url, width = 390, height = 844, args = [] }) {
-  try { execSync(`lsof -ti tcp:${port} -sTCP:LISTEN | xargs kill -9`, { stdio: "ignore" }); } catch { /* nothing listening */ }
-  return spawn(CHROME, [
+/** Headless Chrome on its own profile. The port is Chrome's to pick: one found free beforehand may be another test's by the time Chrome starts. */
+export async function launchChrome({ profile, url, width = 390, height = 844, args = [] }) {
+  const chrome = spawn(CHROME, [
     "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
-    `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`,
+    "--remote-debugging-port=0", `--user-data-dir=${profile}`, `--window-size=${width},${height}`,
     ...args, url
   ], { stdio: "ignore" });
+  try {
+    return { chrome, port: await pickedPort(chrome, profile) };
+  } catch (error) {
+    chrome.kill("SIGKILL");
+    throw error;
+  }
 }
 
 /** A page of the app, by its title or the id of its target, attached over CDP, with the waits every harness uses. */

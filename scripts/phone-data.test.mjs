@@ -13,10 +13,9 @@ import test from "node:test";
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
-import { attachApp, freePort, launchChrome, member, openChat, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
+import { attachApp, launchChrome, member, openChat, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
 import { buildOldPhoneApp } from "./old-phone-app.mjs";
 
-const CDP_PORT = await freePort();
 const MAIN = member("main", { id: "p-main", roleConfigId: "main-session" });
 const DREW = member("drew");
 const TAYLOR = member("taylor");
@@ -148,7 +147,7 @@ test("what the old app left waiting reaches the server once, and the chats are r
   await writeFile(path.join(old.root, "harness.js"), harness.outputFiles[0].text);
   const site = await serveMobileShell({ hubOrigins: [hub.base], root: () => old.root });
   const profile = await tempProfile("aa-phone-data-");
-  const chrome = launchChrome({ port: CDP_PORT, profile, url: `${site.origin}/` });
+  const { chrome, port } = await launchChrome({ profile, url: `${site.origin}/` });
   let app;
   t.after(async () => {
     app?.close();
@@ -172,7 +171,7 @@ test("what the old app left waiting reaches the server once, and the chats are r
   const writes = (request) => request.path === "/v3/ops" || (request.method === "PUT" && request.path.startsWith("/v1/blobs/"));
 
   await fillServer(hub);
-  app = await attachApp({ port: CDP_PORT });
+  app = await attachApp({ port });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   hub.setGate((request) => writes(request) ? { drop: true } : undefined);
   await leaveOneOfEach(app);

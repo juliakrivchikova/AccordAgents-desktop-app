@@ -17,7 +17,7 @@ import { useHeldValue } from "./use-board";
 import { useCardDrag } from "./use-card-drag";
 
 export interface BoardColumnsProps {
-  /** The columns shown, each with its cards in order. */
+  /** The columns the filters let through, each with its cards in order; View may leave the empty ones off. */
   lanes: readonly BoardLane[];
   view: BoardView;
   openTaskId?: string;
@@ -37,7 +37,8 @@ export interface BoardColumnsProps {
  *  chosen (the User, 2026-12-24: by priority), a closed column's newest few;
  *  a card is opened with a click and moved by dragging it to a column. */
 export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
-  const { lanes, view, openTaskId, moveTo } = props;
+  const { view, openTaskId, moveTo } = props;
+  const lanes = view.showEmpty ? props.lanes : props.lanes.filter((lane) => lane.count > 0);
   const scroller = useRef<HTMLDivElement>(null);
   const cards = lanes.flatMap((lane) => lane.cards);
   const open = openTaskId === undefined ? undefined : cards.find((card) => card.task.id === openTaskId);
@@ -87,7 +88,7 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
           {props.onClearFilters && <Button size="sm" variant="outline" onClick={props.onClearFilters}>Clear filters</Button>}
         </div>
       )}
-      <BoardColumnStrip lanes={lanes} scroller={scroller} dropOn={dropOn} />
+      <BoardColumnStrip lanes={lanes} targets={drag ? props.lanes : lanes} scroller={scroller} dropOn={dropOn} />
       <p className="tasks-board-drop-hint" role="status" data-drop={move ? (move.refusal ? "refused" : "ready") : undefined}>
         {move && (move.refusal ?? `Move to ${move.target?.name}`)}
       </p>

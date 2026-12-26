@@ -98,13 +98,12 @@ export function boardLanes({ joined, tasks, columns, summaries, view, doneLimit,
       ...(joined.boards.size > 1 ? { projectName: taskProjectName(task.project) } : {})
     };
   });
-  const lanes = columns.map((column): BoardLane => {
+  return columns.map((column): BoardLane => {
     const own = cards.filter((card) => card.task.column === column.id);
     const closed = own.filter(isClosed).sort(byMove);
     const open = own.filter((card) => !isClosed(card)).sort(ORDERS[view.order]);
     return { column, cards: [...open, ...closed.slice(0, doneLimit)], count: open.length + Math.max(closed.length, joined.doneTotals[column.id] ?? 0) };
   });
-  return view.showEmpty ? lanes : lanes.filter((lane) => lane.count > 0);
 }
 
 export interface BoardMove {

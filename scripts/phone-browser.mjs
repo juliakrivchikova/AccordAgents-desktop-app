@@ -5,9 +5,8 @@
  */
 import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
-import path from "node:path";
-import { CHROME, attachApp, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
+import { rm } from "node:fs/promises";
+import { CHROME, attachApp, pickedPort, sleep, tempProfile } from "./mobile-hub-fixture.mjs";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
 const WAIT_MS = 15_000;
@@ -216,10 +215,7 @@ export async function startPhoneBrowser({ width = 390, height = 844, onEveryPage
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
   try {
-    const port = await eventually(async () => {
-      if (chrome.exitCode !== null) throw new Error(`Chrome ended with ${chrome.exitCode}`);
-      return Number((await readFile(path.join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0]);
-    });
+    const port = await pickedPort(chrome, profile);
     const browser = {
       port,
       /** A page nothing has been opened on yet, seen and touched as an iPhone's. */
