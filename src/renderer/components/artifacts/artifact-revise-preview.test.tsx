@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { act, create } from "react-test-renderer";
+import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { PublishedArtifactReadResult } from "../../../shared/types";
 import { ArtifactDetailView } from "./artifact-detail";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const NOW = "2026-09-19T12:00:00.000Z";
+
+const textOf = (node: ReactTestInstance | string): string =>
+  typeof node === "string" ? node : node.children.map(textOf).join("");
 
 function publishedDetail(content: string): PublishedArtifactReadResult {
   return {
@@ -53,7 +56,7 @@ test("revise preview renders the unsaved edit without leaving revise mode", () =
   const preview = renderer.root.findByProps({ "data-testid": "artifact-revise-preview" });
   const heading = preview.findByType("h4");
   assert.equal(heading.props.className, "markdown-heading markdown-heading-1");
-  assert.equal(heading.children.join(""), "Draft title");
+  assert.equal(textOf(heading), "Draft title");
 
   act(() => renderer.root.findByProps({ "data-testid": "artifact-revise-edit-toggle" }).props.onClick());
   assert.equal(renderer.root.findByProps({ id: "artifact-revise-content" }).props.value, edited);
