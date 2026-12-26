@@ -270,7 +270,7 @@ test("setting up shows every step as it runs, a sign-in in its own row with Skip
   const done = setupSnapshot(operationId, [
     { id: "instance", state: "done" }, { id: "tools", state: "done" },
     { id: "sign-in-codex", state: "skipped", detail: "Codex sign-in skipped." }, { id: "program", state: "done", detail: "Installed and connected." }
-  ], { phase: "ready", message: "Ready. Codex is not signed in; Accounts on this page signs it in later." });
+  ], { phase: "ready", message: "Ready. Codex is not signed in; Accounts on the AWS page signs it in later." });
   await act(async () => { finish({ operation: done, status: RUNNING }); });
   await ui.settle();
   assert.match(ui.find("aws-setup-progress-message")?.textContent ?? "", /Ready\. Codex is not signed in/);

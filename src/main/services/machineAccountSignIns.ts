@@ -49,7 +49,7 @@ export class MachineAccountSignIns {
         ...(step.authUrl ? { authUrl: step.authUrl, authCode: step.authCode } : {})
       });
     }).catch((error: unknown) => ({ outcome: "failed" as const, message: errorText(error) }));
-    const result = { outcome: ended.outcome, message: withoutSetupAdvice(ended.message) };
+    const result = { outcome: ended.outcome, message: withoutSetupWords(ended.message) };
     const end = (checked: Pick<MachineAccountSignIn, "report" | "checkError"> = {}): void =>
       change({ ...result, ...checked, phase: "ended", endedAt: (this.deps.now ?? Date.now)() });
     // A cancelled sign-in leaves the account of Claude Code and Grok as it
@@ -69,9 +69,10 @@ export class MachineAccountSignIns {
   }
 }
 
-/** The sign-in was not part of a setup, so "start setup again" is not what to do. */
-function withoutSetupAdvice(message: string): string {
-  return message.replace(/\s*Start setup again[^.]*\./i, "").trim() || message;
+/** A setup's words for how a sign-in failed, in a window that names the CLI in
+ *  its title and is no part of a setup, so "start setup again" is not what to do. */
+function withoutSetupWords(message: string): string {
+  return message.replace(/\s*Start setup again[^.]*\./i, "").replace(/^(Claude Code|Claude|Codex|Grok) sign-in /, "The sign-in ").trim() || message;
 }
 
 function errorText(error: unknown): string {

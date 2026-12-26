@@ -60,5 +60,8 @@ test("a failure says its reason without a setup's advice, and checks that fail s
   s.signIns.start(CLAUDE);
   await s.end("failed", "Claude sign-in did not complete. Start setup again and use the new sign-in page.");
   const last = s.frames.at(-1);
-  assert.deepEqual([last?.message, last?.checkError, last?.report], ["Claude sign-in did not complete.", "Studio VM is not connected right now.", undefined]);
+  assert.deepEqual([last?.message, last?.checkError, last?.report], ["The sign-in did not complete.", "Studio VM is not connected right now.", undefined]);
+  s.signIns.start({ ...CLAUDE, provider: "grok-cli" });
+  await s.end("expired", "Grok sign-in was not approved within 5 minutes.");
+  assert.equal(s.frames.at(-1)?.message, "The sign-in was not approved within 5 minutes.");
 });
