@@ -22,7 +22,7 @@ export function readyAgent(kind: AgentHealth["kind"] = "claude-code"): AgentHeal
 export function settings(): AppSettings {
   return {
     roundLimitDefault: 2,
-    betaUpdates: false,
+    betaUpdates: false, agentsAfterRestart: "ask",
     crashReports: true,
     crashReportsNotice: false,
     cliAgentRunTimeoutMs: 86_400_000,

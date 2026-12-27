@@ -6,6 +6,7 @@ import {
 import { normalizeChatAutoWatchWakeLimit } from "../../../../shared/chatAutoWatch";
 import { normalizeChatPromptContextSettings } from "../../../../shared/chatPromptContext";
 import { normalizeCliAgentRunTimeoutMs } from "../../../../shared/cliAgentRunSettings";
+import type { AgentsAfterRestart } from "../../../../shared/cutMembers";
 import { markCrashReportsNoticeSeen, writeCrashReportsChoice } from "../../crashReportPreferences";
 import { normalizeBetaUpdates, normalizeRepoFileOpenAction } from "./storedPreferences";
 import type { SettingsModules } from "../modules";
@@ -38,6 +39,13 @@ export class AppPreferences {
   async getBetaUpdatesEnabled(): Promise<boolean> {
     const stored = await this.settings.settingsStore.readStored();
     return normalizeBetaUpdates(stored.betaUpdates);
+  }
+
+  async setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<AppSettings> {
+    const stored = await this.settings.settingsStore.readStored();
+    stored.agentsAfterRestart = choice;
+    await this.settings.settingsStore.writeStored(stored);
+    return this.settings.publicSettings.getPublicSettings();
   }
 
   async setBetaUpdates(enabled: boolean): Promise<AppSettings> {

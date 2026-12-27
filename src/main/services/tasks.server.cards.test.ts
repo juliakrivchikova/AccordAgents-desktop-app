@@ -200,6 +200,30 @@ test("a turn that fails blocks its task with a card saying why; Continue starts 
   assert.equal((await inColumn(id, "working")).cards, undefined);
 });
 
+test("a turn the app's end cut blocks its task the same way; the member the User restarts goes on with it", async (t) => {
+  let turn = 0;
+  let processEnds = (): void => undefined;
+  const context = await led(t, { taylor: async () => {
+    if (turn++ > 0) return "Went on.";
+    return new Promise((_resolve, reject) => { processEnds = () => reject(new Error("codex exited with code 143.")); });
+  } });
+  const { read, told, inColumn, desktopChat } = context;
+  void desktopChat.sendMessage({ conversationId: CHAT_E, content: "Fix the stop path.", targetParticipantIds: [taylor.id] } as never).catch(() => undefined);
+  await told("taylor", 1);
+  const id = await started(context);
+  // A quit that did not happen: the app goes on as after a restart.
+  desktopChat.beginQuit();
+  await desktopChat.endTurnsForQuit();
+  processEnds();
+  await until(() => read(id), (task) => openTaskCards(task)[0]?.kind === "failure");
+  desktopChat.endQuit();
+  await desktopChat.cutMembers.appRuns();
+  assert.deepEqual((await desktopChat.cutMembers.offered()).map((cut) => cut.participantId), [taylor.id]);
+  assert.deepEqual(await desktopChat.cutMembers.answer(true), []);
+  assert.match((await told("taylor", 2))[1]!, /goes on after a restart of the app/);
+  assert.equal((await inColumn(id, "working")).cards, undefined);
+});
+
 test("a delegated task whose turn fails again after Continue is blocked again, and the answer goes with each Continue; so does one that could not be sent, whole", async (t) => {
   const long = `Postgres, and ${"mind the replica ".repeat(60)}too.`;
   let turn = 0;

@@ -53,6 +53,10 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     }
   });
 
+  ipcMain.handle("chat:cut-members", () => desktopApp.chatService.cutMembers.offered());
+
+  ipcMain.handle("chat:answer-cut-members", (_event, restart: unknown) => desktopApp.chatService.cutMembers.answer(restart === true));
+
   ipcMain.handle("chat:rename", async (_event, request: RenameChatConversationRequest): Promise<ChatTitleState | undefined> => {
     const saved = await desktopApp.chatService.renameConversation(request);
     return saved ? { conversationId: saved.id, title: saved.title } : undefined;

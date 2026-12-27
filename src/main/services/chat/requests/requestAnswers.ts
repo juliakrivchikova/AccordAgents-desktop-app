@@ -81,6 +81,8 @@ export interface RequestView {
   answers: ReadonlyMap<string, readonly ChatMessage[]>;
   /** The lines that woke a requester with a follow-up. */
   wakeLines: readonly ChatMessage[];
+  /** The runs members went on in after a restart of the app (CutMembers). */
+  restartRuns: ReadonlySet<string>;
   /** A message by its id. */
   message(id: string | undefined): ChatMessage | undefined;
 }
@@ -90,6 +92,7 @@ export function requestView(conversation: Conversation): RequestView {
   const requests: ChatMessage[] = [];
   const answers = new Map<string, ChatMessage[]>();
   const wakeLines: ChatMessage[] = [];
+  const restartRuns = new Set<string>();
   // What the looks ask for by id: requests and the replies that answer them.
   const known = new Map<string, ChatMessage>();
   for (const message of messages) {
@@ -108,6 +111,7 @@ export function requestView(conversation: Conversation): RequestView {
       }
     }
     if (metadata.followUpWake && message.role === "system") wakeLines.push(message);
+    if (metadata.goesOnAfterRestart) restartRuns.add(runIdBase(metadata.goesOnAfterRestart.runId));
   }
   // Any other message only if asked for (an item's reply without its mark).
   let all: Map<string, ChatMessage> | undefined;
@@ -115,6 +119,7 @@ export function requestView(conversation: Conversation): RequestView {
     requests,
     answers,
     wakeLines,
+    restartRuns,
     message: (id) => {
       if (id === undefined) return undefined;
       const found = known.get(id);
@@ -141,6 +146,23 @@ function requestBehind(conversation: Pick<Conversation, "messages">, trigger: Ch
     message = card ? startOfTaskCard(conversation, card) : messageById(conversation, message.metadata?.sourceMessageId);
   }
   return undefined;
+}
+
+/** Whether a member wrote a reply going on after a restart of the app
+ *  (CutMembers), or resumed with the answers to what it asked as it did. */
+function goesOnFromRestart(view: RequestView, reply: ChatMessage, participantId: string): boolean {
+  if (view.restartRuns.size === 0) return false;
+  let runId = reply.metadata?.runId;
+  let source = reply.metadata?.sourceMessageId;
+  for (let hops = 0; hops < 8; hops += 1) {
+    if (runId && view.restartRuns.has(runIdBase(runId))) return true;
+    const message = view.message(source);
+    const asked = message?.metadata?.participantRequest;
+    if (asked ? asked.requesterParticipantId !== participantId : message?.role !== "system" || message.metadata?.followUpWake) return false;
+    runId = asked?.requesterRunId;
+    source = asked ? asked.triggerMessageId : message!.metadata?.sourceMessageId;
+  }
+  return false;
 }
 
 /** The request a member's turn answers: the one asked of it, or the one it
@@ -472,9 +494,11 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
       const own = replies.filter((reply) => reply.participantId === item.targetParticipantId);
       if (own.length === 0 && !itemWaitsOnOwnQuestions(conversation, item, view)) return item;
       // It failed or was stopped, and an answer to a card of its task (or
-      // Continue on the one its failure left) started it again.
+      // Continue on the one its failure left), or the app's restart, started
+      // it again.
       const goneOn = (item.status === "failed" || item.status === "interrupted") &&
-        own.some((reply) => reply.metadata!.requestAnswer!.state === "final" && taskCardAnswerTo(view.message(reply.metadata!.sourceMessageId), item.targetParticipantId));
+        own.some((reply) => reply.metadata!.requestAnswer!.state === "final" &&
+          (taskCardAnswerTo(view.message(reply.metadata!.sourceMessageId), item.targetParticipantId) || goesOnFromRestart(view, reply, item.targetParticipantId)));
       if (item.status === "answered" || item.status === "completed" || goneOn) {
         // Its follow-ups, and an answer it gave after the one the item holds
         // (to a request answered inside its call, or resumed once more).
@@ -483,7 +507,7 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
         if (unseen.length === 0) return item;
         const answeredAt = position(item.replyMessageId);
         const fresh = unseen.filter((reply) => reply.metadata!.requestAnswer!.state === "follow-up" ||
-          (reply.metadata!.requestAnswer!.state === "final" && answeredAt >= 0 && position(reply.id) > answeredAt));
+          (reply.metadata!.requestAnswer!.state === "final" && (answeredAt >= 0 ? position(reply.id) > answeredAt : goesOnFromRestart(view, reply, item.targetParticipantId))));
         if (fresh.length === 0) return item;
         touched = true;
         for (const reply of fresh) outcome.followUps.push({ requestMessageId: requestMessage.id, participantId: item.targetParticipantId, replyMessageId: reply.id });

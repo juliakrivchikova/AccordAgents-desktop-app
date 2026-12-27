@@ -923,6 +923,11 @@ export class TurnQueue {
     return entry ? { conversationId: entry.conversationId, participantId: entry.participantId } : undefined;
   }
 
+  /** What a run here answers (one in this queue, waiting or running). */
+  triggerIdOf(runId: string): string | undefined {
+    return this.heldRuns.get(runId)?.trigger.id;
+  }
+
   /** The runs of a member's turns that run now (not those waiting). */
   runningTurnRunIds(conversationId: string, participantId: string): string[] {
     return [...(this.runningTurnRuns.get(`${conversationId}:${participantId}`) ?? [])];

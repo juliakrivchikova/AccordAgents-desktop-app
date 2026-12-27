@@ -37,7 +37,7 @@ export class PromptContext {
   private readonly messageWriteOrder = new Map<string, Promise<void>>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "store" | "serverTurns">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "cutMembers" | "store" | "serverTurns">,
     private readonly deps: Pick<ChatDependencies, "settings">
   ) {}
 
@@ -78,7 +78,8 @@ export class PromptContext {
       const messages = promptConversation.messages.map((message) => edited.has(message.id) ? { ...message, content: edited.get(message.id)! } : message);
       const records = [...recordsLeftBefore(messages, pointer, conversation.messages, participant.id),
         ...promptContextRecordsAfterPointer(messages, scope, pointer, triggerMessage.id)];
-      const ownTurns = messagesOfOwnTurns(conversation.messages, participant.id, (runId) => this.chat.serverTurns.isOperationRun(runId));
+      const ownTurns = new Set([...messagesOfOwnTurns(conversation.messages, participant.id, (runId) => this.chat.serverTurns.isOperationRun(runId)),
+        ...this.chat.cutMembers.givenNext(conversation.id, participant.id)]);
       const takenBack = takenBackMessageIds([...promptConversation.messages, ...conversation.messages], participant.id);
       const renderCandidates = records.filter((record) => record.message.id !== triggerMessage.id &&
         !combinedMessageIds.includes(record.message.id) && !ownTurns.has(record.message.id) && !takenBack.has(record.message.id) && !record.message.metadata?.takenBack);

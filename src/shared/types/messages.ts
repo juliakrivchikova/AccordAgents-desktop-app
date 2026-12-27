@@ -120,6 +120,10 @@ export interface ChatMessageMetadata {
   /** The line that woke the chat's main session because a member doing its
    *  task waits on an approval card (MainApprovals): once per card. */
   approvalWake?: { approvalId: string; participantId: string };
+  /** The line a member goes on with after a restart of the app cut its turns
+   *  (CutMembers): the run it goes on in, the runs it goes on from, and how
+   *  many times in a row that happened to this work. */
+  goesOnAfterRestart?: { participantId: string; runId: string; cutRunIds: string[]; times: number };
   /** The line that told the chat's main session a task got to a blocked or
    *  done column (ChatTasks): once per move. */
   taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };

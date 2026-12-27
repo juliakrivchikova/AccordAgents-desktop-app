@@ -9,6 +9,7 @@ import {
 import { normalizeChatAutoWatchWakeLimit } from "../../../../shared/chatAutoWatch";
 import { normalizeChatPromptContextSettings } from "../../../../shared/chatPromptContext";
 import { normalizeCliAgentRunTimeoutMs } from "../../../../shared/cliAgentRunSettings";
+import { normalizeAgentsAfterRestart } from "../../../../shared/cutMembers";
 import { normalizeCustomAvatars } from "../avatars/avatarFiles";
 import { normalizeAwsWorkerGoneNotice, normalizeLeavingMachines } from "../aws/leavingMachines";
 import {
@@ -45,6 +46,7 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     settingsVersion: 1,
     roundLimitDefault: defaultRoundLimit(settings),
     betaUpdates: normalizeBetaUpdates(settings.betaUpdates),
+    ...(settings.agentsAfterRestart ? { agentsAfterRestart: normalizeAgentsAfterRestart(settings.agentsAfterRestart) } : {}),
     ...(typeof settings.claudeSilentTurnReminderEveryMinute === "boolean"
       ? { claudeSilentTurnReminderEveryMinute: settings.claudeSilentTurnReminderEveryMinute } : {}),
     cliAgentRunTimeoutMs: normalizeCliAgentRunTimeoutMs(settings.cliAgentRunTimeoutMs),

@@ -146,12 +146,19 @@ export function testService(options: {
   onSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void;
   /** How long a save takes to reach the database (sqlite3 is never instant). */
   saveDelayMs?: number;
+  /** The app's client state: shared between two services, it is one app started twice. */
+  clientState?: Map<string, string>;
   /** The CLIs' model lists (none: no list is read). */
   modelCatalog?: (kind: ChatProviderKind, configuredModel?: string) => ProviderModelCatalog;
 }) {
   const tempRoot = path.join(tmpdir(), "accordagents-main-session-test");
+  const clientState = options.clientState ?? new Map<string, string>();
   const storage = {
     current: clone(options.conversation),
+    hub: () => ({
+      clientState: async (key: string) => clientState.get(key),
+      setClientState: async (key: string, value: string) => { clientState.set(key, value); }
+    }),
     async listConversations() {
       return [{ id: this.current.id, title: this.current.title, kind: this.current.kind, createdAt: this.current.createdAt, updatedAt: this.current.updatedAt }];
     },
@@ -183,7 +190,7 @@ export function testService(options: {
   const publicSettings = (): AppSettings => ({
     chatCustomAvatars: [],
     roundLimitDefault: 1,
-    betaUpdates: false,
+    betaUpdates: false, agentsAfterRestart: "ask",
     crashReports: true,
     crashReportsNotice: false,
     cliAgentRunTimeoutMs: 24 * 60 * 60_000,

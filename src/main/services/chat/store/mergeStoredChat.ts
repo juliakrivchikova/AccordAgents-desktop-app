@@ -458,10 +458,15 @@ export function markChatMessageRemoved(conversation: Conversation, messageId: st
   };
 }
 
-/** Takes a waiting reply's bubble out of the chat, for every copy of it;
- *  the member's last message is then the one before it. */
+/** Takes a waiting reply's bubble out of the chat. */
 export function removePendingBubble(conversation: Conversation, messageId: string): boolean {
-  const index = conversation.messages.findIndex((message) => message.id === messageId && message.role === "participant" && message.status === "pending");
+  return removeReply(conversation, messageId, "pending");
+}
+
+/** Takes a member's reply out of the chat, for every copy of it; the
+ *  member's last message is then the one before it. */
+export function removeReply(conversation: Conversation, messageId: string, status: ChatMessage["status"]): boolean {
+  const index = conversation.messages.findIndex((message) => message.id === messageId && message.role === "participant" && message.status === status);
   if (index < 0) return false;
   conversation.messages.splice(index, 1);
   markChatMessageRemoved(conversation, messageId);

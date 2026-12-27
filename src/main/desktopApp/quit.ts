@@ -269,6 +269,16 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
     await desktopApp.appMcpService.start().catch(failed("app tools"));
     if (desktopApp.quitCleanupStarted) return;
     void desktopApp.scriptService.start().then(() => desktopApp.scriptMoves.start()).catch(failed("scripts"));
-    void desktopApp.serverChatLink.start().catch(failed("server link"));
+    await desktopApp.serverChatLink.start().catch(failed("server link"));
+    if (!desktopApp.quitCleanupStarted) membersGoOnAfterEnd(desktopApp);
+  });
+}
+
+/** The app goes on after an end that cut its members' work and did not
+ *  happen: they go on as after a restart (CutMembers). */
+export function membersGoOnAfterEnd(desktopApp: DesktopApp): void {
+  void desktopApp.chatService.cutMembers.appRuns().then(() => {
+    const window = desktopApp.mainWindow;
+    if (window && !window.isDestroyed()) window.webContents.send("chat:cut-members-changed");
   });
 }

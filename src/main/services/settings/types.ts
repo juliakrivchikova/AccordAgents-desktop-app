@@ -11,6 +11,7 @@ import type {
 } from "../../../shared/types";
 import type { CustomAvatarSummary } from "../../../shared/avatarStudio";
 import type { HubLinkConfig } from "../../../shared/hubSetup";
+import type { AgentsAfterRestart } from "../../../shared/cutMembers";
 import type { AwsWorkerGoneNotice, LeavingMachine } from "./aws/leavingMachines";
 import type { StoredHubPhoneInvite } from "./machines/hubSetting";
 import type { StoredMachineInvite } from "./machines/machineInvites";
@@ -54,6 +55,8 @@ export interface StoredSettings {
   settingsVersion?: number;
   roundLimitDefault: number;
   betaUpdates?: boolean;
+  /** Settings → General → Agents after a restart; absent: ask. */
+  agentsAfterRestart?: AgentsAfterRestart;
   /** Settings → General → Claude reports progress every minute; absent: on
    *  (shared/claudeSilentTurnReminder.ts). Travels to the machines with the
    *  rest of the settings. */

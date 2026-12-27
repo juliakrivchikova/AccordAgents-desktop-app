@@ -20,7 +20,7 @@ export class AppQuit {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "appMcpGrants" | "approvalDecisions" | "host" | "requestRecovery" | "requesterResumes" | "serverTurns"
-      | "store"
+      | "store" | "workingMembers"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
@@ -29,6 +29,8 @@ export class AppQuit {
    *  server asks starts here from now on (it waits there), and no requester
    *  is resumed (its recovery does it at the next start). */
   beginQuit(): void {
+    // Before anything ends: what works now is what the quit cuts.
+    this.chat.workingMembers.hold();
     this.quitting = true;
     this.runsClosedByQuit.clear();
   }

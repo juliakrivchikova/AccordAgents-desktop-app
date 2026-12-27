@@ -30,6 +30,7 @@ import { MemberCompaction } from "./compaction/memberCompaction";
 import { ConnectorSignIns } from "./approvals/connectorSignIns";
 import { ContextMeter } from "./compaction/contextMeter";
 import { CrossChat } from "./requests/crossChat";
+import { CutMembers } from "./runs/cutMembers";
 import { Delegation } from "./requests/delegation";
 import { ExecutorLeases } from "./sessions/executorLeases";
 import { InferredRequests } from "./requests/inferredRequests";
@@ -80,6 +81,7 @@ import { ToolPermissions } from "./approvals/toolPermissions";
 import { TurnPrompt } from "./turns/turnPrompt";
 import { TurnQueue } from "./turns/turnQueue";
 import { QueueEdits } from "./turns/queueEdits";
+import { WorkingMembers } from "./runs/workingMembers";
 
 /** The chat service's parts. Each names the ones it uses in its constructor. */
 export interface ChatModules {
@@ -156,6 +158,8 @@ export interface ChatModules {
   readonly runOwners: RunOwners;
   readonly runCancel: RunCancel;
   readonly appQuit: AppQuit;
+  readonly workingMembers: WorkingMembers;
+  readonly cutMembers: CutMembers;
   readonly serverChat: ServerChat;
   readonly serverLink: ServerLink;
   readonly serverTurns: ServerTurns;
@@ -228,7 +232,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.queueEdits = new QueueEdits(modules);
   modules.pendingReplies = new PendingReplies(modules, deps);
   modules.selfResumedTurns = new SelfResumedTurns(modules, deps);
-  modules.backgroundTasks = new BackgroundTasks(deps);
+  modules.backgroundTasks = new BackgroundTasks(modules, deps);
   modules.promptSuggestions = new PromptSuggestions(modules);
   modules.turnPrompt = new TurnPrompt(modules, deps);
   modules.promptContext = new PromptContext(modules, deps);
@@ -242,6 +246,8 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.runOwners = new RunOwners(modules, deps);
   modules.runCancel = new RunCancel(modules, deps);
   modules.appQuit = new AppQuit(modules, deps);
+  modules.workingMembers = new WorkingMembers(modules, deps);
+  modules.cutMembers = new CutMembers(modules, deps);
   modules.serverChat = new ServerChat(modules, deps);
   modules.serverLink = new ServerLink(modules);
   modules.serverTurns = new ServerTurns(modules, deps);

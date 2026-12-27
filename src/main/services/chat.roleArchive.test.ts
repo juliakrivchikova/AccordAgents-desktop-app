@@ -27,7 +27,7 @@ function chatServiceWithRoles(roles: ChatRoleConfig[]) {
     async getPublicSettings(): Promise<AppSettings> {
       return {
         roundLimitDefault: 1,
-        betaUpdates: false,
+        betaUpdates: false, agentsAfterRestart: "ask",
         crashReports: true,
         crashReportsNotice: false,
         claudeSilentTurnReminderEveryMinute: true,

@@ -444,11 +444,11 @@ export class ParticipantTurn {
       this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
       if (participant.kind === "claude-code") this.chat.appMcpGrants.lastAppMcpGrants.set(memberKey, grant);
     };
-    // Its CLI has its message (written, not refused; over ACP and to Claude Code, begun on: onPromptTaken) and started on it: what it said
-    // and the skills it selected are the session's from now. A message withdrawn from its queue, or never written, sets none.
-    let replyStarted = false, takenLater = false, took = false;
+    // Its CLI has its message (ActiveRuns.cliHas) and started on it: what it said and the skills it selected are the session's from
+    // now. A message withdrawn from its queue, or never written, sets none.
+    let replyStarted = false;
     const written = (): boolean => this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
-    const cliHas = (): boolean => this.chat.activeRuns.promptSentRunIds.has(runId) && (!takenLater || took);
+    const cliHas = (): boolean => this.chat.activeRuns.cliHas(runId);
     const said = { restateKey, compactionsAtStart: restateSince, carriesCurrentAccess, namedSkills, carriedMemoryList: memoryNotesNow.listGiven === true };
     const noteSaid = (): void => {
       delete session.importIntroPending;
@@ -594,11 +594,10 @@ export class ParticipantTurn {
         // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate); a steer accepted or a
         // prompt written starts their reply (Claude reports its own, after its queue). ACP says later it took it.
         onPromptSent: (later) => {
-          this.chat.activeRuns.promptSent(runId);
-          takenLater ||= later === true;
+          this.chat.activeRuns.promptSent(runId, later);
           if (participant.kind !== "claude-code") { onReplyStarted(); options.writeGate?.markWritten(); }
         },
-        onPromptTaken: () => { took = true; cliTook(); },
+        onPromptTaken: () => { this.chat.activeRuns.promptTaken(runId); cliTook(); },
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(
@@ -622,7 +621,7 @@ export class ParticipantTurn {
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does. A goal whose place came starts at once.
           onReplyStarted: nativeGoal && !startsLater ? undefined : onReplyStarted,
-          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); takenLater = true; cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); this.chat.queueEdits.written(runId); },
+          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId, true); cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); this.chat.queueEdits.written(runId); },
           onWithdrawable: (withdraw, sendNow) => this.chat.queueEdits.withdrawable(runId, withdraw, sendNow),
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
@@ -642,7 +641,6 @@ export class ParticipantTurn {
       // whose prompt has to reach it again (promptSentRunIds).
       const runCli = async (clean = false): Promise<ParticipantRunResult> => {
         this.chat.activeRuns.cliRunsAgain(runId);
-        takenLater = took = false;
         try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
       };
       // In its place among her messages to the member while she edits one of them (QueueEdits), made again with what she saved.

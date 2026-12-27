@@ -412,6 +412,14 @@ const bridge: AppBridge = {
     ipcRenderer.on("files:flush-cancelled", listener);
     return () => ipcRenderer.removeListener("files:flush-cancelled", listener);
   },
+  setAgentsAfterRestart: (choice) => ipcRenderer.invoke("settings:set-agents-after-restart", choice),
+  cutMembers: () => ipcRenderer.invoke("chat:cut-members"),
+  answerCutMembers: (restart: boolean) => ipcRenderer.invoke("chat:answer-cut-members", restart),
+  onCutMembersChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on("chat:cut-members-changed", listener);
+    return () => ipcRenderer.removeListener("chat:cut-members-changed", listener);
+  },
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   setClaudeSilentTurnReminderEveryMinute: (enabled: boolean) => ipcRenderer.invoke("settings:set-claude-silent-turn-reminder", enabled),

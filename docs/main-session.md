@@ -2209,7 +2209,8 @@ the phone alike, and that the member's mode then follows the CLI.
   turn's tasks again; when the restart ended all of them the main session is
   not woken, as a lone task never was, unless it gave them answering a
   request asked of it: it owes that one an answer, and is woken with the
-  interruption. A turn that a restart ended while
+  interruption. Members the restart cut short go on once the User says so
+  (`docs/agents-after-restart.md`). A turn that a restart ended while
   its tasks were held, or whose resume a restart cut short, is looked at
   once on the first read of the chat (`recoverDelegationGroupsOfEndedTurns`):
   the main session is resumed with every answer; a resume that was made and

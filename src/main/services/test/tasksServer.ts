@@ -65,8 +65,12 @@ export function chatService(storage: StorageService, device: string, run?: Membe
     } : {})
   };
   const cliRunner = { async detectAgents() { return []; }, async contextUsageForSession() { return undefined; }, async closeConversationSessions() { return undefined; },
-    ...(run ? { async run(participant: ParticipantConfig, prompt: string, _path: unknown, _diff: unknown, _kind: unknown, signal: AbortSignal | undefined) {
-      return { participant, ok: true, content: await run(participant, prompt, signal), durationMs: 1 };
+    ...(run ? { async run(participant: ParticipantConfig, prompt: string, _path: unknown, _diff: unknown, _kind: unknown, signal: AbortSignal | undefined, options: { onPromptSent?: () => void }) {
+      // As the CLIs' runner: it says when the CLI has the prompt, and a turn that fails is a result that says so, never a throw.
+      options.onPromptSent?.();
+      return run(participant, prompt, signal).then(
+        (content) => ({ participant, ok: true, content, durationMs: 1 }),
+        (error: Error) => ({ participant, ok: false, content: "", error: error.message, durationMs: 1 }));
     } } : {}) };
   const chat = new ChatService(storage as never, settings as never, cliRunner as never, { async write(event: string, payload: Record<string, unknown>) { trace(device, event, payload); } } as never);
   (chatParts(chat).chatHistory as unknown as { ensureHistoryFiles: () => Promise<string> }).ensureHistoryFiles = async () => tmpdir();

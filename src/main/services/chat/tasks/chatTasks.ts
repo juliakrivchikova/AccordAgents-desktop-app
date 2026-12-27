@@ -23,7 +23,7 @@ import type { TaskServerAccess } from "../../taskTools";
 import { chatParticipants } from "../members/identity";
 import { delegationTurnGroup } from "../requests/delegationGroups";
 import { createChatMessage } from "../store/messages";
-import { runMainSessionWake } from "../turns/mainSessionWakes";
+import { runMemberWake } from "../turns/memberWakes";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -362,7 +362,7 @@ export class ChatTasks {
       this.holdForResume(key, conversation.id, main.id, task, trigger.id);
       return;
     }
-    void runMainSessionWake(this.chat, this.deps, conversation, main, trigger).catch(() => undefined);
+    void runMemberWake(this.chat, this.deps, conversation, main, trigger).catch(() => undefined);
   }
 
   /** The resume of a task's request carried its move's line: the main
@@ -398,7 +398,7 @@ export class ChatTasks {
     const resume = taskResume(conversation, mainId, task);
     void this.deps.debugLogs.write("chat.tasks.grace-ended", { conversationId, taskId: task.id, resume });
     if (resume === "due") return;
-    await runMainSessionWake(this.chat, this.deps, conversation, main, trigger);
+    await runMemberWake(this.chat, this.deps, conversation, main, trigger);
   }
 }
 

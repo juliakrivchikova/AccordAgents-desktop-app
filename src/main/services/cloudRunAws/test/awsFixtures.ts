@@ -62,7 +62,7 @@ export class FakeSettings {
 
   async getPublicSettings(): Promise<AppSettings> {
     return {
-      betaUpdates: false,
+      betaUpdates: false, agentsAfterRestart: "ask",
       cloudRuns: {
         enabled: true,
         mode: this.mode,

@@ -6,6 +6,7 @@ import type {
   NewChatDefaultsUpdate, SubagentDefaultUpdate, ChatPromptContextSettings, ChatSavedPromptConfigUpdate, ChatParticipantConfigUpdate,
   ChatRoleConfigUpdate, ProviderKind, ProviderSettingsUpdate, SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
+import { normalizeAgentsAfterRestart } from "../../../shared/cutMembers";
 import { stopCrashReporting } from "../../services/crashReporting";
 import { detectAgentsWithAppSkills } from "../agentDetection";
 import type { DesktopApp } from "../desktopApp";
@@ -21,6 +22,10 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
     // the same choice.
     desktopApp.appUpdates?.setBetaUpdates(settings.betaUpdates);
     return settings;
+  });
+
+  ipcMain.handle("settings:set-agents-after-restart", async (_event, choice: unknown) => {
+    return desktopApp.settingsService.setAgentsAfterRestart(normalizeAgentsAfterRestart(choice));
   });
 
   ipcMain.handle("settings:set-claude-silent-turn-reminder", async (_event, enabled: unknown) => {

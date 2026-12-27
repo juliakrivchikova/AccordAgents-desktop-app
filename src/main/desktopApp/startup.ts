@@ -577,6 +577,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         message: error instanceof Error ? error.message : String(error)
       });
     });
+    void desktopApp.chatService.cutMembers.appRuns();
     createWindow(desktopApp);
     desktopApp.appWindowOpened = true;
     desktopApp.serverUpdateLoaderOpen = false;

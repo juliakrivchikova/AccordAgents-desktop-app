@@ -18,6 +18,7 @@ import type {
 import type { ReadCustomAvatarResult, SaveCustomAvatarRequest } from "../../shared/avatarStudio";
 import type { AwsWorkerCredentials } from "./awsWorkerProvisioning";
 import type { HubLinkConfig } from "../../shared/hubSetup";
+import type { AgentsAfterRestart } from "../../shared/cutMembers";
 import type { AwsWorkerGoneNotice, LeavingMachine } from "./settings/aws/leavingMachines";
 import type { StoredHubPhoneInvite } from "./settings/machines/hubSetting";
 import type { AwsMachineInvite, NewMachineInvite, StoredMachineInvite } from "./settings/machines/machineInvites";
@@ -156,6 +157,10 @@ export class SettingsService {
 
   setBetaUpdates(enabled: boolean): Promise<AppSettings> {
     return this.modules.appPreferences.setBetaUpdates(enabled);
+  }
+
+  setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<AppSettings> {
+    return this.modules.appPreferences.setAgentsAfterRestart(choice);
   }
 
   setClaudeSilentTurnReminderEveryMinute(enabled: boolean): Promise<AppSettings> {
