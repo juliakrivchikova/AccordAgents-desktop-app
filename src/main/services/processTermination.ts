@@ -394,11 +394,9 @@ export function terminateProcess(
   try {
     const windowsRoot = process.env.SystemRoot ?? process.env.WINDIR;
     const taskkillPath = windowsRoot ? path.join(windowsRoot, "System32", "taskkill.exe") : "taskkill.exe";
-    const args = ["/PID", String(child.pid), "/T"];
-    if (signal === "SIGKILL") {
-      args.push("/F");
-    }
-    const taskkill = spawnSync(taskkillPath, args, {
+    // A console program refuses a gentler request, and ending only the root
+    // would leave running what a launcher (a .cmd shim, PowerShell) started.
+    const taskkill = spawnSync(taskkillPath, ["/PID", String(child.pid), "/T", "/F"], {
       stdio: "ignore",
       windowsHide: true,
       timeout: 5_000

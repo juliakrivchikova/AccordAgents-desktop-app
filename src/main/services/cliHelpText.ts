@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
 import { mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { spawnCommand } from "./command";
+import { terminateProcess } from "./processTermination";
 
 /**
  * A CLI's `--help` text, written to a file rather than read through a pipe.
@@ -16,13 +17,14 @@ export async function readCliHelpText(executable: string, env: NodeJS.ProcessEnv
     const output = await open(file, "w");
     try {
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(executable, ["--help"], {
+        const child = spawnCommand(executable, ["--help"], {
           env,
           stdio: ["ignore", output.fd, "ignore"],
           windowsHide: true
         });
         const timer = setTimeout(() => {
-          child.kill("SIGKILL");
+          // On Windows it may run under a .cmd launcher, which would end alone.
+          terminateProcess(child, "SIGKILL", process.platform === "win32");
           reject(new Error(`${executable} --help timed out after ${timeoutMs}ms`));
         }, timeoutMs);
         timer.unref();
