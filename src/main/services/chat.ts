@@ -879,8 +879,8 @@ export class ChatService {
 
   /** The quit did not happen after all (main.ts quitWasCancelled): turns
    *  start and requesters resume again. */
-  endQuit(): void {
-    this.modules.appQuit.endQuit();
+  endQuit(forUpdate?: boolean): void {
+    this.modules.appQuit.endQuit(forUpdate);
   }
 
   /** Resolves once no member's turn runs here (each saved how it ended, so

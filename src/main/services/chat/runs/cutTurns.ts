@@ -86,10 +86,11 @@ function cutTurnOf(conversation: Conversation, work: CutWork, run: CutRun): CutT
   // which starts it again by itself (ServerTurns.startServerTurn).
   if ((triggerId ? !trigger : !reply) || (wake && !wake.ran && !wake.notRun) || !stillAsked(conversation, trigger, participantId)) return undefined;
   if (questionWaits(conversation, participantId, run.runId) || wentOnSince(conversation, work, run.runId, trigger)) return undefined;
-  const times = timesCut(conversation, participantId, run.runId);
+  const byItself = trigger?.participantId === participantId;
+  const times = Math.max(timesCut(conversation, participantId, run.runId), byItself ? timesCut(conversation, participantId, trigger.metadata?.runId) : 0);
   // One its CLI began as its background work ended stands next to the reply
   // that started that work: there is no message to give again.
-  if (!run.taken && trigger && trigger.participantId !== participantId) return { runIds: [run.runId], source: trigger, kind: "waiting", times };
+  if (!run.taken && trigger && !byItself) return { runIds: [run.runId], source: trigger, kind: "waiting", times };
   // A line that had it go on after an earlier end of the app leads to what
   // it was at then: lines never pile up between a turn and its request.
   const source = trigger?.metadata?.goesOnAfterRestart ? messageById(conversation, trigger.metadata.sourceMessageId) : trigger;

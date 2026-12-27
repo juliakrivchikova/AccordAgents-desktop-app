@@ -15,6 +15,8 @@ export class AppQuit {
    *  quit closed their members' processes, and their ends, which come
    *  seconds later, are the quit's, not failures of the members. */
   private readonly runsClosedByQuit = new Set<string>();
+  /** The turns that ran as the quit began. */
+  private runsAtQuit: readonly string[] = [];
 
   constructor(
     private readonly chat: Pick<
@@ -31,6 +33,7 @@ export class AppQuit {
   beginQuit(): void {
     // Before anything ends: what works now is what the quit cuts.
     this.chat.workingMembers.hold();
+    if (!this.quitting) this.runsAtQuit = this.runsNow();
     this.quitting = true;
     this.runsClosedByQuit.clear();
   }
@@ -42,19 +45,22 @@ export class AppQuit {
   }
 
   /** The quit did not happen after all (main.ts quitWasCancelled): turns
-   *  start and requesters resume again. */
-  endQuit(): void {
+   *  start and requesters resume again. `forUpdate`: a restart for an update
+   *  did not, which ran none of the quit's steps: it closed the members'
+   *  processes as it began, and what started since goes on. */
+  endQuit(forUpdate = false): void {
     // The quit's steps have ended (main.ts waits for them): every member's
     // process it closed belongs to a turn still running now.
     const wasQuitting = this.quitting;
-    if (wasQuitting) for (const runId of [...this.chat.activeRuns.chatRunMeta.keys(), ...this.chat.activeRuns.activeRunIds]) this.runsClosedByQuit.add(runId);
+    const running = this.runsNow();
+    if (wasQuitting) for (const runId of forUpdate ? running.filter((id) => this.runsAtQuit.includes(id)) : running) this.runsClosedByQuit.add(runId);
     this.quitting = false;
     // The quit stopped the app tools' server, which starts again on another
     // address with no tokens: a member's kept connection points at the old
     // one. A Claude process launched with it found no app tools, and its
     // session was then started anew (2026-11-22 QA). Each member gets a new
     // connection on its next turn. (No quit: a live process keeps its own.)
-    if (wasQuitting) {
+    if (wasQuitting && !forUpdate) {
       this.chat.appMcpGrants.forget();
     }
     const skipped = [...this.resumesSkippedWhileQuitting];
@@ -68,6 +74,10 @@ export class AppQuit {
         });
       });
     }
+  }
+
+  private runsNow(): string[] {
+    return [...this.chat.activeRuns.chatRunMeta.keys(), ...this.chat.activeRuns.activeRunIds];
   }
 
   /** Resolves once no member's turn runs here (each saved how it ended, so

@@ -1,7 +1,7 @@
 import { app, autoUpdater, dialog } from "electron";
 import { currentUpdateWindows } from "../services/appUpdater";
 import { bringWindowForward, showWindow } from "../services/backgroundTestCopy";
-import { chatRunsAfterEnd } from "./quit";
+import { chatRunsAfterEnd, endMembersForUpdate } from "./quit";
 import { createWindow, updatePromptWindow } from "./windows";
 import type { DesktopApp } from "./desktopApp";
 
@@ -28,12 +28,7 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
     const again = desktopApp.quittingForUpdate;
     desktopApp.quittingForUpdate = true;
     desktopApp.debugLogService.writeNow("app-update-before-quit", { again, windows: currentUpdateWindows() });
-    // The members' turns end by this restart, as a quit's do.
-    desktopApp.chatService.beginQuit();
-    // The updater cannot await the normal graceful quit gate. Kill warm CLI
-    // process trees synchronously so detached background work cannot outlive the
-    // app and keep mutating the repository during installation.
-    desktopApp.cliAgentRunner.terminateWarmAgentsImmediately("update installation");
+    endMembersForUpdate(desktopApp);
   });
 
   /**

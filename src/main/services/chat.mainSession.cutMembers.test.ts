@@ -278,7 +278,12 @@ test("background work that ends the app again and again is counted like a turn",
     { id: "line", role: "system", content: "", createdAt: at, status: "done", metadata: { goesOnAfterRestart: { participantId: "main-id", runId: "again", cutRunIds: [], times: 3 } } },
     { id: "started-it", role: "participant", participantId: "main-id", content: "Started.", createdAt: at, status: "done", metadata: { runId: "again", sourceMessageId: "line" } });
   const work: CutWork = { conversationId: conversation.id, participantId: "main-id", runs: [], backgroundOf: ["started-it"], at };
-  assert.deepEqual(cutTurnsOf(conversation, work).map(({ kind, times }) => ({ kind, times })), [{ kind: "background", times: 3 }]);
+  const cut = (of: CutWork) => cutTurnsOf(conversation, of).map(({ kind, times }) => ({ kind, times }));
+  assert.deepEqual(cut(work), [{ kind: "background", times: 3 }]);
+  // The reply its CLI began by itself once that work ended.
+  conversation.messages.push({ id: "by-itself", role: "participant", participantId: "main-id", content: "Interrupted before completion.", createdAt: at, status: "error",
+    metadata: { runId: "by-itself-run", sourceMessageId: "started-it" } });
+  assert.deepEqual(cut({ ...work, runs: [{ runId: "by-itself-run" }] }), [{ kind: "started", times: 3 }]);
 });
 
 test("nobody is offered for a turn that ended by itself, an archived chat, or a member that went on since", async () => {
@@ -327,4 +332,21 @@ test("members whose work a quit that did not happen cut are offered while the ap
   await app.cutMembers.answer(true);
   await waitFor(() => app.storage.current.messages.some((message: ChatMessage) => message.content === "Gone on."));
   assert.equal(chatParts(app.service).appQuit.quitting, false);
+});
+
+test("a restart for an update that stalls lets go of what it cut only: a turn that started meanwhile goes on as it was", async () => {
+  const app = start(chat(), new Map(), { run: neverEnding() });
+  send(app, "Fix the login.");
+  await waitFor(() => app.runs.length === 1);
+  app.service.beginQuit();
+  void app.service.sendMessage({ conversationId: "conversation-1", content: "@helper Look at the logs.", targetParticipantIds: ["helper-id"] } as never).catch(() => undefined);
+  await waitFor(() => app.runs.length === 2);
+  const { activeRuns, appMcpGrants, appQuit } = chatParts(app.service);
+  let forgotten = false;
+  (appMcpGrants as unknown as { forget(): void }).forget = () => { forgotten = true; };
+  app.service.endQuit(true);
+  const closed = activeRuns.activeParticipantRuns().map((run: { participantId: string; runId: string }) => [run.participantId, appQuit.endsByQuit(run.runId)]);
+  assert.deepEqual(closed, [["main-id", true], ["helper-id", false]]);
+  assert.equal(forgotten, false, "its app tools stay");
+  endProcess(app.service);
 });
