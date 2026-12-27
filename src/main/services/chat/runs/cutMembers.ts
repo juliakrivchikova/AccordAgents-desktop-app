@@ -85,7 +85,8 @@ export class CutMembers {
     return (await this.members()).map(({ conversation, participant }) => cutMemberOf(conversation, participant));
   }
 
-  /** Her answer for everyone offered. Returns the members that could not go on. */
+  /** Her answer for everyone offered. Returns the members that could not go
+   *  on: asked about again at the next start. */
   async answer(restart: boolean): Promise<CutMember[]> {
     const failed = await this.decide(async (members) => restart ? members : []);
     return failed.map(({ conversation, participant }) => cutMemberOf(conversation, participant));
@@ -105,7 +106,7 @@ export class CutMembers {
       const names = (entries: typeof interrupted) => [...new Set(entries.map(({ item }) => `@${item.targetHandle}`))].join(", ");
       const notes = [
         ...(goingOn.length > 0 ? [`A restart of the app cut ${names(goingOn)} short. The app has them go on by themselves, and their answers reach you: do not give them that work again.`] : []),
-        ...(asked.length > 0 ? [`A restart of the app cut ${names(asked)} short, and the app asks User whether they go on. If she says yes, they do so by themselves and their answers reach you: until she decides, do not give that work again or do it yourself.`] : [])
+        ...(asked.length > 0 ? [`A restart of the app cut ${names(asked)} short, and the app asks User whether they go on. If she says yes, they do so by themselves and their answers reach you; if she leaves them stopped, nothing more comes and she tells you what she wants instead. Do not give that work again or do it yourself unless she asks.`] : [])
       ];
       return notes.length > 0 ? notes.join("\n") : undefined;
     };
@@ -143,7 +144,8 @@ export class CutMembers {
       // Kept until every turn is started: an end of the app before that
       // leaves the others to the next start.
       await Promise.all(placed);
-      const rest = keepRest ? new Set(members.filter((member) => !chosen.includes(member)).map((member) => member.work)) : new Set<CutWork>();
+      // One that could not go on is asked about again.
+      const rest = new Set((keepRest ? members.filter((member) => !chosen.includes(member)) : []).concat(failed).map((member) => member.work));
       await this.chat.workingMembers.decided(work.filter((item) => !rest.has(item)));
       if (work.length > 0) {
         void this.deps.debugLogs.write("chat.cut-members.decided", { cut: work.length, offered: members.length, goingOn: chosen.length, failed: failed.length, asked: rest.size });

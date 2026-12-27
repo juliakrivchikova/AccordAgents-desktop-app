@@ -274,9 +274,17 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
   });
 }
 
+/** A restart for an update that did not happen, or not yet: turns start and
+ *  the members it cut go on. Should the app end after all, its next start
+ *  finds what they were at, as after a crash. */
+export function chatRunsAfterEnd(desktopApp: DesktopApp): void {
+  desktopApp.chatService.endQuit();
+  membersGoOnAfterEnd(desktopApp);
+}
+
 /** The app goes on after an end that cut its members' work and did not
  *  happen: they go on as after a restart (CutMembers). */
-export function membersGoOnAfterEnd(desktopApp: DesktopApp): void {
+function membersGoOnAfterEnd(desktopApp: DesktopApp): void {
   void desktopApp.chatService.cutMembers.appRuns().then(() => {
     const window = desktopApp.mainWindow;
     if (window && !window.isDestroyed()) window.webContents.send("chat:cut-members-changed");

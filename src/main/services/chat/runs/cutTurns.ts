@@ -69,7 +69,8 @@ export function cutTurnsOf(conversation: Conversation, work: CutWork): CutTurn[]
   if (turns.length > 0 || !work.backgroundOf || work.runs.some(({ runId }) => questionWaits(conversation, work.participantId, runId))) return turns;
   const source = work.backgroundOf.flatMap((id) => messageById(conversation, id) ?? []).at(-1);
   const since = conversation.messages.some((message) => message.role === "participant" && message.participantId === work.participantId && isAfter(message, work));
-  return since ? [] : [{ runIds: [], ...(source ? { source } : {}), kind: "background", times: 0 }];
+  const times = Math.max(0, ...work.backgroundOf.map((id) => timesCut(conversation, work.participantId, messageById(conversation, id)?.metadata?.runId)));
+  return since ? [] : [{ runIds: [], ...(source ? { source } : {}), kind: "background", times }];
 }
 
 function cutTurnOf(conversation: Conversation, work: CutWork, run: CutRun): CutTurn | undefined {
@@ -77,17 +78,29 @@ function cutTurnOf(conversation: Conversation, work: CutWork, run: CutRun): CutT
   const replies = repliesOfRun(conversation, participantId, run.runId);
   const reply = replies.find(cutReply);
   if (replies.length > 0 && !reply) return undefined;
-  const trigger = messageById(conversation, run.triggerId ?? reply?.metadata?.sourceMessageId);
+  const triggerId = run.triggerId ?? reply?.metadata?.sourceMessageId;
+  const trigger = messageById(conversation, triggerId);
   const wake = trigger?.metadata?.followUpWake;
-  if (!trigger || (wake && !wake.ran && !wake.notRun) || !stillAsked(conversation, trigger, participantId)) return undefined;
+  // A reply its CLI began by itself may answer nothing the chat has. A turn
+  // with no reply yet and no message known waited for the User's server,
+  // which starts it again by itself (ServerTurns.startServerTurn).
+  if ((triggerId ? !trigger : !reply) || (wake && !wake.ran && !wake.notRun) || !stillAsked(conversation, trigger, participantId)) return undefined;
   if (questionWaits(conversation, participantId, run.runId) || wentOnSince(conversation, work, run.runId, trigger)) return undefined;
-  const times = conversation.messages.find((message) => message.metadata?.goesOnAfterRestart?.participantId === participantId &&
-    message.metadata.goesOnAfterRestart.runId === run.runId)?.metadata?.goesOnAfterRestart?.times ?? 0;
-  if (!run.taken) return { runIds: [run.runId], source: trigger, kind: "waiting", times };
+  const times = timesCut(conversation, participantId, run.runId);
+  // One its CLI began as its background work ended stands next to the reply
+  // that started that work: there is no message to give again.
+  if (!run.taken && trigger && trigger.participantId !== participantId) return { runIds: [run.runId], source: trigger, kind: "waiting", times };
   // A line that had it go on after an earlier end of the app leads to what
   // it was at then: lines never pile up between a turn and its request.
-  const source = trigger.metadata?.goesOnAfterRestart ? messageById(conversation, trigger.metadata.sourceMessageId) : trigger;
+  const source = trigger?.metadata?.goesOnAfterRestart ? messageById(conversation, trigger.metadata.sourceMessageId) : trigger;
   return { runIds: [run.runId], ...(source ? { source } : {}), kind: "started", times };
+}
+
+/** How many times in a row the app's end had cut what this run goes on with. */
+function timesCut(conversation: Conversation, participantId: string, runId: string | undefined): number {
+  if (!runId) return 0;
+  return conversation.messages.map((message) => message.metadata?.goesOnAfterRestart)
+    .find((line) => line?.participantId === participantId && runIdBase(line.runId) === runIdBase(runId))?.times ?? 0;
 }
 
 /** A reply the app's end cut, or that ended for a compaction the end cut. */
@@ -99,7 +112,7 @@ function cutReply(reply: ChatMessage): boolean {
 
 /** Whether the request the turn answers, if any, still wants its answer: not
  *  answered another way, withdrawn or stopped. */
-function stillAsked(conversation: Conversation, trigger: ChatMessage, participantId: string): boolean {
+function stillAsked(conversation: Conversation, trigger: ChatMessage | undefined, participantId: string): boolean {
   const request = messageById(conversation, servedRequestId(conversation, trigger, participantId));
   const item = request?.metadata?.participantRequest?.items.find((candidate) => candidate.targetParticipantId === participantId);
   return !item || isOpenParticipantRequestStatus(item.status) || (item.status === "interrupted" && item.error === PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION);
@@ -112,10 +125,10 @@ function questionWaits(conversation: Conversation, participantId: string, runId:
     Boolean(chatUserQuestionSet(approval.request)) && !taskBlockOf(approval));
 }
 
-function wentOnSince(conversation: Conversation, work: CutWork, runId: string, trigger: ChatMessage): boolean {
+function wentOnSince(conversation: Conversation, work: CutWork, runId: string, trigger: ChatMessage | undefined): boolean {
   const { messages } = conversation;
   const cut = new Set(work.runs.map((run) => runIdBase(run.runId)));
-  return messages.slice(messages.indexOf(trigger) + 1).some((message) => {
+  return messages.slice(trigger ? messages.indexOf(trigger) + 1 : 0).some((message) => {
     const again = message.metadata?.goesOnAfterRestart;
     // Said, and its turn began: an end of the app in between leaves it to the next start.
     if (again) return again.participantId === work.participantId && again.cutRunIds.includes(runId) &&
@@ -125,7 +138,7 @@ function wentOnSince(conversation: Conversation, work: CutWork, runId: string, t
       const source = messageById(conversation, id);
       if (!source) return false;
       const answer = taskCardNoticeOf(source);
-      return source.id === trigger.id || (answer?.kind === "answer" && answer.cardKind === "failure") || (source.role === "user" && isAfter(source, work));
+      return source.id === trigger?.id || (answer?.kind === "answer" && answer.cardKind === "failure") || (source.role === "user" && isAfter(source, work));
     });
   });
 }

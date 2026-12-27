@@ -558,6 +558,42 @@ test("a reply an older build left running on the server (its end saved here only
   assert.equal(looked, 0);
 });
 
+test("after a restart a message that waits for the server is started by it alone, and one the member had not been given goes again in a turn of its own", async (t) => {
+  const h = await setup(t);
+  const chat = localChat("chat-cut");
+  chat.metadata = { ...chat.metadata, participants: [{ ...desk, kind: "codex-cli" }] } as Conversation["metadata"];
+  await save(h.chat, chat);
+  await h.link.start();
+  await until(async () => (await h.link.status())?.ready ?? false, (ready) => ready);
+  const turnOf = (page: HubChatPage, content: string) => page.turns.find((turn) => turn.messageId === page.messages.find((message) => message.content === content)?.id);
+  h.hold();
+  await h.chat.sendMessage({ conversationId: "chat-cut", content: "@taylor first" } as never);
+  await until(async () => h.turns.length, (count) => count === 1);
+  await h.chat.sendMessage({ conversationId: "chat-cut", content: "@taylor second" } as never);
+  await until(() => h.page("chat-cut"), (page) => turnOf(page, "@taylor second")?.state === "claimed");
+  h.front.block();
+  await h.chat.sendMessage({ conversationId: "chat-cut", content: "@taylor unsent" } as never);
+  await until(() => h.storage.hubClientOps().count("queued"), (count) => count > 0);
+  h.chat.beginQuit();
+  await h.link.stop();
+  h.front.open();
+
+  const again = await h.restart();
+  await again.chat.cutMembers.appRuns();
+  await until(async () => h.turns.length, (count) => count === 2);
+  await until(async () => (await h.storage.getConversation("chat-cut"))?.messages.filter((message) => message.status === "pending").length, (count) => count === 1);
+  assert.deepEqual((await again.chat.cutMembers.offered()).map((cut) => cut.participantId), [desk.id]);
+  void again.chat.cutMembers.answer(true);
+  h.release();
+  const contents = async () => {
+    const messages = (await h.storage.getConversation("chat-cut"))!.messages;
+    return h.turns.slice(1).map((turn) => messages.find((message) => message.id === turn.triggerId)?.content);
+  };
+  assert.deepEqual((await until(contents, (list) => list.length >= 3)).sort(), ["@taylor first", "@taylor second", "@taylor unsent"]);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(h.turns.length, 4, "each once");
+});
+
 test("quitting ends the turns it stops on the server while the link stands, starts nothing new, and keeps a reply that ends after all", async (t) => {
   const h = await setup(t);
   await save(h.chat, localChat("chat-x"));

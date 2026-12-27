@@ -1,7 +1,7 @@
 import { app, autoUpdater, dialog } from "electron";
 import { currentUpdateWindows } from "../services/appUpdater";
 import { bringWindowForward, showWindow } from "../services/backgroundTestCopy";
-import { membersGoOnAfterEnd } from "./quit";
+import { chatRunsAfterEnd } from "./quit";
 import { createWindow, updatePromptWindow } from "./windows";
 import type { DesktopApp } from "./desktopApp";
 
@@ -49,8 +49,7 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
     if (!desktopApp.updateRestartRequested) return;
     desktopApp.updateRestartRequested = false;
     desktopApp.quittingForUpdate = false;
-    desktopApp.chatService.endQuit();
-    membersGoOnAfterEnd(desktopApp);
+    chatRunsAfterEnd(desktopApp);
     // No quit happened: the next one asks about the terminal's commands again.
     desktopApp.quitConfirmation.revoke();
     desktopApp.debugLogService.writeNow("app-update-restart-failed", { message: error instanceof Error ? error.message : String(error) });

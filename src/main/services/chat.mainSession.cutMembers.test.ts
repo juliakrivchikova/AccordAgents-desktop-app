@@ -3,6 +3,8 @@ import test from "node:test";
 import type { AgentsAfterRestart } from "../../shared/cutMembers";
 import type { ChatMessage, Conversation, ParticipantConfig } from "../../shared/types";
 import { userQueueOf } from "../../shared/waitingMessages";
+import { settleWaitingItems } from "./chat/requests/requestAnswers";
+import { type CutWork, cutTurnsOf } from "./chat/runs/cutTurns";
 import { chatParts } from "./chat/test/chatParts";
 import { mainActor, mainSession, mainSessionChat, member, sessionRecord, testService, waitFor } from "./chat/test/mainSessionFixtures";
 import { batches, endProcess, ok, settle } from "./chat/test/ownRequestFixtures";
@@ -176,6 +178,107 @@ test("a remembered choice is done without asking, until the same work was cut th
   await settle();
   assert.equal(never.runs.length, 0);
   assert.deepEqual(await never.offeredIds(), []);
+});
+
+test("a message whose turn the quit refused to start goes to the member again", async () => {
+  const state: State = new Map();
+  let closed = (): void => undefined;
+  const first = start(chat(), state, { run: async (participant, prompt, options) => {
+    if (/logout/.test(prompt)) return { participant, ok: false, content: "", error: "Native sessions are shutting down; this command did not start.", durationMs: 1 };
+    options.onPromptSent?.();
+    await new Promise<void>((resolve) => { closed = resolve; });
+    return { participant, ok: false, content: "", error: "codex process exited with code 143", durationMs: 1 };
+  } });
+  send(first, "Fix the login.");
+  await waitFor(() => takenRuns(state) === 1);
+  send(first, "And then the logout.");
+  await waitFor(() => JSON.parse(state.get("chat.working-members")!).working[0].runs.length === 2);
+  first.service.beginQuit();
+  closed();
+  await waitFor(() => first.promptsOf("main-id").length === 2);
+  await settle();
+  const next = start(await quit(first), state);
+  void next.cutMembers.appRuns();
+  await next.cutMembers.answer(true);
+  await waitFor(() => next.promptsOf("main-id").length === 2);
+  assert.match(next.promptsOf("main-id")[0]!, GOES_ON);
+  assert.match(next.promptsOf("main-id")[1]!, /And then the logout\.\s*$/);
+});
+
+for (const known of [true, false]) {
+  test(`a reply the member's CLI had begun by itself goes on as work, never as a message to it (${known ? "after a reply" : "of nothing the chat knows"})`, async () => {
+    const state: State = new Map();
+    const first = start(chat(), state);
+    send(first, "Start the build.");
+    const reply = () => first.storage.current.messages.find((message: ChatMessage) => message.participantId === "main-id" && message.status === "done");
+    await waitFor(() => Boolean(reply()));
+    chatParts(first.service).selfResumedTurns.handleSelfResumedTurn("conversation-1", "main-id",
+      { ...(known ? { origin: { messageId: reply()!.id } } : {}), attach: () => new Promise(() => undefined) } as never);
+    await waitFor(() => working(state) === 1);
+    await settle();
+    const next = start(await quit(first), state);
+    void next.cutMembers.appRuns();
+    assert.deepEqual(await next.offeredIds(), ["main-id"]);
+    await next.cutMembers.answer(true);
+    await settle();
+    assert.equal(next.promptsOf("main-id").length, 1);
+    assert.match(next.promptsOf("main-id")[0]!, /Go on where you left off/);
+  });
+}
+
+test("a member that could not be started again is offered again", async () => {
+  const state: State = new Map();
+  const first = start(chat(), state, { run: neverEnding() });
+  send(first, "Fix the login.");
+  await waitFor(() => takenRuns(state) === 1);
+  const next = start(await quit(first), state, { choice: "always" });
+  const store = chatParts(next.service).store as unknown as { saveConversation(conversation: Conversation): Promise<void> };
+  const saveConversation = store.saveConversation;
+  store.saveConversation = async (conversation) => {
+    if (conversation.messages.at(-1)?.metadata?.goesOnAfterRestart) throw new Error("database is locked");
+    return saveConversation.call(store, conversation);
+  };
+  await next.cutMembers.appRuns();
+  assert.deepEqual(await next.offeredIds(), ["main-id"]);
+  store.saveConversation = saveConversation;
+  assert.deepEqual(await next.cutMembers.answer(true), []);
+  await waitFor(() => next.promptsOf("main-id").length === 1);
+});
+
+test("a requester is told when the member that went on failed, and gets an answer written in a later turn of it", async () => {
+  const state: State = new Map();
+  const first = start(chat(), state, { run: neverEnding() });
+  await first.service.requestParticipantsFromTool(mainActor(undefined, { turnSegmentId: "turn-ask", runId: "run-ask" }), { requests: [{ target: "helper", prompt: "Run the long job." }] });
+  await waitFor(() => takenRuns(state) === 1);
+  const next = start(await quit(first), state, { choice: "always", run: async (participant, _prompt, options) => {
+    options.onPromptSent?.();
+    return (participant as { id?: string }).id === "helper-id" ? { participant, ok: false, content: "", error: "Usage limit reached.", durationMs: 1 } : ok(participant, "Noted.");
+  } });
+  await next.cutMembers.appRuns();
+  await waitFor(() => next.promptsOf("main-id").some((prompt) => /@helper went on with your request after the app's restart, and its turn failed/.test(prompt)));
+
+  // It asked for a permission, or compacted its context: its answer is the
+  // turn after that, whose start leads back to the line it went on with.
+  const conversation = JSON.parse(JSON.stringify(next.storage.current)) as Conversation;
+  const [request] = batches(conversation);
+  const line = conversation.messages.find((message) => message.metadata?.goesOnAfterRestart)!;
+  request!.batch.items[0]!.followUpReplyMessageIds = undefined;
+  const at = new Date().toISOString();
+  conversation.messages = [...conversation.messages.filter((message) => message.participantId !== "helper-id"),
+    { id: "granted", role: "system", content: "Granted.", createdAt: at, status: "done", metadata: { sourceMessageId: line.id } },
+    { id: "answer", role: "participant", participantId: "helper-id", content: "Done.", createdAt: at, status: "done",
+      metadata: { runId: "another-run", sourceMessageId: "granted", requestAnswer: { requestMessageId: request!.message.id, state: "final" } } }] as ChatMessage[];
+  assert.deepEqual(settleWaitingItems(conversation, () => true).followUps.map((followUp) => followUp.replyMessageId), ["answer"]);
+});
+
+test("background work that ends the app again and again is counted like a turn", () => {
+  const conversation = chat();
+  const at = new Date().toISOString();
+  conversation.messages.push(
+    { id: "line", role: "system", content: "", createdAt: at, status: "done", metadata: { goesOnAfterRestart: { participantId: "main-id", runId: "again", cutRunIds: [], times: 3 } } },
+    { id: "started-it", role: "participant", participantId: "main-id", content: "Started.", createdAt: at, status: "done", metadata: { runId: "again", sourceMessageId: "line" } });
+  const work: CutWork = { conversationId: conversation.id, participantId: "main-id", runs: [], backgroundOf: ["started-it"], at };
+  assert.deepEqual(cutTurnsOf(conversation, work).map(({ kind, times }) => ({ kind, times })), [{ kind: "background", times: 3 }]);
 });
 
 test("nobody is offered for a turn that ended by itself, an archived chat, or a member that went on since", async () => {
