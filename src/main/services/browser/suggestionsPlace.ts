@@ -101,13 +101,14 @@ export class SuggestionsPlace {
       focusable: false, skipTaskbar: true, resizable: false, fullscreenable: false, enableLargerThanScreen: true
     });
     place.excludedFromShownWindowsMenu = true;
-    place.setIgnoreMouseEvents(true);
     place.on("sheet-begin", () => this.withDialog.add(place));
     place.on("sheet-end", () => {
       this.withDialog.delete(place);
       if (place !== this.place) setImmediate(() => { if (!place.isDestroyed()) place.destroy(); });
     });
     place.showInactive();
+    // Only once shown: before it, Windows keeps the window white over the page.
+    place.setIgnoreMouseEvents(true);
   }
 
   /** By what Electron's own BrowserView sets it with. */
