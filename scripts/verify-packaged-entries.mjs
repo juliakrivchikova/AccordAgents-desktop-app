@@ -117,10 +117,12 @@ async function runMcpBridge(executable, temporary) {
   try {
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/list" })}\n`);
     const deadline = Date.now() + BRIDGE_TIMEOUT_MS;
-    while (!stdout.includes("\n") && Date.now() < deadline && child.exitCode === null) {
+    // On Windows Electron itself prints one empty line before anything else.
+    const printed = () => isWindows ? stdout.replace(/^\r?\n/, "") : stdout;
+    while (!printed().includes("\n") && Date.now() < deadline && child.exitCode === null) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    const answer = stdout.split("\n")[0];
+    const answer = printed().split("\n")[0];
     let reply;
     try {
       reply = JSON.parse(answer);
