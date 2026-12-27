@@ -21,6 +21,7 @@
 // never sent again: the app runs a tool before it answers, so a lost answer
 // does not mean the tool did not run.
 
+import { createReadStream } from "node:fs";
 import http from "node:http";
 
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
@@ -36,9 +37,11 @@ export function runGeminiMcpProxy(): void {
     process.exit(1);
   }
 
+  // Electron's process.stdin is always empty on Windows; the pipe itself is not.
+  const input = process.platform === "win32" ? createReadStream("", { fd: 0 }) : process.stdin;
   let buffer = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk: string) => {
+  input.setEncoding("utf8");
+  input.on("data", (chunk: string | Buffer) => {
     buffer += chunk;
     let newline = buffer.indexOf("\n");
     while (newline >= 0) {
@@ -50,7 +53,7 @@ export function runGeminiMcpProxy(): void {
       newline = buffer.indexOf("\n");
     }
   });
-  process.stdin.on("end", () => {
+  input.on("end", () => {
     process.exit(0);
   });
 }
