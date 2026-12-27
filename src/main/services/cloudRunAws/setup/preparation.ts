@@ -7,6 +7,7 @@ import type { AwsWorkerInstanceInfo } from "../../awsWorkerLifecycle";
 import type { SettingsService } from "../../settings";
 import { errorMessage } from "../access/errorText";
 import { credentialsForHandle, handleFromInfo, joinedHandleFromInfo, withLegacySsh } from "../access/handles";
+import { madeOnItsOwn, ownInstance, ownLaunchToken } from "./ownInstance";
 import { actualSpecFrom, multipleWorkerError, specMismatch, withRetainedKeys } from "./workerSpec";
 import type { PrepareAwsWorkerRequest, PreparedAwsWorker } from "../types";
 import type { AwsModules } from "../modules";
@@ -65,18 +66,24 @@ export class Preparation {
     const publicSettings = await this.deps.settings.getPublicSettings();
     const askedType = normalizeAwsInstanceType(request.instanceType ?? publicSettings.cloudRuns.awsInstanceType);
     const desiredDisk = normalizeAwsRootVolumeSizeGb(request.rootVolumeSizeGb ?? publicSettings.cloudRuns.awsRootVolumeSizeGb);
-    let matches = await this.aws.ec2Access.discoverWorkers(credentials, false);
-    if (matches.length > 1) throw multipleWorkerError(matches);
-    if (request.expectedInstanceId && matches[0]?.instanceId !== request.expectedInstanceId) {
+    const savedHandle = publicSettings.cloudRuns.awsHandle;
+    const invites = await this.deps.settings.listMachineInvites();
+    const besides = await this.deps.settings.getAwsWorkerBesides();
+    // While this computer's instance is being replaced, every region is looked
+    // at, and the account's others, with any machine made since, stay out.
+    const everywhere = besides !== undefined || (savedHandle !== undefined && savedHandle.region !== credentials.region);
+    const listed = await this.aws.ec2Access.discoverWorkers(credentials, everywhere);
+    let info = ownInstance(besides ? listed.filter((found) => !besides.includes(found.instanceId) && !madeOnItsOwn(found, invites)) : listed,
+      savedHandle?.instanceId, invites);
+    if (request.expectedInstanceId && info?.instanceId !== request.expectedInstanceId) {
       throw new Error("The instance changed after the size editor opened. Refresh and review it before applying.");
     }
-    if (matches.length === 0 && request.blob?.trim()) {
+    if (!info && request.blob?.trim()) {
       const previousCredentials = await this.deps.settings.getAwsWorkerCredentials();
-      const previousHandle = publicSettings.cloudRuns.awsHandle;
-      if (previousCredentials && previousHandle && previousCredentials.accessKeyId !== credentials.accessKeyId) {
+      if (previousCredentials && savedHandle && previousCredentials.accessKeyId !== credentials.accessKeyId) {
         let previous: AwsWorkerInstanceInfo | undefined;
         try {
-          previous = await this.aws.ec2Access.clientForRegion(previousCredentials, previousHandle.region).describeInstance(previousHandle.instanceId);
+          previous = await this.aws.ec2Access.clientForRegion(previousCredentials, savedHandle.region).describeInstance(savedHandle.instanceId);
         } catch (error) {
           throw new Error(`Could not verify the existing AWS worker before replacing credentials: ${errorMessage(error)}. Delete the existing worker first.`);
         }
@@ -87,12 +94,10 @@ export class Preparation {
     }
     // Another instance takes the saved one's place: its machines go first,
     // once AWS says it can never come back.
-    const savedHandle = publicSettings.cloudRuns.awsHandle;
-    if (savedHandle && matches[0]?.instanceId !== savedHandle.instanceId) {
+    if (savedHandle && info?.instanceId !== savedHandle.instanceId) {
       await this.aws.leavingMachines.replacedInstanceMachinesLeave(savedHandle, await this.deps.settings.getAwsWorkerCredentials(), credentials);
     }
     let created = false;
-    let info = matches[0];
     // The default is for an instance that is made now: one that is there
     // already is as large as whoever made it wanted.
     const desiredType = info?.instanceType && savedHandle?.instanceId !== info.instanceId && askedType === AWS_WORKER_INSTANCE_TYPE_DEFAULT ? info.instanceType : askedType;
@@ -100,10 +105,8 @@ export class Preparation {
     // An instance listed by its tags that this computer launched itself, and
     // whose launch answer was lost: it goes on as that launch, never as
     // another computer's instance getting a second environment from here.
-    const ownLaunchToken = info && !info.keyName && info.clientToken
-      && (await this.deps.settings.listMachineInvites()).some((invite) => invite.aws?.launchToken === info!.clientToken && invite.state !== "refused")
-      ? info.clientToken : undefined;
-    if (!info || ownLaunchToken) {
+    const launchToken = info && ownLaunchToken(info, invites);
+    if (!info || launchToken) {
       // A new instance joins the User's server by itself. Its launch token
       // is kept until the instance is saved: a retry after a launch whose
       // answer was lost goes on with that launch's instance, whether AWS
@@ -113,11 +116,15 @@ export class Preparation {
         getAwsWorkerProvisioningToken?: () => Promise<string | undefined>;
         saveAwsWorkerProvisioningToken?: (token: string | undefined) => Promise<void>;
       };
-      const clientToken = (ownLaunchToken ?? (await tokens.getAwsWorkerProvisioningToken?.()) ?? request.clientToken ?? request.operationId).slice(0, 64);
+      const clientToken = (launchToken ?? (await tokens.getAwsWorkerProvisioningToken?.()) ?? request.clientToken ?? request.operationId).slice(0, 64);
       await tokens.saveAwsWorkerProvisioningToken?.(clientToken);
-      const launched = await this.deps.joinedLaunch(credentials, { instanceType: desiredType, rootVolumeSizeGb: desiredDisk, clientToken });
+      // Its token finds the instance only in the region it was launched in.
+      const launched = await this.deps.joinedLaunch({ ...credentials, region: info?.region ?? credentials.region }, { instanceType: desiredType, rootVolumeSizeGb: desiredDisk, clientToken });
       created = true;
-      info = await this.reconcileCreatedWorker(credentials, launched.instanceId);
+      const own = info?.instanceId;
+      info = await this.reconcileCreatedWorker(credentials, launched.instanceId, own === launched.instanceId ? undefined
+        // Its token no longer finds this computer's instance: it is being terminated, and the new one waits until it is gone.
+        : listed.map((found) => found.instanceId).filter((instanceId) => instanceId !== own));
       info = { ...info, region: info.region ?? credentials.region, instanceType: info.instanceType ?? desiredType, rootVolumeSizeGb: info.rootVolumeSizeGb ?? desiredDisk };
       handle = joinedHandleFromInfo(info, true);
     } else if (!info.keyName) {
@@ -202,6 +209,11 @@ export class Preparation {
     if (prepared.info.instanceId !== expectedInstanceId) {
       throw new Error("The shared worker changed after confirmation. Refresh and choose again.");
     }
+    // The others in the account stay as they are: the replacement is a new
+    // instance, never one of them, even when its launch fails and is tried
+    // again later.
+    const listed = await this.aws.ec2Access.discoverWorkers(prepared.credentials, true);
+    await this.deps.settings.saveAwsWorkerBesides(listed.map((info) => info.instanceId).filter((instanceId) => instanceId !== expectedInstanceId));
     // The replacement owns the old instance until its handle is dropped: a
     // status read meanwhile must not forget the whole connection.
     await this.aws.goneInstances.whileDeleting(expectedInstanceId, async () => {
@@ -239,16 +251,22 @@ export class Preparation {
     await this.deps.lifecycle.ensureRunning(credentialsForHandle(prepared.credentials, prepared.handle), this.aws.ec2Access.toHandle(prepared.handle), undefined, options);
   }
 
+  /** The launched instance once AWS lists it steadily. After a new launch,
+   *  one that appeared meanwhile (another computer launched too) is told
+   *  about: only those in `before` were there. Without it, an instance
+   *  launched earlier goes on whatever else is there. */
   private async reconcileCreatedWorker(
     credentials: AwsWorkerCredentials,
-    instanceId: string
+    instanceId: string,
+    before: string[] | undefined
   ): Promise<AwsWorkerInstanceInfo> {
     let stableMatches = 0;
     for (let attempt = 0; attempt < 12; attempt += 1) {
       const matches = await this.aws.ec2Access.discoverWorkers(credentials, true);
-      if (matches.length > 1) throw multipleWorkerError(matches);
+      const appeared = before && matches.filter((worker) => worker.instanceId !== instanceId && !before.includes(worker.instanceId));
+      if (appeared?.length) throw multipleWorkerError(matches);
       const created = matches.find((worker) => worker.instanceId === instanceId);
-      if (created && matches.length === 1) {
+      if (created) {
         stableMatches += 1;
         if (stableMatches >= 2) return created;
       } else {

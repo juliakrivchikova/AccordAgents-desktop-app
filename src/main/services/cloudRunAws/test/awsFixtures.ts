@@ -119,6 +119,17 @@ export class FakeSettings {
 
   async saveAwsWorkerProvisioningToken(token: string | undefined): Promise<void> {
     this.provisioningToken = token;
+    if (!token) this.besides = undefined;
+  }
+
+  besides: string[] | undefined;
+
+  async saveAwsWorkerBesides(instanceIds: string[]): Promise<void> {
+    this.besides = instanceIds;
+  }
+
+  async getAwsWorkerBesides(): Promise<string[] | undefined> {
+    return this.besides;
   }
 
   async getAwsWorkerProvisioningToken(): Promise<string | undefined> {
@@ -407,7 +418,7 @@ export class InstancesEc2Client extends FakeEc2Client {
     const info: AwsWorkerInstanceInfo = { instanceId, state: "running", region: "us-east-1", securityGroupId: "sg-machines",
       instanceType: spec.instanceType, rootVolumeSizeGb: spec.rootVolumeSizeGb };
     this.instances.set(instanceId, info);
-    this.discovered = [info];
+    this.discovered = [...this.discovered, info];
     this.events.push(`launch:${instanceId}`);
     return { instanceId };
   }

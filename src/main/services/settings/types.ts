@@ -74,6 +74,9 @@ export interface StoredSettings {
   cloudRunsDeviceId?: string;
   awsWorkerOperation?: AwsWorkerOperationSnapshot;
   awsWorkerProvisioningToken?: string;
+  /** The account's other instances while this computer's is being replaced:
+   *  none of them is taken for the new one, however late that one comes. */
+  awsWorkerBesides?: string[];
   awsWorkerSpecAcceptance?: {
     instanceId: string;
     desired: AwsWorkerSpec;

@@ -85,9 +85,8 @@ export function powerShellBootstrapCommand(plan: BootstrapPlan): string {
   return powerShellCommand(setup, [
     "$Found = @()",
     `foreach ($R in (Get-Words (& aws ec2 describe-regions --query 'Regions[].RegionName' --output text))) { foreach ($I in (Get-Words (& aws ec2 describe-instances --region $R --filters ${powerShellQuote(`Name=tag:${plan.tagKey},Values=${plan.tagValue}`)} 'Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down' --query 'Reservations[].Instances[].InstanceId' --output text))) { $Found += ,@($R, $I) } }`,
-    "if ($Found.Count -gt 1) { throw 'Multiple tagged AccordAgents workers exist; resolve them before setup.' }",
-    "if ($Found.Count -eq 1) {",
-    "  $WorkerRegion = $Found[0][0]; $WorkerId = $Found[0][1]",
+    "foreach ($Worker in $Found) {",
+    "  $WorkerRegion = $Worker[0]; $WorkerId = $Worker[1]",
     "  $RootDevice = Invoke-Aws ec2 describe-instances --region $WorkerRegion --instance-ids $WorkerId --query 'Reservations[0].Instances[0].RootDeviceName' --output text",
     "  $RootVolume = Invoke-Aws ec2 describe-instances --region $WorkerRegion --instance-ids $WorkerId --query \"Reservations[0].Instances[0].BlockDeviceMappings[?DeviceName=='$RootDevice'].Ebs.VolumeId | [0]\" --output text",
     `  if ($RootVolume -and $RootVolume -ne 'None') { Invoke-Aws ec2 create-tags --region $WorkerRegion --resources $RootVolume --tags ${tag} | Out-Null }`,

@@ -66,6 +66,7 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     awsWorkerProvisioningToken: typeof settings.awsWorkerProvisioningToken === "string" && settings.awsWorkerProvisioningToken.trim()
       ? settings.awsWorkerProvisioningToken.trim().slice(0, 64)
       : undefined,
+    awsWorkerBesides: Array.isArray(settings.awsWorkerBesides) ? settings.awsWorkerBesides.filter((id) => typeof id === "string") : undefined,
     awsWorkerSpecAcceptance: normalizeAwsWorkerSpecAcceptance(settings.awsWorkerSpecAcceptance),
     awsWorkerVolumeExpansion: normalizeAwsWorkerVolumeExpansion(settings.awsWorkerVolumeExpansion),
     awsWorkerGoneNotice: normalizeAwsWorkerGoneNotice(settings.awsWorkerGoneNotice),

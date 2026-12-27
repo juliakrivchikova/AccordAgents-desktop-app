@@ -179,7 +179,7 @@ test("on Windows the AWS setup command runs in PowerShell and prints the same re
   }
 });
 
-test("on Windows a worker already in the account gets its disk and own group tagged, and two of them stop the command", { skip }, () => {
+test("on Windows a worker already in the account gets its disk and own group tagged, and so does each of two", { skip }, () => {
   const aws = fakeAws();
   try {
     const groups = { "sg-1": "accordagents-worker-dev-sg", "sg-2": "default" };
@@ -193,9 +193,10 @@ test("on Windows a worker already in the account gets its disk and own group tag
     ]);
     writeFileSync(path.join(aws.dir, "ec2.json"), JSON.stringify({ instances: { "us-east-1": ["i-1"], "eu-west-1": ["i-2"] }, groups }));
     const two = aws.run(buildBootstrapCommand("us-east-1", "dev", {}, "win32"));
-    assert.notEqual(two.status, 0);
-    assert.match(two.stderr, /Multiple tagged AccordAgents workers exist/);
-    assert.ok(!two.stdout.includes("accord-aws-v1:"));
+    assert.equal(two.status, 0, two.stderr);
+    assert.ok(two.stdout.includes("accord-aws-v1:"));
+    assert.deepEqual(aws.log("aws.log").filter((call) => call.startsWith("ec2 create-tags")).slice(tags.length).map((call) => call.split(" ")[3]),
+      ["us-east-1", "us-east-1", "eu-west-1", "eu-west-1"]);
   } finally {
     rmSync(aws.dir, { recursive: true, force: true });
   }
