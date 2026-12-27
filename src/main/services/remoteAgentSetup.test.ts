@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -231,6 +231,23 @@ test("portable config sanitizers keep declarations but not secrets or local path
     environmentToken: { command: "npx", args: ["server", "--token", "${DOCS_TOKEN}"] },
     safe: { command: "npx", args: ["-y", "server"] }
   });
+});
+
+test("a skill's script from Windows runs on a Linux machine", { skip: process.platform !== "win32" }, async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "accordagents-portable-script-test-"));
+  const skill = path.join(root, "home", ".claude", "skills", "tool");
+  await mkdir(skill, { recursive: true });
+  await writeFile(path.join(skill, "SKILL.md"), "---\r\nname: tool\r\n---\r\n");
+  await writeFile(path.join(skill, "run.sh"), "#!/usr/bin/env bash\r\necho привет\r\n");
+  const bundle = await buildPortableAgentSetupBundle({ homeDir: path.join(root, "home"), tempDir: root });
+  try {
+    const copied = (await readdir(bundle.localPath, { recursive: true })).filter((name) => /(?:run\.sh|SKILL\.md)$/.test(name));
+    assert.deepEqual(await Promise.all(copied.sort().map((name) => readFile(path.join(bundle.localPath, name), "utf8"))),
+      ["---\r\nname: tool\r\n---\r\n", "#!/usr/bin/env bash\necho привет\n"]);
+  } finally {
+    await bundle.cleanup();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("oversized portable invocation configuration is omitted with an advisory", async () => {

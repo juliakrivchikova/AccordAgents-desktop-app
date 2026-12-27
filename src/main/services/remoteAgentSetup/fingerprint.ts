@@ -6,6 +6,9 @@ import { PORTABLE_AGENT_SETUP_VERSION } from "./constants";
 import { assertPortableSetupNotAborted, isExcludedPortableNestedName, isExcludedPortableRootName } from "./portableCopy";
 import type { PortableAgentSetupPreparedInvocation, PortableAgentSetupRoots } from "./types";
 
+/** How the sources are copied: a setup packed another way is packed again. */
+const COPIED = process.platform === "win32" ? "-lf-scripts" : "";
+
 export async function hashPortableBundle(bundleRoot: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash("sha256");
   hash.update(`portable-agent-setup-v${PORTABLE_AGENT_SETUP_VERSION}\0`);
@@ -31,7 +34,7 @@ export async function computePortableAgentSetupSourceFingerprint(
 ): Promise<string> {
   assertPortableSetupNotAborted(signal);
   const hash = createHash("sha256");
-  hash.update(`portable-agent-setup-source-v${PORTABLE_AGENT_SETUP_VERSION}\0`);
+  hash.update(`portable-agent-setup-source-v${PORTABLE_AGENT_SETUP_VERSION}${COPIED}\0`);
   await walkPortableAgentSetupSources(roots, signal, (entry) => {
     if (entry.kind === "dir") {
       hash.update(`dir\0${entry.logicalPath}\0${entry.stats.mtimeMs}\0${entry.stats.ctimeMs}\0${entry.stats.ino}\0`);
@@ -61,7 +64,7 @@ export async function computePortableAgentSetupSourceContentFingerprint(
 ): Promise<string> {
   assertPortableSetupNotAborted(signal);
   const hash = createHash("sha256");
-  hash.update(`portable-agent-setup-source-content-v${PORTABLE_AGENT_SETUP_VERSION}\0`);
+  hash.update(`portable-agent-setup-source-content-v${PORTABLE_AGENT_SETUP_VERSION}${COPIED}\0`);
   const seen = new Set<string>();
   await walkPortableAgentSetupSources(roots, signal, async (entry) => {
     if (entry.kind === "dir") {
