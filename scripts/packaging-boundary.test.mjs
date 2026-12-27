@@ -228,7 +228,7 @@ test("release checks reject contaminated archives and oversized update downloads
   const temporary = await mkdtemp(path.join(os.tmpdir(), "accord-release-boundary-"));
   try {
     const input = path.join(temporary, "input");
-    for (const file of ["package.json", "dist/main/main/launcher.js", "dist/main/preload/index.js", "dist/renderer/index.html"]) {
+    for (const file of ["package.json", "dist/main/main/launcher.js", "dist/main/preload/index.js", "dist/main/preload/browserPage.js", "dist/renderer/index.html"]) {
       await mkdir(path.dirname(path.join(input, file)), { recursive: true });
       await writeFile(path.join(input, file), "fixture");
     }
@@ -263,7 +263,7 @@ for (const platform of ["darwin", "win32"]) {
       const input = path.join(temporary, "input");
       const output = path.join(temporary, "output");
       const runtime = [
-        "package.json", "dist/main/main/launcher.js", "dist/main/preload/index.js",
+        "package.json", "dist/main/main/launcher.js", "dist/main/preload/index.js", "dist/main/preload/browserPage.js",
         "dist/main/main/appSkills/accord/SKILL.md", "dist/renderer/index.html",
         "dist/renderer/assets/app.js", "node_modules/update-electron-app/dist/index.js",
         "node_modules/example/lib/index.js", "node_modules/example/assets/icon.png",

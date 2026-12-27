@@ -18,7 +18,7 @@ export function verifyRuntimeArchive(asarPath) {
   if (unexpected.length > 0) {
     throw new Error(`App archive contains non-runtime files: ${unexpected.slice(0, 10).join(", ")}`);
   }
-  for (const required of ["/package.json", "/dist/main/main/launcher.js", "/dist/main/preload/index.js", "/dist/renderer/index.html"]) {
+  for (const required of ["/package.json", "/dist/main/main/launcher.js", "/dist/main/preload/index.js", "/dist/main/preload/browserPage.js", "/dist/renderer/index.html"]) {
     if (!files.includes(required)) {
       throw new Error(`App archive is missing ${required}`);
     }
