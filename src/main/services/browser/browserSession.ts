@@ -1,4 +1,6 @@
+import path from "node:path";
 import { app, nativeImage, session, type Session } from "electron";
+import { MAIN_DIRECTORY } from "../../mainDirectory";
 
 const KEPT_PARTITION = "persist:browser";
 const TEMPORARY_PARTITION = "browser-temporary";
@@ -26,6 +28,7 @@ export function browserSession(keepCookies: boolean): Session {
   const own = session.fromPartition(keepCookies ? KEPT_PARTITION : TEMPORARY_PARTITION);
   if (!prepared.has(own)) {
     prepared.add(own);
+    own.registerPreloadScript({ type: "frame", filePath: path.join(MAIN_DIRECTORY, "../preload/browserPage.js") });
     own.setUserAgent(plainUserAgent(own.getUserAgent()));
     own.setPermissionRequestHandler((_contents, permission, answer) => answer(ALLOWED_PERMISSIONS.has(permission)));
     own.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));

@@ -1,6 +1,7 @@
 import { nativeImage, WebContentsView, type BrowserWindow, type LoadURLOptions, type Rectangle, type Session, type WebContents } from "electron";
 import { withoutSignIn, type BrowserColorScheme, type BrowserTabState, type BrowserViewport } from "../../../shared/browser";
 import { readFavicon } from "./browserSession";
+import { SuggestionsPlace } from "./suggestionsPlace";
 import { pictureSize, type OpenOutcome, type PageTab, type PictureRequest } from "./pageTab";
 import { loadProblem, lookCommands, UNSEEN_SIZE } from "./pageLooks";
 import { hostPage, type PageHost } from "./tabContents";
@@ -40,6 +41,7 @@ export class BrowserTab implements PageTab {
   readonly id: string;
   records = new TabRecords();
   private view?: WebContentsView;
+  private suggestions?: SuggestionsPlace;
   private closed = false;
   /** The page that is there; before the tab starts, the one it will open.
    *  With the sign-in in its address, which nothing outside the tab is given. */
@@ -148,9 +150,13 @@ export class BrowserTab implements PageTab {
     // A page that closed itself leaves its dead view behind.
     this.detach();
     const view = new WebContentsView({
-      webPreferences: { session: this.options.session(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true }
+      webPreferences: { session: this.options.session(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true,
+        // The session's preload (browserPage.ts) in a page's frames too; none of them gets Node.
+        nodeIntegrationInSubFrames: true }
     });
     this.view = view;
+    this.suggestions = new SuggestionsPlace(view.webContents,
+      () => this.view === view && this.window && !this.window.isDestroyed() ? { window: this.window, area: view.getBounds(), scale: this.scale } : undefined, this.options.host.window);
     this.records = new TabRecords();
     this.painted = false;
     view.setBounds({ x: 0, y: 0, ...UNSEEN_SIZE });
@@ -225,11 +231,19 @@ export class BrowserTab implements PageTab {
       this.scale = scale;
       void this.applyViewport();
     }
+    this.suggestions?.update();
   }
 
   detach(): void {
-    if (this.view && this.window && !this.window.isDestroyed()) this.window.contentView.removeChildView(this.view);
+    const { window } = this;
     this.window = undefined;
+    if (this.view) this.takeOff(window, this.view);
+  }
+
+  private takeOff(window: BrowserWindow | undefined, view: WebContentsView): void {
+    if (window && !window.isDestroyed()) window.contentView.removeChildView(view);
+    // Electron leaves it the window's.
+    this.suggestions?.update();
   }
 
   setViewport(viewport: BrowserViewport | undefined): void {
@@ -360,7 +374,7 @@ export class BrowserTab implements PageTab {
       return await use();
     } finally {
       // Shown in the panel meanwhile: it stays where the panel put it.
-      if (!this.window && !window.isDestroyed()) window.contentView.removeChildView(view);
+      if (!this.window) this.takeOff(window, view);
     }
   }
 

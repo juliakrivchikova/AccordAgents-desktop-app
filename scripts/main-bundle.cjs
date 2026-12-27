@@ -1,6 +1,6 @@
 // The desktop's main-process code as it ships. Each file the app starts from
 // (its main process, the helpers it starts as their own processes or threads,
-// the window's preload) is one esbuild bundle in dist/main-bundle, and the
+// the preloads) is one esbuild bundle in dist/main-bundle, and the
 // package step puts that directory into the app as dist/main in place of
 // tsc's output (forge.config.ts). `npm run build:main` keeps tsc's output for
 // the tests.
@@ -35,7 +35,8 @@ const MAIN_BUNDLE_ENTRIES = [
   { source: "src/main/services/geminiMcpProxy.ts", output: "main/services/geminiMcpProxy.js" },
   { source: "src/main/terminal/terminalHost.ts", output: "main/terminal/terminalHost.js" },
   { source: "src/main/services/projectTree/filterWorker.ts", output: "main/services/projectTree/filterWorker.js" },
-  { source: "src/preload/index.ts", output: "preload/index.js" }
+  { source: "src/preload/index.ts", output: "preload/index.js" },
+  { source: "src/preload/browserPage.ts", output: "preload/browserPage.js" }
 ];
 
 const COPIED_DIRECTORIES = [

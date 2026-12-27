@@ -67,7 +67,9 @@ context carries across sessions and providers.
   A file the app starts from must be one of those entries, and code finds the
   files beside it through `MAIN_DIRECTORY` (`src/main/mainDirectory.ts`), not
   its own `__dirname`.
-- `src/preload`: exposes the IPC bridge to the renderer through `contextBridge`.
+- `src/preload`: `index.ts` exposes the IPC bridge to the renderer through
+  `contextBridge`; `browserPage.ts` runs beside the pages of the browser panel
+  and exposes nothing to them.
 - `src/renderer` (ESNext, DOM target): the React app, bundled by Vite into
   `dist/renderer`.
 - `src/shared`: imported by all of them; the wire format lives here.
@@ -161,6 +163,8 @@ In `src/main/services`, most of them a facade and a folder of parts:
   same browser for members (`app_browser_*`), `memberAccess.ts` which pages they
   open without asking, `pageControl.ts` their clicks and keys over CDP. Pages
   have a session of their own, apart from the app's (`browserSession.ts`).
+  `suggestionsPlace.ts` has a field's suggestions (a datalist) come up under it,
+  which Electron gets wrong for a page that is not its whole window.
 - `machineBrowser/`: the same for members on a machine, in the machine's own
   Chrome over its private pipe (`chrome.ts`, `chromePages.ts`); `chromeTab.ts`
   is to the tools what `browserTab.ts` is here. On the desktop

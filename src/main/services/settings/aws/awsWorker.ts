@@ -78,15 +78,27 @@ export class AwsWorker {
     return normalizeAwsWorkerOperation(stored.awsWorkerOperation);
   }
 
+  /** Without one the instance is there: a replacement is over too. */
   async saveAwsWorkerProvisioningToken(token: string | undefined): Promise<void> {
     const stored = await this.settings.settingsStore.readStored();
     stored.awsWorkerProvisioningToken = token?.trim().slice(0, 64) || undefined;
+    if (!stored.awsWorkerProvisioningToken) stored.awsWorkerBesides = undefined;
     await this.settings.settingsStore.writeStored(stored);
   }
 
   async getAwsWorkerProvisioningToken(): Promise<string | undefined> {
     const stored = await this.settings.settingsStore.readStored();
     return stored.awsWorkerProvisioningToken?.trim() || undefined;
+  }
+
+  async saveAwsWorkerBesides(instanceIds: string[]): Promise<void> {
+    const stored = await this.settings.settingsStore.readStored();
+    stored.awsWorkerBesides = instanceIds;
+    await this.settings.settingsStore.writeStored(stored);
+  }
+
+  async getAwsWorkerBesides(): Promise<string[] | undefined> {
+    return (await this.settings.settingsStore.readStored()).awsWorkerBesides;
   }
 
   async saveAwsWorkerVolumeExpansion(expansion: AwsWorkerVolumeExpansion | undefined): Promise<void> {
@@ -120,6 +132,7 @@ export class AwsWorker {
       stored.encryptedAwsCredentials = undefined;
       stored.awsWorkerRegion = undefined;
       stored.awsWorkerProvisioningToken = undefined;
+      stored.awsWorkerBesides = undefined;
     }
     if (options.mode) stored.cloudRunsMode = options.mode;
     stored.awsWorkerGoneNotice = normalizeAwsWorkerGoneNotice(options.notice);
@@ -182,6 +195,7 @@ export class AwsWorker {
     stored.awsWorkerRegion = undefined;
     stored.awsWorkerOperation = undefined;
     stored.awsWorkerProvisioningToken = undefined;
+    stored.awsWorkerBesides = undefined;
     stored.awsWorkerSpecAcceptance = undefined;
     stored.awsWorkerVolumeExpansion = undefined;
     await this.settings.settingsStore.writeStored(stored);

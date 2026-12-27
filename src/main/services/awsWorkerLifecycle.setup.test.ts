@@ -103,11 +103,41 @@ test("bootstrap command creates a scoped user and prints a paste blob", () => {
   assert.match(command, /aws iam create-access-key/);
   assert.match(command, /accordagents-worker-abc123/);
   assert.match(command, /ROOT_VOLUME/);
-  assert.match(command, /Multiple tagged AccordAgents workers/);
   assert.match(command, new RegExp(AWS_WORKER_BLOB_PREFIX));
   const syntax = spawnSync("bash", ["-n"], { input: command, encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
   assert.throws(() => buildBootstrapCommand("us-east-1", "bad;rm -rf", {}, "darwin"), /Invalid suffix/);
+});
+
+test("the setup command tags every instance of the app the account holds, and still prints its result", () => {
+  const directory = mkdtempSync(join(tmpdir(), "accordagents-aws-two-"));
+  try {
+    const log = join(directory, "tags.log");
+    writeFileSync(join(directory, "aws"), `#!/bin/bash
+case "$*" in
+  "ec2 describe-regions"*) printf 'us-east-1\teu-west-1' ;;
+  *"--region us-east-1 --filters"*) printf 'i-1\ti-2' ;;
+  *"--region eu-west-1 --filters"*) printf 'i-3' ;;
+  *RootDeviceName*) printf /dev/sda1 ;;
+  *Ebs.VolumeId*) for A in "$@"; do case "$A" in i-*) printf "vol-$A" ;; esac; done ;;
+  *SecurityGroups*GroupId*) printf sg-shared ;;
+  "ec2 describe-security-groups"*) printf accordagents-machine-sg ;;
+  "ec2 create-tags"*) echo "$*" >> ${JSON.stringify(log)} ;;
+  *create-access-key*) printf '{"AccessKey":{"AccessKeyId":"AKIA0000000000000001","SecretAccessKey":"secret"}}' ;;
+esac
+`, { mode: 0o755 });
+    const run = spawnSync("bash", ["-c", buildBootstrapCommand("us-east-1", "two", {}, "darwin")], {
+      encoding: "utf8", env: { ...process.env, PATH: `${directory}:${process.env.PATH ?? ""}` }
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, new RegExp(AWS_WORKER_BLOB_PREFIX));
+    assert.deepEqual(readFileSync(log, "utf8").trim().split("\n").map((line) => line.split(" --tags")[0]), [
+      "ec2 create-tags --region us-east-1 --resources vol-i-1", "ec2 create-tags --region us-east-1 --resources vol-i-2",
+      "ec2 create-tags --region eu-west-1 --resources vol-i-3"
+    ]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("bootstrap command reuses IAM resources and rotates policy versions and keys at their quotas", () => {

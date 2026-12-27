@@ -569,6 +569,14 @@ export class SettingsService {
     return this.modules.awsWorker.getAwsWorkerProvisioningToken();
   }
 
+  saveAwsWorkerBesides(instanceIds: string[]): Promise<void> {
+    return this.modules.awsWorker.saveAwsWorkerBesides(instanceIds);
+  }
+
+  getAwsWorkerBesides(): Promise<string[] | undefined> {
+    return this.modules.awsWorker.getAwsWorkerBesides();
+  }
+
   saveAwsWorkerVolumeExpansion(expansion: AwsWorkerVolumeExpansion | undefined): Promise<void> {
     return this.modules.awsWorker.saveAwsWorkerVolumeExpansion(expansion);
   }
