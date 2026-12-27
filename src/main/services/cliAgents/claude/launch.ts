@@ -359,20 +359,19 @@ export function claudeToolConfig(
   if (permissions.shell.enabled) {
     tools.add("Bash");
     for (const rule of permissions.shell.rules) {
-      const toolRule = claudeBashPermissionRule(rule);
       if (agentMode !== "auto" || asksForUngranted) {
         // Classic Auto uses the provider's native classifier without app-stored shell policy.
         // Default mode, and every mode of the CLI's own, honor every explicit app rule.
         if (rule.action === "deny") {
-          disallowedTools.push(toolRule);
+          disallowedTools.push(...claudeShellGuardRules(rule));
         } else if (rule.action === "allow") {
           // In Claude Code's own modes a CLI rule too, the same in every
           // mode: Claude Code applies it as a rule in her own settings
           // (its parsing, deny > ask > allow, what its Auto strips, and
           // how its Plan mode treats an allowed command).
-          allowedTools.push(toolRule);
+          allowedTools.push(claudeBashPermissionRule(rule));
         } else {
-          askTools.push(toolRule);
+          askTools.push(...claudeShellGuardRules(rule));
         }
       }
     }
@@ -380,11 +379,15 @@ export function claudeToolConfig(
     tools.add("Bash");
     for (const rule of permissions.shell.rules) {
       if (rule.action === "deny") {
-        disallowedTools.push(claudeBashPermissionRule(rule));
+        disallowedTools.push(...claudeShellGuardRules(rule));
+      } else if (rule.action === "ask") {
+        askTools.push(...claudeShellGuardRules(rule));
       }
     }
   } else {
-    disallowedTools.push("Bash");
+    // On Windows Claude Code has PowerShell too, and keeps it without Bash
+    // where the User switched it on (CLAUDE_CODE_USE_POWERSHELL_TOOL).
+    disallowedTools.push("Bash", ...(process.platform === "win32" ? ["PowerShell"] : []));
   }
   for (const toolRule of providerNativeAllowedTools) {
     allowedTools.push(toolRule);
@@ -446,6 +449,15 @@ function claudeToolNameFromAllowedTool(toolRule: string): string | undefined {
 function claudeBashPermissionRule(rule: ChatShellPermissionRule): string {
   const pattern = rule.pattern.trim();
   return rule.match === "prefix" ? `Bash(${pattern}:*)` : `Bash(${pattern})`;
+}
+
+/** A rule that stops a command or asks about it, for every shell Claude Code
+ *  has here: a Bash rule does not cover its PowerShell on Windows, which it
+ *  has without being asked where there is no Git Bash. */
+function claudeShellGuardRules(rule: ChatShellPermissionRule): string[] {
+  const pattern = rule.pattern.trim();
+  const powerShell = rule.match === "prefix" ? `PowerShell(${pattern} *)` : `PowerShell(${pattern})`;
+  return [claudeBashPermissionRule(rule), ...(process.platform === "win32" ? [powerShell] : [])];
 }
 
 export function isClaudeAgentFlagUnsupported(error: unknown): boolean {

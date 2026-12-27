@@ -116,6 +116,38 @@ test("WebFetch is scoped to the domain, file edits to the folder: the working fo
   assert.equal(chatToolPermissionScope("Edit", { file_path: "relative.txt" }, "/work/app"), undefined);
 });
 
+test("on a Windows drive an edit is scoped to its folder in any case and either slash, never through another spelling of a protected file", () => {
+  const cwd = "c:\\Users\\Oleg\\app";
+  const edit = (file_path: string, scope?: ReturnType<typeof chatToolPermissionScope>) => scope
+    ? chatToolPermissionCoveredByScopes("Edit", { file_path }, [scope]) : chatToolPermissionScope("Edit", { file_path }, cwd);
+  const project = chatToolPermissionScope("Write", { file_path: "C:\\Users\\Oleg\\app\\src\\a.ts" }, cwd)!;
+  assert.deepEqual(project, { kind: "folder", path: "C:\\Users\\Oleg\\app" });
+  assert.deepEqual(normalizeChatToolPermissionScope(JSON.parse(JSON.stringify(project))), project, "it is read back as saved");
+  for (const covered of ["C:\\Users\\Oleg\\app\\b.ts", "c:/users/oleg/APP/docs/b.md"]) assert.equal(edit(covered, project), true, covered);
+  for (const elsewhere of ["C:\\Users\\Oleg\\app2\\b.ts", "C:\\Users\\Oleg\\app\\..\\other\\b.ts", "D:\\Users\\Oleg\\app\\b.ts", "/Users/Oleg/app/b.ts"]) {
+    assert.equal(edit(elsewhere, project), false, elsewhere);
+  }
+  for (const asked of ["\\\\server\\share\\b.ts", "//server/share/app/b.ts", "/\\server/share/app/b.ts", "//?/C:/Users/Oleg/app/b.ts", "C:\\Users\\Oleg\\app\\.GIT\\hooks\\pre-commit", "C:\\Users\\Oleg\\app\\.git.\\config", "C:\\Users\\Oleg\\app\\.git::$INDEX_ALLOCATION\\config"]) {
+    assert.equal(edit(asked, project), false, asked);
+    assert.equal(edit(asked), undefined, asked);
+  }
+  assert.deepEqual(chatToolPermissionScope("Edit", { file_path: "D:\\app\\a.ts" }, "D:\\app"), { kind: "folder", path: "D:\\app" }, "a project right on a drive");
+  assert.equal(chatToolPermissionScope("Edit", { file_path: "D:\\a.ts" }, "D:\\"), undefined, "never a whole drive");
+});
+
+test("a Windows shell or interpreter, however it is named, is allowed only as that same command", () => {
+  for (const runner of ["powershell -c dir", "PowerShell.exe -File a.ps1", "'C:\\Windows\\System32\\cmd.exe' /c dir", "\"C:\\Tools\\python.exe\" a.py", "node.exe a.js", "py a.py", "wsl ls"]) {
+    const scope = chatToolPermissionScope("Bash", bash(runner))!;
+    assert.equal(chatToolPermissionCoveredByScopes("Bash", bash(runner), [scope]), true, runner);
+    assert.equal(chatToolPermissionCoveredByScopes("Bash", bash(`${runner} more`), [scope]), false, runner);
+  }
+  const listing = chatToolPermissionScope("PowerShell", bash("Get-ChildItem src"))!;
+  assert.equal(chatToolPermissionIsScoped("PowerShell"), true);
+  assert.equal(chatToolPermissionCoveredByScopes("PowerShell", bash("Get-ChildItem src"), [listing]), true);
+  assert.equal(chatToolPermissionCoveredByScopes("PowerShell", bash("Get-ChildItem src; Remove-Item src"), [listing]), false);
+  assert.equal(chatToolPermissionScope("PowerShell", bash("Get-ChildItem\nRemove-Item src")), undefined, "a card names one line");
+});
+
 test("the browser is scoped to the site, never to a look-alike, another port or WebFetch's own requests", () => {
   const scope = chatToolPermissionScope(BROWSER_PERMISSION_TOOL, { url: "https://www.example.com/a" });
   assert.deepEqual(scope, { kind: "domain", domain: "example.com" });
