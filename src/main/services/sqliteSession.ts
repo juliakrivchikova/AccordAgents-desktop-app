@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { CommandError, commandEnvironment, spawnCommand } from "./command";
 import { DatabaseFileGuard } from "./databaseFileGuard";
 import { startRunningTimeLimit } from "./runningTimeLimit";
+import { oneStatementPerLine } from "./sqliteStatements";
 
 const OUTPUT_KEPT_FOR_ERRORS = 8192;
 /** A longer response is refused: holding more could take the whole process down. */
@@ -238,7 +239,7 @@ export class SqliteSession {
       child.on("close", onClose);
       // JSON quoting here is the sqlite shell's double-quoted argument syntax,
       // sent as stdin, never OS shell interpolation or a growing argv value.
-      const input = `.open ${JSON.stringify(this.dbPath)}\n.bail on\n.timeout ${this.busyTimeoutMs}\n.mode ${mode}\n.headers off\npragma synchronous=normal;\n${sql}\n;\n.open :memory:\n.print ${marker}\n`;
+      const input = `.open ${JSON.stringify(this.dbPath)}\n.bail on\n.timeout ${this.busyTimeoutMs}\n.mode ${mode}\n.headers off\npragma synchronous=normal;\n${oneStatementPerLine(sql)}\n;\n.open :memory:\n.print ${marker}\n`;
       child.stdin.write(input, error => { if (error && !settled) stop(error); });
     });
   }

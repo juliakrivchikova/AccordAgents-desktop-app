@@ -3,6 +3,7 @@ import path from "node:path";
 import { runCommand } from "../command";
 import { DatabaseFileGuard } from "../databaseFileGuard";
 import { migrateArtifactRevisions } from "../artifactRevisions";
+import { oneStatementPerLine } from "../sqliteStatements";
 import { SQLITE_BUSY_TIMEOUT_MS, SQLITE_COMMAND_TIMEOUT_MS } from "./sqlText";
 import type { ArtifactStoreDependencies } from "./dependencies";
 
@@ -210,7 +211,7 @@ export class ArtifactDatabase {
     // In a multi-statement transaction that can reach COMMIT after an outbox
     // insert failed, making an apparently rejected mutation partially durable.
     // Bail closes the connection with the transaction still open, so SQLite
-    // rolls the whole transaction back.
+    // rolls the whole transaction back (see also oneStatementPerLine).
     return ["-bail", "-cmd", `.timeout ${SQLITE_BUSY_TIMEOUT_MS}`, ...args];
   }
 }
@@ -222,5 +223,5 @@ export class ArtifactDatabase {
  *  every read answered "not found" (a large input failed with EPIPE). A dot
  *  command such as `.timeout` given as `-cmd` is not affected. */
 export function withSessionPragmas(sql: string): string {
-  return `pragma synchronous = FULL;\n${sql}`;
+  return `pragma synchronous = FULL;\n${oneStatementPerLine(sql)}`;
 }
