@@ -6,7 +6,7 @@ import { MAIN_DIRECTORY } from "../mainDirectory";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
 import { bringWindowForward, showNewWindow, showOnCreate } from "../services/backgroundTestCopy";
 import type { DesktopApp } from "./desktopApp";
-import { createWindow, openExternalUrl, tellFullScreen } from "./windows";
+import { createWindow, followScreens, openAppWindow, openExternalUrl, sizeOnScreen, tellFullScreen } from "./windows";
 import { sendToMainWindow } from "./windowState";
 
 /** How the board's page is asked for: its hash names the window and where it opens. */
@@ -40,14 +40,13 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore();
     bringWindowForward(existing);
-    existing.webContents.send("tasks:board-target", target);
+    if (existing.webContents.isCrashed()) loadBoard(existing, target);
+    else existing.webContents.send("tasks:board-target", target);
     return;
   }
+  const size = { width: 1280, height: 800, minWidth: 900, minHeight: 560 };
   const window = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 900,
-    minHeight: 560,
+    ...sizeOnScreen(size),
     title: "Tasks",
     show: showOnCreate(),
     backgroundColor: desktopApp.windowBackgroundColor ?? "#f7f7f8",
@@ -61,6 +60,7 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
     }
   });
   showNewWindow(window);
+  followScreens(window, size);
   desktopApp.boardWindow = window;
   void desktopApp.debugLogService.write("tasks.board-window.opened", { windowId: window.id });
   tellFullScreen(window);
@@ -73,6 +73,10 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
   window.on("closed", () => {
     if (desktopApp.boardWindow === window) desktopApp.boardWindow = undefined;
   });
+  loadBoard(window, target);
+}
+
+function loadBoard(window: BrowserWindow, target: TasksBoardTarget): void {
   const hash = tasksBoardHash(target);
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) void window.loadURL(`${devServerUrl}#${hash}`);
@@ -94,8 +98,10 @@ export function openTaskChat(desktopApp: DesktopApp, raw: unknown): void {
     ...(typeof value.approvalId === "string" && value.approvalId ? { approvalId: value.approvalId } : {}),
     ...(typeof value.participantId === "string" && value.participantId ? { participantId: value.participantId } : {})
   };
-  let window = desktopApp.mainWindow;
-  if (!window || window.isDestroyed()) {
+  // One whose page crashed is loaded again and asks for the chat as it starts.
+  let window = openAppWindow(desktopApp);
+  if (window?.webContents.isCrashed()) window.webContents.reload();
+  if (!window) {
     createWindow(desktopApp);
     window = desktopApp.mainWindow;
   }

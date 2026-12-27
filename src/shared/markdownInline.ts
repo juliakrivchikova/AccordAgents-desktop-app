@@ -1,3 +1,5 @@
+import { windowsPathWithSlashes } from "./localFilePath";
+
 export type MarkdownInlineNode =
   | { type: "text"; text: string }
   | { type: "strong"; children: MarkdownInlineNode[] }
@@ -363,7 +365,7 @@ export function parseFileLinkTarget(rawTarget: string): FileLinkTarget | undefin
     const parsedUri = parseFileUriTarget(target);
     return parsedUri && isPathLikeFileTarget(parsedUri.path) ? parsedUri : undefined;
   }
-  const parsed = parseTargetWithLineSuffix(target);
+  const parsed = parseTargetWithLineSuffix(windowsPathWithSlashes(target));
   return parsed && isPathLikeFileTarget(parsed.path) ? parsed : undefined;
 }
 
@@ -384,7 +386,7 @@ function parseFileUriTarget(target: string): FileLinkTarget | undefined {
 }
 
 export function parseInlineCodeFileLinkTarget(rawTarget: string): FileLinkTarget | undefined {
-  const target = rawTarget.trim();
+  const target = windowsPathWithSlashes(rawTarget.trim());
   if (
     !target ||
     /[\0\r\n\t\s]/.test(target) ||

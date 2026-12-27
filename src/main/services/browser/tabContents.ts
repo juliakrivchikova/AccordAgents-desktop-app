@@ -78,10 +78,15 @@ function openWindows(contents: WebContents, host: PageHost): void {
 
 function pageShortcuts(contents: WebContents, host: PageHost): void {
   contents.on("before-input-event", (event, input) => {
-    const command = process.platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
+    const mac = process.platform === "darwin";
+    const command = mac ? input.meta && !input.control : input.control && !input.meta;
+    // Windows and Linux go back and forward with Alt and an arrow (navigation-shortcut.ts), a Mac with Cmd and a bracket.
+    const history = !mac && input.alt && !input.control && !input.meta && !input.shift;
     // A member's keys are for the page: they never close the User's tab.
-    if (input.type !== "keyDown" || !command || input.alt || host.memberTypes()) return;
-    const actions: Record<string, () => void> = input.shift
+    if (input.type !== "keyDown" || (input.alt ? !history : !command) || host.memberTypes()) return;
+    const actions: Record<string, () => void> = history
+      ? { ArrowLeft: () => contents.navigationHistory.goBack(), ArrowRight: () => contents.navigationHistory.goForward() }
+      : input.shift
       ? { KeyB: () => host.shortcut("toggle-panel"), KeyS: () => host.shortcut("pick-element"), KeyR: () => contents.reloadIgnoringCache() }
       : {
         KeyL: () => host.shortcut("focus-address"),
@@ -91,8 +96,7 @@ function pageShortcuts(contents: WebContents, host: PageHost): void {
         },
         KeyW: () => host.closeTab(),
         KeyR: () => contents.reload(),
-        BracketLeft: () => contents.navigationHistory.goBack(),
-        BracketRight: () => contents.navigationHistory.goForward()
+        ...(mac ? { BracketLeft: () => contents.navigationHistory.goBack(), BracketRight: () => contents.navigationHistory.goForward() } : {})
       };
     const action = actions[input.code];
     if (!action) return;

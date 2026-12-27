@@ -2,7 +2,7 @@ import { app, autoUpdater, dialog } from "electron";
 import { currentUpdateWindows } from "../services/appUpdater";
 import { bringWindowForward, showWindow } from "../services/backgroundTestCopy";
 import { chatRunsAfterEnd, endMembersForUpdate } from "./quit";
-import { createWindow, updatePromptWindow } from "./windows";
+import { createWindow, openAppWindow } from "./windows";
 import type { DesktopApp } from "./desktopApp";
 
 export function listenToAppEvents(desktopApp: DesktopApp): void {
@@ -74,7 +74,7 @@ export function showMainWindow(desktopApp: DesktopApp): void {
   if (!desktopApp.appWindowOpened) return;
   // The app's own window, also one whose page crashed: that one is reloaded,
   // not joined by a second window.
-  const window = updatePromptWindow(desktopApp);
+  const window = openAppWindow(desktopApp);
   if (!window) {
     createWindow(desktopApp);
     return;
