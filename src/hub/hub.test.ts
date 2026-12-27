@@ -339,6 +339,11 @@ test("rooms pass live messages between the User's devices and keep nothing", asy
   machineTunnel.close();
   await wait(() => desktopPeers.includes(`-${machine.originId}`));
   assert.ok(desktopPeers.includes(`-${machine.originId}`), "and leave");
+  // One closed while it still connects does not come after all.
+  const late: InstanceType<typeof HubTunnelClient> = new HubTunnelClient({ hubUrl: h.base, rendezvousId: "rv-test", role: "machine", identity: async () => { late.close(); return machine; } });
+  await late.connect();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(desktopPeers.filter((event) => event.startsWith("+")).length, 1);
   // Nothing was kept: the feed is still empty.
   assert.equal(await h.ops.head(), 0);
 });

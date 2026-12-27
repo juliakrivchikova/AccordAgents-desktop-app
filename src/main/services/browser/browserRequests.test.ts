@@ -4,7 +4,7 @@ import test from "node:test";
 import { readBrowserCommand, readConversationId, readPreferencesUpdate, readServerCommand, readSlot, readViewport } from "./browserRequests";
 
 test("the window's requests are read field by field, and nothing else of them", () => {
-  assert.deepEqual(readBrowserCommand({ type: "open", address: "example.com", extra: 1 }), { type: "open", address: "example.com", reuseTab: false });
+  assert.deepEqual(readBrowserCommand({ type: "open", address: "example.com", extra: 1 }), { type: "open", address: "example.com", reuseTab: false, machineId: undefined });
   assert.deepEqual(readBrowserCommand({ type: "viewport", viewport: { width: 375.4, height: 812, mobile: "yes" } }), { type: "viewport", viewport: { width: 375, height: 812, mobile: false } });
   assert.deepEqual(readBrowserCommand({ type: "viewport" }), { type: "viewport", viewport: undefined });
   assert.deepEqual(readServerCommand({ type: "start", name: "web", command: "npm run dev", root: "/etc" }), { type: "start", name: "web", command: "npm run dev" });

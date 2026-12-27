@@ -144,6 +144,15 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   db: "application/octet-stream"
 };
 
+/** Of the kinds a page's file field accepts: `.png`, `image/png`, `image/*`. */
+export function acceptedExtensions(accept: string): string[] {
+  return accept.split(",").map((kind) => kind.trim().toLowerCase()).flatMap((kind) => {
+    if (kind.startsWith(".")) return kind.slice(1);
+    const ofKind = (mime: string): boolean => kind.endsWith("/*") ? mime.startsWith(kind.slice(0, -1)) : mime === kind;
+    return Object.keys(MIME_BY_EXTENSION).filter((extension) => ofKind(MIME_BY_EXTENSION[extension]!));
+  });
+}
+
 const EXTENSION_BY_MIME: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",

@@ -1,6 +1,7 @@
 import {
   MACHINE_DISK_INITRAMFS_NEEDS, MACHINE_DISK_KEY_FILE, MACHINE_DISK_STATE_DIR, machineDiskLibScript, machineDiskPassFunctions
 } from "./machineDiskScripts";
+import { machineBrowserFunctions, type MachineBrowserProfile } from "./machineBrowserScripts";
 
 /**
  * The machine's root helper (agreement «единый механизм…», 2.1 and
@@ -42,18 +43,29 @@ export type MachineRootAction =
   | { action: "disk-retire" }
   | { action: "poweroff" }
   /** Its owner's server moved (§11): its boot asks the new one. */
-  | { action: "disk-server"; url: string; hubId: string; hubKey: string };
+  | { action: "disk-server"; url: string; hubId: string; hubKey: string }
+  /** The machine's browser (machineBrowserScripts.ts): starts it on the pipe
+   *  it is asked with, puts it on the machine, forgets its sign-ins. */
+  | { action: "browser"; profile: MachineBrowserProfile; timeZone: string; languages: string }
+  | { action: "browser-setup" }
+  | { action: "browser-clear" };
 
-/** The command line that asks the helper for one action. */
-export function machineRootCommand(request: MachineRootAction): string {
+/** The helper's own arguments for one action. */
+export function machineRootArguments(request: MachineRootAction): string[] {
   const args = request.action === "apt" ? request.packages
     : request.action === "npm-global" ? [request.package]
     : request.action === "grow-filesystem" ? [String(Math.floor(request.sizeGb))]
     : request.action === "disk-pass-check" ? [String(request.generation), request.confirmKey, request.wrappedKey]
     : request.action === "disk-pass-next" || request.action === "disk-pass-done" ? [String(request.generation)]
     : request.action === "disk-server" ? [request.url, request.hubId, request.hubKey]
+    : request.action === "browser" ? [request.profile, request.timeZone, request.languages]
     : [];
-  return ["sudo", "-n", MACHINE_ROOT_HELPER_PATH, request.action, ...args].join(" ");
+  return [request.action, ...args];
+}
+
+/** The command line that asks the helper for one action. */
+export function machineRootCommand(request: MachineRootAction): string {
+  return ["sudo", "-n", MACHINE_ROOT_HELPER_PATH, ...machineRootArguments(request)].join(" ");
 }
 
 /** The Playwright release whose Chromium an arm64 machine gets. */
@@ -87,7 +99,7 @@ fi`;
 /** Raised with every change of the helper. Actions are only ever added, so a
  *  newer helper serves an older program; the watchdog never installs an older
  *  one over it (machineWatchdog.ts). */
-export const MACHINE_ROOT_HELPER_VERSION = 1;
+export const MACHINE_ROOT_HELPER_VERSION = 2;
 
 /** The helper itself, written root-owned by the loader, and by the watchdog
  *  from each release that runs (machineWatchdog.ts). */
@@ -99,8 +111,11 @@ export function machineRootHelperScript(): string {
 # AccordAgents machine: everything its maintenance does as root. Nothing else.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
+# Another install may be on its way: its lock is waited for.
+apt-get() { command apt-get -o DPkg::Lock::Timeout=600 "$@"; }
 ${machineDiskLibScript()}
 ${machineDiskPassFunctions()}
+${machineBrowserFunctions(headlessBrowserInstallScript(), MACHINE_PLAYWRIGHT_VERSION)}
 STATE_DIR=${MACHINE_DISK_STATE_DIR}
 KEY_FILE=${MACHINE_DISK_KEY_FILE}
 BOOT=/boot
@@ -271,6 +286,15 @@ ${headlessBrowserInstallScript().split("\n").map((line) => `    ${line}`).join("
     cryptsetup luksErase -q "$part"
     shred -u "$KEY_FILE" 2>/dev/null || rm -f "$KEY_FILE"
     sync
+    ;;
+  browser)
+    browser_start "$@"
+    ;;
+  browser-setup)
+    browser_setup
+    ;;
+  browser-clear)
+    browser_clear
     ;;
   poweroff)
     systemctl poweroff

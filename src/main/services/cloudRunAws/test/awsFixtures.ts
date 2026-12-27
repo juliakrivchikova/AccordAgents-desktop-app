@@ -227,7 +227,7 @@ export class FakeEc2Client implements Ec2Client {
     if (this.describeTypeError) {
       throw this.describeTypeError;
     }
-    return instanceType === "t3.medium" ? { vCpu: 2, memoryMiB: 4096 } : { vCpu: 2, memoryMiB: 2048 };
+    return { vCpu: 2, memoryMiB: { "t3.medium": 4096, "t3.large": 8192 }[instanceType] ?? 2048 };
   }
 
   async keyPairExists(): Promise<boolean> {

@@ -161,6 +161,13 @@ In `src/main/services`, most of them a facade and a folder of parts:
   same browser for members (`app_browser_*`), `memberAccess.ts` which pages they
   open without asking, `pageControl.ts` their clicks and keys over CDP. Pages
   have a session of their own, apart from the app's (`browserSession.ts`).
+- `machineBrowser/`: the same for members on a machine, in the machine's own
+  Chrome over its private pipe (`chrome.ts`, `chromePages.ts`); `chromeTab.ts`
+  is to the tools what `browserTab.ts` is here. On the desktop
+  `browser/machineTabs.ts` lists its tabs and `browser/machinePage.ts` passes
+  their live picture and the User's input (`viewRoom.ts`), which
+  `src/renderer/components/browser/machine-page.tsx` draws and hears. See "The
+  browser of a machine's members" in `docs/machines/03-machine-runtime.md`.
 - `git.ts`: wraps `git` for repository inspection and the `GitDiffMode` values;
   `pasted` mode bypasses git.
 - `command.ts`: `runCommand`, the helper many subprocess callers use (others

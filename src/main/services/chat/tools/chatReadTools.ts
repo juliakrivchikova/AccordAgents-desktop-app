@@ -38,7 +38,7 @@ import type { ChatDependencies } from "../dependencies";
 /** Members' app tools that read the chat. */
 export class ChatReadTools {
   constructor(
-    private readonly chat: Pick<ChatModules, "attachments" | "backgroundTasks" | "memberSessions" | "store">,
+    private readonly chat: Pick<ChatModules, "attachments" | "backgroundTasks" | "host" | "memberSessions" | "store">,
     private readonly deps: Pick<ChatDependencies, "appMcp" | "cliRunner" | "debugLogs" | "settings">
   ) {}
 
@@ -161,7 +161,7 @@ export class ChatReadTools {
             { ...normalizeChatAgentPermissions(participant.permissions), requestCompaction: memberCompactionRightNow(conversation, participant, compactSwitchOn) },
             isMainSession,
             accordFromAnySessionOn(settings.newChatDefaults) && participant.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
-          ), { kind: participant.kind, mainSessionChat, isMainSession }), ...(memberHasBrowser(this.deps.appMcp, participant) ? ["browser.use" as const] : [])],
+          ), { kind: participant.kind, mainSessionChat, isMainSession }), ...(memberHasBrowser(this.deps.appMcp, this.chat.host.ownsParticipant(participant)) ? ["browser.use" as const] : [])],
           kind: participant.kind,
           model: participant.model,
           reasoningEffort: participant.reasoningEffort,

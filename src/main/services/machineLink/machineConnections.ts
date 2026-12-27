@@ -17,6 +17,8 @@ export class MachineConnections {
   private readonly connecting = new Map<string, { pairingKey: string; override: boolean; done: Promise<void> }>();
   /** Every enrolled machine, read from settings before any connects. */
   readonly enrolled = new Map<string, MachineRecord>();
+  /** Whether they were read. */
+  loaded = false;
   closed = false;
 
   constructor(
@@ -35,6 +37,7 @@ export class MachineConnections {
     for (const record of await this.deps.settings.listMachines()) {
       if (!this.connections.has(record.id)) this.enrolled.set(record.id, record);
     }
+    this.loaded = true;
   }
 
   async start(): Promise<void> {

@@ -1,6 +1,7 @@
-import { clipboard, Menu, type BrowserWindow, type HandlerDetails, type LoadURLOptions, type MenuItemConstructorOptions, type WebContents } from "electron";
-import { browserSite, isBrowserPageUrl, isLocalHost, type BrowserShortcut } from "../../../shared/browser";
+import type { BrowserWindow, HandlerDetails, LoadURLOptions, WebContents } from "electron";
+import { isBrowserPageUrl, isLocalHost, type BrowserShortcut } from "../../../shared/browser";
 import { showNewWindow, showOnCreate } from "../backgroundTestCopy";
+import { showPageMenu } from "./pageMenu";
 
 /** What a page asks of the browser around it. */
 export interface PageHost {
@@ -105,30 +106,16 @@ function contextMenu(contents: WebContents, host: PageHost): void {
     // A member's right click is for the page: no menu comes up at the User's pointer.
     if (host.memberActs()) return;
     const history = contents.navigationHistory;
-    const link: MenuItemConstructorOptions[] = isBrowserPageUrl(page.linkURL) ? [
-      { label: "Open Link in New Tab", click: () => host.openTab(page.linkURL, { background: true }) },
-      { label: "Open Link in Default Browser", enabled: browserSite(page.linkURL) !== undefined, click: () => host.openOutside(page.linkURL) },
-      { label: "Copy Link", click: () => clipboard.writeText(page.linkURL) },
-      { type: "separator" }
-    ] : [];
-    const image: MenuItemConstructorOptions[] = page.mediaType === "image" ? [
-      { label: "Copy Image", click: () => contents.copyImageAt(page.x, page.y) },
-      { type: "separator" }
-    ] : [];
-    const edit: MenuItemConstructorOptions[] = page.isEditable
-      ? [{ role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }, { type: "separator" }]
-      : page.selectionText.trim() ? [{ role: "copy" }, { type: "separator" }] : [];
-    const navigation: MenuItemConstructorOptions[] = link.length || edit.length ? [] : [
-      { label: "Back", enabled: history.canGoBack(), click: () => history.goBack() },
-      { label: "Forward", enabled: history.canGoForward(), click: () => history.goForward() },
-      { label: "Reload", click: () => contents.reload() },
-      { type: "separator" }
-    ];
-    const window = host.window();
-    Menu.buildFromTemplate([
-      ...link, ...image, ...edit, ...navigation,
-      { label: "Inspect Element", click: () => contents.inspectElement(page.x, page.y) }
-    ]).popup(window ? { window } : {});
+    showPageMenu(host.window(), {
+      link: page.linkURL, image: page.mediaType === "image", editable: page.isEditable, selection: page.selectionText.trim() !== "",
+      canGoBack: history.canGoBack(), canGoForward: history.canGoForward()
+    }, {
+      openLink: (url) => host.openTab(url, { background: true }),
+      openOutside: (url) => host.openOutside(url),
+      copyImage: () => contents.copyImageAt(page.x, page.y),
+      goBack: () => history.goBack(), goForward: () => history.goForward(), reload: () => contents.reload(),
+      inspect: () => contents.inspectElement(page.x, page.y)
+    });
   });
 }
 

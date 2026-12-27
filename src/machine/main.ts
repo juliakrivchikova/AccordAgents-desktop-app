@@ -14,6 +14,7 @@
  *   ACCORDAGENTS_MACHINE_ENROLLMENT=<pairing.json> node dist/main/machine/main.js
  */
 
+import "./noInspector";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -23,6 +24,7 @@ import { deriveMachineChannelKey } from "../shared/machineChannelKey";
 import { isMachineServerAddress, isMachineSettingsDocument, type MachineServerAddress } from "../shared/machineLink";
 import { isMachineAgentSetupPack } from "../shared/machineAgentSetup";
 import { MachineAgentSetupApplier } from "./agentSetup";
+import { createMemberBrowser } from "./memberBrowser";
 import { machineSystemSummary } from "./systemSummary";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
@@ -285,6 +287,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // this runtime and nothing runs here.
   chatService.setHostMachineId(undefined);
   wireChatAppToolHandlers(appMcpService, chatService);
+  const memberBrowser = createMemberBrowser({ userData: userDataPath(), storage: storageService, chat: chatService, appMcp: appMcpService, host: () => hostRef, log });
   // Documents are the User's server's (Д9): this machine keeps a copy and
   // writes every change its members make through the server, exactly as the
   // computer does for its own members.
@@ -485,6 +488,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       scheduledCount: () => scriptService.scheduledCount(),
     },
     plugins: () => pluginMirror.currentReports(),
+    browser: memberBrowser,
     maintenance: {
       operations: machineOperations(isEncryptedMachine(), rootHelperKnows, program.updatesItself),
       followsServer: !isEncryptedMachine() || rootHelperKnows("disk-server"),
@@ -660,6 +664,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
       chatService.setMachineDocument(document);
+      memberBrowser.apply(document.browser);
       publishedProjects = { ...document.projects };
       cliMemorySync.projectsChanged();
       // Plugins, the git identity and the agent setup change files a rollback
@@ -848,6 +853,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     });
     void program.confirmWhenReady(identified).catch((error: unknown) => log("machine.program.confirm-error", { message: error instanceof Error ? error.message : String(error) }));
   }
+  program.whenConfirmed(() => memberBrowser.keepUpdated());
   idlePower?.ready();
   // A runtime with no AWS key is still an equal deployment on this host: it
   // publishes both busy and idle, and may veto another runtime's stop.
@@ -887,6 +893,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     // what they wrote last (their replies, their turns' ends) is queued for
     // the server while the link still stands.
     await host.shutdown(() => cliAgentRunner.shutdownWarmAgents());
+    await memberBrowser.quit();
     await linking;
     await cliMemorySync.stop();
     await serverChatLink.waitUntilSent(5_000);

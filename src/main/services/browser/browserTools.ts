@@ -10,14 +10,14 @@ import type { AppMcpActor } from "../appMcp";
 import type { AppBrowserTools, AppToolAnswer, AppToolPart } from "../appMcp/handlerTypes";
 import { resolveRepoFile } from "../repoFile";
 import { abortable } from "./abortable";
-import type { BrowserService } from "./browserService";
-import type { BrowserTab } from "./browserTab";
+import type { ChatBrowser } from "./chatBrowser";
 import { readAddress, readViewport } from "./browserRequests";
 import { boolean, fields, finite, given, oneOf, optional, string, whole, within, type Fields } from "./inputFields";
 import { clickModifiers } from "./keyPresses";
 import { devServerCommandLine, type DevServerConfig } from "./launchConfig";
 import { MemberAccess, memberKey, turnKey, type MemberAccessDependencies } from "./memberAccess";
 import { LOAD_WAIT_MS, NOT_ANSWERED, type PageControl, type PagePoint } from "./pageControl";
+import type { PageTab } from "./pageTab";
 import { consoleLines, cutText, goneText, lastLines, requestLines, scriptValueText, siteName, tabLine } from "./toolTexts";
 
 const DEFAULT_LOG_LINES = 50;
@@ -54,12 +54,12 @@ interface Call {
 
 /** A page the member may act on. */
 interface Page {
-  tab: BrowserTab;
+  tab: PageTab;
   control: PageControl;
 }
 
 export interface BrowserToolsDependencies extends Pick<MemberAccessDependencies, "askUser" | "allowedInChat" | "turnRuns"> {
-  browser: BrowserService;
+  browser: ChatBrowser;
   /** A page a member opened, for the reply it is writing. */
   opened(actor: AppMcpActor, url: string): void;
   log(event: string, payload: Record<string, unknown>): void;
@@ -80,12 +80,10 @@ export class BrowserTools implements AppBrowserTools {
   private readonly access: MemberAccess;
   /** The tab each member used last. */
   private readonly lastTabs = new Map<string, string>();
-  /** Tabs members opened, each with whose it is; the others are the User's. */
-  private readonly memberTabs = new Map<string, string>();
   /** The address each tab's card in the chat names. */
-  private readonly cards = new WeakMap<BrowserTab, string>();
+  private readonly cards = new WeakMap<PageTab, string>();
   /** Tabs a member's click or key took to a page without a card yet, each with whose turn it was. */
-  private readonly led = new WeakMap<BrowserTab, string>();
+  private readonly led = new WeakMap<PageTab, string>();
 
   constructor(private readonly deps: BrowserToolsDependencies) {
     const { askUser, allowedInChat, turnRuns } = deps;
@@ -205,50 +203,48 @@ export class BrowserTools implements AppBrowserTools {
         const tab = this.tabById(call, string(input.tabId, "tabId"));
         if (!this.isOwn(call, tab)) throw new Error(`This tab was opened by ${this.openerOf(call, tab)}: leave it open.`);
         browser.closeTab(conversationId, tab.id);
-        this.memberTabs.delete(tab.id);
         return say(`Closed tab ${tab.id}.`);
       }
     }
   }
 
-  private tabById(call: Call, tabId: string): BrowserTab {
+  private tabById(call: Call, tabId: string): PageTab {
     const tab = this.deps.browser.tabs(call.actor.conversationId).find((item) => item.id === tabId);
     if (!tab) throw new Error(`There is no tab ${tabId}. List them with app_browser_tabs.`);
     return tab;
   }
 
   /** The tab a call names, else the member's last one, else the one in front. */
-  private targetTab(call: Call): BrowserTab | undefined {
+  private targetTab(call: Call): PageTab | undefined {
     const named = optional(call.input.tabId, "tabId", string);
     if (named) return this.tabById(call, named);
     return this.lastTab(call) ?? this.deps.browser.activeTab(call.actor.conversationId);
   }
 
-  private lastTab(call: Call): BrowserTab | undefined {
+  private lastTab(call: Call): PageTab | undefined {
     const id = this.lastTabs.get(memberKey(call.actor));
     return this.deps.browser.tabs(call.actor.conversationId).find((tab) => tab.id === id);
   }
 
   /** The tab a dev server's page opens in again: the member's own one. */
-  private tabForServer(call: Call, url: string): BrowserTab | undefined {
+  private tabForServer(call: Call, url: string): PageTab | undefined {
     const site = browserSite(url);
     return this.deps.browser.tabs(call.actor.conversationId).find((tab) => this.isOwn(call, tab) && browserSite(tab.state().url) === site);
   }
 
-  private isOwn(call: Call, tab: BrowserTab): boolean {
-    return this.memberTabs.get(tab.id) === memberKey(call.actor);
+  private isOwn(call: Call, tab: PageTab): boolean {
+    return this.deps.browser.openerOf(tab.id) === memberKey(call.actor);
   }
 
-  private openerOf(call: Call, tab: BrowserTab): string {
-    return this.isOwn(call, tab) ? "you" : this.memberTabs.has(tab.id) ? "another member" : "User";
+  private openerOf(call: Call, tab: PageTab): string {
+    return this.isOwn(call, tab) ? "you" : this.deps.browser.openerOf(tab.id) ? "another member" : "User";
   }
 
   /** A tab of the member's own: in front, unless User reads a page of hers there. */
-  private newTab(call: Call, url: string): BrowserTab {
+  private newTab(call: Call, url: string): PageTab {
     const { browser } = this.deps;
-    const front = browser.activeTab(call.actor.conversationId);
-    const tab = browser.addTab(call.actor.conversationId, url, { background: Boolean(front?.state().url) && !this.memberTabs.has(front!.id) });
-    this.memberTabs.set(tab.id, memberKey(call.actor));
+    const { conversationId } = call.actor;
+    const tab = browser.addTab(conversationId, url, { background: browser.showsUsersPage(conversationId), opener: memberKey(call.actor) });
     this.lastTabs.set(memberKey(call.actor), tab.id);
     return tab;
   }
@@ -275,15 +271,15 @@ export class BrowserTools implements AppBrowserTools {
     const before = tab.pageNumber();
     const { notes } = await control.acting(async () => {
       if (move === "reload") tab.reload();
-      else if (move === "back") tab.contents().navigationHistory.goBack();
-      else tab.contents().navigationHistory.goForward();
+      else if (move === "back") tab.goBack();
+      else tab.goForward();
       await control.settle();
     }, { signal: call.signal, refusal: () => this.access.turnedOff(), hears: () => !this.refusal(call, tab) });
     if (tab.pageNumber() === before && tab.state().loading) throw new Error(NOT_ANSWERED);
     return [...await this.opened(call, tab), ...notes.flatMap(say)];
   }
 
-  private async openPage(call: Call, url: string, reused?: BrowserTab): Promise<AppToolPart[]> {
+  private async openPage(call: Call, url: string, reused?: PageTab): Promise<AppToolPart[]> {
     const { browser } = this.deps;
     const { actor, signal } = call;
     await this.access.requirePage(actor, url, call.root, signal);
@@ -307,14 +303,14 @@ export class BrowserTools implements AppBrowserTools {
   }
 
   /** What a page opened as; one that led to another site is asked about first. */
-  private async opened(call: Call, tab: BrowserTab): Promise<AppToolPart[]> {
+  private async opened(call: Call, tab: PageTab): Promise<AppToolPart[]> {
     const url = await this.arrive(call, tab);
     this.addCard(call, tab, url);
     const { title } = tab.state();
     return say(`Opened ${url}${title ? `, titled ${JSON.stringify(title)}` : ""}, in tab ${tab.id}.`);
   }
 
-  private addCard(call: Call, tab: BrowserTab, url: string): void {
+  private addCard(call: Call, tab: PageTab, url: string): void {
     this.led.delete(tab);
     this.cards.set(tab, url);
     this.keepPicture(call, tab, PICTURE_DELAY_MS);
@@ -322,23 +318,23 @@ export class BrowserTools implements AppBrowserTools {
   }
 
   /** A page the member's own action led to is one it opened, once it may use it. */
-  private addCardOfLed(call: Call, tab: BrowserTab): void {
+  private addCardOfLed(call: Call, tab: PageTab): void {
     const url = tab.pageUrl();
     if (this.led.get(tab) !== turnKey(call.actor) || !tab.started() || !url || url === "about:blank" || tab.state().problem) return;
     if (!this.refusal(call, tab)) this.addCard(call, tab, url);
   }
 
   /** Why the member may not act on what the tab shows now, or be told of it. */
-  private refusal({ actor, root }: Call, tab: BrowserTab): string | undefined {
+  private refusal({ actor, root }: Call, tab: PageTab): string | undefined {
     return this.access.refusal(actor, { url: tab.pageUrl(), files: tab.fileFrames() }, root);
   }
 
   /** Waits for the page the tab is on the way to and lets the member at it:
    *  an allowed address may lead to another site's. Answers with its address. */
-  private async arrive(call: Call, tab: BrowserTab): Promise<string> {
+  private async arrive(call: Call, tab: PageTab): Promise<string> {
     const arrived = await this.access.requireArrivedPage(call.actor, async () => {
       // Its tab may be one of an earlier start, whose page loads only now.
-      tab.contents();
+      tab.start();
       await this.deps.browser.control(tab).loaded(call.signal);
       const { problem, url } = tab.state();
       if (problem) throw new Error(`${problem} (${this.nameOf(call, url)})`);
@@ -356,7 +352,7 @@ export class BrowserTools implements AppBrowserTools {
   }
 
   /** The page as the reply's card shows it, unless another came to the tab meanwhile. */
-  private keepPicture(call: Call, tab: BrowserTab, delayMs = 0): void {
+  private keepPicture(call: Call, tab: PageTab, delayMs = 0): void {
     const url = this.cards.get(tab);
     if (!url || url !== tab.pageUrl()) return;
     const page = tab.pageNumber();
@@ -366,7 +362,7 @@ export class BrowserTools implements AppBrowserTools {
     }, delayMs).unref();
   }
 
-  private openTab(call: Call): BrowserTab {
+  private openTab(call: Call): PageTab {
     const tab = this.targetTab(call);
     if (!tab?.state().url) throw new Error("No page is open. Open one with app_browser_navigate.");
     return tab;
@@ -395,7 +391,7 @@ export class BrowserTools implements AppBrowserTools {
   private async acting(call: Call, { tab, control }: Page, act: () => Promise<AppToolPart[]>): Promise<AppToolPart[]> {
     const { actor, signal } = call;
     const before = tab.pageUrl();
-    const tabs: BrowserTab[] = [];
+    const tabs: PageTab[] = [];
     try {
       const { value, notes } = await control.acting(act, {
         signal,
@@ -403,7 +399,7 @@ export class BrowserTools implements AppBrowserTools {
         hears: () => !this.refusal(call, tab),
         opened: (item) => {
           tabs.push(item);
-          this.memberTabs.set(item.id, memberKey(actor));
+          this.deps.browser.setOpener(item.id, memberKey(actor));
         }
       });
       return [...value, ...notes.flatMap(say), ...tabs.flatMap(({ id }) => say(`It opened a new tab, tabId ${id}.`))];
@@ -546,12 +542,16 @@ export class BrowserTools implements AppBrowserTools {
         return say(cutText(body) || "The response has no body.");
       });
     }
-    const lines = (kind === "console" ? consoleLines : requestLines)(tab.records, {
+    const records = kind === "console" ? await tab.readRecords() : tab.records;
+    // It may be another page by now, whose words these are.
+    const refusal = this.refusal(call, tab);
+    if (refusal) throw new Error(refusal);
+    const lines = (kind === "console" ? consoleLines : requestLines)(records, {
       onlyErrors: optional(input.onlyErrors, "onlyErrors", boolean) ?? false,
       search: optional(input.search, "search", string)
     });
     const shown = lastLines(lines, optional(input.limit, "limit", whole(1)) ?? DEFAULT_LOG_LINES);
-    return say(goneText(tab.records, kind) + (shown || (kind === "console" ? "The console is empty." : "No requests.")));
+    return say(goneText(records, kind) + (shown || (kind === "console" ? "The console is empty." : "No requests.")));
   }
 
   private async resize({ input }: Call, { tab, control }: Page): Promise<AppToolPart[]> {

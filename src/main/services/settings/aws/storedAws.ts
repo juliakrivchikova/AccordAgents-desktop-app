@@ -2,7 +2,7 @@ import type {
   AwsWorkerHandleInfo, AwsSetupStep, AwsSetupStepId, AwsWorkerOperationSnapshot, AwsWorkerSpec, AwsWorkerVolumeExpansion, CloudRunsSettings,
   CloudRunRemoteExecutionMode
 } from "../../../../shared/types";
-import { normalizeAwsInstanceType, normalizeAwsRootVolumeSizeGb, normalizeOptionalAwsRootVolumeSizeGb } from "../../../../shared/cloudRuns";
+import { AWS_WORKER_INSTANCE_TYPE_DEFAULT, normalizeAwsInstanceType, normalizeAwsRootVolumeSizeGb, normalizeOptionalAwsRootVolumeSizeGb } from "../../../../shared/cloudRuns";
 import { normalizeCloudRunWorkerSettings } from "../../cloudRunWorkers";
 import { DEFAULT_CLOUD_RUNS_SETTINGS } from "./constants";
 import type { StoredSettings } from "../types";
@@ -24,11 +24,18 @@ export function normalizeCloudRunsSettings(stored: StoredSettings): CloudRunsSet
     hasAwsCredentials: typeof stored.encryptedAwsCredentials === "string" && stored.encryptedAwsCredentials.length > 0,
     awsHandle: stored.awsWorkerHandle,
     awsRegion: stored.awsWorkerRegion,
-    awsInstanceType: normalizeAwsInstanceType(record.awsInstanceType),
+    awsInstanceType: normalizeAwsInstanceType(record.awsInstanceType ?? stored.awsWorkerHandle?.instanceType),
     awsRootVolumeSizeGb: normalizeAwsRootVolumeSizeGb(record.awsRootVolumeSizeGb),
     maxRuntimeMs,
     pollIntervalMs
   };
+}
+
+/** With what the next instance is made of. A type is chosen only for an instance
+ *  that is there: without one, the small type is the app's default of before. */
+export function publicCloudRunsSettings(stored: StoredSettings): CloudRunsSettings {
+  const settings = normalizeCloudRunsSettings(stored);
+  return stored.awsWorkerHandle || settings.awsInstanceType !== "t3.small" ? settings : { ...settings, awsInstanceType: AWS_WORKER_INSTANCE_TYPE_DEFAULT };
 }
 
 export function normalizeAwsWorkerHandle(value: unknown): AwsWorkerHandleInfo | undefined {

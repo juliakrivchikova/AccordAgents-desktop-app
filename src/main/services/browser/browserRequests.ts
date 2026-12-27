@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import type { BrowserColorScheme, BrowserCommand, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserViewport } from "../../../shared/browser";
 import { expandHomeFolder } from "../../../shared/localFilePath";
+import type { MachinePageAsk, PageInput, PagePoint } from "../../../shared/pageView";
 import { boolean, fields, finite, oneOf, optional, string } from "./inputFields";
 
 /** What the window asks of the browser, checked before anything acts on it. */
@@ -12,6 +13,11 @@ export function readConversationId(value: unknown): string {
   const id = string(value, "conversationId");
   if (!/^[\w-]+$/.test(id)) throw new Error("\"conversationId\" is not a chat's id.");
   return id;
+}
+
+/** A machine of this computer's; none for the computer itself. */
+export function readMachineId(value: unknown): string | undefined {
+  return optional(value, "machineId", string);
 }
 
 /** An address as typed or named, with the home folder where it says `~`. */
@@ -40,12 +46,13 @@ export function readBrowserCommand(value: unknown): BrowserCommand {
     case "new-tab": return { type: "new-tab", ...(request.url === undefined ? {} : { url: readAddress(request.url, "url") }) };
     case "close-tab":
     case "select-tab": return { type: request.type, tabId: string(request.tabId, "tabId") };
-    case "open": return { type: "open", address: readAddress(request.address, "address"), reuseTab: request.reuseTab === true };
+    case "open": return { type: "open", address: readAddress(request.address, "address"), reuseTab: request.reuseTab === true, machineId: readMachineId(request.machineId) };
     case "viewport": return { type: "viewport", viewport: readViewport(request.viewport) };
     case "color-scheme": return { type: "color-scheme", colorScheme: readColorScheme(request.colorScheme) };
     case "back":
     case "forward":
     case "reload":
+    case "reload-uncached":
     case "stop":
     case "open-outside":
     case "dev-tools":
@@ -89,4 +96,36 @@ export function readSlot(value: unknown): BrowserSlot | undefined {
     height: finite(slot.height, "height"),
     covered: boolean(slot.covered, "covered")
   };
+}
+
+const PAGE_INPUTS: ReadonlyArray<PageInput["type"]> = ["mouse", "wheel", "key", "compose", "text", "edit"];
+
+/** Only its shape: the machine's Chrome reads what is in an input, as any page's. */
+function readPoint(value: unknown): PagePoint {
+  const { x, y } = fields(value);
+  return { x: finite(x, "x"), y: finite(y, "y") };
+}
+
+/** Of files she dropped; one that is no file on this computer has none. */
+export function readPaths(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((path): path is string => typeof path === "string" && path !== "") : [];
+}
+
+export function readMachinePageAsk(value: unknown): MachinePageAsk {
+  const ask = fields(value);
+  switch (ask.type) {
+    case "seen": return { type: "seen", view: finite(ask.view, "view"), frame: finite(ask.frame, "frame") };
+    case "picked": return { type: "picked", id: finite(ask.id, "id"), value: String(ask.value) };
+    case "sign-in": return { type: "sign-in", id: finite(ask.id, "id"), ...(ask.name === undefined ? {} : { name: String(ask.name), password: String(ask.password ?? "") }) };
+    case "input": {
+      const input = fields(ask.input);
+      oneOf(input.type, PAGE_INPUTS, "input");
+      return { type: "input", input: input as unknown as PageInput };
+    }
+    case "drag": return { type: "drag", ...(ask.at === undefined ? {} : { at: readPoint(ask.at) }) };
+    case "drop": return { type: "drop", at: readPoint(ask.at) };
+    case "paste": return { type: "paste", ...(ask.text === undefined ? {} : { text: String(ask.text) }) };
+    case "no-video": return { type: "no-video", view: finite(ask.view, "view") };
+    default: throw new Error("\"type\" is not what a page is asked.");
+  }
 }

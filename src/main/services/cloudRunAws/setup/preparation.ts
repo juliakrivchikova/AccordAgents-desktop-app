@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { AwsWorkerActualSpec, AwsWorkerHandleInfo, AwsWorkerSpec, AwsWorkerStatus } from "../../../../shared/types";
-import { awsRootVolumeSizeError, normalizeAwsInstanceType, normalizeAwsRootVolumeSizeGb } from "../../../../shared/cloudRuns";
+import { AWS_WORKER_INSTANCE_TYPE_DEFAULT, awsRootVolumeSizeError, normalizeAwsInstanceType, normalizeAwsRootVolumeSizeGb } from "../../../../shared/cloudRuns";
 import { parseWorkerBlob } from "../../awsWorkerProvisioning";
 import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
 import type { AwsWorkerInstanceInfo } from "../../awsWorkerLifecycle";
@@ -63,7 +63,7 @@ export class Preparation {
       throw new Error("Connect the AWS account before starting the worker.");
     }
     const publicSettings = await this.deps.settings.getPublicSettings();
-    const desiredType = normalizeAwsInstanceType(request.instanceType ?? publicSettings.cloudRuns.awsInstanceType);
+    const askedType = normalizeAwsInstanceType(request.instanceType ?? publicSettings.cloudRuns.awsInstanceType);
     const desiredDisk = normalizeAwsRootVolumeSizeGb(request.rootVolumeSizeGb ?? publicSettings.cloudRuns.awsRootVolumeSizeGb);
     let matches = await this.aws.ec2Access.discoverWorkers(credentials, false);
     if (matches.length > 1) throw multipleWorkerError(matches);
@@ -93,6 +93,9 @@ export class Preparation {
     }
     let created = false;
     let info = matches[0];
+    // The default is for an instance that is made now: one that is there
+    // already is as large as whoever made it wanted.
+    const desiredType = info?.instanceType && savedHandle?.instanceId !== info.instanceId && askedType === AWS_WORKER_INSTANCE_TYPE_DEFAULT ? info.instanceType : askedType;
     let handle: AwsWorkerHandleInfo;
     // An instance listed by its tags that this computer launched itself, and
     // whose launch answer was lost: it goes on as that launch, never as

@@ -36,6 +36,7 @@ import { registerIpc } from "./ipc/registerIpc";
 import { machineListResult } from "./machineRequests";
 import { removeRelayEra } from "./machines";
 import { forgetRuntimeOnServer, putRuntimeOnce, shippedRuntime } from "./machineInvites";
+import { linkMachineBrowsers, machineBrowserSettings } from "./browser";
 import { broadcastScripts, machineChatScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
 import { installMediaPermissionGate } from "./speech";
@@ -254,6 +255,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // What its owner chose the machine gets (shared/machineSharing.ts).
         machineSharing: (machineId) => desktopApp.settingsService.getMachineSharing(machineId),
         // Its machines have the plugins this computer has (shared/pluginMirror.ts), and know where a member may run.
+        machineBrowser: () => machineBrowserSettings(desktopApp),
         machinePlugins: () => desktopApp.pluginMirror.current(), memberPlaces: () => desktopApp.chatService.memberPlaces(),
         // Commits made on its machines carry this computer's git identity.
         machineMaintenance: async (machineId) => {
@@ -285,6 +287,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         }
       });
       const machineLink = desktopApp.machineLinkService;
+      linkMachineBrowsers(desktopApp, machineLink);
       // Its agent setup goes to the machines that take it through the server.
       startMachineAgentSetupRefresh(desktopApp);
       // Settings → Plugins follows where they stand on each machine; a

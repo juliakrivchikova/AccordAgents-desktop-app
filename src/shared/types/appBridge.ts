@@ -1,6 +1,7 @@
 import type { WindowAppearanceSync } from "../appearance";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
 import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserStill } from "../browser";
+import type { MachinePageAsk, MachinePageEvent } from "../pageView";
 import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
   SaveTrustedDeviceRequest, RemoveMachineRequest, MachineInactivityQuestion, AnswerMachineInactivityRequest
@@ -252,11 +253,19 @@ export interface AppBridge {
   browserStill(conversationId: string): Promise<BrowserStill | undefined>;
   /** The picture of a page this chat opened, for its card. */
   browserPicture(conversationId: string, url: string): Promise<string | undefined>;
-  browserServers(conversationId: string): Promise<BrowserDevServers>;
-  browserServerCommand(conversationId: string, command: BrowserServerCommand): Promise<void>;
+  /** `machineId`: of the project's copy on that machine. */
+  browserServers(conversationId: string, machineId?: string): Promise<BrowserDevServers>;
+  browserServerCommand(conversationId: string, command: BrowserServerCommand, machineId?: string): Promise<void>;
   browserPreferences(): Promise<BrowserPreferences>;
   updateBrowserPreferences(update: BrowserPreferencesUpdate): Promise<BrowserPreferences>;
-  clearBrowserData(): Promise<void>;
+  /** `machineId`: of the browser there. */
+  clearBrowserData(machineId?: string): Promise<void>;
+  /** The machines that have a browser of their own. */
+  browserMachines(): Promise<string[]>;
+  /** What the User does on the page of a machine's tab, and its live picture (shared/pageView.ts). */
+  /** `files`: the File objects she dropped. */
+  askMachinePage(tabId: string, ask: MachinePageAsk, files?: unknown[]): Promise<void>;
+  onMachinePageEvent(callback: (event: MachinePageEvent) => void): () => void;
   onBrowserEvent(callback: (event: BrowserEvent) => void): () => void;
   selectRepoDirectory(): Promise<string | undefined>;
   inspectRepo(repoPath: string): Promise<GitRepoInfo>;

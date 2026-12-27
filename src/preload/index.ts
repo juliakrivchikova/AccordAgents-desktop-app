@@ -3,6 +3,7 @@ import type { ScriptsUpdatedEvent } from "../shared/scripts";
 import type { TaskChatTarget, TasksBoardTarget, TasksUpdatedEvent } from "../shared/tasks";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
 import type { BrowserCommand, BrowserEvent, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot } from "../shared/browser";
+import type { MachinePageAsk, MachinePageEvent } from "../shared/pageView";
 import type { WindowAppearanceSync } from "../shared/appearance";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
@@ -318,6 +319,15 @@ function receiveChatUpdate(_event: Electron.IpcRendererEvent, packet: Conversati
   publishChatUpdate({ ...update, sidebar, messageDelta: { ...update.messageDelta!, tailIds: packet.tailIds, metadataRemoved: packet.metadataRemoved } });
 }
 
+/** Of a file the User gave the window: a page's script has no other to name. */
+function pathForFile(file: unknown): string {
+  try {
+    return webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]);
+  } catch {
+    return "";
+  }
+}
+
 const bridge: AppBridge = {
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
   isFullScreen: () => ipcRenderer.invoke("app:is-full-screen"),
@@ -341,13 +351,7 @@ const bridge: AppBridge = {
   connectTerminals: () => ipcRenderer.invoke("terminal:connect"),
   restartTerminals: () => ipcRenderer.invoke("terminal:restart"),
   terminalWorkspaceRoot: (repoPath?: string) => ipcRenderer.invoke("terminal:workspace-root", repoPath),
-  terminalPathForFile: (file: unknown) => {
-    try {
-      return webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]);
-    } catch {
-      return "";
-    }
-  },
+  terminalPathForFile: pathForFile,
   onTerminalHostState: (callback: (event: TerminalHostStateEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, update: TerminalHostStateEvent) => callback(update);
     ipcRenderer.on("terminal:host-state", listener);
@@ -358,11 +362,18 @@ const bridge: AppBridge = {
   setBrowserSlot: (slot?: BrowserSlot) => ipcRenderer.invoke("browser:slot", slot),
   browserStill: (conversationId: string) => ipcRenderer.invoke("browser:still", conversationId),
   browserPicture: (conversationId: string, url: string) => ipcRenderer.invoke("browser:picture", conversationId, url),
-  browserServers: (conversationId: string) => ipcRenderer.invoke("browser:servers", conversationId),
-  browserServerCommand: (conversationId: string, command: BrowserServerCommand) => ipcRenderer.invoke("browser:server-command", conversationId, command),
+  browserServers: (conversationId: string, machineId?: string) => ipcRenderer.invoke("browser:servers", conversationId, machineId),
+  browserServerCommand: (conversationId: string, command: BrowserServerCommand, machineId?: string) => ipcRenderer.invoke("browser:server-command", conversationId, command, machineId),
   browserPreferences: () => ipcRenderer.invoke("browser:preferences"),
   updateBrowserPreferences: (update: BrowserPreferencesUpdate) => ipcRenderer.invoke("browser:update-preferences", update),
-  clearBrowserData: () => ipcRenderer.invoke("browser:clear-data"),
+  clearBrowserData: (machineId?: string) => ipcRenderer.invoke("browser:clear-data", machineId),
+  browserMachines: () => ipcRenderer.invoke("browser:machines"),
+  askMachinePage: (tabId: string, ask: MachinePageAsk, files: unknown[] = []) => ipcRenderer.invoke("browser:on-page", tabId, ask, files.map(pathForFile)),
+  onMachinePageEvent: (callback: (event: MachinePageEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: MachinePageEvent) => callback(update);
+    ipcRenderer.on("browser:page", listener);
+    return () => ipcRenderer.removeListener("browser:page", listener);
+  },
   onBrowserEvent: (callback: (event: BrowserEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, update: BrowserEvent) => callback(update);
     ipcRenderer.on("browser:event", listener);

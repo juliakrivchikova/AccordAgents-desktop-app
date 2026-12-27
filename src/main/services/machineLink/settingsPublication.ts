@@ -92,6 +92,8 @@ export class SettingsPublication {
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
         // Turned off: none, so the machine removes the ones it installed for this computer.
         const plugins = waiting ? undefined : choice?.sharing.plugins === false ? NO_PLUGINS : this.deps.options.machinePlugins?.();
+        // Its browser asks about sites and keeps sign-ins as the one here does.
+        const browser = waiting ? undefined : this.deps.options.machineBrowser?.();
         places ??= await this.deps.options.memberPlaces?.() ?? null;
         const placesHere = waiting ? null : places;
         // What the server keeps while the document names it: the agent setup,
@@ -101,9 +103,9 @@ export class SettingsPublication {
         const confirmed = (this.link.machineConnections.machineRecord(record.id) ?? record).lastReport?.program?.confirmed?.archive?.blobHash;
         let kept = confirmed && !required.includes(confirmed) && !this.goneRuntimes.has(confirmed) ? [confirmed] : [];
         const digestOf = (bodies: string[]): string => createHash("sha256")
-          .update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, placesHere, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId, bodies])).digest("hex");
+          .update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, placesHere, browser ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId, bodies])).digest("hex");
         if (this.publishedSettings.get(record.id) !== digestOf(kept)) {
-          const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), ...(placesHere ? { places: placesHere } : {}), maintenance };
+          const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), ...(placesHere ? { places: placesHere } : {}), ...(browser ? { browser } : {}), maintenance };
           const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));
           for (;;) {
             const error = await publish(record.id, sealed, [...required, ...kept]).then(() => undefined, (failure: unknown) => failure);
