@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GlobeSimpleIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { BrowserLinkTarget } from "../../shared/browser";
+import { isLocalHost, type BrowserLinkTarget } from "../../shared/browser";
 import type { Conversation } from "../../shared/types";
 import type { ArtifactsState } from "../components/artifacts/use-artifacts";
 import { browserCommand, updateBrowserPreferences } from "../components/browser/browser-commands";
 import { openInDefaultBrowser, type OpenExternalLink } from "../components/browser/external-link-context";
+import { isBrowserChord } from "../components/browser/panel-shortcut";
 import { addPickedElementToChat } from "../components/browser/picked-element-draft";
 import { getChatSlotPanel, setChatSlotPanel } from "../components/chat/chat-right-panel-store";
 import { IconButton } from "../components/primitives";
 import { isMacPlatform } from "../lib/platform";
 
-/** ⇧⌘B on a Mac, Ctrl+Shift+B elsewhere, as in Claude's desktop app. */
-function isBrowserChord(event: KeyboardEvent): boolean {
-  const command = isMacPlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  return command && event.shiftKey && !event.altKey && event.code === "KeyB";
+/** The machine whose browser has the link of a member there: its local
+ *  address is that machine's own, and a page opened there is there still.
+ *  None for one whose program has no browser: its links open as they did. */
+async function machineOfLink(url: string, where: "outside" | "panel" | undefined, machineId: string | undefined): Promise<string | undefined> {
+  if (!machineId || where !== "panel" && !(URL.canParse(url) && isLocalHost(new URL(url).hostname))) return undefined;
+  return (await window.consensus.browserMachines()).includes(machineId) ? machineId : undefined;
 }
 
 const LinkQuestion = ({ url, onAnswer, onClose }: { url: string; onAnswer: (target: BrowserLinkTarget) => void; onClose: () => void }): JSX.Element => (
@@ -59,11 +63,11 @@ export function useBrowserPanel(args: {
     else artifacts.openBrowser();
   };
   /** In the tab that has the page, else in a new one. */
-  const openInPanel = (conversationId: string, url: string): void => {
+  const openInPanel = (conversationId: string, url: string, machineId?: string): void => {
     // Of the open chat it goes through its panel's own way in, so a file still being read does not take its place.
     if (conversationId === activeChat?.id) artifacts.openBrowser();
     else setChatSlotPanel(conversationId, { kind: "browser" });
-    void browserCommand(conversationId, { type: "open", address: url, reuseTab: true });
+    void browserCommand(conversationId, { type: "open", address: url, reuseTab: true, machineId });
   };
   const now = { toggle, openInPanel, conversationId: enabled ? activeChat?.id : undefined };
   const latest = useRef(now);
@@ -82,6 +86,10 @@ export function useBrowserPanel(args: {
 
   useEffect(() => window.consensus.onBrowserEvent((event) => {
     if (event.type === "picked") addPickedElementToChat(event.element);
+    if (event.type === "saved") {
+      if (event.failed) toast.error(`${event.name} was not saved on ${event.machine}: the download failed`);
+      else toast(`${event.name} was saved in Downloads on ${event.machine}`);
+    }
     if (event.type === "shortcut" && event.shortcut === "toggle-panel" && event.conversationId === latest.current.conversationId) latest.current.toggle();
     if (event.type === "show") {
       // Never over something the User has open: a document, a file, a thread.
@@ -90,8 +98,14 @@ export function useBrowserPanel(args: {
     }
   }), []);
 
-  const openLink = useCallback<OpenExternalLink>((url, where) => {
+  const openLink = useCallback<OpenExternalLink>(async (url, where, author) => {
     const { conversationId } = latest.current;
+    const machineId = conversationId && await machineOfLink(url, where, author).catch(() => undefined);
+    // This computer's own browser cannot reach it, wherever links go.
+    if (conversationId && machineId) {
+      latest.current.openInPanel(conversationId, url, machineId);
+      return;
+    }
     if (!conversationId || where === "outside" || (!where && !/^https?:/i.test(url))) {
       openInDefaultBrowser(url);
       return;

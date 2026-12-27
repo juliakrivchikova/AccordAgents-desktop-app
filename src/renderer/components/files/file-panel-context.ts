@@ -15,7 +15,7 @@ export function pictureFeedOf({ threadRootId, memberId }: { threadRootId?: strin
  * that machine; the User's computer does not have them, so its file links show
  * as text that says so instead of opening a local copy (User, 2026-10-30).
  */
-export const FileLinkAuthorContext = createContext<{ cloud: boolean }>({ cloud: false });
+export const FileLinkAuthorContext = createContext<{ cloud: boolean; machineId?: string }>({ cloud: false });
 
 export const CLOUD_FILE_LINK_TITLE = "This file is on the member's cloud machine, not on this computer. Ask them to send it as an artifact or an image.";
 

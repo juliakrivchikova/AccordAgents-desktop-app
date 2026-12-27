@@ -173,6 +173,8 @@ export class HubTunnelClient implements TunnelClient {
       return;
     }
     const identity = await this.options.identity();
+    // Closed meanwhile: a socket opened now would keep its seat for good.
+    if (this.closed) return;
     this.ownId = identity.originId;
     const pathWithQuery = `/v1/room?rid=${encodeURIComponent(this.options.rendezvousId)}&role=${this.options.role}`;
     const auth = signHubRequest(identity, { method: "GET", pathWithQuery });

@@ -355,7 +355,7 @@ export class Compaction {
     saveEnvironmentWithoutAsking: boolean,
     memoryList: string | undefined
   ): CliAgentRunOptions {
-    const browser = memberHasBrowser(this.deps.appMcp, participant);
+    const browser = memberHasBrowser(this.deps.appMcp, this.chat.host.ownsParticipant(participant));
     const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession, browser);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);

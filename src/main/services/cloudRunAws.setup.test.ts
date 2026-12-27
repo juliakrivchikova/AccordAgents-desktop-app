@@ -3,6 +3,7 @@ import test from "node:test";
 import { CloudRunAwsService } from "./cloudRunAws";
 import { encodeWorkerBlob } from "./awsWorkerProvisioning";
 import { isAwsAuthorizationError } from "./awsEc2Client";
+import { AWS_WORKER_INSTANCE_TYPE_DEFAULT } from "../../shared/cloudRuns";
 import type { AwsWorkerInstanceInfo } from "./awsWorkerLifecycle";
 import {
   FakeEc2Client, FakeSettings, GONE_NOTICE, installFor, InstancesEc2Client, instanceWithMachines, NEW_CREDS, OLD_CREDS,
@@ -287,12 +288,26 @@ test("prepareWorker returns an explicit mismatch for an undersized tagged worker
   const prepared = await service.prepareWorker({
     operationId: "mismatch-op",
     blob: encodeWorkerBlob(NEW_CREDS),
-    instanceType: "t3.medium",
+    instanceType: "t3.large",
     rootVolumeSizeGb: 16
   });
   assert.equal(prepared.mismatch?.computeTooSmall, true);
   assert.equal(prepared.mismatch?.diskTooSmall, true);
   assert.equal(client.launches.length, 0);
+});
+
+test("an instance another computer made smaller than today's default stays as it is, unasked", async () => {
+  const settings = new FakeSettings();
+  const client = new FakeEc2Client();
+  client.discovered = [{ instanceId: "i-small", state: "running", region: "us-east-1", securityGroupId: "sg-small", instanceType: "t3.small", vCpu: 2, memoryMiB: 2048, rootVolumeSizeGb: 20 }];
+  const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]));
+  const connect = { blob: encodeWorkerBlob(NEW_CREDS), instanceType: AWS_WORKER_INSTANCE_TYPE_DEFAULT, rootVolumeSizeGb: 20 };
+  const prepared = await service.prepareWorker({ operationId: "second-computer", ...connect });
+  assert.equal(prepared.mismatch, undefined);
+  assert.equal(prepared.desiredSpec.instanceType, "t3.small");
+  // Now it is this computer's too, and the same size is asked for on purpose.
+  const larger = await service.prepareWorker({ operationId: "larger", ...connect });
+  assert.equal(larger.mismatch?.computeTooSmall, true);
 });
 
 test("cross-region adopted workers use the handle region for start, stop, and delete", async () => {

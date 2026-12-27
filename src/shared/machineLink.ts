@@ -12,6 +12,7 @@
  * (machineControlAuthentication, machineChannelSealing).
  */
 
+import type { MachineBrowserBody, MachineBrowserSettings } from "./machineBrowser";
 import type { AwsMachinePowerConfig } from "./machinePower";
 import type { MachineAgentSetupPack } from "./machineAgentSetup";
 import type { CliStartDefaultsByKind } from "./cliStartDefaults";
@@ -64,6 +65,8 @@ export interface MachineSettingsDocument {
   plugins?: unknown;
   /** Where a main session here may put a new member (MemberPlace[], read with memberPlacesFrom). */
   places?: unknown;
+  /** How its members use its browser; absent from a computer that shows none. */
+  browser?: MachineBrowserSettings;
   /** What the machine keeps itself to (agreement «единый механизм…», 2.1):
    *  absent from a computer from before. */
   maintenance?: MachineMaintenanceDocument;
@@ -161,6 +164,9 @@ export interface MachineHelloBody {
      *  its watchdog swaps a release back that does not confirm (2.6). */
     updatesItself?: boolean;
   };
+  /** Its members have a browser, which this computer's panel shows
+   *  (shared/machineBrowser.ts). */
+  browserSupported?: boolean;
   /** This runtime restarts its members' CLI processes when the User asks
    *  (a turn with request kind "restart"); absent before that existed, when
    *  such a turn would be taken as an ordinary turn of the member. */
@@ -532,7 +538,8 @@ export type MachineLinkMessage =
   | MachineMaintenanceResultBody
   | MachineReportBody
   | MachineCopyPieceBody
-  | MachineCopyAckBody;
+  | MachineCopyAckBody
+  | MachineBrowserBody;
 
 export type MachineLinkMessageType = MachineLinkMessage["type"];
 
@@ -568,6 +575,7 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.report": true,
   "machine.copy.piece": true,
   "machine.copy.ack": true,
+  "machine.browser": true,
 };
 
 const MESSAGE_TYPES: ReadonlySet<string> = new Set<string>(Object.keys(MESSAGE_TYPE_TABLE));

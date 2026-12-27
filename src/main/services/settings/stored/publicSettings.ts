@@ -13,7 +13,7 @@ import { mobileControlSettingsFromEnvironment } from "../../../../shared/mobileP
 import { normalizeAgentsAfterRestart } from "../../../../shared/cutMembers";
 import { crashReportsNoticeDue, readCrashReportsChoice } from "../../crashReportPreferences";
 import { normalizeCustomAvatars } from "../avatars/avatarFiles";
-import { normalizeCloudRunsSettings } from "../aws/storedAws";
+import { publicCloudRunsSettings } from "../aws/storedAws";
 import { normalizeBetaUpdates } from "../preferences/storedPreferences";
 import { canonicalProviderLabel } from "../providers/defaultProviders";
 import { publicCliProviderHosts } from "../providers/storedHosts";
@@ -39,7 +39,7 @@ export class PublicSettings {
       chatParticipantRequestPromptMaxChars: normalizeChatParticipantRequestPromptMaxChars(stored.chatParticipantRequestPromptMaxChars),
       chatAutoWatchWakeLimit: normalizeChatAutoWatchWakeLimit(stored.chatAutoWatchWakeLimit),
       chatPromptContext: normalizeChatPromptContextSettings(stored.chatPromptContext),
-      cloudRuns: normalizeCloudRunsSettings(stored),
+      cloudRuns: publicCloudRunsSettings(stored),
       mobileControl: mobileControlSettingsFromEnvironment(process.env),
       assistantProviderKind: normalizeChatProviderKind(stored.assistantProviderKind),
       newChatDefaults: normalizeNewChatDefaults(stored.newChatDefaults),

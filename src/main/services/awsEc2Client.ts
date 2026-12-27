@@ -30,9 +30,8 @@ import {
   type Instance,
   type DescribeVolumesCommandOutput
 } from "@aws-sdk/client-ec2";
-import { normalizeAwsRootVolumeSizeGb } from "../../shared/cloudRuns";
+import { AWS_WORKER_INSTANCE_TYPE_DEFAULT, normalizeAwsRootVolumeSizeGb } from "../../shared/cloudRuns";
 import {
-  DEFAULT_AWS_WORKER_INSTANCE_TYPE,
   AWS_WORKER_TAG_KEY,
   AWS_WORKER_TAG_VALUE
 } from "./awsWorkerProvisioning";
@@ -323,7 +322,7 @@ export class SdkEc2Client implements Ec2Client {
   async runMachineInstance(spec: AwsMachineInstanceSpec): Promise<{ instanceId: string; accountId: string }> {
     const result = await this.client.send(new RunInstancesCommand({
       ImageId: spec.imageId,
-      InstanceType: (spec.instanceType?.trim() || DEFAULT_AWS_WORKER_INSTANCE_TYPE) as never,
+      InstanceType: (spec.instanceType?.trim() || AWS_WORKER_INSTANCE_TYPE_DEFAULT) as never,
       SecurityGroupIds: [spec.securityGroupId],
       MinCount: 1,
       MaxCount: 1,

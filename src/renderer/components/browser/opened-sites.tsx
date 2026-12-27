@@ -3,8 +3,9 @@ import { ArrowSquareOutIcon, CopyIcon, DotsThreeIcon, GlobeSimpleIcon, GoogleChr
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { browserAddressLabel, browserSite } from "../../../shared/browser";
+import { browserAddressLabel, browserSite, isLocalHost } from "../../../shared/browser";
 import type { ChatOpenedSite } from "../../../shared/types";
+import { FileLinkAuthorContext } from "../files/file-panel-context";
 import { IconButton } from "../primitives";
 import { ExternalLinkContext, openInDefaultBrowser } from "./external-link-context";
 
@@ -59,7 +60,9 @@ const CARD = "w-full max-w-md overflow-hidden rounded-ui-8 border border-ui-bord
 const PaneSiteCard = ({ conversationId, url }: { conversationId: string; url: string }): JSX.Element => {
   const picture = usePagePicture(conversationId, url);
   const openLink = useContext(ExternalLinkContext);
-  const open = (): void => openLink(url, "panel");
+  const { machineId } = useContext(FileLinkAuthorContext);
+  const open = (): void => openLink(url, "panel", machineId);
+  const outside = browserSite(url) !== undefined && !(machineId && isLocalHost(new URL(url).hostname));
   return (
     <div className={CARD} data-testid="opened-site-pane">
       {picture && (
@@ -76,7 +79,7 @@ const PaneSiteCard = ({ conversationId, url }: { conversationId: string; url: st
             <IconButton label={`More for ${browserAddressLabel(url)}`} tooltip="More" icon={DotsThreeIcon} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {browserSite(url) && (
+            {outside && (
               <DropdownMenuItem onSelect={() => openInDefaultBrowser(url)}>
                 <ArrowSquareOutIcon aria-hidden />
                 <span>Open in default browser</span>
@@ -104,18 +107,22 @@ const PageSketch = ({ chrome }: { chrome: boolean }): JSX.Element => (
 );
 
 /** A page a member opened in a browser outside the app. */
-const OutsideSiteCard = ({ url, via }: { url: string; via: keyof typeof OPENED_WITH }): JSX.Element => (
-  <button
-    type="button"
-    className={`${CARD} flex items-center gap-3 py-2 pr-3 pl-2.5 transition-colors duration-120 ease-ui-out hover:bg-ui-row-hover`}
-    data-testid="opened-site-outside"
-    onClick={() => openInDefaultBrowser(url)}
-  >
-    <PageSketch chrome={via === "chrome"} />
-    <SiteText url={url} where={OPENED_WITH[via]} />
-    <ArrowSquareOutIcon aria-hidden size={14} className="shrink-0 text-ui-text-3" />
-  </button>
-);
+const OutsideSiteCard = ({ url, via }: { url: string; via: keyof typeof OPENED_WITH }): JSX.Element => {
+  const openLink = useContext(ExternalLinkContext);
+  const { machineId } = useContext(FileLinkAuthorContext);
+  return (
+    <button
+      type="button"
+      className={`${CARD} flex items-center gap-3 py-2 pr-3 pl-2.5 transition-colors duration-120 ease-ui-out hover:bg-ui-row-hover`}
+      data-testid="opened-site-outside"
+      onClick={() => openLink(url, "outside", machineId)}
+    >
+      <PageSketch chrome={via === "chrome"} />
+      <SiteText url={url} where={OPENED_WITH[via]} />
+      <ArrowSquareOutIcon aria-hidden size={14} className="shrink-0 text-ui-text-3" />
+    </button>
+  );
+};
 
 /** The sites a member's turn opened, under its reply (shared/openedSites.ts). */
 export const OpenedSites = ({ conversationId, sites }: { conversationId: string; sites: ChatOpenedSite[] }): JSX.Element => {

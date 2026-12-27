@@ -21,13 +21,16 @@ import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../sh
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
 import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
+import type { MachineBrowserAsk, MachineBrowserNews } from "../../shared/machineBrowser";
 import type { MachineLinkStatus, MachineRecord, MachineScriptsOperation } from "../../shared/machineLink";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import type { ChatProviderKind, Conversation, ReviewProgress } from "../../shared/types";
+import type { BrowserMachine } from "./browser/machineTabs";
 import type { MachineActivity } from "./machineLink/activityState";
 import { SCRIPTS_REQUEST_TIMEOUT_MS } from "./machineLink/constants";
 import type { MachineMemberBackgroundEvent, MachinePromptSuggestionEvent, MachineScriptHost } from "./machineLink/types";
 import type { DebugLogService } from "./debugLogs";
+import type { ViewRoom, ViewRoomOptions } from "./viewRoom";
 import type { MachineLinkDependencies } from "./machineLink/dependencies";
 import type { MachineLinkOptions } from "./machineLink/types";
 import { createMachineLinkModules, type MachineLinkModules } from "./machineLink/modules";
@@ -189,6 +192,24 @@ export class MachineLinkService {
    *  only here, never on the server or in settings. */
   scriptsRequest(machineId: string, operation: MachineScriptsOperation, timeoutMs = SCRIPTS_REQUEST_TIMEOUT_MS): Promise<unknown> {
     return this.modules.machineScripts.scriptsRequest(machineId, operation, timeoutMs);
+  }
+
+  /** The machines as the browser's panel sees them; undefined until they were read. */
+  browserMachines(): BrowserMachine[] | undefined {
+    return this.modules.machineBrowsers.machines();
+  }
+
+  /** What the browser of a machine's members says. */
+  onBrowserNews(listener: (machineId: string, news: MachineBrowserNews) => void): () => void {
+    return this.modules.machineBrowsers.onNews(listener);
+  }
+
+  askBrowser(machineId: string, requestId: string, ask: MachineBrowserAsk): Promise<void> {
+    return this.modules.machineBrowsers.ask(machineId, requestId, ask);
+  }
+
+  openViewRoom(machineId: string, handlers: Pick<ViewRoomOptions, "onMessage" | "onPeer">): Promise<ViewRoom> {
+    return this.modules.machineBrowsers.openViewRoom(machineId, handlers);
   }
 
   /** Every machine whose scripts this desktop manages, with whether it is
