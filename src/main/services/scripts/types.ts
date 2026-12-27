@@ -76,6 +76,8 @@ export interface ScriptServiceOptions {
    *  machine runtime on a machine. */
   node: { command: string; env: Record<string, string> };
   bash?: string;
+  /** The system this host runs on (this process's own when absent). */
+  platform?: NodeJS.Platform;
   now?: () => number;
   tickMs?: number;
   bootAt?: () => number;

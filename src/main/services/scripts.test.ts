@@ -638,6 +638,20 @@ test("a machine that fails, hangs or never hosted scripts does not hold up the l
   assert.equal(failed[0].running, false);
 });
 
+test("a bash task is refused on Windows as it is proposed, never left to fail at every run", async (t) => {
+  const task = { runtime: "bash", files: [{ path: "a.sh", content: "echo hi" }] };
+  await assert.rejects(approvedScript(await harness(t, { platform: "win32" }), task), /Windows, which has no bash/);
+  await approvedScript(await harness(t, { platform: "linux" }), task);
+});
+
+test("a task's own Settings variable wins over the Windows one, in any letter case", { skip: process.platform !== "win32" }, async (t) => {
+  const h = await harness(t, { environment: { names: async () => ["APPDATA"], values: async () => ({ AppData: "the-task's-own-value" }) } });
+  const { scriptId } = await approvedScript(h, { environmentNames: ["AppData"], files: [{ path: "watch.mjs", content: "console.log(process.env.APPDATA.length);" }] }, {});
+  await h.service.runNow(scriptId);
+  assert.match((await finishedRuns(h, scriptId))[0]!.outputTail ?? "", /^20\b/);
+  assert.deepEqual((await h.service.summary(scriptId)).missingEnvironmentNames, [], "and Settings does not call it missing");
+});
+
 test("a host that cannot say whether it stays awake records the run as skipped instead of dropping it", async (t) => {
   const h = await harness(t, { admit: async () => { throw new Error("the presence file cannot be read"); } });
   const request = await approvedScript(h);

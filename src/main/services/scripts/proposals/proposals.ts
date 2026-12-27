@@ -33,6 +33,7 @@ export class Proposals {
     if (op === "delete" || op === "enable" || op === "disable") {
       const record = await this.settledScript(request, input.conversationId);
       if (!record.approvedHash && op !== "delete") throw new Error("The task has not been approved yet.");
+      if (op === "enable") this.scripts.scriptRecords.requireRunsHere(record.runtime);
       const verb = op === "delete" ? "Delete" : op === "enable" ? "Switch on" : "Switch off";
       // Switched on, a task runs: one whose keys are missing asks the User
       // for them on its card, as a new one does (the User, 2026-12-01: a
@@ -75,6 +76,7 @@ export class Proposals {
       entry = entry ?? current.entry;
     }
     const validated = validateScriptFiles(runtime, entry, files);
+    this.scripts.scriptRecords.requireRunsHere(validated.runtime);
     const schedule = request.schedule !== undefined ? normalizeSchedule(request.schedule) : current?.schedule ?? normalizeSchedule(undefined);
     const timeoutSeconds = boundedInteger(request.timeoutSeconds, "timeoutSeconds", SCRIPT_MIN_TIMEOUT_SECONDS, SCRIPT_MAX_TIMEOUT_SECONDS, current?.timeoutSeconds ?? SCRIPT_DEFAULT_TIMEOUT_SECONDS);
     const secretNames = request.secretNames !== undefined ? normalizeSecretNames(request.secretNames) : current?.secretNames ?? [];

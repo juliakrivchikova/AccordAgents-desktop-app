@@ -16,6 +16,13 @@ async function allowedRoots(repoPath: string | undefined): Promise<string[]> {
   return roots;
 }
 
+/** A path as Git Bash on Windows names it (`/tmp/a.png`, `/c/app/a.png`), where a
+ *  member's own command wrote the file, as Windows does. */
+function fromGitBash(file: string): string {
+  if (process.platform !== "win32") return file;
+  return file.replace(/^\/tmp(?=\/)/, () => tmpdir()).replace(/^\/([A-Za-z])(?=\/)/, "$1:");
+}
+
 function inside(root: string, file: string): boolean {
   const relative = path.relative(root, file);
   return relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -24,7 +31,8 @@ function inside(root: string, file: string): boolean {
 /** The file, resolved (links followed) and checked: inside the project
  *  folder or the temporary folder. */
 export async function resolveMemberFile(fromFile: string, repoPath: string | undefined): Promise<string> {
-  const named = path.isAbsolute(fromFile) ? fromFile : repoPath ? path.join(repoPath, fromFile) : "";
+  const file = fromGitBash(fromFile);
+  const named = path.isAbsolute(file) ? file : repoPath ? path.join(repoPath, fromFile) : "";
   if (!named) throw new Error("This chat has no project folder: name the file by its absolute path in the temporary folder.");
   let resolved: string;
   try {

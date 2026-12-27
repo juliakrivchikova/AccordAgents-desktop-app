@@ -35,7 +35,8 @@ so the card shows, and the approval binds, exactly what was read.
 - The desktop leads a move (`scriptMoves.ts`): it alone reaches every machine.
   Each step is written down first (`userData/script-moves.json`), so a restart
   goes on from there: the source stops the task and hands it over whole (code,
-  keys, saved files up to 32 MB, history, waiting messages), the destination
+  keys, saved files up to 32 MB whose names the destination can keep, history,
+  waiting messages), the destination
   keeps it switched aside, the chat gets one line, the destination starts it,
   the source deletes its copy. A step that fails is asked again; before the
   destination has all of it, a failure puts the task back to work at the source.

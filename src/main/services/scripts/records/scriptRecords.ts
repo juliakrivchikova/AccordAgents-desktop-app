@@ -1,6 +1,7 @@
 import { describeScriptSchedule } from "../../../../shared/scriptSchedule";
-import type { ScheduledScriptSummary, ScriptHealth, ScriptRevisionContent, ScriptRunRow } from "../../../../shared/scripts";
+import { scriptRuntimeRunsOn, type ScheduledScriptSummary, type ScriptHealth, type ScriptRevisionContent, type ScriptRunRow, type ScriptRuntime } from "../../../../shared/scripts";
 import { isScriptId, scriptContentHash, type ScriptRecord, type ScriptRevision } from "../../scriptStore";
+import { environmentKeyId } from "../../settings/environment/environmentKeys";
 import { SECRET_MAX_CHARS, STOP_WAIT_MS } from "../constants";
 import { belongsToChat, firstDueAt } from "./scriptRules";
 import { iso } from "../scriptText";
@@ -20,11 +21,19 @@ export class ScriptRecords {
     return record;
   }
 
+  /** A new version, and a task switched on: refused before it fails at every run. */
+  requireRunsHere(runtime: ScriptRuntime): void {
+    if (!scriptRuntimeRunsOn(runtime, this.deps.options.platform ?? process.platform)) {
+      throw new Error("This task would run on Windows, which has no bash: it has to be written for Node.js (runtime node).");
+    }
+  }
+
   // ------------------------------------------------------- direct controls
 
   async setEnabled(id: string, enabled: boolean): Promise<void> {
     const record = await this.requireSettled(id);
     if (!record.approvedHash) throw new Error("Approve the task first.");
+    if (enabled) this.requireRunsHere(record.runtime);
     await this.deps.options.store.withScript(id, async () => {
       const current = (await this.deps.options.store.readRecord(id))!;
       const runtime = await this.deps.options.store.readRuntime(id);
@@ -99,7 +108,7 @@ export class ScriptRecords {
 
   async list(): Promise<ScheduledScriptSummary[]> {
     const savedByScript = await this.deps.options.secrets.savedNamesByScript();
-    const environment = await this.environmentNames();
+    const environment = await this.environmentIds();
     const summaries: ScheduledScriptSummary[] = [];
     for (const id of await this.deps.options.store.listIds()) {
       const summary = await this.summary(id, savedByScript[id] ?? [], environment).catch(() => undefined);
@@ -108,16 +117,17 @@ export class ScriptRecords {
     return summaries.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Settings → Environment's names on this host; none when it cannot be read. */
-  private async environmentNames(): Promise<string[]> {
-    return await this.deps.options.environment?.names().catch(() => []) ?? [];
+  /** Settings → Environment's names on this host, as they are compared; none when it cannot be read. */
+  private async environmentIds(): Promise<Set<string>> {
+    const names = await this.deps.options.environment?.names().catch(() => []) ?? [];
+    return new Set(names.map(environmentKeyId));
   }
 
-  async summary(id: string, savedNames?: string[], environment?: string[]): Promise<ScheduledScriptSummary> {
+  async summary(id: string, savedNames?: string[], environment?: Set<string>): Promise<ScheduledScriptSummary> {
     const record = await this.requireRecord(id);
     const runtime = await this.deps.options.store.readRuntime(id);
     const saved = savedNames ?? await this.deps.options.secrets.savedNames(id);
-    const present = environment ?? await this.environmentNames();
+    const present = environment ?? await this.environmentIds();
     const held = await this.deps.options.store.readHeld(id);
     let pending: ScriptRevision | undefined;
     if (record.pendingRevisionId) pending = await this.deps.options.store.readRevision(id, record.pendingRevisionId);
@@ -125,8 +135,8 @@ export class ScriptRecords {
     const neededSecrets = new Set([...record.secretNames, ...(pending?.secretNames ?? [])]);
     const missing = [...neededSecrets].filter((name) => !saved.includes(name));
     const environmentNames = [...new Set([...(record.environmentNames ?? []), ...(pending?.environmentNames ?? [])])].sort();
-    const missingEnvironment = environmentNames.filter((name) => !present.includes(name));
-    const recordMissesEnvironment = (record.environmentNames ?? []).some((name) => !present.includes(name));
+    const missingEnvironment = environmentNames.filter((name) => !present.has(environmentKeyId(name)));
+    const recordMissesEnvironment = (record.environmentNames ?? []).some((name) => missingEnvironment.includes(name));
     let health: ScriptHealth;
     if (!record.approvedHash) health = "needs-approval";
     else if (record.secretNames.some((name) => !saved.includes(name)) || recordMissesEnvironment) health = "waiting-for-keys";

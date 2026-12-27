@@ -6,6 +6,17 @@ import test from "node:test";
 import { SCRIPT_MAX_FILES_BYTES } from "../../../../shared/scripts";
 import { withScriptFilesRead } from "./scriptFiles";
 
+test("a file a member's Git Bash command wrote is found by the path Git Bash gives it", { skip: process.platform !== "win32" }, async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "accord-git-bash-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await writeFile(path.join(repo, "a.mjs"), "1");
+  const read = (fromFile: string) => withScriptFilesRead({ files: [{ path: "a.mjs", fromFile }] }, undefined);
+  const found = { files: [{ path: "a.mjs", content: "1" }] };
+  assert.deepEqual(await read(`/tmp/${path.basename(repo)}/a.mjs`), found);
+  assert.deepEqual(await read(path.join(repo, "a.mjs").replace(/^([A-Za-z]):/, "/$1").replaceAll("\\", "/")), found);
+  await assert.rejects(read("/c/Windows/win.ini"), /project folder or the temporary folder/);
+});
+
 test("a scheduled task's code is taken from the file the member names, as it is at that moment", async (t) => {
   const repo = await mkdtemp(path.join(tmpdir(), "accord-script-files-"));
   t.after(() => rm(repo, { recursive: true, force: true }));

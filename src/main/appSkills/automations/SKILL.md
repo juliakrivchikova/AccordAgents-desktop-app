@@ -148,6 +148,7 @@ entered on the card and those named in `environmentNames`):
 | `ACCORD_STATE_DIR` | A directory that persists between runs (also the working directory) |
 | `ACCORD_SCRIPT_ID`, `ACCORD_RUN_ID` | Identifiers, for logging |
 | `PATH`, `HOME`, `LANG`, `TZ` | The basics |
+| `APPDATA`, `LOCALAPPDATA`, `ProgramData`, `ProgramFiles`, `ProgramFiles(x86)`, `PATHEXT`, `ComSpec` | On Windows only: where programs such as `gh` and `npm` keep their settings, and how Windows starts them |
 
 Exit code 0 means the run went fine, also when nothing was found. Any other
 exit code marks the run failed; the User is told once when a script starts
