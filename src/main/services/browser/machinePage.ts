@@ -101,17 +101,13 @@ export class MachinePage {
     if (this.place?.tab.id !== tabId) return;
     switch (ask.type) {
       case "input": return this.input(() => Promise.resolve({ input: ask.input }));
-      case "paste": {
-        const { view } = this;
-        return this.input(async () => {
-          const files = await withoutFolders(paths);
-          // Another page may be shown by now.
-          if (view !== this.view) return;
-          if (files.length > 0) return this.offer(files, (id) => ({ type: "paste-files", id, text: ask.text }));
-          const { image, ...content } = await readPageClipboard();
-          return { input: { type: "paste", ...content }, image };
-        });
-      }
+      case "paste": return this.input(async () => {
+        if (paths.length > 0) return this.offer(paths, (id) => ({ type: "paste-files", id, text: ask.text }));
+        const { image, ...content } = await readPageClipboard();
+        return { input: { type: "paste", ...content }, image };
+      });
+      // After what she pasted before.
+      case "picked": return this.input(async () => this.send(ask));
       case "drop": return this.offer(paths, (id) => ({ type: "drop", id, at: ask.at }));
       case "no-video":
         // The others of a view that is over were on their way.
@@ -212,6 +208,7 @@ export class MachinePage {
       // A name only: the window would load the picture of any other.
       case "cursor": return /^[a-z-]+$/.test(news.cursor) ? this.deps.emit({ ...news, tabId }) : undefined;
       case "picker":
+      case "suggestions-over":
       case "sign-in": return this.deps.emit({ ...news, tabId });
       case "menu": return this.openMenu(place, news.menu);
       case "dialog": return void this.askDialog(news).catch(this.notShown);

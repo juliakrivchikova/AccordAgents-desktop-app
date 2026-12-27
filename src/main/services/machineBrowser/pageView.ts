@@ -40,6 +40,8 @@ interface Look {
 interface Asked {
   id: number;
   pick?(value: string): Promise<void>;
+  /** Suggestions keep their number while they change: she may have picked from those before. */
+  suggestions?: boolean;
   signIn?: true;
 }
 
@@ -79,7 +81,7 @@ export class PageView {
       }
       case "dialog": if (ask.id === this.asked?.id) void this.look?.tab.answerDialog(ask.accept).catch(() => undefined); return;
       // A time and a color are chosen in several steps.
-      case "picked": if (ask.id === this.asked?.id) void this.asked.pick?.(ask.value).catch(() => undefined); return;
+      case "picked": return this.takePicked(ask);
       case "drag": void this.look?.tab.dragFiles(ask.at).catch(() => undefined); return;
       // The page has them over itself until they are all here.
       case "drop": return this.takeDropped(ask);
@@ -113,16 +115,25 @@ export class PageView {
 
   /** What a frame of a tab's page says. */
   told(tab: ChromeTab, told: GuardTold): void {
-    if (this.look?.tab !== tab || !this.herDoing()) return;
+    if (this.look?.tab !== tab) return;
+    if (told.type === "suggestions-over") {
+      if (!this.asked?.suggestions) return;
+      this.asked = undefined;
+      return this.deps.send(told);
+    }
+    if (!this.herDoing()) return;
     switch (told.type) {
       case "cursor": return this.deps.send(told);
       case "menu":
         this.imageUrl = told.menu.image;
         return this.deps.send({ type: "menu", menu: { ...told.menu, ...this.pressed, image: this.imageUrl !== undefined } });
       case "picker": {
-        const { at = this.pressed, picker, pick } = told;
-        const place = { ...picker.place, x: picker.place.x + this.pressed.x - at.x, y: picker.place.y + this.pressed.y - at.y };
-        return this.deps.send({ type: "picker", picker: { ...picker, place, id: this.ask({ pick }) } });
+        const { origin, picker, pick } = told;
+        const place = { ...picker.place, x: picker.place.x + origin.x, y: picker.place.y + origin.y };
+        const suggestions = picker.kind === "suggestions";
+        if (suggestions && this.asked?.suggestions) this.asked.pick = pick;
+        const id = suggestions && this.asked?.suggestions ? this.asked.id : this.ask({ pick, suggestions });
+        return this.deps.send({ type: "picker", picker: { ...picker, place, id } });
       }
       case "files":
         this.uploads.await(++this.lastId, tab, told.give);
@@ -157,8 +168,12 @@ export class PageView {
     const { workshop, log } = this.deps;
     // The same page with another picture: what she gave it and does on it goes on.
     const input = this.look?.tab === tab ? this.look.input : undefined;
-    if (input) this.endLook();
-    else this.left();
+    const { asked } = this;
+    if (input) {
+      this.endLook();
+      // Its list is still open.
+      if (asked?.pick) this.asked = asked;
+    } else this.left();
     tab.show(size);
     tab.start();
     const release = workshop.hold();
@@ -270,6 +285,14 @@ export class PageView {
       came(paths);
       return pasted;
     });
+  }
+
+  /** In its order among her keys: the text it is for comes before it, and what she types next after. */
+  private takePicked({ id, value }: Extract<PageViewAsk, { type: "picked" }>): void {
+    this.usedAt = Date.now();
+    this.deps.noteUse();
+    const pick = this.asked?.id === id ? this.asked.pick : undefined;
+    if (pick) this.look?.input.among(() => pick(value));
   }
 
   private async copyImage(): Promise<void> {

@@ -63,7 +63,7 @@ test("a folder goes with all that is in it, no faster than it is taken, beside o
   const given = (id: number, failed?: "machine" | "page"): void => room.onMessage({ type: "given", id, failed }, Buffer.alloc(0));
   page.take("a", { type: "drop", at: { x: 1, y: 1 } }, [trip]);
   await until(() => sent(-1).length === 64);
-  page.take("a", { type: "paste", text: "note.txt" }, [note]);
+  page.take("a", { type: "paste", text: "note.txt" }, [note, path.join(trip, "days", "empty")]);
   await until(() => all(-2));
   keep(-2);
   given(-2);
@@ -76,7 +76,8 @@ test("a folder goes with all that is in it, no faster than it is taken, beside o
   const names = sent(-1).map(({ name }) => name);
   assert.equal(names.length, 73);
   assert.deepEqual(names.filter((name) => name.endsWith("/")), ["Trip/", "Trip/days/", "Trip/days/empty/"]);
-  assert.deepEqual([all(-1)!.count, all(-2)!.count], [1, 1]);
+  assert.deepEqual(sent(-2).map(({ name }) => name), ["note.txt", "empty/"]);
+  assert.deepEqual([all(-1)!.count, all(-2)!.count], [1, 2]);
 
   page.take("a", { type: "paste", text: "gone" }, [path.join(own, "gone")]);
   await until(() => all(-3));

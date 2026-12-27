@@ -10,8 +10,10 @@ import test, { type TestContext } from "node:test";
 import type { MachineBrowserNews, MachineBrowserSettings, MachineTabCommand } from "../../../shared/machineBrowser";
 import type { PageViewAsk, PageViewNews } from "../../../shared/pageView";
 import type { ViewRoom, ViewRoomOptions } from "../viewRoom";
-import type { ChromeStart } from "./chrome";
+import type { ChromeEvent, ChromeStart } from "./chrome";
+import type { ChromePage } from "./chromePages";
 import { MachineBrowser } from "./machineBrowser";
+import { PageGuard, type GuardTold } from "./pageGuard";
 
 const CHAT = "chat";
 const SETTINGS: MachineBrowserSettings = { keepCookies: true, membersMayUse: true, allowedSites: [], timeZone: "Europe/Berlin", languages: ["en"] };
@@ -25,6 +27,8 @@ class FakeChrome {
   /** What it does not answer yet, by a word of the command. */
   readonly holds = new Map<string, () => void>();
   private readonly held: string[] = [];
+  /** What has the keyboard is out of sight. */
+  unseen = false;
   readonly pages = new Map<string, string>();
   readonly child: ChildProcess;
   private readonly out = new PassThrough();
@@ -98,7 +102,9 @@ class FakeChrome {
       case "Page.navigate": this.goes(page!, params.url); break;
       case "Page.getFrameTree": result = { frameTree: { frame: { id: page, url: this.pages.get(page!), loaderId: this.pages.get(page!) } } }; break;
       case "Page.getNavigationHistory": result = { currentIndex: 0, entries: [{ id: 1, url: this.pages.get(page!), title: "" }] }; break;
-      case "DOM.describeNode": result = { node: {} }; break;
+      case "DOM.describeNode": result = { node: { frameId: page } }; break;
+      case "DOM.getContentQuads": result = { quads: this.unseen ? [] : [[0, 0, 10, 0, 10, 10, 0, 10]] }; break;
+      case "Page.getLayoutMetrics": result = { cssLayoutViewport: { clientWidth: 800, clientHeight: 600 } }; break;
       case "Runtime.callFunctionOn": result = { result: { value: true } }; break;
       case "Runtime.evaluate":
         // Nothing is copied, and its title and icon stay as they are.
@@ -250,6 +256,18 @@ test("what follows a paste waits for it, and each step of a time reaches its fie
   await until(told);
   for (const value of ["10:00", "10:30"]) await see({ type: "picked", id: told()!.picker.id, value });
   await until(() => chrome().said.filter(({ params }) => params.expression?.startsWith("accordagentsPick")).length === 2);
+
+  // She may pick from suggestions that change under her hand; they go with their page.
+  const suggest = (text: string): void => chrome().event("Runtime.bindingCalled", { name: "accordagentsTold", payload: JSON.stringify({ ...field, picker: { ...field.picker, kind: "suggestions", options: [{ text }] } }), executionContextId: 1 }, `at-${page}`);
+  const suggestions = () => seen.flatMap((news) => news.type === "picker" && news.picker.kind === "suggestions" ? [news.picker.id] : []);
+  suggest("Apple");
+  await until(() => suggestions().length === 1);
+  suggest("Apricot");
+  await until(() => suggestions().length === 2);
+  await see({ type: "picked", id: suggestions()[0]!, value: "Apple" });
+  await until(() => chrome().said.some(({ params }) => params.expression === `accordagentsPick("Apple")`));
+  chrome().goes(page!, "https://b.example/");
+  await until(() => seen.some((news) => news.type === "suggestions-over"));
 });
 
 test("the page she looks at opens again after Chrome ended, but not over and over", async (t) => {
@@ -299,9 +317,9 @@ test("what she gives a page stands on the machine as it was, and nowhere else; i
   for (const name of ["Trip/", "Trip/empty/"]) await give(-1, name);
   await give(-1, "Trip/days/1.txt", "one ");
   // What she types after a paste waits for its file, which comes beside the folder.
-  await see({ type: "paste-files", id: -2, text: "note.txt" });
+  await see({ type: "paste-files", id: -2, text: "Notes" });
   await see({ type: "input", input: { type: "text", text: "after" } });
-  await give(-2, "note.txt", "note");
+  await give(-2, "Notes/note.txt", "note");
   // Her picture of the page begins again.
   await watch("a", 2);
   await give(-1, "Trip/days/1.txt", "two");
@@ -311,11 +329,21 @@ test("what she gives a page stands on the machine as it was, and nowhere else; i
   await see({ type: "files", id: -1, count: 1 });
   const dropped = () => chrome().said.find(({ params }) => params.type === "drop")?.params.data.files as string[] | undefined;
   await until(dropped);
-  const done = () => chrome().said.map(({ method, params }) => method === "Input.insertText" ? params.text : method === "DOM.setFileInputFiles" ? path.basename(params.files[0]) : undefined).filter(Boolean);
-  assert.deepEqual(done(), []);
+  const done = () => chrome().said.map(({ method, params }) => method === "Input.insertText" ? params.text : params.type === "drop" || method === "DOM.setFileInputFiles" ? path.basename((params.data ?? params).files[0]) : undefined).filter(Boolean);
+  assert.deepEqual(done(), ["Trip"]);
   await see({ type: "files", id: -2, count: 1 });
   await until(() => done().includes("after"));
-  assert.deepEqual(done(), ["note.txt", "note.txt", "after"]);
+  // The files, the text the page left to the browser, and what she typed.
+  assert.deepEqual(done(), ["Trip", "Notes", "Notes", "after"]);
+  chrome().unseen = true;
+  await see({ type: "drag", at: { x: 1, y: 2 } });
+  await see({ type: "paste-files", id: -6 });
+  await give(-6, "far.txt", "x");
+  await see({ type: "files", id: -6, count: 1 });
+  await until(() => done().at(-1) === "far.txt");
+  // Files that were over the page meanwhile come over it anew.
+  await see({ type: "drag", at: { x: 3, y: 4 } });
+  await until(() => chrome().said.some(({ params }) => params.type === "dragEnter" && params.x === 3));
 
   const [trip] = dropped()!;
   assert.equal(await readFile(path.join(trip!, "days/1.txt"), "utf8"), "one two");
@@ -326,8 +354,8 @@ test("what she gives a page stands on the machine as it was, and nowhere else; i
   chrome().goes([...chrome().pages.keys()][0]!, "https://b.example/");
   await see({ type: "files", id: -4, count: 1 });
   const given = () => seen.filter((news) => news.type === "given").map(({ id, failed }) => [id, failed]);
-  await until(() => given().length === 3);
-  assert.deepEqual(given(), [[-1, undefined], [-2, undefined], [-4, "page"]]);
+  await until(() => given().length === 4);
+  assert.deepEqual(given(), [[-1, undefined], [-2, undefined], [-6, undefined], [-4, "page"]]);
   // She pastes a file and opens another page before it is here: the page takes her keys again.
   await see({ type: "paste-files", id: -5, text: "late.txt" });
   await until(() => chrome().said.filter(({ method }) => method === "DOM.describeNode").length === 2);
@@ -342,4 +370,32 @@ test("what she gives a page stands on the machine as it was, and nowhere else; i
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(await readdir(path.dirname(path.dirname(trip!))), []);
   assert.ok(!JSON.stringify(chrome().said).includes("private.txt"));
+});
+
+test("a list in a frame only the keyboard came to opens where the frame is, whatever sites are around it", async () => {
+  const told: GuardTold[] = [];
+  /** By its session: what Chrome knows of the frames it holds. The far one is another site's; the inner one is in it. */
+  const known: Record<string, Record<string, [x: number, y: number]>> = { page: { far: [30, 50] }, "at-far": { inner: [5, 7] } };
+  const send = (session: string) => async (method: string, params: any = {}): Promise<any> => {
+    switch (method) {
+      case "Runtime.evaluate": return { result: { objectId: "inner" } };
+      case "DOM.describeNode": return { node: { frameId: params.objectId } };
+      case "DOM.getFrameOwner": return { backendNodeId: known[session]![params.frameId]! };
+      case "DOM.getBoxModel": return { model: { content: params.backendNodeId } };
+    }
+    return {};
+  };
+  let hear!: (event: ChromeEvent) => void;
+  const page = { id: "main", send: send("page"), frame: (session: string, listener: typeof hear) => { hear = listener; return send(session); } } as unknown as ChromePage;
+  const guard = new PageGuard(page, (news) => told.push(news));
+  guard.take({ method: "Target.attachedToTarget", params: { sessionId: "at-far", targetInfo: { targetId: "far" } } });
+  const say = (executionContextId: number, news: object): void => hear({ method: "Runtime.bindingCalled", params: { name: "accordagentsTold", payload: JSON.stringify(news), executionContextId } });
+  say(1, { type: "picker", picker: {} });
+  await until(() => told.length);
+  assert.deepEqual(told[0]!.type === "picker" && told[0]!.origin, { x: 35, y: 57 });
+  // One she left for this list has nothing to say of it.
+  say(2, { type: "suggestions-over" });
+  assert.equal(told.length, 1);
+  say(1, { type: "suggestions-over" });
+  assert.equal(told.length, 2);
 });

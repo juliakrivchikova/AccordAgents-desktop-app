@@ -43,7 +43,7 @@ const PageSignIn = ({ site, onAnswer }: PageSignInProps): JSX.Element => {
 };
 
 /** The live picture of one tab's page, with what it opens over itself. */
-const PagePicture = ({ tabId, keysRef, hidden, loading }: { tabId: string; keysRef: RefObject<HTMLTextAreaElement>; hidden: boolean; loading: boolean }): JSX.Element => {
+const PagePicture = ({ tabId, keysRef, hidden, loading }: { tabId: string; keysRef: RefObject<HTMLInputElement>; hidden: boolean; loading: boolean }): JSX.Element => {
   const { stageRef, busy, picker, signIn, pick, closePicker, answerSignIn } = useMachinePage(tabId, keysRef);
   return (
     <>
@@ -70,7 +70,7 @@ interface MachinePageProps {
 /** A page a machine's Chrome has, live: its picture comes over the User's
  *  server, and her clicks and keys go back into it (shared/pageView.ts). */
 export const MachinePage = ({ conversationId, tabId, areaRef, sized, loading, children }: MachinePageProps): JSX.Element => {
-  const keysRef = useRef<HTMLTextAreaElement>(null);
+  const keysRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const area = areaRef.current!;
     const resized = new ResizeObserver(() => {
@@ -86,7 +86,7 @@ export const MachinePage = ({ conversationId, tabId, areaRef, sized, loading, ch
   return (
     <div ref={areaRef} data-testid="browser-page" className={cn("relative mx-2 mb-2 flex min-h-0 flex-1 items-start justify-center overflow-hidden rounded-ui-8", sized && !children && "bg-ui-subtle")}>
       {/* One for every tab: a page that brings another to the front leaves it the keyboard. */}
-      <textarea ref={keysRef} aria-label="Page" data-testid="browser-page-keys" className="pointer-events-none absolute size-px resize-none overflow-hidden opacity-0" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
+      <input ref={keysRef} aria-label="Page" data-testid="browser-page-keys" className="pointer-events-none absolute size-px opacity-0" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
       <PagePicture key={tabId} tabId={tabId} keysRef={keysRef} hidden={children !== undefined} loading={loading} />
       {children}
     </div>

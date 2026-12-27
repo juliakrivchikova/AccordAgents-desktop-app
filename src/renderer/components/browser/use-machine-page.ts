@@ -3,12 +3,10 @@ import { toast } from "sonner";
 
 import type { MachinePageAsk, MachinePageEvent, PagePicker, PageRect } from "../../../shared/pageView";
 import { isMacPlatform } from "../../lib/platform";
-import { drawnPlace, editCommandOf, isCommandKey, keyInput, mouseInput, pagePoint, type DrawnPage } from "./machine-page-input";
+import { drawnPlace, listen, mouseInput, pagePoint, type DrawnPage } from "./machine-page-input";
+import { hearKeys } from "./machine-page-keys";
 import { PagePainter, pageCanvas } from "./machine-page-painter";
-import { isBrowserChord, panelActionOf } from "./panel-shortcut";
 
-/** What an input method has not finished yet, by its keys. */
-const COMPOSING_KEY_CODE = 229;
 const WHEEL_LINE = 16;
 const NOT_SENT = {
   connection: "The files did not reach the page: the connection to the machine was lost",
@@ -38,7 +36,7 @@ interface MachinePageUse {
 
 /** The live page of a machine's tab: draws what comes, sends what the User
  *  does. `keysRef`: unseen, it has the keyboard for the page. */
-export function useMachinePage(tabId: string, keysRef: RefObject<HTMLTextAreaElement>): MachinePageUse {
+export function useMachinePage(tabId: string, keysRef: RefObject<HTMLInputElement>): MachinePageUse {
   const stageRef = useRef<HTMLDivElement>(null);
   const [waiting, setWaiting] = useState(true);
   const [sending, setSending] = useState(false);
@@ -61,19 +59,31 @@ export function useMachinePage(tabId: string, keysRef: RefObject<HTMLTextAreaEle
       },
       noVideo: (view) => send({ type: "no-video", view })
     });
+    const keys = hearKeys(keysRef.current!, send);
     const hear = (event: MachinePageEvent): void => {
       if (event.tabId !== tabId) return;
       switch (event.type) {
         case "frame": return painter.take(event);
         case "waiting":
           setPicker(undefined);
+          keys.suggest();
           return setWaiting(true);
         case "sending":
           if (event.failed) toast.error(NOT_SENT[event.failed]);
           return setSending(event.active);
         case "cursor": canvas.style.cursor = event.cursor; return;
         case "sign-in": return setSignIn(event.site === undefined ? undefined : { id: event.id, site: event.site });
-        case "picker": if (page) setPicker({ ...event.picker, drawn: drawnPlace(event.picker.place, page), scale: page.drawnWidth / page.width });
+        case "suggestions-over": return keys.suggest();
+        case "picker": {
+          if (!page) return;
+          const drawn = drawnPlace(event.picker.place, page);
+          if (event.picker.kind !== "suggestions") {
+            keys.suggest();
+            return setPicker({ ...event.picker, drawn, scale: page.drawnWidth / page.width });
+          }
+          const { left, top } = canvas.getBoundingClientRect();
+          keys.suggest(event.picker, { ...drawn, x: left + drawn.x, y: top + drawn.y });
+        }
       }
     };
     const stops = [
@@ -82,14 +92,13 @@ export function useMachinePage(tabId: string, keysRef: RefObject<HTMLTextAreaEle
         page: () => page, send,
         pressed: ({ clientX, clientY }) => {
           setPicker(undefined);
-          const keys = keysRef.current!;
-          const { left, top } = keys.offsetParent!.getBoundingClientRect();
+          keys.suggest();
           // What an input method shows opens beside the click.
-          Object.assign(keys.style, { left: `${clientX - left}px`, top: `${clientY - top}px` });
-          keys.focus({ preventScroll: true });
+          keys.moveTo({ x: clientX, y: clientY, width: 1, height: 1 });
+          keysRef.current!.focus({ preventScroll: true });
         }
       }),
-      hearKeys(keysRef.current!, send),
+      keys.stop,
       // Escape ends it: the keyboard goes to the page.
       window.consensus.onBrowserEvent((event) => { if (event.type === "picking" && event.active) keysRef.current?.focus({ preventScroll: true }); })
     ];
@@ -196,72 +205,4 @@ function hearMouse(canvas: HTMLCanvasElement, { page, send, pressed }: MouseHear
     }
   } satisfies { [Name in keyof HTMLElementEventMap]?: (event: HTMLElementEventMap[Name]) => void };
   return listen(canvas, listeners, () => cancelAnimationFrame(frame));
-}
-
-/** The keyboard while it is the page's. The browser's own shortcuts go on to the panel. */
-function hearKeys(field: HTMLTextAreaElement, send: (ask: MachinePageAsk, files?: File[]) => void): () => void {
-  const mac = isMacPlatform();
-  const held = new Map<string, KeyboardEvent>();
-  const composes = (event: KeyboardEvent): boolean => event.isComposing || event.keyCode === COMPOSING_KEY_CODE;
-  const key = (event: KeyboardEvent, down: boolean): void => send({ type: "input", input: keyInput(event, down, mac) });
-  const text = (value: string): void => {
-    if (value) send({ type: "input", input: { type: "text", text: value } });
-    field.value = "";
-  };
-  const listeners = {
-    keydown: (event) => {
-      if (composes(event) || panelActionOf(event) || isBrowserChord(event)) return;
-      // The app's own shortcuts are not the page's.
-      event.stopPropagation();
-      if (event.key === "Dead") return;
-      const command = editCommandOf(event, mac);
-      // The browser's own paste has the files of the clipboard.
-      if (command === "paste") return;
-      if (command) {
-        event.preventDefault();
-        return send({ type: "input", input: { type: "edit", command } });
-      }
-      const input = keyInput(event, true, mac);
-      send({ type: "input", input });
-      if (!isCommandKey(event) || input.commands) event.preventDefault();
-      // With ⌘ held a Mac does not say when another key is up.
-      if (mac && event.metaKey && event.key !== "Meta") key(event, false);
-      else held.set(event.code, event);
-    },
-    keyup: (event) => {
-      event.stopPropagation();
-      if (held.delete(event.code)) key(event, false);
-    },
-    blur: () => {
-      for (const event of held.values()) key(event, false);
-      held.clear();
-    },
-    compositionupdate: ({ data }) => send({ type: "input", input: { type: "compose", text: data } }),
-    compositionend: ({ data }) => text(data),
-    // The emoji picker and dictation have no keys.
-    input: (event) => { if (!(event as InputEvent).isComposing) text(field.value); },
-    paste: (event) => {
-      event.preventDefault();
-      const files = [...event.clipboardData?.files ?? []];
-      send({ type: "paste", ...(files.length > 0 ? { text: event.clipboardData!.getData("text/plain") } : {}) }, files);
-    },
-    copy: (event) => {
-      event.preventDefault();
-      send({ type: "input", input: { type: "edit", command: "copy" } });
-    },
-    cut: (event) => {
-      event.preventDefault();
-      send({ type: "input", input: { type: "edit", command: "cut" } });
-    }
-  } satisfies { [Name in keyof HTMLElementEventMap]?: (event: HTMLElementEventMap[Name]) => void };
-  return listen(field, listeners);
-}
-
-function listen(element: HTMLElement, listeners: { [Name in keyof HTMLElementEventMap]?: (event: HTMLElementEventMap[Name]) => void }, end?: () => void): () => void {
-  const all = Object.entries(listeners) as Array<[string, EventListener]>;
-  for (const [name, listener] of all) element.addEventListener(name, listener, { passive: false });
-  return () => {
-    for (const [name, listener] of all) element.removeEventListener(name, listener);
-    end?.();
-  };
 }

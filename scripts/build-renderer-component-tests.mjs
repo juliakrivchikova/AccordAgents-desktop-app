@@ -12,6 +12,7 @@ await build({
     "renderer/app/composer-draft-store.test.ts",
     "renderer/components/browser/picked-element-draft.test.ts",
     "renderer/components/browser/machine-page-input.test.ts",
+    "renderer/components/browser/machine-page-keys.test.ts",
     "renderer/app/chat-creation.fork.test.tsx",
     "renderer/components/terminal/terminal-port.test.ts",
     "renderer/components/terminal/terminal-scope.test.ts",

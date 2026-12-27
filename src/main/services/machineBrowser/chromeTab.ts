@@ -292,7 +292,9 @@ export class ChromeTab implements PageTab {
   /** Pastes files where the keyboard is now. */
   async pasteHere(): Promise<(files: string[], text?: string) => Promise<void>> {
     await this.started_();
-    return this.guard!.pasteHere();
+    const { drag, guard } = this;
+    const paste = await guard!.pasteHere();
+    return (files, text) => drag!.apart(() => paste(files, text));
   }
 
   onCdp(listener: (method: string, params: any) => void): () => void {

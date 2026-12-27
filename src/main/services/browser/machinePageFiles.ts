@@ -26,7 +26,7 @@ interface GivenFile {
 /** A whole drive has no name but its letter. */
 const nameOf = (given: string): string => path.basename(given) || given.replace(/\W/g, "") || "files";
 
-/** A page cannot open one that is pasted. */
+/** A page cannot open one that is chosen as a file. */
 export async function withoutFolders(paths: readonly string[]): Promise<string[]> {
   const folders = await Promise.all(paths.map((given) => stat(given).then((about) => about.isDirectory(), () => false)));
   return paths.filter((_, at) => !folders[at]);

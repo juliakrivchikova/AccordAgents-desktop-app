@@ -54,7 +54,8 @@ export type PageInput =
   | { type: "paste"; text?: string; html?: string }
   | { type: "edit"; command: Exclude<PageEditCommand, "paste"> };
 
-export type PagePickerKind = "select" | "date" | "datetime-local" | "month" | "week" | "time" | "color";
+/** `suggestions`: under a text she types, which keeps the keyboard. */
+export type PagePickerKind = "select" | "suggestions" | "date" | "datetime-local" | "month" | "week" | "time" | "color";
 
 /** A list, a calendar or a palette the page opens in a window of its own,
  *  which its picture does not have: her own computer shows it. */
@@ -62,13 +63,15 @@ export interface PagePicker {
   id: number;
   kind: PagePickerKind;
   place: PageRect;
+  /** Of suggestions: the part of the text they are for. */
   value: string;
   fontSize: number;
   rtl: boolean;
   min?: string;
   max?: string;
   step?: string;
-  options?: Array<{ text: string; group?: string; disabled?: boolean; selected?: boolean }>;
+  /** Of a date and a color: what the page suggests. `label`: beside the text. */
+  options?: Array<{ text: string; label?: string; group?: string; disabled?: boolean; selected?: boolean }>;
 }
 
 /** What was right-clicked. */
@@ -110,6 +113,8 @@ export type PageViewNews =
   | { type: "frame"; view: number; frame: number; width: number; height: number; codec?: string; key?: boolean; changed?: PageSquares; place?: PagePoint }
   | { type: "cursor"; cursor: string }
   | { type: "picker"; picker: PagePicker }
+  /** Its suggestions are no longer for anything. */
+  | { type: "suggestions-over" }
   | { type: "menu"; menu: PageMenu }
   | { type: "dialog"; id: number; kind: "alert" | "confirm"; message: string }
   /** The page went on without her answer. */
@@ -135,6 +140,7 @@ export type MachinePageEvent =
   | { type: "sending"; tabId: string; active: boolean; failed?: "connection" | "reading" | "some" | "machine" | "page" }
   | { type: "cursor"; tabId: string; cursor: string }
   | { type: "picker"; tabId: string; picker: PagePicker }
+  | { type: "suggestions-over"; tabId: string }
   | { type: "sign-in"; tabId: string; id: number; site?: string };
 
 /** What the window sends: her input, and answers. */

@@ -99,3 +99,13 @@ export function optionGroups(options: NonNullable<PagePicker["options"]>): Array
   });
   return groups;
 }
+
+/** Until the function it returns is called. */
+export function listen(element: HTMLElement, listeners: { [Name in keyof HTMLElementEventMap]?: (event: HTMLElementEventMap[Name]) => void }, end?: () => void): () => void {
+  const all = Object.entries(listeners) as Array<[string, EventListener]>;
+  for (const [name, listener] of all) element.addEventListener(name, listener, { passive: false });
+  return () => {
+    for (const [name, listener] of all) element.removeEventListener(name, listener);
+    end?.();
+  };
+}

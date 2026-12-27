@@ -1,12 +1,7 @@
 import type { PagePoint } from "../../../shared/pageView";
 import type { ChromeEvent } from "./chrome";
 import type { ChromePage } from "./chromePages";
-
-/** What a page sees of the User's files before she lets them go: that there is one. */
-const FILES_TO_COME = ["/file"];
-const COPY = 1;
-/** Chromium's own cancel does not tell the page that they left. */
-const OUTSIDE = { x: -1, y: -1 };
+import { dragFiles, FILES_TO_COME, OUTSIDE } from "./pagePaste";
 
 /** Something dragged on a page. Chromium would hand it to the machine's own
  *  screen, which has none: the mouse goes on as the drag's events instead. */
@@ -46,15 +41,26 @@ export class PageDrag {
 
   /** Files of the User's own computer: over the page, or, once they are here, let go there. */
   files(at: PagePoint | undefined, dropped?: string[]): Promise<void> {
-    const step = this.steps.then(() => this.carry(at, dropped));
+    return this.inTurn(() => this.carry(at, dropped));
+  }
+
+  /** What drags something else over the page: files that are over it leave it, and come anew. */
+  apart(work: () => Promise<void>): Promise<void> {
+    return this.inTurn(async () => {
+      await this.carry(undefined);
+      await work();
+    });
+  }
+
+  private inTurn(work: () => Promise<void>): Promise<void> {
+    const step = this.steps.then(work);
     this.steps = step.catch(() => undefined);
     return step;
   }
 
   private async carry(at: PagePoint | undefined, dropped?: string[]): Promise<void> {
     if (!at && !this.carried) return;
-    const data = { items: [], files: dropped ?? FILES_TO_COME, dragOperationsMask: COPY };
-    const step = (type: string): Promise<unknown> => this.page.send("Input.dispatchDragEvent", { type, ...at ?? OUTSIDE, data });
+    const step = (type: string): Promise<unknown> => dragFiles((method, params) => this.page.send(method, params), type, at ?? OUTSIDE, dropped ?? FILES_TO_COME);
     if (!this.carried) await step("dragEnter");
     this.carried = at !== undefined && !dropped;
     await step("dragOver");

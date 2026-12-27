@@ -57,6 +57,11 @@ export class PageInputQueue {
     });
   }
 
+  /** This takes its turn among what she does, and no longer than any of it. */
+  among(work: () => Promise<unknown>): void {
+    void this.hold(() => within(STEP_WAIT_MS, work()));
+  }
+
   private async run(): Promise<void> {
     this.running = true;
     for (let step = this.steps.shift(); step; step = this.steps.shift()) {

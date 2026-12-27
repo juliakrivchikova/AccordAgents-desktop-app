@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ChangeEvent, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type ChangeEvent, type CSSProperties, type KeyboardEvent } from "react";
 
 import { optionGroups } from "./machine-page-input";
 import type { ShownPicker } from "./use-machine-page";
@@ -28,6 +28,7 @@ export const PagePickerField = ({ picker, onPick, onClose }: PagePickerFieldProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picker.id]);
 
+  const listId = useId();
   const { kind, drawn, scale } = picker;
   const style: CSSProperties = { left: drawn.x, top: drawn.y, width: drawn.width, height: drawn.height, fontSize: picker.fontSize * scale, direction: picker.rtl ? "rtl" : "ltr" };
   const common = {
@@ -47,8 +48,13 @@ export const PagePickerField = ({ picker, onPick, onClose }: PagePickerFieldProp
       onClose(event.nativeEvent);
     }
   };
-  if (kind !== "select") return <input key={picker.id} type={kind} defaultValue={picker.value} min={picker.min} max={picker.max} step={picker.step} {...common} />;
   const options = picker.options ?? [];
+  if (kind !== "select") return (
+    <>
+      <datalist id={listId}>{options.map(({ text, label }, at) => <option key={at} value={text} label={label} />)}</datalist>
+      <input key={picker.id} type={kind} list={picker.options && listId} defaultValue={picker.value} min={picker.min} max={picker.max} step={picker.step} {...common} />
+    </>
+  );
   return (
     <select key={picker.id} defaultValue={options.findIndex(({ selected }) => selected)} {...common}>
       {optionGroups(options).map(({ label, options: group }, at) => {
