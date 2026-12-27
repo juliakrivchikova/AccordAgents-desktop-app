@@ -94,9 +94,11 @@ export type PageViewAsk =
   | { type: "drag"; at?: PagePoint }
   /** She let them go there: they come with this number, which is below zero. */
   | { type: "drop"; id: number; at: PagePoint }
-  /** A piece of a file she chose: the bytes. */
+  /** She pasted files: they come as dropped ones do. `text`: what her clipboard has beside them. */
+  | { type: "paste-files"; id: number; text?: string }
+  /** A piece of a file of what she gave: the bytes. `name`: also where it is in a folder of hers, `Trip/one.jpg`; a folder itself ends with a `/`. */
   | { type: "file"; id: number; index: number; name: string }
-  /** That was all of them; none: she chose nothing. */
+  /** That was all she gave: so many files and folders; none: she chose nothing. */
   | { type: "files"; id: number; count: number }
   | { type: "sign-in"; id: number; name?: string; password?: string }
   /** The picture she right-clicked last. */
@@ -112,9 +114,12 @@ export type PageViewNews =
   | { type: "dialog"; id: number; kind: "alert" | "confirm"; message: string }
   /** The page went on without her answer. */
   | { type: "dialog-over" }
-  | { type: "files"; id: number; multiple: boolean }
+  /** The page wants files, of these kinds (as its field says them), or a folder. */
+  | { type: "files"; id: number; multiple: boolean; folder: boolean; accept?: string }
   /** So many pieces of her files are there: more may come. */
   | { type: "kept"; id: number; pieces: number }
+  /** The page has them, or why not: the machine could not store them, or the page is no longer the one she gave them to. */
+  | { type: "given"; id: number; failed?: "machine" | "page" }
   /** Without a site: no longer asked. */
   | { type: "sign-in"; id: number; site?: string }
   /** The page or she copied: a picture is in the bytes. */
@@ -126,8 +131,8 @@ export type MachinePageEvent =
   | (Extract<PageViewNews, { type: "frame" }> & { tabId: string; drawnWidth: number; drawnHeight: number; data: Uint8Array })
   /** None comes for now: the last one stays. */
   | { type: "waiting"; tabId: string }
-  /** Files she chose are on their way to the page. `lost`: they did not arrive, the connection broke. */
-  | { type: "sending"; tabId: string; active: boolean; lost?: boolean }
+  /** Files she gave are on their way to the page, or why some did not arrive. */
+  | { type: "sending"; tabId: string; active: boolean; failed?: "connection" | "reading" | "some" | "machine" | "page" }
   | { type: "cursor"; tabId: string; cursor: string }
   | { type: "picker"; tabId: string; picker: PagePicker }
   | { type: "sign-in"; tabId: string; id: number; site?: string };
@@ -137,7 +142,7 @@ export type MachinePageAsk =
   | Extract<PageViewAsk, { type: "seen" | "input" | "picked" | "sign-in" | "drag" }>
   /** With the files she dropped. */
   | { type: "drop"; at: PagePoint }
-  /** What her clipboard has. */
-  | { type: "paste" }
+  /** What her clipboard has; with the files that are in it, and the text beside them. */
+  | { type: "paste"; text?: string }
   /** The video of this view could not be shown. */
   | { type: "no-video"; view: number };

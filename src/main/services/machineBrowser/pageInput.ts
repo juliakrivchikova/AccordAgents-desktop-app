@@ -15,7 +15,7 @@ const EDIT_KEYS: Record<PageEditCommand, { key: string; code: string; keyCode: n
   paste: { key: "v", code: "KeyV", keyCode: 86 }, selectAll: { key: "a", code: "KeyA", keyCode: 65 }
 };
 
-type Step = { input: PageInput; image?: Buffer };
+type Step = { input: PageInput; image?: Buffer } | { work(): Promise<unknown> };
 
 /** Whether it was done, and in time. */
 async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
@@ -31,11 +31,16 @@ async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
 export class PageInputQueue {
   private readonly steps: Step[] = [];
   private running = false;
+  /** Something that takes long is on its way to the page. */
+  private held = false;
 
   constructor(private readonly tab: ChromeTab, private readonly workshop: Workshop) {}
 
   add(input: PageInput, bytes: Uint8Array): void {
-    const before = this.steps.at(-1)?.input;
+    // Scrolling goes on meanwhile.
+    if (this.held && input.type === "wheel") return void this.play(input).catch(() => undefined);
+    const last = this.steps.at(-1);
+    const before = last && "input" in last ? last.input : undefined;
     // Several moves, or turns of the wheel, that wait are one.
     if (before?.type === "wheel" && input.type === "wheel" && before.modifiers === input.modifiers) {
       this.steps[this.steps.length - 1] = { input: { ...input, dx: before.dx + input.dx, dy: before.dy + input.dy } };
@@ -44,9 +49,23 @@ export class PageInputQueue {
     if (!this.running) void this.run();
   }
 
+  /** What she does next waits for this. */
+  hold<T>(work: () => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      this.steps.push({ work: () => work().then(resolve, reject) });
+      if (!this.running) void this.run();
+    });
+  }
+
   private async run(): Promise<void> {
     this.running = true;
     for (let step = this.steps.shift(); step; step = this.steps.shift()) {
+      if ("work" in step) {
+        this.held = true;
+        await step.work();
+        this.held = false;
+        continue;
+      }
       const { input, image } = step;
       if (input.type === "paste" && !await within(CLIPBOARD_WAIT_MS, this.workshop.putOnClipboard({ text: input.text, html: input.html, ...(image ? { image } : {}) }))) continue;
       await within(STEP_WAIT_MS, this.play(input));

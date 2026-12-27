@@ -1,7 +1,7 @@
 import type { BrowserWindow } from "electron";
 import type { MachinePageAsk, MachinePageEvent, PageInput, PageMenu, PageViewAsk, PageViewNews } from "../../../shared/pageView";
 import type { ViewRoom, ViewRoomOptions } from "../viewRoom";
-import { PageFiles } from "./machinePageFiles";
+import { NotGiven, PageFiles, withoutFolders } from "./machinePageFiles";
 import { askPageDialog, choosePageFiles, readPageClipboard, writePageClipboard } from "./machinePageWindows";
 import type { MachineTab } from "./machineTabs";
 import { showPageMenu } from "./pageMenu";
@@ -66,8 +66,9 @@ export class MachinePage {
   /** What the page opened on this computer ends with it. */
   private windows = new AbortController();
   private dialog?: AbortController;
-  private files?: PageFiles;
-  private lastDrop = 0;
+  /** On their way. */
+  private readonly files = new Map<number, PageFiles>();
+  private lastOffer = 0;
   /** In the order she did it: a paste is read first. */
   private inputs: Promise<void> = Promise.resolve();
 
@@ -100,15 +101,18 @@ export class MachinePage {
     if (this.place?.tab.id !== tabId) return;
     switch (ask.type) {
       case "input": return this.input(() => Promise.resolve({ input: ask.input }));
-      case "paste": return this.input(async () => {
-        const { image, ...content } = await readPageClipboard();
-        return { input: { type: "paste", ...content }, image };
-      });
-      case "drop": {
-        const id = this.lastDrop -= 1;
-        this.send({ type: "drop", id, at: ask.at });
-        return void this.give(id, paths, this.windows.signal).catch(this.notShown);
+      case "paste": {
+        const { view } = this;
+        return this.input(async () => {
+          const files = await withoutFolders(paths);
+          // Another page may be shown by now.
+          if (view !== this.view) return;
+          if (files.length > 0) return this.offer(files, (id) => ({ type: "paste-files", id, text: ask.text }));
+          const { image, ...content } = await readPageClipboard();
+          return { input: { type: "paste", ...content }, image };
+        });
       }
+      case "drop": return this.offer(paths, (id) => ({ type: "drop", id, at: ask.at }));
       case "no-video":
         // The others of a view that is over were on their way.
         if (ask.view !== this.view) return;
@@ -183,11 +187,11 @@ export class MachinePage {
     this.seat?.room?.send(ask, bytes);
   }
 
-  private input(read: () => Promise<{ input: PageInput; image?: Uint8Array }>): void {
+  private input(read: () => Promise<{ input: PageInput; image?: Uint8Array } | void>): void {
     const { view } = this;
     this.usedAt = Date.now();
-    this.inputs = this.inputs.then(read).then(({ input, image }) => {
-      if (view === this.view) this.send({ type: "input", input }, image);
+    this.inputs = this.inputs.then(() => view === this.view ? read() : undefined).then((done) => {
+      if (done && view === this.view) this.send({ type: "input", input: done.input }, done.image);
     }).catch((error: Error) => this.deps.log("browser.machine-page-input", { message: error.message }));
   }
 
@@ -213,7 +217,8 @@ export class MachinePage {
       case "dialog": return void this.askDialog(news).catch(this.notShown);
       case "dialog-over": return this.dialog?.abort();
       case "files": return this.herDoing() ? void this.askFiles(news).catch(this.notShown) : undefined;
-      case "kept": return this.files?.id === news.id ? this.files.arrived(news.pieces) : undefined;
+      case "kept": return this.files.get(news.id)?.arrived(news.pieces);
+      case "given": return this.files.get(news.id)?.ended(news);
       case "copied":
         if (this.herDoing()) void writePageClipboard({ text: news.text, html: news.html, image: Buffer.from(bytes) }).catch(this.notShown);
     }
@@ -237,7 +242,8 @@ export class MachinePage {
       goBack: () => this.deps.command(place, "back"),
       goForward: () => this.deps.command(place, "forward"),
       reload: () => this.deps.command(place, "reload"),
-      edit: (item) => this.take(place.tab.id, item === "paste" ? { type: "paste" } : { type: "input", input: { type: "edit", command: item } })
+      // The window has the clipboard's files: its field for the page's keyboard takes the paste.
+      edit: (item) => item === "paste" ? this.deps.window()?.webContents.paste() : this.take(place.tab.id, { type: "input", input: { type: "edit", command: item } })
     });
   }
 
@@ -248,23 +254,40 @@ export class MachinePage {
     if (!over.signal.aborted) this.send({ type: "dialog", id, accept });
   }
 
-  private async askFiles({ id, multiple }: Extract<PageViewNews, { type: "files" }>): Promise<void> {
+  private async askFiles({ id, ...wanted }: Extract<PageViewNews, { type: "files" }>): Promise<void> {
     const { signal } = this.windows;
-    await this.give(id, await choosePageFiles(this.deps.window(), multiple), signal);
+    const chosen = await choosePageFiles(this.deps.window(), wanted);
+    // Finder has some folders as files (.rtfd, .app): a page cannot read them.
+    const files = wanted.folder ? chosen : await withoutFolders(chosen);
+    if (files.length < chosen.length && this.place) this.deps.emit({ type: "sending", tabId: this.place.tab.id, active: this.files.size > 0, failed: files.length > 0 ? "some" : "reading" });
+    await this.give(id, files, signal);
+  }
+
+  /** Files the page did not ask for. */
+  private offer(paths: readonly string[], ask: (id: number) => PageViewAsk): void {
+    const id = this.lastOffer -= 1;
+    this.send(ask(id));
+    void this.give(id, paths, this.windows.signal).catch(this.notShown);
   }
 
   private async give(id: number, paths: readonly string[], over: AbortSignal): Promise<void> {
     const tabId = this.place?.tab.id;
     if (!tabId) return;
-    const sending = (active: boolean, lost = false): void => { if (paths.length) this.deps.emit({ type: "sending", tabId, active, lost }); };
+    const files: PageFiles = new PageFiles((ask, bytes) => this.send(ask, bytes), over, id);
+    const tell = (failed?: Extract<MachinePageEvent, { type: "sending" }>["failed"]): void => {
+      if (paths.length > 0) this.deps.emit({ type: "sending", tabId, active: this.files.size > 0, failed });
+    };
+    this.files.set(id, files);
+    tell();
     try {
-      over.throwIfAborted();
-      const files = this.files = new PageFiles(id, (ask, bytes) => this.send(ask, bytes), over);
-      sending(true);
-      await files.give(paths);
-      sending(false);
+      const whole = await files.give(paths);
+      this.files.delete(id);
+      tell(whole ? undefined : "some");
     } catch (error) {
-      sending(false, error === LINK_LOST);
+      this.files.delete(id);
+      tell(over.aborted ? over.reason === LINK_LOST ? "connection" : undefined : error instanceof NotGiven ? error.failed : "reading");
+      // The page no longer waits for them.
+      if (!over.aborted) this.send({ type: "files", id, count: 0 });
       throw error;
     }
   }
@@ -272,7 +295,7 @@ export class MachinePage {
   private closeWindows(reason?: Error): void {
     this.windows.abort(reason);
     this.windows = new AbortController();
+    this.files.clear();
     this.dialog?.abort();
-    this.files = undefined;
   }
 }

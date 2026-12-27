@@ -10,6 +10,13 @@ import { isBrowserChord, panelActionOf } from "./panel-shortcut";
 /** What an input method has not finished yet, by its keys. */
 const COMPOSING_KEY_CODE = 229;
 const WHEEL_LINE = 16;
+const NOT_SENT = {
+  connection: "The files did not reach the page: the connection to the machine was lost",
+  reading: "The files did not reach the page: they could not be read",
+  some: "Some files of the folder did not reach the page: they could not be read",
+  machine: "The files did not reach the page: the machine could not store them",
+  page: "The files did not reach the page: it has changed"
+};
 
 export interface ShownPicker extends PagePicker {
   drawn: PageRect;
@@ -62,7 +69,7 @@ export function useMachinePage(tabId: string, keysRef: RefObject<HTMLTextAreaEle
           setPicker(undefined);
           return setWaiting(true);
         case "sending":
-          if (event.lost) toast.error("The files did not reach the page: the connection to the machine was lost");
+          if (event.failed) toast.error(NOT_SENT[event.failed]);
           return setSending(event.active);
         case "cursor": canvas.style.cursor = event.cursor; return;
         case "sign-in": return setSignIn(event.site === undefined ? undefined : { id: event.id, site: event.site });
@@ -192,7 +199,7 @@ function hearMouse(canvas: HTMLCanvasElement, { page, send, pressed }: MouseHear
 }
 
 /** The keyboard while it is the page's. The browser's own shortcuts go on to the panel. */
-function hearKeys(field: HTMLTextAreaElement, send: (ask: MachinePageAsk) => void): () => void {
+function hearKeys(field: HTMLTextAreaElement, send: (ask: MachinePageAsk, files?: File[]) => void): () => void {
   const mac = isMacPlatform();
   const held = new Map<string, KeyboardEvent>();
   const composes = (event: KeyboardEvent): boolean => event.isComposing || event.keyCode === COMPOSING_KEY_CODE;
@@ -208,9 +215,11 @@ function hearKeys(field: HTMLTextAreaElement, send: (ask: MachinePageAsk) => voi
       event.stopPropagation();
       if (event.key === "Dead") return;
       const command = editCommandOf(event, mac);
+      // The browser's own paste has the files of the clipboard.
+      if (command === "paste") return;
       if (command) {
         event.preventDefault();
-        return send(command === "paste" ? { type: "paste" } : { type: "input", input: { type: "edit", command } });
+        return send({ type: "input", input: { type: "edit", command } });
       }
       const input = keyInput(event, true, mac);
       send({ type: "input", input });
@@ -231,10 +240,10 @@ function hearKeys(field: HTMLTextAreaElement, send: (ask: MachinePageAsk) => voi
     compositionend: ({ data }) => text(data),
     // The emoji picker and dictation have no keys.
     input: (event) => { if (!(event as InputEvent).isComposing) text(field.value); },
-    // From the Edit menu.
     paste: (event) => {
       event.preventDefault();
-      send({ type: "paste" });
+      const files = [...event.clipboardData?.files ?? []];
+      send({ type: "paste", ...(files.length > 0 ? { text: event.clipboardData!.getData("text/plain") } : {}) }, files);
     },
     copy: (event) => {
       event.preventDefault();

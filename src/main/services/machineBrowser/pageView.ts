@@ -1,11 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, rm } from "node:fs/promises";
-import path from "node:path";
 import { CLIPBOARD_BYTES_MAX, type PageViewAsk, type PageViewNews } from "../../../shared/pageView";
 import type { ChromeTab } from "./chromeTab";
 import type { GuardTold } from "./pageGuard";
 import { PageInputQueue } from "./pageInput";
 import { PagePicture } from "./pagePicture";
+import { PageUploads } from "./pageUploads";
 import type { Workshop } from "./workshop";
 
 /** What a page does within this of her input is her doing. */
@@ -45,17 +43,6 @@ interface Asked {
   signIn?: true;
 }
 
-/** Files on their way to a page that wants them. */
-interface Upload {
-  id: number;
-  tab: ChromeTab;
-  /** None: she gave none, or they did not come whole. */
-  give(paths: string[]): Promise<void>;
-  /** Where each is, in her order. */
-  paths: Promise<string[]>;
-  pieces: number;
-}
-
 /** The User at a page of this machine: she gets its live picture, and what
  *  she does there goes to it. One page at a time, the one in her panel. */
 export class PageView {
@@ -69,13 +56,11 @@ export class PageView {
   private pressed = { x: 0, y: 0 };
   /** Of the picture she right-clicked last. */
   private imageUrl?: string;
-  private upload?: Upload;
-  /** Kept for a page until its tab closes: it reads them as it sends them. */
-  private readonly uploads = new Map<ChromeTab, string[]>();
+  private readonly uploads: PageUploads;
   private signInAsked?: string;
 
   constructor(private readonly deps: PageViewDependencies) {
-    void rm(deps.uploadsDir, { recursive: true, force: true }).catch(() => undefined);
+    this.uploads = new PageUploads({ dir: deps.uploadsDir, send: deps.send, log: deps.log });
   }
 
   take(ask: PageViewAsk, bytes: Uint8Array): void {
@@ -96,9 +81,11 @@ export class PageView {
       // A time and a color are chosen in several steps.
       case "picked": if (ask.id === this.asked?.id) void this.asked.pick?.(ask.value).catch(() => undefined); return;
       case "drag": void this.look?.tab.dragFiles(ask.at).catch(() => undefined); return;
-      case "drop": return this.awaitDropped(ask);
-      case "file": return this.keepFile(ask, bytes);
-      case "files": void this.giveFiles(ask.id, ask.count); return;
+      // The page has them over itself until they are all here.
+      case "drop": return this.takeDropped(ask);
+      case "paste-files": return this.takePasted(ask);
+      case "file": return this.uploads.keep(ask, bytes);
+      case "files": void this.uploads.all(ask.id, ask.count); return;
       case "sign-in":
         if (this.answered(ask.id)?.signIn && ask.name !== undefined) this.look?.tab.signIn(ask.name, ask.password ?? "");
         return;
@@ -108,22 +95,14 @@ export class PageView {
 
   /** Nobody looks any more. */
   left(): void {
-    const { look } = this;
-    this.look = undefined;
-    this.awaited = undefined;
-    this.asked = undefined;
-    this.upload = undefined;
-    this.signInAsked = undefined;
-    look?.end();
+    this.uploads.left();
+    this.endLook();
   }
 
   /** A tab may have another page, or be closed. */
   tabChanged(conversationId: string, tab: ChromeTab): void {
     const closed = this.deps.tab(conversationId, tab.id) !== tab;
-    if (closed) {
-      for (const folder of this.uploads.get(tab) ?? []) void rm(folder, { recursive: true, force: true }).catch(() => undefined);
-      this.uploads.delete(tab);
-    }
+    if (closed) this.uploads.closed(tab);
     if (!closed && this.awaited?.tabId === tab.id) return this.watch(this.awaited);
     if (this.look?.tab !== tab) return;
     if (closed) return this.left();
@@ -146,8 +125,8 @@ export class PageView {
         return this.deps.send({ type: "picker", picker: { ...picker, place, id: this.ask({ pick }) } });
       }
       case "files":
-        this.upload = { id: ++this.lastId, tab, give: told.give, paths: Promise.resolve([]), pieces: 0 };
-        return this.deps.send({ type: "files", multiple: told.multiple, id: this.upload.id });
+        this.uploads.await(++this.lastId, tab, told.give);
+        return this.deps.send({ type: "files", multiple: told.multiple, folder: told.folder, accept: told.accept, id: this.lastId });
     }
   }
 
@@ -175,8 +154,11 @@ export class PageView {
       tab.show(size);
       return this.look.picture.follow();
     }
-    this.left();
     const { workshop, log } = this.deps;
+    // The same page with another picture: what she gave it and does on it goes on.
+    const input = this.look?.tab === tab ? this.look.input : undefined;
+    if (input) this.endLook();
+    else this.left();
     tab.show(size);
     tab.start();
     const release = workshop.hold();
@@ -186,7 +168,7 @@ export class PageView {
     });
     const picture = new PagePicture({ tab, bench: workshop.bench(), view, video, log, send: (news, bytes) => this.deps.send(news, bytes) });
     this.look = {
-      view, conversationId, tab, picture, input: new PageInputQueue(tab, workshop),
+      view, conversationId, tab, picture, input: input ?? new PageInputQueue(tab, workshop),
       end: () => {
         stopHearing();
         picture.stop();
@@ -199,6 +181,15 @@ export class PageView {
     if (tab.livePage()) workshop.listen();
     if (tab.dialog) this.askDialog(tab);
     this.askSignIn(tab);
+  }
+
+  private endLook(): void {
+    const { look } = this;
+    this.look = undefined;
+    this.awaited = undefined;
+    this.asked = undefined;
+    this.signInAsked = undefined;
+    look?.end();
   }
 
   private herDoing(): boolean {
@@ -235,45 +226,50 @@ export class PageView {
     this.deps.send({ type: "sign-in", id: site ? this.ask({ signIn: true }) : 0, site });
   }
 
-  // --- files she gives the page ------------------------------------------------
-
-  /** The page has them over itself until they are all here. */
-  private awaitDropped({ id, at }: Extract<PageViewAsk, { type: "drop" }>): void {
-    const { look } = this;
-    if (!look) return;
+  /** Files the page did not ask for. */
+  private takeFiles(id: number, give: (files: string[]) => Promise<boolean>): void {
+    if (!this.look) return;
     this.usedAt = Date.now();
     this.deps.noteUse();
-    this.upload = { id, tab: look.tab, give: (files) => look.tab.dragFiles(files.length ? at : undefined, files), paths: Promise.resolve([]), pieces: 0 };
+    this.uploads.await(id, this.look.tab, give);
   }
 
-  private keepFile({ id, index, name }: Extract<PageViewAsk, { type: "file" }>, bytes: Uint8Array): void {
-    const { upload } = this;
-    if (upload?.id !== id) return;
-    upload.paths = upload.paths.then(async (paths) => {
-      let file = paths[index];
-      if (!file) {
-        const folder = path.join(this.deps.uploadsDir, randomUUID());
-        this.uploads.set(upload.tab, [...this.uploads.get(upload.tab) ?? [], folder]);
-        await mkdir(folder, { recursive: true });
-        file = paths[index] = path.join(folder, path.basename(name) || "file");
-      }
-      await appendFile(file, bytes);
-      this.deps.send({ type: "kept", id, pieces: ++upload.pieces });
-      return paths;
+  private takeDropped({ id, at }: Extract<PageViewAsk, { type: "drop" }>): void {
+    const tab = this.look?.tab;
+    const document = tab?.documentId();
+    document?.catch(() => undefined);
+    this.takeFiles(id, async (files) => {
+      // Another page that came meanwhile gets none of them.
+      const given = files.length > 0 && await document === await tab?.documentId();
+      await tab?.dragFiles(given ? at : undefined, given ? files : []);
+      return given;
     });
-    upload.paths.catch(() => undefined);
   }
 
-  private async giveFiles(id: number, count: number): Promise<void> {
-    const { upload } = this;
-    if (upload?.id !== id) return;
-    this.upload = undefined;
-    try {
-      const paths = await upload.paths;
-      await upload.give(paths.length === count ? paths : []);
-    } catch (error) {
-      this.deps.log("machine-browser.files-not-given", { message: (error as Error).message });
-    }
+  /** What she does next waits for them, or a message would go without its file.
+   *  They go where the keyboard was when she pasted them. */
+  private takePasted({ id, text }: Extract<PageViewAsk, { type: "paste-files" }>): void {
+    const { look } = this;
+    if (!look) return;
+    let came!: (files: string[]) => void;
+    const files = new Promise<string[]>((resolve) => { came = resolve; });
+    // The page she pasted them into is gone: nothing waits for them.
+    const stop = look.tab.onCdp((method, params) => { if (method === "Page.frameNavigated" && !params.frame.parentId) came([]); });
+    const pasted = look.input.hold(async () => {
+      try {
+        const paste = await look.tab.pasteHere();
+        const paths = await files;
+        if (paths.length > 0) await paste(paths, text);
+        return paths.length > 0;
+      } finally {
+        stop();
+      }
+    });
+    pasted.catch(() => undefined);
+    this.takeFiles(id, (paths) => {
+      came(paths);
+      return pasted;
+    });
   }
 
   private async copyImage(): Promise<void> {

@@ -1,5 +1,6 @@
 import { clipboard, ClipboardItem, dialog, nativeImage, screen, type BrowserWindow } from "electron";
-import { CLIPBOARD_BYTES_MAX } from "../../../shared/pageView";
+import { acceptedExtensions } from "../../../shared/chatAttachments";
+import { CLIPBOARD_BYTES_MAX, type PageViewNews } from "../../../shared/pageView";
 
 /** What a page of a machine opens outside its picture, and the clipboard:
  *  this computer's own, as for a page that is here. */
@@ -26,9 +27,18 @@ export async function askPageDialog(window: BrowserWindow | undefined, kind: "al
   return response === 0;
 }
 
-/** The files she chose; none when she did not. */
-export async function choosePageFiles(window: BrowserWindow | undefined, multiple: boolean): Promise<string[]> {
-  const options = { properties: ["openFile" as const, ...(multiple ? ["multiSelections" as const] : [])] };
+type WantedFiles = Omit<Extract<PageViewNews, { type: "files" }>, "type" | "id">;
+
+/** As Electron names them for a page that is here. */
+const KIND_NAMES: Record<string, string> = { "image/*": "Image Files", "audio/*": "Audio Files", "video/*": "Video Files" };
+
+/** The files or the folder she chose; none when she did not. */
+export async function choosePageFiles(window: BrowserWindow | undefined, { multiple, folder, accept = "" }: WantedFiles): Promise<string[]> {
+  const extensions = folder ? [] : acceptedExtensions(accept);
+  const options = {
+    properties: folder ? ["openDirectory" as const] : ["openFile" as const, ...(multiple ? ["multiSelections" as const] : [])],
+    ...(extensions.length > 0 ? { filters: [{ name: KIND_NAMES[accept.trim()] ?? "Custom Files", extensions }, { name: "All Files", extensions: ["*"] }] } : {})
+  };
   const { filePaths } = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options));
   return filePaths;
 }

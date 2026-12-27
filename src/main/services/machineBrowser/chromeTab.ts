@@ -72,6 +72,7 @@ export class ChromeTab implements PageTab {
   /** The same, once it is there. */
   private live?: ChromePage;
   private drag?: PageDrag;
+  private guard?: PageGuard;
   /** The page that is there; before the tab starts, the one it will open.
    *  With the sign-in in its address, which nothing outside the tab is given. */
   private url: string;
@@ -283,6 +284,17 @@ export class ChromeTab implements PageTab {
     await this.drag?.files(at, dropped);
   }
 
+  /** Names the document it shows: another page is another. */
+  async documentId(): Promise<string> {
+    return (await this.send("Page.getFrameTree")).frameTree.frame.loaderId;
+  }
+
+  /** Pastes files where the keyboard is now. */
+  async pasteHere(): Promise<(files: string[], text?: string) => Promise<void>> {
+    await this.started_();
+    return this.guard!.pasteHere();
+  }
+
   onCdp(listener: (method: string, params: any) => void): () => void {
     this.cdpListeners.add(listener);
     return () => this.cdpListeners.delete(listener);
@@ -409,7 +421,7 @@ export class ChromeTab implements PageTab {
     this.live = page;
     this.records.ownFrame(page.id);
     const drag = this.drag = new PageDrag(page);
-    const guard = new PageGuard(page, (told) => { if (this.live === page) this.options.onTold(told); });
+    const guard = this.guard = new PageGuard(page, (told) => { if (this.live === page) this.options.onTold(told); });
     page.onEvent((event) => {
       if (this.live !== page) return;
       drag.take(event);

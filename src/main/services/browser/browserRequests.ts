@@ -124,7 +124,7 @@ export function readMachinePageAsk(value: unknown): MachinePageAsk {
     }
     case "drag": return { type: "drag", ...(ask.at === undefined ? {} : { at: readPoint(ask.at) }) };
     case "drop": return { type: "drop", at: readPoint(ask.at) };
-    case "paste": return { type: "paste" };
+    case "paste": return { type: "paste", ...(ask.text === undefined ? {} : { text: String(ask.text) }) };
     case "no-video": return { type: "no-video", view: finite(ask.view, "view") };
     default: throw new Error("\"type\" is not what a page is asked.");
   }

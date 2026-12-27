@@ -15,7 +15,7 @@ export type GuardTold =
   | { type: "menu"; menu: Omit<PageMenu, "image"> & { image?: string } }
   | { type: "cursor"; cursor: string }
   /** The page wants a file. */
-  | { type: "files"; multiple: boolean; give(paths: string[]): Promise<void> };
+  | { type: "files"; multiple: boolean; folder: boolean; accept?: string; give(paths: string[]): Promise<void> };
 
 /** Runs in every frame. A list, a calendar and a palette would open in a
  *  window of the machine nobody sees, as would the menu of a right click:
@@ -149,8 +149,26 @@ export function framesOf({ frame, childFrames = [] }: FrameTree): PageFrame[] {
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
 
+/** What the keyboard is in, of a frame's own; another frame may have it in turn. */
+const FOCUSED = `(() => {
+  let field = document.activeElement;
+  while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+  return field ?? document.documentElement;
+})()`;
+const FILE_FIELD = `Object.assign(document.createElement("input"), { type: "file", multiple: true })`;
+/** Whether the page left the rest to the browser, and she is still there. */
+const PASTE = `function (files, text) {
+  const clipboardData = new DataTransfer();
+  for (const file of files.files) clipboardData.items.add(file);
+  if (text) clipboardData.setData("text/plain", text);
+  return this.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true, composed: true })) && this.getRootNode().activeElement === this;
+}`;
+
 /** The guard of a page and of every frame in it. */
 export class PageGuard {
+  /** The frames with a session of their own, by it. */
+  private readonly frames = new Map<string, { frameId: string; send: Send }>();
+
   constructor(private readonly page: ChromePage, private readonly told: (told: GuardTold) => void) {}
 
   async setUp(): Promise<void> {
@@ -162,6 +180,30 @@ export class PageGuard {
   /** An event of the page's session. */
   take(event: ChromeEvent): void {
     this.hear(event, (method, params) => this.page.send(method, params));
+  }
+
+  /** Pastes files of this machine where the keyboard is now. Chrome's clipboard
+   *  takes none from outside: the page is told of them as of any other paste. */
+  async pasteHere(): Promise<(files: string[], text?: string) => Promise<void>> {
+    let send: Send = (method, params) => this.page.send(method, params);
+    for (let frameId = this.page.id; ;) {
+      const { executionContextId: contextId } = await send("Page.createIsolatedWorld", { frameId, worldName: WORLD });
+      const there = send;
+      const evaluate = async (expression: string): Promise<string> => (await there("Runtime.evaluate", { expression, contextId })).result.objectId;
+      const focused = await evaluate(FOCUSED);
+      const inner: string | undefined = (await there("DOM.describeNode", { objectId: focused })).node.frameId;
+      if (inner && inner !== frameId) {
+        frameId = inner;
+        send = [...this.frames.values()].find((frame) => frame.frameId === inner)?.send ?? send;
+        continue;
+      }
+      return async (files, text) => {
+        const field = await evaluate(FILE_FIELD);
+        await there("DOM.setFileInputFiles", { files, objectId: field });
+        const { result } = await there("Runtime.callFunctionOn", { functionDeclaration: PASTE, objectId: focused, arguments: [{ objectId: field }, { value: text }], returnByValue: true, userGesture: true });
+        if (result.value && text) await this.page.send("Input.insertText", { text });
+      };
+    }
   }
 
   private guard(send: Send): Promise<unknown> {
@@ -194,7 +236,10 @@ export class PageGuard {
     if (method === "Target.attachedToTarget") {
       // A frame of another site.
       const frame: Send = this.page.frame(params.sessionId, (event) => this.hear(event, frame));
+      this.frames.set(params.sessionId, { frameId: params.targetInfo.targetId, send: frame });
       void this.guard(frame).catch(() => undefined).then(() => frame("Runtime.runIfWaitingForDebugger")).then(() => this.listenToAll(frame)).catch(() => undefined);
+    } else if (method === "Target.detachedFromTarget") {
+      this.frames.delete(params.sessionId);
     } else if (method === "Page.frameNavigated" || method === "Page.frameAttached") {
       void this.listenTo(params.frameId ?? params.frame.id, send).catch(() => undefined);
     } else if (method === "Page.documentOpened") {
@@ -208,10 +253,14 @@ export class PageGuard {
         }
       } as GuardTold);
     } else if (method === "Page.fileChooserOpened" && params.backendNodeId !== undefined) {
-      this.told({
-        type: "files", multiple: params.mode === "selectMultiple",
-        give: async (files) => { if (files.length) await send("DOM.setFileInputFiles", { files, backendNodeId: params.backendNodeId }); }
-      });
+      const { backendNodeId } = params;
+      void send("DOM.describeNode", { backendNodeId }).then(({ node: { attributes = [] } }) => {
+        const valueOf = (name: string): string | undefined => attributes.find((_: string, at: number) => at % 2 === 1 && attributes[at - 1] === name);
+        this.told({
+          type: "files", multiple: params.mode === "selectMultiple", folder: valueOf("webkitdirectory") !== undefined, accept: valueOf("accept"),
+          give: async (files) => { if (files.length) await send("DOM.setFileInputFiles", { files, backendNodeId }); }
+        });
+      }).catch(() => undefined);
     }
   }
 }

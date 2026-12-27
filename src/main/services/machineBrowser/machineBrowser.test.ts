@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -95,8 +96,10 @@ class FakeChrome {
       case "Target.createTarget": result = { targetId: this.open(undefined, params.url) }; break;
       case "Target.closeTarget": this.close(params.targetId); break;
       case "Page.navigate": this.goes(page!, params.url); break;
-      case "Page.getFrameTree": result = { frameTree: { frame: { id: page, url: this.pages.get(page!) } } }; break;
+      case "Page.getFrameTree": result = { frameTree: { frame: { id: page, url: this.pages.get(page!), loaderId: this.pages.get(page!) } } }; break;
       case "Page.getNavigationHistory": result = { currentIndex: 0, entries: [{ id: 1, url: this.pages.get(page!), title: "" }] }; break;
+      case "DOM.describeNode": result = { node: {} }; break;
+      case "Runtime.callFunctionOn": result = { result: { value: true } }; break;
       case "Runtime.evaluate":
         // Nothing is copied, and its title and icon stay as they are.
         if (/^workshop\.changed|^\(\(told/.test(params.expression)) return;
@@ -142,9 +145,9 @@ async function machine(t: TestContext) {
     await browser.quit();
     await rm(dataDir, { recursive: true, force: true });
   });
-  const see = async (ask: PageViewAsk): Promise<void> => {
+  const see = async (ask: PageViewAsk, bytes = ""): Promise<void> => {
     await browser.ask({ type: "view" });
-    room.onMessage(ask, Buffer.alloc(0));
+    room.onMessage(ask, Buffer.from(bytes));
   };
   const tell = (command: MachineTabCommand, tabId = "a"): Promise<unknown> => browser.ask({ type: "tab", conversationId: CHAT, tabId, command });
   return {
@@ -285,4 +288,58 @@ test("a deleted chat's pages close, and its tabs are forgotten", async (t) => {
   assert.deepEqual(news.at(-1), { type: "chats", chats: [] });
   await browser.quit();
   assert.ok(!(await readFile(path.join(dataDir, "browser.json"), "utf8")).includes("a.example"));
+});
+
+test("what she gives a page stands on the machine as it was, and nowhere else; it goes with its tab", async (t) => {
+  const { browser, chrome, dataDir, seen, see, watch, open } = await machine(t);
+  await open("a", "https://a.example/");
+  await watch("a");
+  const give = (id: number, name: string, bytes = ""): Promise<void> => see({ type: "file", id, index: 0, name }, bytes);
+  await see({ type: "drop", id: -1, at: { x: 1, y: 2 } });
+  for (const name of ["Trip/", "Trip/empty/"]) await give(-1, name);
+  await give(-1, "Trip/days/1.txt", "one ");
+  // What she types after a paste waits for its file, which comes beside the folder.
+  await see({ type: "paste-files", id: -2, text: "note.txt" });
+  await see({ type: "input", input: { type: "text", text: "after" } });
+  await give(-2, "note.txt", "note");
+  // Her picture of the page begins again.
+  await watch("a", 2);
+  await give(-1, "Trip/days/1.txt", "two");
+  await give(-1, "Trip/../../../../out.txt", "out");
+  // Longer than Linux takes, in bytes.
+  await give(-1, `Trip/${"я".repeat(200)}.txt`, "long");
+  await see({ type: "files", id: -1, count: 1 });
+  const dropped = () => chrome().said.find(({ params }) => params.type === "drop")?.params.data.files as string[] | undefined;
+  await until(dropped);
+  const done = () => chrome().said.map(({ method, params }) => method === "Input.insertText" ? params.text : method === "DOM.setFileInputFiles" ? path.basename(params.files[0]) : undefined).filter(Boolean);
+  assert.deepEqual(done(), []);
+  await see({ type: "files", id: -2, count: 1 });
+  await until(() => done().includes("after"));
+  assert.deepEqual(done(), ["note.txt", "note.txt", "after"]);
+
+  const [trip] = dropped()!;
+  assert.equal(await readFile(path.join(trip!, "days/1.txt"), "utf8"), "one two");
+  assert.deepEqual((await readdir(trip!)).sort(), ["days", "empty", "out.txt", `${"я".repeat(125)}.txt`]);
+  assert.ok(trip!.startsWith(dataDir));
+  await see({ type: "drop", id: -4, at: { x: 1, y: 2 } });
+  await give(-4, "private.txt", "x");
+  chrome().goes([...chrome().pages.keys()][0]!, "https://b.example/");
+  await see({ type: "files", id: -4, count: 1 });
+  const given = () => seen.filter((news) => news.type === "given").map(({ id, failed }) => [id, failed]);
+  await until(() => given().length === 3);
+  assert.deepEqual(given(), [[-1, undefined], [-2, undefined], [-4, "page"]]);
+  // She pastes a file and opens another page before it is here: the page takes her keys again.
+  await see({ type: "paste-files", id: -5, text: "late.txt" });
+  await until(() => chrome().said.filter(({ method }) => method === "DOM.describeNode").length === 2);
+  chrome().goes([...chrome().pages.keys()][0]!, "https://a.example/");
+  await see({ type: "input", input: { type: "text", text: "again" } });
+  await until(() => done().includes("again"));
+  await see({ type: "drop", id: -3, at: { x: 1, y: 2 } });
+  for (let left = 20; left > 0; left -= 1) await give(-3, `Late/${left}.txt`, "x");
+  await until(() => seen.some((news) => news.type === "kept" && news.id === -3));
+  browser.forgetChat(CHAT);
+  await until(() => !existsSync(trip!));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(await readdir(path.dirname(path.dirname(trip!))), []);
+  assert.ok(!JSON.stringify(chrome().said).includes("private.txt"));
 });
