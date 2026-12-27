@@ -50,6 +50,7 @@ export async function harness(t: test.TestContext, extra: Partial<ScriptServiceO
     hostId: "desktop",
     hostLabel: "This Mac",
     hostPhrase: "this Mac",
+    platform: "darwin",
     tokens: appMcp,
     chat,
     node: { command: process.execPath, env: {} },

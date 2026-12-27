@@ -83,6 +83,16 @@ export async function readStateFiles(root: string): Promise<Pick<ScriptPackage, 
   return await walk(root) ? { state } : { state: [], stateLeftOut: true };
 }
 
+/** The task's own files that keep their names on that system. Windows takes
+ *  `a:b` for a hidden part of `a`, drops a dot or a space at the end, and
+ *  names differing only in case are one file there, so neither fits. */
+export function stateFilesThatFit(state: StateFile[], platform: NodeJS.Platform): StateFile[] {
+  if (platform !== "win32") return state;
+  const sameName = new Map<string, number>();
+  for (const { path: name } of state) sameName.set(name.toLowerCase(), (sameName.get(name.toLowerCase()) ?? 0) + 1);
+  return state.filter(({ path: name }) => sameName.get(name.toLowerCase()) === 1 && !/[<>:"|?*\u0000-\u001f]|[. ](?:\/|$)/.test(name));
+}
+
 export async function writeStateFiles(root: string, state: readonly StateFile[]): Promise<void> {
   await rm(root, { recursive: true, force: true });
   await mkdir(root, { recursive: true, mode: 0o700 });

@@ -963,7 +963,7 @@ once, in the main session's text, which every CLI's main session gets.
       Code's own rules in every mode, as if they were in her own Claude
       settings: shell allow rules and provider-native allow rules in
       `--allowedTools`, ask rules in `--settings permissions.ask`, deny rules
-      in `--disallowedTools`; Claude Code applies its parsing, deny > ask >
+      in `--disallowedTools` (both on Windows for its PowerShell too); Claude Code applies its parsing, deny > ask >
       allow, what its Auto strips from allow rules, and its Plan mode. In
       Plan a command a stored allow rule covers is treated as Claude Code
       treats a settings allow rule in plan mode (2.1.330 matches a

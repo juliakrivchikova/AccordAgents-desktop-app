@@ -29,7 +29,9 @@ function joinRelative(directory: string, relative: string): string {
 /** Links inside a Markdown file point next to the file, not at the project root. */
 function MarkdownBesideFile(props: { text: string; absolutePath: string }): JSX.Element {
   const outer = useContext(LocalFileLinkContext);
-  const directory = props.absolutePath.slice(0, props.absolutePath.lastIndexOf("/")) || "/";
+  // A file's path on Windows has no slash at all, on a drive or a share (\\wsl.localhost\…).
+  const absolutePath = props.absolutePath.includes("/") ? props.absolutePath : props.absolutePath.replace(/\\/g, "/");
+  const directory = absolutePath.slice(0, absolutePath.lastIndexOf("/")) || "/";
   const value = useMemo(() => ({
     ...outer,
     requestOpenFile: outer.requestOpenFile

@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { MachineScriptMoveOperation, ScriptMoveOutResult } from "../../shared/machineLink";
-import { SCRIPT_DESKTOP_HOST_ID, type ChatScriptChangeRequest, type ScheduledScriptSummary } from "../../shared/scripts";
+import { SCRIPT_DESKTOP_HOST_ID, scriptRuntimeRunsOn, type ChatScriptChangeRequest, type ScheduledScriptSummary } from "../../shared/scripts";
 import type { ScriptHub } from "./scriptHub";
 import { scriptContentHash } from "./scriptStore";
-import { MOVE_PART_BYTES, packScript, unpackScript } from "./scripts/moves/movePackage";
+import { MOVE_PART_BYTES, packScript, stateFilesThatFit, unpackScript } from "./scripts/moves/movePackage";
 
 /** A member whose tasks go after it: where it left. Kept until none of its
  *  tasks is left there. */
@@ -36,7 +36,11 @@ interface ScriptMove {
   unapproved?: true;
   /** What the chat is told besides the move itself. */
   arrivedOff?: true;
+  /** Switched off there because that computer has no bash. */
+  noBash?: true;
   stateLeftOut?: true;
+  /** Some of its own files have names the new computer cannot keep. */
+  stateNamesUnfit?: true;
 }
 
 /** A task that arrived on a machine switched off: once the User switches it on
@@ -71,6 +75,8 @@ export interface ScriptMovesOptions {
   /** False for a machine that was removed. */
   hostExists: (hostId: string) => Promise<boolean>;
   hostPhrase: (hostId: string) => string;
+  /** The system this computer runs on (this process's own when absent). */
+  platform?: NodeJS.Platform;
   /** Puts the line in the chat, once, and returns when the User's server has it. */
   tell: (conversationId: string, line: { id: string; text: string; scriptId: string; participantIds: string[] }) => Promise<void>;
   onChanged: () => void;
@@ -289,10 +295,12 @@ export class ScriptMoves {
   /** What the source handed over. A machine's word is not the User's: its
    *  task goes on running elsewhere only with the code, chats, members and
    *  environment variables she approved here, or when its member creates
-   *  tasks without a card anyway; otherwise it arrives switched off. */
+   *  tasks without a card anyway; otherwise it arrives switched off. So does
+   *  a bash task on Windows, where it cannot run. */
   private async checked(move: ScriptMove, bytes: Buffer): Promise<Buffer> {
     const script = unpackScript(bytes, move.scriptId);
     const { files, record } = script;
+    const platform = this.options.platform ?? process.platform;
     move.name = record.name;
     if (script.stateLeftOut) move.stateLeftOut = true;
     const member = await this.options.member(move.conversationId, move.participantId);
@@ -300,10 +308,16 @@ export class ScriptMoves {
     const trusted = move.from === SCRIPT_DESKTOP_HOST_ID || member?.createsWithoutCard === true ||
       Boolean(this.moves?.approved.includes(approvalKey(record.id, hash, record)));
     move.participantIds = record.permissions.participantIds;
-    if (trusted) return bytes;
-    move.unapproved = true;
-    if (!record.enabled) return bytes;
-    move.arrivedOff = true;
+    const runsThere = move.to !== SCRIPT_DESKTOP_HOST_ID || scriptRuntimeRunsOn(record.runtime, platform);
+    if (move.to === SCRIPT_DESKTOP_HOST_ID) {
+      const fitting = stateFilesThatFit(script.state, platform);
+      if (fitting.length < script.state.length) move.stateNamesUnfit = true;
+      script.state = fitting;
+    }
+    if (!trusted) move.unapproved = true;
+    if ((trusted && runsThere) || !record.enabled) return move.stateNamesUnfit ? packScript(script) : bytes;
+    if (runsThere) move.arrivedOff = true;
+    else move.noBash = true;
     return packScript({ ...script, record: { ...record, enabled: false } });
   }
 
@@ -317,6 +331,8 @@ export class ScriptMoves {
       text: [
         `Moved the scheduled task "${move.name}" to ${this.options.hostPhrase(move.to)}.`,
         move.stateLeftOut ? "What it had saved for itself was too large to move, so it starts there without it." : "",
+        move.stateNamesUnfit ? "Some files it had saved for itself have names that computer cannot keep, so it starts there without them." : "",
+        move.noBash ? "It is switched off there: it is a bash script, and Windows has no bash. Ask for a Node.js version to run it there." : "",
         move.arrivedOff ? "It is switched off there: this is not the version you approved on this computer. Check it in Settings → Scheduled Tasks before you switch it on." : ""
       ].filter(Boolean).join(" ")
     });

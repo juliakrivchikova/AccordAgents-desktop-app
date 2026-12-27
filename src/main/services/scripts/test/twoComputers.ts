@@ -7,9 +7,9 @@ import { harness } from "./scriptHarness";
 /** The User's computer and one machine ("box"), each with its own scheduled
  *  tasks, and the desktop's hub between them. What crosses the link is
  *  carried as JSON, as the real one carries it. */
-export async function twoComputers(t: test.TestContext) {
-  const desktop = await harness(t);
-  const machine = await harness(t, { hostId: "machine:box-origin", hostLabel: "Box", hostPhrase: "the machine Box" });
+export async function twoComputers(t: test.TestContext, platform: NodeJS.Platform = "darwin") {
+  const desktop = await harness(t, { platform });
+  const machine = await harness(t, { hostId: "machine:box-origin", hostLabel: "Box", hostPhrase: "the machine Box", platform: "linux" });
   const link = {
     connected: true,
     movesSupported: true,

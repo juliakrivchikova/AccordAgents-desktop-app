@@ -18,7 +18,10 @@ export class Approvals {
   async assertApprovable(request: ChatScriptChangeRequest): Promise<void> {
     const record = await this.scripts.scriptRecords.requireSettled(request.scriptId);
     // Switched on, it runs with the keys it has now: every one saved first.
-    if (request.op === "enable") return this.assertKeysSaved(record.id, record.secretNames);
+    if (request.op === "enable") {
+      this.scripts.scriptRecords.requireRunsHere(record.runtime);
+      return this.assertKeysSaved(record.id, record.secretNames);
+    }
     if (request.op !== "create" && request.op !== "update") return;
     if (alreadyApplied(record, request)) return;
     if (!request.revisionId || record.pendingRevisionId !== request.revisionId) {
@@ -28,6 +31,7 @@ export class Approvals {
     if (!revision || revision.contentHash !== request.contentHash) {
       throw new Error("The proposed files are no longer what the card shows; ask the member to propose it again.");
     }
+    this.scripts.scriptRecords.requireRunsHere(revision.runtime);
     await this.assertKeysSaved(record.id, revision.secretNames);
   }
 

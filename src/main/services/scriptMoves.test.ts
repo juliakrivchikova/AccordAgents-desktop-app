@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import type { ScriptMoveOutResult } from "../../shared/machineLink";
 import type { ScriptHub } from "./scriptHub";
 import { ScriptMoves, type MovingMember, type ScriptMovesOptions } from "./scriptMoves";
+import { packScript, unpackScript } from "./scripts/moves/movePackage";
 import { approvedScript, finishedRuns, waitFor } from "./scripts/test/scriptHarness";
 import { twoComputers } from "./scripts/test/twoComputers";
 
@@ -12,8 +14,8 @@ type Line = Parameters<ScriptMovesOptions["tell"]>[1];
 
 /** The two computers and what the desktop leads a move with. `restart` opens
  *  the app again: only what was written down is known. */
-async function movingStand(t: test.TestContext) {
-  const computers = await twoComputers(t);
+async function movingStand(t: test.TestContext, platform?: NodeJS.Platform) {
+  const computers = await twoComputers(t, platform);
   const world = { member: { home: "box", createsWithoutCard: false } as MovingMember | undefined, machines: ["box"], lines: [] as Line[], stored: undefined as string | undefined };
   const open: ScriptMoves[] = [];
   const restart = (hub: Pick<ScriptHub, "canMove" | "move" | "read"> = computers.hub): ScriptMoves => {
@@ -25,6 +27,7 @@ async function movingStand(t: test.TestContext) {
       member: async () => world.member,
       hostExists: async (hostId) => hostId === "desktop" || world.machines.includes(hostId),
       hostPhrase: (hostId) => computers.hub.hostPhrase(hostId),
+      platform,
       tell: async (_conversationId, line) => { if (!world.lines.some((item) => item.id === line.id)) world.lines.push(line); },
       onChanged: () => undefined,
       log: () => undefined
@@ -140,6 +143,32 @@ test("while the new machine is away the task goes on where it was, says where it
   nothingLeft(world.stored);
 });
 
+test("a bash task arrives on Windows switched off, and the chat is told why", async (t) => {
+  const { desktop, ids, machine, restart, world } = await movingStand(t, "win32");
+  const bash = await approvedScript(machine, { name: "Shell", runtime: "bash", files: [{ path: "a.sh", content: "echo hi" }] });
+  const node = await approvedScript(machine);
+  world.member = { home: "desktop", createsWithoutCard: true };
+  const moves = restart();
+  await moves.memberMoved("chat-1", "p-taylor", "box");
+  assert.deepEqual((await ids()).desktop.sort(), [bash.scriptId, node.scriptId].sort());
+  assert.deepEqual((await ids()).machine, []);
+  assert.equal((await desktop.service.summary(bash.scriptId)).enabled, false);
+  assert.equal((await desktop.service.summary(node.scriptId)).enabled, true);
+  assert.deepEqual(world.lines.filter((line) => /switched off there: it is a bash script/.test(line.text)).map((line) => line.scriptId), [bash.scriptId]);
+  // Neither switched on in Settings nor asked for on a card that could only fail.
+  await assert.rejects(desktop.service.setEnabled(bash.scriptId, true), /Windows, which has no bash/);
+  await assert.rejects(desktop.service.proposeChange({ conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "enable", scriptId: bash.scriptId } }), /Windows, which has no bash/);
+  await assert.rejects(desktop.service.assertApprovable({ ...bash, op: "enable" }), /Windows, which has no bash/, "nor on a card already there");
+  // Nor is a new version with bash approved, from a card an earlier version of the app showed.
+  const update = await desktop.service.proposeChange({ conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "update", scriptId: node.scriptId, description: "Changed." } });
+  if (update.kind !== "approval") throw new Error("unreachable");
+  await desktop.store.writeRevision({ ...(await desktop.store.readRevision(node.scriptId, update.request.revisionId!))!, runtime: "bash" });
+  await assert.rejects(desktop.service.assertApprovable(update.request), /Windows, which has no bash/);
+  nothingLeft(world.stored);
+});
+
 test("a task moves after the run it is in, and one with a change waiting for the User's answer after that answer", async (t) => {
   const { desktop, ids, restart, world } = await movingStand(t);
   const slow = "await new Promise((resolve) => setTimeout(resolve, 1500)); console.log('ran to its end');";
@@ -162,6 +191,29 @@ test("a task moves after the run it is in, and one with a change waiting for the
   await desktop.service.applyApproved(update.request);
   await moves.check();
   assert.deepEqual((await ids()).desktop, []);
+  nothingLeft(world.stored);
+});
+
+test("saved files this computer cannot keep under their names are left out, and the chat is told", async (t) => {
+  const { desktop, hub, ids, machine, restart, world } = await movingStand(t, "win32");
+  world.member = { home: "desktop", createsWithoutCard: true };
+  const cases = [["seen:1.json", "cursor.json"], ["reports/Main.json", "reports/main.json", "cursor.json"], ["log.", "cursor.json"], ["seen.json", "reports/main.json"]];
+  const tasks: Array<{ scriptId: string }> = [];
+  for (const [index] of cases.entries()) tasks.push(await approvedScript(machine, { name: `Task ${index}` }, {}));
+  // Such names cannot be made on every computer this test runs on: they are put into what the machine hands over.
+  const withState = async (...[host, operation]: Parameters<typeof hub.move>) => {
+    const answer = await hub.move(host, operation) as ScriptMoveOutResult | undefined;
+    if (operation.op !== "moveOut" || answer?.state !== "part") return answer;
+    const names = cases[tasks.findIndex((task) => task.scriptId === operation.scriptId)]!;
+    const script = unpackScript(Buffer.from(answer.dataBase64, "base64"), operation.scriptId);
+    const state = names.map((name) => ({ path: name, mode: 0o600, dataBase64: Buffer.from(name).toString("base64") }));
+    return { ...answer, dataBase64: packScript({ ...script, state }).toString("base64") };
+  };
+  await restart({ canMove: (host) => hub.canMove(host), read: (host) => hub.read(host), move: withState }).memberMoved("chat-1", "p-taylor", "box");
+  assert.equal((await ids()).desktop.length, cases.length);
+  const kept = await Promise.all(tasks.map(async ({ scriptId }) => (await readdir(desktop.store.stateDir(scriptId), { recursive: true })).filter((name) => name.endsWith(".json")).sort()));
+  assert.deepEqual(kept, [["cursor.json"], ["cursor.json"], ["cursor.json"], [path.join("reports", "main.json"), "seen.json"]]);
+  assert.deepEqual(tasks.map(({ scriptId }) => /starts there without them/.test(world.lines.find((line) => line.scriptId === scriptId)!.text)), [true, true, true, false]);
   nothingLeft(world.stored);
 });
 

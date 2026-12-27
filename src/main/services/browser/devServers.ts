@@ -17,9 +17,6 @@ const READY_POLL_MS = 200;
 const END_POLL_MS = 50;
 /** A server asked to stop that is still there after this is killed. */
 const STOP_GRACE_MS = 3_000;
-/** Windows ends a console program's tree only by force: a gentler request
- *  is refused, and what the command started would stay on the port. */
-const STOP_SIGNAL: NodeJS.Signals = process.platform === "win32" ? "SIGKILL" : "SIGTERM";
 
 /** One start of a server, from the moment it was asked for. */
 interface ServerRun {
@@ -73,7 +70,7 @@ function endTree(child: ChildProcess, signal: NodeJS.Signals): void {
 
 /** Ends a server, by force once it was given time. */
 async function endFully(child: ChildProcess): Promise<void> {
-  endTree(child, STOP_SIGNAL);
+  endTree(child, "SIGTERM");
   for (const until = Date.now() + STOP_GRACE_MS; treeRuns(child); await delay(END_POLL_MS)) {
     if (Date.now() >= until) return endTree(child, "SIGKILL");
   }
@@ -185,7 +182,7 @@ export class DevServers {
         const { child } = run;
         // The number of one that ended may be another program's by now.
         if (!child || run.status === "failed") continue;
-        endTree(child, STOP_SIGNAL);
+        endTree(child, "SIGTERM");
         // One that does not listen is not left behind on its port.
         process.once("exit", () => endTree(child, "SIGKILL"));
       }

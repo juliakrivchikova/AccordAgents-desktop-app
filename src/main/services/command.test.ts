@@ -285,6 +285,30 @@ test("timed-out Windows process-tree run leaves no descendant", async (t) => {
   await assertProcessStops(helperPid);
 });
 
+test("stopping a command started through a Windows launcher ends the program the launcher started", async (t) => {
+  if (process.platform !== "win32") {
+    t.skip("taskkill process-tree behavior is only available on Windows");
+    return;
+  }
+  const root = await mkdtemp(path.join(tmpdir(), "accordagents-windows-launcher-stop-"));
+  const pidFile = path.join(root, "program.pid");
+  const program = path.join(root, "program.cjs");
+  const launcher = path.join(root, "launcher.cmd");
+  await writeFile(program, `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`);
+  await writeFile(launcher, `@"${process.execPath}" "${program}"\r\n`);
+  const controller = new AbortController();
+  let programPid: number | undefined;
+  t.after(async () => {
+    if (programPid && processExists(programPid)) process.kill(programPid, "SIGKILL");
+    await rm(root, { recursive: true, force: true });
+  });
+  const run = runCommand(launcher, [], { timeoutMs: 30_000, killProcessGroup: true, primeLoginShellEnv: false, signal: controller.signal });
+  programPid = await waitForPidFile(pidFile);
+  controller.abort();
+  await assert.rejects(run, /cancelled/);
+  await assertProcessStops(programPid);
+});
+
 for (const extension of ["cmd", "bat"]) {
   test(`Windows .${extension} launchers preserve path-with-spaces arguments without command injection`, async (t) => {
     if (process.platform !== "win32") {

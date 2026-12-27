@@ -92,8 +92,8 @@ export function alertsBand(view: UrgentAlertSettingsView): AlertsBand {
   if (view.embedded) {
     return {
       kind: "warn",
-      title: "Alerts work only while this Mac is awake",
-      detail: "The server runs inside this app: if the Mac sleeps, nothing is sent and nothing rings.",
+      title: "Alerts work only while this computer is awake",
+      detail: "The server runs inside this app: if the computer sleeps, nothing is sent and nothing rings.",
       action: "set-up-server"
     };
   }
@@ -107,7 +107,7 @@ export function alertsBand(view: UrgentAlertSettingsView): AlertsBand {
       detail: `The first call comes ${view.waitMinutes} min after an alert. Connect Telegram to get the message at once.`
     };
   }
-  return { kind: "ok", title: "Alerts will get through", detail: "Telegram at once, then a call if Got it isn't pressed. Works with this Mac closed." };
+  return { kind: "ok", title: "Alerts will get through", detail: "Telegram at once, then a call if Got it isn't pressed. Works with this computer asleep." };
 }
 
 /** How the flow names a channel that does not work right now. */

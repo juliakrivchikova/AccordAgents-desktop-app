@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isCliTerminalPlatform } from "../../shared/cliReadiness";
-import { BrowserWindow, dialog, shell, type WebContents } from "electron";
+import { BrowserWindow, dialog, screen, shell, type WebContents } from "electron";
 import { createQuitQuestion, quitConfirmationDetail } from "../terminal/quitConfirmation";
 import { normalizeExternalUrlForOpen } from "../../shared/externalLinks";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
@@ -96,11 +96,43 @@ export async function openTerminal(): Promise<void> {
   throw new Error("Terminal could not be opened.");
 }
 
-/** The window an update question is asked on: the main one, or any other
- *  still open. */
-export function updatePromptWindow(desktopApp: DesktopApp): BrowserWindow | undefined {
+/** The app's own window, also one whose page crashed; never the task board. */
+export function openAppWindow(desktopApp: DesktopApp): BrowserWindow | undefined {
   if (desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed()) return desktopApp.mainWindow;
-  return BrowserWindow.getAllWindows().find((window) => !window.isDestroyed() && !isServerUpdateLoaderWindow(window));
+  return BrowserWindow.getAllWindows().find((window) =>
+    !window.isDestroyed() && window !== desktopApp.boardWindow && !isServerUpdateLoaderWindow(window));
+}
+
+/** The window an update question is asked on: the app's own, or the task board open alone. */
+export function updatePromptWindow(desktopApp: DesktopApp): BrowserWindow | undefined {
+  const board = desktopApp.boardWindow;
+  return openAppWindow(desktopApp) ?? (board && !board.isDestroyed() ? board : undefined);
+}
+
+/** A window's size where the screen has room for it, and its least size where
+ *  the smallest one has: at 150% a 1080p screen leaves 1280x672 above the
+ *  Windows taskbar, and a taller window would keep its composer under it. */
+export function sizeOnScreen(size: Record<"width" | "height" | "minWidth" | "minHeight", number>): typeof size {
+  const room = screen.getPrimaryDisplay().workAreaSize;
+  const rooms = screen.getAllDisplays().map((display) => display.workAreaSize);
+  return {
+    width: Math.min(size.width, room.width),
+    height: Math.min(size.height, room.height),
+    minWidth: Math.min(size.minWidth, ...rooms.map(({ width }) => width)),
+    minHeight: Math.min(size.minHeight, ...rooms.map(({ height }) => height))
+  };
+}
+
+/** Its least size again as screens come and go: a laptop taken off a large one. */
+export function followScreens(window: BrowserWindow, size: Parameters<typeof sizeOnScreen>[0]): void {
+  const fit = (): void => {
+    const { minWidth, minHeight } = sizeOnScreen(size);
+    window.setMinimumSize(minWidth, minHeight);
+  };
+  screen.on("display-added", fit).on("display-removed", fit).on("display-metrics-changed", fit);
+  window.once("closed", () => {
+    screen.off("display-added", fit).off("display-removed", fit).off("display-metrics-changed", fit);
+  });
 }
 
 /** Whether a frame shows the app's own page: the dev server's in a dev run,
@@ -187,12 +219,10 @@ export function tellFullScreen(window: BrowserWindow): void {
 }
 
 export function createWindow(desktopApp: DesktopApp): void {
+  const size = { width: 1080, height: 720, minWidth: 1080, minHeight: 720 };
   const windowTitle = process.env.ACCORDAGENTS_WINDOW_TITLE?.trim() || "AccordAgents";
   const window = new BrowserWindow({
-    width: 1080,
-    height: 720,
-    minWidth: 1080,
-    minHeight: 720,
+    ...sizeOnScreen(size),
     title: windowTitle,
     show: showOnCreate(),
     backgroundColor: desktopApp.windowBackgroundColor ?? "#f7f7f8",
@@ -214,6 +244,7 @@ export function createWindow(desktopApp: DesktopApp): void {
     }
   });
   showNewWindow(window);
+  followScreens(window, size);
   desktopApp.mainWindow = window;
   windowCrashWatch.watch(window);
   // A restart for an update waits for every window to close; these say which
@@ -291,6 +322,10 @@ export function createWindow(desktopApp: DesktopApp): void {
     if (desktopApp.mainWindow === window) {
       desktopApp.mainWindow = undefined;
     }
+  });
+  // Its page loaded again after a crash: the main window once more.
+  window.webContents.on("did-navigate", () => {
+    if (closeSave === "none" && (!desktopApp.mainWindow || desktopApp.mainWindow.isDestroyed())) desktopApp.mainWindow = window;
   });
   window.on("page-title-updated", (event) => {
     if (windowTitle !== "AccordAgents") {

@@ -100,7 +100,7 @@ function withRealEditTarget(toolInput: unknown): unknown {
   if (!toolInput || typeof toolInput !== "object" || Array.isArray(toolInput)) return toolInput;
   const input = toolInput as Record<string, unknown>;
   const key = ["file_path", "notebook_path", "path"].find((name) => typeof input[name] === "string");
-  if (!key || !(input[key] as string).startsWith("/")) return toolInput;
+  if (!key || !path.isAbsolute(input[key] as string)) return toolInput;
   return { ...input, [key]: realPathOf(input[key] as string) };
 }
 

@@ -1,5 +1,6 @@
-import { chmod, copyFile, lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, open, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { lfScript, startsAsScript } from "../tarArchive";
 import type { PortableAgentSetupManifestLink, PortableCopyBudget } from "./types";
 import { isRecord } from "./configSecrets";
 
@@ -216,8 +217,23 @@ async function copyPortableResolvedEntry(
   await copyFile(sourcePath, destinationPath);
   await chmod(destinationPath, sourceLstat.mode & 0o111 ? 0o700 : 0o600);
   budget.fileCount += 1;
-  budget.totalBytes += sourceLstat.size;
+  budget.totalBytes += process.platform === "win32" ? await endScriptLinesWithLf(destinationPath, sourceLstat.size) : sourceLstat.size;
   return true;
+}
+
+/** Git on Windows ends lines with CRLF; Linux would look for a program named "bash\r".
+ *  In the copy already, so that the setup's fingerprint tells it from an earlier one.
+ *  Gives the size it has then. */
+async function endScriptLinesWithLf(filePath: string, size: number): Promise<number> {
+  const file = await open(filePath, "r");
+  let script: Buffer | undefined;
+  try {
+    script = await startsAsScript(file) ? await lfScript(file, size) : undefined;
+  } finally {
+    await file.close();
+  }
+  if (script) await writeFile(filePath, script);
+  return script?.length ?? size;
 }
 
 function isPortablePathInside(root: string, candidate: string): boolean {

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { DatabaseFileGuard } from "./databaseFileGuard";
 import { systemSqliteExecutable } from "./sqliteCli";
+import { oneStatementPerLine } from "./sqliteStatements";
 import path from "node:path";
 import { capturePosixDescendantsFromTable, hasLiveCapturedPosixProcesses, type CapturedPosixProcess, type PosixProcessRow } from "./processTermination";
 import type { NativeHostIdentity } from "./nativeHostIdentity";
@@ -226,7 +227,7 @@ export class NativeProcessRegistry {
           try { resolve(stdout.trim() ? JSON.parse(stdout) as T[] : []); } catch { reject(new Error("The native process receipt query returned invalid data.")); }
         });
       child.stdin?.on("error", reject);
-      child.stdin?.end(`pragma synchronous = full; pragma fullfsync = on; ${sql}`);
+      child.stdin?.end(oneStatementPerLine(`pragma synchronous = full; pragma fullfsync = on; ${sql}`));
     });
   }
 }

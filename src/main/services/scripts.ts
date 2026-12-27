@@ -156,8 +156,8 @@ export class ScriptService {
     return this.modules.scriptRecords.list();
   }
 
-  summary(id: string, savedNames?: string[], environment?: string[]): Promise<ScheduledScriptSummary> {
-    return this.modules.scriptRecords.summary(id, savedNames, environment);
+  summary(id: string): Promise<ScheduledScriptSummary> {
+    return this.modules.scriptRecords.summary(id);
   }
 
   /** Run history, newest first. With a chat id, only that chat's scripts. */

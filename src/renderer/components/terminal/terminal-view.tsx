@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 import { TERMINAL_SCROLLBACK_LINES } from "../../../shared/terminal";
+import { isWindowsPlatform } from "../../lib/platform";
 import { terminalPort } from "./terminal-port";
 
 import type { TerminalFocusRequest } from "./use-terminal-panel";
@@ -49,6 +50,24 @@ export function TerminalView({ terminalId, shown, focusRequest }: TerminalViewPr
         }
       }
     });
+    // As in Windows' own terminal: Ctrl+C copies a selection and interrupts
+    // only without one, Ctrl+V pastes. A Mac has Cmd for both.
+    if (isWindowsPlatform()) {
+      let copied = false;
+      terminal.attachCustomKeyEventHandler((event) => {
+        if (event.type !== "keydown" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return true;
+        if (event.code === "KeyV") return false;
+        if (event.code !== "KeyC") return true;
+        // The key still held after a copy interrupts nothing.
+        if (event.repeat && copied) return false;
+        copied = terminal.hasSelection();
+        if (!copied) return true;
+        event.preventDefault();
+        void navigator.clipboard.writeText(terminal.getSelection()).catch(() => undefined);
+        terminal.clearSelection();
+        return false;
+      });
+    }
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     // The bundled mono faces load on first use (Latin and Cyrillic, upright and

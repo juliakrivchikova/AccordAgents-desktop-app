@@ -4,6 +4,7 @@ import type { NativeHostIdentity } from "./nativeHostIdentity";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { systemSqliteExecutable } from "./sqliteCli";
+import { oneStatementPerLine } from "./sqliteStatements";
 
 export interface MachineMaintenanceReceipt {
   leaseId: string;
@@ -161,7 +162,7 @@ export function openMachinePowerStore(dbPath: string, sqliteExecutable = systemS
         try { resolve(stdout.trim() ? JSON.parse(stdout) as T[] : []); } catch { reject(new Error("Maintenance power persistence returned invalid data.")); }
       });
     child.stdin?.on("error", reject);
-    child.stdin?.end(`pragma synchronous=FULL; pragma fullfsync=on; ${sql}`);
+    child.stdin?.end(oneStatementPerLine(`pragma synchronous=FULL; pragma fullfsync=on; ${sql}`));
   });
   return new MachinePowerStore({ init: async () => { await query(MACHINE_POWER_SCHEMA); }, query,
     execute: async sql => { await query(sql); } });

@@ -8,6 +8,11 @@ export type { ScriptSchedule } from "./scriptSchedule";
 export type ScriptRuntime = "node" | "bash";
 
 export const SCRIPT_RUNTIMES: readonly ScriptRuntime[] = ["node", "bash"];
+
+/** Windows has no bash of its own. */
+export function scriptRuntimeRunsOn(runtime: ScriptRuntime, platform: string): boolean {
+  return runtime !== "bash" || platform !== "win32";
+}
 export const SCRIPT_MAX_FILES_BYTES = 64 * 1024;
 export const SCRIPT_MAX_FILES = 16;
 export const SCRIPT_MIN_TIMEOUT_SECONDS = 10;
