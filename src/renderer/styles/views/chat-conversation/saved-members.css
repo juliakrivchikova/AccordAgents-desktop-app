@@ -2,26 +2,6 @@
   opacity: 0.64;
 }
 
-.chat-saved-run-location {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
-  color: var(--app-muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.chat-saved-run-location select {
-  min-width: 78px;
-  height: 26px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--ui-radius-8);
-  background: var(--app-surface);
-  color: var(--app-text);
-  font: inherit;
-}
-
 .chat-saved-participant-main {
   display: grid;
   min-width: 0;
@@ -134,4 +114,3 @@
   max-width: none;
   margin: 0;
 }
-

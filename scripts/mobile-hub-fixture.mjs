@@ -23,13 +23,12 @@ import { createRequire } from "node:module";
 import { createServer, request as httpRequest } from "node:http";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { spawn, execSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(import.meta.dirname, "..");
-const distMain = (file) => path.join(repoRoot, "dist/main", file);
 const { loadMobileOriginHeaders, mobileOriginHeadersForPath } = require("./mobile-origin-headers.cjs");
 
 export const mobileRoot = path.join(repoRoot, "dist/mobile");
@@ -69,9 +68,11 @@ export function member(handle, extra = {}) {
 
 /**
  * Starts the hub. `options.port` fixes the address phones reach it at (the
- * pass-through's); `options.fetchImpl` stands in for the push service and AWS.
+ * pass-through's); `options.fetchImpl` stands in for the push service and AWS;
+ * `options.dist` is the compiled main build of another release, whose server then runs.
  */
 export async function startMobileHub(options = {}) {
+  const distMain = (file) => path.join(options.dist || path.join(repoRoot, "dist/main"), file);
   const { composeHub } = require(distMain("hub/main.js"));
   const { StorageService } = require(distMain("main/services/storage.js"));
   const { createDeviceIdentity } = require(distMain("main/services/deviceIdentity.js"));
@@ -107,7 +108,8 @@ export async function startMobileHub(options = {}) {
   let gate;
   const requests = [];
   /** Every request of operations the phone made and what the hub answered
-   *  (a request a gate answered or dropped never reached the hub). */
+   *  (a request a gate answered or dropped never reached the hub). Whether
+   *  the phone was still there for the answer: `isAnswered` in `requests`. */
   const opsRequests = [];
   // Requests the phone has open now, but for its long wait for news.
   let inFlight = 0;
@@ -148,6 +150,8 @@ export async function startMobileHub(options = {}) {
       req.socket.destroy();
       return;
     }
+    seen.isAnswered = false;
+    res.once("close", () => { seen.isAnswered = res.writableFinished; });
     const upstream = httpRequest({ host: "127.0.0.1", port: innerPort, method: req.method, path: req.url, headers: req.headers }, (answer) => {
       seen.status = answer.statusCode;
       res.writeHead(answer.statusCode || 502, answer.headers);
@@ -158,15 +162,18 @@ export async function startMobileHub(options = {}) {
           let results = [];
           try { results = JSON.parse(Buffer.concat(answered).toString("utf8")).results || []; } catch { results = []; }
           opsRequests.push({ at: Date.now(), status: answer.statusCode, ops: seen.ops || [], results });
+          res.end(Buffer.concat(answered));
         });
+      } else {
+        answer.pipe(res);
       }
-      answer.pipe(res);
     });
     upstream.on("error", () => {
       if (!res.headersSent) res.writeHead(502);
       res.end();
     });
-    res.on("close", () => upstream.destroy());
+    // The hub takes what a phone sent also when that phone goes away before it is answered.
+    if (!opsRequest) res.on("close", () => upstream.destroy());
     if (sent) upstream.end(sent);
     else req.pipe(upstream);
   });
@@ -296,6 +303,11 @@ export async function startMobileHub(options = {}) {
     async rewriteMessage(conversationId, message) {
       return writeOps([{ opId: nextOpId(), kind: "message.update", conversationId, message }]);
     },
+    /** The answer of a member's device (the owner, for its members) to her
+     *  edit of a queued message (turn.edit): her server writes it on the message. */
+    async answerEdit(conversationId, messageId, participantId, editId, action, extra = {}) {
+      return writeOps([{ opId: nextOpId(), kind: "turn.edit", conversationId, runId: hubTurnRunId(messageId, participantId), messageId, participantId, editId, action, ...extra }]);
+    },
     /** The turn a User's message asked of a member, taken by the member's
      *  own device (the owner, for its members). */
     async claimTurn(conversationId, messageId, participantId) {
@@ -396,13 +408,13 @@ export async function startMobileHub(options = {}) {
 }
 
 /**
- * Serves the built PWA under the origin's real headers. The hub runs over
+ * Serves the built PWA (`root()` names the build, so that a test can put
+ * another version of the app on the same address) under the origin's real headers. The hub runs over
  * plain HTTP on this computer, which the shipped policy (https: only) would
  * refuse, so only for this harness the hub's own address is added to
  * connect-src; everything else is the policy the CDN applies.
  */
-export async function serveMobileShell({ port = 0, hubOrigins = [], intercept } = {}) {
-  const originHeaders = loadMobileOriginHeaders(mobileRoot);
+export async function serveMobileShell({ port = 0, hubOrigins = [], intercept, root = () => mobileRoot } = {}) {
   const types = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
     ".webmanifest": "application/manifest+json", ".json": "application/json", ".svg": "image/svg+xml"
@@ -412,43 +424,72 @@ export async function serveMobileShell({ port = 0, hubOrigins = [], intercept } 
     if (!policy || hubOrigins.length === 0) return headers;
     return { ...headers, "Content-Security-Policy": policy.replace(/connect-src ([^;]*)/, (_, value) => `connect-src ${value} ${hubOrigins.join(" ")}`) };
   };
+  const headers = new Map([[root(), loadMobileOriginHeaders(root())]]);
   const server = createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     if (intercept && await intercept(req, res, url)) return;
     const rel = url.pathname === "/" ? "/index.html" : url.pathname;
-    const file = path.join(mobileRoot, rel);
-    if (!file.startsWith(mobileRoot)) {
+    const site = root();
+    const file = path.join(site, rel);
+    if (!file.startsWith(site)) {
       res.writeHead(403).end();
       return;
     }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream", ...widen(mobileOriginHeadersForPath(originHeaders, url.pathname)) });
+    const answer = async (status, name) => {
+      const body = await readFile(name);
+      res.writeHead(status, { "content-type": types[path.extname(name)] || "application/octet-stream", ...widen(mobileOriginHeadersForPath(headers.get(site), url.pathname)) });
       res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
+    };
+    if (!headers.has(site)) headers.set(site, loadMobileOriginHeaders(site));
+    // As the CDN does for a missing file: a build without a 404 page gets its own page back, as if it were the file.
+    await answer(200, file).catch(() => answer(404, path.join(site, "404.html"))).catch(() => answer(200, path.join(site, "index.html")));
   });
   const bound = await listen(server, port);
   return { server, origin: `http://127.0.0.1:${bound}`, port: bound, close: () => closeServer(server) };
 }
 
-/** Headless Chrome on its own profile and debugging port. */
-export function launchChrome({ port, profile, url, width = 390, height = 844, args = [] }) {
-  try { execSync(`lsof -ti tcp:${port} -sTCP:LISTEN | xargs kill -9`, { stdio: "ignore" }); } catch { /* nothing listening */ }
-  return spawn(CHROME, [
-    "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
-    `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`,
-    ...args, url
-  ], { stdio: "ignore" });
+/** For a page: the worker of the build with these files has taken over, and cleared the files of the one before. */
+export const keepsOnly = (files) => `caches.keys().then((names) => names.length === 1 && names[0].startsWith(${JSON.stringify(files)}))`;
+/**
+ * The same, and the page looks for a new worker first; ask until it is so. The
+ * browser joins a look to one that is under way, as after a page's start, and
+ * that one may have read the site before the last deploy.
+ */
+export const takesUpdate = (files) => `navigator.serviceWorker.ready.then((registration) => registration.update()).then(() => ${keepsOnly(files)})`;
+
+/** The debugging port a Chrome started on this new profile with `--remote-debugging-port=0` picked, once it listens there. */
+export async function pickedPort(chrome, profile, timeoutMs = 15_000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const port = Number((await readFile(path.join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0]);
+    if (port) return port;
+    if (chrome.exitCode !== null || chrome.signalCode !== null) throw new Error(`Chrome ended with ${chrome.exitCode ?? chrome.signalCode}`);
+    if (Date.now() >= end) throw new Error("Chrome names no debugging port");
+    await sleep(60);
+  }
 }
 
-/** A page of the app, attached over CDP, with the waits every harness uses. */
-export async function attachApp({ port, title = "AccordAgents", attempts = 60 }) {
+/** Headless Chrome on its own profile. The port is Chrome's to pick: one found free beforehand may be another test's by the time Chrome starts. */
+export async function launchChrome({ profile, url, width = 390, height = 844, args = [] }) {
+  const chrome = spawn(CHROME, [
+    "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
+    "--remote-debugging-port=0", `--user-data-dir=${profile}`, `--window-size=${width},${height}`,
+    ...args, url
+  ], { stdio: "ignore" });
+  try {
+    return { chrome, port: await pickedPort(chrome, profile) };
+  } catch (error) {
+    chrome.kill("SIGKILL");
+    throw error;
+  }
+}
+
+/** A page of the app, by its title or the id of its target, attached over CDP, with the waits every harness uses. */
+export async function attachApp({ port, title = "AccordAgents", id, attempts = 60 }) {
   const { attach } = require("./cdp.cjs");
   let app;
   for (let index = 0; index < attempts && !app; index += 1) {
-    try { app = await attach({ port, title }); } catch { await sleep(250); }
+    try { app = await attach({ port, title, id }); } catch { await sleep(250); }
   }
   if (!app) throw new Error(`could not attach to the app on port ${port}`);
   const raw = app.evaluate;

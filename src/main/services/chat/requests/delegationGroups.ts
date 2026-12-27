@@ -4,7 +4,8 @@ import type {
 } from "../../../../shared/types";
 import { chatMessageTurnText } from "../../../../shared/interimPosts";
 import {
-  PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN, PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
+  PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_TAKEN_BACK, PARTICIPANT_REQUEST_WITHDRAWN,
+  PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
 } from "../constants";
 import { taskMoveNote } from "../tasks/chatTasks";
 
@@ -60,10 +61,11 @@ export function delegationGroupResumeText(
   const moved = (item: ChatParticipantRequestItem): string => {
     const entry = group.find((candidate) => candidate.batch.items.includes(item));
     const note = entry ? taskMoveNote(conversation, entry.message, item) : "";
+    if (item.taskId && item.status === "failed") return `${note}; AccordAgents blocks its task with a card that gives User the reason and Continue, so do not ask her whether to go on`;
     const answered = Boolean(item.taskId) && (item.status === "answered" || item.status === "completed");
     if (answered && backgroundOn(item)) return `${note}; its background work on task ${item.taskId} still runs: the work is not over, leave the task where it stands`;
     const column = answered ? stillInWork.get(item.taskId!) : undefined;
-    return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review, Done or Blocked) with app_tasks_update` : note;
+    return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review or Done) with app_tasks_update, or block it with app_tasks_block when it waits for an answer` : note;
   };
   const outcome = (item: ChatParticipantRequestItem): string => {
     const reply = item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;
@@ -78,6 +80,7 @@ export function delegationGroupResumeText(
         // Why, when it was cut for a message to take now (its reply may hold
         // no words at all).
         if (item.error === PARTICIPANT_REQUEST_WITHDRAWN || item.error === PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW) return `withdrawn by you${where}`;
+        if (item.error === PARTICIPANT_REQUEST_TAKEN_BACK) return "taken back by User before the member started on it (the member was not stopped)";
         return item.error === PARTICIPANT_REQUEST_STOPPED_BY_USER ? `stopped by User${where}`
           : item.error === PARTICIPANT_REQUEST_CUT_BY_SEND_NOW ? `interrupted${where}: ${item.error}` : `interrupted${where}`;
       default:
@@ -86,12 +89,15 @@ export function delegationGroupResumeText(
     }
   };
   const one = items.length === 1;
+  const oneTurn = one || (group[0]!.batch.delegation?.turnId !== undefined && group.every((entry) => entry.batch.delegation?.turnId === group[0]!.batch.delegation?.turnId));
+  const oneReply = !one && items.every((item) => item.replyMessageId && item.replyMessageId === items[0]!.replyMessageId);
   return [
     `Auto-resumed @${requester.handle} after member request.`,
-    one ? "The task you gave has ended:" : `All ${items.length} tasks you gave in one turn have ended:`,
-    ...items.map((item) => `- @${item.targetHandle} (task "${sessionsTaskTitle(item)}"): ${outcome(item)}${moved(item)}`),
-    one
-      ? "Its reply or error is in the context above. Continue from your request using it."
+    one ? "The task you gave has ended:" : oneTurn ? `All ${items.length} tasks you gave in one turn have ended:`
+      : `${items.length} requests of yours have ended${oneReply ? ", all with the same reply" : ""}:`,
+    ...items.map((item) => `- @${item.targetHandle} (${oneTurn || item.taskId ? "task" : "request"} "${sessionsTaskTitle(item)}"): ${outcome(item)}${moved(item)}`),
+    one || oneReply
+      ? `${one ? "Its" : "The"} reply or error is in the context above. Continue from your ${one ? "request" : "requests"} using it.`
       : "Their replies and errors are in the context above. Continue from your requests using the available answers and errors."
   ].join("\n");
 }

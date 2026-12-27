@@ -4,13 +4,13 @@ import { mkdtemp, readFile, readdir, rm, utimes, writeFile, mkdir } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { HUB_SETUP_BLOB_PREFIX, parseHubServerBlob, type HubLinkConfig, type HubSetupState } from "../../shared/hubSetup";
+import { HUB_SETUP_BLOB_PREFIX, parseAllowedAddresses, parseHubServerBlob, type HubLinkConfig, type HubSetupState } from "../../shared/hubSetup";
 import { CommandError, type CommandOptions, type CommandResult } from "./command";
 import { createDeviceIdentity } from "./deviceIdentity";
 import { signHubText } from "./hubAuth";
 import { hubProofSigningText } from "../../shared/hubProtocol";
 import { buildHubSetupCommand, hubLaunchScript } from "./hubProvisioning";
-import { HubInstaller, hubActivateScript, hubCertificateScript, hubPrepareScript, hubServiceScript, hubServiceUnit, hubSetOwnerScript, hubStartOverScript, removeStaleHubTemp, sshQuoted, type HubLinkRequest } from "./hubInstaller";
+import { HubInstaller, hubActivateScript, hubAllowedAddressesScript, hubCertificateRepair, hubCertificateScript, hubLauncher, hubPrepareScript, hubServiceScript, hubServiceUnit, hubSetOwnerScript, hubStartOverScript, removeStaleHubTemp, sshQuoted, type HubLinkRequest } from "./hubInstaller";
 
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG0eZ0lJqBq3mH5w2m7uQx0w8Y7j1o0a2n4b6c8d0e2f accordagents-hub";
 
@@ -34,7 +34,7 @@ test("the setup command is one bash script that names the region, this computer'
   assert.match(script, /REGION=eu-central-1/);
   assert.match(script, new RegExp(`NONCE=${NONCE}`));
   assert.ok(script.includes(KEY));
-  assert.match(script, /--bundle-id nano_3_0/);
+  assert.match(script, /--bundle-id small_3_0/);
   assert.match(script, /get-instance-access-details/, "a server made before lets this computer in");
   assert.throws(() => buildHubSetupCommand("eu-central-1; rm -rf /", KEY, NONCE, "darwin"));
   assert.throws(() => buildHubSetupCommand("us-east-1", "ssh-rsa AAAA' ; echo", NONCE, "darwin"));
@@ -47,6 +47,22 @@ test("the line the command prints is read back, with whatever was pasted around 
   assert.throws(() => parseHubServerBlob("accord-aws-v1:abc"), /accord-hub-v1/);
   assert.throws(() => parseHubServerBlob(blobFor("1.2.3.4; reboot")));
   assert.throws(() => parseHubServerBlob(blobFor("1.2.3.4", { hostKeys: ["ssh-ed25519 AAAA\n1.2.3.4 ssh-rsa EVIL"] })));
+});
+
+test("allowed addresses are read as typed and refused when they are not IPv4 addresses or ranges", () => {
+  assert.deepEqual(parseAllowedAddresses(" 203.0.113.7, 198.51.100.0/24\n203.0.113.7 "), ["203.0.113.7/32", "198.51.100.0/24"]);
+  assert.deepEqual(parseAllowedAddresses(""), []);
+  for (const bad of ["203.0.113.256", "203.0.113.7/33", "2001:db8::1", "203.0.113.7]; reboot", "example.com"]) assert.throws(() => parseAllowedAddresses(bad), /IPv4/);
+  assert.throws(() => parseAllowedAddresses(Array.from({ length: 31 }, (_, i) => `10.0.0.${i}`).join(",")), /At most 30/);
+  const blob = (allowedAddresses: unknown) => `${HUB_SETUP_BLOB_PREFIX}${Buffer.from(JSON.stringify({ version: 1, region: "us-east-1", instanceName: "accordagents-hub", ip: "3.14.15.92", user: "ubuntu", allowedAddresses })).toString("base64")}`;
+  assert.deepEqual(parseHubServerBlob(blob(["203.0.113.7/32"])).allowedAddresses, ["203.0.113.7/32"]);
+  assert.throws(() => parseHubServerBlob(blob(["203.0.113.7/32 reboot"])));
+  // The hub's own copy, beside AWS's firewall: written as root, or removed.
+  bashSyntax(hubAllowedAddressesScript(["203.0.113.7/32"]));
+  assert.match(hubAllowedAddressesScript(["203.0.113.7/32"]), /"addresses":\["203\.0\.113\.7\/32"\]/);
+  assert.equal(hubAllowedAddressesScript([]), "rm -f /var/lib/accordagents-hub/allowed-addresses.json");
+  assert.throws(() => hubAllowedAddressesScript(["1.2.3.4/32' ; reboot"]));
+  assert.match(hubServiceUnit(), /--allowed-addresses \/var\/lib\/accordagents-hub\/allowed-addresses\.json/);
 });
 
 test("every script the installer runs on the server is valid bash", () => {
@@ -207,7 +223,7 @@ test("Settings is told whether the hub answers now, what this desktop's link say
   assert.equal(state.status, "ready");
   assert.equal(state.reachable, false);
   // The link's own lines, and only with a server.
-  const lines = ["2 changes from this computer are waiting to reach your server."];
+  const lines = ["2 changes from this computer are waiting to reach the server."];
   (none.installer as unknown as { options: Record<string, unknown> }).options.notices = async () => lines;
   assert.equal((await none.installer.state()).notices, undefined, "nothing is said before a server is set up");
   (down.installer as unknown as { options: Record<string, unknown> }).options.notices = async () => lines;
@@ -219,8 +235,58 @@ test("the service is never given up on, and every hub command keeps to the serve
   assert.match(hubServiceUnit(), /\[Unit\][^[]*^StartLimitIntervalSec=0$/m);
   assert.match(hubServiceUnit(), /^RestartMaxDelaySec=60$/m);
   assert.match(hubSetOwnerScript(), /systemd-run .*--on-active=\d+min \/bin\/systemctl start accordagents-hub/);
-  assert.match(hubSetOwnerScript(), /NODE_OPTIONS=--max-old-space-size=\d+ node /);
+  assert.match(hubSetOwnerScript(), /sudo -u accordhub \/opt\/accordagents-hub\/run-hub --user-data /);
+  assert.match(hubServiceUnit(), /^ExecStart=\/opt\/accordagents-hub\/run-hub --user-data /m);
+  assert.doesNotMatch(hubServiceUnit(), /max-old-space-size/, "the heap is worked out at start, not fixed at setup");
+  assert.ok(hubActivateScript("/home/ubuntu/accordagents-hub-1.0.0", "1.0.0").includes(`cat > /opt/accordagents-hub/run-hub.new <<'RUN'\n${hubLauncher()}\nRUN\n`));
   assert.match(hubPrepareScript(), /^set -eo pipefail$/m);
+});
+
+test("the hub's heap is three quarters of the server's memory, at least 320 MB, worked out at each start", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-heap-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "meminfo");
+  const startedWith = async (meminfo: string | undefined): Promise<string> => {
+    await rm(file, { force: true });
+    if (meminfo !== undefined) await writeFile(file, meminfo);
+    const launcher = hubLauncher().replace("/proc/meminfo", file).replace("exec node ", "exec echo ");
+    return execFileSync("sh", ["-c", launcher, "run-hub", "--user-data", "/data"], { encoding: "utf8" }).trim();
+  };
+  const hub = "/opt/accordagents-hub/current/accordagents-hub.cjs --user-data /data";
+  // A $12 server (2 GB) and a $5 one (512 MB), as Lightsail's Ubuntu reports them.
+  assert.equal(await startedWith("MemTotal:        2002004 kB\nMemFree:          100 kB\n"), `--max-old-space-size=1466 ${hub}`);
+  assert.equal(await startedWith("MemTotal:         457000 kB\n"), `--max-old-space-size=334 ${hub}`);
+  assert.equal(await startedWith("MemTotal:         300000 kB\n"), `--max-old-space-size=320 ${hub}`);
+  assert.equal(await startedWith(undefined), `--max-old-space-size=320 ${hub}`, "no memory figure: the smallest server's heap");
+  assert.equal(await startedWith("MemTotal: unknown\n"), `--max-old-space-size=320 ${hub}`);
+});
+
+test("before each start, certificate copies left empty are put back from certbot's, and only then", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-cert-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tls = path.join(dir, "tls"), live = path.join(dir, "live"), hook = path.join(dir, "hook"), ran = path.join(dir, "ran");
+  await mkdir(live);
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=hub", "-days", "1", "-keyout", path.join(live, "privkey.pem"), "-out", path.join(live, "fullchain.pem")], { stdio: "ignore" });
+  await writeFile(hook, `#!/bin/sh\ntouch ${ran}\ncp "$RENEWED_LINEAGE"/*.pem ${tls}/\n`, { mode: 0o755 });
+  const repair = hubCertificateRepair().replaceAll("/etc/accordagents-hub/tls", tls).replaceAll("/etc/letsencrypt/live/accordagents-hub", live).replaceAll("/usr/local/sbin/accordagents-hub-cert-deploy", hook);
+  const start = async (copies: "none" | "empty" | "good"): Promise<boolean> => {
+    await rm(tls, { recursive: true, force: true }); await rm(ran, { force: true }); await mkdir(tls);
+    for (const name of ["fullchain.pem", "privkey.pem"]) if (copies !== "none") await writeFile(path.join(tls, name), copies === "good" ? await readFile(path.join(live, name)) : "");
+    execFileSync("sh", ["-c", repair]);
+    return (await readdir(dir)).includes("ran");
+  };
+  assert.equal(await start("empty"), true);
+  assert.equal(await readFile(path.join(tls, "fullchain.pem"), "utf8"), await readFile(path.join(live, "fullchain.pem"), "utf8"));
+  assert.equal(await start("good"), false);
+  assert.equal(await start("none"), false, "before the first certificate");
+  execFileSync("openssl", ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", path.join(dir, "other.pem")], { stdio: "ignore" });
+  await start("good"); await writeFile(path.join(tls, "privkey.pem"), await readFile(path.join(dir, "other.pem")));
+  execFileSync("sh", ["-c", repair]);
+  assert.equal(await readFile(path.join(tls, "privkey.pem"), "utf8"), await readFile(path.join(live, "privkey.pem"), "utf8"), "a new key beside the old certificate");
+  await writeFile(path.join(live, "fullchain.pem"), "");
+  assert.equal(await start("empty"), false, "certbot's own copy unreadable too: nothing to put back");
+  const line = hubServiceUnit().split("\n").find((l) => l.startsWith("ExecStartPre=-+/bin/sh -c '"));
+  assert.equal(line?.slice("ExecStartPre=-+/bin/sh -c '".length, -1).replaceAll("$$", "$"), hubCertificateRepair(), "systemd runs this same command");
 });
 
 test("chat copies an older setup left behind are removed, and only old ones", async (t) => {
@@ -354,6 +420,16 @@ k=$(grep -o 'PAIR-[0-9]*' "$key"); c=$(grep -o 'PAIR-[0-9]*' "$cert")
   assert.equal(parseHubServerBlob(runIt()).ip, "3.14.15.92");
   const started = execFileSync("cat", [path.join(dir, "aws.log")], { encoding: "utf8" }).split("\n").filter((line) => line.includes("start-instance")).length;
   assert.equal(started, 2);
+  // With allowed addresses: SSH and the app's port take only them, 80 stays
+  // open for the certificate check, and the line says what was set.
+  const before = execFileSync("cat", [path.join(dir, "aws.log")], { encoding: "utf8" });
+  assert.ok(before.split("\n").filter((line) => line.includes("put-instance-public-ports")).every((line) => !line.includes("cidrs")), "no list: any address");
+  const limited = buildHubSetupCommand("us-east-1", KEY, NONCE, "darwin", ["203.0.113.7/32", "198.51.100.0/24"]);
+  const line = execFileSync("zsh", ["-c", limited], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LANG: "C" }, encoding: "utf8" });
+  assert.deepEqual(parseHubServerBlob(line).allowedAddresses, ["203.0.113.7/32", "198.51.100.0/24"]);
+  const ports = execFileSync("cat", [path.join(dir, "aws.log")], { encoding: "utf8" }).split("\n").filter((entry) => entry.includes("put-instance-public-ports")).at(-1);
+  assert.equal(ports?.split("--port-infos ")[1], "fromPort=22,toPort=22,protocol=tcp,cidrs=[203.0.113.7/32,198.51.100.0/24] fromPort=80,toPort=80,protocol=tcp fromPort=443,toPort=443,protocol=tcp,cidrs=[203.0.113.7/32,198.51.100.0/24]");
+  assert.throws(() => buildHubSetupCommand("us-east-1", KEY, NONCE, "darwin", ["1.2.3.4/32]' ; reboot"]));
   // AWS that reports no keys for the server: no line, nothing logged in to.
   await writeFile(path.join(dir, "nokeys"), "");
   const sshCalls = execFileSync("cat", [path.join(dir, "ssh.log")], { encoding: "utf8" }).split("\n").length;

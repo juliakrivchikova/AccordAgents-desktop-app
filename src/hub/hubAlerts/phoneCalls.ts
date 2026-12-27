@@ -1,30 +1,31 @@
-import {
-  URGENT_ALERT_CALL_ATTEMPTS, URGENT_ALERT_CALL_RETRY_MS, URGENT_ALERT_RING_SECONDS, HUB_ALERTS_TWILIO_PATH,
-  type UrgentAlertCallStatus
-} from "../../shared/urgentAlerts";
-import {
-  AlertChannelError, TWILIO_FINAL_STATUSES, TwilioClient, confirmedTwiml, spokenAlert, validTwilioSignature
-} from "../alertChannels";
-import { callTwiml, messageOf } from "./alertText";
-import { OPEN_STATES, PHONE_KEYS_REFUSED } from "./constants";
-import type { AlertRecord, StoredPhone, StoredSettings } from "./types";
+import { URGENT_ALERT_CALL_ATTEMPTS, URGENT_ALERT_CALL_RETRY_MS } from "../../shared/urgentAlerts";
+import { AlertChannelError, TWILIO_FINAL_STATUSES, spokenAlert, type TwilioKeys } from "../alertChannels";
+import { messageOf } from "./alertText";
+import { OPEN_STATES } from "./constants";
+import type { PhoneCallLook } from "./phoneLine";
+import type { AlertRecord, PhoneCall, StoredPhone } from "./types";
 import type { HubAlertModules } from "./modules";
 import type { HubAlertDependencies } from "./dependencies";
+
+/** Twilio not answering about a call for this long: it counts as ended. */
+const LOST_CALL_MS = 10 * 60_000;
+/** The same for one Twilio never said it placed: the next one is due sooner. */
+const LOST_START_MS = 60_000;
 
 /** Alerts as phone calls. */
 export class PhoneCalls {
   readonly polls = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
-    private readonly alerts: Pick<HubAlertModules, "alertFlow" | "alertRecords" | "alertSettings" | "phoneTests" | "telegramAlerts">,
-    private readonly deps: Pick<HubAlertDependencies, "fetchImpl" | "log" | "now" | "options">
+    private readonly alerts: Pick<HubAlertModules, "alertFlow" | "alertRecords" | "alertSettings" | "phoneLine" | "telegramAlerts">,
+    private readonly deps: Pick<HubAlertDependencies, "log" | "now" | "options">
   ) {}
 
   async placeCall(alertId: string): Promise<void> {
     const settings = await this.alerts.alertSettings.settings();
-    const placed = await this.alerts.alertRecords.serialize(async () => {
+    const placing = await this.alerts.alertRecords.serialize(async () => {
       const record = await this.alerts.alertRecords.record(alertId);
-      if (!record || !OPEN_STATES.includes(record.view.state) || record.callSid || record.nextCallAt === undefined) return undefined;
+      if (!record || !OPEN_STATES.includes(record.view.state) || record.call || record.nextCallAt === undefined) return undefined;
       if (await this.deps.options.storage.conversationTombstones().isDeleted(record.conversationId)) {
         // Its chat is gone: nobody can close it any more, so nothing rings.
         delete record.nextCallAt;
@@ -34,49 +35,61 @@ export class PhoneCalls {
         this.deps.log("hub.alert.chat-deleted", { alertId });
         return undefined;
       }
-      const attempt = record.view.calls.length + 1;
-      const startedAt = this.deps.now().toISOString();
-      delete record.nextCallAt;
-      delete record.view.callAt;
       if (!settings.phone) {
         // The phone was disconnected while it waited: Telegram is all there is.
+        delete record.nextCallAt;
+        delete record.view.callAt;
         record.view.phone = false;
         record.view.state = "waiting";
         await this.alerts.alertRecords.save(record);
         await this.alerts.alertRecords.writeCard(record);
         return undefined;
       }
-      const mode = this.alerts.alertSettings.callMode(settings);
-      record.view.callMode = mode;
-      const twiml = callTwiml(mode, spokenAlert(record.announcedAs ?? record.requester, record.chatTitle, record.text), this.keypadUrl(settings, record));
+      // One call at a time: this one is placed when the line is free.
+      if (this.alerts.phoneLine.heldUntil() !== undefined) return undefined;
+      // Kept before Twilio is asked: Got it meanwhile stops this call, and a
+      // restart finds it.
+      const call = this.alerts.phoneLine.newCall(settings.phone);
+      delete record.nextCallAt;
+      delete record.view.callAt;
+      record.call = call;
+      record.view.callMode = "keypad";
+      record.view.calls.push({ attempt: record.view.calls.length + 1, startedAt: this.deps.now().toISOString(), status: "queued" });
+      record.view.state = "calling";
       try {
-        const call = await this.twilio(settings.phone).createCall({ to: settings.phone.to, from: settings.phone.from, twiml, ringSeconds: URGENT_ALERT_RING_SECONDS });
-        record.callSid = call.sid;
-        record.view.calls.push({ attempt, startedAt, status: call.status });
-        record.view.state = "calling";
+        await this.alerts.alertRecords.save(record);
       } catch (error) {
-        const reason = error instanceof AlertChannelError ? error.message : "Twilio could not be reached.";
-        record.view.calls.push({ attempt, startedAt, status: "failed", endedAt: startedAt, error: reason });
-        this.deps.log("hub.alert.call.failed", { alertId, attempt, message: messageOf(error) });
-        if (error instanceof AlertChannelError && error.badCredentials) {
-          void this.alerts.alertSettings.updateSettings((current) => {
-            if (current.phone) current.phone.error = PHONE_KEYS_REFUSED;
-          }).catch(() => undefined);
-        }
-        this.afterCallEnded(record);
+        this.alerts.phoneLine.release(call.ref);
+        throw error;
       }
-      await this.alerts.alertRecords.save(record);
       await this.alerts.alertRecords.writeCard(record);
-      return record;
+      return { record, call: { ...call }, keys: settings.phone };
     });
-    if (!placed) return;
-    void this.alerts.telegramAlerts.editTelegram(placed).catch(() => undefined);
-    if (placed.callSid) this.pollCall(alertId, placed.callSid);
+    if (!placing) return;
+    void this.alerts.telegramAlerts.editTelegram(placing.record).catch(() => undefined);
+    if (await this.place(placing.record, placing.call, placing.keys)) this.pollCall(alertId, placing.call.ref);
+  }
+
+  /** Asks Twilio for the call; true once it is under way. */
+  private async place(record: AlertRecord, call: PhoneCall, keys: TwilioKeys): Promise<boolean> {
+    const alertId = record.view.id;
+    let seen: PhoneCallLook = { status: "queued", pressed: false };
+    try {
+      await this.alerts.phoneLine.place(keys, call, spokenAlert(record.announcedAs ?? record.requester, record.chatTitle, record.text));
+    } catch (error) {
+      seen = { status: "failed", pressed: false, refused: error instanceof AlertChannelError ? error : new AlertChannelError("Twilio could not be reached.", 0) };
+      this.deps.log("hub.alert.call.failed", { alertId, message: messageOf(error) });
+    }
+    return this.note(alertId, call, keys, seen).catch((error: unknown) => {
+      // Not written down, but it may ring: it is followed all the same.
+      this.deps.log("hub.alert.call.note-failed", { alertId, message: messageOf(error) });
+      return true;
+    });
   }
 
   /** A call that ended without Got it: another in a few minutes, or none left. */
   private afterCallEnded(record: AlertRecord): void {
-    delete record.callSid;
+    delete record.call;
     if (record.view.calls.length < URGENT_ALERT_CALL_ATTEMPTS) {
       const retryMs = this.deps.options.callRetryMs ?? URGENT_ALERT_CALL_RETRY_MS;
       record.nextCallAt = this.deps.now().getTime() + retryMs;
@@ -88,13 +101,13 @@ export class PhoneCalls {
     }
   }
 
-  pollCall(alertId: string, sid: string): void {
+  pollCall(alertId: string, ref: string): void {
     if (this.alerts.alertFlow.closed) return;
     this.stopPolling(alertId);
     let failingSince: number | undefined;
     const tick = (): void => {
       this.polls.delete(alertId);
-      void this.checkCall(alertId, sid, failingSince).then((again) => {
+      void this.checkCall(alertId, ref, failingSince).then((again) => {
         failingSince = undefined;
         if (again && !this.alerts.alertFlow.closed) {
           const poll = setTimeout(tick, this.deps.options.callPollMs ?? 4_000);
@@ -122,110 +135,76 @@ export class PhoneCalls {
     this.polls.delete(alertId);
   }
 
-  /** One look at a call; true while it still rings or talks. */
-  private async checkCall(alertId: string, sid: string, failingSince: number | undefined): Promise<boolean> {
-    const settings = await this.alerts.alertSettings.settings();
-    let status: UrgentAlertCallStatus;
-    if (!settings.phone) {
-      // Disconnected while it rang: nothing can ask Twilio any more.
-      status = "canceled";
-    } else {
-      try {
-        status = (await this.twilio(settings.phone).call(sid)).status;
-      } catch (error) {
-        // Lost for minutes: counted as a call that ended unanswered.
-        if (failingSince === undefined || this.deps.now().getTime() - failingSince < 10 * 60_000) throw error;
-        status = "failed";
-      }
+  /** One look at a call; true while it goes on. */
+  private async checkCall(alertId: string, ref: string, failingSince: number | undefined): Promise<boolean> {
+    const record = await this.alerts.alertRecords.record(alertId);
+    if (record?.call?.ref !== ref) {
+      this.alerts.phoneLine.release(ref);
+      return false;
     }
-    const final = TWILIO_FINAL_STATUSES.has(status);
-    const ended = await this.alerts.alertRecords.serialize(async () => {
+    const call = this.alerts.phoneLine.latest(record.call);
+    const keys = await this.keysOf(call);
+    if (!keys) {
+      // The phone was disconnected while it rang.
+      void this.endCall(call);
+      return this.note(alertId, call, keys, { status: "canceled", pressed: false });
+    }
+    let seen: PhoneCallLook;
+    try {
+      seen = await this.alerts.phoneLine.look(keys, call);
+    } catch (error) {
+      const known = (call.run || call.callSid) && !(error instanceof AlertChannelError && error.status === 404);
+      if (failingSince === undefined || this.deps.now().getTime() - failingSince < (known ? LOST_CALL_MS : LOST_START_MS)) throw error;
+      seen = { status: "failed", pressed: false, ...(error instanceof AlertChannelError ? { refused: error } : {}) };
+    }
+    if (seen.pressed) {
+      this.alerts.phoneLine.release(ref);
+      await this.alerts.alertFlow.acknowledge(alertId, "call");
+      return false;
+    }
+    // Got it meanwhile: it is not placed again.
+    const going = await this.note(alertId, call, keys, seen);
+    return going && seen.lost ? this.place(record, call, keys) : going;
+  }
+
+  /** Writes down how a call stands; true while it goes on. */
+  private async note(alertId: string, call: PhoneCall, keys: TwilioKeys | undefined, seen: PhoneCallLook): Promise<boolean> {
+    const noted = await this.alerts.alertRecords.serialize(async () => {
       const record = await this.alerts.alertRecords.record(alertId);
-      if (!record || record.callSid !== sid) return { stop: true, record: undefined };
-      const call = record.view.calls[record.view.calls.length - 1];
-      const changed = call && call.status !== status;
-      if (call) call.status = status;
-      if (!final) {
-        // Queued, ringing or talking all read "Calling you now": the card is
+      if (!record || record.call?.ref !== call.ref) return { going: false };
+      const before = JSON.stringify(record);
+      const shown = record.view.calls.at(-1);
+      record.call = call;
+      if (shown) shown.status = seen.status;
+      if (!TWILIO_FINAL_STATUSES.has(seen.status)) {
+        // Queued, ringing or talking all read "Calling now": the card is
         // written again only when the call ends.
-        if (changed) await this.alerts.alertRecords.save(record);
-        return { stop: false, record: undefined };
+        if (JSON.stringify(record) !== before) await this.alerts.alertRecords.save(record);
+        return { going: true };
       }
-      if (call) call.endedAt = this.deps.now().toISOString();
-      if (record.view.callMode === "answer" && status === "completed") {
-        // No key can be heard without a server Twilio reaches: answering is it.
-        record.view.state = "acknowledged";
-        record.view.ackedAt = this.deps.now().toISOString();
-        record.view.ackSource = "call";
-        delete record.callSid;
-      } else {
-        this.afterCallEnded(record);
+      if (shown) {
+        shown.endedAt = this.deps.now().toISOString();
+        if (seen.refused) shown.error = seen.refused.message;
       }
+      this.afterCallEnded(record);
+      this.alerts.phoneLine.release(call.ref);
       await this.alerts.alertRecords.save(record);
       await this.alerts.alertRecords.writeCard(record);
-      return { stop: true, record };
+      return { going: false, record };
     });
-    if (ended.record) {
-      this.alerts.alertFlow.reschedule();
-      void this.alerts.telegramAlerts.editTelegram(ended.record).catch(() => undefined);
-    }
-    return !ended.stop;
+    if (seen.refused && keys) await this.alerts.alertSettings.keysRefused(seen.refused, keys);
+    if (noted.record) void this.alerts.telegramAlerts.editTelegram(noted.record).catch(() => undefined);
+    return noted.going;
   }
 
-  async endCall(sid: string): Promise<void> {
-    const settings = await this.alerts.alertSettings.settings();
-    if (!settings.phone) return;
-    try {
-      const call = await this.twilio(settings.phone).call(sid);
-      if (TWILIO_FINAL_STATUSES.has(call.status)) return;
-      await this.twilio(settings.phone).endCall(sid, call.status === "queued" || call.status === "ringing" || call.status === "initiated");
-    } catch (error) {
-      this.deps.log("hub.alert.call.end-failed", { message: messageOf(error) });
-    }
+  /** Got it came another way, or the phone is gone: the call stops. */
+  async endCall(call: PhoneCall): Promise<void> {
+    await this.alerts.phoneLine.hangUp(await this.keysOf(call).catch(() => undefined), call);
   }
 
-  // --- Twilio's key presses -----------------------------------------------------
-
-  /** Where Twilio reaches this server: the key-press address is built and
-   *  its signature checked from this one place. */
-  publicBase(settings: StoredSettings): string {
-    return (this.deps.options.publicUrlOverride || settings.publicUrl || "").replace(/\/+$/, "");
-  }
-
-  /** The address Twilio posts a key to, with the alert and its token. */
-  private keypadUrl(settings: StoredSettings, record: AlertRecord): string {
-    const base = this.publicBase(settings);
-    return `${base}${HUB_ALERTS_TWILIO_PATH}?${new URLSearchParams({ alert: record.view.id, token: record.webhookToken }).toString()}`;
-  }
-
-  /** A key pressed on an alert's call (POST from Twilio, signed by it). */
-  async twilioKey(url: URL, body: Buffer, signature: string | undefined): Promise<{ status: number; twiml: string }> {
-    await this.alerts.alertRecords.init();
-    const settings = await this.alerts.alertSettings.settings();
-    if (url.searchParams.has("test")) return this.alerts.phoneTests.testKey(url, body, signature, settings);
-    const alertId = url.searchParams.get("alert") ?? "";
-    const record = alertId ? await this.alerts.alertRecords.record(alertId) : undefined;
-    const params = Object.fromEntries(new URLSearchParams(body.toString("utf8")).entries());
-    const base = this.publicBase(settings);
-    if (!settings.phone || !record || url.searchParams.get("token") !== record.webhookToken ||
-      !validTwilioSignature(settings.phone.authToken, `${base}${url.pathname}${url.search}`, params, signature)) {
-      this.deps.log("hub.alert.twilio.refused", { alertId, hasRecord: Boolean(record) });
-      return { status: 403, twiml: "" };
-    }
-    const digits = params.Digits ?? "";
-    if (digits === "1") {
-      // Twilio waits 15 s at most: answer it soon, let the rest finish after.
-      const acknowledged = this.alerts.alertFlow.acknowledge(alertId, "call").catch((error: unknown) => {
-        this.deps.log("hub.alert.ack.error", { alertId, message: messageOf(error) });
-        return undefined;
-      });
-      await Promise.race([acknowledged, new Promise((resolve) => setTimeout(resolve, 4_000).unref?.())]);
-      return { status: 200, twiml: confirmedTwiml() };
-    }
-    return { status: 200, twiml: callTwiml("keypad", spokenAlert(record.announcedAs ?? record.requester, record.chatTitle, record.text), this.keypadUrl(settings, record)) };
-  }
-
-  private twilio(phone: StoredPhone): TwilioClient {
-    return new TwilioClient(phone.accountSid, phone.authToken, this.deps.fetchImpl, this.deps.options.twilioBaseUrl);
+  /** The account a call was placed with, unless another is connected now. */
+  private async keysOf(call: PhoneCall): Promise<StoredPhone | undefined> {
+    const { phone } = await this.alerts.alertSettings.settings();
+    return phone?.accountSid === call.accountSid ? phone : undefined;
   }
 }

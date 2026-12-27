@@ -1,9 +1,10 @@
 import { approvedMessageId, keptApproval } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
-import { HUB_CARD_ANSWERED_FIRST, isApprovalAnsweredBy } from "../../shared/hubCards";
-import { mainSessionParticipantId } from "../../shared/mainSession";
+import { HUB_CARD_ANSWERED_FIRST, isApprovalAnsweredBy, isServerCard } from "../../shared/hubCards";
+import { chatMessageAddressees, mainSessionParticipantId } from "../../shared/mainSession";
 import { isMemberCliApproval } from "../../shared/memberApprovalChoices";
-import type { ChatAppToolApproval } from "../../shared/types";
+import type { ChatAppToolApproval, Conversation } from "../../shared/types";
+import { chatUserQuestionSet } from "../../shared/userQuestions";
 import type { HubCard, HubFeedEntry, HubOp, HubOpEffect, HubOpResult } from "../../shared/hubOps";
 import { contentHash, homeDeviceId, reject } from "./chatRecords";
 import type { Outcome } from "./types";
@@ -13,7 +14,7 @@ import type { HubOpsDependencies } from "./dependencies";
 /** Cards the User answers. */
 export class Cards {
   constructor(
-    private readonly ops: Pick<HubOpsModules, "chatCache">,
+    private readonly ops: Pick<HubOpsModules, "chatCache" | "serverCards">,
     private readonly deps: Pick<HubOpsDependencies, "storage">
   ) {}
 
@@ -31,11 +32,11 @@ export class Cards {
     if (!conversation) return reject(opId, "There is no such chat.");
     const current = await store.card(op.cardId);
     if (current && current.conversationId !== op.conversationId) return reject(opId, "This card belongs to another chat.");
-    const placeCard = async (card: HubCard, alsoSql = ""): Promise<Outcome> => {
-      const effect: HubOpEffect = { kind: op.kind, card } as HubOpEffect;
+    const placeCard = async (card: HubCard, alsoSql = "", kind: "card.raise" | "card.answer" | "card.settle" = op.kind): Promise<Outcome> => {
+      const effect: HubOpEffect = { kind, card } as HubOpEffect;
       const result: HubOpResult = { opId, status: "accepted", seq, card };
       const entry: HubFeedEntry = { seq, opId, deviceId: device.deviceId, conversationId: op.conversationId, acceptedAt, effect };
-      await store.execute(`${store.cardSql(card)} ${alsoSql} ${store.insertSql({ ...entry, kind: op.kind, result })}`);
+      await store.execute(`${store.cardSql(card)} ${alsoSql} ${store.insertSql({ ...entry, kind, result })}`);
       return { result, applied: { deviceId: device.deviceId, entry, conversation } };
     };
     if (op.kind === "card.raise") {
@@ -61,29 +62,34 @@ export class Cards {
     if (!current) return reject(opId, "There is no such card.");
     if (op.kind === "card.answer") {
       if (current.state !== "pending") return reject(opId, "This card was already answered.");
+      // A card that blocks a task is the server's own: answered, it is done.
+      if (isServerCard(current)) {
+        const answered = this.ops.serverCards.answer(device, op, current, conversation, devices, acceptedAt);
+        return "card" in answered ? placeCard(answered.card, "", "card.settle") : answered;
+      }
       // The chat's main session answers its members' approval cards as the
       // User lets it (the User, 2026-11-30): as itself, and only from the
       // device it runs on (a machine's main session from that machine). A
       // request of its delivered now says No to the card its member waits on
       // from the device the member runs on, which raised the card: only No,
       // and only for that request.
-      const answeredBy = (op.answer as { answeredBy?: unknown }).answeredBy;
+      const answer = op.answer as { approve?: unknown; auto?: unknown; answeredBy?: unknown; declinedByMessageId?: unknown };
+      const answeredBy = answer.answeredBy;
       const byMain = answeredBy !== undefined;
       if (byMain) {
         const mainId = mainSessionParticipantId(conversation.metadata);
         const valid = isApprovalAnsweredBy(answeredBy);
-        const declinesForRequest = valid && Boolean(answeredBy.forRequestMessageId) && (op.answer as { approve?: unknown }).approve === false &&
-          current.raisedBy === device.deviceId;
+        const declinesForRequest = valid && Boolean(answeredBy.forRequestMessageId) && answer.approve === false && current.raisedBy === device.deviceId;
         if (device.role === "phone" || !valid || !mainId || answeredBy.participantId !== mainId || current.participantId === mainId ||
             (homeDeviceId(conversation, mainId, devices) !== device.deviceId && !declinesForRequest) || !mainAnswersCard(current)) {
           return reject(opId, "Only the chat's main session answers its members' cards, as itself and from the device it runs on.");
         }
       }
       // The User answers from her computer or her phones (Д2). A machine shows
-      // her nothing to answer: it only says that its own member's policy
-      // allowed what one of its cards asks (`auto`), or answers as the chat's
-      // main session that runs on it.
-      if (device.role === "machine" && !byMain && (current.raisedBy !== device.deviceId || (op.answer as { auto?: unknown }).auto !== true)) {
+      // her nothing to answer: it only says that its own member's policy allowed
+      // what one of its cards asks (`auto`), says No to one as her computer does
+      // when she wrote to its member instead, or answers as the main session on it.
+      if (device.role === "machine" && !byMain && (current.raisedBy !== device.deviceId || (answer.auto !== true && !declinedForHerMessage(conversation, current, answer)))) {
         return reject(opId, "A machine does not answer for the User.");
       }
       const answered: HubCard = { ...current, state: "answered", answer: op.answer, answeredBy: device.deviceId, answeredAt: acceptedAt, answerOpId: opId };
@@ -94,7 +100,7 @@ export class Cards {
       let kept = "";
       if ((device.role !== "machine" || byMain) && devices.some((item) => item.role === "machine" && item.deviceId === current.raisedBy)) {
         kept = store.supersedeApprovalsSql(op.conversationId, current.cardId, acceptedAt);
-        if ((op.answer as { approve?: unknown }).approve === true && (op.answer as { auto?: unknown }).auto !== true) {
+        if (answer.approve === true && answer.auto !== true) {
           const messageId = approvedMessageId(answered);
           const message = messageId ? conversation.messages.find((item) => item.id === messageId) : undefined;
           const slim = keptApproval(answered);
@@ -129,7 +135,14 @@ export class Cards {
  *  permission prompt, plan approval, Codex's or Grok's approval), never one
  *  the app raised (rights, the roster, a scheduled task, a sign-in). */
 function mainAnswersCard(card: HubCard): boolean {
-  if (card.cardKind !== "permission") return false;
   const approval = (card.card as { approval?: ChatAppToolApproval } | undefined)?.approval;
-  return Boolean(approval) && typeof approval === "object" && isMemberCliApproval(approval!);
+  return card.cardKind === "permission" && Boolean(approval) && typeof approval === "object" && isMemberCliApproval(approval!);
+}
+
+/** A No to its member's question card, as her computer gives one (questionMessages.ts), citing
+ *  her own message to that member: never a hidden one, the only kind a machine writes as hers. */
+function declinedForHerMessage(conversation: Conversation, card: HubCard, answer: { approve?: unknown; declinedByMessageId?: unknown }): boolean {
+  const message = answer.approve === false ? conversation.messages.find((item) => item.id === answer.declinedByMessageId) : undefined;
+  return card.cardKind === "permission" && chatUserQuestionSet((card.card as { approval?: ChatAppToolApproval } | undefined)?.approval?.request) !== undefined &&
+    message?.role === "user" && message.metadata?.hiddenFromTimeline !== true && chatMessageAddressees(message).includes(card.participantId ?? "");
 }

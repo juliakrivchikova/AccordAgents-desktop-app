@@ -76,6 +76,25 @@ function mergeStoredChatMessage(
   current: ChatMessage,
   adopt: (message: ChatMessage) => ChatMessage = (message) => message
 ): ChatMessage {
+  return withLatestEdit(mergeStoredChatMessageCopies(stored, current, adopt), stored, current);
+}
+
+/** Her queued message edited (QueueEdits): its latest text, with the goal it
+ *  asks for, wins over a copy a turn held from before the edit. */
+function withLatestEdit(merged: ChatMessage, stored: ChatMessage, current: ChatMessage): ChatMessage {
+  const edit = (stored.metadata?.editedAt ?? "") > (current.metadata?.editedAt ?? "") ? stored : current;
+  const editedAt = edit.metadata?.editedAt;
+  if (!editedAt || (merged.content === edit.content && merged.metadata?.editedAt === editedAt)) return merged;
+  merged.metadata = { ...merged.metadata, editedAt, ...(merged.content === edit.content ? {} : { nativeCommand: edit.metadata?.nativeCommand }) };
+  merged.content = edit.content;
+  return merged;
+}
+
+function mergeStoredChatMessageCopies(
+  stored: ChatMessage,
+  current: ChatMessage,
+  adopt: (message: ChatMessage) => ChatMessage
+): ChatMessage {
   const chosen = preferredChatMessageForRefresh(stored, current);
   const preferred = chosen === stored ? adopt(stored) : chosen;
   if (chosen === stored && (stored.status !== current.status || placeholderReplaced(stored, current))) {
@@ -226,12 +245,16 @@ function mergeStoredChatMessageMetadata(
   if (storedMetadata?.turnQueued) merged.turnQueued = true;
   else delete merged.turnQueued;
   if (storedMetadata?.turnStartedAt) merged.turnStartedAt = storedMetadata.turnStartedAt;
+  if (storedMetadata?.turnBeganAt) merged.turnBeganAt = storedMetadata.turnBeganAt;
   if (storedMetadata?.takenAt) merged.takenAt = storedMetadata.takenAt;
   if (storedMetadata?.activityEvents?.length && !currentMetadata?.activityEvents?.length) {
     merged.activityEvents = cloneJsonValue(storedMetadata.activityEvents);
   }
   if (storedMetadata?.fileChanges && !currentMetadata?.fileChanges) {
     merged.fileChanges = cloneJsonValue(storedMetadata.fileChanges);
+  }
+  if (storedMetadata?.openedSites && !currentMetadata?.openedSites) {
+    merged.openedSites = cloneJsonValue(storedMetadata.openedSites);
   }
   if (storedMetadata?.processingTranscript && !currentMetadata?.processingTranscript) {
     merged.processingTranscript = cloneJsonValue(storedMetadata.processingTranscript);
@@ -433,6 +456,22 @@ export function markChatMessageRemoved(conversation: Conversation, messageId: st
     ...conversation.metadata,
     removedChatMessageIds: [...existing, messageId].slice(-CHAT_REMOVED_MESSAGE_ID_MAX)
   };
+}
+
+/** Takes a waiting reply's bubble out of the chat. */
+export function removePendingBubble(conversation: Conversation, messageId: string): boolean {
+  return removeReply(conversation, messageId, "pending");
+}
+
+/** Takes a member's reply out of the chat, for every copy of it; the
+ *  member's last message is then the one before it. */
+export function removeReply(conversation: Conversation, messageId: string, status: ChatMessage["status"]): boolean {
+  const index = conversation.messages.findIndex((message) => message.id === messageId && message.role === "participant" && message.status === status);
+  if (index < 0) return false;
+  conversation.messages.splice(index, 1);
+  markChatMessageRemoved(conversation, messageId);
+  repairLastMessagePointerAfterRemoval(conversation, messageId);
+  return true;
 }
 
 export function applyRemovedChatMessageTombstones(conversation: Conversation): boolean {

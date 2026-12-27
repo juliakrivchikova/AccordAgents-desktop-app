@@ -8,6 +8,8 @@ import { claudeFinalText } from "./cliAgents/claude/streamText";
 import { cliParts } from "./cliAgents/test/cliParts";
 import { makeClaudeWarmHarness } from "./cliAgents/test/claudeWarmHarness";
 import { makeRunner } from "./cliAgents/test/runnerFixtures";
+import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./cliAgents/claude/constants";
+import { sendClaudeWarmControl } from "./cliAgents/claude/replies";
 
 // Claude Code's own config on this computer (Claude in Chrome, for one) must
 // not decide these tests: an empty config folder is a fresh Claude Code.
@@ -511,6 +513,25 @@ test("claude warm: an error result fails only that reply; the process is retired
   assert.equal(idle.flags.unusable, true);
 });
 
+test("claude warm: Claude Code retrying a failed API request is one status row in the CLI's words, ended with the model's answer or the reply", () => {
+  const runner = makeRunner() as any;
+  const rowsOf = (sent: Array<Record<string, unknown>>) => {
+    const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+    const reply = harness.addReply();
+    for (const event of [{ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" }, { type: "system", subtype: "init" }, ...sent]) harness.send(event);
+    const rows = reply.outputs.filter((event: any) => event.activityKind === "status");
+    assert.equal(new Set(rows.map((event: any) => event.activityItemId)).size, 1, "one row, updated at each attempt");
+    return { rows: rows.map((event: any) => [event.text.trim(), event.activityStatus]), resolved: reply.resolved };
+  };
+  const retry = (attempt: number, delay: number, status: number | null, parent?: string) => ({ type: "system", subtype: "api_retry", attempt, max_retries: 10, retry_delay_ms: delay, error_status: status, ...(parent ? { parent_tool_use_id: parent } : {}) });
+  const recovered = rowsOf([retry(1, 600, null), retry(2, 1200, 529), retry(1, 500, 429, "toolu_x"), { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } }]);
+  assert.deepEqual(recovered.rows, [["API error · retrying in 1s · attempt 1/10", "started"], ["API overloaded · retrying in 1s · attempt 2/10", "started"], ["API overloaded · retrying in 1s · attempt 2/10", "completed"]], "a subagent's retries are its own");
+  assert.equal(recovered.resolved.length, 0, "a retry does not end the reply");
+  const lost = rowsOf([retry(10, 0, null), { type: "result", subtype: "success", is_error: true, result: "API Error: Connection error." }]);
+  assert.deepEqual(lost.rows, [["API error · retrying… · attempt 10/10", "started"], ["API error · retrying… · attempt 10/10", "failed"]]);
+  assert.equal(lost.resolved[0]?.ok, false);
+});
+
 test("claude warm: a background task finishing during a running step is shown in that step's reply", () => {
   const runner = makeRunner() as any;
   const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
@@ -602,6 +623,139 @@ test("claude warm: once the CLI refuses to drop a queued message, Stop waits for
   assert.equal(queued.rejected.length, 0);
 });
 
+test("claude warm: her queued message taken out for an edit leaves the CLI's queue without stopping anything, and ends as withdrawn", async () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const { send, state, written, hooks } = harness;
+  harness.addReply();
+  const queued = harness.addReply();
+  send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  send({ type: "system", subtype: "init" });
+  const dropped = cliParts(runner).claudeReplyFlow.withdrawClaudeWarmReply(state, queued.reply, hooks);
+  const cancel = written.find((message) => (message as any).request?.subtype === "cancel_async_message") as any;
+  assert.equal(cancel?.request.message_uuid, "cmd-2");
+  assert.equal(written.some((message) => (message as any).request?.subtype === "interrupt"), false, "the running step is left alone");
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "cancelled" });
+  send({ type: "control_response", response: { subtype: "success", request_id: cancel.request_id, response: { cancelled: true } } });
+  assert.equal(await dropped, true);
+  assert.equal(queued.rejected[0]?.message, CLAUDE_WARM_WITHDRAWN_MESSAGE, "its run writes it again, it was not stopped");
+  assert.equal(queued.rejected.length, 1);
+});
+
+test("claude warm: her queued message a step took before it could be taken out for an edit runs as it would have", async () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const { send, state, written, hooks } = harness;
+  harness.addReply();
+  const queued = harness.addReply();
+  send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  send({ type: "system", subtype: "init" });
+  const dropped = cliParts(runner).claudeReplyFlow.withdrawClaudeWarmReply(state, queued.reply, hooks);
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "started" });
+  const cancel = written.find((message) => (message as any).request?.subtype === "cancel_async_message") as any;
+  send({ type: "control_response", response: { subtype: "success", request_id: cancel.request_id, response: { cancelled: false } } });
+  assert.equal(await dropped, false);
+  assert.equal(written.some((message) => (message as any).request?.subtype === "interrupt"), false, "not stopped as it starts");
+  assert.equal(state.active, queued.reply);
+  assert.equal(queued.rejected.length, 0);
+  assert.equal(await cliParts(runner).claudeReplyFlow.withdrawClaudeWarmReply(state, queued.reply, hooks), false, "a running one is not taken out");
+});
+
+/** A process busy with her first message, the second queued behind it, on a CLI that says what it can do; `ask` is
+ *  the process's askControl: the CLI's answer reaches it as a control_response. */
+function sendNowHarness(capabilities: string[]) {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const first = harness.addReply();
+  const second = harness.addReply();
+  harness.send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  harness.send({ type: "system", subtype: "init", capabilities });
+  harness.send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Running the check." }] } });
+  harness.send({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Bash", input: { command: "sleep 600" } }] } });
+  harness.send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "queued" });
+  const ask = (request: Record<string, unknown>) => new Promise<Record<string, unknown> | undefined>((resolve) => {
+    harness.state.controlWaiters.set(sendClaudeWarmControl(harness.hooks, request), (response: any) => resolve(response));
+  });
+  const sendNow = (): void => cliParts(runner).claudeReplyFlow.sendClaudeWarmReplyNow(harness.state, second.reply, harness.participant, ask);
+  const asked = (): any[] => harness.written.filter((message) => message.type === "control_request");
+  const answer = (sendNow: string): void => harness.send({ type: "control_response", response: { subtype: "success", request_id: asked()[0].request_id, response: { send_now: sendNow } } });
+  return { ...harness, runner, first, second, sendNow, asked, answer };
+}
+
+test("claude warm: her Send now asks a CLI with send-now to make way for her queued message; the step it cuts ends as a reply that goes on, never failed or stopped", () => {
+  const { send, first, second, sendNow, asked, answer } = sendNowHarness(["interrupt_send_now_v1"]);
+  sendNow();
+  assert.deepEqual(asked().map((message) => message.request), [{ subtype: "interrupt", send_now: true, message_uuid: "cmd-2" }], "the CLI's own send-now, naming her message");
+  answer("stopped");
+  send({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_tools" });
+  assert.deepEqual(first.rejected, []);
+  assert.deepEqual([first.resolved[0]?.ok, first.resolved[0]?.content, first.resolved[0]?.turnContinues], [true, "Running the check.", true], "what it wrote stays; its turn goes on");
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "started" });
+  send({ type: "system", subtype: "init", capabilities: ["interrupt_send_now_v1"] });
+  send({ type: "result", subtype: "success", result: "TWO" });
+  assert.equal(second.resolved[0]?.content, "TWO");
+});
+
+test("claude warm: Send now that moves the step's command to the background lets her message join the step; a later failure of that step is its own", () => {
+  const { send, first, second, sendNow, answer } = sendNowHarness(["interrupt_send_now_v1"]);
+  sendNow();
+  answer("delivering");
+  send({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: "Moved to the background." }] } });
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "started" });
+  assert.equal(first.resolved[0]?.turnContinues, true, "the reply so far ends where her message joined the step");
+  send({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_streaming" });
+  assert.equal(second.resolved[0]?.ok, false, "her message's reply was not the one Send now made way for");
+});
+
+test("claude warm: a CLI without send-now is never sent it (it would read a plain interrupt): her message waits for the step's next tool result, as before", () => {
+  const { send, first, second, sendNow, asked } = sendNowHarness([]);
+  sendNow();
+  assert.deepEqual(asked(), [], "nothing is sent, the running step is left alone");
+  send({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: "done" }] } });
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "started" });
+  assert.equal(first.resolved[0]?.turnContinues, true);
+  send({ type: "result", subtype: "success", result: "TWO" });
+  assert.equal(second.resolved[0]?.content, "TWO");
+});
+
+test("claude warm: Send now on a message a step took already sends nothing, and a step that fails for another reason after Send now still fails", () => {
+  const { send, first, second, sendNow, asked, answer } = sendNowHarness(["interrupt_send_now_v1"]);
+  sendNow();
+  answer("delivering");
+  send({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "api_error" });
+  assert.equal(first.resolved[0]?.ok, false, "an API error is a failure, not a cut");
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "started" });
+  sendNow();
+  assert.equal(asked().length, 1, "a message a step took is not asked for again");
+  send({ type: "result", subtype: "success", result: "TWO" });
+  assert.equal(second.resolved[0]?.content, "TWO");
+});
+
+test("claude warm: a step Send now did not cut (the CLI had nothing to do, or says no reason) fails as it would have, never as a reply that goes on", async () => {
+  const idle = sendNowHarness(["interrupt_send_now_v1"]);
+  idle.sendNow();
+  idle.answer("nothing_waiting");
+  await new Promise((resolve) => setImmediate(resolve));
+  idle.send({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_tools" });
+  assert.equal(idle.first.resolved[0]?.ok, false, "an abort after the CLI said it had nothing to do is not hers");
+  const unexplained = sendNowHarness(["interrupt_send_now_v1"]);
+  unexplained.sendNow();
+  unexplained.send({ type: "result", subtype: "error_during_execution", is_error: true });
+  assert.equal(unexplained.first.resolved[0]?.ok, false, "an error without the CLI's abort reason is a failure");
+});
+
+test("claude warm: one send-now per step (the CLI takes what waits with it); one it never answered still counts the step's abort as its cut", async () => {
+  const { sendNow, asked } = sendNowHarness(["interrupt_send_now_v1"]);
+  sendNow();
+  sendNow();
+  assert.equal(asked().length, 1, "a second Send now in the same step is not sent: it could cut the step her first message starts");
+  const silent = sendNowHarness(["interrupt_send_now_v1"]) as any;
+  cliParts(silent.runner).claudeReplyFlow.sendClaudeWarmReplyNow(silent.state, silent.second.reply, silent.participant, async () => undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  silent.send({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_tools" });
+  assert.equal(silent.first.resolved[0]?.turnContinues, true, "no answer in time: the abort is still taken as hers");
+});
+
 test("claude warm: a task finishing while idle keeps the process busy until the CLI's own step starts", () => {
   const runner = makeRunner() as any;
   const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
@@ -634,10 +788,10 @@ test("claude warm: Stop while a message waits for the member's busy process to a
   const outputs: Array<{ text: string; activityStatus?: string }> = [];
   const controller = new AbortController();
   const participant = { id: "claude-settings", kind: "claude-code", label: "Claude" };
-  const running = cliParts(runner).claudeRuns.runClaudeWarmOrOneShot(participant, "Hello", undefined, "chat", controller.signal, {
+  const running = cliParts(runner).claudeRuns.runClaudeWarmOrOneShot({ participant, prompt: "Hello", repoPath: undefined, kind: "chat", signal: controller.signal, options: {
     warm: { conversationId: "conversation-settings", participantId: participant.id, contextKey: "new-settings", idleTimeoutMs: 60_000 },
     onOutput: (event: { text: string; activityStatus?: string }) => outputs.push(event)
-  });
+  } });
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.ok(outputs.some((event) => /before applying the changed settings/.test(event.text) && event.activityStatus === "started"));
   controller.abort(new Error("Stopped by user."));

@@ -153,25 +153,27 @@ codesign --verify --deep --strict --verbose=2 \
   node_modules/electron/dist/Electron.app
 ```
 
-An npm 11 `allowScripts` warning is advisory; it does not prove that Electron's
-postinstall was skipped. When the binary is missing or incomplete, rebuild once
-with foreground output and repeat all three checks:
+Since Electron 42 the `electron` package has no install script of its own: it
+downloads the binary the first time it runs. On a Mac the app's `postinstall`
+(`scripts/sign-dev-electron.mjs`) downloads it at install instead and signs it.
+When the binary is missing or incomplete, download and sign it once and repeat
+all three checks:
 
 ```bash
-npm rebuild electron --foreground-scripts
+node node_modules/electron/install.js && node scripts/sign-dev-electron.mjs
 ```
 
 Do not accept the success line as proof: the file and signature checks are the
 completion gate.
 
-macOS rejects the Electron 31.7.7 build npm downloads (`spctl -a -vv` says
-"notarization indicates this code has been revoked") and removes a fresh
+macOS rejected the Electron 31.7.7 build npm downloaded (`spctl -a -vv` said
+"notarization indicates this code has been revoked") and removed a fresh
 `Electron.app` within seconds of its first launch (seen 2026-12-01/02; the
-app's own code and tests are not involved). `npm install`/`npm ci` therefore
-signs the development copy again, ad hoc, in the `postinstall` step
-(`scripts/sign-dev-electron.mjs`; skipped on CI, never touching release
-builds). After `npm rebuild electron` or `node node_modules/electron/install.js`
-run `node scripts/sign-dev-electron.mjs` again before launching.
+app's own code and tests are not involved), and the 45.7.0 download fails
+`codesign --verify`. `npm install`/`npm ci` therefore signs the development
+copy again, ad hoc, in the `postinstall` step (skipped on CI, never touching
+release builds). A copy Electron downloaded by itself on first run is not
+signed: run `node scripts/sign-dev-electron.mjs` before launching it.
 
 If the worktree copy is still incomplete, do not keep repeating the install.
 Use `node_modules/electron/cli.js` from another AccordAgents checkout only after
@@ -346,7 +348,8 @@ exist. A test or development instance (its own `ACCORDAGENTS_USER_DATA_DIR`,
 or the app run from source) leaves a working `accord_agents` entry in
 `~/.gemini/config/mcp_config.json` as it is: every proxy is the same bridge, so
 the User's installed app keeps its entry. Its Antigravity members then reach
-the app through the installed app's `geminiMcpProxy.js`, not the worktree's:
+the app through the installed app's proxy (its native `gemini-mcp-proxy`, or
+`geminiMcpProxy.js` when that fails its self-check), not the worktree's:
 to QA a change to that proxy itself, point the entry at the worktree's build
 by hand for the QA and put the installed form back after it.
 

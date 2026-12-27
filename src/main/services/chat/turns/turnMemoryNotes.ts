@@ -22,6 +22,9 @@ export interface TurnMemoryNotes {
   fullNotesGiven?: MemoryShownNote[];
   /** The notes picked by meaning for this message. */
   picks?: string;
+  /** The server's list was given with this turn (`list`): once its CLI read
+   *  the turn, the list is not due any more (TurnPrompt). */
+  listGiven?: boolean;
 }
 
 /** The memory a message carries itself, the list first. */
@@ -138,11 +141,13 @@ export function startTurnMemoryNotes(
       let list: string | undefined;
       let fullNotes: string | undefined;
       let given: MemoryShownNote[] | undefined;
+      let listGiven = false;
       if (listDue) {
         list = memoryIndexResult?.text || undefined;
-        // Shown again after a compaction until the server's list was given.
+        // Due (after a compaction, say) until a turn that carried the
+        // server's list reached the CLI (TurnPrompt.finishTurnCompactionState).
         if (memoryIndexResult?.delivered) {
-          sessions.memoryIndexDue.delete(memoryKey);
+          listGiven = Boolean(list);
           if (memoryIndexResult.picks) session.memoryNotesPicked = true;
           else delete session.memoryNotesPicked;
           given = memoryIndexResult.full?.map(({ id, version }) => ({ id, version }));
@@ -162,7 +167,7 @@ export function startTurnMemoryNotes(
       // Told that notes come with each message, and the server did not answer
       // for picks: the list goes with the next turn (it waits for nobody now).
       if (memoryPicksResult?.off && session.memoryNotesPicked) sessions.memoryIndexDue.add(memoryKey);
-      return { list, instructionsList, fullNotes, ...(given ? { fullNotesGiven: given } : {}), picks: memoryPicksResult?.text || undefined };
+      return { list, instructionsList, fullNotes, ...(given ? { fullNotesGiven: given } : {}), picks: memoryPicksResult?.text || undefined, ...(listGiven ? { listGiven } : {}) };
     }
   };
 }

@@ -3,7 +3,7 @@ import type {
 } from "./cards";
 import type { CloudRunRemoteExecutionMode } from "./cloudRuns";
 import type { ChatAgentMode, ChatAgentPermissions, ChatParticipantInput, ChatReasoningEffort } from "./members";
-import type { ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput } from "./messages";
+import type { ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatMessage } from "./messages";
 import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
 import type { ChatSkillMention } from "./skills";
@@ -23,12 +23,17 @@ export interface CreateChatConversationRequest {
 export interface ChatForkToNewChatSource {
   conversationId: string;
   participantId: string;
+  /** Fork from here (forkFromMessagePoint): the message the copy is cut at,
+   *  not the member's newest turn. */
+  messageId?: string;
 }
 
-export interface AddChatParticipantRequest {
-  conversationId: string;
-  participant: ChatParticipantInput;
-}
+/** A member the User adds herself: as she set it up, or (a chat with a main
+ *  session) with + on one of its Agents-list CLIs, made as the main session
+ *  makes its members and waiting for her (the User, 2026-12-18). */
+export type AddChatParticipantRequest =
+  | { conversationId: string; participant: ChatParticipantInput }
+  | { conversationId: string; agent: ChatProviderKind };
 
 export interface UpdateChatParticipantRuntimeRequest {
   conversationId: string;
@@ -174,6 +179,27 @@ export interface ToggleChatReactionRequest {
   emoji: string;
 }
 
+/** Her queued message's pencil: hold it (and what waits after it) for an
+ *  edit, save its new text, or cancel (chat/turns/queueEdits.ts). */
+export interface EditQueuedMessageRequest {
+  conversationId: string;
+  messageId: string;
+  action: "hold" | "save" | "cancel";
+  content?: string;
+  /** The edit's id from its hold (EditQueuedMessageResult.editId), for its save or cancel. */
+  editId?: string;
+}
+
+export interface EditQueuedMessageResult {
+  ok: boolean;
+  /** Held: its text, for the composer. */
+  content?: string;
+  /** Refused: why, in her words. */
+  reason?: string;
+  /** Held, and asked of a member on another device: the edit's id, whose answer comes on her message (ChatMessageMetadata.queueEdit). */
+  editId?: string;
+}
+
 /** Takes a turn-finished note away (its cross), on every device. */
 export interface DismissTurnFinishedNoteRequest {
   conversationId: string;
@@ -233,6 +259,24 @@ export interface ListChatAttachmentsRequest {
 
 export interface ListChatAttachmentsResult {
   attachments: ChatListedAttachment[];
+}
+
+/** Where a picture is shown: the whole chat's Attachments, its main timeline, one member's session, or a thread. */
+export type ChatPictureFeed =
+  | { kind: "chat" }
+  | { kind: "main" }
+  | { kind: "member"; participantId: string }
+  | { kind: "thread"; rootMessageId: string };
+
+export interface ListChatFeedPicturesRequest {
+  conversationId: string;
+  feed: ChatPictureFeed;
+}
+
+/** One picture of a feed, with the message it is in: whose and from when. */
+export interface ChatFeedPicture extends Pick<ChatMessage, "role" | "participantId" | "participantLabel" | "createdAt"> {
+  id: string;
+  filename: string;
 }
 
 export interface ExportChatAttachmentRequest {

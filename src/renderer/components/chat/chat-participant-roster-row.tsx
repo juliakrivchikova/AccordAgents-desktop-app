@@ -1,13 +1,11 @@
 import { useContext, useState } from "react";
 import type React from "react";
-import { AtIcon, CheckIcon, CaretDownIcon, GitForkIcon, ArrowsInSimpleIcon, ArrowCounterClockwiseIcon, TrashIcon } from "@phosphor-icons/react";
+import { AtIcon, CaretDownIcon, GitForkIcon, ArrowsInSimpleIcon, ArrowCounterClockwiseIcon, TrashIcon } from "@phosphor-icons/react";
 
 import { canCompactParticipant, canRestartParticipant, memberProcessRestartable } from "../../../shared/chatParticipantStatus";
 import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL } from "../../../shared/forkToNewChat";
 import type {
   ChatParticipant,
-  ChatParticipantConfig,
-  CliProviderHost,
   ChatRoleParticipantDefaults,
   ChatParticipantWatcherPausedReason
 } from "../../../shared/types";
@@ -16,13 +14,10 @@ import { IconButton } from "../primitives";
 import { chatParticipantDisplayName } from "../conversation/conversation-display";
 import { useChatSessionsLinks } from "./chat-sessions-links";
 import { ParticipantRuntimeControls } from "./chat-participant-runtime-controls";
-import { chatCliProviderLabel, type ChatParticipantRuntimeOverride } from "./chat-participant-drafts";
-import { cliProviderHostForParticipant } from "../../../shared/cliProviderHosts";
+import { chatCliProviderLabel } from "./chat-participant-drafts";
 import { backgroundTasksStatusLabel, ChatBackgroundTasksContext, RosterStatusIndicator, type ChatParticipantRosterStatus } from "./chat-roster-status";
 import { ChatEnvironmentPendingKey } from "./chat-environment-pending";
 import { Spinner } from "@/components/ui/spinner";
-
-type ParticipantRuntimePatch = Pick<ChatParticipant, "model" | "reasoningEffort" | "agentMode" | "permissions" | "remoteExecution" | "cloudRun" | "homeMachineId" | "skipToolchainPreflight" | "autoWatch">;
 
 export function ChatParticipantRosterRow(props: {
   participant: ChatParticipant;
@@ -223,107 +218,6 @@ export function ChatParticipantRosterRow(props: {
             runLocationLocked={props.runLocationLocked}
             runLocationMoves={props.runLocationMoves}
             onUpdate={props.onUpdateParticipantRuntime}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function ChatParticipantSelectableRosterRow(props: {
-  participant: ChatParticipantConfig;
-  selected: boolean;
-  locked?: boolean;
-  disabledReason?: string;
-  /** The runtime controls; by default disabled with the member. */
-  controlsDisabled?: boolean;
-  roleLabel: string;
-  remoteExecution?: ChatParticipant["remoteExecution"];
-  runtimeOverride?: ChatParticipantRuntimeOverride;
-  renderParticipantAvatar: (participant: ChatParticipantConfig) => React.ReactNode;
-  onToggleSelected: (participantId: string) => void;
-  onRuntimeChange: (participant: ChatParticipantConfig, patch: ParticipantRuntimePatch) => void;
-  cliProviderHosts?: CliProviderHost[];
-}): JSX.Element {
-  const [expanded, setExpanded] = useState(false);
-  const displayName = chatParticipantDisplayName(props.participant);
-  // A member that cannot run where it is set to can always be taken out again.
-  const checkboxDisabled = Boolean(props.locked) || (Boolean(props.disabledReason) && !props.selected);
-  const runtimeOverride = props.runtimeOverride ?? {};
-  const host = cliProviderHostForParticipant(props.participant.kind, props.participant.hostId, props.cliProviderHosts ?? []);
-  const participant: ChatParticipant = {
-    ...props.participant,
-    hostId: host?.id,
-    hostLabel: host?.label,
-    hostVendor: host?.vendor,
-    model: "model" in runtimeOverride ? runtimeOverride.model : props.participant.model,
-    reasoningEffort: "reasoningEffort" in runtimeOverride ? runtimeOverride.reasoningEffort : props.participant.reasoningEffort,
-    agentMode: runtimeOverride.agentMode ?? props.participant.agentMode,
-    permissions: runtimeOverride.permissions ?? props.participant.permissions,
-    remoteExecution: runtimeOverride.remoteExecution ?? props.remoteExecution ?? props.participant.remoteExecution,
-    homeMachineId: "homeMachineId" in runtimeOverride ? runtimeOverride.homeMachineId : props.participant.homeMachineId,
-    cloudRun: "cloudRun" in runtimeOverride ? runtimeOverride.cloudRun : props.participant.cloudRun,
-    skipToolchainPreflight: runtimeOverride.skipToolchainPreflight ?? props.participant.skipToolchainPreflight,
-    autoWatch: runtimeOverride.autoWatch ?? props.participant.autoWatchEnabled
-  };
-
-  return (
-    <div
-      className={`chat-participant-row chat-participant-select-row ${props.selected ? "is-selected" : ""} ${expanded ? "is-expanded" : "is-collapsed"} ${props.disabledReason ? "is-disabled" : ""}`}
-    >
-      <span className="chat-participant-avatar-slot" aria-hidden>
-        {props.renderParticipantAvatar(props.participant)}
-      </span>
-      <div className="chat-participant-row-body">
-        <div className="chat-participant-row-head">
-          <button
-            type="button"
-            className="chat-participant-identity"
-            title={props.disabledReason}
-            aria-expanded={expanded}
-            onClick={() => setExpanded((value) => !value)}
-          >
-            <span className="chat-participant-name-line">
-              <strong className="chat-participant-name">{displayName}</strong>
-              <span className="chat-participant-meta-sep" aria-hidden />
-              <span className="chat-participant-provider">{chatCliProviderLabel(props.participant.kind, host?.label)}</span>
-              <span className="chat-participant-status-slot">
-                <RosterStatusIndicator status="idle" />
-              </span>
-            </span>
-            <span className="chat-participant-role-line">
-              <span className="chat-participant-role-label">{props.disabledReason ?? props.roleLabel}</span>
-            </span>
-          </button>
-          <div className="chat-participant-row-actions">
-            <IconButton
-              size="xs"
-              icon={CaretDownIcon}
-              iconClassName={expanded ? undefined : "-rotate-90"}
-              label={expanded ? `Collapse ${displayName} settings` : `Expand ${displayName} settings`}
-              tooltip={expanded ? "Collapse" : "Expand"}
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
-            />
-            <button
-              type="button"
-              className={`chat-participant-select-check ${props.selected ? "is-on" : ""}`}
-              role="checkbox"
-              aria-checked={props.selected}
-              aria-label={props.locked ? `${displayName} is always included` : `${props.selected ? "Remove" : "Add"} ${displayName}`}
-              disabled={checkboxDisabled}
-              onClick={() => props.onToggleSelected(props.participant.id)}
-            >
-              {props.selected && <CheckIcon size={14} aria-hidden />}
-            </button>
-          </div>
-        </div>
-        {expanded && (
-          <ParticipantRuntimeControls
-            participant={participant}
-            disabled={props.controlsDisabled ?? Boolean(props.disabledReason)}
-            runLocationLocked={false}
-            onUpdate={(_participantId, patch) => props.onRuntimeChange(props.participant, patch)}
           />
         )}
       </div>

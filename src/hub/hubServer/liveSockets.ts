@@ -1,6 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { HubLiveOps, HubLivePlanUsage, HubLivePlanUsageRefresh } from "../../shared/hubProtocol";
+import type { HubLiveMachineStarts } from "../../shared/machineDiskKey";
+import { machineCanConfirmStarts } from "./machineDiskKeys";
 import type { HubLiveSettings } from "../../shared/hubOps";
 import { HubRequestError } from "./httpAnswers";
 import type { LiveSocket, LiveSocketServer } from "./types";
@@ -14,6 +16,8 @@ export class LiveSockets {
   readonly live = new Map<LiveSocket, string>();
   private readonly sockets: LiveSocketServer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   private readonly answered = new WeakSet<LiveSocket>();
+  /** When each socket last answered a ping. */
+  private readonly pongAt = new WeakMap<LiveSocket, number>();
 
   constructor(
     private readonly server: Pick<HubServerModules, "deviceAuth" | "rooms">,
@@ -22,7 +26,46 @@ export class LiveSockets {
 
   watch(socket: LiveSocket): void {
     this.answered.add(socket);
-    socket.on("pong", () => this.answered.add(socket));
+    socket.on("pong", () => {
+      this.answered.add(socket);
+      this.pongAt.set(socket, Date.now());
+    });
+  }
+
+  /**
+   * Whether a device is connected right now: each of its sockets is pinged,
+   * and one that answers within `waitMs` says yes. One that does not is
+   * closed, so a machine that crashed and starts again does not wait for
+   * the next heartbeat to find its old socket gone.
+   */
+  async answers(deviceId: string, waitMs: number): Promise<boolean> {
+    const sockets = [...this.live].filter(([, id]) => id === deviceId).map(([socket]) => socket)
+      .concat([...this.server.rooms.members.values()].flatMap((members) => [...members.values()].filter((member) => member.deviceId === deviceId).map((member) => member.socket)));
+    if (sockets.length === 0) return false;
+    const asked = Date.now();
+    for (const socket of sockets) {
+      try { socket.ping(); } catch { socket.terminate(); }
+    }
+    const answered = () => sockets.some((socket) => (this.pongAt.get(socket) ?? 0) >= asked);
+    for (const until = asked + waitMs; !answered() && Date.now() < until;) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (answered()) return true;
+    for (const socket of sockets) socket.terminate();
+    return false;
+  }
+
+  /** The devices connected by their live link or in a room, as answers() counts them. */
+  connectedDevices(): Set<string> {
+    return new Set([...this.live.values(), ...[...this.server.rooms.members.values()].flatMap((members) => [...members.values()].map((member) => member.deviceId))]);
+  }
+
+  /** A start waits for the owner (or a copy tried one): the devices that may
+   *  confirm it read the starts again. */
+  tellConfirmers(): void {
+    void this.deps.options.storage.hub().devices().then((devices) => {
+      const ids = new Set(devices.filter((device) => machineCanConfirmStarts(device)).map((device) => device.deviceId));
+      const frame = JSON.stringify({ type: "machine-starts" } satisfies HubLiveMachineStarts);
+      for (const [socket, deviceId] of this.live) if (ids.has(deviceId) && socket.readyState === socket.OPEN) socket.send(frame);
+    }).catch(() => undefined);
   }
 
   beat(): void {

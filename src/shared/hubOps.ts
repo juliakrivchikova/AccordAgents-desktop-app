@@ -15,6 +15,7 @@
 
 import type { ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
+import { isRecord } from "./stableJson";
 
 /** Protocol version of operations and the feed. A device that speaks an older
  *  one is told to update; it never writes in the old way. */
@@ -59,7 +60,8 @@ export type HubArtifactOpKind =
   | "artifact.draft.replace"
   | "artifact.draft.withdraw"
   | "artifact.roster"
-  | "artifact.publish";
+  | "artifact.publish"
+  | "artifact.rationale";
 
 export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.create",
@@ -73,7 +75,8 @@ export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.draft.replace",
   "artifact.draft.withdraw",
   "artifact.roster",
-  "artifact.publish"
+  "artifact.publish",
+  "artifact.rationale"
 ];
 
 export function isHubArtifactOpKind(value: unknown): value is HubArtifactOpKind {
@@ -93,6 +96,7 @@ export type HubOpKind =
   | "turn.stop"
   | "turn.withdraw"
   | "turn.sendNow"
+  | "turn.edit"
   | "turn.finish"
   | "request.stop"
   | "chat.import"
@@ -115,6 +119,7 @@ export const HUB_OP_KINDS: readonly HubOpKind[] = [
   "turn.stop",
   "turn.withdraw",
   "turn.sendNow",
+  "turn.edit",
   "turn.finish",
   "request.stop",
   "chat.import",
@@ -148,6 +153,11 @@ export interface HubReactionRemoved {
 
 /** `withdrawn`: its requester withdrew the request before the member started
  *  on it (turn.withdraw). */
+export type HubQueueEditAsk = "hold" | "save" | "cancel";
+/** Her server's refusal of an edit asked when its turn no longer waits on its member's device. */
+export const QUEUE_EDIT_TOO_LATE = "This message was already taken.";
+export type HubQueueEditAction = HubQueueEditAsk | "refused" | "saved";
+
 export type HubTurnOutcome = "done" | "error" | "stopped" | "interrupted" | "withdrawn";
 
 export type HubOpBody =
@@ -176,6 +186,12 @@ export type HubOpBody =
    *  or any of hers) into the member's running turn, as a message delivered
    *  now goes there; nothing is cut (RunCancel.sendNow). */
   | { kind: "turn.sendNow"; runId: string; messageId: string; participantId: string; waitingRunId?: string }
+  /** Her edit of a queued message from a device other than the member's
+   *  (the queue's pencil): asked by her devices (hold, save with its text,
+   *  cancel), in the feed only, as a Send now is; answered by the device
+   *  that took the turn (refused with why, saved with the text it saved),
+   *  which her server writes on her message (ChatMessageMetadata.queueEdit). */
+  | { kind: "turn.edit"; runId: string; messageId: string; participantId: string; editId: string; action: HubQueueEditAction; content?: string; reason?: string }
   /** `contextUsage`: the member's context use as its CLI reported it after
    *  the turn, which every device shows as it shows a local member's;
    *  `toolSurface`: what its CLI said its session can use (AgentToolSurface),
@@ -282,6 +298,9 @@ export interface HubTurn {
    *  it (turn.withdraw): its executor withdraws it if it still waits for the
    *  member's turn there. Carried in the feed only, as a Send now is. */
   withdrawRequestedAt?: string;
+  /** Her edit of the message it answers, asked on another device
+   *  (turn.edit): its executor does it, if still in time. Feed only. */
+  editRequest?: { editId: string; action: HubQueueEditAsk; content?: string; requestedAt: string };
   finishedAt?: string;
   outcome?: HubTurnOutcome;
   /** The member's context use after the turn, as its device said when it
@@ -416,7 +435,14 @@ export const HUB_MACHINE_SETTINGS_PATH = "/v3/machine-settings";
 export interface HubMachineSettingsPut {
   machineId: string;
   sealed: string;
+  /** The bodies the sealed document names (its parts of the User's agent
+   *  setup): the server keeps them while a machine in its roster has this
+   *  document, past the day an upload is kept. Their hashes only. */
+  bodies?: string[];
 }
+
+/** At most this many bodies one machine's settings keep on the server. */
+export const HUB_MACHINE_SETTINGS_MAX_BODIES = 2048;
 
 export interface HubMachineSettings {
   /** Absent while the computer has published nothing for this machine. */
@@ -482,6 +508,11 @@ export interface HubArtifactRecord {
   archivedAt?: string;
   /** The chat message the collection was started for, when recorded. */
   originMessageId?: string;
+  /** What the content rests on, written by its editors: not part of any
+   *  revision, so nobody signs it and changing it keeps the signatures. */
+  rationale?: string;
+  /** What the document answers or is about: set at creation, never changed, in no revision. */
+  subject?: string;
 }
 
 /** One immutable revision, without its body. `originalVersion` is the number
@@ -600,6 +631,17 @@ export function isHubTurnRunId(value: unknown): value is string {
   return isHubOpId(value) && value.startsWith("turn-");
 }
 
+/** The turn a run is on the server: a device names its own runs without the prefix. */
+export function hubTurnOfRun(runId: string): string {
+  return isHubTurnRunId(runId) ? runId : `turn-${runId}`;
+}
+
+/** The User's message a turn of this member answers, if a message asked for it (hubTurnRunId). */
+export function hubTurnMessageId(runId: string, participantId: string): string | undefined {
+  const messageId = runId.slice("turn-".length, -(participantId.length + 1));
+  return messageId && hubTurnRunId(messageId, participantId) === runId ? messageId : undefined;
+}
+
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/;
 const CHAT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -610,10 +652,6 @@ export function isHubOpId(value: unknown): value is string {
 
 export function isHubChatId(value: unknown): value is string {
   return typeof value === "string" && CHAT_ID.test(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Text the server stores in a column of its own: never with a NUL (the
@@ -691,6 +729,10 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
         (value.memberStop === true && value.sendNow === true) ||
         (value.waitingRunId !== undefined && (value.sendNow !== true || !isHubTurnRunId(value.waitingRunId))))) return "Invalid turn.";
       if (value.kind === "turn.sendNow" && value.waitingRunId !== undefined && !isHubTurnRunId(value.waitingRunId)) return "Invalid turn.";
+      return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
+    case "turn.edit":
+      if (!isHubOpId(value.editId) || !["hold", "save", "cancel", "refused", "saved"].includes(value.action as string) ||
+        (value.content !== undefined && !isText(value.content, HUB_OP_MAX_BYTES)) || (value.reason !== undefined && !isText(value.reason, 2_000))) return "Invalid edit.";
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
     case "request.stop":
       return isHubOpId(value.requestMessageId) && isName(value.participantId) ? undefined : "Invalid request stop.";
@@ -781,7 +823,7 @@ function isArtifactRecord(value: unknown): value is HubArtifactRecord {
     isRecord(policy) && Object.values(policy).every((entry) => isRecord(entry) && isStringList(entry.allowedReaders) && isStringList(entry.requiredReaders)) &&
     Number.isSafeInteger(value.draftRosterRevision) && Number.isSafeInteger(value.headVersion) &&
     isText(value.createdAt, 64) && isText(value.updatedAt, 64) && isOptionalText(value.archivedAt, 64) &&
-    isOptionalText(value.originMessageId, 256);
+    isOptionalText(value.originMessageId, 256) && [value.rationale, value.subject].every((text) => text === undefined || typeof text === "string");
 }
 
 function isArtifactRevision(value: unknown): value is HubArtifactRevision {

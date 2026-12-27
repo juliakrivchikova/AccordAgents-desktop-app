@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { CalendarDotsIcon, CheckIcon, CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { CalendarDotsIcon, CheckIcon } from "@phosphor-icons/react";
 
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant } from "../../../shared/types";
 import type { ChatScriptChangeRequest } from "../../../shared/scripts";
@@ -81,9 +82,9 @@ export function ChatScriptApprovalCard(props: {
   const nameOf = useSessionsViewLabel();
   const requesterName = nameOf(requesterLabel);
   const pending = approval.status === "pending";
-  // A member on a machine proposed it: the script, its code and its keys
-  // live on that machine.
-  const hostId = approval.homeMachineId;
+  // Where the task, its code and its keys live: the machine of the member
+  // that proposed it (its own name for itself), or the computer it names.
+  const hostId = request.hostId.startsWith("machine:") ? approval.homeMachineId : request.hostId;
   // Added or changed, its code and keys are installed: it asks for its keys.
   // Switched on, it runs with the keys it has: it asks for those not saved
   // now (until the computer that runs it says, those missing when proposed).
@@ -113,7 +114,7 @@ export function ChatScriptApprovalCard(props: {
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
           <strong>{queuedDecision.approve ? "Approval saved" : "Refusal saved"}</strong>
-          <p>Waiting for machine {queuedDecision.machineName} to confirm the decision.</p>
+          <p>Waiting for {queuedDecision.machineName} to confirm the decision.</p>
         </div>
       </section>
     );
@@ -163,10 +164,10 @@ export function ChatScriptApprovalCard(props: {
             {keys.names.map((name) => <ChatScriptApprovalKey key={name} name={name} keys={keys} />)}
             {keys.error && <p className="chat-script-approval-error">{keys.error}</p>}
             <button type="button" className="chat-script-approval-toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
-              {detailsOpen ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
+              <FoldCaret />
               Details
             </button>
-            {detailsOpen && <ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} asksKeys={keys.names.length > 0} />}
+            <Fold open={detailsOpen} motion="fade"><ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} asksKeys={keys.names.length > 0} /></Fold>
           </div>
           <ChatAppToolReviewFooter
             primaryLabel={scriptApprovalPrimaryLabel(request)}

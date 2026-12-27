@@ -4,6 +4,13 @@ No source file is longer than 1000 lines (`make lint-lines`,
 `scripts/file-lengths.test.mjs`). A file that grows past it is cut by subject,
 never by line count alone.
 
+No line limit is ever raised to make a change fit (the User, 2026-12-18): not
+the 1000-line file limit, not the 400 lines of a renderer file, not
+`maxTestToProdRatio` in `scripts/line-ratchets.json`. Reaching a limit means
+refactoring: extract the abstractions the code shares, remove the duplication,
+cut by subject. Tests are refactored the same way. A folder has no limit of its
+own (removed 2026-12-22): it failed a change for the lines others had merged.
+
 ## A service in parts
 
 A service that outgrew one file is a facade and a folder of the same name:
@@ -22,9 +29,9 @@ A service that outgrew one file is a facade and a folder of the same name:
 - `chat/types.ts`, `chat/constants.ts` — what several parts share; what one
   folder shares is in that folder.
 
-`cliAgents`, `settings`, `storage`, `consensus`, `artifacts`, `artifactStore`,
-`cloudRunAws`, `scripts`, `machineLink`, `machineInstaller`, `appMcp` and, in
-`src/hub`, `hubOps`, `hubServer` and `hubAlerts` are built the same way.
+`cliAgents`, `settings`, `storage`, `artifacts`, `artifactStore`, `cloudRunAws`,
+`scripts`, `machineLink`, `machineInstaller`, `appMcp` and, in `src/hub`,
+`hubOps`, `hubServer` and `hubAlerts` are built the same way.
 `codexApprovals`, `remoteAgentSetup`, `hubMachineScope`, `shared/types` and
 `shared/appMcpToolContracts` are folders of functions or types behind an entry
 file: import them from the entry.
@@ -48,8 +55,21 @@ context carries across sessions and providers.
 - `src/main` (CommonJS, Node target): the Electron main process, compiled into
   `dist/main` by `tsconfig.main.json` together with `src/preload` and
   `src/shared`. The Electron entrypoint is `dist/main/main/launcher.js`
-  (see `package.json#main`), which loads `./main`.
-- `src/preload`: exposes the IPC bridge to the renderer through `contextBridge`.
+  (see `package.json#main`), which loads `./main`. The tests and the
+  development app run this output. The packaged app runs the main-process
+  bundle instead: `scripts/build-main-bundle.mjs` bundles each file the app
+  starts (launcher, main, native process supervisor, agy's MCP bridge,
+  terminal host, project file filter, preload) with esbuild into
+  `dist/main-bundle`, and packaging puts it in as `dist/main` and keeps only
+  `node-pty` in `node_modules`. Packaging refuses a bundle that is missing,
+  stale or short of an entry, and the release check runs each entry from the
+  package (`scripts/main-bundle.cjs`, `scripts/verify-packaged-entries.mjs`).
+  A file the app starts from must be one of those entries, and code finds the
+  files beside it through `MAIN_DIRECTORY` (`src/main/mainDirectory.ts`), not
+  its own `__dirname`.
+- `src/preload`: `index.ts` exposes the IPC bridge to the renderer through
+  `contextBridge`; `browserPage.ts` runs beside the pages of the browser panel
+  and exposes nothing to them.
 - `src/renderer` (ESNext, DOM target): the React app, bundled by Vite into
   `dist/renderer`.
 - `src/shared`: imported by all of them; the wire format lives here.
@@ -63,11 +83,12 @@ handlers are in `desktopApp/ipc/`, one file per subject.
 
 Desktop IPC keeps the controller of every long chat request (creating a chat,
 sending, compacting or restarting a participant, starting an Accord, mention
-continuations) and of legacy review or plan requests in `activeReviews` while
-the request is open. `conversations:cancel-review` aborts that controller
-if there is one and otherwise calls `chatService.cancelRun(runId)`. Progress
-uses `conversations:review-progress`; chat changes reach the renderer as deltas
-on `conversations:updated`.
+continuations) in `activeReviews` while the request is open.
+`conversations:cancel-review` (Stop, in `ipc/chatIpc.ts`) aborts that
+controller if there is one and otherwise calls `chatService.cancelRun(runId)`;
+`chat:send-now` leaves a run held there alone. Progress uses
+`conversations:review-progress`; chat changes reach the renderer as deltas on
+`conversations:updated`.
 
 ## Main-process services
 
@@ -90,11 +111,6 @@ In `src/main/services`, most of them a facade and a folder of parts:
   can share a run ID: active runs are reference-counted globally and per
   conversation, and `cancelRun(runId)` aborts every local controller registered
   for that ID.
-- `consensus.ts`: the legacy review, consensus and implementation-plan
-  orchestration. It still backs stored non-chat conversations and some IPC
-  paths, but it is not the current product surface; `general`, `code-review`
-  and `implementation-plan` data may still exist in storage, so take care around
-  `ConversationKind` branches.
 - `providers.ts`: defines `ParticipantRunResult`. Hosted API providers are not
   supported; its runner only refuses and points to the CLIs.
 - `cliAgents.ts` and `cliAgents/`: how each CLI is run, one folder per provider.
@@ -108,10 +124,13 @@ In `src/main/services`, most of them a facade and a folder of parts:
   `session/new` and use the first message if the CLI lacks support or refuses
   the parameters (`acp/acpSystemPrompt.ts`). Antigravity runs one live
   `agy acp` process per member (`gemini/antigravityAcp.ts`) and reaches the
-  app's MCP tools through `geminiMcpProxy` registered in
-  `~/.gemini/config/mcp_config.json`. Ordinary turns on a Gemini API key use
-  agy's print mode (`src/main/services/geminiExec.ts`); a native `/goal` on that
-  route requires the macOS Expect terminal transport. Grok Build runs one live
+  app's MCP tools through a stdio proxy registered in
+  `~/.gemini/config/mcp_config.json`: the native one
+  (`native/gemini-mcp-proxy`) when it answers its self-check, else
+  `geminiMcpProxy` in the app's Electron binary (`gemini/mcpProxyConfig.ts`).
+  Ordinary turns on a Gemini API key use agy's print mode
+  (`src/main/services/geminiExec.ts`); a native `/goal` on that route requires
+  the macOS Expect terminal transport. Grok Build runs one live
   `grok agent stdio` process per member (`grok/`): Always-approve and
   Auto-review use session metadata (`_meta.yoloMode`, `_meta.autoMode`), Plan
   uses `session/set_mode plan`, and Grok's permission and exit-plan requests use
@@ -128,11 +147,31 @@ In `src/main/services`, most of them a facade and a folder of parts:
 - `storage.ts`: conversations in SQLite at `userData/accordagents.sqlite3`,
   through the `sqlite3` CLI. A reusable `SqliteSession`
   (`src/main/services/sqliteSession.ts`) runs commands with a default timeout
-  of 45 s (`storage/database/sqlite.ts`). Summaries and payloads are in
+  of 45 s (`storage/database/sqlite.ts`), counted only while the app can run:
+  time the computer sleeps is left out (`runningTimeLimit.ts`). Summaries and payloads are in
   `conversations`, paginated message rows in `conversation_messages`. At
   startup, `clearInterruptedRuns` preserves nonterminal remote runs.
   `RunOwners.recoverStaleChatRun` reconciles stale local state and adds an
   interrupted-run warning when it marks pending replies interrupted.
+- `browser/`: the browser in a chat's right panel, after Claude's desktop app.
+  `browserService.ts` keeps each chat's tabs; a tab (`browserTab.ts`) is a
+  `WebContentsView` drawn over the slot the panel reports
+  (`src/renderer/components/browser/use-page-slot.ts`). It lies above all HTML,
+  so while a menu or a dialog covers it the panel shows a still of the page.
+  `devServers.ts` runs what the project's `.claude/launch.json` lists
+  (`launchConfig.ts`) and stops it when the app quits. `browserTools.ts` is the
+  same browser for members (`app_browser_*`), `memberAccess.ts` which pages they
+  open without asking, `pageControl.ts` their clicks and keys over CDP. Pages
+  have a session of their own, apart from the app's (`browserSession.ts`).
+  `suggestionsPlace.ts` has a field's suggestions (a datalist) come up under it,
+  which Electron gets wrong for a page that is not its whole window.
+- `machineBrowser/`: the same for members on a machine, in the machine's own
+  Chrome over its private pipe (`chrome.ts`, `chromePages.ts`); `chromeTab.ts`
+  is to the tools what `browserTab.ts` is here. On the desktop
+  `browser/machineTabs.ts` lists its tabs and `browser/machinePage.ts` passes
+  their live picture and the User's input (`viewRoom.ts`), which
+  `src/renderer/components/browser/machine-page.tsx` draws and hears. See "The
+  browser of a machine's members" in `docs/machines/03-machine-runtime.md`.
 - `git.ts`: wraps `git` for repository inspection and the `GitDiffMode` values;
   `pasted` mode bypasses git.
 - `command.ts`: `runCommand`, the helper many subprocess callers use (others
@@ -145,31 +184,77 @@ In `src/main/services`, most of them a facade and a folder of parts:
 ## The renderer
 
 `src/renderer/App.tsx` is the composition root for the shell, settings, chat and
-legacy review views; most behavior lives in `src/renderer/app/*` hooks and
-`src/renderer/components/**`. State is local React state plus the
-`onReviewProgress` and `onConversationUpdated` subscriptions. Sending to an
-existing chat leaves the global `busy` flag alone; starting a new chat sets it
-while the chat is created. A pending reply's Stop uses its run ID. Stop all
-uses `activeRunSummaryForConversation` to select supported active IDs and
-pending reply IDs, and also stops members waiting on requests.
+the read-only view of legacy records; most behavior lives in
+`src/renderer/app/*` hooks and `src/renderer/components/**`. State is local
+React state plus the `onReviewProgress` and `onConversationUpdated`
+subscriptions. Sending to an existing chat leaves the global `busy` flag alone;
+starting a new chat sets it while the chat is created. A pending reply's Stop
+uses its run ID. Stop all uses `activeRunSummaryForConversation` to select
+supported active IDs and pending reply IDs, and also stops members waiting on
+requests.
 
 ## How conversations persist
 
 Conversations are append-mostly. A chat conversation stores timeline messages
 plus `metadata.participants`, `metadata.participantSessions`, run state,
 warnings, app-tool approvals and participant-request state; `findings` is
-usually empty for chat. Legacy review and plan conversations still use
-`findings`, embedded `rounds` and plan-decision metadata. A new long-running
-flow follows the existing pattern: emit progress, mutate through the owning
-service, queue a save, and push a snapshot through `onConversationSnapshot`.
+usually empty for chat. The old review and plan modes are gone, but their
+records (`general`, `code-review`, `implementation-plan`) may still be in
+storage with `findings`, embedded `rounds` and plan-decision metadata, often
+only partly filled. Nothing starts or writes them; the renderer opens them
+read-only in `components/conversation/archived-conversation-view.tsx`, so take
+care around `ConversationKind` branches. A new long-running flow follows the
+existing pattern: emit progress, mutate through the owning service, queue a
+save, and push a snapshot through `onConversationSnapshot`.
 
 ## The phone app
 
-`src/mobile/app/` holds its modules, `src/mobile/styles/` its styles;
-`scripts/build-mobile-shell.mjs` puts them into the two files the phone loads,
-`mobile-app.js` and `mobile-app.css`. A variable that several modules write is a
-property of its module's `…State` object. Styles override each other in the
-order the build script lists them.
+It stands in `src/mobile`. `npm run build:mobile` (`scripts/build-phone.mjs`)
+puts it into `dist/mobile`: the page by Vite (`vite.mobile.config.mts`), the push
+worker by esbuild, with the page's built files listed in the worker for a start
+without a connection. The page is `index.html`, the worker starts in
+`service-worker.js`, where a stable release reads the version from the history,
+so that file stays at this path. What ships as it is, the site's headers among
+it, is in `public/`.
+
+- `protocol/`: what the phone asks of the server and how each answer is read.
+  A field, a kind or a row this app does not know never breaks the rest.
+- `storage/`: the database, described once for the page and the worker, and what
+  is kept in localStorage. Names and shapes are the ones the app before this
+  one, in plain JS, left on phones.
+- `queue/`: everything the User does on the phone, one builder for each
+  operation, kept on the phone until the server answers; and the send log.
+- `data/`: what the server said and what is being written now, the unread marks
+  and the drafts. `phone.ts` puts it all together; a screen gets a `Phone`.
+  `way-back.ts` writes the marks the old app keeps beside its queue, for a
+  return to it.
+- `view/`: pure functions from that data to what a screen draws.
+- `app/`: where the User is and how she gets there. `places.ts` names every
+  screen and everything that opens over one; `history.ts` keeps an entry of the
+  browser's history for each, so Back of the phone, iOS's swipe and our own
+  buttons are one thing. A screen is `<Header>`, `<Body>` and `<Foot>`
+  (`screen.tsx`), what it opens over itself stands in a `<Layer>`.
+- `kit/`: the parts two or more screens need. They know nothing of chats, and
+  take the button, the spinner and the tokens from the desktop's kit.
+- `chats/`, `chat/`, `sessions/`, `composer/`, `cards/`, `documents/`, `alerts/`,
+  `members/`, `new-chat/`, `settings/`, `pairing/`: the screens, one folder for
+  each part of the app. What they show is worked out in `view/`, without React.
+- `styles/phone.css`: the phone's sizes and type over the desktop's tokens.
+- `worker/`: the service worker. `page/`: the page's entry, and which screen
+  stands for which place (`screens.tsx`).
+
+To see every part of the kit without data, run
+`npx vite --config vite.mobile.config.mts` and open `/parts.html`.
+`scripts/phone-app.test.mjs` builds that page and drives it.
+
+`npm run test:phone-rules` runs the tests that need no browser. `npm run
+test:phone` builds everything and also runs it over a phone left by the old app,
+which `scripts/old-phone-app.mjs` builds from the history, against a real hub,
+rehearses the update, the way back and the update again in Chromium and WebKit,
+and runs it against the servers of earlier releases, built from their tags.
+It needs the whole history with its tags, both engines of Playwright
+(`npx playwright install webkit chromium`), the `sqlite3` command and Google
+Chrome; one that is not in its usual place is named in `CHROME_BIN`.
 
 ## Tests and guards
 

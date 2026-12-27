@@ -1,3 +1,4 @@
+import { asRecord } from "./stableJson";
 import type {
   ChatAgentMode,
   ChatAgentPermissions,
@@ -106,12 +107,8 @@ export function chatAgentPermissionsFromAgent(value: unknown): ChatAgentPermissi
 }
 
 export function normalizeChatAgentPermissions(value: unknown): ChatAgentPermissions {
-  const record = value && typeof value === "object" && !Array.isArray(value)
-    ? value as Partial<ChatAgentPermissions>
-    : {};
-  const shell = record.shell && typeof record.shell === "object" && !Array.isArray(record.shell)
-    ? record.shell as Partial<ChatAgentPermissions["shell"]>
-    : {};
+  const record = (asRecord(value) ?? {}) as Partial<ChatAgentPermissions>;
+  const shell = (asRecord(record.shell) ?? {}) as Partial<ChatAgentPermissions["shell"]>;
   const providerNative = normalizeProviderNativePermissions(record.providerNative);
   const manageRolesParticipants = normalizeOptionalChatParticipantRequestPermission(record.manageRolesParticipants);
   return {
@@ -165,6 +162,12 @@ export function effectiveChatAgentPermissions(mode: ChatAgentMode, permissions: 
  * may not run (a deny rule the task would get around) asks on a card.
  */
 export function managesScheduledTasksItself(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+  return runsCommandsWithoutAsking(mode, permissions);
+}
+
+/** Whether what a member has the app run (a scheduled task, a dev server of
+ *  the project) runs without a card: the modes and rights above. */
+export function runsCommandsWithoutAsking(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
   const given = normalizeChatAgentPermissions(permissions);
   if (mode !== "auto" && mode !== "full-access") return false;
   if (given.codexPlanMode) return false;

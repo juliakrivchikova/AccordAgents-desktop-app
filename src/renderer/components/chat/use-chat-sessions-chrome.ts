@@ -25,6 +25,8 @@ export function useChatSessionsChrome(input: {
   participantsById: ReadonlyMap<string, ChatParticipant>;
   artifactsOpen?: boolean;
   closeArtifacts: () => void;
+  /** Something else takes the place of an artifact or a file: Back returns to it. */
+  leaveArtifacts: () => void;
   /** An Accord is open: the members button says so. */
   accordOpen?: boolean;
   /** Older message pages remain unloaded: a former member may still exist in history. */
@@ -44,19 +46,19 @@ export function useChatSessionsChrome(input: {
   const latest = useRef(input);
   latest.current = input;
   const openMember = useCallback((participantId: string, focusMessageId?: string) => {
-    latest.current.closeArtifacts();
+    latest.current.leaveArtifacts();
     latest.current.rightPanel.openMember(participantId, focusMessageId);
   }, []);
   const openTask = useCallback((entry: SessionsTaskEntry) => {
     openMember(entry.item.targetParticipantId, taskFocusMessageId(entry));
   }, [openMember]);
   const openAccord = useCallback((launchId: string) => {
-    const { rightPanel: panel, closeArtifacts } = latest.current;
+    const { rightPanel: panel, leaveArtifacts } = latest.current;
     if (panel.panel?.kind === "accord" && panel.panel.launchId === launchId) {
       panel.close();
       return;
     }
-    closeArtifacts();
+    leaveArtifacts();
     panel.openAccord(launchId);
   }, []);
   const isKnownMember = useCallback((participantId: string): boolean =>

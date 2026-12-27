@@ -59,7 +59,7 @@ function summary(patch: Partial<TaskSummary>): TaskSummary {
   return {
     id: "task-0001", project: "", title: "Fix the stop path", column: "done", fields: {}, conversationId: "conversation-1", links: [], version: 3,
     createdAt: "2026-11-20T12:00:00.000Z", updatedAt: "2026-11-20T12:05:00.000Z", createdBy: "@main", updatedBy: "@other",
-    columnAt: "2026-11-20T12:05:00.000Z", columnSeq: 12, movedBy: "@other", labels: { column: "Done", columnKind: "done" }, ...patch
+    columnAt: "2026-11-20T12:05:00.000Z", columnSeq: 12, movedBy: "@other", movedIn: "conversation-1", labels: { column: "Done", columnKind: "done" }, ...patch
   };
 }
 
@@ -290,6 +290,7 @@ test("someone else closing a task wakes the main session once; its own move, or 
   await waitFor(() => wakes().length === 1);
   const line = storage.current.messages.find((message) => message.metadata?.taskWake)!;
   assert.deepEqual(line.metadata?.taskWake, { taskId: "task-0001", columnSeq: 12, column: "Done", movedBy: "@other" });
+  assert.deepEqual(line.metadata?.fromMemberIds, [other.id], "main's reply names whose move it handles");
   assert.match(line.content, /Task "Fix the stop path" is now in Done, moved by @other\./);
 
   // The same move read again (a restart): no second line, no second wake.
@@ -304,6 +305,14 @@ test("someone else closing a task wakes the main session once; its own move, or 
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(wakes().length, 1);
   assert.equal(storage.current.messages.filter((message) => message.metadata?.taskWake).length, 1);
+
+  // Members of another chat with the same handles: told, and nobody here is named for it.
+  for (const [index, movedBy] of ["@other", "@main"].entries()) {
+    await service.tasks.tasksChanged({ tasks: [summary({ id: `task-001${index}`, columnSeq: 20 + index, movedBy, movedIn: "another-chat" })], deleted: [], boards: [], head: 20 + index }, 19 + index);
+    await waitFor(() => wakes().length === 2 + index);
+  }
+  assert.deepEqual(storage.current.messages.filter((message) => message.metadata?.taskWake).map((message) => message.metadata!.fromMemberIds), [[other.id], undefined, undefined]);
+  assert.match(storage.current.messages.filter((message) => message.metadata?.taskWake).at(-1)!.content, /moved by @main of another chat\./);
 });
 
 test("a move while the task's member still works is folded into its resume when the member finishes: its own Done move", async () => {
@@ -470,7 +479,7 @@ test("finished work nobody moved: a task answered while still In progress has it
   };
   // The User, 2026-12-02: agents keep their tasks current, the app does not guess.
   const stuck = await resumeOf("Left behind");
-  assert.match(stuck, /answered \(message [^)]+\); its task \S+ is still in In progress on the board: move it to where the work stands \(In review, Done or Blocked\) with app_tasks_update/);
+  assert.match(stuck, /answered \(message [^)]+\); its task \S+ is still in In progress on the board: move it to where the work stands \(In review or Done\) with app_tasks_update, or block it with app_tasks_block when it waits for an answer/);
   const moved = await resumeOf("Reviewed");
   assert.doesNotMatch(moved, /still in In progress/, "a task its member moved on is not asked about");
   // Its member's background work on it still runs (here of a runtime that

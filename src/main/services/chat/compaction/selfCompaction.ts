@@ -239,7 +239,8 @@ export class SelfCompaction {
       // for them (RequestSettling). The mark as saved now: a reply nobody
       // goes on from is marked as its compaction's end is written.
       const marked = conversation.messages.find((message) => message.id === reply.id)?.metadata?.requestAnswer ?? reply.metadata?.requestAnswer;
-      const waitsOnOwnQuestions = !stopped && !interrupted && !failed && marked?.state === "interim";
+      // Only a mark for this very request holds it, as for a joined turn's (settleJoinedTurnItem).
+      const waitsOnOwnQuestions = !stopped && !interrupted && !failed && marked?.state === "interim" && marked.requestMessageId === requestMessageId;
       const status: ChatParticipantRequestStatus = onPermissionCard || waitsOnOwnQuestions ? "running" : stopped || interrupted ? "interrupted" : failed ? "failed" : "answered";
       const error = status === "interrupted"
         ? interrupted ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : PARTICIPANT_REQUEST_STOPPED_BY_USER

@@ -93,7 +93,7 @@ export function decodeMachineProgress(previous: ReviewProgress | undefined, fram
   for (const event of frame.activity.upserts) {
     if (!event || typeof event.id !== "string" || !event.id || typeof event.label !== "string" ||
         typeof event.createdAt !== "string" || !Number.isSafeInteger(event.sequence) ||
-        !["tool", "command", "file-edit", "web", "approval", "status"].includes(event.kind) ||
+        !["tool", "command", "file-edit", "web", "approval", "status", "warning"].includes(event.kind) ||
         (event.status !== undefined && !["started", "completed", "failed"].includes(event.status))) {
       throw new Error("Invalid machine activity event.");
     }

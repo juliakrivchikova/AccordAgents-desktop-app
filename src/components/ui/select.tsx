@@ -106,7 +106,7 @@ function SelectContent({
         onEscapeKeyDown={(event) => { event.stopPropagation(); onEscapeKeyDown?.(event); }}
         onPointerDownOutside={(event) => { event.detail.originalEvent.preventDefault(); onPointerDownOutside?.(event); }}
         data-align-trigger={position === "item-aligned"}
-        className={cn("relative z-(--z-menu) max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-ui-12 bg-ui-elevated p-1 text-ui-text shadow-ui-md duration-150 ease-ui-out data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className )}
+        className={cn("ui-motion-popup relative z-(--z-menu) max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-ui-12 bg-ui-elevated p-1 text-ui-text shadow-ui-md data-[align-trigger=true]:animate-none", className )}
         position={position}
         align={align}
         sideOffset={sideOffset}

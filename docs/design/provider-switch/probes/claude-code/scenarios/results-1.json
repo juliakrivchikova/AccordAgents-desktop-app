@@ -1,0 +1,3 @@
+{"port": 18438, "cwd": "/tmp/provider-switch-step0/claude-code/work/results", "args": ["--effort", "low", "--permission-mode", "default"],
+ "turns": [{"text": "Step 1: call ToolSearch with query select:WebFetch. Step 2: in ONE response call two tools in parallel: Read on /private/tmp/provider-switch-step0/claude-code/work/results/data.txt and Bash with command: ls /private/tmp/provider-switch-step0/claude-code/work/results/missing-R-ERR-1 (it fails). Step 3: reply with one short sentence that includes the marker R-ASSIST-1. Marker R-USER-1"},
+           {"text": "Reply with one short sentence that includes the marker R-ASSIST-2. Marker R-USER-2"}]}

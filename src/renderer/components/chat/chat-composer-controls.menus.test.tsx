@@ -5,13 +5,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultChatAgentPermissions } from "../../../shared/agentPermissions";
 import { chatAccessOptions, selectedChatAccessOption, codexPlanModeOn } from "../../../shared/chatAccessModes";
 import type { ChatAgentMode, ChatParticipant } from "../../../shared/types";
-import { type ChatModelAccessPatch } from "./chat-model-access-picker";
+import { ChatMemberComposerControls, type ChatModelAccessPatch } from "./chat-model-access-picker";
 import { accessHeldReason } from "./chat-access-controls";
 import { newChatMainSessionParticipantConfig } from "./chat-main-session-draft";
 import { ChatMemberActionsMenu, ChatMemberComposerSettings, type ChatMemberRuntimePatch } from "./chat-member-model-access";
 import { resetMemberModelCatalogs } from "./chat-member-model-name";
 import { ChatTitleMenuContent, type ChatViewHeaderState } from "./chat-view-switch";
 import { noop, textOf, byTestId, CODEX, renderControls } from "./chat-composer-controls.test-helpers";
+import { byTestIdInDom, mountDom, openDropdownInDom, openSubmenuInDom } from "./chat-sessions-panels.test-helpers";
 
 test("a member's … menu: Restart, Fork to new chat and Remove from chat, each doing what it says", async () => {
   const removed: string[] = [];
@@ -85,22 +86,27 @@ test("the model chip names the model that runs: her config's, not the one the CL
     ],
     startDefaults: { access: "auto-review", model: "gpt-5.6-luna", modelLabel: "GPT-5.6-Luna", reasoningEffort: "low" }
   };
-  const view = await renderControls(CODEX, noop, { listProviderModels: async () => catalog });
+  const host = window as unknown as { consensus?: unknown };
+  const previous = host.consensus;
+  resetMemberModelCatalogs();
+  host.consensus = { listProviderModels: async () => catalog, listMachines: async () => ({ machines: [], status: [] }) };
+  const view = await mountDom(<TooltipProvider><ChatMemberComposerControls value={CODEX} onChange={noop} runsOn={{}} /></TooltipProvider>);
   try {
-    assert.equal(textOf(view.root.find(byTestId("chat-model-model"))), "GPT-5.6-Luna");
-    assert.equal(textOf(view.root.find(byTestId("chat-model-effort"))), "Low", "the effort her config sets, not a bare Default");
-    await act(async () => { view.root.find(byTestId("chat-model-effort")).props.onClick(); });
-    const defaultRow = view.root.findAll(byTestId("chat-effort-option")).find((row) => row.props["data-value"] === "")!;
-    assert.equal(defaultRow.props["aria-checked"], true, "nothing chosen: Default, which runs at Low");
-    assert.match(textOf(defaultRow), /^DefaultLow$/);
+    assert.equal(byTestIdInDom("chat-model-model")?.textContent, "GPT-5.6-LunaLow", "the chip shows her config's model and effort");
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    const defaultModelRow = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")].find((row) => row.dataset.value === "")!;
+    await openSubmenuInDom(defaultModelRow);
+    const defaultRow = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-effort-option']")].find((row) => row.dataset.value === "")!;
+    assert.equal(defaultRow.getAttribute("aria-checked"), "true", "nothing chosen: Default, which runs at Low");
+    assert.match(defaultRow.textContent ?? "", /^DefaultLow$/);
   } finally {
-    view.done();
+    await view.done();
+    host.consensus = previous;
   }
-  // A model chosen: its own name, and Default effort is the CLI's.
+  // A model chosen: its own name, and Default effort is omitted from the chip until picked.
   const chosen = await renderControls({ ...CODEX, model: "gpt-6-luna" }, noop, { listProviderModels: async () => catalog });
   try {
     assert.equal(textOf(chosen.root.find(byTestId("chat-model-model"))), "GPT-6-Luna");
-    assert.equal(textOf(chosen.root.find(byTestId("chat-model-effort"))), "Default");
   } finally {
     chosen.done();
   }
@@ -198,6 +204,35 @@ test("a second quick choice is made on top of the first one not saved yet: Full 
     assert.match(root.find(byTestId("chat-member-controls-mode")).props["aria-label"], /Ask for approval/, "the failed choice is not left on screen");
   } finally {
     if (renderer) act(() => renderer!.unmount());
+    host.consensus = previous;
+  }
+});
+
+test("while its turn runs, the model menu still lets the user inspect efforts and More models without saving changes", async () => {
+  const efforts = [{ id: "low" as const, label: "Low" }, { id: "high" as const, label: "High" }];
+  const claudeModels = ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Opus 5", "Opus 4.8", "Sonnet 4.6"]
+    .map((label, i) => ({ id: label.toLowerCase().replace(/ /g, "-"), label, source: "cli" as const, recommended: i === 0, supportedReasoningEfforts: efforts }));
+  const host = window as unknown as { consensus?: unknown };
+  const previous = host.consensus;
+  resetMemberModelCatalogs();
+  host.consensus = {
+    listProviderModels: async () => ({ kind: "claude-code", authoritative: true, fetchedAt: "t", models: claudeModels }),
+    listMachines: async () => ({ machines: [], status: [] })
+  };
+  const patches: ChatModelAccessPatch[] = [];
+  const view = await mountDom(<TooltipProvider><ChatMemberComposerControls value={{ ...CODEX, kind: "claude-code", reasoningEffort: "high" }} onChange={(patch) => patches.push(patch)} disabled runsOn={{}} /></TooltipProvider>);
+  try {
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    const opusRow = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")].find((row) => row.dataset.value === "")!;
+    await openSubmenuInDom(opusRow);
+    const effortRows = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-effort-option']")];
+    assert.ok(effortRows.length >= 3, "effort submenu still opens while a turn runs");
+    assert.ok(effortRows.every((row) => row.getAttribute("aria-disabled") === "true"), "effort choices stay disabled");
+    await openSubmenuInDom(byTestIdInDom("chat-model-more")!);
+    assert.ok(byTestIdInDom("chat-model-more-submenu"), "More models submenu still opens while a turn runs");
+    assert.deepEqual(patches, []);
+  } finally {
+    await view.done();
     host.consensus = previous;
   }
 });

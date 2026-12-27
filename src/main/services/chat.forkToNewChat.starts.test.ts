@@ -86,8 +86,13 @@ test("a fork checks only the CLI its main session will run on: the member's own 
   assert.deepEqual(there.readinessChecks, [], "its machine's CLI runs it: nothing to check on this computer");
 
   const agy = oldChat([ASSISTANT, { ...REVIEWER, kind: "gemini-cli" }]);
-  const refused = testService({ conversations: [agy] });
-  await assert.rejects(refused.service.createConversation({ participants: [], forkOf: { conversationId: agy.id, participantId: REVIEWER.id } }), /Antigravity has no session fork/);
+  const agyHere = testService({ conversations: [agy] });
+  await agyHere.service.createConversation({ participants: [], forkOf: { conversationId: agy.id, participantId: REVIEWER.id } });
+  assert.deepEqual(agyHere.readinessChecks, [["gemini-cli"]], "Antigravity checks only its own CLI");
+
+  const agyKey = oldChat([ASSISTANT, { ...REVIEWER, kind: "gemini-cli", hostId: "gemini-key" }]);
+  const refused = testService({ conversations: [agyKey] });
+  await assert.rejects(refused.service.createConversation({ participants: [], forkOf: { conversationId: agyKey.id, participantId: REVIEWER.id } }), /Gemini API key cannot be forked/);
   assert.deepEqual(refused.readinessChecks, [], "refused before any check");
 
   // The check itself could not run: no chat, and the CLI's own error stays in the logs.

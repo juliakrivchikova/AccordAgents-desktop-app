@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
-import { SCRIPT_OUTPUT_TAIL_CHARS, type ScriptRunStatus } from "../../../../shared/scripts";
+import { SCRIPT_OUTPUT_TAIL_CHARS, scriptRuntimeRunsOn, type ScriptRunStatus } from "../../../../shared/scripts";
 import { CommandError, commandEnvironment, runCommand } from "../../command";
 import type { MachineHostAdmission } from "../../machineHostPower";
 import { scriptContentHash, type ScriptRecord } from "../../scriptStore";
@@ -10,6 +10,20 @@ import { errorMessage, iso, lastMeaningfulLine, redactedTail, redactScriptOutput
 import type { RunningScript } from "../types";
 import type { ScriptModules } from "../modules";
 import type { ScriptDependencies } from "../dependencies";
+
+/** What Windows programs look for besides PATH: gh and npm keep their sign-in
+ *  and settings under APPDATA. Node itself adds the User's and the system's folders.
+ *  One the task has itself is left out: Windows tells no letter case apart. */
+const WINDOWS_PROGRAM_VARIABLES = ["APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "PATHEXT", "ComSpec"];
+
+function windowsProgramVariables(own: Record<string, string>): Record<string, string> {
+  if (process.platform !== "win32") return {};
+  const taken = Object.keys(own).map((name) => name.toUpperCase());
+  return Object.fromEntries(WINDOWS_PROGRAM_VARIABLES.flatMap((name) => {
+    const value = process.env[name];
+    return value === undefined || taken.includes(name.toUpperCase()) ? [] : [[name, value]];
+  }));
+}
 
 /** Runs a script and records what it did. */
 export class ScriptRuns {
@@ -27,16 +41,21 @@ export class ScriptRuns {
 
   /** Start one run now. Throws when it cannot start. */
   async runNow(id: string): Promise<void> {
-    const record = await this.scripts.scriptRecords.requireRecord(id);
-    if (this.scripts.scheduler.stopped) throw new Error(`Scheduled tasks on ${this.scripts.scriptHost.hostPhrase()} are stopping; try again in a moment.`);
+    const record = await this.scripts.scriptRecords.requireSettled(id);
+    if (this.scripts.scheduler.stopped || this.scripts.scheduler.closing) throw new Error(`Scheduled tasks on ${this.scripts.scriptHost.hostPhrase()} are stopping; try again in a moment.`);
     if (!record.approvedHash) throw new Error("Approve the task before running it.");
-    if (this.running.has(id) || this.starting.has(id)) throw new Error("The task is already running.");
+    if (this.isBusy(id)) throw new Error("The task is already running.");
     this.launch(id, "Started by hand.");
+  }
+
+  /** Whether a run of the task is going or about to start. */
+  isBusy(id: string): boolean {
+    return this.running.has(id) || this.starting.has(id);
   }
 
   /** Reserve the run slot synchronously, then prepare and run. */
   launch(id: string, detail: string | undefined): void {
-    if (this.scripts.scheduler.stopped || this.running.has(id) || this.starting.has(id)) return;
+    if (this.scripts.scheduler.stopped || this.scripts.scheduler.closing || this.isBusy(id)) return;
     this.starting.add(id);
     void this.execute(id, detail)
       .catch((error) => {
@@ -56,7 +75,7 @@ export class ScriptRuns {
     let apiUrl: string;
     try {
       record = await this.deps.options.store.readRecord(id);
-      if (!record?.approvedHash) return;
+      if (!record?.approvedHash || record.moving) return;
       const files = await this.deps.options.store.readInstalledFiles(id);
       if (scriptContentHash(record.runtime, record.entry, files) !== record.approvedHash) {
         await this.scripts.scriptHealth.block(id, "Its files changed after you approved them, so it will not run until a new version is approved.");
@@ -126,6 +145,7 @@ export class ScriptRuns {
     this.scripts.scriptHost.changed();
     // Keys first, the fixed variables after: a key can never replace them.
     const env: Record<string, string> = {
+      ...windowsProgramVariables(secretValues),
       ...secretValues,
       ...(record.runtime === "node" ? this.deps.options.node.env : {}),
       PATH: commandEnvironment({}).PATH ?? "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -187,7 +207,7 @@ export class ScriptRuns {
         }
         if (status === "failed" && /\bENOENT\b/.test(`${failure ?? ""} ${stderr}`)) {
           failure = record.runtime === "node"
-            ? "Node.js was not found on this computer. Install Node.js, or ask for a bash script instead."
+            ? `Node.js was not found on this computer. Install Node.js${scriptRuntimeRunsOn("bash", this.deps.options.platform ?? process.platform) ? ", or ask for a bash script instead" : ""}.`
             : "bash was not found on this computer.";
         }
       } finally {

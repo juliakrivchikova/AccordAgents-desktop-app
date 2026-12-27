@@ -1,12 +1,14 @@
-import type { ChatMessage, ChatMessageMetadata } from "../../../../shared/types";
+import type { ChatMessage, ChatMessageMetadata, Conversation } from "../../../../shared/types";
+import { userQueueOf } from "../../../../shared/waitingMessages";
+import { markChatMessageRemoved } from "../store/mergeStoredChat";
 import { createChatMessage } from "../store/messages";
 
 /**
  * The User takes a message back while it waits behind its member's turn (the
  * × on it, desktop and phone): as in the member's own CLI, where a message
  * taken out of the queue is never read, no turn after it is given that
- * message as chat it has not seen. It stays in the chat as she wrote it.
- * Stopping the member itself (composer Stop, member Stop, Stop all,
+ * message as chat it has not seen. Taken back from every member before any
+ * took it, it leaves the chat (removeTakenBackMessage). Stopping the member itself (composer Stop, member Stop, Stop all,
  * app_chat_stop_participant) cancels waiting runs without taking their
  * messages back, so later turns still see them.
  */
@@ -50,7 +52,8 @@ export function endQueuedReply(reply: ChatMessage, how: "taken-back" | "stopped"
   if (!reply.metadata?.queuedBehind && !reply.metadata?.turnQueued) return;
   const mark = how === "ended" ? undefined : takenBackMark(reply);
   const { queuedBehind: _queuedBehind, turnQueued: _turnQueued, ...metadata } = reply.metadata;
-  reply.metadata = { ...metadata, ...mark, ...(mark && how === "taken-back" ? { hiddenFromTimeline: true } : {}) };
+  // What went out with a message taken back goes to the member on its own (TurnQueue settleCombined).
+  reply.metadata = { ...metadata, ...mark, ...(mark && how === "taken-back" ? { hiddenFromTimeline: true, combinedRequestMessageIds: undefined } : {}) };
 }
 
 /** The messages this member is not given: taken back from it, or from
@@ -72,4 +75,17 @@ export function takenBackMessageIds(messages: readonly ChatMessage[], participan
     if (message.role === "participant" && source && !message.metadata?.takenBack) taken.add(source);
   }
   return new Set([...takenBack].filter((id) => mine.has(id) || !taken.has(id)));
+}
+
+/** Her message taken back from every member it waited for before any took
+ *  it leaves the chat, as Claude Code desktop's "Remove from queue" deletes
+ *  it (the User, 2026-12-18: «сделай как в десктопе claude code»): from every
+ *  device and every member's reading, through her server as any removal.
+ *  One a member took stays. */
+export function removeTakenBackMessage(conversation: Conversation, messageId: string): boolean {
+  const index = conversation.messages.findIndex((message) => message.id === messageId);
+  if (index < 0 || !userQueueOf(conversation.messages).removed.has(messageId)) return false;
+  conversation.messages.splice(index, 1);
+  markChatMessageRemoved(conversation, messageId);
+  return true;
 }

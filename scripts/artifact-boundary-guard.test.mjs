@@ -83,7 +83,7 @@ test("generic artifact surfaces contain no workflow-specific terminology", () =>
         ts.isPropertyAssignment(property) && property.name.getText(parsed) === "name" && /^APP_ARTIFACT_/.test(property.initializer.getText(parsed))))
       .map(element => ({ contractsPath, text: element.getText(parsed) }));
   });
-  assert.equal(artifactContracts.length, 17, "Every artifact tool must remain in the terminology check");
+  assert.equal(artifactContracts.length, 18, "Every artifact tool must remain in the terminology check");
   for (const contract of artifactContracts) assertGeneric(contract.contractsPath, contract.text);
   assertGeneric("src/shared/types/artifacts.ts", source("src/shared/types/artifacts.ts"));
   assertGeneric(
@@ -99,7 +99,8 @@ test("generic artifact surfaces contain no workflow-specific terminology", () =>
     between(
       "src/preload/index.ts",
       "  listArtifacts: (request: ListArtifactsRequest)",
-      "  onReviewProgress: (callback:"
+      // Without its parameter type since ad027337: the bridge's type gives it.
+      "  onReviewProgress: (callback"
     )
   );
   const dispatchSource = source("src/main/appToolWiring.ts");

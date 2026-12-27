@@ -97,7 +97,7 @@ test("idle waits for the members running here and for what the server has not ta
 /** A host with only what the idle preparation reads, over a real SQLite fence. */
 function bareHost(storage, extra = {}) {
   const host = Object.create(MachineHostService.prototype);
-  Object.assign(host, { idleFenced: false, draining: false, closed: false, inbound: Promise.resolve(), scriptsQueue: Promise.resolve(), fenceListeners: [],
+  Object.assign(host, { idleFenced: false, draining: false, closed: false, inbound: Promise.resolve(), scriptRequests: { queue: Promise.resolve() }, fenceListeners: [],
     options: { storage }, debugLogs: { write: async () => {} }, hasWorkForIdleStop: async () => false, ...extra });
   return host;
 }

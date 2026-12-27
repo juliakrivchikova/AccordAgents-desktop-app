@@ -113,7 +113,7 @@ test("every other card in the box: its own buttons and Open in chat in one row; 
     });
     // Answered, waiting for its machine: the card's line, no buttons of its own, Open in chat under it.
     const queued = cards[5]!;
-    assert.match(queued.textContent ?? "", /Approval saved.*Waiting for machine aws-1/);
+    assert.match(queued.textContent ?? "", /Approval saved.*Waiting for aws-1/);
     assert.equal(queued.querySelectorAll("[data-testid=task-card-open-in-chat]").length, 1);
     assert.equal(queued.querySelector("[data-testid=task-card-open-in-chat]")!.parentElement!.className, "task-card-actions");
     const inCard = (card: HTMLElement, label: string): HTMLButtonElement => [...card.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label)!;

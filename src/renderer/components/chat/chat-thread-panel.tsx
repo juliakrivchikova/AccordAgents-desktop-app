@@ -5,10 +5,6 @@ import type {
   AgentContextUsage,
   AgentRunProgress,
   AppSettings,
-  ChatAppToolApprovalRequest,
-  ChatClaudePlanDecision,
-  ChatUserQuestionAnswers,
-  ChatAppToolApprovalScope,
   ChatFileInput,
   ChatImageInput,
   ChatParticipant,
@@ -18,6 +14,7 @@ import type {
   Conversation,
   RepoFileMention
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { Avatar } from "../avatar/avatar";
 import { MentionDirectoryContext, type ParticipantCompactHandler } from "../content/participant-hover-card";
 import { IconButton } from "../primitives";
@@ -85,16 +82,7 @@ export function ChatThreadPanel(props: {
   continuedMentionRequestIds: Set<string>;
   inferredParticipantRequestsByTrigger: Map<string, ChatParticipantRequestBatch[]>;
   submittingApprovalIds: ReadonlySet<string>;
-  onRespondToAppToolApproval: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespondToAppToolApproval: RespondToChatAppToolApproval;
 }): JSX.Element {
   const mentionDirectory = useMemo(
     () => chatMentionDirectory(props.participants, props.settings.chatRoleConfigs, props.sessionsByParticipant, props.contextUsageByParticipant),

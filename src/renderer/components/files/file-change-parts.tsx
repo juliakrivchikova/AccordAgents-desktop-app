@@ -1,11 +1,12 @@
+import { fileBasename } from "../../../shared/filePreview";
 import type { ChatFileChange } from "../../../shared/types";
 import { FileTypeIcon } from "./file-type-icon";
 
 /** A changed file's name and the folder it is in, as the card shows them. */
 export function fileChangeName(file: Pick<ChatFileChange, "displayPath">): { name: string; folder: string } {
-  const path = file.displayPath.replace(/\/+$/, "");
-  const cut = path.lastIndexOf("/");
-  return cut < 0 ? { name: path, folder: "" } : { name: path.slice(cut + 1), folder: path.slice(0, cut) };
+  const path = file.displayPath.replace(/[\\/]+$/, "");
+  const name = fileBasename(path);
+  return { name, folder: path.slice(0, Math.max(0, path.length - name.length - 1)) };
 }
 
 export const FileChangeIcon = (props: { name: string }): JSX.Element => (

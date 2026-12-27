@@ -8,11 +8,14 @@ import { stripChatControlBlocks } from "./chatControlBlocks";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import { sessionsViewLane, type SessionsViewIndex } from "./mainSession";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
+import { withChatReferenceWords } from "./markdownInline";
 import { remoteRunStreamingStartedAt } from "./remoteRunStreaming";
 import { overRunningReplies } from "./timelineBottom";
 import {
   APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
-} from "./appMcpToolContracts";
+} from "./appMcpToolContracts/toolNames";
+import { taskBlockOf } from "./taskCards";
+import { requestsLeftQueue } from "./waitingMessages";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatProviderKind } from "./types";
 
 /** The ordinary member's role: the sessions view names no role for it. */
@@ -31,7 +34,7 @@ export const SESSIONS_WORK_STATUS_LABELS: Record<SessionsWorkStatus, string> = {
 };
 
 /** Roster states in which a member is still working. */
-export function isMemberWorking(status: ChatParticipantRosterStatus | undefined): boolean {
+function isMemberWorking(status: ChatParticipantRosterStatus | undefined): boolean {
   return status === "running" || status === "compacting" || status === "background";
 }
 
@@ -90,7 +93,8 @@ export function sessionsTaskWaitsOn(
 ): Omit<SessionsOwnRequestWait, "requestMessageId" | "requestMessageIds"> | undefined {
   if (item.status !== "running" || !item.replyMessageId) return undefined;
   const answer = messagesById.get(item.replyMessageId)?.metadata?.requestAnswer;
-  if (answer?.state !== "interim") return undefined;
+  // On cards that block its task it waits for the User (sessionsMembersWaitingSince) or its answer is on the way.
+  if (answer?.state !== "interim" || answer.onTaskCards) return undefined;
   const handles: string[] = [];
   let decision = false;
   for (const id of answer.waitingOn ?? []) {
@@ -180,7 +184,7 @@ export function sessionsMemberActivity(messages: readonly ChatMessage[], liveRun
     if (!finishedAt.has(message.participantId)) finishedAt.set(message.participantId, message.createdAt);
   }
   const runningSince = new Map<string, string>();
-  for (const [participantId, message] of runningReply) runningSince.set(participantId, sessionsReplyStartedAt(message));
+  for (const [participantId, message] of runningReply) runningSince.set(participantId, turnBeganAt(message));
   return { runningSince, finishedAt, runningReply };
 }
 
@@ -220,6 +224,13 @@ export function sessionsReplyStartedAt(message: Pick<ChatMessage, "createdAt" | 
   return remoteRunStreamingStartedAt(typeof started === "string" && started ? started : message.createdAt, message.metadata?.remoteRunStatus);
 }
 
+/** When the turn a reply is part of began: a reply to a message its member
+ *  took mid-turn counts its own time (sessionsReplyStartedAt), and the member
+ *  works on since before it. */
+function turnBeganAt(reply: Pick<ChatMessage, "createdAt" | "metadata">): string {
+  return reply.metadata?.turnBeganAt || sessionsReplyStartedAt(reply);
+}
+
 /** An unknown start time cannot claim to be first; on a tie the one earlier
  *  in the chat (the candidate, read newest first) started first. */
 function startedNoLater(candidate: ChatMessage, current: ChatMessage): boolean {
@@ -234,7 +245,7 @@ function startedNoLater(candidate: ChatMessage, current: ChatMessage): boolean {
 export function firstTextLine(text: string | undefined, maxLength = 160): string {
   const lines = stripChatControlBlocks(text ?? "").split("\n");
   for (const raw of lines) {
-    const line = raw
+    const line = withChatReferenceWords(raw)
       // Every quote mark, then a heading's or an item's ("> ## Review" reads "Review").
       .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?/, "")
       // A markdown link or image shows its text only ("[the resolution](#artifact:…)").
@@ -443,11 +454,24 @@ export function sessionsMemberTitle(
   return (task ? sessionsTaskTitle(task) : "") || SESSIONS_UNTITLED_MEMBER;
 }
 
-/** The line under a member's title: its provider, model and role (the role
- *  only when it is not the ordinary member's). */
-export function sessionsMemberDetail(parts: { provider?: string; model?: string; roleLabel?: string; roleConfigId?: string }): string {
+/** The line under a member's title: its provider, model, optional effort and
+ *  mode, and role (the role only when it is not the ordinary member's). */
+export function sessionsMemberDetail(parts: {
+  provider?: string;
+  model?: string;
+  effort?: string;
+  mode?: string;
+  roleLabel?: string;
+  roleConfigId?: string;
+}, separator = " · "): string {
   const role = parts.roleConfigId && parts.roleConfigId !== GENERIC_MEMBER_ROLE_ID ? parts.roleLabel : undefined;
-  return [parts.provider, parts.model, role].map((part) => part?.trim()).filter(Boolean).join(" · ");
+  return [parts.provider, parts.model, parts.effort, parts.mode, role].map((part) => part?.trim()).filter(Boolean).join(separator);
+}
+
+/** Over what another member asked of the one whose session it is: who asks
+ *  (the User, 2026-12-26). None: the main session. */
+export function sessionsRequestTitle(requester?: { title?: string }): string {
+  return `Message from ${!requester ? "the main session" : requester.title ? `“${requester.title}”` : "another session"}`;
 }
 
 /** The summary heading the delegations inside a reply's "Worked for …". */
@@ -555,13 +579,16 @@ export const SESSIONS_REPLIED_SUMMARY = "Replied";
 /** `member`: the member it answered (sessionsAnsweredMemberOf), by its
  *  title (sessionsMemberTitle) and provider. The answer's words
  *  are read by the view's mention rule (`wordsText`), a failure's by the
- *  app's (`appText`), as a task's row reads them. */
+ *  app's (`appText`), as a task's row reads them. None for a finished part
+ *  of a turn another message joined (turnContinues) that wrote nothing: it
+ *  answered no one, so only its steps are drawn. */
 export function sessionsReplyEntry(
   message: Pick<ChatMessage, "id" | "role" | "status" | "content" | "createdAt" | "metadata">,
   member: { id: string; title: string; kind?: ChatProviderKind },
   appText: (text: string) => string = (text) => text,
   wordsText: (text: string) => string = (text) => text
-): SessionsReplyEntry {
+): SessionsReplyEntry | undefined {
+  if (message.status === "done" && message.metadata?.turnContinues && !message.content.trim()) return undefined;
   // A part of a turn a message delivered now joined is not stopped: the
   // turn goes on in that message's reply, as in the CLI, where a message
   // typed mid-turn stops nothing.
@@ -601,14 +628,28 @@ export function sessionsCompactDuration(ms: number): string {
   return `${Math.floor(minutes / 6) / 10}h`;
 }
 
-/** How long a task took, once it ended: the time its reply worked, else from
- *  when it was given to its last change; none when neither reads. */
+/** How long the turn a finished reply ended worked, with its parts before
+ *  this one (each counts its own time, turnContinues). */
+export function turnWorkedMs({ createdAt, metadata }: Pick<ChatMessage, "createdAt" | "metadata">): number | undefined {
+  const { workedMs, turnBeganAt: began, turnStartedAt } = metadata ?? {};
+  return workedMs === undefined || !began ? workedMs : Date.parse(turnStartedAt ?? createdAt) - Date.parse(began) + workedMs;
+}
+
+/** How long a task took, once it ended: the time its reply worked, with the
+ *  parts of that turn before it (each counts its own time, turnContinues),
+ *  else from when it was given to its last change; none when neither reads. */
 export function sessionsTaskDurationMs(
-  item: Pick<ChatParticipantRequestItem, "replyMessageId" | "createdAt" | "updatedAt">,
+  item: Pick<ChatParticipantRequestItem, "replyMessageId" | "earlierReplyMessageIds" | "createdAt" | "updatedAt">,
   messagesById: ReadonlyMap<string, ChatMessage>
 ): number | undefined {
-  const reply = item.replyMessageId ? messagesById.get(item.replyMessageId) : undefined;
-  const worked = typeof reply?.metadata?.workedMs === "number" && Number.isFinite(reply.metadata.workedMs) ? reply.metadata.workedMs : undefined;
+  const workedMs = (id: string | undefined): number | undefined => {
+    const worked = id ? messagesById.get(id)?.metadata?.workedMs : undefined;
+    return typeof worked === "number" && Number.isFinite(worked) ? worked : undefined;
+  };
+  const last = workedMs(item.replyMessageId);
+  const worked = last === undefined ? undefined : (item.earlierReplyMessageIds ?? [])
+    .filter((id) => messagesById.get(id)?.metadata?.turnContinues)
+    .reduce((sum, id) => sum + (workedMs(id) ?? 0), last);
   const elapsed = item.updatedAt ? Date.parse(item.updatedAt) - Date.parse(item.createdAt) : NaN;
   const duration = worked ?? elapsed;
   return Number.isFinite(duration) && duration >= 0 ? duration : undefined;
@@ -623,14 +664,16 @@ export function sessionsTaskRunningSince(
   // The reply it works on now (never one queued behind it), if made for
   // this task; one from before is an earlier turn the task waits behind.
   const running = runningRepliesByMember(messages, item.targetParticipantId).get(item.targetParticipantId);
-  return running && running.createdAt >= item.createdAt ? sessionsReplyStartedAt(running) : item.createdAt;
+  if (!running || running.createdAt < item.createdAt) return item.createdAt;
+  const began = turnBeganAt(running);
+  return began >= item.createdAt ? began : sessionsReplyStartedAt(running);
 }
 
 /** When a member's reply in progress began, if it is answering now
  *  (sessionsMemberActivity's rule). */
 export function memberRunningSince(participantId: string, messages: readonly ChatMessage[]): string | undefined {
   const running = runningRepliesByMember(messages, participantId).get(participantId);
-  return running ? sessionsReplyStartedAt(running) : undefined;
+  return running ? turnBeganAt(running) : undefined;
 }
 
 export interface SessionsMemberTask {
@@ -639,20 +682,25 @@ export interface SessionsMemberTask {
   item: ChatParticipantRequestItem;
 }
 
-/** Each member's latest task: the newest request item that names it. */
+/** Each member's latest task: the newest request item that names it. One it
+ *  was never given (taken back, withdrawn) says nothing of the member while it
+ *  has another: its row stood "Stopped" after a × on a request that waited. */
 export function latestTaskByMember(messages: readonly ChatMessage[]): Map<string, SessionsMemberTask> {
-  const tasks = new Map<string, SessionsMemberTask>();
+  const given = new Map<string, SessionsMemberTask>();
+  const left = new Map<string, SessionsMemberTask>();
+  const leftQueue = new Map<string, ReadonlySet<string>>();
   for (const message of messages) {
     const batch = message.metadata?.participantRequest;
     if (!batch) continue;
     for (const item of batch.items) {
-      const current = tasks.get(item.targetParticipantId);
-      if (!current || current.item.createdAt <= item.createdAt) {
-        tasks.set(item.targetParticipantId, { messageId: message.id, batch, item });
-      }
+      const id = item.targetParticipantId;
+      if (!leftQueue.has(id)) leftQueue.set(id, requestsLeftQueue(messages, id));
+      const tasks = leftQueue.get(id)!.has(message.id) ? left : given;
+      const current = tasks.get(id);
+      if (!current || current.item.createdAt <= item.createdAt) tasks.set(id, { messageId: message.id, batch, item });
     }
   }
-  return tasks;
+  return new Map([...left, ...given]);
 }
 
 /** The task each member is named by (sessionsMemberTitle), as T3 Code
@@ -699,6 +747,16 @@ export function openMemberCardMessages(messages: readonly ChatMessage[], index: 
     (isWaitingChoice(message) || isWaitingMentionApproval(message)) && sessionsViewLane(message, index).kind === "member");
 }
 
+/** Members' messages that stand on the main timeline for their card, as well
+ *  as in the member's session: one still waiting (openMemberCardMessages) and
+ *  a choice no longer asking, answered in either place (the User,
+ *  2026-12-18: «Всё в обоих», every card of a member in both). */
+export function memberCardMessages(messages: readonly ChatMessage[], index: SessionsViewIndex): ChatMessage[] {
+  return messages.filter((message) =>
+    (isWaitingMentionApproval(message) || (message.role === "participant" && message.metadata?.pendingChoice !== undefined)) &&
+    sessionsViewLane(message, index).kind === "member");
+}
+
 /** Requests whose member's turn stops until the User answers: its CLI's
  *  permission prompt for a tool, a connector sign-in, and a question whose
  *  answer comes as the member's next message (it waits for it, as for a
@@ -715,7 +773,7 @@ const BLOCKING_APPROVAL_TOOLS: ReadonlySet<string> = new Set([APP_TOOL_PERMISSIO
  *  (Codex's "Needs input"). */
 export function sessionsMembersWaitingForUser(
   messages: readonly ChatMessage[],
-  approvals?: readonly Partial<Pick<ChatAppToolApproval, "status" | "requesterParticipantId" | "toolName" | "resumeContext" | "createdAt">>[]
+  approvals?: readonly SessionsWaitingApproval[]
 ): Set<string> {
   return new Set(sessionsMembersWaitingSince(messages, approvals).keys());
 }
@@ -739,7 +797,7 @@ export function sessionsMembersWaitingSince(
   const turnStartedAt = new Map<string, string>();
   const turnRunId = new Map<string, string>();
   for (const [participantId, message] of runningRepliesByMember(messages, undefined, liveRunIds)) {
-    turnStartedAt.set(participantId, sessionsReplyStartedAt(message));
+    turnStartedAt.set(participantId, turnBeganAt(message));
     if (typeof message.metadata?.runId === "string") turnRunId.set(participantId, message.metadata.runId);
   }
   // A choice or mention question holds its member once its turn is over: one
@@ -754,6 +812,13 @@ export function sessionsMembersWaitingSince(
   }
   for (const approval of Array.isArray(approvals) ? approvals : []) {
     if (approval?.status !== "pending" || typeof approval.requesterParticipantId !== "string") continue;
+    // A card that blocks a task holds the member whose work it is, whoever
+    // raised it, and only between that member's turns.
+    const block = taskBlockOf(approval);
+    if (block) {
+      if (!turnStartedAt.has(block.participantId)) note(block.participantId, approval.createdAt);
+      continue;
+    }
     if (approval.holdsTurn !== true && !approvalHoldsTurn(approval)) continue;
     // A card raised before its member's turn in progress began is one the
     // member went on from, as a choice is (a question answered by its next
@@ -771,6 +836,8 @@ export function sessionsMembersWaitingSince(
  *  reads it: a chat's pending approval, or the phone's card for one, which
  *  says by itself that it holds the turn (`holdsTurn`, approvalHoldsTurn). */
 export type SessionsWaitingApproval = Partial<Pick<ChatAppToolApproval, "status" | "requesterParticipantId" | "toolName" | "resumeContext" | "createdAt">> & {
+  /** What it asks: read for the task it blocks (taskBlockOf). */
+  request?: unknown;
   holdsTurn?: boolean;
 };
 
@@ -785,7 +852,15 @@ export function approvalHoldsTurn(approval: Partial<Pick<ChatAppToolApproval, "t
 export interface SessionsMemberRow {
   participant: ChatParticipant;
   status: SessionsWorkStatus;
+  /** Its state in words where its status's name says too little. */
+  statusLabel?: string;
   task?: SessionsMemberTask;
+}
+
+/** A running member that compacts its context, by /compact or inside its
+ *  turn, reads "Compacting", as its CLI says it (the User, 2026-12-18). */
+export function sessionsMemberStatusLabel(memberStatus: ChatParticipantRosterStatus | undefined, status: SessionsWorkStatus): string | undefined {
+  return memberStatus === "compacting" && status === "running" ? "Compacting" : undefined;
 }
 
 /** The members panel: every member but the main session; while some member
@@ -810,7 +885,8 @@ export function sessionsMemberRows(
     const task = tasks.get(participant.id);
     const status = sessionsMemberStatus(statusById.get(participant.id), task?.item, finishedAt?.get(participant.id), waitingForUser?.has(participant.id) === true,
       ownRequestWaits?.has(participant.id) === true);
-    return [{ participant, status, ...(task ? { task } : {}) }];
+    const statusLabel = sessionsMemberStatusLabel(statusById.get(participant.id), status);
+    return [{ participant, status, ...(statusLabel ? { statusLabel } : {}), ...(task ? { task } : {}) }];
   });
   if (!rows.some((row) => row.status === "running" || row.status === "waiting")) {
     return { current: rows, previous: [] };

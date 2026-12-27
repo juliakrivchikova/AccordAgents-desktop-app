@@ -93,7 +93,7 @@ test("a payload that contains a symbolic link is refused, not silently skipped",
   // after the build either: the reader refuses before it compares anything.
   const packaged = bundleFixture();
   fs.symlinkSync("/etc/hosts", path.join(packaged, "late.md"));
-  assert.throws(() => readMachineBundle(packaged, { source: "packaged" }), /reinstall it from the release you downloaded/);
+  assert.throws(() => readMachineBundle(packaged, { source: "packaged" }), /reinstall it from the downloaded release/);
 });
 
 test("a payload built for another version of the desktop is refused", () => {
@@ -124,7 +124,6 @@ test("the payload the Machines screen shows names its size, version and source",
   }
   const broken = new MachineInstallerService({
     store: { async getMachineInstall() { return undefined; }, async saveMachineInstall() { }, async listMachineInstalls() { return []; } },
-    doctor: { async diagnose() { return { ok: true, message: "", checks: [] }; }, async setup() { return { ok: true, message: "", checks: [] }; } },
     getEnrollmentJson: async () => "",
     waitForConnected: async () => true,
     payload: { dir: "/does/not/exist", source: "packaged" }

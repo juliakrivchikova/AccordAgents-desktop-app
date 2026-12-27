@@ -193,10 +193,10 @@ test("a card still asking, or answered and waiting for its machine, is not folde
   asking.unmount();
   const queued = { machineDecisionPending: { decisionId: "d1", machineName: "Box", approve: true, at: AT } };
   const waiting: Array<[string, ChatAppToolApproval, RegExp]> = [
-    ["sign-in", approval({ toolName: "app_connector_sign_in", status: "approved", summary: "Sign in", request: signInRequest, ...queued }), /Waiting for machine Box/],
-    ["task", approval({ toolName: "app_scripts_request_change", status: "approved", summary: "Add scheduled task", request: scriptRequest(), ...queued }), /Waiting for machine Box/],
+    ["sign-in", approval({ toolName: "app_connector_sign_in", status: "approved", summary: "Sign in", request: signInRequest, ...queued }), /Waiting for Box/],
+    ["task", approval({ toolName: "app_scripts_request_change", status: "approved", summary: "Add scheduled task", request: scriptRequest(), ...queued }), /Waiting for Box/],
     ["member", approval({ toolName: "app_participants_request_change", status: "auto-applied", summary: "Add @drew", ...queued,
-      request: { operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "cfg-drew" }] } as never }), /Waiting for machine Box/]
+      request: { operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "cfg-drew" }] } as never }), /Waiting for Box/]
   ];
   for (const [name, item, says] of waiting) {
     const shown = line(item);

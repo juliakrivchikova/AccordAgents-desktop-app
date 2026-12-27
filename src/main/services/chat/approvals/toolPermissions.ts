@@ -15,7 +15,7 @@ import { APP_TOOL_PERMISSION_TOOL } from "../../appMcp";
 import { APP_TOOL_PERMISSION_WAIT_MS } from "../../../../shared/appMcpToolContracts";
 import { CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS } from "../../../../shared/cliAgentRunSettings";
 import {
-  chatToolPermissionIsScoped, chatToolPermissionScopeSummary, normalizeChatToolPermissionScope
+  browserPermissionUse, chatToolPermissionIsScoped, chatToolPermissionScopeSummary, normalizeChatToolPermissionScope
 } from "../../../../shared/toolPermissionScope";
 import {
   chatAppToolApprovals, isToolPermissionRequest, newAppToolApproval, questionLeftOpen, upsertAppToolApproval, upsertAppToolApprovalPolicy
@@ -41,7 +41,7 @@ const CLAUDE_PLAN_ANSWER_NEEDS_UPDATE = "Update the phone app to answer this car
 const USER_QUESTION_ANSWER_NEEDS_UPDATE = "Update the phone app to answer this question.";
 
 /** A permission card whose call ended before the User answered it. */
-const TOOL_PERMISSION_ABANDONED = "Claude Code stopped waiting for this answer before it was given.";
+const TOOL_PERMISSION_ABANDONED = "The call stopped waiting for this answer before it was given.";
 
 const TOOL_PERMISSION_ORPHANED = "Nothing is waiting for this answer any more; the request ended before it was answered.";
 
@@ -238,7 +238,7 @@ export class ToolPermissions {
     // knows from its own request which card it is).
     const question = Boolean(outcome.prepared.request.userQuestion);
     if (!decision.approve && decision.source === "abort" && abandoned?.aborted) {
-      // Claude Code stopped waiting for this answer: the card can no longer
+      // The call stopped waiting for this answer: the card can no longer
       // be answered, so it says so instead of taking a click that does nothing.
       await this.expirePendingToolPermissionApproval(actor.conversationId, approval.id, TOOL_PERMISSION_ABANDONED, question);
       this.logToolPermissionResolution(actor, outcome, { ...decision, reason: TOOL_PERMISSION_ABANDONED });
@@ -447,6 +447,7 @@ export class ToolPermissions {
         // (a command prefix, a domain, a folder); a scoped tool's request
         // that could not be scoped is allowed once.
         const chatScope = normalizeChatToolPermissionScope(approval.request.chatScope);
+        const browserUse = browserPermissionUse(approval.request.toolName, approval.request.toolInput);
         const scopedTool = chatToolPermissionIsScoped(approval.request.toolName);
         const scope = agentMode === "auto" || (scopedTool && !chatScope) ? "once" : request.scope === "chat" ? "chat" : "once";
         await execution?.beforeApply(approval);
@@ -475,8 +476,8 @@ export class ToolPermissions {
         conversation.messages.push(createChatMessage(
           "system",
           scope === "chat"
-            ? `${byPrefix}Allowed @${approval.requesterHandle} to ${scopedTool && chatScope ? chatToolPermissionScopeSummary(chatScope) : `use ${approval.request.toolName}`} for this chat.`
-            : `${byPrefix}Allowed @${approval.requesterHandle} to use ${approval.request.toolName} once.`,
+            ? `${byPrefix}Allowed @${approval.requesterHandle} to ${scopedTool && chatScope ? chatToolPermissionScopeSummary(approval.request.toolName, chatScope) : `use ${approval.request.toolName}`} for this chat.`
+            : `${byPrefix}Allowed @${approval.requesterHandle} to ${browserUse ? `${browserUse} until its reply ends` : `use ${approval.request.toolName} once`}.`,
           undefined,
           { threadId: "system" }
         ));

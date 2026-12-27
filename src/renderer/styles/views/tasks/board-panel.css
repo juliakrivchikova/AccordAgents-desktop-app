@@ -1,0 +1,258 @@
+/* The task open beside the board (components/tasks/board/board-panel.tsx):
+   the app's right side panel, its width and the handle on its edge as the
+   chat's (useSidePanelWidth, SidePanelResizer). */
+
+/* The handle takes 1px, its line; its 10px target lies over the panel, so
+   the columns keep their whole scrollbar. The grip says it can be dragged. */
+.tasks-board-main > .thread-resizer {
+  flex: 0 0 10px;
+  margin-right: -9px;
+  outline: none;
+}
+
+.tasks-board-main > .thread-resizer::before {
+  left: 0;
+  transform: none;
+}
+
+.tasks-board-main > .thread-resizer::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -1.5px;
+  width: 4px;
+  height: 40px;
+  border-radius: var(--ui-radius-4);
+  background: var(--ui-border-strong);
+  transform: translateY(-50%);
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+:is(.tasks-board-main > .thread-resizer:hover, .tasks-board-main.resizing-thread > .thread-resizer)::after {
+  background: var(--ui-text-3);
+}
+
+.tasks-board-main > .thread-resizer:focus-visible::after {
+  background: var(--ui-focus-ring);
+}
+
+.tasks-board-drawer {
+  position: relative;
+  display: flex;
+  flex: 0 1 var(--tasks-board-drawer-width);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ui-bg);
+}
+
+/* Opened and closed as the chat's right side (layout.css). */
+.tasks-board-main[data-side-panel-motion="opening"] > .tasks-board-drawer {
+  --ui-motion-x: 24px;
+  animation: ui-enter var(--ui-duration-slow) var(--ui-ease-out);
+}
+
+.tasks-board-main[data-side-panel-motion="closing"] > .tasks-board-drawer {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 0 auto;
+  width: var(--tasks-board-drawer-width);
+  border-left: 1px solid var(--ui-border);
+  pointer-events: none;
+  --ui-motion-x: 24px;
+  animation: ui-exit var(--ui-duration-base) var(--ui-ease-out) forwards;
+}
+
+.tasks-board-drawer-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.tasks-board-drawer-project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-left: var(--space-2);
+  color: var(--ui-text-3);
+}
+
+.tasks-board-drawer-error {
+  padding: var(--space-3) var(--space-5);
+}
+
+.tasks-board-drawer-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-4) var(--space-5) var(--space-6);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  transition: opacity var(--ui-duration-base) var(--ui-ease-out);
+}
+
+.tasks-board-drawer-body > * {
+  flex: none;
+}
+
+.tasks-board-drawer-body[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.tasks-board-task-title {
+  margin: 0;
+  font-size: var(--ui-fs-16);
+  font-weight: 600;
+  line-height: var(--ui-lh-16);
+}
+
+.tasks-board-task-title > button {
+  margin: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+  /* Its text on the panel's edge, its hover around it. */
+  margin-inline: -6px;
+  width: calc(100% + 12px);
+}
+
+.tasks-board-task-title > button:hover {
+  background: var(--ui-row-hover);
+}
+
+.tasks-board-task-title > button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.tasks-board-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Who does it and how it goes. */
+.tasks-board-agent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+  line-height: var(--ui-lh-12);
+}
+
+.tasks-board-agent[data-tone="wait"] {
+  border-color: color-mix(in srgb, var(--ui-warning-dot) 45%, var(--ui-border));
+  background: color-mix(in srgb, var(--ui-warning-dot) 6%, var(--ui-bg));
+}
+
+.tasks-board-agent[data-tone="stopped"] {
+  border-color: color-mix(in srgb, var(--ui-warning) 35%, var(--ui-border));
+  background: color-mix(in srgb, var(--ui-warning) 7%, var(--ui-bg));
+}
+
+.tasks-board-agent p {
+  margin: 0;
+}
+
+.tasks-board-agent-row {
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--space-3);
+}
+
+.tasks-board-agent-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--ui-control-xs);
+  color: var(--ui-text);
+  font-size: var(--ui-fs-13);
+  font-weight: 500;
+}
+
+.tasks-board-agent-row > .tasks-board-status {
+  padding: 4px 0;
+}
+
+.tasks-board-agent-open {
+  grid-column: 3;
+}
+
+.tasks-board-start {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+/* Its cards in the same box, under a line. */
+.tasks-board-questions {
+  margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--ui-warning-dot) 30%, var(--ui-border));
+  border-radius: 0;
+  background: transparent;
+}
+
+.tasks-board-tabs-head {
+  position: sticky;
+  z-index: 1;
+  /* Over the body's own padding, which scrolls away under it. */
+  top: calc(-1 * var(--space-4));
+  padding-bottom: 1px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+}
+
+.tasks-board-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.tasks-board-tab[data-state="inactive"] {
+  display: none;
+}
+
+.tasks-board-tab .task-section-head {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  min-height: var(--ui-control-xs);
+}
+
+.tasks-board-tab .task-section-head h4 {
+  color: var(--ui-text);
+  font-size: var(--ui-fs-13);
+  font-weight: 600;
+}
+
+.tasks-board-tab .task-section-head > .aa-icon-button {
+  margin-left: auto;
+}
+
+.tasks-board-project-value {
+  padding: 4px 0 4px var(--space-2);
+}

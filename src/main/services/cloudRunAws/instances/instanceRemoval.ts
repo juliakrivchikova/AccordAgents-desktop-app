@@ -17,7 +17,7 @@ export class InstanceRemoval {
     private readonly deps: Pick<AwsDependencies, "lifecycle" | "settings">
   ) {}
 
-  /** Settings → AWS → Delete: the instance is terminated (or found already
+  /** Settings → Machines → AWS instance → Delete: the instance is terminated (or found already
    *  gone), what the app made for it is removed, and so are the machines on
    *  it and the AWS connection. */
   async deleteWorker(): Promise<AwsWorkerStatus> {
@@ -35,7 +35,7 @@ export class InstanceRemoval {
       .then((info) => this.aws.goneInstances.instanceGone(info, handle), () => false);
     let result: AwsWorkerDeleteResult;
     try {
-      result = await this.deps.lifecycle.deleteWorker(credentialsForHandle(credentials, handle), this.aws.ec2Access.toHandle(handle), { alreadyGone });
+      result = await this.deps.lifecycle.deleteWorker(credentialsForHandle(credentials, handle), this.aws.ec2Access.toDeletionHandle(handle), { alreadyGone });
     } catch (error) {
       const current = await this.aws.workerStatus.status();
       return {

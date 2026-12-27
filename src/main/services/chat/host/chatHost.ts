@@ -2,6 +2,8 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { chatParticipantHome, chatParticipantHomeUnassignedMessage } from "../../../../shared/chatParticipantHome";
+import type { MachineSettingsDocument } from "../../../../shared/machineLink";
+import { memberPlacesFrom, type MemberPlace } from "../../../../shared/subagentReadiness";
 import { chatParticipants } from "../members/identity";
 import { stableJson } from "../store/messages";
 import type { ChatModules } from "../modules";
@@ -15,6 +17,8 @@ export class ChatHost {
   /** Machine side: where the computer's projects live here, by the
    *  computer's path (from the settings it published for this machine). */
   private machineProjects: Record<string, string> = {};
+  /** Machine side: where a new member may run, as the computer published it. */
+  publishedPlaces: MemberPlace[] = [];
 
   constructor(
     private readonly chat: Pick<ChatModules, "serverLink" | "store">,
@@ -51,9 +55,11 @@ export class ChatHost {
     throw new Error(`@${participant.handle} belongs to another machine; no local session was started.`);
   }
 
-  /** Machine side: where the computer's projects live on this machine. */
-  setMachineProjects(projects: Record<string, string>): void {
-    this.machineProjects = { ...projects };
+  /** Machine side: what the computer published for this machine (where its
+   *  projects live here, and where a new member may run). */
+  setMachineDocument(document: Pick<MachineSettingsDocument, "projects" | "places">): void {
+    this.machineProjects = { ...document.projects };
+    this.publishedPlaces = memberPlacesFrom(document.places);
   }
 
   /** Machine side: a chat's project folder here, as the computer's settings

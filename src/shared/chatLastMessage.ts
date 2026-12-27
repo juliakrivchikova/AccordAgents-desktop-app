@@ -1,5 +1,7 @@
 import { memberReplyFinishedAt } from "./forkToNewChat";
-import type { ChatMessage } from "./types";
+import { mainSessionParticipantId } from "./mainSession";
+import { isReplyNews } from "./nothingNew";
+import type { ChatAppToolApproval, ChatMessage, ConversationMetadata } from "./types";
 
 type ActivityMessage = Pick<ChatMessage, "role" | "status" | "createdAt" | "metadata">;
 
@@ -17,7 +19,7 @@ type ActivityMessage = Pick<ChatMessage, "role" | "status" | "createdAt" | "meta
  * or a chat jumps when the list is read again.
  */
 export function isChatActivityMessage(message: ActivityMessage): boolean {
-  if (message.metadata?.hiddenFromTimeline === true) return false;
+  if (message.metadata?.hiddenFromTimeline === true || message.metadata?.nothingNew === true) return false;
   if (message.role === "user") return true;
   return message.role === "participant" && message.status !== "pending" && message.metadata?.serverPlaceholder !== true;
 }
@@ -43,17 +45,33 @@ export function chatLastMessageAt(messages: ReadonlyArray<ActivityMessage>): str
 
 /** The same over rows that each hold a message (oldest first), without
  *  copying the messages out: a snapshot's rows are the whole chat. */
-export function chatLastMessageAtOf<T>(items: ReadonlyArray<T>, messageOf: (item: T) => ActivityMessage): string | undefined {
+export function chatLastMessageAtOf<T>(
+  items: ReadonlyArray<T>,
+  messageOf: (item: T) => ActivityMessage,
+  counts: (message: ActivityMessage) => boolean = () => true
+): string | undefined {
   let newest: number | undefined;
   let counted = 0;
   for (let index = items.length - 1; index >= 0 && counted < LAST_MESSAGE_WINDOW; index -= 1) {
     const message = messageOf(items[index]!);
-    if (!isChatActivityMessage(message)) continue;
+    if (!isChatActivityMessage(message) || !counts(message)) continue;
     counted += 1;
     const at = chatMessageActivityAt(message);
     if (at !== undefined && (newest === undefined || at > newest)) newest = at;
   }
   return newest === undefined ? undefined : new Date(newest).toISOString();
+}
+
+/** When a chat with a main session last had something for the User: a message
+ *  that is news to her (isReplyNews) or a card that waits for her. Its other
+ *  changes (a member's answer to the main session, a turn that ended with
+ *  nothing new) leave it read. Undefined for any other chat. */
+export function chatNewsAtOf<T>(metadata: ConversationMetadata, items: ReadonlyArray<T>, messageOf: (item: T) => ActivityMessage): string | undefined {
+  if (!mainSessionParticipantId(metadata)) return undefined;
+  const said = chatLastMessageAtOf(items, messageOf, (message) => isReplyNews(message, true));
+  const approvals = metadata.pendingAppToolApprovals;
+  const cards = (Array.isArray(approvals) ? approvals as ChatAppToolApproval[] : []).filter((card) => card.status === "pending").map((card) => card.createdAt);
+  return [said ?? "", ...cards].sort().at(-1) || undefined;
 }
 
 /** What ranks a chat by activity: its last message, or its creation while it

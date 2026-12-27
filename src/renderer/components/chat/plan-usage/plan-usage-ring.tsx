@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { formatContextUsageLabel } from "../../../../shared/agentContext";
@@ -11,7 +11,7 @@ import { ComposerMenu } from "../composer-menu";
 import { cliStartDefaultsOf, machineIdOf, machineOf } from "../use-cli-start-defaults";
 import { PlanUsageCard } from "./plan-usage-card";
 import { PLAN_USAGE_KIT_TONE, PlanUsageDetail } from "./plan-usage-detail";
-import { usePlanUsageCheck, usePlanUsageView } from "./use-plan-usage";
+import { planUsageSnapshotsOf, usePlanUsageCheck, usePlanUsageView } from "./use-plan-usage";
 
 interface MemberPlanUsageRingProps {
   participant: Pick<ChatParticipant, "kind" | "model" | "hostId" | "hostLabel" | "hostVendor" | "homeMachineId" | "cloudRun">;
@@ -19,6 +19,7 @@ interface MemberPlanUsageRingProps {
   defaultModel?: string;
   hoverSide?: "top" | "left";
   contextUsage?: AgentContextUsage;
+  sessionId?: string;
 }
 
 /**
@@ -30,13 +31,13 @@ interface MemberPlanUsageRingProps {
  * local one's. No ring for a member without plan limits (an added provider,
  * an API key).
  */
-export const MemberPlanUsageRing = ({ participant, machines, defaultModel, contextUsage, hoverSide = "top" }: MemberPlanUsageRingProps): JSX.Element | null => {
+export const MemberPlanUsageRing = ({ participant, machines, defaultModel, contextUsage, sessionId, hoverSide = "top" }: MemberPlanUsageRingProps): JSX.Element | null => {
   const view = usePlanUsageView();
   const [hoverOpen, setHoverOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const onMachine = Boolean(participant.homeMachineId || participant.cloudRun);
   const machineId = onMachine ? machineIdOf(participant, machines) : undefined;
-  const snapshots = onMachine ? (machineId ? view.machines[machineId]?.snapshots : undefined) : view.local;
+  const snapshots = planUsageSnapshotsOf(participant, view, machines);
   const machineModel = onMachine ? cliStartDefaultsOf(participant, undefined, machines)?.model : undefined;
   const model = savedModelId(participant.kind, participant.model) ?? machineModel ?? defaultModel;
   const provider = isPlanUsageProvider(participant.kind) && !participant.hostId && (!onMachine || machineId) ? participant.kind : undefined;
@@ -57,7 +58,7 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
   const contextLeft = contextUsage ? `${Math.max(0, Math.min(100, 100 - contextUsage.percentage))}% left` : undefined;
 
   return (
-    <HoverCard.Root
+    <HoverCard
       open={hoverOpen && !menuOpen}
       onOpenChange={(open) => {
         // While the menu is open the card stays shut and is not armed to come
@@ -70,7 +71,7 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
       openDelay={500}
       closeDelay={60}
     >
-      <HoverCard.Trigger asChild>
+      <HoverCardTrigger asChild>
         <span className="plan-usage-anchor">
           <ComposerMenu
             testId="chat-plan-usage"
@@ -91,18 +92,16 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
             label={<ProgressRing value={headline && !headline.resetPending ? headline.usedPercent : undefined} tone={PLAN_USAGE_KIT_TONE[usage.state === "read" ? usage.tone : "normal"]} />}
           >
             {() => (
-              <PlanUsageDetail member={participant} usage={usage} contextLeft={contextLeft} place={place} readFailed={failure} now={now} reading={showChecking}
+              <PlanUsageDetail member={participant} usage={usage} contextLeft={contextLeft} sessionId={sessionId} place={place} readFailed={failure} now={now} reading={showChecking}
                 refreshDisabled={check.reading || !provider} onRefresh={check.refresh} />
             )}
           </ComposerMenu>
         </span>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content side={hoverSide} align={hoverSide === "left" ? "center" : "end"} sideOffset={8} collisionPadding={8} className="chat-agent-card plan-usage-card"
-          data-testid="chat-plan-usage-card">
-          <PlanUsageCard usage={usage} contextLabel={contextLabel} now={now} reading={showChecking} failed={failure} />
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+      </HoverCardTrigger>
+      <HoverCardContent side={hoverSide} align={hoverSide === "left" ? "center" : "end"} sideOffset={8} collisionPadding={8} className="chat-agent-card plan-usage-card"
+        data-testid="chat-plan-usage-card">
+        <PlanUsageCard usage={usage} contextLabel={contextLabel} now={now} reading={showChecking} failed={failure} />
+      </HoverCardContent>
+    </HoverCard>
   );
 };

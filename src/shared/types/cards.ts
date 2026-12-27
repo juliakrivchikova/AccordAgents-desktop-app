@@ -6,7 +6,7 @@ import type { ChatParticipantRequestApprovalRequest } from "./memberRequests";
 import type { ChatAgentMode, ChatAppToolCapability, ChatShellPermissionRule } from "./members";
 import type {
   ChatParticipantChangeRequest, ChatParticipantRemovalRequest, ChatRoleChangeRequest, ChatRoleParticipantChangeRequest,
-  ChatRosterChangeRequest
+  ChatRosterChangeParticipantInput, ChatRosterChangeRequest
 } from "./rosterChanges";
 
 export type ChatMentionApprovalStatus = "pending" | "approved" | "rejected";
@@ -26,6 +26,9 @@ export interface ChatChoiceOption {
   label: string;
   description?: string;
 }
+
+/** `selectedOptionId` of a choice answered in her own words, which are in `customAnswer`. */
+export const CHAT_CUSTOM_CHOICE_OPTION_ID = "__custom__";
 
 export interface ChatPendingChoice {
   id: string;
@@ -123,6 +126,8 @@ export interface ChatToolPermissionRequest {
 export interface ChatUserQuestionOption {
   label: string;
   description?: string;
+  /** The button of a proposal that says no to it. */
+  declines?: true;
 }
 
 /** One question a member's CLI asks the User with its own question tool
@@ -150,6 +155,10 @@ export interface ChatUserQuestionSet {
   /** Claude Code's optional heading above the questions. */
   title?: string;
   questions: ChatUserQuestion[];
+  /** A proposal (the User, 2026-12-26): its only question is a few sentences
+   *  that end with one question, and its options are the card's buttons, the
+   *  first one recommended. */
+  proposal?: true;
 }
 
 /** Her answer to one question: the options she picked, in the card's
@@ -262,6 +271,29 @@ export interface ChatUserQuestionRequest {
   /** Who asked: the app's tool, or agy's own (its tool call, by id). */
   via: "app" | "antigravity";
   toolCallId?: string;
+  /** The task this card blocks: the User's server raised it, holds it and
+   *  takes its answer (src/shared/taskCards.ts). */
+  blocksTask?: ChatTaskBlock;
+}
+
+/** What a card that blocks a task says of it (app_tasks_block; the User,
+ *  2026-12-26). */
+export interface ChatTaskBlock {
+  taskId: string;
+  title: string;
+  /** The member whose work it holds: the answer goes to it and starts it
+   *  (the member that asked, or the one the main session asked for). */
+  participantId: string;
+  handle: string;
+  /** Cards raised together share it: the main session is woken once. */
+  batchId: string;
+  /** The run that raised it, when that member did itself. */
+  runId?: string;
+  /** The chat's newest message when it was raised: what the User writes
+   *  after it, not answering, folds the card (src/shared/awaitingItems.ts). */
+  afterMessageId?: string;
+  /** The app's own card, after that member's turn failed: why, and Continue. */
+  failure?: true;
 }
 
 export interface ChatSelfCompactionRequest {
@@ -319,6 +351,10 @@ export interface ChatAppToolApproval {
   /** An approved (or auto-applied) addition requested by a member on a
    *  machine, waiting for the desktop, which owns the member list, to apply it. */
   memberAdditionQueuedAt?: string;
+  /** A new chat the User approved that its server has not confirmed yet, with
+   *  the main session she left on the card: the asking member's own device
+   *  starts it, after a restart too (CrossChat.startQueued). */
+  newChatQueued?: { at: string; mainSession: ChatRosterChangeParticipantInput };
   /** A scheduled task a machine's member created without a card
    *  (ChatAgentPermissions.scheduleWithoutAsking): its card stands on the
    *  User's server, answered by that machine itself, until it is settled
@@ -355,6 +391,9 @@ export interface ChatAppToolApproval {
    *  instead (that message): declined, as the CLI's Esc declines it, and her
    *  message went to the member (the User, 2026-12-01). */
   declinedByMessageId?: string;
+  /** A card that blocked a task, closed without an answer: why, as its row
+   *  says it ("No longer needed"). */
+  taskCardClosed?: string;
   /** A question card whose member's CLI no longer waits for it (its turn
    *  stopped, crashed, ran out of time, or the app or machine restarted):
    *  it stays open, and her answer goes to the member as a message with the

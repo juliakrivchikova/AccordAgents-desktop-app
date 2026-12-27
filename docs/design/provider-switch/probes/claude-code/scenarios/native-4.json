@@ -1,0 +1,7 @@
+{
+  "port": 18432,
+  "cwd": "/tmp/provider-switch-step0/claude-code/work/native",
+  "args": ["--effort", "medium", "--permission-mode", "default", "--resume", "d3b7340e-8304-4f8a-9947-9b534c58ea97"],
+  "contextUsage": true,
+  "turns": [ { "text": "Reply with one short sentence that includes the marker N-ASSIST-4. Marker N-USER-4" } ]
+}

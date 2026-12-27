@@ -1,6 +1,6 @@
 import { createContext, useContext, useId } from "react";
 import { KeyIcon } from "@phosphor-icons/react";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
 /** Members of the open chat whose background tasks keep their process on the
  *  environment variables it started with (ChatBackgroundTasksEvent). */
@@ -33,8 +33,8 @@ export const ChatEnvironmentPendingKey = ({ participantId, taskCount, focusable 
   }
   const explanation = environmentPendingText(taskCount);
   return (
-    <HoverCard.Root openDelay={300} closeDelay={60}>
-      <HoverCard.Trigger asChild>
+    <HoverCard openDelay={300} closeDelay={60}>
+      <HoverCardTrigger asChild>
         <span
           className="chat-environment-pending"
           tabIndex={focusable ? 0 : undefined}
@@ -45,21 +45,19 @@ export const ChatEnvironmentPendingKey = ({ participantId, taskCount, focusable 
         >
           <KeyIcon size={14} aria-hidden />
         </span>
-      </HoverCard.Trigger>
+      </HoverCardTrigger>
       <span id={explanationId} className="sr-only">{explanation}</span>
-      <HoverCard.Portal>
-        <HoverCard.Content
-          side="top"
-          align="start"
-          sideOffset={8}
-          collisionPadding={8}
-          className="chat-agent-card chat-environment-pending-card"
-          data-testid="chat-environment-pending-card"
-        >
-          <span className="chat-agent-card-title">{ENVIRONMENT_PENDING_TITLE}</span>
-          <span className="chat-agent-card-line">{explanation}</span>
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+      <HoverCardContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionPadding={8}
+        className="chat-agent-card chat-environment-pending-card"
+        data-testid="chat-environment-pending-card"
+      >
+        <span className="chat-agent-card-title">{ENVIRONMENT_PENDING_TITLE}</span>
+        <span className="chat-agent-card-line">{explanation}</span>
+      </HoverCardContent>
+    </HoverCard>
   );
 };

@@ -2,7 +2,8 @@ import type {
   ArtifactDraftContent, ArtifactDraftSummary, ArtifactDraftView, ArtifactDiffResult, ArtifactReadResult, ArtifactResult,
   ArtifactSummary, CollectingArtifactReadResult, CreateArtifactRequest, DiffArtifactRequest, ListArtifactDraftsRequest,
   PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest, ReadArtifactRequest, RenameArtifactRequest,
-  ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest, SetArtifactArchivedRequest, SignArtifactRequest,
+  ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest, SetArtifactArchivedRequest, SetArtifactRationaleRequest,
+  SignArtifactRequest,
   SubmitArtifactDraftRequest, UpdateArtifactDraftRosterRequest, UpdateArtifactAccessRequest, WithdrawArtifactDraftRequest
 } from "../../shared/types";
 import type { ArtifactServiceDeps } from "./artifacts/dependencies";
@@ -64,6 +65,10 @@ export class ArtifactService {
 
   setArchived(actorRaw: string, request: SetArtifactArchivedRequest): Promise<ArtifactResult<ArtifactSummary>> {
     return this.modules.artifactChanges.setArchived(actorRaw, request);
+  }
+
+  setRationale(actorRaw: string, request: SetArtifactRationaleRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.artifactChanges.setRationale(actorRaw, request);
   }
 
   listDrafts(

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { ipcMain } from "electron";
 import type {
-  ListChatAttachmentsRequest, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
-  ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest
+  ListChatAttachmentsRequest, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
+  ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest, EditQueuedMessageRequest
 } from "../../../shared/types";
 import { emitReviewProgress, publishDesktopRunFailure } from "../chatServices";
 import type { DesktopApp } from "../desktopApp";
@@ -20,6 +20,10 @@ export function registerChatCardsIpc(desktopApp: DesktopApp, ipc: Pick<typeof ip
     return desktopApp.chatService.listChatAttachments(request);
   });
 
+  ipc.handle("chat:list-feed-pictures", async (_event, request: ListChatFeedPicturesRequest) => {
+    return desktopApp.chatService.listChatFeedPictures(request);
+  });
+
   ipc.handle("chat:toggle-reaction", async (_event, request: ToggleChatReactionRequest) => {
     return desktopApp.chatService.toggleReaction(request);
   });
@@ -27,6 +31,8 @@ export function registerChatCardsIpc(desktopApp: DesktopApp, ipc: Pick<typeof ip
   ipc.handle("chat:dismiss-turn-finished-note", async (_event, request: DismissTurnFinishedNoteRequest) => {
     await desktopApp.chatService.dismissTurnFinishedNote(request);
   });
+
+  ipc.handle("chat:edit-queued-message", async (_event, request: EditQueuedMessageRequest) => desktopApp.chatService.editQueuedMessage(request));
 
   ipc.handle("chat:close-accord-card", async (_event, request: CloseAccordCardRequest) => {
     await desktopApp.chatService.closeAccordCard(request);

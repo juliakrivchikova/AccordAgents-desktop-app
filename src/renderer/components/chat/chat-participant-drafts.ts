@@ -10,7 +10,6 @@ import type {
   ProviderSettings
 } from "../../../shared/types";
 import {
-  chatAgentPermissionsEqual,
   effectiveChatAgentPermissions,
   effectiveChatAgentPermissionsForProvider,
   normalizeChatAgentMode,
@@ -34,7 +33,6 @@ import {
   participantDefaultsForRole
 } from "./chat-participant-draft-update";
 import {
-  behaviorRuleIdsEqual,
   normalizeBehaviorRuleIds,
   validateChatParticipantDrafts
 } from "./chat-participant-draft-validation";
@@ -166,26 +164,6 @@ export function addableSavedParticipantConfigs(
         localCliReason
       };
     });
-}
-
-export function sameParticipantDraft(draft: ChatParticipantDraft, participant: ChatParticipantConfig): boolean {
-  return (
-    draft.handle === participant.handle &&
-    draft.roleConfigId === participant.roleConfigId &&
-    behaviorRuleIdsEqual(draft.behaviorRuleIds, participant.behaviorRuleIds) &&
-    draft.kind === participant.kind &&
-    (draft.model ?? "") === (participant.model ?? "") &&
-    (draft.reasoningEffort ?? "") === (participant.reasoningEffort ?? "") &&
-    normalizedChatAvatarId(draft.kind, draft.avatarId, draft.handle) === normalizedChatAvatarId(participant.kind, participant.avatarId, participant.id || participant.handle) &&
-    (draft.hostId?.trim() || "") === (participant.hostId?.trim() || "") &&
-    normalizeChatAgentMode(draft.agentMode) === normalizeChatAgentMode(participant.agentMode) &&
-    chatAgentPermissionsEqual(draft.permissions, participant.permissions) &&
-    (draft.homeMachineId || undefined) === (participant.homeMachineId || undefined) &&
-    JSON.stringify(draft.cloudRun) === JSON.stringify(participant.cloudRun) &&
-    (draft.remoteExecution ?? "local") === (participant.remoteExecution ?? "local") &&
-    draft.skipToolchainPreflight === (participant.skipToolchainPreflight === true) &&
-    draft.autoWatch === (participant.autoWatchEnabled === true)
-  );
 }
 
 

@@ -5,6 +5,7 @@ import path from "node:path";
 import type test from "node:test";
 import { AppMcpService } from "../../appMcp";
 import { ScriptService, type ScriptChatGateway, type ScriptServiceOptions } from "../../scripts";
+import { ChatScripts } from "../../scriptHosts";
 import { ScriptSecretStore, ScriptStore } from "../../scriptStore";
 import type { ChatScriptChangeRequest } from "../../../../shared/scripts";
 
@@ -49,6 +50,7 @@ export async function harness(t: test.TestContext, extra: Partial<ScriptServiceO
     hostId: "desktop",
     hostLabel: "This Mac",
     hostPhrase: "this Mac",
+    platform: "darwin",
     tokens: appMcp,
     chat,
     node: { command: process.execPath, env: {} },
@@ -61,7 +63,9 @@ export async function harness(t: test.TestContext, extra: Partial<ScriptServiceO
     await appMcp.stop();
     await rm(root, { recursive: true, force: true });
   });
-  return { root, appMcp, posted, store, secrets, service, participants };
+  /** The chat's tasks as its members work with them; nothing on other computers. */
+  const chatScripts = new ChatScripts(service, async () => ({ scripts: [], unread: [] }));
+  return { root, appMcp, posted, store, secrets, service, participants, chatScripts };
 }
 
 export const POSTER = `
@@ -96,6 +100,7 @@ export async function approvedScript(
       schedule: { kind: "interval", everySeconds: 3600 },
       secretNames: Object.keys(secrets),
       members: ["@taylor"],
+      maxWakeupsPerHour: 6,
       ...overrides
     }
   });

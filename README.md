@@ -98,9 +98,10 @@ same feedback as a member running on your computer.
 ## Requirements
 
 - macOS on Apple Silicon, or Windows x64 (stable releases only).
-- At least one supported CLI installed and signed in: Claude Code (`claude`),
-  Codex CLI (`codex`), Antigravity CLI (`agy`), or Grok Build (`grok`); a
-  member bound to an added provider needs only its API key. First-run setup
+- At least one supported CLI installed: Claude Code (`claude`), Codex CLI
+  (`codex`), Antigravity CLI (`agy`), or Grok Build (`grok`). It is signed in
+  with your account, or runs on the API key of a provider added in Settings →
+  General (Z.ai GLM, DeepSeek and others). First-run setup
   shows the install and login commands for each on macOS and links to the
   official guide on Windows; it copies a command only when you choose Copy
   and never installs software or signs in for you.
@@ -112,7 +113,7 @@ same feedback as a member running on your computer.
   Their setup commands need the AWS CLI, run in Terminal with an AWS
   administrator account.
 
-To run from source you also need Node.js 20+ and npm.
+To run from source you also need Node.js 24.15+ (or 22.22.2+) and npm.
 
 ## Install
 
@@ -177,7 +178,7 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   Claude Code, Codex or Antigravity. API keys are stored encrypted, never shown to the UI
   again, and passed only to the CLI process that uses them.
 - **Your server** (Settings → General) creates a small Lightsail server in your
-  AWS account (about $5 a month) from one setup command. The phone app and
+  AWS account (about $12 a month) from one setup command. The phone app and
   cloud machines work through it, so set it up first. A server belongs to the
   computer that set it up; running its setup from another computer offers to
   start it over for that one.
@@ -201,7 +202,8 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   own Settings section. See `docs/chat-roles-and-participants.md` before
   changing role presets or member behavior, and `docs/parity-requirements.md`
   for the two rules every feature must satisfy: a cloud member behaves exactly
-  like a local one, and a local member behaves exactly like its dedicated CLI.
+  like a local one, and a local member behaves like its dedicated CLI or its
+  own desktop app.
 
 ## Data and privacy
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -108,6 +108,29 @@ test("searchRepoFiles ranks basename matches and refreshes when index mtime is u
     assert.deepEqual(await service.searchRepoFiles(repoPath, "beta", 10), [{ path: "beta.ts" }]);
   } finally {
     await rm(repoPath, { recursive: true, force: true });
+  }
+});
+
+test("searchRepoFiles lists a folder without git too, without what a project never shows", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "accordagents-plain-files-"));
+  const link = `${folder}-link`;
+  try {
+    await mkdir(path.join(folder, "src"));
+    await mkdir(path.join(folder, "node_modules"));
+    await Promise.all(["server.js", "src/server.css", "node_modules/server.js"].map((file) => writeFile(path.join(folder, file), "")));
+    const service = new GitService();
+    assert.deepEqual(await service.searchRepoFiles(folder, "server"), [{ path: "server.js" }, { path: "src/server.css" }]);
+    await writeFile(path.join(folder, "new.js"), "");
+    service.forgetRepoFiles(folder);
+    assert.deepEqual(await service.searchRepoFiles(folder, "new"), [{ path: "new.js" }]);
+    // A repository git cannot list is not walked: that would show what it ignores.
+    await mkdir(path.join(folder, ".git"));
+    await assert.rejects(service.searchRepoFiles(folder, "server"));
+    // Nor is a folder of it opened through a link from elsewhere.
+    await symlink(path.join(folder, "src"), link, "junction");
+    await assert.rejects(service.searchRepoFiles(link, "server"));
+  } finally {
+    await Promise.all([link, folder].map((made) => rm(made, { recursive: true, force: true })));
   }
 });
 

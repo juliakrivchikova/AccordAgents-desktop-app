@@ -34,7 +34,7 @@ export function recoverableMachineEnrollment(requested: unknown, installed: unkn
 export function assertRecoverableMachineEnrollment(requested: unknown, installed: unknown): asserts installed is MobilePairingPackage {
   const restored = recoverableMachineEnrollment(requested, installed);
   if (restored !== installed) {
-    throw new Error("This installation was set up for the shared relay; set it up again with Cloud run to move it to your server.");
+    throw new Error("This installation was set up for the shared relay; set it up again with Cloud run to move it to the server.");
   }
 }
 

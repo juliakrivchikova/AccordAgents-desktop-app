@@ -50,7 +50,7 @@ function appTexts(main: string, member: string): string[] {
       // Status lines (progress).
       `Compacting @${handle}.`,
       `Compacted @${handle}.`,
-      `Restarting @${handle}. Waiting for machine Office Mac`,
+      `Restarting @${handle}. Waiting for Office Mac`,
       `Restarted @${handle} and stopped its 2 background tasks. Its next reply picks up the current connectors and settings.`,
       `@${handle} is responding.`,
       `@${handle} finished.`,
@@ -70,7 +70,7 @@ function appTexts(main: string, member: string): string[] {
       `Compact @${handle} context`,
       `Grant @${handle} file edits`,
       `Queued — waiting for @${handle} to finish`,
-      `Alerts aren't set up, so @${handle} could reach you only here.`,
+      `Alerts aren't set up, so the alert from @${handle} shows only here.`,
       `v2 · note by @${handle}`,
       `by @${handle}`,
       `Urgent alert from @${handle}`

@@ -6,6 +6,9 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/jetbrains-mono/wght-italic.css";
 
+/* The phone app has a stylesheet of its own. */
+@source not "../../mobile";
+
 @custom-variant dark (&:is(.dark *));
 
 /* Scrollbars stay out of the way (the User, 2026-11-22): no track, and a

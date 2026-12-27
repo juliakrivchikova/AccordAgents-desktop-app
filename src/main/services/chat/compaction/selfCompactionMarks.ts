@@ -37,7 +37,7 @@ export type SelfCompactedAnswer =
   | { kind: "ended"; reason: NonNullable<ChatSelfCompactionMark["reason"]>; error?: string };
 
 /** How a member's own compaction ended, for the turn it goes on in. */
-export type SelfCompactionEnd = { kind: "completed" } | { kind: "declined" } | { kind: "failed"; reason?: string };
+export type SelfCompactionEnd = { kind: "completed" } | { kind: "declined" } | { kind: "failed"; reason?: string; /** Its CLI compacted the context before the command failed. */ compacted?: boolean };
 
 /** One run by the id its device and the User's server name it. */
 export function runIdBase(runId: string): string {

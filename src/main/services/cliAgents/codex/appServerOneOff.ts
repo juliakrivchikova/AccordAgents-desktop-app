@@ -1,7 +1,7 @@
 import { spawnCommand } from "../../command";
 import { errorText } from "../runs/outputText";
-import { asRecord, stringField } from "../runs/records";
-import type { CodexAppServerPendingRequest } from "../types";
+import { lineSplitter, parseJsonRecord, stringField } from "../runs/records";
+import { RpcRequests } from "../runs/rpcRequests";
 import { codexAppServerMessageKind } from "./appServerErrors";
 
 /** A short-lived `codex app-server` asked a few questions: its model list,
@@ -56,11 +56,12 @@ export function openCodexReadConnection(launch: CodexAppServerOneOffLaunch, acco
   child.stdout.setEncoding("utf8");
   child.stderr.setEncoding("utf8");
 
-  let nextRequestId = 1;
-  let stdoutBuffer = "";
   let stderr = "";
   let closed = false;
-  const pendingRequests = new Map<number, CodexAppServerPendingRequest>();
+  const writeServerMessage = (message: Record<string, unknown>): Promise<void> => closed || child.exitCode !== null || child.killed
+    ? Promise.reject(new Error("codex app-server process is not running"))
+    : new Promise<void>((resolve, reject) => child.stdin.write(`${JSON.stringify(message)}\n`, (error) => error ? reject(error) : resolve()));
+  const requests = new RpcRequests(writeServerMessage, (error, method) => new Error(stringField(error, "message") ?? `${method} failed`));
   const stderrNote = (): string => stderr.trim() ? `: ${errorText(stderr)}` : "";
 
   const cleanup = (cause?: Error): void => {
@@ -69,58 +70,16 @@ export function openCodexReadConnection(launch: CodexAppServerOneOffLaunch, acco
     }
     closed = true;
     const error = cause ?? new Error(`codex app-server ${launch.purpose} ended before receiving a response${stderrNote()}`);
-    for (const pending of pendingRequests.values()) {
-      pending.reject(error);
-    }
-    pendingRequests.clear();
+    requests.failAll(error);
     if (!child.killed && child.exitCode === null) {
       child.kill("SIGTERM");
     }
   };
 
-  const request = (method: string, params: unknown): Promise<unknown> => {
-    if (closed || child.exitCode !== null || child.killed) {
-      return Promise.reject(new Error("codex app-server process is not running"));
-    }
-    const id = nextRequestId;
-    nextRequestId += 1;
-    return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => cleanup(new Error(`codex app-server ${method} timed out`)), launch.timeoutMs);
-      pendingRequests.set(id, { method,
-        resolve: (value) => { clearTimeout(timer); resolve(value); },
-        reject: (error) => { clearTimeout(timer); reject(error); }
-      });
-      child.stdin.write(`${JSON.stringify({ method, id, params })}\n`, (error) => {
-        if (error) {
-          clearTimeout(timer);
-          pendingRequests.delete(id);
-          reject(error);
-        }
-      });
-    });
-  };
-
-  const writeServerMessage = (message: Record<string, unknown>): Promise<void> => new Promise<void>((resolve, reject) => {
-    child.stdin.write(`${JSON.stringify(message)}\n`, (error) => error ? reject(error) : resolve());
+  const request = (method: string, params: unknown): Promise<unknown> => requests.send(method, params, {
+    timeoutMs: launch.timeoutMs,
+    onTimeout: () => cleanup(new Error(`codex app-server ${method} timed out`))
   });
-
-  const handleResponse = (record: Record<string, unknown>): void => {
-    const id = typeof record.id === "number" ? record.id : undefined;
-    if (id === undefined) {
-      return;
-    }
-    const pending = pendingRequests.get(id);
-    if (!pending) {
-      return;
-    }
-    pendingRequests.delete(id);
-    const error = asRecord(record.error);
-    if (error) {
-      pending.reject(new Error(stringField(error, "message") ?? `${pending.method} failed`));
-      return;
-    }
-    pending.resolve(record.result);
-  };
 
   // It asks the client back only for the time and, against its contract, for
   // ChatGPT tokens: never given, Codex signs in on its own.
@@ -140,33 +99,19 @@ export function openCodexReadConnection(launch: CodexAppServerOneOffLaunch, acco
     void writeServerMessage({ id, error: { code: -32601, message } }).catch(cleanup);
   };
 
-  child.stdout.on("data", (chunk: string) => {
-    stdoutBuffer += chunk;
-    let lineBreak = stdoutBuffer.indexOf("\n");
-    while (lineBreak >= 0) {
-      const line = stdoutBuffer.slice(0, lineBreak).trim();
-      stdoutBuffer = stdoutBuffer.slice(lineBreak + 1);
-      if (line) {
-        try {
-          const record = asRecord(JSON.parse(line) as unknown);
-          if (record) {
-            const kind = codexAppServerMessageKind(record);
-            if (kind === "server-request") {
-              answerServerRequest(record);
-            } else if (kind === "response") {
-              handleResponse(record);
-            } else if (record.method === "account/updated" && ![...pendingRequests.values()].some((item) => item.method === "account/read")) {
-              // An account/read in flight answers for itself.
-              accountUpdated?.(record.params);
-            }
-          }
-        } catch {
-          // Ignore non-JSON status output.
-        }
-      }
-      lineBreak = stdoutBuffer.indexOf("\n");
+  child.stdout.on("data", lineSplitter((line) => {
+    const record = parseJsonRecord(line);
+    if (!record) return; // Non-JSON status output.
+    const kind = codexAppServerMessageKind(record);
+    if (kind === "server-request") {
+      answerServerRequest(record);
+    } else if (kind === "response") {
+      requests.answer(record);
+    } else if (record.method === "account/updated" && !requests.waitsFor("account/read")) {
+      // An account/read in flight answers for itself.
+      accountUpdated?.(record.params);
     }
-  });
+  }));
   child.stderr.on("data", (chunk: string) => {
     stderr = (stderr + chunk).slice(-4096);
   });

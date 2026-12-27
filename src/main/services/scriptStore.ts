@@ -47,6 +47,10 @@ export interface ScriptRecord {
    *  creator carry it (ChatMessageMetadata.scriptFollowUpOf) for as long as
    *  the task exists. */
   createdForRequestMessageId?: string;
+  /** Moving to another computer with the member that created it: it runs
+   *  nowhere until the move is over (scripts/moves/scriptMoving.ts). `out`:
+   *  it leaves this host; `in`: it arrived here and is not started yet. */
+  moving?: { id: string; way: "in" | "out" };
   createdAt: string;
   updatedAt: string;
 }
@@ -88,6 +92,8 @@ export interface ScriptRuntimeState {
   lastFailingNoticeAt?: string;
   lastError?: string;
   blockedReason?: string;
+  /** Why the messages waiting for the hourly limit could not be posted when it allowed them. */
+  heldError?: string;
 }
 
 /** The script API's counters, in a file of their own so the small runtime
@@ -210,7 +216,7 @@ function normalizeScriptFilePath(raw: string): string {
   return normalized;
 }
 
-async function atomicWrite(filePath: string, content: string, mode = 0o600): Promise<void> {
+export async function atomicWrite(filePath: string, content: string, mode = 0o600): Promise<void> {
   await refuseWhenDataGone(filePath);
   await mkdir(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
@@ -223,7 +229,7 @@ async function atomicWrite(filePath: string, content: string, mode = 0o600): Pro
   }
 }
 
-async function readJson<T>(filePath: string): Promise<T | undefined> {
+export async function readJson<T>(filePath: string): Promise<T | undefined> {
   try {
     return JSON.parse(await readFile(filePath, "utf8")) as T;
   } catch (error) {

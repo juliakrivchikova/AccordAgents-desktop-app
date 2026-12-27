@@ -3,7 +3,9 @@ import { messageForServer, newOpId, serverSeqOf, sortByServerOrder, turnsOfEffec
 import { LOCAL_MESSAGE_METADATA_KEYS, SHARED_CONVERSATION_METADATA_KEYS } from "../../chatChanges";
 import type { HubFeedEntry, HubOp, HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
+import { isServerCard } from "../../../../shared/hubCards";
 import { accordClosedLaunchId } from "../../../../shared/accordProgress";
+import { endedWaitMarks, withPlaceholderWaitMarks } from "../../../../shared/remotePlaceholders";
 import { normalizeAgentContextUsage } from "../../../../shared/agentContext";
 import { normalizeAgentToolSurface } from "../../../../shared/agentToolSurface";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
@@ -29,7 +31,7 @@ export class ServerChat {
     private readonly chat: Pick<
       ChatModules,
       | "autoWatch" | "deletion" | "host" | "list" | "memberMoves" | "members" | "queuedRosterChanges" | "replicatedChats" | "requestSettling"
-      | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store" | "unsentAlertCards"
+      | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store" | "tasks" | "unsentAlertCards"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
@@ -75,15 +77,18 @@ export class ServerChat {
         else (existing.metadata as Record<string, unknown>)[key] = value;
       }
       const me = this.chat.serverLink.current?.deviceId();
-      const fromServer = new Set(server.messages.map((message) => message.id));
+      // The member's own bubble under another id takes its placeholder's place, as in message.update; one left beside it goes too.
+      const runOf = (message: ChatMessage) => (message.role === "participant" && message.metadata?.runId ? `${message.participantId} ${message.metadata.runId}` : undefined);
+      const fromServer = new Set(server.messages.map((message) => message.id)), runs = new Set(server.messages.flatMap((message) => runOf(message) ?? []));
+      const placeholders = new Map(existing.messages.flatMap((message) => (message.metadata?.serverPlaceholder && runOf(message) ? [[runOf(message)!, message] as const] : [])).reverse());
       existing.messages = [
         ...server.messages.map((message) => {
           const mine = local.get(message.id);
-          if (!mine) return message;
-          const kept: Record<string, unknown> = {};
+          if (!mine) return withPlaceholderWaitMarks(message, placeholders.get(runOf(message) ?? ""));
+          const kept: Record<string, unknown> = {}, ended = endedWaitMarks(message); // as message.update does
           for (const key of LOCAL_MESSAGE_METADATA_KEYS) {
             const value = mine.metadata?.[key as keyof ChatMessageMetadata];
-            if (value !== undefined && key !== "serverPlaceholder") kept[key] = value;
+            if (value !== undefined && key !== "serverPlaceholder" && !ended.includes(key)) kept[key] = value;
           }
           return { ...message, metadata: { ...(message.metadata ?? {}), ...kept } as ChatMessage["metadata"] };
         }),
@@ -91,6 +96,7 @@ export class ServerChat {
         ...existing.messages.filter((message) => !fromServer.has(message.id) && serverSeqOf(message) === undefined &&
           (message.metadata?.serverPlaceholder || !message.metadata?.serverWriter || message.metadata.serverWriter === me))
       ];
+      this.chat.serverPlaceholders.removeServerPlaceholders(existing, (message) => runs.has(runOf(message) ?? ""));
       for (const turn of read.turns) markServerTurn(existing, turn);
       existing.messages = sortByServerOrder(existing.messages);
       existing.updatedAt = server.updatedAt > existing.updatedAt ? server.updatedAt : existing.updatedAt;
@@ -274,7 +280,7 @@ export class ServerChat {
           const local: Record<string, unknown> = {};
           // What this device showed while the member's turn waited (for its
           // machine, for a Stop to be confirmed) ends with the turn.
-          const waitingMarks = incoming.status === "pending" ? [] : ["stopPending", "machinePending", "cloudRunPreparation", "queuedBehind"];
+          const waitingMarks = endedWaitMarks(incoming);
           for (const key of LOCAL_MESSAGE_METADATA_KEYS) {
             const value = existing?.metadata?.[key as keyof ChatMessageMetadata];
             if (value !== undefined && key !== "serverPlaceholder" && !waitingMarks.includes(key)) local[key] = value;
@@ -286,6 +292,8 @@ export class ServerChat {
           // The member's real bubble replaces the placeholder shown for it here.
           const runId = typeof incoming.metadata?.runId === "string" ? incoming.metadata.runId : undefined;
           if (runId && incoming.role === "participant") {
+            // Under another id (its device took the turn before this one asked for it).
+            next = withPlaceholderWaitMarks(next, conversation.messages.find((message) => message.metadata?.serverPlaceholder && message.participantId === incoming.participantId && message.metadata?.runId === runId));
             this.chat.serverPlaceholders.removeServerPlaceholders(conversation, (message) => message.participantId === incoming.participantId && message.metadata?.runId === runId);
           }
           conversation.messages.push(next);
@@ -341,10 +349,11 @@ export class ServerChat {
       case "card.settle":
         // A card of a member elsewhere, as the desktop shows it. Cards this
         // device raised are its own (noteServerCardEntries); a machine shows
-        // nothing.
-        if (this.chat.host.machineRuntime || effect.card.raisedBy === me) return;
+        // nothing, but keeps those that block tasks: its main session answers them.
+        if ((this.chat.host.machineRuntime && !isServerCard(effect.card)) || effect.card.raisedBy === me) return;
         this.chat.serverCardMirrors.noteMirroredCardSeq(effect.card.cardId, entry.seq);
         this.chat.serverCardMirrors.mirrorServerCard(conversation, effect.kind, effect.card, entry.opId);
+        if (isServerCard(effect.card)) this.chat.tasks.cardsMoved();
         return;
       case "conversation.delete":
       case "chat.import":

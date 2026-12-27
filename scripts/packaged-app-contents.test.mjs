@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import test from "node:test";
 import asar from "@electron/asar";
+import mainBundle from "./main-bundle.cjs";
 
 const rootDir = process.cwd();
 const packagedApp = path.join(rootDir, "out", "AccordAgents-win32-x64", "resources", "app.asar");
@@ -106,6 +107,21 @@ for (const resourcesDir of packagedResourceDirs()) {
     const payloadVersion = JSON.parse(readFileSync(path.join(payloadDir, "package.json"), "utf8")).version;
     assert.equal(payloadVersion, appVersion, "the packaged runtime payload is from a different build than the app");
     assert.equal(manifest.version, appVersion);
+  });
+}
+
+// The app's main process is the bundle this checkout builds, and every
+// require it and node-pty make resolves inside the package. A package made
+// for another system than this one lacks that system's native node-pty files
+// (forge.config.ts keeps only this system's; the Windows test above names
+// it), so those are checked only for this system's packages.
+for (const resourcesDir of packagedResourceDirs()) {
+  test(`${packageLabel(resourcesDir)} runs the main-process bundle and resolves its requires inside the package`, async () => {
+    const [, platform, arch] = packageLabel(resourcesDir).split("-");
+    const problems = await mainBundle.packagedMainBundleProblems(resourcesDir, {
+      repoRoot: rootDir, platform, arch, nativeFiles: platform === process.platform
+    });
+    assert.deepEqual(problems, []);
   });
 }
 

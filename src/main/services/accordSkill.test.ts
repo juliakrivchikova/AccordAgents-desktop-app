@@ -55,11 +55,35 @@ test("Accord treats a signature with document-directed findings as a correction,
   assert.match(body, /the\s+round is not complete regardless of signatures/);
   assert.match(body, /no\s+reply from its sign round requested changes/);
   // Approval prompt: three explicit outcomes with the litmus test, and the
-  // reviewer must enumerate before deciding.
-  assert.match(body, /Answer three questions explicitly in your reply before deciding/);
-  assert.match(body, /- Approve — all three answers are clean: sign the current version\./);
-  assert.match(body, /- Amend — something belongs in the document: do not sign/);
-  assert.match(body, /- Dispute — a commitment or disposition is wrong: do not sign/);
+  // reviewer must enumerate before deciding, what can go included.
+  assert.match(body, /Answer four questions explicitly in your reply before deciding/);
+  assert.match(body, /2\. What can be removed from the document's text\?/);
+  assert.match(body, /- Approve — all four answers are clean: sign the current version\./);
+  assert.match(body, /- Amend — something belongs in the document or can go from it: do not sign/);
+  assert.match(body, /- Dispute — a commitment, or how a concern was handled, is wrong: do not sign/);
+  // Members sign the thing agreed itself, whole (a plan: the whole plan, never
+  // "version N of another document is right"); the rest is the unsigned
+  // rationale (the User, 2026-12-22).
+  assert.match(body, /The resolution's content is the thing agreed itself,\s+whole\./);
+  assert.match(body, /When the Accord agrees a document such as a plan, it is the whole\s+document\./);
+  assert.match(body, /Never a statement that another document or another Accord's version\s+is right, and never a list of changes to it\./);
+  assert.match(body, /Either revise that same\s+document and collect new signatures on its new version, or start a new Accord\s+whose new document holds the whole updated text\./);
+  // A draft is the whole answer in the final document's form, and one that
+  // misses the subject goes back to its author once before synthesis.
+  assert.match(body, /your complete answer to the subject, in the\s+form the final document will take\./);
+  assert.match(body, /it is the whole document, ready to be signed, not\s+questions, requirements or notes about it\./);
+  assert.match(body, /Before you synthesize, check every submitted draft against the\s+subject\./);
+  assert.match(body, /ask its author once to replace it with one that does\./);
+  // A replacement that still misses it does not stall the Accord (the User,
+  // 2026-12-22): v1 goes out without it and its author still signs.
+  assert.match(body, /If the replacement still does not\s+answer it, publish without it/);
+  // The update rule is decided before a launch, beside the start-Accord rule,
+  // not inside the launched flow that always collects drafts first.
+  assert.ok(body.indexOf("**Updating an agreed document.**") < body.indexOf("## Core Rules"));
+  assert.match(body, /`app_artifact_set_rationale`/);
+  assert.match(body, /A revision\s+replaces the text a finding is about instead of adding to it/);
+  assert.match(body, /`Subject` is the Accord's subject word for word/);
+  assert.doesNotMatch(body, /complete proposal|Reasoning \/ Dispositions|substantive concern/);
   assert.match(body, /Sign only if you request no changes: a signature states the resolution is correct\s+and complete/);
   // Findings are artifact content, not chat content.
   assert.match(body, /Review findings follow the same rule as drafts: they live in the artifact, never\s+only in chat/);

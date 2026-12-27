@@ -1,7 +1,7 @@
 import type { ChatMessage, ChatRunningMessageTarget, ChatSearchMessageMatch, Conversation } from "../../shared/types";
 import { runningParticipantTarget } from "./running-participant-target";
 import { CONVERSATION_MESSAGE_PAGE_SIZE, mergeLoadedMessagePage, mergeMissingMessagesByCreatedAt, prependMissingMessages } from "../lib/conversation-message-pages";
-import { errorText } from "../components/review/review-conversation-data";
+import { errorText } from "./conversation-helpers";
 import { persistLastViewedAt } from "./storage";
 import { focusConversationMessage } from "./focus-conversation-message";
 import type { AppState } from "./app-state";

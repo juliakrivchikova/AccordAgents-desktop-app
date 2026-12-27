@@ -103,8 +103,11 @@ you could not find a task for. Where work stands is never kept as a memory note.
 - If `Release` fails after publishing (for example the release-list order check), the published-download
   step does not run: run its commands by hand on the published assets before reporting anything.
 - If only `Phone app` fails, the desktop release is out but the phone is not updated: report that, and
-  deploy by hand per `docs/deploying-the-phone-app.md` or re-run just that job (`gh run rerun <run-id>
-  --job <job-id>`); re-running it never bumps a version. When a stable run kept the phone's app (a
+  re-run just that job (`gh run rerun <run-id> --job <job-id>`); re-running it never bumps a version.
+  Deploy by hand per `docs/deploying-the-phone-app.md` only when its `Build and test the phone app` step
+  passed, and in a stable run `Check the phone does not run a newer phone app` too: before those two
+  nothing says that this build may go out. When only `Check the site serves this build` failed, the
+  build is already out: look at the site first. When the tests failed, fix that first. When a stable run kept the phone's app (a
   warning at `Check the phone does not run a newer phone app`), a hand deploy from `main` is exactly
   the rollback it avoided: the changes reach the phone with the next beta.
 - If the published-download step fails, report the beta as defective immediately. Do not tell users to
@@ -123,7 +126,8 @@ Only when GitHub Actions is unavailable and the User agrees, release from a Mac:
 1. Use a clean clone of the approved `beta`. Select native arm64 Node, then
    `node .agents/skills/release-beta/scripts/verify-release.mjs environment`, `npm ci`, and
    `node .agents/skills/release-beta/scripts/verify-release.mjs preflight`.
-2. Provide signing credentials through the environment or an ignored `.env.local`. Never commit them.
+2. Take signing credentials from the environment variables in AccordAgents Settings → Environment
+   (see `SIGN.md`), not from `.env.local`. Never commit them.
 3. Run `npm run release:beta` as one uninterrupted workflow. It pushes the bump only after the signed
    build succeeded; if it fails, follow Recovery above.
 4. Download the published ZIP and DMG into a new temporary directory, expand the ZIP with `ditto`, run

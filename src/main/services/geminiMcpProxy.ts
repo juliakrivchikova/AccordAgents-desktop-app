@@ -12,10 +12,19 @@
 // proxy argv flag. The main entrypoint dispatches here before initializing the
 // desktop app. The module can also be executed directly by plain Node in tests.
 // Keep it dependency-free: node builtins only, no imports from app modules.
+//
+// The app prefers the native proxy (native/gemini-mcp-proxy/main.rs) and falls
+// back to this one; both answer the same way, and
+// cliAgents.geminiMcpProxy.test.ts runs the same scenarios against both. Every
+// request with an id gets an answer: the app's result, or a JSON-RPC error
+// when the request failed or its response broke off. A failed request is
+// never sent again: the app runs a tool before it answers, so a lost answer
+// does not mean the tool did not run.
 
 import http from "node:http";
 
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
+const INCOMPLETE_RESPONSE = "the response ended before it was complete";
 
 export function runGeminiMcpProxy(): void {
   const url = process.env.ACCORD_AGENTS_MCP_URL;
@@ -56,8 +65,11 @@ async function forward(url: string, token: string, line: string): Promise<void> 
   }
   try {
     const responseText = await postJson(url, token, line);
-    if (!responseText.trim()) {
+    if (responseText === undefined) {
       return;
+    }
+    if (!responseText.trim()) {
+      throw new Error("the app answered with an empty body");
     }
     const response = JSON.parse(responseText) as unknown;
     if (Array.isArray(response)) {
@@ -68,16 +80,18 @@ async function forward(url: string, token: string, line: string): Promise<void> 
     }
     writeMessage(response);
   } catch (error) {
-    const id = messageId(message);
-    if (id === undefined) {
-      return;
-    }
     const text = error instanceof Error ? error.message : String(error);
-    writeMessage({ jsonrpc: "2.0", id, error: { code: -32603, message: `AccordAgents MCP bridge request failed: ${text}` } });
+    for (const id of requestIds(message)) {
+      writeMessage({ jsonrpc: "2.0", id, error: { code: -32603, message: `AccordAgents MCP bridge request failed: ${text}` } });
+    }
   }
 }
 
-function postJson(url: string, token: string, body: string): Promise<string> {
+/** The app's answer to one POST: undefined for 202/204 (nothing to answer),
+ *  the body of any other 2xx. A body that breaks off before its end (a
+ *  chunked body without its last chunk, one shorter than its Content-Length)
+ *  rejects, never resolves as a shorter answer. */
+function postJson(url: string, token: string, body: string): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
     const request = http.request(
       url,
@@ -93,11 +107,15 @@ function postJson(url: string, token: string, body: string): Promise<string> {
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("error", () => reject(new Error(INCOMPLETE_RESPONSE)));
+        response.on("close", () => {
+          if (!response.complete) reject(new Error(INCOMPLETE_RESPONSE));
+        });
         response.on("end", () => {
           const text = Buffer.concat(chunks).toString("utf8");
           const status = response.statusCode ?? 0;
           if (status === 202 || status === 204) {
-            resolve("");
+            resolve(undefined);
             return;
           }
           if (status >= 200 && status < 300) {
@@ -120,11 +138,12 @@ function writeMessage(message: unknown): void {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
-function messageId(message: unknown): unknown {
-  if (message && typeof message === "object" && !Array.isArray(message) && "id" in message) {
-    return (message as { id?: unknown }).id;
-  }
-  return undefined;
+/** The ids of the requests in a line: one request, or each one of a batch.
+ *  Notifications have none and are never answered. */
+function requestIds(message: unknown): unknown[] {
+  return (Array.isArray(message) ? message : [message]).flatMap((item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item) && "id" in item ? [(item as { id?: unknown }).id] : []
+  );
 }
 
 if (require.main === module) {

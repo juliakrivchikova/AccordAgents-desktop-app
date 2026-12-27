@@ -250,7 +250,7 @@ New on this branch. Nothing here is QA-proven beyond Drew's single live PASS, an
 |---|---|---|---|
 | W-01 | First provision | Ubuntu 24.04 x86_64, gp3 root, `DeleteOnTermination`, tag `accordagents-worker=1`, SSH open to the caller's /32 only. | CODE-OK |
 | W-02 | Public IP change | SSH ingress rebuilt after stop/start with no manual step. | CODE-OK |
-| W-03 | Instance Connect fallback | Corrupt `authorized_keys` → repaired via `SendSSHPublicKey`. | CODE-OK |
+| W-03 | ~~Instance Connect fallback~~ | Removed (2026-12-19): nothing reaches a machine over SSH any more; a machine repairs itself with its watchdog and is reached through the User's server. | REMOVED |
 | W-04 | **Low-MTU VPN** | Client at MTU 1280. Failure is diagnosed as a network/MTU condition with client-side guidance. "Turn the VPN off" is not an acceptable instruction. | REAL-WORK — the MSS/MTU clamp did **not** fix the observed case; residual cause was a lossy VPN↔AWS path |
 | W-05 | Lossy link setup | 10–20 % loss: setup completes via retries, no manual retry. | SMALL-FIX |
 | W-06 | Stale scoped IAM key | Recovery form names the failed operation; a refreshed blob retries; exactly one tagged worker remains; the key id is never echoed. | CODE-OK |
@@ -268,7 +268,7 @@ New on this branch. Nothing here is QA-proven beyond Drew's single live PASS, an
 | W-18 | **Default disk size** | A fresh worker holds the base OS (~6 GB: `/usr` 4.0 G, `/var` 1.5 G) plus this repo's ~1.2 GB mirror plus a 512 MB buffer, plus Chromium/Electron for BQA/EQA. | SMALL-FIX — 8 GB is provably too small; 20 GB recommended |
 | W-19 | Reclaimable worker space | ~1 GB sits in apt cache and the systemd journal. | SMALL-FIX — periodic reclaim, or provision with smaller caches |
 | W-20 | Mirror storage growth | Growth is observable and reclaimable. | SMALL-FIX — `reclaimWorkerMirrorStorage` exists but has no UI path |
-| W-21 | More than one tagged worker | Clear error naming both. | CODE-OK |
+| W-21 | More than one tagged worker | Start, resize and the setup command go on with this computer's saved instance; a replacement launches a new one and leaves the others alone. A computer with none saved gets a clear error naming them. | CODE-OK |
 | W-22 | Cost visibility | The user can see what is running and what it costs; stopped instances still bill EBS. | REAL-WORK |
 | W-23 | **A full worker disk must say so** | When the worker's filesystem is full, the run must fail with "no space left on the worker" and what to do about it. Today it surfaces as `Remote worker process exited without writing exit.json` — the worker cannot write its own terminal marker, so the desktop reports the symptom and the user has no way to reach the cause. W-14 covers ENOSPC during rsync; this is ENOSPC during the run itself, which is a different path. | **REAL-WORK — observed live 2026-08-20**: a cloud member's turn failed at 20:12:50 with the exit.json message; the box was at 15G/15G with 4 MB free and a zero-byte `state.json.tmp` in the run directory. |
 | W-24 | **Disk fills from accumulated leftovers, not from one run** | Repeated cloud work leaves per-run context snapshots, abandoned worktrees with their own `node_modules`, npm caches, and old QA checkouts. Something must reclaim them, or the box wedges again on a schedule nobody is watching. | **REAL-WORK — measured 2026-08-20** on a 16 GB box: old QA checkout 2.8 G, two agent worktrees in `/tmp` 1.2 G + 264 M, run dirs and mirrors 3.0 G, npm cache 432 M. Volume grown to 40 GB as a stopgap; nothing reclaims automatically. |
@@ -365,7 +365,8 @@ defects lived there.
 The stand's twelve scenarios ran against the real publisher, a real relay and
 mailbox, and the built PWA in a real browser that sends by typing into its own
 composer:
-`scripts/mobile-e2e-phone-turn.test.mjs`, wired as `npm run test:mobile-e2e`.
+`scripts/mobile-e2e-phone-turn.test.mjs` then, LIVE-1 in
+`scripts/phone-live-turn.test.mjs` now, wired as `npm run test:phone`.
 That stand is built on the relay, which went on 2026-10-26; until it is rebuilt
 on the User's server these rows are verified for the relay path only.
 Every one was proven red on the build before its fix — a scenario that passes
@@ -492,7 +493,7 @@ made realistically tall.
 | AC-04 | Blind drafts between cloud members | Exactly one explicit reader each; peers cannot read each other. Assert actual `effectiveReaders`. | REAL-WORK (B2) |
 | AC-05 | Chat carries no draft content | The timeline says "submitted" and nothing more. | REAL-WORK (B2) |
 | AC-06 | Stable operation ids on resume | Interrupt and resume: no second artifact, no duplicate draft. | REAL-WORK (B2) |
-| AC-07 | Dispositions are visible | v1 carries raised-by / concern / disposition / reasoning / impact; no version is signed with an unresolved objection. | REAL-WORK (B2) |
+| AC-07 | Dispositions are visible | v1's content is the answer and one to three key facts; its rationale (unsigned) says who raised each rejected or reframed concern and why, one line each; no version is signed with an unresolved objection. | REAL-WORK (B2) |
 | AC-08 | Sign round | `approved` only when `signedCurrent` covers the facilitator and every selected member by identity. | REAL-WORK (B2) |
 | AC-09 | Disputed disposition | Exactly one focused follow-up, then sign / revise / ask User / *Consensus: not reached*. Never loop the same item twice. | REAL-WORK (B2) |
 | AC-10 | Revise mid-accord | New version unsigned; full fresh sign round. | CODE-OK (local members) |
@@ -560,7 +561,7 @@ Pick a genuinely small, user-visible task with one regression criterion. The poi
 | X-03 | Stop with a surviving grandchild | Settles promptly; `releaseStdio` destroys the pipes so `close` fires. | CODE-OK |
 | X-04 | Stop preserves a final message | Already-emitted content is not overwritten. | CODE-OK |
 | X-05 | Stop with the worker unreachable | UI reaches cancelled locally and reconciles with zero orphans. | SMALL-FIX — worker cancel is fire-and-forget; assert nothing keeps burning instance time invisibly |
-| X-06 | Cancelled activity | Pending cards cancel and move to finished. | OBSOLETE — Activity was removed on the desktop (the User, 2026-11-26) and on the phone (2026-12-03); cards closed on the desktop leave the phone's chats (`scripts/mobile-card-reconcile.test.mjs`) |
+| X-06 | Cancelled activity | Pending cards cancel and move to finished. | OBSOLETE — Activity was removed on the desktop (the User, 2026-11-26) and on the phone (2026-12-03); cards closed on the desktop leave the phone's chats (SEND-6 in `scripts/phone-send.test.mjs`) |
 | X-07 | Large chat load | ~14 000 rows: bounded time, zero missing/extra/invalid/duplicate rows. | CODE-OK |
 | X-08 | One corrupt chat does not take down Activity | Every other chat still renders; the bad one is flagged. | OBSOLETE — Activity was removed on the desktop (the User, 2026-11-26) and on the phone (2026-12-03) |
 | X-09 | Schema version floor | A DB written by a newer build is refused cleanly. | SMALL-FIX — nothing enforces a floor |
@@ -572,7 +573,7 @@ Pick a genuinely small, user-visible task with one regression criterion. The poi
 | X-15 | Unknown model id | The context indicator still renders via a family fallback instead of disappearing. | SMALL-FIX |
 | X-16 | Expanded command output stays open | Survives the streaming→finished transition. | CODE-OK |
 | X-17 | Activity badge matrix | running / finished / cancelled × read / unread × sidebar Activity badge × detail pane, plus rapid switching: no flicker, no race, no stuck unread. | OBSOLETE — Activity was removed on the desktop (the User, 2026-11-26) and on the phone (2026-12-03), and its badge with it |
-| X-18 | Avatar contract | `test:avatar-contract` plus a CDP disc/radius sweep. Never add per-kind or per-context padding or disc overrides. | CODE-OK |
+| X-18 | Avatar contract | a CDP disc/radius sweep (the source-reading `test:avatar-contract` is gone). Never add per-kind or per-context padding or disc overrides. | CODE-OK |
 | X-19 | Occluded-window open | Opening a conversation while the window is occluded still loads. | SMALL-FIX — user-facing, same root cause as harness rule E-03 |
 | X-20 | Warning sanitization | Raw CLI event JSON collapses to a one-line notice; no raw JSON in the timeline. | CODE-OK |
 | X-21 | **GitHub push auth on the worker** | A cloud member can open a PR from the box. | **VERIFIED 2026-08-15, four times.** PRs #11 and #13 (Claude), #12 and #14 (Codex) on `juliakrivchikova/AccordAgents-desktop-app`, branches `qa/{claude,codex}-cloud-run-{proof,explicit-worktree}-*`. #13's own body: "E2E proof that @claude ran on the AWS cloud worker from the shared project mirror and created its own Git worktree for isolation." The "needs an explicit credential decision" text was written before this and never updated — `GH_TOKEN`/`GITHUB_TOKEN` are the only forwarded secrets (`remoteRuns.ts:96`) and a `githubApp` permission request kind exists for scoped grants. **This also settles how work gets home from the box: branch, then PR.** |

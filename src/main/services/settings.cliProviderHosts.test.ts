@@ -60,7 +60,7 @@ function settingsServiceWith(initial: { chatParticipantConfigs?: unknown[]; cliP
   // so keys are base64-obfuscated (the same fallback the app uses without a keychain).
   settingsParts(service).publicSettings.getPublicSettings = async (): Promise<AppSettings> => ({
     roundLimitDefault: stored.roundLimitDefault,
-    betaUpdates: false,
+    betaUpdates: false, agentsAfterRestart: "ask",
     crashReports: true,
     crashReportsNotice: false,
     claudeSilentTurnReminderEveryMinute: true,

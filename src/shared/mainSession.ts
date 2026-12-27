@@ -17,9 +17,10 @@
 //     session gave and a "Replied" row for each of its answers to a member);
 //     each other member's whole session is in the right panel.
 //
-// These rules are shared so the desktop and the phone (mobileSharedRules.ts)
-// put every message in the same place.
+// These rules are shared so the desktop and the phone put every
+// message in the same place.
 
+import { noticedParticipantId } from "./serverNotices";
 import type {
   ChatMessage,
   ChatParticipant,
@@ -30,6 +31,7 @@ import type {
 } from "./types";
 import { turnFinishedNoteOf } from "./turnFinishedNoteSource";
 import { urgentAlertOfMessage } from "./urgentAlerts";
+import { isRequestTo, requestsLeftQueue } from "./waitingMessages";
 
 export const MAIN_SESSION_ROLE_ID = "main-session";
 export const MAIN_SESSION_HANDLE = "main";
@@ -142,13 +144,46 @@ export interface SessionsViewIndex {
   autoResumeMessageIds: Set<string>;
   /** Request messages by id, for the task cards and the member panels. */
   requestBatchByMessageId: Map<string, ChatParticipantRequestBatch>;
+  /** The app's lines a member goes on from (after a compaction of its own),
+   *  by the line's id: the message its turn was answering. */
+  goOnSourceById: Map<string, string>;
+}
+
+/** The message a system line has the member go on answering. An auto-watch
+ *  line names the newest message it watched, which it does not answer. */
+function goOnSourceOf(message: ChatMessage | undefined): string | undefined {
+  return message?.role === "system" && !message.metadata?.autoWatchTrigger ? message.metadata?.sourceMessageId : undefined;
+}
+
+/** The message a reply answers: its source, read through the lines its
+ *  member went on from. */
+function answeredMessageIdOf(message: ChatMessage, goOnSource: (lineId: string) => string | undefined): string | undefined {
+  // The phone is not sent those lines: its rows name the message themselves.
+  const metadata = message.metadata as { sourceMessageId?: string; answersMessageId?: string } | undefined;
+  let id = metadata?.answersMessageId ?? metadata?.sourceMessageId;
+  const seen = new Set<string>();
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    id = goOnSource(id) ?? id;
+  }
+  return id;
+}
+
+/** For the phone: the message a reply answers, when its source is a line its
+ *  member went on from (`answersMessageId`). */
+export function answeredThroughGoOnLines(messages: readonly ChatMessage[], message: ChatMessage): string | undefined {
+  const answered = answeredMessageIdOf(message, (lineId) => goOnSourceOf(messages.find((candidate) => candidate.id === lineId)));
+  return answered === message.metadata?.sourceMessageId ? undefined : answered;
 }
 
 export function buildSessionsViewIndex(messages: readonly ChatMessage[], mainSessionId: string): SessionsViewIndex {
   const requestReplyRequesterById = new Map<string, string>();
   const autoResumeMessageIds = new Set<string>();
   const requestBatchByMessageId = new Map<string, ChatParticipantRequestBatch>();
+  const goOnSourceById = new Map<string, string>();
   for (const message of messages) {
+    const goOnSource = goOnSourceOf(message);
+    if (goOnSource) goOnSourceById.set(message.id, goOnSource);
     const batch = message.metadata?.participantRequest;
     if (!batch) continue;
     requestBatchByMessageId.set(message.id, batch);
@@ -157,7 +192,7 @@ export function buildSessionsViewIndex(messages: readonly ChatMessage[], mainSes
       if (item.replyMessageId) requestReplyRequesterById.set(item.replyMessageId, batch.requesterParticipantId);
     }
   }
-  return { mainSessionParticipantId: mainSessionId, requestReplyRequesterById, autoResumeMessageIds, requestBatchByMessageId };
+  return { mainSessionParticipantId: mainSessionId, requestReplyRequesterById, autoResumeMessageIds, requestBatchByMessageId, goOnSourceById };
 }
 
 export type SessionsViewLane =
@@ -173,7 +208,8 @@ export type SessionsViewLane =
  * - The main session's message: on the main timeline (its request messages
  *   become task cards there), except its answer to a member's request, which
  *   is part of that member's session; the main timeline shows that answer as
- *   a "Replied" row (mainTimelineMessages, sessionsAnsweredMemberOf).
+ *   a "Replied" row (mainTimelineMessages, sessionsAnsweredMemberOf). Its
+ *   reply to the User stays there whole, whatever else it answered.
  * - Another member's message: in its own session.
  * - The line a compaction of a member left: in that member's session (the
  *   main session's own on the main timeline).
@@ -198,16 +234,15 @@ export function sessionsViewLane(message: ChatMessage, index: SessionsViewIndex)
     }
     return { kind: "member", participantId: message.participantId };
   }
-  // A task's notice (a comment, a move) is part of the session of the
-  // member it woke.
-  const noticed = message.role === "system" ? message.metadata?.taskNotice?.participantId : undefined;
+  // A task's notice (a comment, a move) and a message from another chat are
+  // part of the session of the member they woke.
+  const noticed = noticedParticipantId(message);
   if (typeof noticed === "string" && noticed && noticed !== mainId) {
     return { kind: "member", participantId: noticed };
   }
-  const compacted = message.role === "system" ? message.metadata?.compaction?.participantId : undefined;
-  if (typeof compacted === "string" && compacted && compacted !== mainId) {
-    return { kind: "member", participantId: compacted };
-  }
+  // So are the lines its finished compaction and its provider switch left.
+  const lineOf = message.role === "system" ? message.metadata?.compaction?.participantId ?? message.metadata?.providerSwitch?.participantId : undefined;
+  if (typeof lineOf === "string" && lineOf && lineOf !== mainId) return { kind: "member", participantId: lineOf };
   return { kind: "main" };
 }
 
@@ -249,32 +284,32 @@ export function sessionsCompactionLineWords(
   return sessionsCompactionLineText(line.cli ?? COMPACTING_CLIS.find((kind) => kind === memberKind));
 }
 
-/** The member whose request the main session answers with this message:
- *  the request's reply, or the turn answering it while it is written. The
+/** The member whose request the main session answers with this message. The
  *  answer is part of that member's session, and the main timeline shows it as
  *  a "Replied" row (the User, 2026-11-27: what the main session tells a
  *  member, she sees it was told, without its text in her way). Its
  *  continuation after its own request was answered (autoResumeMessageId)
- *  answers nobody. */
+ *  answers nobody.
+ *
+ *  Told by the message the reply answers, known from its first token, never
+ *  by the reply a request names, which is set as the turn ends: a reply to
+ *  the User whose message joined that turn closes the member's request too,
+ *  and by that name it left the main timeline as it ended (the User,
+ *  2026-12-22: her answer never folds). Only a reply that does not say what
+ *  it answers (an old one) is told by the request's. */
 export function sessionsAnsweredMemberOf(message: ChatMessage, index: SessionsViewIndex): string | undefined {
   const mainId = index.mainSessionParticipantId;
   if (message.role !== "participant" || message.participantId !== mainId || index.autoResumeMessageIds.has(message.id)) return undefined;
-  const requester = index.requestReplyRequesterById.get(message.id) ?? answeredRequesterOf(message, index);
-  return requester && requester !== mainId ? requester : undefined;
-}
-
-/** The member whose request the main session answers with this message,
- *  told by the request it answers (its source) rather than by the request's
- *  reply id, which is set only when the turn ends: so the answer is in that
- *  member's session, and its "Replied" row on the main timeline, from its
- *  first token. */
-function answeredRequesterOf(message: ChatMessage, index: SessionsViewIndex): string | undefined {
-  const metadata = message.metadata as { sourceMessageId?: unknown; participantRequestBatchId?: unknown; participantRequest?: unknown } | undefined;
-  if (metadata?.participantRequest || typeof metadata?.sourceMessageId !== "string") return undefined;
-  const batch = index.requestBatchByMessageId.get(metadata.sourceMessageId);
-  if (!batch || batch.requesterParticipantId === index.mainSessionParticipantId) return undefined;
-  if (typeof metadata.participantRequestBatchId === "string" && metadata.participantRequestBatchId !== batch.id) return undefined;
-  return batch.items.some((item) => item.targetParticipantId === index.mainSessionParticipantId) ? batch.requesterParticipantId : undefined;
+  const closed = index.requestReplyRequesterById.get(message.id);
+  const answeredId = answeredMessageIdOf(message, (lineId) => index.goOnSourceById.get(lineId));
+  if (!answeredId) return closed === mainId ? undefined : closed;
+  const metadata = message.metadata as { participantRequestBatchId?: unknown; participantRequest?: unknown } | undefined;
+  // A request it made in that turn is not its answer.
+  if (metadata?.participantRequest && !closed) return undefined;
+  const batch = index.requestBatchByMessageId.get(answeredId);
+  if (!batch || batch.requesterParticipantId === mainId) return undefined;
+  if (typeof metadata?.participantRequestBatchId === "string" && metadata.participantRequestBatchId !== batch.id) return undefined;
+  return batch.items.some((item) => item.targetParticipantId === mainId) ? batch.requesterParticipantId : undefined;
 }
 
 /** The tasks a request message gives, for its card: the main session's
@@ -287,19 +322,21 @@ export function isMainSessionTaskMessage(message: ChatMessage, index: SessionsVi
 
 /** Every message of one member's session, in order: its own messages, what
  *  was asked of it (requests naming it, the User's messages to it) and the
- *  main session's answers to its questions. */
+ *  main session's answers to its questions, a reply to the User that closed
+ *  one included. Not a request that left its queue before it took it. */
 export function memberSessionMessages(
   messages: readonly ChatMessage[],
   participantId: string,
   index: SessionsViewIndex
 ): ChatMessage[] {
+  const leftQueue = requestsLeftQueue(messages, participantId);
   return messages.filter((message) => {
     const lane = sessionsViewLane(message, index);
     if (lane.kind === "member" && lane.participantId === participantId) return true;
+    if (index.requestReplyRequesterById.get(message.id) === participantId && message.participantId === index.mainSessionParticipantId &&
+      !index.autoResumeMessageIds.has(message.id)) return true;
     const batch = message.metadata?.participantRequest;
-    if (batch && batch.requesterParticipantId !== participantId) {
-      return batch.items.some((item) => item.targetParticipantId === participantId);
-    }
+    if (batch && batch.requesterParticipantId !== participantId) return isRequestTo(message, participantId) && !leftQueue.has(message.id);
     if (message.role === "user") {
       return chatMessageAddressees(message).includes(participantId)
         && !(lane.kind === "member" && lane.participantId === participantId);
@@ -344,7 +381,7 @@ export function isMainTimelineMemberChanges(message: ChatMessage, index: Session
  *  whichever member raised it, and stays in that member's session too: the
  *  card must reach her in any case, and what she has to see is on the main
  *  timeline (the User, 2026-11-27). The desktop and the phone use this. */
-export function isMainTimelineAlertCard(message: ChatMessage): boolean {
+function isMainTimelineAlertCard(message: ChatMessage): boolean {
   return urgentAlertOfMessage(message) !== undefined;
 }
 

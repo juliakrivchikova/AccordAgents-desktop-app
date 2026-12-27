@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { timelineEventsFromSnapshot } from "./mobileTimeline";
+import { phoneActivityEvents, timelineEventsFromSnapshot } from "./mobileTimeline";
 import { mobileWhoLabel } from "./mobileChatCatalog";
 import type { ChatMessage, Conversation } from "../../shared/types";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
@@ -274,6 +274,18 @@ test("Activity on the phone gets each chat's running turns and members' replies 
   assert.deepEqual(phoneActivityEvents({ ...conversation, messages: conversation.messages.slice(0, 2) } as Conversation, now), [], "a quiet chat has none");
 });
 
+test("an urgent alert stays in the chat's activity while it stands open, whatever its member wrote since", async () => {
+  const { phoneActivityEvents } = await import("./mobileTimeline");
+  const now = Date.parse("2026-10-26T12:00:00.000Z");
+  const drew = (id: string, minute: number, metadata = {}) => ({ id, role: "participant", participantId: "p1", participantLabel: "@drew", content: id, status: "done",
+    createdAt: new Date(now + minute * 60_000).toISOString(), metadata });
+  const alert = (id: string, minute: number, state: string) => drew(id, minute, { serverWriter: "server", urgentAlert: { id, state } });
+  const events = phoneActivityEvents({ id: "alerting", kind: "chat", title: "A", createdAt: "", updatedAt: "", findings: [], metadata: {},
+    messages: [alert("closed", -4, "acknowledged"), { ...alert("open", -3, "waiting"), content: "x".repeat(1_000) }, drew("reply", -2), drew("last reply", -1)] } as unknown as Conversation, now);
+  assert.deepEqual(events.map(({ id }) => id), ["open", "last reply"]);
+  assert.equal(events[0].content.length, 1_000, "whole: the phone answers it from here");
+});
+
 test("a busy chat sends the phone its newest activity, never more than the cap", async () => {
   const { phoneActivityEvents, PHONE_ACTIVITY_PER_CHAT } = await import("./mobileTimeline");
   const now = Date.parse("2026-10-26T12:00:00.000Z");
@@ -313,6 +325,21 @@ test("a member's posts during its turn are marked, and a turn that ends empty st
   assert.equal(events["next-turn"]?.status, "pending");
   assert.equal(events.answer?.midTurn, undefined);
   assert.equal(events.answer?.hidden, undefined);
+});
+
+test("a turn that ended with nothing new travels in sight, as its line, and is no news of Activity", () => {
+  const main = { role: "participant" as const, participantId: "main", participantLabel: "@main", content: "", status: "done" as const };
+  const conversation: Conversation = {
+    id: "quiet-chat", kind: "chat", title: "Quiet", createdAt: "2026-12-26T10:00:00Z", updatedAt: "2026-12-26T10:00:03Z", findings: [], metadata: {},
+    messages: [
+      { id: "handled", ...main, createdAt: "2026-12-26T10:00:00Z", metadata: { runId: "run-1", workedMs: 5_000, handledMemberIds: ["worker"], nothingNew: true } },
+      { id: "handled-empty", ...main, createdAt: "2026-12-26T10:00:01Z", metadata: { runId: "run-2", workedMs: 5_000, handledMemberIds: ["worker"] } },
+      { id: "silent", ...main, createdAt: "2026-12-26T10:00:02Z", metadata: { runId: "run-3", workedMs: 5_000, nothingNew: true } }
+    ]
+  };
+  assert.deepEqual(timelineEventsFromSnapshot(conversation).map((event) => [event.id, event.hidden, event.workedMs, event.handledMemberIds]),
+    [["handled", undefined, 5_000, ["worker"]], ["handled-empty", undefined, 5_000, ["worker"]], ["silent", undefined, 5_000, undefined]]);
+  assert.deepEqual(phoneActivityEvents(conversation, Date.parse("2026-12-26T10:00:03Z")), []);
 });
 
 test("a part of a turn her next message joined travels with its steps even with no words in the sessions view; elsewhere, or with nothing in it, it travels hidden", () => {
@@ -522,6 +549,18 @@ test("a finished compaction's line travels to the phone with its member and CLI 
   ], "the phone words the line itself; a shell from before drops an event with no words");
   const classic = timelineEventsFromSnapshot({ ...conversation, metadata: { ...conversation.metadata, mainSessionParticipantId: undefined } });
   assert.deepEqual(classic.map((event) => event.id), ["main-done", "drew-done"], "a classic chat's lines travel too: the phone's view can switch, and its classic view draws none");
+});
+
+test("a provider switch's line stays on the desktop until the phone shows it in that member's session without handles", () => {
+  const conversation: Conversation = {
+    id: "switch-chat", kind: "chat", title: "Switch", createdAt: "2026-12-19T09:00:00Z", updatedAt: "2026-12-19T10:00:00Z", findings: [],
+    metadata: { mainSessionParticipantId: "p-main", chatView: "sessions" },
+    messages: [{
+      id: "switched", role: "system", content: "@main: Claude Code (sonnet) → Codex (gpt-6.2-sol), moved ~16k tokens", status: "done",
+      createdAt: "2026-12-19T10:00:00Z", metadata: { providerSwitch: { participantId: "p-main" } }
+    }]
+  };
+  assert.deepEqual(timelineEventsFromSnapshot(conversation), []);
 });
 
 test("an artifact note filed under an Accord travels to the phone with its launch, so the phone folds it into the Accord's card", () => {
@@ -817,14 +856,38 @@ test("a running reply waiting behind its member's turn travels as queued; a mach
   assert.deepEqual([byId.get("local")?.queued, byId.get("local")?.startedAt], [undefined, undefined], "a local turn counts from its reply");
 });
 
+test("the mark of a message taken back reaches the phone hidden, so its member's session loses the message there too", () => {
+  const conversation = requestConversation("Task", 1);
+  const takenBack = { participantId: "drew", messageId: "request" };
+  conversation.messages.push({ id: "mark", role: "system", content: "@drew: taken back.", createdAt: "2026-11-20T10:07:00Z", status: "done", metadata: { takenBack, hiddenFromTimeline: true } });
+  const event = timelineEventsFromSnapshot(conversation).find((item) => item.id === "mark");
+  assert.deepEqual([event?.hidden, event?.takenBack], [true, takenBack]);
+});
+
 test("a reply that waited in the queue works, on the phone too, from when its own turn began", () => {
   const conversation = requestConversation("Task", 1);
   const turnStartedAt = "2026-11-20T10:07:45Z";
   conversation.messages.push({ id: "was-queued", role: "participant", participantId: "main", participantLabel: "@main", content: "", createdAt: "2026-11-20T10:07:00Z", status: "pending",
-    metadata: { runId: "run-w", turnStartedAt } });
+    metadata: { runId: "run-w", turnStartedAt, turnBeganAt: "2026-11-20T10:01:00Z" } });
   const event = timelineEventsFromSnapshot(conversation).find((item) => item.id === "was-queued");
+  assert.equal(event?.turnBeganAt, "2026-11-20T10:01:00Z");
   assert.equal(event?.queued, undefined);
   assert.equal(event?.startedAt, turnStartedAt, "not the time it was queued");
+});
+
+test("a request that waits for its busy member says so on the phone too, as the run its Send now and × name", () => {
+  const conversation = requestConversation("Task", 1);
+  const request = conversation.messages.find((message) => message.metadata?.participantRequest)!;
+  request.metadata!.participantRequest!.items[0]!.waitsAsRunId = "run-waiting";
+  const event = timelineEventsFromSnapshot(conversation).find((item) => item.id === request.id);
+  assert.equal(event?.participantRequest?.items[0]?.waitsAsRunId, "run-waiting");
+});
+
+test("a reply names on the phone every request its turn took together", () => {
+  const conversation = requestConversation("Task", 1);
+  conversation.messages.push({ id: "together", role: "participant", participantId: "drew", content: "Both", createdAt: "2026-11-20T10:07:00Z", status: "done",
+    metadata: { sourceMessageId: "one", combinedRequestMessageIds: ["two"] } });
+  assert.deepEqual(timelineEventsFromSnapshot(conversation).find((item) => item.id === "together")?.combinedRequestMessageIds, ["two"]);
 });
 
 test("a task travels to the phone saying whether the main session gave its title, so a follow-up never renames the member there", () => {

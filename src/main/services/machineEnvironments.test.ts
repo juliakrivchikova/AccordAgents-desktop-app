@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,7 +7,6 @@ import { machineProfileVariables } from "../../shared/machineInstall";
 import { CommandError, runCommand } from "./command";
 import { machineClaimEnvironmentScript, machineInstallLayout, machineServiceUnit } from "./machineInstallScripts";
 import { remoteProfileCommand } from "./remoteWorkerTarget";
-import { DefaultRemoteAgentSetupSync } from "./remoteAgentSetup";
 
 const enrollment = (owner: string) => JSON.stringify({
   rendezvousId: "room-" + owner, issuer: { originId: "device-" + owner, publicKeyDerBase64: owner },
@@ -123,54 +122,6 @@ test("provider setup and the persistent service use the same isolated native hom
     assert.ok(unit.includes("Environment=ACCORD_AGENTS_MACHINE_PROFILE_HOME=" + home));
     assert.equal(remoteProfileCommand(undefined, "existing command"), "existing command", "legacy setup keeps its native credentials");
     assert.throws(() => remoteProfileCommand("/tmp/x/../shared", "true"), /Invalid/);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("two laptops synchronize only their own skills and retain native sessions on one host", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "accord-profile-sync-"));
-  try {
-    const clients = await Promise.all(["home", "work"].map(async name => {
-      const source = path.join(root, name + "-laptop");
-      const installRoot = path.join(root, "server", "devices", name);
-      const profileHome = path.join(installRoot, "home");
-      for (const native of [".codex", ".claude", ".agents"]) {
-        await mkdir(path.join(source, native, "skills", name), { recursive: true });
-        await writeFile(path.join(source, native, "skills", name, "SKILL.md"), name + " instructions");
-      }
-      await mkdir(path.join(profileHome, ".codex"), { recursive: true });
-      await writeFile(path.join(profileHome, ".codex", "auth.json"), name + "-native-login");
-      await writeFile(path.join(profileHome, ".codex", "history.jsonl"), name + "-native-history");
-      const worker = { host: "one-shared-host", workerRoot: installRoot, profileHome };
-      const makeSync = () => new DefaultRemoteAgentSetupSync({
-        homeDir: source, tempDir: root,
-        // Only substitute transport. The real bundle builder, shell, Node
-        // activation, symlinks, state file and restart path all execute.
-        commandRunner: async (_command, args, options) => shell(args.at(-1)!, options?.input),
-        mirrorSync: {
-          async syncUp(request) {
-            assert.ok(request.remotePath.startsWith(installRoot + "/agent-setup/"));
-            await cp(request.localPath, request.remotePath, { recursive: true });
-          },
-          async syncDown() { throw new Error("no write-back"); }
-        }
-      });
-      return { name, source, profileHome, worker, makeSync };
-    }));
-    await Promise.all(clients.map(client => client.makeSync().sync({ worker: client.worker })));
-    for (const client of clients) {
-      for (const native of [".codex", ".claude", ".agents"]) {
-        assert.deepEqual(await readdir(path.join(client.profileHome, native, "skills")), [client.name]);
-        assert.equal(await readFile(path.join(client.profileHome, native, "skills", client.name, "SKILL.md"), "utf8"), client.name + " instructions");
-      }
-      assert.equal(await readFile(path.join(client.profileHome, ".codex", "auth.json"), "utf8"), client.name + "-native-login");
-      assert.equal(await readFile(path.join(client.profileHome, ".codex", "history.jsonl"), "utf8"), client.name + "-native-history");
-    }
-    const [home, work] = clients;
-    await writeFile(path.join(home.source, ".codex", "skills", home.name, "SKILL.md"), "updated home skill");
-    await home.makeSync().sync({ worker: home.worker });
-    await work.makeSync().sync({ worker: work.worker });
-    assert.equal(await readFile(path.join(home.profileHome, ".codex", "skills", "home", "SKILL.md"), "utf8"), "updated home skill");
-    assert.equal(await readFile(path.join(work.profileHome, ".codex", "skills", "work", "SKILL.md"), "utf8"), "work instructions");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

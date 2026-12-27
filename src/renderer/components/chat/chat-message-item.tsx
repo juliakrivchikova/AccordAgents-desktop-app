@@ -11,11 +11,14 @@ import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
 import { urgentAlertOfMessage } from "../../../shared/urgentAlerts";
 import { taskNoticeOfMessage } from "../../../shared/tasks";
 import { ChatTaskNoticeCard } from "./chat-task-notice-card";
+import { crossChatOfMessage } from "../../../shared/crossChat";
+import { ChatCrossChatCard } from "./chat-cross-chat-card";
 import { ChatScriptPostLine } from "./chat-script-post-line";
 import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
 import { turnFinishedNoteOf } from "../../../shared/turnFinishedNoteSource";
 import { ChatMemberStopLine } from "./chat-member-stop-line";
+import { ChatProviderSwitchLine } from "./chat-provider-switch-line";
 import { ChatCompactionLine } from "./chat-compaction-line";
 import { ChatChoiceCard } from "./chat-choice-card";
 import { isWaitingChoice } from "../../../shared/chatActiveRuns";
@@ -27,16 +30,23 @@ import { FileChangesCard } from "../files/file-changes-card";
 import { AgentAvatarWithDetails } from "../content/participant-hover-card";
 import { WorkedRow } from "./chat-worked-row";
 import { ChatDelegationRows, ChatWorkedFold } from "./chat-delegation-fold";
+import { ChatHandledFrom } from "./chat-handled-from";
 import { mainSessionMemberOf, sessionsCompactionLineOf } from "../../../shared/mainSession";
 import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
+import type { ChatParticipant } from "../../../shared/types";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { deriveChatMessage } from "./chat-message-derived";
+import { chatOpenedSitesOf } from "../../../shared/openedSites";
+import { OpenedSites } from "../browser/opened-sites";
 import { ChatReplyCardsProvider } from "./chat-reply-cards";
 import { ChatMessageActionsBar } from "./chat-message-actions-bar";
 import { ChatMessageContent } from "./chat-message-content";
 import { ChatMessageFooter } from "./chat-message-footer";
 import { ChatMessageMentionApprovals } from "./chat-message-mention-approvals";
+import { ChatQueuedMessageEditor, ChatQueueSendAll } from "./chat-queue";
+import { useQueueEditOf } from "./use-queued-message-edit";
+import { MessageChatContext } from "./listed-chats-context";
 
 declare global {
   interface Window {
@@ -49,9 +59,23 @@ export type { ChatChoiceResponse } from "./chat-message-item-props";
 // A cloud member's file links name files on its machine (see FileLinkAuthorContext).
 const CLOUD_AUTHOR = { cloud: true };
 const LOCAL_AUTHOR = { cloud: false };
+const machineAuthors = new Map<string, { cloud: true; machineId: string }>();
+/** One object for each machine: the content it is around is not drawn again for nothing. */
+function linkAuthor(participant: ChatParticipant | undefined): { cloud: boolean; machineId?: string } {
+  const machineId = participant?.homeMachineId;
+  if (!machineId) return participant?.cloudRun ? CLOUD_AUTHOR : LOCAL_AUTHOR;
+  const author = machineAuthors.get(machineId) ?? { cloud: true, machineId };
+  machineAuthors.set(machineId, author);
+  return author;
+}
 const NO_SESSIONS_WORK: readonly SessionsTaskEntry[] = [];
+const QUEUED_TITLE = "Waits until the current reply finishes.";
 
-export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element | null {
+export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element {
+  return <MessageChatContext.Provider value={props.conversationId}><ChatMessageRow {...props} /></MessageChatContext.Provider>;
+});
+
+function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
   const { message } = props;
   if (typeof window !== "undefined" && typeof window.__accordAgentsChatMessageRenderProbe === "function") {
     window.__accordAgentsChatMessageRenderProbe(message.id, message.role, message.status);
@@ -63,6 +87,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   const appText = useSessionsViewText();
   const nameOf = useSessionsViewLabel();
   const membersHeld = useContext(ChatMembersWaitingForUserContext);
+  const queueEdit = useQueueEditOf(message.id);
   const storeLiveProgress = useMessageLiveProgress(
     props.liveProgress === undefined && message.status === "pending" && message.role === "participant"
       ? message.id
@@ -80,6 +105,10 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
         onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
     );
   }
+  const crossChat = crossChatOfMessage(message);
+  if (crossChat) {
+    return <ChatCrossChatCard message={message} notice={crossChat} waiting={props.waiting} onStopRun={props.onStopRun} onSendNow={props.onSendNow} />;
+  }
   if (props.presentation === "sessions" && message.role === "script") {
     return (
       <ChatScriptPostLine message={message} mainSessionHandle={mainSessionMemberOf(props.participants ?? [])?.handle}
@@ -94,6 +123,9 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   }
   if (message.role === "system" && message.metadata?.memberStop) {
     return <ChatMemberStopLine message={message} />;
+  }
+  if (message.role === "system" && message.metadata?.providerSwitch) {
+    return <ChatProviderSwitchLine message={message} />;
   }
   const artifactNote = artifactNoteCardForMessage(message);
   if (artifactNote) {
@@ -116,10 +148,10 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     streamingStartedAt, participant, participantStatus, choice: choiceOfMessage, choiceAnswered, participantRequest,
     queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
     replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsTurn,
-    continued, delivery, sessions
+    continued, delivery, sessions, handledMemberIds
   } = d;
   // A choice still waiting for her answer is pinned above the composer
-  // (chat-awaiting-items.ts): nothing stands here until it is answered.
+  // (shared/awaitingItems.ts): nothing stands here until it is answered.
   const choice = choiceOfMessage && !isWaitingChoice(message) ? choiceOfMessage : undefined;
   if (isEmptyFinishedReply(message) && !props.sessionsWork?.length && !props.replyCount) return null;
 
@@ -133,6 +165,9 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   }
 
 
+  const openedSites = chatOpenedSitesOf(message);
+  // What stands under "Worked for …": whose message the turn handled, then its words and steps.
+  const turn = handledMemberIds ? <><ChatHandledFrom memberIds={handledMemberIds} />{sessionsTurn}</> : sessionsTurn;
   const threadActions = showThreadActions && (replyCount > 0 || participantRequest) ? (
     <button type="button" className="chat-thread-pill" onClick={() => props.onOpenThread?.(message.id)}>
       {replyPreviewAvatars.length > 0 && (
@@ -161,7 +196,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     <ChatReplyCardsProvider item={effectiveProps}>
       {/* The toolbar's tooltips and picker mount when the pointer or focus comes to the row. */}
       <DeferredPopups>
-      <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}
+      <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""} ${props.queued ? "is-queued" : ""} ${queueEdit ? "is-editing" : ""}`}
         data-waiting={heldForUser ? "true" : undefined}>
         {sessions ? null : message.role === "participant" ? (
           <AgentAvatarWithDetails
@@ -177,10 +212,10 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
         ) : (
           <Avatar className="message-avatar" spec={avatar} />
         )}
-        <div className="message-body">
+        <div className="message-body" title={props.queued && !queueEdit ? QUEUED_TITLE : undefined}>
           {/* A running reply of the sessions view keeps the clean look: it is
               stopped from the composer (its button, or Stop beside Send). */}
-          {!(sessions && isStreaming) && (
+          {!(sessions && isStreaming) && !queueEdit && (
             <ChatMessageActionsBar
               props={effectiveProps}
               d={d}
@@ -205,26 +240,30 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
             authorMark={props.authorMark}
             inThread={props.inThread}
           />
-          {/* One quiet "Worked for …" for every reply of the sessions view, then its turn in place: its words and each block of its steps as a folded line of its own (a part its turn went on from has no "Worked for"). */}
-          {sessions && continued ? (sessionsTurn || props.sessionsWork?.length ? (
+          {/* One quiet "Worked for …" for every reply of the sessions view, then its turn in place: its words and each block of its steps as a folded line of its own. A part its turn went on from says its own time (the User, 2026-12-26; one from before that has none), and its tasks stay open. */}
+          {sessions && continued ? (showWorkedRow || turn || props.sessionsWork?.length ? (
             <div className="chat-turn-continues" data-testid="chat-turn-continues">
-              {sessionsTurn}
+              {showWorkedRow ? <ChatWorkedFold workedMs={workedMs!} entries={NO_SESSIONS_WORK} turn={turn} /> : turn}
               {props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}</div>) : null)
-          : (props.sessionsWork?.length || (sessions && (showWorkedRow || sessionsTurn))) && !isStreaming
+          : (props.sessionsWork?.length || (sessions && (showWorkedRow || turn))) && !isStreaming
             ? <ChatWorkedFold workedMs={workedMs ?? undefined} entries={props.sessionsWork ?? NO_SESSIONS_WORK} participants={props.participants} onOpenTask={props.onOpenTask}
-                turn={sessionsTurn}
+                turn={turn}
                 stream={hasProcessingTranscript && !repliedRows && !sessionsTurn ? { open: processingTranscriptOpen, toggle: () => props.activityDisclosure.toggleProcessingTranscript(message.id) } : undefined} />
             : showWorkedRow && <WorkedRow workedMs={workedMs!} />}
           {/* Every rendering of the content (streaming, transcript, final) knows its author. */}
-          <FileLinkAuthorContext.Provider value={participant?.cloudRun || participant?.homeMachineId ? CLOUD_AUTHOR : LOCAL_AUTHOR}>
-          <ChatMessageContent props={effectiveProps} d={d} />
+          <FileLinkAuthorContext.Provider value={linkAuthor(participant)}>
+          {queueEdit
+            ? <ChatQueuedMessageEditor key={queueEdit.phase === "holding" ? "holding" : "open"} edit={queueEdit} original={message.content} />
+            : <ChatMessageContent props={effectiveProps} d={d} />}
           {isStreaming && !sessions && props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
           {!isStreaming && message.metadata?.fileChanges?.files.length ? <FileChangesCard messageId={message.id} changes={message.metadata.fileChanges} /> : null}
+          {!isStreaming && props.conversationId && openedSites.length > 0 && <OpenedSites conversationId={props.conversationId} sites={openedSites} />}
           </FileLinkAuthorContext.Provider>
           <ChatMessageFooter props={effectiveProps} d={d} appText={appText} toggleReaction={toggleReaction} />
           <ChatMessageMentionApprovals props={effectiveProps} d={d} appText={appText} authorName={nameOf(author)} />
           {!choice && threadActions}
         </div>
+        {props.queued?.sendAll && props.onSendNow && !queueEdit && <ChatQueueSendAll sendAll={props.queued.sendAll} onSendNow={props.onSendNow} />}
       </article>
       </DeferredPopups>
       {choice && (
@@ -244,4 +283,4 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
       )}
     </ChatReplyCardsProvider>
   );
-});
+}

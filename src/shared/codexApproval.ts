@@ -1,5 +1,8 @@
 import type { ChatCodexApprovalMethod, ChatCodexApprovalRequest } from "./types";
 
+/** How much of one text of a CLI's request its approval keeps. */
+export const APPROVAL_TEXT_CHARS = 2_000;
+
 export const CODEX_GUARDIAN_DENIED_APPROVAL_METHOD = "item/autoApprovalReview/denied";
 export const CODEX_GUARDIAN_TIMED_OUT_APPROVAL_METHOD = "item/autoApprovalReview/timedOut";
 export const CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID = "__chat_cancel__";

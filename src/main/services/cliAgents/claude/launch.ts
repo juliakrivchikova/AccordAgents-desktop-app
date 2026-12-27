@@ -10,7 +10,6 @@ import { errorText } from "../runs/outputText";
 import { agentModeForRun, permissionsForRun } from "../runs/runEnvironment";
 import type { CliAgentAppMcpOptions, CliAgentImageInput, CliAgentRunOptions } from "../types";
 
-const APP_PERMISSIONS_REQUEST_CHANGE_TOOL = "app_permissions_request_change";
 const APP_TOOL_PERMISSION_TOOL = "app_tool_permission";
 const APP_TOOL_PERMISSION_MCP_TOOL = `mcp__accord_agents__${APP_TOOL_PERMISSION_TOOL}`;
 
@@ -52,13 +51,16 @@ export function claudeLaunchArgs(
   promptSuggestions = false,
   /** Where the member's instructions were written instead of the command
    *  line (claudeInstructionsGoInFile). */
-  instructionsFile?: string
+  instructionsFile?: string,
+  /** Its hooks while they run, as its terminal shows them (claudeNotices.ts), from a CLI that has the flag. */
+  hookEvents = false
 ): string[] {
   const args = transport === "warm"
     ? [
         "-p",
         "--verbose",
         "--include-partial-messages",
+        ...(hookEvents ? ["--include-hook-events"] : []),
         "--input-format",
         "stream-json",
         "--output-format",
@@ -153,27 +155,16 @@ export function claudeLaunchArgs(
   return args;
 }
 
-/** A uuid-stamped message makes the CLI report its queue state under that
- *  id (`command_lifecycle`). */
-export function claudeWarmUserMessage(prompt: string, uuid?: string, images?: CliAgentImageInput[]): Record<string, unknown> {
-  // Pictures go as the image blocks of the message, as a picture pasted
-  // into the dedicated CLI does; a message of pictures alone has no text.
+/** A uuid-stamped message makes the CLI report its queue state under that id (`command_lifecycle`). The User's own message
+ *  is stamped as a person's (origin human, as Claude desktop stamps hers; one without counts as nobody's): only for such a
+ *  message does the CLI's send-now move a running command to the background instead of cutting the step. */
+export function claudeWarmUserMessage(prompt: string, uuid?: string, images?: CliAgentImageInput[], byUser?: boolean): Record<string, unknown> {
+  // Pictures go as the image blocks of the message, as a picture pasted into the dedicated CLI does; a message of pictures alone has no text.
   const content: Array<Record<string, unknown>> = [
     ...(prompt || !images?.length ? [{ type: "text", text: prompt }] : []),
-    ...(images ?? []).map((image) => ({
-      type: "image",
-      source: { type: "base64", media_type: image.mimeType, data: image.dataBase64 }
-    }))
+    ...(images ?? []).map((image) => ({ type: "image", source: { type: "base64", media_type: image.mimeType, data: image.dataBase64 } }))
   ];
-  return {
-    type: "user",
-    ...(uuid ? { uuid } : {}),
-    message: {
-      role: "user",
-      content
-    },
-    parent_tool_use_id: null
-  };
+  return { type: "user", ...(uuid ? { uuid } : {}), ...(byUser ? { origin: { kind: "human" } } : {}), message: { role: "user", content }, parent_tool_use_id: null };
 }
 
 export function shouldPassClaudeAllowedTools(kind: ConversationKind, options: CliAgentRunOptions): boolean {
@@ -368,20 +359,19 @@ export function claudeToolConfig(
   if (permissions.shell.enabled) {
     tools.add("Bash");
     for (const rule of permissions.shell.rules) {
-      const toolRule = claudeBashPermissionRule(rule);
       if (agentMode !== "auto" || asksForUngranted) {
         // Classic Auto uses the provider's native classifier without app-stored shell policy.
         // Default mode, and every mode of the CLI's own, honor every explicit app rule.
         if (rule.action === "deny") {
-          disallowedTools.push(toolRule);
+          disallowedTools.push(...claudeShellGuardRules(rule));
         } else if (rule.action === "allow") {
           // In Claude Code's own modes a CLI rule too, the same in every
           // mode: Claude Code applies it as a rule in her own settings
           // (its parsing, deny > ask > allow, what its Auto strips, and
           // how its Plan mode treats an allowed command).
-          allowedTools.push(toolRule);
+          allowedTools.push(claudeBashPermissionRule(rule));
         } else {
-          askTools.push(toolRule);
+          askTools.push(...claudeShellGuardRules(rule));
         }
       }
     }
@@ -389,11 +379,15 @@ export function claudeToolConfig(
     tools.add("Bash");
     for (const rule of permissions.shell.rules) {
       if (rule.action === "deny") {
-        disallowedTools.push(claudeBashPermissionRule(rule));
+        disallowedTools.push(...claudeShellGuardRules(rule));
+      } else if (rule.action === "ask") {
+        askTools.push(...claudeShellGuardRules(rule));
       }
     }
   } else {
-    disallowedTools.push("Bash");
+    // On Windows Claude Code has PowerShell too, and keeps it without Bash
+    // where the User switched it on (CLAUDE_CODE_USE_POWERSHELL_TOOL).
+    disallowedTools.push("Bash", ...(process.platform === "win32" ? ["PowerShell"] : []));
   }
   for (const toolRule of providerNativeAllowedTools) {
     allowedTools.push(toolRule);
@@ -457,8 +451,13 @@ function claudeBashPermissionRule(rule: ChatShellPermissionRule): string {
   return rule.match === "prefix" ? `Bash(${pattern}:*)` : `Bash(${pattern})`;
 }
 
-function canRequestPermissionChanges(options: CliAgentRunOptions): boolean {
-  return Boolean(options.appMcp?.toolNames.includes(APP_PERMISSIONS_REQUEST_CHANGE_TOOL));
+/** A rule that stops a command or asks about it, for every shell Claude Code
+ *  has here: a Bash rule does not cover its PowerShell on Windows, which it
+ *  has without being asked where there is no Git Bash. */
+function claudeShellGuardRules(rule: ChatShellPermissionRule): string[] {
+  const pattern = rule.pattern.trim();
+  const powerShell = rule.match === "prefix" ? `PowerShell(${pattern} *)` : `PowerShell(${pattern})`;
+  return [claudeBashPermissionRule(rule), ...(process.platform === "win32" ? [powerShell] : [])];
 }
 
 export function isClaudeAgentFlagUnsupported(error: unknown): boolean {

@@ -10,6 +10,8 @@ export interface AppMcpToolDefinition {
   annotations?: Readonly<Record<string, boolean>>;
 }
 
+export const READ_ONLY = { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false };
+
 export type RemoteAppMcpToolHandler =
   | "permissions-request"
   | "chat-get-context"

@@ -23,6 +23,17 @@ test("a flush waits for the window's answer", async () => {
   assert.equal(done, true);
 });
 
+test("a cancelled close tells the window once, for the latest request only", () => {
+  const cancelled: string[] = [];
+  const flusher = createFileEditFlusher({ send: () => true, cancel: (id) => cancelled.push(id), log: () => undefined });
+  flusher.cancel();
+  void flusher.flush(10);
+  void flusher.flush(10);
+  flusher.cancel();
+  flusher.cancel();
+  assert.deepEqual(cancelled.map((id) => id.split("-").at(-1)), ["2"]);
+});
+
 test("a window that never answers, cannot be asked, or throws does not hold anything up", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const logged: string[] = [];

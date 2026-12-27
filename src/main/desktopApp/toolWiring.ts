@@ -4,6 +4,7 @@ import { app } from "electron";
 import { NATIVE_PROCESS_REGISTRY_FILE, usesNativeProcessRegistry } from "../services/nativeProcessRegistry";
 import { quitStep } from "../terminal/quitConfirmation";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
+import { memberBrowserTools } from "../browserWiring";
 import { DesktopTasks } from "../services/desktopTasks";
 import { appSkillsSourceRoot } from "./agentDetection";
 import { TaskSync } from "../services/taskSync";
@@ -23,6 +24,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   // deletion is an operation there, which every device applies).
   desktopApp.chatService.setConversationDeletedHandler(async (conversation) => {
     sendToMainWindow(desktopApp, "conversations:deleted", conversation.id);
+    desktopApp.browserService.forgetChat(conversation.id);
   });
 
   desktopApp.avatarStudioService = new AvatarStudioService({
@@ -46,6 +48,11 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   // Members' memory lives on the User's server only (shared/memory.ts).
   wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"),
     (provider, cwd) => desktopApp.cliMemorySync.ownMemoryPlaces(provider, cwd), appSkillsSourceRoot);
+
+  desktopApp.appMcpService.setBrowserTools(memberBrowserTools({
+    browser: desktopApp.browserService, chat: desktopApp.chatService, storage: desktopApp.storageService,
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
+  }));
 
   // Tasks and boards live on the User's server only (shared/tasks.ts); the
   // windows showing them are told when they change.
@@ -72,7 +79,9 @@ export function wireAppTools(desktopApp: DesktopApp): void {
     readChat: (conversationId) => desktopApp.storageService.getConversation(conversationId)
   });
   desktopApp.chatService.onBackgroundTasksChanged((event) => desktopApp.taskSync.noteBackground(event));
-  desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
+  desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed(), () => desktopApp.desktopTasks.refresh());
+  // Messages to other chats and new chats: the server writes them.
+  desktopApp.chatService.crossChat.setAccess(() => desktopApp.serverChatLink);
   wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
 
   // Urgent alerts go through the User's server; while it cannot take one,

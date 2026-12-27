@@ -22,6 +22,22 @@ export interface SqliteCliResolverOptions {
   isPackaged?: boolean;
 }
 
+/** The sqlite3 that is part of every Mac. Not the first `sqlite3` on PATH:
+ *  the app's PATH changes once the login shell has been read, so one run made
+ *  the tables with one sqlite3 and read them with another (a Homebrew or conda
+ *  one, of another version). An outside user's documents failed that way with
+ *  "no such table: artifacts" (Sentry ACCORDAGENTS-DESKTOP-N): the sqlite3
+ *  that made the tables had skipped its whole input without an error, the one
+ *  that read them had not. */
+export const MACOS_SQLITE_EXECUTABLE = "/usr/bin/sqlite3";
+
+/** The sqlite3 every database of this process uses where the app bundles
+ *  none: the system's own on macOS, the one on PATH on Linux (a machine or the
+ *  User's server, which their setup installs). */
+export function systemSqliteExecutable(platform: NodeJS.Platform = process.platform): string {
+  return platform === "darwin" ? MACOS_SQLITE_EXECUTABLE : "sqlite3";
+}
+
 export function resolveSqliteExecutable({
   platform = process.platform,
   arch = process.arch,
@@ -30,7 +46,7 @@ export function resolveSqliteExecutable({
   isPackaged = false
 }: SqliteCliResolverOptions = {}): string {
   if (platform !== "win32") {
-    return "sqlite3";
+    return systemSqliteExecutable(platform);
   }
 
   const root = isPackaged ? resourcesPath : appPath;

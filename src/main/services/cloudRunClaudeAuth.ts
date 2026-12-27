@@ -2,7 +2,11 @@ import { randomUUID, createHash } from "node:crypto";
 import { PassThrough } from "node:stream";
 import type { CloudRunWorkerSetupProgress } from "../../shared/types";
 import type { CloudRunSshExecRequest } from "./cloudRunDoctor";
+import { CommandError } from "./command";
 import { shellQuotePosix } from "./cloudRunWorkers";
+
+/** How the native login's own time limit ends it, as `timeout` does. */
+const EXPIRED_EXIT_CODE = 124;
 
 type Progress = (value: CloudRunWorkerSetupProgress) => void | Promise<unknown>;
 interface PendingLogin {
@@ -26,11 +30,7 @@ export class CloudRunClaudeAuth {
   submit(requestId: string, value: string): void {
     const login = this.pending.get(requestId);
     if (!login || login.abort.signal.aborted) throw new Error("This sign-in expired or was interrupted. Start sign-in again.");
-    const code = typeof value === "string" ? value.trim() : "";
-    if (!/^[A-Za-z0-9_-]+#[A-Za-z0-9_-]+$/.test(code) || code.length > 4096) {
-      throw new Error("Paste the complete sign-in code from the Claude page, including the part after #.");
-    }
-    if (!login.state || code.split("#")[1] !== login.state) throw new Error("This code belongs to another sign-in. Use the page opened for this request.");
+    const code = claudeSignInCode(value, login.state);
     const hash = createHash("sha256").update(code).digest("hex");
     if (login.submittedHash === hash) return;
     if (login.submittedHash) throw new Error("Claude is already checking the submitted code. Wait for the result.");
@@ -68,15 +68,17 @@ export class CloudRunClaudeAuth {
           });
           const url = urls.find(value => /\/(?:cai\/)?oauth\/authorize$/.test(value.pathname));
           if (!url) return;
+          // Claude Code 2.1.352 prints a short page (`/oauth/authorize?<id>`)
+          // without its state: that page is Claude's own as much as the long one.
           if (!["claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com"].includes(url.hostname)
-            || url.username || url.password || (url.port && url.port !== "443") || !url.searchParams.get("state")) {
+            || url.username || url.password || (url.port && url.port !== "443")) {
             unsupportedPage = true; login.abort.abort();
             return;
           }
           opened = true;
-          login.state = url.searchParams.get("state")!;
+          login.state = url.searchParams.get("state") ?? undefined;
           published = Promise.resolve().then(() => progress({ stage: "claude-auth",
-            message: "Sign in to Claude in your browser, then paste the code here if prompted.",
+            message: "Sign in to Claude in the browser, then paste the code here if prompted.",
             authProvider: "claude-code", authUrl: url.href, authRequestId: id })).then(() => {
               // Do not open an authorization page before its interaction is saved and visible.
               if (!login.abort.signal.aborted) { try { this.openExternal?.(url.href); } catch { /* UI can retry opening. */ } }
@@ -87,11 +89,13 @@ export class CloudRunClaudeAuth {
       if (publishError) throw publishError;
       if (login.abort.signal.aborted) throw new Error("Claude sign-in was cancelled. Start setup again when ready.");
       await progress({ stage: "claude-auth", message: "Checking Claude sign-in…" });
-    } catch {
+    } catch (error) {
+      const expired = error instanceof CommandError && error.result.exitCode === EXPIRED_EXIT_CODE;
       // Never forward raw native output: OAuth replies may contain secrets.
       throw new Error(unsupportedPage ? "Claude returned an unsupported sign-in page. Update Claude Code and try again."
         : publishError ? "The app could not save the Claude sign-in step. Start setup again."
         : login.abort.signal.aborted ? "Claude sign-in was cancelled. Start setup again when ready."
+        : expired ? "Claude sign-in was not approved within 5 minutes."
         : "Claude sign-in did not complete. Start setup again and use the new sign-in page.");
     } finally {
       await published;
@@ -102,26 +106,40 @@ export class CloudRunClaudeAuth {
   }
 }
 
+/** The code Claude's page shows, trimmed; throws, with what to do, for
+ *  anything else. A page that carried `state` takes only its own code; the
+ *  short page of Claude Code 2.1.352 carries none, so only Claude itself can
+ *  tell its code from another sign-in's (it refuses one, as in its terminal). */
+export function claudeSignInCode(value: unknown, state: string | undefined): string {
+  const code = typeof value === "string" ? value.trim() : "";
+  const shape = state ? /^[A-Za-z0-9_-]+#[A-Za-z0-9_-]+$/ : /^[A-Za-z0-9_-]+(?:#[A-Za-z0-9_-]+)?$/;
+  if (!shape.test(code) || code.length > 4096) {
+    throw new Error("Paste the complete sign-in code from the Claude page, including the part after #.");
+  }
+  if (state && code.split("#")[1] !== state) throw new Error("This code belongs to another sign-in. Use the page opened for this request.");
+  return code;
+}
+
 /** EOF on SSH input, cancellation and timeout all terminate the native login;
  * a lost desktop must not leave a live authorization process on the worker. */
-export function claudeAuthCommand(executable: string): string {
+export function claudeAuthCommand(executable: string, limitMs = 290_000): string {
   const script = `
 const { spawn } = require("node:child_process");
 const child = spawn(${JSON.stringify(executable)}, ["auth", "login"], {
   stdio: ["pipe", "inherit", "inherit"], detached: true, env: { ...process.env, BROWSER: "true" }
 });
 let stopping = false;
-function stop() {
+function stop(code) {
   if (stopping) return; stopping = true;
   try { process.kill(-child.pid, "SIGTERM"); } catch {}
-  setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} process.exit(1); }, 1500);
+  setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} process.exit(code === ${EXPIRED_EXIT_CODE} ? code : 1); }, 1500);
 }
 process.stdin.pipe(child.stdin);
 process.stdin.on("end", stop);
 process.stdin.on("error", stop);
 child.stdin.on("error", stop);
 process.on("SIGTERM", stop); process.on("SIGHUP", stop); process.on("SIGINT", stop);
-const timeout = setTimeout(stop, 290000);
+const timeout = setTimeout(stop, ${limitMs}, ${EXPIRED_EXIT_CODE});
 child.on("error", () => { clearTimeout(timeout); process.exit(1); });
 child.on("exit", code => { clearTimeout(timeout); if (!stopping) process.exit(code ?? 1); });
 `;

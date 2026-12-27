@@ -9,6 +9,7 @@ import {
   capturePosixDescendantsFromTable, readPosixProcessTableSync, terminateProcess, terminateCapturedPosixProcesses, type CapturedPosixProcess
 } from "./processTermination";
 import { isSqliteShellCommand, sqliteErrorKind } from "../../shared/sqliteErrorKind";
+import { startRunningTimeLimit } from "./runningTimeLimit";
 
 const LOGIN_SHELL_ENV_TIMEOUT_MS = 8000;
 const LOGIN_SHELL_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -312,14 +313,20 @@ export async function runCommand(command: string, args: string[], options: Comma
       }, 1500).unref();
     };
 
-    const timer = timeoutMs > 0
-      ? setTimeout(() => {
-          timedOut = true;
-          terminate("SIGTERM");
-          scheduleForceKill();
-        }, timeoutMs)
-      : undefined;
-    timer?.unref();
+    const expire = (): void => {
+      timedOut = true;
+      terminate("SIGTERM");
+      scheduleForceKill();
+    };
+    let cancelTimeLimit: (() => void) | undefined;
+    if (timeoutMs > 0 && isSqliteShellCommand(command)) {
+      // A database is not late for the time the computer slept.
+      cancelTimeLimit = startRunningTimeLimit(timeoutMs, expire, { unref: true });
+    } else if (timeoutMs > 0) {
+      const timer = setTimeout(expire, timeoutMs);
+      timer.unref();
+      cancelTimeLimit = () => clearTimeout(timer);
+    }
 
     const abort = () => {
       terminate("SIGTERM");
@@ -374,9 +381,7 @@ export async function runCommand(command: string, args: string[], options: Comma
 
     child.on("error", (error) => {
       options.inputStream?.unpipe(child.stdin);
-      if (timer) {
-        clearTimeout(timer);
-      }
+      cancelTimeLimit?.();
       options.signal?.removeEventListener("abort", abort);
       settled = true;
       const result: CommandResult = { command, args, stdout, stderr: stderr || error.message, exitCode: null, timedOut };
@@ -385,9 +390,7 @@ export async function runCommand(command: string, args: string[], options: Comma
 
     child.on("close", (exitCode) => {
       options.inputStream?.unpipe(child.stdin);
-      if (timer) {
-        clearTimeout(timer);
-      }
+      cancelTimeLimit?.();
       options.signal?.removeEventListener("abort", abort);
       settled = true;
       const result: CommandResult = { command, args, stdout, stderr: stderr || stdinError?.message || "", exitCode, timedOut };

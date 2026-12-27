@@ -111,7 +111,7 @@ const MEMBER_ADDITION_TYPES = new Set(["add_new_participant_to_chat", "add_exist
  *  2026-12-01). An addition is answered the same way: that chat has no
  *  roles to speak of (the User, 2026-12-06). */
 export function sessionsChatMemberChangeProblem(raw: unknown): string {
-  const shape = "In a chat with a main session this tool only removes members (a new member gets its work with app_chat_delegate_task): send operations as an array, for example [{ \"type\": \"remove_participant_from_chat\", \"handle\": \"<member>\" }] (participantId instead of handle works too).";
+  const shape = "In a chat with a main session this tool only removes members (a new member is added with app_chat_delegate_task, with its task or, when User asked for none, without one): send operations as an array, for example [{ \"type\": \"remove_participant_from_chat\", \"handle\": \"<member>\" }] (participantId instead of handle works too).";
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `The request is not an object. ${shape}`;
   const record = raw as Record<string, unknown>;
   const operations = record.operations;

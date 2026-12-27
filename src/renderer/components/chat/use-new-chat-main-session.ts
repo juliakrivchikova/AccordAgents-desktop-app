@@ -10,6 +10,7 @@ import {
   NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID,
   newChatMainSessionParticipantConfig,
   newChatDesktopStartFor,
+  newChatMainSessionOverride,
   newChatMainSessionParticipantDraft,
   newChatMainSessionPlace
 } from "./chat-main-session-draft";
@@ -17,7 +18,6 @@ import { startAccessKey, useCliStartDefaults, useMachineList } from "./use-cli-s
 import { participantOptionInvalidReason } from "./chat-cli-readiness";
 import {
   assistantSubstituteNote,
-  readyProviderKinds,
   resolveAssistantProviderKind
 } from "../../../shared/cliReadiness";
 import { sortSavedParticipantOptionsByUsage } from "./new-chat-participant-usage";
@@ -42,10 +42,6 @@ export function mainSessionOverrideForOtherProvider(madeFor: string | undefined,
 const NO_MENTIONS: ChatParticipant[] = [];
 
 export function useNewChatMainSession(props: NewChatScreenProps) {
-  const readyKinds = useMemo(
-    () => readyProviderKinds(props.agents, props.settings.providers),
-    [props.agents, props.settings.providers]
-  );
   const assistantProviderKind = useMemo(
     () => resolveAssistantProviderKind({
       agents: props.agents,
@@ -76,14 +72,16 @@ export function useNewChatMainSession(props: NewChatScreenProps) {
     mainSessionProviderKey(mainProvider!) === mainSessionProviderKey(props.mainSessionProvider!);
   // The provider chosen on the chip stopped being ready: said, never taken silently.
   const chosenProviderGone = sessionsView && Boolean(props.mainSessionProvider) && !chosenProviderInEffect;
-  // The main session's saved CLI is not ready: this chat takes a ready one, and says so.
+  // The main session's saved CLI is not ready: this chat takes a ready one
+  // (or an added provider when none is), and says so.
   const assistantNote = useMemo(
     () => assistantSubstituteNote({
       agents: props.agents,
       providers: props.settings.providers,
-      explicitKind: props.settings.assistantProviderKind
+      explicitKind: props.settings.assistantProviderKind,
+      addedProvider: mainProvider?.hostLabel
     }),
-    [props.agents, props.settings.assistantProviderKind, props.settings.providers]
+    [mainProvider?.hostLabel, props.agents, props.settings.assistantProviderKind, props.settings.providers]
   );
   // The main session moved to another provider (its saved CLI signed in or
   // out, another one chosen on the chip, or Settings changed while this
@@ -115,7 +113,8 @@ export function useNewChatMainSession(props: NewChatScreenProps) {
   // Leaving New chat without sending keeps the chip's choices with the
   // unsent draft until a chat is made from it (the User, 2026-12-02;
   // app/new-chat-draft.ts).
-  const mainSessionOverride = overrideForOtherProvider ? undefined : props.selectedParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID];
+  const chosenForMain = overrideForOtherProvider ? undefined : props.selectedParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID];
+  const mainSessionOverride = useMemo(() => newChatMainSessionOverride(chosenForMain, mainProvider), [chosenForMain, mainProvider]);
   const machineList = useMachineList();
   // How Settings → General → New chats starts it on this provider: the
   // controls start from it (a machine no longer set up: this computer).
@@ -198,7 +197,6 @@ export function useNewChatMainSession(props: NewChatScreenProps) {
     onMainSessionProviderChange?.({ kind: option.kind, ...(option.hostId ? { hostId: option.hostId } : {}) });
   }, [onMainSessionProviderChange]);
   return {
-    readyKinds,
     sessionsView,
     providerOptions,
     mainProvider,
@@ -207,10 +205,8 @@ export function useNewChatMainSession(props: NewChatScreenProps) {
     chosenProviderInEffect,
     chosenProviderGone,
     assistantNote,
-    mainSessionParticipant,
     mainSessionDraft,
     mainSessionRemote,
-    savedParticipantOptions,
     mentionParticipants,
     prospectiveParticipantDrafts,
     changeMainSession,

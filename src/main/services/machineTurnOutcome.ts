@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
 /**
  * How a member's bubble ends when its run cannot say so itself (a Stop, a
  * Stop its device never confirmed), and the machine runtime's start counter.
@@ -75,4 +77,20 @@ export function advanceInstanceSequence(
     return { error: `the instance counter could not be written: ${error instanceof Error ? error.message : String(error)}` };
   }
   return { sequence: next };
+}
+
+/** advanceInstanceSequence over a file (absent: the time, never repeated
+ *  within one run). */
+export function nextInstanceSequenceInFile(file: string | undefined): { sequence?: number; error?: string } {
+  if (!file) return { sequence: Date.now() };
+  return advanceInstanceSequence({
+    read: () => readFileSync(file, "utf8"),
+    write: (content) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      const temp = `${file}.${process.pid}.tmp`;
+      writeFileSync(temp, content, "utf8");
+      renameSync(temp, file);
+    },
+    now: () => Date.now()
+  });
 }

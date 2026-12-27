@@ -1,7 +1,6 @@
-import { HardDrivesIcon, GearSixIcon, TrashIcon } from "@phosphor-icons/react";
+import { HardDrivesIcon, TrashIcon } from "@phosphor-icons/react";
 import type { MachineLinkStatus, MachineRecord } from "../../../shared/machineLink";
 import { machineRuntimeStatus, type MachineInstallRecord, type MachineInstallSnapshot } from "../../../shared/machineInstall";
-import { MachineSetupPanel } from "./machine-setup-panel";
 
 /** One enrolled machine in Settings → Machines: its connection, its runtime
  *  and what the desktop is doing to that runtime right now. */
@@ -12,10 +11,7 @@ export function MachineRow(props: {
   /** The setup or update streaming for this machine, if any. */
   liveOp: MachineInstallSnapshot | undefined;
   desktopVersion: string | undefined;
-  setupOpen: boolean;
   busy: boolean;
-  onToggleSetup: () => void;
-  onSetupDone: () => void;
   onShowEnrollment: () => void;
   onRemove: () => void;
 }): JSX.Element {
@@ -49,26 +45,8 @@ export function MachineRow(props: {
             {runtimeStatus.text}
           </div>
         ) : null}
-        {props.setupOpen ? (
-          <MachineSetupPanel
-            machineId={machine.id}
-            machineName={machine.name}
-            install={install}
-            onDone={props.onSetupDone}
-          />
-        ) : null}
       </div>
       <div className="gen-row-control machines-row-actions">
-        <button
-          type="button"
-          className="gen-pill"
-          data-testid="machine-setup-toggle"
-          aria-expanded={props.setupOpen}
-          onClick={props.onToggleSetup}
-        >
-          <span className="gen-pill-lead"><GearSixIcon size={14} aria-hidden /></span>
-          <span className="gen-pill-label">{install?.installedVersion ? "Upgrade" : "Set up"}</span>
-        </button>
         <button type="button" className="gen-pill" onClick={props.onShowEnrollment} data-testid="machine-show-enrollment">
           <span className="gen-pill-label">Enrollment</span>
         </button>

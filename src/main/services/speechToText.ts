@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -20,6 +20,7 @@ import {
 } from "../../shared/speechToText";
 import type { SpeechHoldKey } from "../../shared/speechToText";
 import type { SpeechToTextState, TranscribeSpeechResult } from "../../shared/types";
+import { freeDiskBytes } from "./diskFree";
 import { ENGINE_DIR_PREFIX, WhisperServerEngine, type SpeechEngine, type SpeechEngineInput, type SpeechPieceContext } from "./whisperServer";
 
 type SpeechFetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
@@ -360,7 +361,7 @@ export class SpeechToTextService {
         have = 0;
       }
       this.downloadedBytes = have;
-      const free = await (this.options.freeBytes ?? diskFreeBytes)(this.options.dir);
+      const free = await (this.options.freeBytes ?? freeDiskBytes)(this.options.dir);
       const needed = this.model.bytes - have + DISK_MARGIN_BYTES;
       if (free < needed) {
         throw new SpeechError(`Not enough free disk space: the speech model needs ${formatSpeechBytes(needed)} free, and ${formatSpeechBytes(free)} is free.`);
@@ -493,11 +494,6 @@ async function removeStaleRecordings(): Promise<void> {
 function contentRangeStart(header: string | null): number | undefined {
   const match = /^bytes (\d+)-\d+\/\d+$/.exec(header?.trim() ?? "");
   return match ? Number(match[1]) : undefined;
-}
-
-async function diskFreeBytes(dir: string): Promise<number> {
-  const stats = await statfs(dir);
-  return Number(stats.bavail) * Number(stats.bsize);
 }
 
 function sha256File(file: string, signal: AbortSignal): Promise<string> {

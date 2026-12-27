@@ -6,6 +6,7 @@ import { isPluginId, isPluginMirrorProviderKind } from "../../../shared/pluginMi
 import { withPluginInstalls } from "../../services/pluginMirror/pluginCatalog";
 import { resolvePluginListRequest } from "./pluginRequests";
 import type { DesktopApp } from "../desktopApp";
+import { machinesWithoutPlugins } from "../machineFirstChoice";
 import { sendToMainWindow } from "../windowState";
 
 export function registerSkillsIpc(desktopApp: DesktopApp): void {
@@ -70,7 +71,7 @@ export function registerSkillsIpc(desktopApp: DesktopApp): void {
     if (request?.includeAvailable !== true) return result;
     if (refresh) await desktopApp.pluginMirror.refresh({ available: true });
     else await desktopApp.pluginMirror.ensureRead({ available: true });
-    return withPluginInstalls(result, desktopApp.pluginMirror);
+    return withPluginInstalls(result, desktopApp.pluginMirror, await machinesWithoutPlugins(desktopApp));
   };
 
   ipcMain.handle("plugins:list", async (_event, request?: PluginListRequest) => {

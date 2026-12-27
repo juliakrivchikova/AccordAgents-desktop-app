@@ -200,7 +200,7 @@ test("without the User's server the phone cannot be paired, and the section says
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
   const generate = host.querySelector("[data-device-pairing-action=generate]") as HTMLButtonElement;
   assert.equal(generate.disabled, true);
-  assert.match(host.querySelector("[data-testid=device-pairing-desc]")?.textContent ?? "", /Set up your server first/);
+  assert.match(host.querySelector("[data-testid=device-pairing-desc]")?.textContent ?? "", /Set up the server first/);
   await act(async () => { generate.click(); });
   assert.equal(created, 0);
   await act(async () => { root.unmount(); host.remove(); });

@@ -33,7 +33,13 @@ async function cleanup(child, dir) {
 }
 
 function launch(appPath, dir) {
-  const child = spawn(path.join(appPath, "Contents/MacOS/AccordAgents"), ["--accordagents-native-supervisor"], {
+  // The supervisor's mode reads no ACCORDAGENTS_USER_DATA_DIR; Chromium's own
+  // switch keeps this run out of the real profile.
+  // Loaded here, not at import: the signed build imports this script before
+  // it has built dist/main.
+  const { NATIVE_SUPERVISOR_ARGUMENTS } = createRequire(import.meta.url)("../dist/main/shared/nativeSupervisorArguments.js");
+  const args = [...NATIVE_SUPERVISOR_ARGUMENTS, `--user-data-dir=${path.join(dir, "profile")}`];
+  const child = spawn(path.join(appPath, "Contents/MacOS/AccordAgents"), args, {
     detached: true, serialization: "advanced", stdio: ["ignore", "ignore", "pipe", "ipc"],
     env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
       ACCORDAGENTS_USER_DATA_DIR: path.join(dir, "profile") }
@@ -49,7 +55,8 @@ function start(child, dir) {
 }
 
 function receipt(dir) {
-  const rows = JSON.parse(execFileSync("/usr/bin/sqlite3", ["-json", path.join(dir, "native.sqlite3"),
+  // The guardian may be writing at this moment: wait for its lock, as the app itself does.
+  const rows = JSON.parse(execFileSync("/usr/bin/sqlite3", ["-json", "-cmd", ".timeout 5000", path.join(dir, "native.sqlite3"),
     "select receipt from native_provider_processes where scope='packaged-launch-probe'"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
   return JSON.parse(rows[0].receipt);
 }
@@ -122,6 +129,21 @@ async function crashCleanup(appPath, dir) {
 }
 
 export async function verifyPackagedNativeProcess(appPath) {
+  if (!process.versions.electron) {
+    // Electron may embed a newer V8 structured-clone format than the system Node
+    // running release scripts, so `serialization: "advanced"` IPC must be driven
+    // from the matching Electron runtime, just like the desktop app does.
+    const electronBin = createRequire(import.meta.url)("electron");
+    const result = spawnSync(electronBin, [script, appPath], {
+      stdio: "inherit",
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0) {
+      throw new Error(`Packaged native process verification failed with exit code ${result.status ?? "unknown"}`);
+    }
+    return;
+  }
   const fuses = await getCurrentFuseWire(appPath);
   assert.equal(fuses[FuseV1Options.RunAsNode], FuseState.DISABLE, "RunAsNode must stay disabled");
   const uiElement = spawnSync("/usr/bin/plutil", ["-extract", "LSUIElement", "raw", path.join(appPath, "Contents/Info.plist")], { encoding: "utf8" }).stdout.trim();

@@ -14,7 +14,14 @@ machines and members reach them through it; nothing keeps a copy.
 - `src/hub/hubTaskComments.ts` — comments under a task and the members
   that follow it (subscribers), and the notices the server writes into
   members' chats for them (`HubOps.writeServerNotice`).
-- `src/main/services/taskTools.ts` — members' `app_tasks_*` tools.
+- `src/main/services/taskTools.ts` — members' `app_tasks_*` tools. Their
+  answers are short (the User, 2026-12-26: an edit gave the whole task back
+  each time): a create or a change answers with the task's version and column
+  (a member's own part's too, the checklist when it added items); one refused
+  because somebody else changed the task gives the task as it stands. A list
+  has no links; a read gives the history only with `history: true`. A task, a
+  comment or a follower of another chat carries that chat's `chatId`, what
+  `app_chat_message_member` writes to it by.
 - `src/hub/taskPlans.ts` — a member's own plan of steps (`app_tasks_plan`)
   and how it shares a task or a part with its CLI's list (Plans, below).
 - `src/main/services/chat/tasks/chatTasks.ts` — the task a delegation makes or
@@ -30,17 +37,45 @@ machines and members reach them through it; nothing keeps a copy.
   and live state from its chats (last write wins, never a new version).
 - `src/shared/taskLive.ts` — which task a member's work belongs to, and a
   task's live state.
-- Renderer: `src/renderer/components/tasks/` (side panel, task view, board
-  window at `#tasks`, sidebar item). The board's filters
-  (`board/board-filters-state.ts`, `board/board-filters.tsx`) take several
-  values of each field, none meaning all: chat, type, priority, assignee (a
-  split task's members count), column (only the columns chosen are shown)
-  and each list field. They are kept per project in this computer's
-  `localStorage` (`accordagents.tasks.boardFilters.v1`), and values gone from
-  the board no longer filter. The chat is not kept: it follows where the
-  board was opened (a chat's Open board shows that chat, the sidebar every
-  chat; the User, 2026-12-03). A filter in force is a chip with ×, and Reset
-  takes all off. The server applies them (`TaskListQuery` `chats`, `columns`,
+- Renderer: `src/renderer/components/tasks/`: the chat's side panel
+  (`chat-tasks-section.tsx`, a task opened in it `chat-task-panel.tsx`), the
+  sidebar item, and the sections of a task that both windows show ("A task has
+  two views" below).
+- The board's window: the app's page at `#tasks`, opened by
+  `src/main/desktopApp/boardWindow.ts`. Its code is in `tasks/board/`:
+  `tasks-board-app.tsx` (the window), `use-board-data.ts` (what it shows and
+  what changes it), `board-toolbar.tsx` (the header, with the menus of
+  `board-filters.tsx` and `board-view-menu.tsx`), `board-lanes.ts` (each
+  column's cards, their order, where a task may be moved), `board-columns.tsx`
+  and `board-card.tsx` (how they are drawn), `board-column-strip.tsx` (the row
+  of columns under the board), `board-panel.tsx` (a task opened) and
+  `board-settings.tsx`.
+- The board's projects: the project is chosen as a filter too, several at
+  once, none meaning every project (the User, 2026-12-19); the choice is kept
+  in `accordagents.tasks.boardProjects.v2`. Several projects show as one board
+  (`board/board-projects.ts`): their columns, types, priorities and list
+  fields are joined by name (A's columns B and C with D's C and E are B, C, E,
+  and C holds the tasks of both), each entry with its name for id (filters
+  kept for several projects mean the same whatever projects come and go); one
+  project's board is its own as before, ids included. The board reads each
+  project's list (`useBoardLists`), asks each for the filters in its own ids,
+  and leaves out the tasks of a project that has none of a filter's values. A
+  read that fails keeps a project's last list for the same ask; a project with
+  none is left out with a notice. A card names its project while several are
+  shown; a task opened, New task and Board settings work on one project's own
+  board (the last two ask which).
+- The board's filters (`board/board-filters-state.ts`,
+  `board/board-filters.tsx`) take several values of each field, none meaning
+  all: chat, type, priority, assignee (a split task's members count), column
+  (only the columns chosen are shown) and each list field. All are chosen in
+  the header's Filter menu; a row under the header holds only the filters in
+  force, a chip each with ×, and Reset takes all off (none in force, no row;
+  the User, 2026-12-24). They are kept per choice of projects (one project's
+  under its own name, as before) in this computer's `localStorage`
+  (`accordagents.tasks.boardFilters.v1`), and values gone from the board no
+  longer filter. The chat is not kept: it follows where the board was opened
+  (a chat's Open board shows that chat, the sidebar every chat; the User,
+  2026-12-03). The server applies them (`TaskListQuery` `chats`, `columns`,
   `types`, `priorities` by id, `assignees` with `TASK_NOT_ASSIGNED`,
   `fieldValues`; `src/hub/taskListFilters.ts`), so a closed column gives and
   counts (`doneTotals`) only what they let through; one chat also goes as
@@ -77,7 +112,7 @@ machines and members reach them through it; nothing keeps a copy.
   main session), the old assignee and the new member are its members
   (`members_json`, at most `TASK_MEMBERS_MAX`), each with its own part's
   column (the old one's part where the task stood, with its plan and its
-  own blocked reason, the new one's in the backlog). A member's `column` in `app_tasks_update` moves only its part; a
+  own cards or reason when blocked, the new one's in the backlog). A member's `column` in `app_tasks_update` moves only its part; a
   part going to the working column puts the task there too. The member gets
   the "This request is your part of task …" note (`delegatedTaskPartNote`,
   the request item's `taskPart`). A member's turn ending stopped or failed
@@ -89,8 +124,8 @@ machines and members reach them through it; nothing keeps a copy.
   archived or its assignee removed (`chatChanged`). Its assignee stays its
   chat's main session: the server refuses giving it to anyone else or
   unassigning it, and takes only the main session back as its assignee (a
-  task stored otherwise before; the User, 2026-12-03); the task view shows no
-  assignee picker for it. A member removed from the chat no longer
+  task stored otherwise before; the User, 2026-12-03); neither view of a task
+  shows an assignee picker for it. A member removed from the chat no longer
   works on a part (`removedMembersSql`, a history line: a part left in the
   work column would hold the task there). The list's `assignee` filter matches
   members too. The task's live state is its members' (`teamTaskLive`: a
@@ -168,9 +203,12 @@ machines and members reach them through it; nothing keeps a copy.
   better"). In progress means its assignee works on it right now. A task a
   delegation gives waits in the backlog; one given again (rework) stays where
   it stands. The assignee moves it: In progress as it starts (rework too), In
-  review when it hands the work back, Blocked while it waits for another
-  member or the main session, Paused when it switches to another of its
-  tasks, Done when nothing is left. Its task note (`delegatedTaskNote`), the
+  review when it hands the work back, Paused when it switches to another of
+  its tasks, Done when nothing is left. Blocked is only for an answer or a
+  step of the User's or the main session's, and it is reached with a card
+  (`app_tasks_block`, below), never as a plain move; work that waits for
+  another member or a check goes on in its column, and the card on the board
+  says whom it waits for (the User, 2026-12-26). Its task note (`delegatedTaskNote`), the
   members' instructions and `app_tasks_update` say so, for every CLI, here
   and on machines alike. A member of a split task does the same with its
   part (above).
@@ -187,9 +225,12 @@ machines and members reach them through it; nothing keeps a copy.
   session's, for members here and on machines alike, as their replies say
   "stopped by user"), else to the first blocked column ("Usage limit until …" in the
   CLI's words, "Timed out" for the turn's time limit, "Interrupted" for a
-  quit, a crash or a restart, "Did not start", "CLI error"). A board with
-  no column of that kind keeps the task where it is, the reason on its card
-  and in its history. Tasks in any other column are never moved, nor is a
+  quit, a crash or a restart, "Did not start", "CLI error"), with a card of
+  its own that says why and has one button, Continue ("A blocked task has a
+  card", below). A board with no column of that kind keeps the task where it
+  is, the reason on its card and in its history. A task still in the Backlog,
+  whose member's turn on its request failed before it took it up, is blocked
+  the same way. Tasks in any other column are never moved, nor is a
   split task by the turns of its assignee, which leads it (its members hold
   it; their parts move by their own turns). The server does it as it takes the
   message's change (`HubTasks.turnsEnded`), so members on the computer and on
@@ -217,13 +258,15 @@ machines and members reach them through it; nothing keeps a copy.
   (not the member whose change it was); a telling a server stop cut short is
   finished when the same change is sent again (`hub_task_move_tells` under
   the change's request).
-- **A member waiting for an answer is blocked** (the User, 2026-12-03: "the
-  member is blocked until it is answered", by the main session or by her;
+- **A member standing on a card of its turn is blocked** (the User,
+  2026-12-03: "the member is blocked until it is answered", by the main
+  session or by her; kept for permissions on 2026-12-26;
   `src/hub/taskWaits.ts`). As a sync says its turn on the task waits on a
-  card (a question, a permission), the server moves the task, or the
-  member's part, from the Working column to the first blocked column, with
+  permission, a plan or its CLI's own question, the server moves the task, or
+  the member's part, from the Working column to the first blocked column, with
   the note "Waits for answer" (a part keeps a `waits` flag in
-  `members_json`). Once a sync says the wait is over (the member works again,
+  `members_json`). That card is drawn in the open task too, answered there as
+  anywhere. Once a sync says the wait is over (the member works again,
   or its turn ended without a running state ever synced), it goes back to
   the Working column ("Answered: …", "No longer waits: …"). A task its member
   moved itself, or moved on from Blocked meanwhile, is left where it is. A
@@ -233,30 +276,73 @@ machines and members reach them through it; nothing keeps a copy.
   and followers are not called for a wait that ends soon. A task held so
   that is given to another member or to nobody, moved by the User to
   another chat, or split by the main session, is back in the Working column
-  (the old assignee's part with it, held again by its own wait); a member giving a reason on it makes the
-  block its own (`moved_by` the member, told as a move to Blocked to the main
-  session and the followers), and the app no longer brings it back.
+  (the old assignee's part with it, held again by its own wait).
   Such a task counts as at work (`taskAtWork`, `partAtWork`): Running and
   plans still show on it.
-- **A task in Blocked says why** (the User, 2026-12-03, of a card in
-  Blocked "with no hint why": "of course there must be a reason";
-  `src/hub/taskReasons.ts`). A member moving a task, or its own part of a
-  split one, to a blocked column gives `reason` with `app_tasks_update` (or
-  `app_tasks_create` in Blocked): one short line, at most
-  `TASK_BLOCKED_REASON_MAX_CHARS`; without one the move is refused. It is
-  kept as the task's `columnNote` (a part's `note`), shown on its card
-  ("Needs the AWS key · 2h"), in the side panel line ("Blocked · Waits for
-  @main · Needs the AWS key") and in its history ("Moved to Blocked: …");
-  members read it as `movedBecause` (`blockedBecause` on a part). Said again
-  in Blocked it replaces the reason; the next move clears it, and its
-  member working meanwhile does not (unlike the app's notes). A reason given
-  on a task the app moved to Blocked after a failed turn ("CLI error") makes
-  the block the member's (`moved_by` the member, no second notice: its
-  followers heard of the app's move); the split of a task its member blocked
-  gives that member's part the reason, and the task leaves Blocked once a
-  part goes back to work. A program from
-  before reasons sends its `historyNote`, taken as the reason. The User
-  moving a card herself needs none.
+- **A blocked task has a card** (the User, 2026-12-26: "a task is blocked and
+  there is no card at all" must not happen, and blocking is "an explicit tool
+  whose required parameter is the question"; `src/shared/taskCards.ts`,
+  `src/hub/taskCards.ts`). A member blocks its task, or its own part of a
+  split one, with `app_tasks_block`, naming at least one card: a `question`
+  (options, or her own words), a `proposal` (a few sentences, one question,
+  the recommended button first, one button always a no) or a `step` only the
+  User can do ("Done", "Not now"). Everything it needs is asked at once, each
+  thing its own card, and called again it adds cards or takes back ones no
+  longer needed (`withdraw`; the row says "No longer needed"). The main
+  session blocks its own tasks with it, and a member's: the answers then go
+  to that member. A move to a blocked column with `app_tasks_update`, or a
+  task made in one, is refused with the name of the tool; a program from
+  before the tool (a machine not updated yet) still gives a reason, kept as
+  the task's `columnNote`. The User moves a card there herself without a card
+  or a reason.
+  - **The server owns these cards**: each is a question card of the chat
+    (`ChatAppToolApproval` with `request.blocksTask`) and a short line on the
+    task (`cards_json`), written in one transaction (`changeTaskCards`), so
+    neither stands without the other, whoever is offline. What a stop between
+    two writes left undone is done at the server's next start (`reconcile`).
+  - **Where a card is seen**: in the task opened on the board, in the task in
+    the chat's side panel, above the main composer, and in the session of the
+    member that raised it (the main session's cards stand on the main
+    timeline only); on the phone, above the chat's composer. It is one card:
+    the first answer, from the User or the main session, closes it
+    everywhere and leaves a row with the question, the answer and who gave
+    it. "Open in chat" on the board goes where it was asked. The board's card
+    shows the question itself under "Waits for answer", how long it waits
+    and how many more there are.
+  - **Folding** (`chat-awaiting-fold.tsx`, `chat-card-folds.ts`): the first
+    card is open, the others are rows. A message of the User's in that chat
+    which answers nothing folds the cards that block a task; it closes the
+    others (a member's own questions, proposals without a task) as before.
+    The fold is worked out from the card's `afterMessageId` and the chat's
+    messages, so every device shows it; one she folds or opens by hand is
+    kept on that device. A folded card never opens by itself. The phone shows
+    every waiting card as a row, which opens as a sheet.
+  - **The main session hears of members' cards** at once, one line for those
+    raised together, and may answer any of them
+    (`app_chat_answer_approval`), one it raised for a member too; which ones
+    it answers is agreed in the chat, not in the code. The cards of its own
+    task are the User's: answered in words in the chat, it takes them back.
+  - **Each answer goes to the member at once** and starts it, or reaches the
+    turn it is in: a system message with the question, the answer, and which
+    of its questions still wait. It does the part the answer unblocks. While
+    a question of its waits, the task stays in Blocked and shows that the
+    member works; the member cannot move it out of there. With the last one
+    answered the task goes to the Working column once the member's turn on it
+    is seen (`started`), at once when one runs already; until then the task
+    says the answer is given and the member has not started.
+  - **After a failed turn** the server blocks the task with its own card
+    (`failed`): why it stopped, and Continue, which starts the member again
+    with the answers the failed turn had not finished with. It closes by
+    itself if the member goes on earlier. A Stop raises no card: the task is
+    Paused, and its open questions stay.
+  - **What closes a card without an answer**: its member takes it back, the
+    User moves the task out of Blocked, the task goes to another member, its
+    member leaves the chat, or the chat is archived (the task goes to the
+    Backlog).
+  - **Tasks blocked before cards**: once a computer or machine runs a program
+    with the tool, the main session of each of its chats (not archived) is
+    given that chat's blocked tasks without a card, once, to raise a card or
+    move the task (`askForCards`).
 - **Finished work nobody moved**: when a delegated request is answered and
   its task still stands in the work column, the main session's resume line
   names the task and asks it to move it (`ChatTasks.stillInWork`, read from
@@ -290,37 +376,52 @@ machines and members reach them through it; nothing keeps a copy.
   anyone else, or when the request is no longer running with a resume ahead
   (failed, stopped, or the app's own move after a stopped turn), wakes at
   once. The app's Blocked while its member waits for an answer
-  (`taskWaits`) wakes nobody here: the member's card does. The grace timer
+  (`taskWaits`) wakes nobody here: the member's card does; nor does a task
+  blocked with cards, of which the server tells the main session itself
+  ("A blocked task has a card", above). A failure's card wakes it as the move
+  does. The grace timer
   lives in memory: a restart interrupts the running request, whose resume
   then carries the line.
-- **Status words on a card**: Running · step (with "· 2 background tasks"
+- **Status words on a card** (its last line, `BoardTaskStatus`): "Running",
+  its step on a line of its own under it (and "2 background tasks" beside it
   when its CLI has background work beside the turn, Claude Code's words);
-  "Background · 2 tasks" in a neutral colour when only its CLI's background
+  "Background  2 tasks" in a neutral colour when only its CLI's background
   tasks run, no turn (the User, 2026-12-02: background work alone is not
-  Running; in any column its work belongs to); "Waits for answer" (yellow); "Waits for
-  @handle" when its turn on the task ended waiting on members it asked
-  (`ChatTaskWork.waitsFor`, from `sessionsTaskWaitsOn`); the app's reason
-  when the app moved it, or its member's blocked reason; the Paused column "Paused 6d"; the
-  others "Since …". A task left In progress with nobody at it says
-  "Since …", and the reminders above go out.
-  In the side panel (rows, the task view's assignee and members) the line
-  is always the column first, grey, then the assignee's session state in its
-  colour, then its detail: "In progress · Running · step", "In progress ·
-  2 background tasks", "Blocked · Waits for answer · 5m" (the User,
-  2026-12-03: purple is only for the word Running, and the column is always
-  second after the title). With no session state the detail is the app's
-  reason, else "since …". A split task's row says only "Column · N members";
-  its members' rows say their part's column, then their state. Board cards
-  keep the words above: a card already stands in its column. Neither a card
-  nor a side panel row counts comments: only the task's Comments heading
-  does, and a card's footer keeps its chat's name (the User, 2026-12-03,
-  as mockups v7 13 and 16).
+  Running; in any column its work belongs to); "Waits for answer" (yellow),
+  with how long, and under it the question that waits and how many more
+  there are; "Running" beside it while its member does the part an answer
+  unblocked;
+  "Waits for @handle" when its turn on the task ended waiting on members it
+  asked (`ChatTaskWork.waitsFor`, from `sessionsTaskWaitsOn`); "Chat archived"
+  or "Assignee removed"; the app's reason when the app moved it, or its
+  member's blocked reason. A card with none of these to say has no such line
+  (the User, 2026-12-24: little noise); the task opened on the board still
+  says it: the Paused column "Paused 6d", the others "Since …". So a task left
+  In progress with nobody at it says "Since …" only once opened, and the
+  reminders above go out.
+  In the desktop side panel task list (`ChatTasksSection`), the metadata line
+  renders optional type and red priority before the column (grey), then the
+  assignee's session state in its colour, then plan progress and detail
+  separated by spacing and commas (no middle dots): "Feature  In progress
+  Running  2/6  step", "In progress  2 background tasks", "Bug  Critical
+  Blocked  Waits for answer  2h" (the User, 2026-12-03: purple is only for the
+  word Running, and the column is always second after the title; optional type
+  and red priority labels precede it as rendered since commit 82255979). With no session state the detail is the app's reason, else
+  "since …". A split task's row shows optional type/priority, its column and
+  "N members"; its members' rows show their part's column, then their state.
+  In the open task detail view, member rows (`TaskMembers`) also separate
+  column and state with spacing (no middle dot) while keeping their existing
+  detail text; a board card has no middle dots either. Neither a card nor a
+  side panel row counts comments: only the open task does, at its Comments
+  heading or, on the board, its Comments tab (the User, 2026-12-03, as
+  mockups v7 13 and 16).
 - **Background stopped** (the User, 2026-12-02: lost background work is
   shown, nothing is woken): a task whose live state had background work
   (`backgroundLabels`, as the CLI described them) while its member now has
   none and no turn on it, and whose CLI did not say the work ended, reads
-  amber "Background stopped · 5m", sorted with the waits; the open task
-  lists what stopped. Its CLI's process going away with tasks live (a kill,
+  amber "Background stopped" with how long ago, sorted with the waits (on the
+  board, among the tasks of its priority); the open task lists what stopped.
+  Its CLI's process going away with tasks live (a kill,
   a crash, a quit; Claude Code's warm process `close`/`error`) marks the
   empty list `lost`, as a machine's full list does for work it no longer
   has; a normal end clears the state first. After a start the server's
@@ -331,35 +432,131 @@ machines and members reach them through it; nothing keeps a copy.
   or the task moves (the server clears it with the move). Background work
   belongs to the task whose turn started it (`messageId` of its reply), or
   to every open task of its member when no task's turn did.
-- **The board looks as mockup v5** (`design/tasks-board/v5`, 03 to 07): seven
-  214 px columns on one screen (narrowed to 150 px before it scrolls; a task
-  open in the drawer keeps their width), chips of 18 px (the type outlined,
-  the priority, the fields marked "on cards"), a closed column as one line a
-  task. Styles under `styles/views/tasks` sit in the components layer: a kit
-  control (an input, a select) is restyled with utility classes, not there,
-  and an unlayered rule of the chat (the side panel header's `h2`) wins over
-  them, so the task panel's crumb is a `span`. A field named "Story points"
+- **The board's window** (the User, 2026-12-24: a modern board in the manner
+  of Linear, what matters in a task read at a glance, little noise). Its
+  header starts at the left edge with the title, then the projects, Filter and
+  View; at its end stand Search, how many of the tasks shown wait for her ("2
+  waiting for you", a click opens the next one), Board settings and New task.
+  On macOS it leaves room for the window's own buttons; in full screen, where
+  macOS hides them, it starts at the window's left edge. A column's width
+  follows the window, not the room left beside an open task, so opening one
+  does not wrap the cards anew; the open task's card is kept in sight (the
+  User, 2026-12-05). While the columns do not all fit, a row under the board
+  names them all with their counts, marks those in sight, goes to the one
+  clicked and takes a card dropped on it. Purple says only that an agent
+  works, so the board's main buttons are black, or white in the dark theme.
+- **A card says the same things in the same places** (`board/board-card.tsx`;
+  the User, 2026-12-24). First its priority's mark, its project while several
+  are shown (the name alone, no letter badge before it) and, at the end, its
+  assignee by name, with its CLI's mark and, for a split task, how many
+  members it has. Then the title. Then its type and the fields marked "on
+  cards", against its plan's and its checklist's counts. Last, how its agent
+  is doing (Status words, above). A closed card shows the day it was closed
+  and no counts; one that waits for her has a yellow edge.
+- **View is how she looks at the board, Board settings are the board itself.**
+  View (`board/board-view.ts`; the User, 2026-12-24) holds on this computer
+  only and applies at once: the order of the cards, their density (Standard or
+  Compact), whether empty columns show (empty: no task there that the filters
+  and the search let through), and what cards show: project,
+  priority, type, chat (off at first, as it is in the task), plan, checklist
+  and each field marked "on cards". Reset is there while it differs from the
+  usual view. Board settings change the board for everyone, agents included,
+  as `app_tasks_board` does: Columns (each kind says in its list what it
+  means), Types, and Fields with the built-in Priority. Their entries are
+  renamed in place and moved by their handle (dragged, or with the arrow keys
+  on it), and one Save sends all three, a field typed in the last row and not
+  yet added too. A list's values are written with commas between them, one
+  that has a comma of its own in quotes ("Austin, TX").
+- **The order in a column is by priority** unless View says otherwise (the
+  User, 2026-12-24; `boardLanes`): as the board lists its priorities, a task
+  with none last. Of one priority, first what waits for her or whose
+  background work stopped, then what runs, then what has only background
+  tasks, then the latest to come to the column; so a new title or a comment
+  moves no card. View also offers Agent activity (as the chat's side panel
+  lists its tasks) and Last updated. A done column always has the newest
+  first, whatever View says, and lists `TASK_DONE_SHOWN` of them until Show
+  more. Cards are not put in order by hand.
+- **A card is dragged to another column** (the User, 2026-12-24;
+  `board/use-card-drag.ts`), or onto that column's name in the row under the
+  board, without scrolling there; between columns and at the board's edge it
+  goes to the nearest one. With View's Empty columns off, that row comes up
+  while a card is held and names the columns left off too, so a card can go
+  there while the columns shown stay in place; held at an end of the row, a
+  card scrolls it. It is the same change as picking the column
+  in the open task: her own move, with a history line, and Blocked asks her
+  for no reason. Two things refuse it (`boardMove`), said while the card is
+  held over the column and again when it is dropped: a done column while its
+  checklist has open items ("Cannot move to Done: 2 checklist items are
+  open"), and, with several
+  projects shown, a column its project does not have. Otherwise the card
+  stands in its new column at once; if the server refuses the move, it goes
+  back and the server's reason is shown. Esc puts a held card back, a drop on
+  its own column changes nothing, and a finger scrolls the board instead of
+  dragging.
+- **The board's keys** (the User, 2026-12-24; `board/use-board-shortcuts.ts`):
+  N is New task, / Search, F Filter; the arrows go from card to card, along a
+  column or to the next one that has cards; Enter opens the card in focus; Esc
+  closes the open task and returns to its card, or, with none open, clears the
+  search. A task with text in it that is not saved (a description, a comment,
+  an answer) stays open: Esc, another card or the list of projects goes back
+  to that text, opening its tab, and says so; only its Close button lets the
+  text go.
+  They work while the focus is on the board and not in a field, a menu or a
+  dialog, which keep their own keys, and on a Russian keyboard layout too. N, /
+  and F come before a closed picker in focus, which would take the letter for a
+  value. The row of columns under the board, while it shows, has a list of them.
+- **What the board remembers on this computer** (`localStorage`, never the
+  server): the projects chosen, the filters of each choice of projects (both
+  under "Where things are"), View (`accordagents.tasks.boardView.v1`) and the
+  width of the open task's panel (`accordagents.tasks.boardPanelWidth.v1`; the
+  User, 2026-12-24). It does not remember the chat filter, which follows where
+  the board was opened (the User, 2026-12-03), nor the words searched.
+- **A task has two views, made of the same sections** (the User, 2026-12-24).
+  The chat's side panel shows it with `task-view.tsx`: a narrow column beside
+  the chat, everything one under another. The board's window shows it with
+  `board/board-panel.tsx`, beside the columns, its edge dragged to make it
+  wider or narrower (a double click puts the first width back): on top its
+  chat's name, which opens the chat in the main window, and the previous and
+  next task of the board; then the title, changed with a click, the column,
+  priority and type, and one box for who does it; the rest in tabs, so that
+  comments and history do not bury the task: Overview (members or plan,
+  description, checklist, links), Properties (its project, every field, who
+  follows it), Comments and History. That box (`board/board-task-agent.tsx`)
+  has the assignee, picked there among its chat's members, its state and why,
+  and what it waits for her answer on; a task without a chat, or whose chat is
+  in the archive, has Start in it; while that chat is made, Start stays
+  pressed for its task, whatever is opened meanwhile. Both views take their sections from the
+  same files (`task-checklist.tsx`, `task-members.tsx`, `task-sections.tsx`,
+  `task-fields.tsx`, `task-comments.tsx`, `task-wait-cards.tsx`), so a change
+  to a section shows in both, and a new one has to be put into each.
+- **How a value, a link and a step are said**: a field named "Story points"
   (or "Points") shows its number with its unit on cards, "1 pt", "8 pts"
   (`taskFieldChipText`). A link says where it points after its label
-  (`taskLinkPlace`): a GitHub repository and branch, the repository of a
-  pull request or issue, "Jira", "Linear", a Sentry issue's id, else its host
-  and path. A task not started yet shows its assignee under Start. The side
-  panel takes a running task's step from the server when its window has not
-  seen the step yet (opened while it ran), as the board does.
+  (`taskLinkPlace`): a GitHub repository and branch, the repository of a pull
+  request or issue, "Jira", "Linear", a Sentry issue's id, else its host and
+  path. The side panel takes a running task's step from the server when its
+  window has not seen the step yet (opened while it ran), as the board does.
+- **Styles** under `styles/views/tasks` sit in the components layer: a kit
+  control (an input, a select) is restyled with utility classes, not there,
+  and an unlayered rule of the chat (the side panel header's `h2`) wins over
+  them, so the task panel's crumb is a `span`.
 - **What waits for her is one amber box** (mockup v5, 02; the User,
-  2026-12-02): `TaskWaitCards`, the same in the side panel and the board's
-  drawer, answered through the chat's own calls. No card frame or title in
-  it: a CLI's question says its words once (a chip over each only when it
-  asks several), its options as a compact list (radios, checkboxes where it
-  takes several), "Write your own answer" and a note once picked, then
-  Submit (primary once something is picked), Cancel and an outlined Open in
-  chat in one row. A member's choice is drawn the same way; a question its
-  turn left says so in one grey line under the header; several cards stack
-  with a hairline. A permission, a plan or a script shows the chat's own
-  card without its frame. Under the box: Assignee, Members, Plan,
-  Description (stored as `notes`; the User, 2026-12-03), Links,
-  Subscribed, Comments, History. The side panel leaves out fields with no
-  value, as the mockup does; the board's drawer shows them, to fill.
+  2026-12-02): `TaskWaitCards`, the same in the side panel and in the board's
+  panel (there inside the box of who does the task, which turns amber),
+  answered through the chat's own calls. No card frame or title in it: a CLI's
+  question says its words once (a chip over each only when it asks several),
+  its options as a compact list (radios, checkboxes where it takes several),
+  "Write your own answer" and a note once picked, then Submit (primary once
+  something is picked), Cancel and an outlined Open in chat in one row. A
+  member's choice is drawn the same way; a question its turn left says so in
+  one grey line under the header; several cards stack with a hairline. A
+  permission, a plan or a script shows the chat's own card without its frame.
+  The board reads the question from the chat's latest messages; when it is
+  further back, or the chat cannot be read, the box says so with Open in chat.
+  In the side panel, under the box: Assignee, Checklist, Members, Plan,
+  Description (stored as `notes`; the User, 2026-12-03), Links, Subscribed,
+  Comments, History. The side panel leaves out fields with no value, as the
+  mockup does; the board's Properties tab shows them, to fill.
 - **Which task a member's work belongs to** (`ChatTaskWork`): a turn belongs to
   the tasks of the requests it answers (its trigger, requests combined into it,
   the batch a resumed turn carries, a member's own question followed to the
@@ -470,7 +667,8 @@ machines and members reach them through it; nothing keeps a copy.
   column's tasks go to one of its kind or the Backlog. A column given the
   done kind in the board's settings is not a move: its tasks stay in it as
   they are. The column
-  list shows Done held with "N checklist items are open"; the plan never
+  list shows Done held with "N checklist items are open", and a card dragged
+  to a done column is refused in the same words; the plan never
   holds anything. Limits: `TASK_CHECKLIST_MAX` items of
   `TASK_CHECKLIST_ITEM_MAX_CHARS`; lists and the `changes` feed carry only
   the count (`checklistProgress`, counted in SQL), a read the items. A server

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AwsWorkerOperationSnapshot, AwsWorkerSpec, AwsWorkerSpecResolution, CloudRunsSettings } from "../../../shared/types";
+import type { MachineFirstChoice } from "../../../shared/machineSharing";
 import { cleanError } from "./aws-shared";
 import { useAwsAutoStop } from "./aws-worker-auto-stop";
 import { isAwsTransition, useAwsWorkerStatus } from "./use-aws-worker-status";
@@ -87,6 +88,8 @@ export function useAwsWorkerControl(settings: CloudRunsSettings, onDeleted: () =
   const configured = Boolean(status?.configured);
   const baseSpec: AwsWorkerSpec = actual ?? { instanceType: settings.awsInstanceType, rootVolumeSizeGb: settings.awsRootVolumeSizeGb };
   const mismatch = currentOperation?.phase === "needs-decision" ? currentOperation.specMismatch : undefined;
+  /** The first setup waits for the choice of what the machine gets. */
+  const machineChoice = currentOperation?.phase === "needs-decision" ? currentOperation.machineChoice : undefined;
   // A size decision answers the attempt that raised it: "keep" during Start
   // continues the start, "keep" during an explicit resize changes nothing.
   const decisionIntent: AwsAttemptIntent = currentOperation?.intent === "resize" ? "resize" : "setup";
@@ -96,7 +99,8 @@ export function useAwsWorkerControl(settings: CloudRunsSettings, onDeleted: () =
   const start = async (
     resolution?: AwsWorkerSpecResolution,
     spec: AwsWorkerSpec = baseSpec,
-    intent: AwsAttemptIntent = "setup"
+    intent: AwsAttemptIntent = "setup",
+    choice?: MachineFirstChoice
   ): Promise<boolean> => {
     if (!begin(intent)) return false;
     const continuation = operation && (operation.phase === "error" || operation.phase === "needs-decision") && (operation.intent ?? "setup") === intent
@@ -115,7 +119,8 @@ export function useAwsWorkerControl(settings: CloudRunsSettings, onDeleted: () =
         resolution,
         expectedInstanceId: mismatch?.instanceId ?? (intent === "resize" ? actual?.instanceId : undefined),
         expectedDesiredSpec: resolution ? spec : undefined,
-        expectedActualSpec: intent === "resize" && actual && !mismatch ? actual : undefined
+        expectedActualSpec: intent === "resize" && actual && !mismatch ? actual : undefined,
+        ...(choice ? { machineChoice: choice } : {})
       });
       if (!mounted.current) return false;
       monitor.accept(result.status);
@@ -209,7 +214,7 @@ export function useAwsWorkerControl(settings: CloudRunsSettings, onDeleted: () =
 
   return {
     monitor, status, actual, configured, baseSpec, region, setRegion, command, commandError, blob, setBlob,
-    currentOperation, action, busy, locked, feedback, startedAt, mismatch, decisionIntent, showProgress,
+    currentOperation, action, busy, locked, feedback, startedAt, mismatch, machineChoice, decisionIntent, showProgress,
     isRunning, stoppedLike, statusUnavailable, canStart, authorizationFailure, attemptFailed,
     autoStopControl, autoStopError, start, growDisk, changeType, stop, remove, loadCommand,
     instanceRegion: status?.handle?.region ?? actual?.region ?? region

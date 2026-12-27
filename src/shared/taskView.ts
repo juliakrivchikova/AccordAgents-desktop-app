@@ -1,4 +1,5 @@
 import { sessionsCompactDuration } from "./mainSessionView";
+import { openTaskCards, taskWaitsLine } from "./taskCards";
 import type { TaskBoard, TaskField, TaskFieldValue, TaskLive, TaskMember, TaskSummary } from "./tasks";
 
 /**
@@ -21,6 +22,10 @@ export interface TaskStatusView {
   state?: string;
   /** What follows it, grey: how long, since when, or what the agent does now. */
   detail?: string;
+  /** On the board, waiting for an answer: the question, and how many more. */
+  question?: string;
+  /** Waiting for answers, its assignee does what the ones given unblocked. */
+  working?: true;
 }
 
 /** The side panel lists a chat's tasks: each line says the task's column
@@ -122,7 +127,7 @@ export function taskBackgroundLabel(count: number): string {
 /** A task's status line. `live` is how its assignee is doing (the chat as
  *  this window has it when the chat is open, else as the server has it). */
 export function taskStatus(
-  task: Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column" | "columnNote">>,
+  task: Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column" | "columnNote" | "cards">>,
   live: TaskLive | undefined,
   nowMs: number,
   place: TaskStatusPlace
@@ -130,6 +135,8 @@ export function taskStatus(
   const kind = task.labels.columnKind;
   const column = task.labels.column ?? "";
   if (kind === "done") return { tone: "quiet", label: column, detail: taskDayLabel(task.columnAt, nowMs) };
+  const cards = cardsStatus(task, live, nowMs);
+  if (cards) return place === "board" ? cards : inPanel(column, cards);
   const session = task.assignee ? sessionState(live, nowMs, task.progress?.current, "Assignee removed") : undefined;
   if (place === "panel") {
     // Blocked: why, as its member said, under a state with no detail of its own ("Waits for @main").
@@ -148,8 +155,9 @@ export function taskStatus(
   }
   if (session) return { tone: session.tone, label: session.label, ...withDetail(session.detail) };
   if (kind === "backlog") return { tone: "quiet", label: "Not started" };
-  if (!task.assignee) return { tone: "quiet", label: "No assignee" };
+  // Also why it has no assignee ("Chat archived").
   if (task.columnNote) return { tone: "quiet", label: task.columnNote, ...withDetail(elapsed(task.columnAt, nowMs)) };
+  if (!task.assignee) return { tone: "quiet", label: "No assignee" };
   // Paused: how long it has waited there (mockup v5, "Paused 6d").
   if (kind === "paused") {
     const paused = elapsed(task.columnAt, nowMs);
@@ -157,6 +165,20 @@ export function taskStatus(
   }
   const since = sinceLabel(task.columnAt, nowMs);
   return { tone: "quiet", label: since ? since[0].toUpperCase() + since.slice(1) : column };
+}
+
+/** A task held by cards (taskCards): what it waits on her for, whatever its
+ *  assignee does meanwhile; once all are answered, that the assignee has not
+ *  gone on with it yet. */
+function cardsStatus(task: Partial<Pick<TaskSummary, "cards">>, live: TaskLive | undefined, nowMs: number): TaskStatusView | undefined {
+  if (!task.cards?.length || live?.state === "archived" || live?.state === "removed") return undefined;
+  const open = openTaskCards(task);
+  if (!open.length) return live?.state === "running" ? undefined : { tone: "quiet", label: "Answered", detail: "not taken yet" };
+  return { tone: "wait", label: "Waits for answer", ...withDetail(elapsed(open[0]!.askedAt, nowMs)), question: taskWaitsLine(open), ...(live?.state === "running" ? { working: true } : {}) };
+}
+
+function inPanel(column: string, { tone, label, detail, working }: TaskStatusView): TaskStatusView {
+  return { tone, label: column, state: label, ...withDetail([detail, working && "Running"].filter(Boolean).join(" · ")) };
 }
 
 /** What an assignee's (or a member's) session does on a task, from its live
@@ -187,9 +209,12 @@ function sessionState(live: TaskLive | undefined, nowMs: number, current: string
  * waiting colour (the User, 2026-12-03: "if something is blocked or waits,
  * we have a special colour for that").
  */
-export function taskMemberStatus(member: Pick<TaskMember, "columnName" | "columnKind" | "progress" | "columnNote">, live: TaskLive | undefined, nowMs: number): TaskStatusView {
+export function taskMemberStatus(member: Pick<TaskMember, "columnName" | "columnKind" | "progress" | "columnNote"> & Partial<Pick<TaskMember, "participantId">>, live: TaskLive | undefined, nowMs: number,
+  taskCards?: TaskSummary["cards"]): TaskStatusView {
   const column = member.columnName ?? "";
   if (member.columnKind === "done") return { tone: "quiet", label: column || "Done" };
+  const cards = cardsStatus({ cards: taskCards?.filter((card) => card.toId === member.participantId) }, live, nowMs);
+  if (cards) return inPanel(column, cards);
   const session = sessionState(live, nowMs, member.progress?.current, "Removed from the chat", "wait");
   // A blocked part says why, as its member said (taskReasons).
   const reason = member.columnKind === "blocked" ? member.columnNote : undefined;
@@ -208,7 +233,7 @@ function withDetail(detail: string | undefined): { detail?: string } {
 }
 
 /** What needs her first: a wait for her answer, background work that stopped. */
-const TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, stopped: 0, run: 1, background: 2, quiet: 3 };
+export const TASK_TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, stopped: 0, run: 1, background: 2, quiet: 3 };
 
 /** A chat's tasks as its side panel lists them: the open ones (waiting for
  *  her first, then those at work, then by the board's column order, the
@@ -221,7 +246,7 @@ export function chatTaskGroups<T extends Pick<TaskSummary, "id" | "column" | "up
   const place = new Map(board.columns.map((column, index) => [column.id, index]));
   const open = tasks.filter((task) => task.labels.columnKind !== "done");
   const closed = tasks.filter((task) => task.labels.columnKind === "done");
-  const tones = new Map(open.map((task) => [task.id, TONE_ORDER[tone(task)]]));
+  const tones = new Map(open.map((task) => [task.id, TASK_TONE_ORDER[tone(task)]]));
   open.sort((left, right) =>
     (tones.get(left.id) ?? 3) - (tones.get(right.id) ?? 3)
     || (place.get(left.column) ?? 99) - (place.get(right.column) ?? 99)

@@ -13,10 +13,9 @@
  * it, so nothing here may import Node modules.
  */
 
+import type { AlertSettingsCopy } from "./serverMove";
+
 export const HUB_ALERTS_PATH = "/v3/alerts";
-/** Twilio posts the key pressed on a call here (no device signature: the
- *  request is signed by Twilio with the account's auth token instead). */
-export const HUB_ALERTS_TWILIO_PATH = "/v1/alerts/twilio";
 
 /** The writer the server's own messages carry (HUB_SERVER_WRITER on the
  *  server): only such a message shows as an alert's card. */
@@ -78,8 +77,8 @@ export interface UrgentAlertView {
   ackSource?: UrgentAlertAckSource;
   /** Whether a call would follow (a phone is connected). */
   phone: boolean;
-  /** "keypad": 1 confirms on the call; "answer": answering it does (no
-   *  server Twilio can reach, so it cannot tell which key was pressed). */
+  /** "keypad": 1 confirms on the call. "answer": answering it did, on alerts
+   *  from before servers heard every key (2026-12-26). */
   callMode: "keypad" | "answer";
   /** Closed in the app: the card folds away on every device. */
   closedAt?: string;
@@ -91,7 +90,7 @@ export interface UrgentAlertView {
 
 /** What a device says when its server answers alerts with "no such route":
  *  a server older than urgent alerts (it has them once it updates). */
-export const URGENT_ALERT_SERVER_TOO_OLD = "Your server is older than this app and has no urgent alerts yet; it will once it updates.";
+export const URGENT_ALERT_SERVER_TOO_OLD = "The server is older than this app and has no urgent alerts yet; it will once it updates.";
 
 /** The id of a card the computer put up itself (state "unsent"); a server's
  *  alert ids are UUIDs. */
@@ -133,15 +132,14 @@ export interface UrgentAlertSettingsView {
     lastTest?: UrgentAlertPhoneTest;
   };
   waitMinutes: number;
-  callMode: "keypad" | "answer";
   /** The server inside the app (no own server): alerts go out only while
    *  this computer is awake. */
   embedded?: boolean;
 }
 
-/** A test call and how it went. "pressed": 1 on the call; "answered": picked
- *  up where no key can be heard (answering is Got it there); "not-pressed":
- *  picked up, but 1 never came. */
+/** A test call and how it went. "pressed": 1 on the call; "not-pressed":
+ *  picked up, but 1 never came; "answered": a test kept from before servers
+ *  heard every key, when answering was enough. */
 export interface UrgentAlertPhoneTest {
   state: "calling" | "pressed" | "answered" | "not-pressed" | "no-answer" | "busy" | "failed";
   at: string;
@@ -160,11 +158,9 @@ export function urgentAlertPhoneTestDone(test: Pick<UrgentAlertPhoneTest, "state
  *  nobody waits for it any more (a server that stopped mid-call never says). */
 export const URGENT_ALERT_TEST_STALE_MS = 5 * 60_000;
 
-/** A test call proved calls reach her the way they work now: where 1 ends a
- *  call, only 1 pressed on the test proves it (an answer made before her
- *  server could hear keys does not). */
-export function urgentAlertPhoneTestPassed(test: Pick<UrgentAlertPhoneTest, "state"> | undefined, callMode: "keypad" | "answer"): boolean {
-  return test?.state === "pressed" || (callMode === "answer" && test?.state === "answered");
+/** A test call proved calls reach her and 1 on them is heard. */
+export function urgentAlertPhoneTestPassed(test: Pick<UrgentAlertPhoneTest, "state"> | undefined): boolean {
+  return test?.state === "pressed";
 }
 
 /** What phone.call-from answers: the number alert calls come from (E.164),
@@ -181,17 +177,12 @@ export interface UrgentAlertPhoneCheck {
   verified?: string[];
   /** The keys checked were the saved ones (none were pasted). */
   saved?: boolean;
-  /** How calls end on her server now: 1 pressed, or answering. */
-  callMode?: "keypad" | "answer";
 }
 
-/** A test call as the connect dialog follows it: its result, and how calls
- *  end on her server now (1 pressed, or answering), which is what the page
- *  judges the saved test by. */
+/** A test call as the connect dialog follows it. */
 export interface UrgentAlertPhoneTry {
   testId: string;
   test: UrgentAlertPhoneTest;
-  callMode?: "keypad" | "answer";
 }
 
 // --- requests ----------------------------------------------------------------
@@ -221,12 +212,13 @@ export type HubAlertRequest =
   | { action: "phone.test" }
   | { action: "phone.disconnect" }
   | { action: "wait"; minutes: number }
-  /** Where Twilio reaches this server (the computer says what it links to;
-   *  absent for the server inside the app). */
-  | { action: "public-url"; url?: string };
+  /** The computer's copy of the settings, and that copy put on a server it
+   *  moves to: what that server has none of (shared/serverMove.ts). */
+  | { action: "settings-copy" }
+  | { action: "settings-carry"; copy: AlertSettingsCopy };
 
 /** What the User's computer asks (never a member's raise). */
-export type UrgentAlertUserRequest = Exclude<HubAlertRequest, { action: "raise" } | { action: "public-url" }>;
+export type UrgentAlertUserRequest = Exclude<HubAlertRequest, { action: "raise" } | { action: "settings-copy" } | { action: "settings-carry" }>;
 
 export const URGENT_ALERT_USER_ACTIONS: ReadonlySet<string> = new Set([
   "close", "settings", "telegram.connect", "telegram.disconnect", "telegram.test",
@@ -270,7 +262,7 @@ export function maskedPhoneNumber(number: string): string {
 export function urgentAlertClock(iso: string | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 /** "4:12" until a moment `ms` from now. */
@@ -329,26 +321,26 @@ export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now
   switch (alert.state) {
     case "not_set_up":
       return { tone: "off", icon: "off", lead: "Not sent outside the app",
-        detail: `Alerts aren't set up, so ${requester} could reach you only here.`, action: "set-up" };
+        detail: `Alerts aren't set up, so the alert from ${requester} shows only here.`, action: "set-up" };
     case "failed":
       return { tone: "off", icon: "failed", lead: "Not sent outside the app",
         detail: `Telegram didn't take it${alert.telegram?.error ? ` (${alert.telegram.error})` : ""} and no phone is connected.`, action: "set-up" };
     case "unsent": {
       const why = alert.unsent?.reason === "refused"
-        ? `Your server didn't take it${alert.unsent.message ? ` (${alert.unsent.message.trim().replace(/[.\s]+$/, "")})` : ""}`
+        ? `The server didn't take it${alert.unsent.message ? ` (${alert.unsent.message.trim().replace(/[.\s]+$/, "")})` : ""}`
         : alert.unsent?.reason === "outdated"
-          ? "Your server is older than this app and takes no alerts until it updates"
-          : "Your server couldn't be reached";
+          ? "The server is older than this app and takes no alerts until it updates"
+          : "The server couldn't be reached";
       return { tone: "off", icon: "off", lead: "Not sent outside the app",
-        detail: `${why}, so ${requester} could reach you only here.${alert.unsent?.retrying
-          ? " It goes out once your server takes it, unless you press Got it." : ""}`, action: "got-it" };
+        detail: `${why}, so the alert from ${requester} shows only here.${alert.unsent?.retrying
+          ? " It goes out once the server takes it, unless Got it is pressed." : ""}`, action: "got-it" };
     }
     case "acknowledged": {
       const at = urgentAlertClock(alert.ackedAt);
-      const by = alert.ackSource === "telegram" ? "you pressed it in Telegram"
-        : alert.ackSource === "app" ? "you pressed it in the app"
-        : alert.callMode === "keypad" ? `you pressed 1 on call ${Math.max(calls.length, 1)}`
-        : `you answered call ${Math.max(calls.length, 1)}`;
+      const by = alert.ackSource === "telegram" ? "pressed in Telegram"
+        : alert.ackSource === "app" ? "pressed in the app"
+        : alert.callMode === "keypad" ? `1 pressed on call ${Math.max(calls.length, 1)}`
+        : `call ${Math.max(calls.length, 1)} answered`;
       // The call she answered is the Got it itself, not history.
       const before = alert.ackSource === "call" ? calls.slice(0, -1) : calls;
       const history = [...historyParts(alert, before)];
@@ -359,7 +351,7 @@ export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now
     case "unanswered": {
       // A call Twilio refused or reported failed never got through.
       const through = calls.filter((call) => !call.error && call.status !== "failed").length;
-      const lead = through === 0 ? "Couldn't call you, no more calls"
+      const lead = through === 0 ? "The calls didn't go through, no more calls"
         : `Nobody answered ${through === 1 ? "the call" : `${through} calls`}, no more calls`;
       return { tone: "bad", icon: "missed", lead, detail: joined(historyParts(alert, calls)), action: "got-it" };
     }
@@ -376,7 +368,7 @@ export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now
   if (!ringing && Number.isFinite(due) && due > now) {
     const countdown = { to: alert.callAt as string, text: urgentAlertCountdown(due - now) };
     if (calls.length === 0) {
-      return { tone: "now", icon: "clock", lead: "Calling you in ", countdown,
+      return { tone: "now", icon: "clock", lead: "Calling in ", countdown,
         detail: telegramSent ? "Sent to Telegram. Got it here or there stops the call."
           : alert.telegram?.error ? "Telegram didn't take it. Got it here stops the call."
           : "Got it here stops the call.", action: "got-it" };
@@ -386,7 +378,7 @@ export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now
   }
   const press = alert.callMode === "keypad" ? "Answer and press 1, or press Got it here." : "Answer it, or press Got it here.";
   if (ringing) {
-    return { tone: "now", icon: "ringing", lead: `Calling you now (call ${Math.min(ringing.attempt, URGENT_ALERT_CALL_ATTEMPTS)} of ${URGENT_ALERT_CALL_ATTEMPTS})`,
+    return { tone: "now", icon: "ringing", lead: `Calling now (call ${Math.min(ringing.attempt, URGENT_ALERT_CALL_ATTEMPTS)} of ${URGENT_ALERT_CALL_ATTEMPTS})`,
       detail: press, action: "got-it" };
   }
   if (alert.phone) {

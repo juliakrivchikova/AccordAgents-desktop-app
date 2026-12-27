@@ -41,6 +41,7 @@ test("restoring an enrollment commits the sealed route before reconnect, survive
   try {
     const record = { id: "machine", name: "Cloud run", deviceId: "", pairingKey: requested.rendezvousId, createdAt: requested.createdAt };
     await settings.saveMachine(record, requested);
+    await settings.saveMachineProjects(record.id, { "/Users/lena/app": "/home/ubuntu/app" });
     await link.connectMachine(record);
     const restore = link.restoreEnrollment(record.id, JSON.stringify(requested), JSON.stringify(installed), "original-home");
     assert.equal(link.restoreEnrollment(record.id, JSON.stringify(requested), JSON.stringify(installed), "original-home"), restore);
@@ -50,6 +51,7 @@ test("restoring an enrollment commits the sealed route before reconnect, survive
     clients[0].emit("peer", { type: "peer-connected", peer: { role: "machine", deviceId: "late-old-peer" } });
     assert.equal(link.isMachineConnected(record.id), false, "retired client events cannot resurrect the previous link");
     assert.equal((await make().listMachines())[0].pairingKey, "installed");
+    assert.deepEqual(await make().listMachineProjects(), { "original-home": { "/Users/lena/app": "/home/ubuntu/app" } }, "its project copies go with its id");
     await settings.restoreMachineEnrollment(record.id, requested, installed, "original-home"); // redelivery
     const before = await readFile(path.join(dir, "settings.json"), "utf8");
     assert.ok(!before.includes(installed.relaySealKeyBase64));

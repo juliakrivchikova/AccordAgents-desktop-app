@@ -15,11 +15,12 @@ test("a damaged install-state file reads as an unknown version, never as none", 
 test("install walks the visible phases and ends connected", async () => {
   const h = harness();
   const phases: string[] = [];
-  const result = await h.service.install(
+  const result = await h.service.upgrade(
     { machineId: "m1", operationId: "op1", target: TARGET },
     (snapshot) => phases.push(snapshot.phase)
   );
-  assert.deepEqual(phases, ["preflight", "bundle", "transfer", "dependencies", "enroll", "drain", "activate", "service", "starting", "verify", "ready"]);
+  // The second "service" step installs the watchdog (2.9).
+  assert.deepEqual(phases, ["preflight", "bundle", "transfer", "dependencies", "enroll", "drain", "activate", "service", "service", "starting", "verify", "ready"]);
   assert.equal(result.snapshot.phase, "ready");
   assert.equal(result.record.installedVersion, "1.4.0");
   assert.equal(h.uploads.length, 1);
@@ -30,7 +31,7 @@ test("install walks the visible phases and ends connected", async () => {
 
 test("even a first install proves nothing is running before it switches version", async () => {
   const h = harness();
-  await h.service.install({ machineId: "m1", operationId: "op1", target: TARGET });
+  await h.service.upgrade({ machineId: "m1", operationId: "op1", target: TARGET });
   const drainIndex = h.calls.findIndex((call) => call.script.includes("printf 'drained="));
   const activateIndex = h.calls.findIndex((call) => call.script.includes("mv -Tf"));
   assert.ok(drainIndex >= 0, "the drain must run even when the probe found nothing running");
@@ -57,7 +58,7 @@ test("a machine that connects but still runs the old release is not reported rea
 
 test("a machine that cannot compile node-pty fails with a message that says so", async () => {
   const h = harness({ dependenciesFail: "gyp ERR! build error" });
-  const result = await h.service.install({ machineId: "m1", operationId: "op10", target: TARGET });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op10", target: TARGET });
   assert.equal(result.snapshot.phase, "error");
   assert.match(result.snapshot.error ?? "", /build tools \(python3, make, a C\+\+ compiler\)/);
   assert.match(result.snapshot.error ?? "", /gyp ERR/);
@@ -67,7 +68,7 @@ test("a machine that cannot compile node-pty fails with a message that says so",
 
 test("an update that runs out of disk says the disk is full, not that build tools are missing", async () => {
   const h = harness({ dependenciesFail: "npm ERR! code ENOSPC\nnpm ERR! nospc ENOSPC: no space left on device, write" });
-  const result = await h.service.install({ machineId: "m1", operationId: "op-disk", target: TARGET });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op-disk", target: TARGET });
   assert.equal(result.snapshot.phase, "error");
   assert.equal(result.snapshot.error, MACHINE_DISK_FULL_MESSAGE);
   assert.doesNotMatch(result.snapshot.error ?? "", /build tools/);
@@ -89,41 +90,6 @@ test("running out of file watchers is not a full disk", () => {
   assert.equal(isDiskSpaceFailure(watchers), false);
   assert.equal(isDiskSpaceFailure(new Error("ENOSPC: no space left on device, write")), true);
   assert.equal(isDiskSpaceFailure(new Error("npm ERR! code ENOSPC")), true);
-});
-
-test("the chosen provider must be installed and signed in on the machine itself", async () => {
-  const h = harness({ doctor: { ok: false, message: "Codex is not signed in on the machine.", checks: [] } });
-  const seen: Array<{ authUrl?: string; authCode?: string }> = [];
-  const result = await h.service.install(
-    { machineId: "m1", operationId: "op-auth", target: TARGET, requiredProvider: "codex-cli" },
-    (snapshot) => { if (snapshot.authUrl) seen.push({ authUrl: snapshot.authUrl, authCode: snapshot.authCode }); }
-  );
-  assert.deepEqual(h.doctorCalls.map((call) => call.options?.requiredProviderKinds), [["codex-cli"], ["codex-cli"]]);
-  // The sign-in happens ON the machine: the desktop only relays the URL and
-  // code, and never copies a credential of its own.
-  assert.deepEqual(seen, [{ authUrl: "https://auth.example/device", authCode: "ABCD-1234" }]);
-  assert.equal(result.snapshot.phase, "error");
-  assert.equal(result.snapshot.recovery?.kind, "nothing-changed");
-  assert.equal(h.uploads.length, 0);
-});
-
-test("a Grok machine with XAI_API_KEY among the members' variables is not asked for Grok's sign-in", async () => {
-  const h = harness();
-  await h.service.install({ machineId: "m1", operationId: "op-grok-key", target: TARGET, requiredProvider: "grok-cli", signedInByKey: ["grok-cli"] });
-  assert.ok(h.doctorCalls.length > 0);
-  for (const call of h.doctorCalls) {
-    assert.deepEqual(call.options?.requiredProviderKinds, ["grok-cli"]);
-    assert.deepEqual(call.options?.signedInByKey, ["grok-cli"]);
-  }
-});
-
-test("installing the program alone asks for no provider sign-in", async () => {
-  const h = harness();
-  await h.service.install({ machineId: "m1", operationId: "op-no-provider", target: TARGET });
-  // Nobody may be there to approve a sign-in (Settings → AWS setup, a
-  // recovery, an update), and a provider not signed in is not the program's.
-  assert.ok(h.doctorCalls.length > 0);
-  for (const call of h.doctorCalls) assert.deepEqual(call.options?.requiredProviderKinds, []);
 });
 
 test("an upgrade that cannot prove the old runtime is gone replaces nothing", async () => {
@@ -218,11 +184,12 @@ test("an upgrade that does not connect is rolled back to the previous release", 
   assert.notEqual(result.record.installedVersion, "1.4.0");
 });
 
-test("re-installing the same bundle on a running machine changes nothing", async () => {
+test("re-installing the same bundle on a running machine that updates itself changes nothing", async () => {
   const dir = bundleFixture();
   const digest = readMachineBundle(dir).digest;
   const h = harness({
     bundleDir: dir,
+    updatesItself: () => true,
     probe: probeOutput({
       state: JSON.stringify({ version: "1.4.0", digest }),
       "active-release": `1.4.0-${digest.slice(0, 12)}`,
@@ -237,7 +204,7 @@ test("re-installing the same bundle on a running machine changes nothing", async
 
 test("a machine missing Node 20 is refused before anything is copied", async () => {
   const h = harness({ probe: probeOutput({ node: "v18.19.0" }) });
-  const result = await h.service.install({ machineId: "m1", operationId: "op6", target: TARGET });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op6", target: TARGET });
   assert.equal(result.snapshot.phase, "error");
   assert.match(result.snapshot.error ?? "", /Node 20\+/);
   assert.equal(result.snapshot.recovery?.kind, "nothing-changed");
@@ -246,12 +213,11 @@ test("a machine missing Node 20 is refused before anything is copied", async () 
 
 test("two installs of one machine share a single operation", async () => {
   const h = harness();
-  const first = h.service.install({ machineId: "m1", operationId: "op7", target: TARGET });
-  const second = h.service.install({ machineId: "m1", operationId: "op7", target: TARGET });
-  await assert.rejects(h.service.upgrade({ machineId: "m1", operationId: "op7", target: TARGET }), /still running/);
-  await assert.rejects(h.service.install({ machineId: "m1", operationId: "op8", target: TARGET }), /still running/);
-  await assert.rejects(h.service.install({ machineId: "m1", operationId: "op7", target: { ...TARGET, host: "another-host" } }), /still running/);
-  await assert.rejects(h.service.install({ machineId: "m1", operationId: "op7", target: TARGET, requiredProvider: "claude-code" }), /still running/);
+  const first = h.service.upgrade({ machineId: "m1", operationId: "op7", target: TARGET });
+  const second = h.service.upgrade({ machineId: "m1", operationId: "op7", target: TARGET });
+  await assert.rejects(h.service.upgrade({ machineId: "m1", operationId: "op8", target: TARGET }), /still running/);
+  await assert.rejects(h.service.upgrade({ machineId: "m1", operationId: "op7", target: { ...TARGET, host: "another-host" } }), /still running/);
+  await assert.rejects(h.service.upgrade({ machineId: "m1", operationId: "op7", target: TARGET, requiredProvider: "claude-code" }), /still running/);
   assert.equal(await first, await second);
   assert.equal(h.uploads.length, 1);
 });
@@ -277,7 +243,7 @@ test("an interrupted setup is offered for retry, never resumed silently", async 
 
 test("a machine without the host lock runtime is refused before transferring a release", async () => {
   const h = harness({ probe: probeOutput({ python3: "missing" }) });
-  const result = await h.service.install({ machineId: "m1", operationId: "no-host-lock", target: TARGET });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "no-host-lock", target: TARGET });
   assert.equal(result.snapshot.phase, "error");
   assert.match(result.snapshot.error ?? "", /python3/);
   assert.equal(h.uploads.length, 0);
@@ -290,7 +256,7 @@ test("a dropped connection, a timeout, an unreachable AWS or a busy host is not 
   for (const failure of [{ exitCode: 255 }, { exitCode: null, timedOut: true }, { exitCode: 1 }, { exitCode: 69 }]) {
     for (const where of ["check", "configure"] as const) {
       const h = harness({ machinePower: async () => POWER, ...(where === "check" ? { powerFailure: failure } : { configureFailure: failure }) });
-      const result = await h.service.install({ machineId: "m1", operationId: "op1", target: INSTANCE });
+      const result = await h.service.upgrade({ machineId: "m1", operationId: "op1", target: INSTANCE });
       assert.equal(result.snapshot.phase, "ready");
       assert.equal(result.record.power, undefined);
       assert.equal(result.record.powerError, undefined, "not a refusal");

@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type { UrgentAlertCallStatus } from "../shared/urgentAlerts";
 
 /** What both outside services are reached with; tests pass a stand-in. */
@@ -13,7 +12,9 @@ export class AlertChannelError extends Error {
     /** HTTP status of the answer, 0 when the service could not be reached. */
     readonly status: number,
     /** True when the stored key itself is wrong (revoked bot, bad Twilio token). */
-    readonly badCredentials = false
+    readonly badCredentials = false,
+    /** What the service said beside its words (Twilio's `details`). */
+    readonly details: Record<string, unknown> = {}
   ) {
     super(message);
     this.name = "AlertChannelError";
@@ -159,40 +160,53 @@ export interface TwilioNumber {
 export interface TwilioCall {
   sid: string;
   status: TwilioCallStatus;
-  /** Seconds the call was connected; "0" or empty when it never was. */
-  duration?: number;
+  /** When Twilio made it, by its own clock, in ms since the epoch. */
+  createdAt?: number;
+}
+
+/** The keys of one Twilio account. */
+export interface TwilioKeys {
+  accountSid: string;
+  authToken: string;
+}
+
+/** One request to any of Twilio's services with an account's keys. */
+export async function twilioRequest<T>(
+  keys: TwilioKeys, fetchImpl: AlertFetch, method: "GET" | "POST", url: string, form?: Record<string, string>
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetchImpl(url, withTimeout({
+      method,
+      headers: {
+        authorization: `Basic ${Buffer.from(`${keys.accountSid}:${keys.authToken}`).toString("base64")}`,
+        ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {})
+      },
+      ...(form ? { body: new URLSearchParams(form).toString() } : {})
+    }, REQUEST_TIMEOUT_MS));
+  } catch {
+    throw new AlertChannelError("Twilio could not be reached.", 0);
+  }
+  const parsed = await response.json().catch(() => undefined) as Record<string, unknown> | undefined;
+  if (!response.ok) {
+    const detail = typeof parsed?.message === "string" ? parsed.message : `HTTP ${response.status}`;
+    throw new AlertChannelError(`Twilio: ${detail}`, response.status, response.status === 401 || response.status === 403 && /auth/i.test(detail),
+      parsed?.details && typeof parsed.details === "object" ? parsed.details as Record<string, unknown> : {});
+  }
+  return (parsed ?? {}) as T;
 }
 
 /** The REST calls an alert needs, against one Twilio account. */
 export class TwilioClient {
   constructor(
-    private readonly accountSid: string,
-    private readonly authToken: string,
+    readonly accountSid: string,
+    readonly authToken: string,
     private readonly fetchImpl: AlertFetch = fetch,
     private readonly baseUrl = "https://api.twilio.com"
   ) {}
 
-  private async request<T>(method: "GET" | "POST", path: string, form?: Record<string, string>): Promise<T> {
-    const url = `${this.baseUrl}/2010-04-01/Accounts/${encodeURIComponent(this.accountSid)}${path}`;
-    let response: Response;
-    try {
-      response = await this.fetchImpl(url, withTimeout({
-        method,
-        headers: {
-          authorization: `Basic ${Buffer.from(`${this.accountSid}:${this.authToken}`).toString("base64")}`,
-          ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {})
-        },
-        ...(form ? { body: new URLSearchParams(form).toString() } : {})
-      }, REQUEST_TIMEOUT_MS));
-    } catch {
-      throw new AlertChannelError("Twilio could not be reached.", 0);
-    }
-    const parsed = await response.json().catch(() => undefined) as Record<string, unknown> | undefined;
-    if (!response.ok) {
-      const detail = typeof parsed?.message === "string" ? parsed.message : `HTTP ${response.status}`;
-      throw new AlertChannelError(`Twilio: ${detail}`, response.status, response.status === 401 || response.status === 403 && /auth/i.test(detail));
-    }
-    return (parsed ?? {}) as T;
+  private request<T>(method: "GET" | "POST", path: string, form?: Record<string, string>): Promise<T> {
+    return twilioRequest<T>(this, this.fetchImpl, method, `${this.baseUrl}/2010-04-01/Accounts/${encodeURIComponent(this.accountSid)}${path}`, form);
   }
 
   async account(): Promise<TwilioAccount> {
@@ -245,6 +259,12 @@ export class TwilioClient {
     return parseCall(raw);
   }
 
+  /** The latest calls from one number to another, the newest first. */
+  async callsBetween(from: string, to: string): Promise<TwilioCall[]> {
+    const raw = await this.request<{ calls?: Array<Record<string, unknown>> }>("GET", `/Calls.json?${new URLSearchParams({ From: from, To: to, PageSize: "20" }).toString()}`);
+    return (raw.calls ?? []).map(parseCall);
+  }
+
   async call(sid: string): Promise<TwilioCall> {
     return parseCall(await this.request<Record<string, unknown>>("GET", `/Calls/${encodeURIComponent(sid)}.json`));
   }
@@ -256,26 +276,12 @@ export class TwilioClient {
 }
 
 function parseCall(raw: Record<string, unknown>): TwilioCall {
-  const duration = Number(raw.duration);
+  const createdAt = Date.parse(String(raw.date_created ?? ""));
   return {
     sid: String(raw.sid ?? ""),
     status: String(raw.status ?? "queued") as TwilioCallStatus,
-    ...(Number.isFinite(duration) ? { duration } : {})
+    ...(Number.isFinite(createdAt) ? { createdAt } : {})
   };
-}
-
-/** X-Twilio-Signature for a POST webhook: HMAC-SHA1 over the URL and the
- *  form fields sorted by name, keyed with the auth token. */
-export function twilioSignature(authToken: string, url: string, params: Record<string, string>): string {
-  const data = Object.keys(params).sort().reduce((text, key) => text + key + params[key], url);
-  return createHmac("sha1", authToken).update(Buffer.from(data, "utf8")).digest("base64");
-}
-
-export function validTwilioSignature(authToken: string, url: string, params: Record<string, string>, signature: string | undefined): boolean {
-  if (!signature) return false;
-  const expected = Buffer.from(twilioSignature(authToken, url, params));
-  const given = Buffer.from(signature);
-  return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
 // ---------------------------------------------------------------------------
@@ -294,7 +300,7 @@ export function voiceFor(text: string): { voice: string; language: string } {
 
 /** What XML 1.0 cannot carry (control codes such as a log's colors), and
  *  ANSI color sequences themselves, read as nothing. */
-function speakable(text: string): string {
+export function speakable(text: string): string {
   return text
     .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFE\uFFFF]/g, " ");
@@ -315,20 +321,9 @@ export function spokenAlert(requester: string, chatTitle: string | undefined, me
   return who ? `Urgent alert from ${who}${where}. ${message}` : `Urgent alert${where}. ${message}`;
 }
 
-/** With a server Twilio can reach: 1 confirms, 2 repeats. */
-export function keypadTwiml(spoken: string, actionUrl: string): string {
-  const prompt = "Press 1 if you got it. Press 2 to hear it again.";
-  return `<?xml version="1.0" encoding="UTF-8"?><Response>` +
-    `<Gather numDigits="1" timeout="8" method="POST" action="${xmlEscape(actionUrl)}">${say(spoken)}<Say voice="Polly.Joanna" language="en-US">${prompt}</Say></Gather>` +
-    `<Gather numDigits="1" timeout="8" method="POST" action="${xmlEscape(actionUrl)}"><Say voice="Polly.Joanna" language="en-US">${prompt}</Say></Gather>` +
-    `<Say voice="Polly.Joanna" language="en-US">Goodbye.</Say></Response>`;
-}
-
-/** Without such a server: the message twice, and answering counts. */
+/** A call Twilio Studio did not take (hubAlerts/phoneLine.ts): the message
+ *  twice. No key on it is heard, and it says so. */
 export function readOutTwiml(spoken: string): string {
-  return `<?xml version="1.0" encoding="UTF-8"?><Response>${say(spoken)}<Pause length="1"/>${say(spoken)}</Response>`;
-}
-
-export function confirmedTwiml(): string {
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna" language="en-US">Got it. Goodbye.</Say></Response>`;
+  const ending = `<Say voice="Polly.Joanna" language="en-US">Keys are not heard on this call. Confirm in the app.</Say>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${say(spoken)}${ending}<Pause length="1"/>${say(spoken)}${ending}</Response>`;
 }

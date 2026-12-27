@@ -53,7 +53,7 @@ function ClaudeSignIn({ authUrl, authRequestId }: Props): JSX.Element {
   return (
     <section ref={card} className="provider-device-auth" aria-label="Claude sign-in" data-testid="cloud-run-claude-auth">
       <strong>Sign in to Claude</strong>
-      <p>Open the sign-in page and approve access. If Claude gives you a code, paste it below to finish.</p>
+      <p>Open the sign-in page and approve access. If Claude shows a code, paste it below to finish.</p>
       <button type="button" className="provider-device-auth-open" disabled={!active}
         onClick={() => { void window.consensus.openExternal(authUrl).catch(() => setError("Could not open the sign-in page. Try opening it again.")); }}>Open Claude sign-in</button>
       <form className="provider-auth-form" onSubmit={event => { event.preventDefault(); void submit(); }}>

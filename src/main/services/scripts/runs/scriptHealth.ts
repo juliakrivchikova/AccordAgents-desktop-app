@@ -81,6 +81,7 @@ export class ScriptHealth {
         conversationId: chatId,
         scriptId: id,
         scriptName: record.name,
+        owner: { conversationId: record.createdInChatId, participantId: record.createdByParticipantId },
         content: text,
         participantIds: []
       });

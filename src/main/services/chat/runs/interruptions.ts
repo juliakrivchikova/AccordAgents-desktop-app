@@ -15,11 +15,12 @@ export function markInterruptedForRecovery(message: ChatMessage): void {
   message.metadata = { ...message.metadata, staleRunRecovery: { runId: message.metadata?.runId, at: new Date().toISOString() } };
 }
 
-/** Whether a failed run failed because its process was closed or cancelled
- *  (what quitting does to it), not for a reason of its own (sign-in, a
+/** Whether a failed run failed because its process was closed or cancelled,
+ *  or was not started any more (what quitting does to it: a turn whose place
+ *  came up meanwhile is refused), not for a reason of its own (sign-in, a
  *  limit, a missing folder), which the reply keeps saying even then. */
 export function closedByQuit(error: string | undefined): boolean {
-  return /process exited|exited with code|transport channel closed|stdin is closed|process is not running|worker quit|cancelled|canceled|interrupted|SIGTERM|SIGKILL/i.test(error ?? "");
+  return /process exited|exited with code|transport channel closed|stdin is closed|process is not running|worker quit|cancelled|canceled|interrupted|SIGTERM|SIGKILL|did not start|admission is fenced/i.test(error ?? "");
 }
 
 /** A member's turn the User's quit ended (2026-11-22): stopped, as a Stop
@@ -35,5 +36,5 @@ export function markStoppedByQuit(message: ChatMessage, recovery: boolean, writt
     // screen when interrupted; only a reply with nothing in it says so.
     message.content = written?.trim() ? written : INTERRUPTED_REPLY_TEXT;
   }
-  message.metadata = { ...message.metadata, terminalReason: "user-stopped" };
+  message.metadata = { ...message.metadata, terminalReason: "user-stopped", endedByQuit: true };
 }

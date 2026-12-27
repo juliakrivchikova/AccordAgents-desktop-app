@@ -257,6 +257,7 @@ const TaskChecklistInput = (props: {
         maxLength={TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS}
         readOnly={sending}
         placeholder={props.keepOpen ? "What must be done" : undefined}
+        data-unsaved={(!sending && draft !== props.initial) || undefined}
         onChange={(event) => {
           setDraft(event.target.value);
           setError(undefined);

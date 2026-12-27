@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { crossChatOfMessage } from "../../../../shared/crossChat";
 import { taskNoticeOfMessage } from "../../../../shared/tasks";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatBehaviorRuleSnapshot, ChatMessage, ChatParticipant, ChatParticipantRequestPermission,
@@ -76,8 +77,22 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). 41: compressed
  *  MEMBER_MEMORY_INSTRUCTIONS (search as needed, no duplicating loaded
  *  CLAUDE.md/AGENTS.md, update/archive superseded notes) and separated
- *  board task rules into MEMBER_TASK_BOARD_INSTRUCTIONS. */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 41;
+ *  board task rules into MEMBER_TASK_BOARD_INSTRUCTIONS. 42: an Accord's
+ *  subject is User's question verbatim, with at most one line saying where
+ *  the context is (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 43: Codex members reach
+ *  Chrome through node_repl, else offer Playwright (codexBrowserInstructions).
+ *  44: a new member runs where the main session runs; another place, or its
+ *  Manage members ask, goes through User's card (DEFAULT_MAIN_SESSION_INSTRUCTIONS).
+ *  45: page elements User picked come in a PAGE block (messageDeliveryInstructions).
+ *  46: an Accord's subject is its matter, never User's instruction; an agreed
+ *  document is updated by revising it or by a new Accord whose document holds
+ *  the whole text (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 47: every message says
+ *  when it was sent (messageDeliveryInstructions); a task that waits for an
+ *  answer is blocked with its cards (app_tasks_block), the main session may
+ *  answer members' cards, and a next step is offered on a proposal card
+ *  (MEMBER_TASK_BOARD_INSTRUCTIONS, mainSessionMemberRules,
+ *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 47;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
@@ -253,7 +268,9 @@ export function warmAgentContextKey(
     roleInstructionsHash: shortHash(session.roleInstructions),
     roleAppToolCapabilities: normalizeChatAppToolCapabilities(session.roleAppToolCapabilities),
     roleParticipantDefaults: session.roleParticipantDefaults ?? {},
-    roleRuntime: session.roleRuntime ?? "",
+    // agy and Grok take the instructions at session/new, not at launch: a session whose first message carried them
+    // (saved as the CLI takes it, mid-turn) is the same process's, so Send now still goes into its running turn.
+    roleRuntime: participantKind === "gemini-cli" || participantKind === "grok-cli" ? "" : session.roleRuntime ?? "",
     participantBehaviorRules: (session.participantBehaviorRules ?? []).map((rule) => ({
       id: rule.id,
       version: rule.version
@@ -341,9 +358,9 @@ export function participantTurnMode(participant: ChatParticipant, triggerMessage
   if (participant.kind === "claude-code" && takesTaskNoticeMidTurn(participant, triggerMessage)) {
     return "shared";
   }
-  // A scheduled task's post goes into a Claude Code member's live CLI as her
-  // own message does (scriptPostJoinsRunningTurn).
-  if (participant.kind === "claude-code" && triggerMessage.role === "script") {
+  // A scheduled task's post, and a message from another chat, go into a Claude
+  // Code member's live CLI as her own message does (postJoinsRunningTurn).
+  if (participant.kind === "claude-code" && isPostFromOutside(triggerMessage)) {
     return "shared";
   }
   // Only the User's own messages: a request from another member, a resume
@@ -401,9 +418,17 @@ export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "h
  *  their running turn with it (TurnQueue `joinNow`); one that does not take it
  *  there runs it after that turn, unless she presses Send now on it. A CLI
  *  that never can (Antigravity on a Gemini API key) keeps it waiting for the
- *  end of the turn, with Send now under it. */
-export function scriptPostJoinsRunningTurn(participant: Pick<ChatParticipant, "kind" | "hostId">, triggerMessage: ChatMessage): boolean {
-  return triggerMessage.role === "script" && memberDeliveryWay(participant) === "into-running-turn";
+ *  end of the turn, with Send now under it. A message from a member of
+ *  another chat (app_chat_message_member) goes the same way (the User,
+ *  2026-12-23). */
+export function postJoinsRunningTurn(participant: Pick<ChatParticipant, "kind" | "hostId">, triggerMessage: ChatMessage): boolean {
+  return isPostFromOutside(triggerMessage) && memberDeliveryWay(participant) === "into-running-turn";
+}
+
+/** Written into the chat from outside it, for the member it wakes: by a
+ *  scheduled task, or by a member of another chat (shared/crossChat.ts). */
+export function isPostFromOutside(message: ChatMessage): boolean {
+  return message.role === "script" || crossChatOfMessage(message) !== undefined;
 }
 
 /** A comment under a task the member works on or follows reaches it as the

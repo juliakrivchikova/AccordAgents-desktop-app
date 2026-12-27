@@ -43,7 +43,8 @@ test("an agent passes the checklist with a new task and ticks it as it goes; Don
   assert.equal(refusal.message, "3 checklist items are open: “Move the Jira ticket to Done”, “Remove the worktree”, “Stop the local services”. Do them and tick them (checklist.check of app_tasks_update), then move the task to Done.");
   assert.equal((await read(made.id)).labels.column, "In progress", "refused: not moved");
   // Ticked by text (any case) and by id, by a member here and one on a machine alike.
-  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, checklist: { check: ["move the jira ticket to done"] } }));
+  const tick = ok<{ checklist: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, checklist: { check: ["move the jira ticket to done"] } }));
+  assert.equal(tick.checklist, "1/3 done", "a tick answers with the count, new items with the list and its ids");
   ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: made.id, checklist: { check: [made.checklist[1].id] } }));
   const ticked = await read(made.id);
   assert.deepEqual([ticked.checklistProgress, ticked.history.slice(-2).map((entry) => `${entry.by} ${entry.text}`)],

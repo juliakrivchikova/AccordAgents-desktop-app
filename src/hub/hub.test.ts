@@ -339,6 +339,11 @@ test("rooms pass live messages between the User's devices and keep nothing", asy
   machineTunnel.close();
   await wait(() => desktopPeers.includes(`-${machine.originId}`));
   assert.ok(desktopPeers.includes(`-${machine.originId}`), "and leave");
+  // One closed while it still connects does not come after all.
+  const late: InstanceType<typeof HubTunnelClient> = new HubTunnelClient({ hubUrl: h.base, rendezvousId: "rv-test", role: "machine", identity: async () => { late.close(); return machine; } });
+  await late.connect();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(desktopPeers.filter((event) => event.startsWith("+")).length, 1);
   // Nothing was kept: the feed is still empty.
   assert.equal(await h.ops.head(), 0);
 });
@@ -461,6 +466,17 @@ test("a renewed certificate is noticed though its chain ends the same as before"
   await writeFile(files.cert, `-----BEGIN CERTIFICATE-----\nLEAF-TWO\n-----END CERTIFICATE-----\n${intermediate}`);
   await writeFile(files.key, "KEY-TWO");
   assert.notEqual(certStamp(files), before);
+});
+
+test("a certificate left empty by a sudden stop keeps the hub running on plain HTTP", async (t) => {
+  const h = await hub(t);
+  const files = { cert: path.join(h.dir, "fullchain.pem"), key: path.join(h.dir, "privkey.pem") };
+  await writeFile(files.cert, "");
+  await writeFile(files.key, "");
+  const https = await h.server.listenHttps(0, files, "127.0.0.1");
+  assert.ok((https.address() as AddressInfo).port > 0);
+  // The certificate check and the health check still answer.
+  assert.equal((await fetch(`${h.base}/v1/health`)).status, 200);
 });
 
 test("closing the hub ends connections that are still open at once", async (t) => {

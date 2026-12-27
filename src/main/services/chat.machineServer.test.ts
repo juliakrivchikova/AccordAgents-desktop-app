@@ -4,14 +4,16 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { hubTurnRunId, type HubMachineSettings } from "../../shared/hubOps";
+import { hubTurnOfRun, hubTurnRunId, type HubMachineSettings, type HubOp } from "../../shared/hubOps";
+import { waitingRequests } from "../../shared/waitingMessages";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
-import type { ChatImageAttachment, ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
+import type { ChatImageAttachment, ChatMessage, ChatParticipant, ChatParticipantRequestItem, Conversation } from "../../shared/types";
 import { isDeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { TURN_FINISHED_NOTE_SOURCE } from "../../shared/turnFinishedNoteSource";
 import { participantRequestVisibleRootId } from "../../shared/chatParticipantRequestThreads";
 import { ACCORD_CLOSED_SOURCE, accordClosedLaunchId, accordRefusedLines } from "../../shared/accordProgress";
 import { ChatService } from "./chat";
+import { PARTICIPANT_REQUEST_TAKEN_BACK } from "./chat/constants";
 import { chatParts } from "./chat/test/chatParts";
 import { buildChatParticipantStatusMap } from "../../shared/chatRosterStatus";
 import { DeviceIdentityService } from "./deviceIdentity";
@@ -37,6 +39,12 @@ test("a message on the computer to a machine member is taken and answered by the
     !chat!.messages.some((message) => message.metadata?.serverPlaceholder));
   assert.equal(shown!.messages.filter((message) => message.role === "participant").length, 1, "one bubble for the member");
   await until(async () => h.desktopChat.liveRunIds().length, (count) => count === 0);
+  // Read whole again (the feed lost its place) while a placeholder of that run is still here: it goes, as with the bubble's update.
+  const parts = chatParts(h.desktopChat), stale = (await h.desktopStorage.getConversation("chat-a"))!;
+  const left = { ...reply, id: "placeholder-left", status: "pending", content: "", metadata: { runId: reply.metadata?.runId, sourceMessageId: user.id, serverPlaceholder: true } } as ChatMessage;
+  await parts.store.withChatMutation(stale, async () => { stale.messages.push(left); await parts.store.saveConversation(stale); });
+  await parts.serverChat.reloadChatFromServer("chat-a");
+  assert.deepEqual((await h.desktopStorage.getConversation("chat-a"))!.messages.filter((message) => message.role === "participant").map((message) => message.id), [reply.id]);
 });
 
 test("a message on the computer to a machine member that watches the chat runs it once: its watch does not wake it again for the same message", async (t) => {
@@ -127,6 +135,41 @@ test("a computer member's request to a machine member is answered in the request
   assert.equal(answer.metadata?.chatThreadRootId, root, "in the request's thread, where its requester's resume reads it");
 });
 
+test("a request that waits on the computer for a busy machine member reads waiting on every device, which take it back or send it now", async (t) => {
+  const asker: ChatParticipant = { ...desk, permissions: remote.permissions }, busy: ChatParticipant = { ...remote, kind: "claude-code" };
+  const h = await linked(t, localChat("chat-w", { metadata: { participants: [asker, busy], participantSessions: [], running: false, warnings: [] } as never }));
+  h.machineControl.hold = true;
+  await h.desktopChat.sendMessage({ conversationId: "chat-w", content: "@drew long job" } as never);
+  const [{ runId, triggerId }] = await until(async () => h.turns, (turns) => turns.length === 1);
+  const ask = async (prompt: string) => {
+    void h.desktopChat.requestParticipantsFromTool({ conversationId: "chat-w", participantId: asker.id, roleConfigId: asker.roleConfigId, roleConfigVersion: 1, capabilities: ["participants.request"],
+      triggerMessageId: triggerId, triggerThreadId: triggerId, snapshotMaxSequence: 0, continuation: false, participantRequestDepth: 0
+    } as never, { requests: [{ target: busy.handle, prompt }], timeoutMs: 20_000, resumeRequester: false });
+    const { messages } = await until(() => h.page("chat-w"), (page) => page.messages.some((message) => message.metadata?.participantRequest?.items[0]?.prompt === prompt && waitingRequests(page.messages, busy.id).has(message.id)));
+    const id = messages.find((message) => message.metadata?.participantRequest?.items[0]?.prompt === prompt)!.id, waits = waitingRequests(messages, busy.id).get(id)!;
+    assert.deepEqual(waits.behind, { runId, messageId: triggerId });
+    return { id, waitsAs: hubTurnOfRun(waits.runId), runId: waits.runId };
+  };
+  const phoneAsks = async (op: object) => assert.equal((await h.desktopHub.writeOps([{ opId: randomBytes(8).toString("hex"), conversationId: "chat-w", participantId: busy.id, ...op } as HubOp])).results[0]!.status, "accepted");
+  const itemOf = (id: string, done: (item: ChatParticipantRequestItem) => boolean) =>
+    until(async () => (await h.page("chat-w")).messages.find((message) => message.id === id)!.metadata!.participantRequest!.items[0]!, done);
+
+  const gone = await ask("Not needed");
+  await phoneAsks({ kind: "turn.stop", runId: gone.waitsAs, messageId: gone.id });
+  await itemOf(gone.id, (item) => item.error === PARTICIPANT_REQUEST_TAKEN_BACK);
+  const now = await ask("Use blue");
+  await phoneAsks({ kind: "turn.sendNow", runId, messageId: triggerId, waitingRunId: now.waitsAs });
+  await until(async () => h.turns, (turns) => turns.length === 2);
+  const own = await ask("Use red");
+  await chatParts(h.desktopChat).runCancel.sendNow(runId, own.runId);
+  await until(async () => h.turns, (turns) => turns.length === 3);
+  assert.deepEqual(h.turns.map((turn) => [turn.device, turn.triggerId, turn.signal?.aborted]), [["machine", triggerId, false], ["machine", now.id, false], ["machine", own.id, false]]);
+  for (const release of h.machineControl.releases) release();
+  for (const { id } of [now, own]) await itemOf(id, (item) => item.status === "answered" && item.waitsAsRunId === undefined);
+  await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+  assert.equal((await h.page("chat-w")).messages.some((message) => /stopped/i.test(message.content)), false, "taken back, nobody was stopped");
+});
+
 test("the machine applies the settings the computer published before it runs a member's turn, including where the chat's project is", async (t) => {
   const h = await linked(t, localChat("chat-d", { repoPath: "/Users/me/project" }));
   assert.equal(h.applied.length, 1, "read at start");
@@ -200,6 +243,65 @@ test("a turn the machine has not taken is stopped on the server and never starts
   await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
   const desktop = await until(() => h.desktopStorage.getConversation("chat-f"), (chat) => !chat!.messages.some((message) => message.status === "pending"));
   assert.ok(desktop!.messages.some((message) => message.role === "participant" && message.content === "machine reply to @drew second"));
+});
+
+for (const kind of ["claude-code", "codex-cli"] as const) {
+  test(`what a scheduled task posted to a ${kind} machine member while its machine was off goes out in one turn, and a request that waits is left to its own turn`, async (t) => {
+    const asker: ChatParticipant = { ...desk, permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) };
+    const conversation = localChat("chat-off", { metadata: { participants: [asker, { ...remote, kind }], participantSessions: [], running: false, warnings: [] } as never });
+    conversation.messages.push({ id: "user-message", role: "user", content: "@taylor ask drew", createdAt: "2026-10-28T08:01:00.000Z", status: "done" } as ChatMessage);
+    const h = await linked(t, conversation);
+    h.machineControl.takes = false;
+    for (const number of [1, 2, 3]) {
+      await h.desktopChat.postScriptMessage({ conversationId: "chat-off", scriptId: "script-1", scriptName: "Box check", content: `@drew check ${number}`, participantIds: [remote.id] });
+    }
+    const asked = h.desktopChat.requestParticipantsFromTool({
+      conversationId: "chat-off", participantId: asker.id, roleConfigId: asker.roleConfigId, roleConfigVersion: 1,
+      capabilities: ["participants.request"], triggerMessageId: "user-message", triggerThreadId: "user-message",
+      snapshotMaxSequence: 1, continuation: false, participantRequestDepth: 0
+    } as never, { requests: [{ target: remote.handle, prompt: "Please check." }], timeoutMs: 20_000, resumeRequester: false });
+    const waiting = await until(() => h.page("chat-off"), (page) => page.turns.length === 3 && page.messages.some((message) => message.metadata?.participantRequest));
+    assert.ok(waiting.turns.every((turn) => turn.state === "requested"), "each post is asked of the machine at once");
+    const request = waiting.messages.find((message) => message.metadata?.participantRequest)!;
+    await until(() => h.machineStorage.getConversation("chat-off"), (chat) => Boolean(chat?.messages.some((message) => message.id === request.id)));
+    h.machineControl.prepareDelayMs = 60;
+    h.machineControl.takes = true;
+    await h.machineChat.resumeServerTurns();
+    assert.equal((await asked).ok, true);
+    assert.deepEqual(h.turns.map((turn) => turn.given), [["@drew check 1", "@drew check 2", "@drew check 3"], [request.content]], "one turn for the posts, one for the request");
+    assert.equal(h.turns[0].ownTurns.has(request.id), true, "the posts' turn does not give the request too");
+    await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+    const desktop = await until(() => h.desktopStorage.getConversation("chat-off"), (chat) => !chat!.messages.some((message) => message.status === "pending"));
+    assert.equal(desktop!.messages.filter((message) => message.participantId === remote.id && message.role === "participant").length, 2, "and one reply for each");
+  });
+}
+
+test("a compaction asked while the machine was off keeps its place: after the work asked before it, before the work asked after it", async (t) => {
+  const h = await linked(t, localChat("chat-compact-order"));
+  const order: string[] = [];
+  h.machineControl.reply = (pending) => { order.push(pending.content); };
+  chatParts(h.machineChat).compaction.compactParticipant = (async (...args: unknown[]) => {
+    const held = args[5] as { wait: () => Promise<void>; release: () => void };
+    await held.wait();
+    order.push("compaction");
+    held.release();
+    return { conversation: await h.machineStorage.getConversation("chat-compact-order") };
+  }) as never;
+  h.machineControl.takes = false;
+  await h.desktopChat.sendMessage({ conversationId: "chat-compact-order", content: "@drew before" } as never);
+  const asked = await until(() => h.page("chat-compact-order"), (page) => page.turns.length === 1);
+  await chatParts(h.desktopChat).serverLink.current!.enqueue([{ opId: "op-compact-order-1", kind: "turn.request", conversationId: "chat-compact-order", runId: "turn-compact-order-1", messageId: asked.turns[0]!.messageId,
+    participantId: remote.id, request: { kind: "compaction", triggeredBy: "agent", requestedByParticipantId: desk.id } }]);
+  await until(() => h.page("chat-compact-order"), (page) => page.turns.length === 2);
+  await h.desktopChat.sendMessage({ conversationId: "chat-compact-order", content: "@drew after" } as never);
+  // The machine was offered all three and took none.
+  const machineTurns = chatParts(h.machineChat).serverTurns;
+  await until(async () => [machineTurns.serverTurnStates.size, machineTurns.pendingServerTurns.size], ([known, starting]) => known === 3 && starting === 0);
+  h.machineControl.prepareDelayMs = 40;
+  h.machineControl.takes = true;
+  await h.machineChat.resumeServerTurns();
+  assert.deepEqual(order, ["machine reply to @drew before", "compaction", "machine reply to @drew after"]);
+  await until(() => h.page("chat-compact-order"), (page) => page.turns.every((turn) => turn.state === "finished"));
 });
 
 test("a chat pinned on the computer is pinned on every device through the server, and keeps its time everywhere", async (t) => {
@@ -704,14 +806,14 @@ test("a cloud member's reply that failed here before its turn started stays wher
   let attempts = 0;
   h.desktopChat.setCloudRunPreparation(async () => {
     attempts += 1;
-    if (attempts === 1) throw new Error("Start your AWS instance in Settings → AWS, then select Cloud run again.");
+    if (attempts === 1) throw new Error("Start the AWS instance in Settings → Machines, then select Cloud run again.");
     return "box";
   });
   await h.desktopChat.sendMessage({ conversationId: "chat-failed-start", content: "@drew first" } as never);
   const failed = await until(() => h.desktopStorage.getConversation("chat-failed-start"), (chat) =>
     Boolean(chat?.messages.some((message) => message.participantId === cloudy.id && message.status === "error")));
   const failure = failed!.messages.find((message) => message.participantId === cloudy.id && message.status === "error")!;
-  assert.match(failure.content, /Start your AWS instance/);
+  assert.match(failure.content, /Start the AWS instance/);
   assert.equal(failure.metadata?.serverSeq, undefined, "only this computer has it");
   // Its machine is ready now: it answers the next messages.
   await new Promise((resolve) => setTimeout(resolve, 20));

@@ -155,8 +155,11 @@ test("main session settings chip under ChatViewMainComposer updates immediately 
       chatActions: {
         updateChatParticipantRuntime: async () => undefined,
         restartChatParticipant: async () => undefined,
-        removeChatParticipant: async () => undefined
+        removeChatParticipant: async () => undefined,
+        checkChatProviderSwitch: async () => ({ generation: 0, verdicts: [] }),
+        switchChatParticipantProvider: async () => undefined
       },
+      providerOptions: [],
       forkToNewChat: () => undefined,
       forkToNewChatReason: () => undefined
     });

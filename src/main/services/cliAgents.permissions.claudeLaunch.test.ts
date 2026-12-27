@@ -769,6 +769,14 @@ test("Claude Code Default (sessions view): edits, commands and web stay availabl
     "every ask goes to the app's approval card");
 });
 
+test("Claude Code's own modes keep a rule that asks when commands are switched off: Auto would decide without it", () => {
+  const config = claudeToolConfig("chat", "/repo", [], ownModeOptions("auto", false, { enabled: false, rules: [
+    { action: "ask", match: "prefix", pattern: "npm test" }, { action: "allow", match: "prefix", pattern: "git status" }
+  ] }));
+  assert.ok(config.askTools.includes("Bash(npm test:*)"));
+  assert.equal(config.allowedTools.some((tool) => tool.startsWith("Bash")), false, "nothing is allowed ahead");
+});
+
 test("Claude Code Accept edits (sessions view): edits without asking, commands and web asked", () => {
   const runner = makeRunner() as any;
   const config = claudeToolConfig("chat", "/repo", [], ownModeOptions("default", true));

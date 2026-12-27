@@ -183,6 +183,21 @@ export class DeviceEventBlobStorage {
     return { deleted, bytes };
   }
 
+  /** Of these bodies, the ones not wholly here: never put, or put in part. */
+  async missing(blobHashes: string[]): Promise<string[]> {
+    const hashes = [...new Set(blobHashes)];
+    if (hashes.length === 0) return [];
+    await this.init();
+    const rows = await this.database.query<{ blobHash: string }>(`
+      select b.blob_hash as blobHash from device_event_blobs b
+      where b.blob_hash in (${hashes.map(quote).join(", ")}) and b.byte_length is not null
+        and (select count(*) from device_event_blob_fragments f
+          where f.blob_hash = b.blob_hash and f.fragment_hash is not null) = b.fragments;
+    `);
+    const present = new Set(rows.map((row) => row.blobHash));
+    return hashes.filter((hash) => !present.has(hash));
+  }
+
   /** Keeps these bodies for `reason` (forever, or until `expiresAt`). */
   async pin(blobHashes: string[], reason: string, expiresAt?: number): Promise<void> {
     const hashes = [...new Set(blobHashes)].filter((hash) => /^sha256:[0-9a-f]{64}$/.test(hash) || /^[0-9a-f]{64}$/.test(hash));

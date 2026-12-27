@@ -1,27 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import test from "node:test";
 import type { ArtifactDraftView, ArtifactResult } from "../../../shared/types";
 import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
 import { loadArtifactDetail } from "./artifact-detail-loader";
 import { NOW, collectingDetail, artifactSwitch, publishedDetail, publishedDraft, deferred } from "./artifact-drafts.test-helpers";
-
-test("collecting detail does not render every draft body at once", () => {
-  const inboxSource = readFileSync(resolve("src/renderer/components/artifacts/draft-inbox.tsx"), "utf8");
-  assert.match(inboxSource, /selectedDraft/);
-  assert.doesNotMatch(inboxSource, /drafts\.map/);
-  assert.doesNotMatch(inboxSource, /ArtifactDraftArchive|PublicationPreflight/);
-});
-
-test("published details distinguish draft-list failure from an ordinary artifact", () => {
-  const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
-  const loaderSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail-loader.ts"), "utf8");
-  assert.match(detailSource, /props\.draftError[\s\S]*Drafts could not be loaded/);
-  assert.match(detailSource, /selectedDraft[\s\S]*testId="artifact-draft-content"/);
-  assert.doesNotMatch(detailSource, /No drafts were collected/);
-  assert.match(loaderSource, /requiredDraftCount[\s\S]*submittedDraftCount[\s\S]*avoid an irrelevant draft-list IPC call/);
-});
 
 test("newer revisions still load the initial draft archive", async () => {
   const detail = publishedDetail("artifact-a", "Artifact A", "VERSION FIVE", false);
@@ -87,4 +69,43 @@ test("latest artifact selection ignores a late draft-archive failure", async () 
   assert.equal(state.drafts.length, 0);
   assert.equal(state.draftError, undefined);
   assert.equal(state.readError, undefined);
+});
+
+test("an ordinary published artifact does not call the draft list", async () => {
+  const detail = publishedDetail("artifact-a", "Artifact A", "BODY", false);
+  let archiveReads = 0;
+  let drafts: ArtifactDraftView[] | undefined;
+  await loadArtifactDetail({
+    bridge: {
+      readArtifact: async () => ({ ok: true, value: detail }),
+      listArtifactDrafts: async () => {
+        archiveReads += 1;
+        return { ok: true, value: [] };
+      }
+    },
+    conversationId: "chat-1",
+    artifactId: detail.summary.id,
+    isCurrent: () => true,
+    callbacks: { onReadError: () => undefined, onDetail: () => undefined, onDrafts: (next) => { drafts = next; } }
+  });
+  assert.equal(archiveReads, 0);
+  assert.deepEqual(drafts, []);
+});
+
+test("a failed draft list is reported next to the artifact, not as a read error", async () => {
+  const detail = publishedDetail("artifact-a", "Artifact A", "BODY", true);
+  let readError: unknown;
+  let draftError: unknown;
+  await loadArtifactDetail({
+    bridge: {
+      readArtifact: async () => ({ ok: true, value: detail }),
+      listArtifactDrafts: async () => ({ ok: false, error: { code: "invalid_request", message: "archive unreadable" } })
+    },
+    conversationId: "chat-1",
+    artifactId: detail.summary.id,
+    isCurrent: () => true,
+    callbacks: { onReadError: (error) => { readError = error; }, onDetail: () => undefined, onDrafts: (_drafts, error) => { draftError = error; } }
+  });
+  assert.equal(readError, undefined);
+  assert.equal((draftError as { message: string }).message, "archive unreadable");
 });

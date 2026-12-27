@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { CLI_PROVIDER_DISPLAY_ORDER, readinessForProvider } from "../../../../shared/cliReadiness";
@@ -122,7 +122,7 @@ const TopBarPlanUsageItem = ({ provider, localSnapshots }: TopBarPlanUsageItemPr
   const summary = topBarPlanUsageSummary(usage);
 
   return (
-    <HoverCard.Root
+    <HoverCard
       open={hoverOpen && !menuOpen}
       onOpenChange={(open) => {
         if (open && menuOpen) return;
@@ -132,7 +132,7 @@ const TopBarPlanUsageItem = ({ provider, localSnapshots }: TopBarPlanUsageItemPr
       openDelay={500}
       closeDelay={60}
     >
-      <HoverCard.Trigger asChild>
+      <HoverCardTrigger asChild>
         <span className="plan-usage-anchor">
           <ComposerMenu
             testId={`topbar-plan-usage-${provider}`}
@@ -172,20 +172,18 @@ const TopBarPlanUsageItem = ({ provider, localSnapshots }: TopBarPlanUsageItemPr
             )}
           </ComposerMenu>
         </span>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content
-          side="bottom"
-          align="end"
-          sideOffset={8}
-          collisionPadding={8}
-          className="chat-agent-card plan-usage-card"
-          data-testid={`topbar-plan-usage-card-${provider}`}
-        >
-          <PlanUsageCard usage={usage} now={now} reading={showChecking} failed={failure} />
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+      </HoverCardTrigger>
+      <HoverCardContent
+        side="bottom"
+        align="end"
+        sideOffset={8}
+        collisionPadding={8}
+        className="chat-agent-card plan-usage-card"
+        data-testid={`topbar-plan-usage-card-${provider}`}
+      >
+        <PlanUsageCard usage={usage} now={now} reading={showChecking} failed={failure} />
+      </HoverCardContent>
+    </HoverCard>
   );
 };
 

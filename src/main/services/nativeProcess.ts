@@ -5,7 +5,10 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { DatabaseFileGuard } from "./databaseFileGuard";
+import { systemSqliteExecutable } from "./sqliteCli";
 import { endOrphanedNativeSession } from "./nativeExecutorRecovery";
+import { NATIVE_SUPERVISOR_ARGUMENTS } from "../../shared/nativeSupervisorArguments";
+import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { CapturedPosixProcess } from "./processTermination";
 import type { NativeSupervisorStart } from "./nativeProcessSupervisor";
 
@@ -172,14 +175,19 @@ class NativeProcessGuardian {
     timer: NodeJS.Timeout;
   }>();
   constructor(private readonly key: string) {
-    const script = [path.join(__dirname, "nativeProcessSupervisor.js"), path.join(__dirname, "nativeProcessSupervisor.cjs")].find(existsSync);
+    const script = [
+      path.join(__dirname, "nativeProcessSupervisor.js"),
+      path.join(__dirname, "nativeProcessSupervisor.cjs"),
+      // The packaged desktop's bundle: this code is inside main.js.
+      path.join(MAIN_DIRECTORY, "services", "nativeProcessSupervisor.js")
+    ].find(existsSync);
     if (!script) throw new NativeProcessUnavailableError("The native process supervisor is missing from this app build.");
     // Electron's RunAsNode fuse is deliberately disabled in releases. Enter
     // the same detached supervisor through the signed launcher instead. Plain
     // Node on machines (and in tests) keeps its standalone script entrypoint.
     const electronMain = process.type === "browser";
     const args = electronMain
-      ? [...(process.defaultApp ? [path.resolve(__dirname, "../launcher.js")] : []), "--accordagents-native-supervisor"]
+      ? [...(process.defaultApp ? [path.join(MAIN_DIRECTORY, "launcher.js")] : []), ...NATIVE_SUPERVISOR_ARGUMENTS]
       : [script];
     const env = { ...process.env };
     if (electronMain) delete env.ELECTRON_RUN_AS_NODE;
@@ -261,7 +269,7 @@ export async function spawnNativeProcess(options: {
   // The guardian is another process: what this one saw of the registry keeps
   // a session from making it again after the app's data was deleted.
   return new DatabaseFileGuard(options.dbPath).run(() =>
-    start({ ...options, sqliteExecutable: options.sqliteExecutable ?? "sqlite3", electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE }));
+    start({ ...options, sqliteExecutable: options.sqliteExecutable ?? systemSqliteExecutable(), electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE }));
 }
 
 export async function confirmNativeProcessClosed(child: ChildProcessWithoutNullStreams): Promise<void> {

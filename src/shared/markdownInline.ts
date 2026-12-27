@@ -1,11 +1,16 @@
+import { windowsPathWithSlashes } from "./localFilePath";
+
 export type MarkdownInlineNode =
   | { type: "text"; text: string }
   | { type: "strong"; children: MarkdownInlineNode[] }
+  /** Only where `emphasis` asks for it. */
+  | { type: "emphasis"; children: MarkdownInlineNode[] }
   | { type: "code"; text: string }
   | { type: "command"; command: "goal" }
   | { type: "mention"; handle: string }
   | { type: "messageLink"; messageId: string; label?: string }
   | { type: "artifactLink"; artifactId: string; label?: string }
+  | { type: "chatLink"; conversationId: string; label: string }
   | { type: "fileLink"; path: string; label: string; line?: number; column?: number }
   | { type: "externalLink"; url: string; label: string };
 
@@ -26,9 +31,19 @@ const BARE_MESSAGE_RE = new RegExp(`#msg:(${MESSAGE_ID_RE_SOURCE})`, "y");
 const ARTIFACT_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(#artifact:(${MESSAGE_ID_RE_SOURCE})\\)`, "y");
 const ARTIFACT_URI_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(artifact:\\/\\/(${MESSAGE_ID_RE_SOURCE})\\)`, "iy");
 const BARE_ARTIFACT_RE = new RegExp(`#artifact:(${MESSAGE_ID_RE_SOURCE})`, "y");
+// Another chat: `[label](#chat:<conversationId>)`, never a bare id: "#chat:x"
+// alone may be anything (a Matrix room, a part of an address). A label is often
+// the chat's title, which may hold brackets of its own, or only a closing one.
+// (Bounded, so a long line of brackets is not read to its end from each.)
+const CHAT_LINK_RE_SOURCE = `\\[((?:[^\\[\\]\\n]|\\[[^\\[\\]\\n]*\\]|\\](?!\\()){1,300})\\]\\(#chat:(${MESSAGE_ID_RE_SOURCE})\\)`;
+const CHAT_LINK_RE = new RegExp(CHAT_LINK_RE_SOURCE, "y");
+const CHAT_LINKS_RE = new RegExp(CHAT_LINK_RE_SOURCE, "g");
+const CHAT_LINKS_OR_CODE_RE = new RegExp(`${CHAT_LINK_RE_SOURCE}|\`[^\`]+\``, "g");
 const MARKDOWN_EXTERNAL_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/iy;
 const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
 const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
+// One that stays as written ends where a link with words begins.
+const WRITTEN_URL_RE = /https?:\/\/(?:(?!\[[^\]\n]+\]\((?:https?:\/\/|artifact:\/\/|#(?:msg|artifact|chat):))[^\s<>])+/iy;
 const FILE_LINE_SUFFIX_RE = /:(\d+)(?::(\d+))?$/;
 const FILE_HASH_LINE_RE = /^#L?(\d+)(?:(?:C|:)(\d+))?(?:-L?\d+(?:(?:C|:)\d+)?)?$/i;
 const INLINE_CODE_GLOB_RE = /[*?]/;
@@ -84,12 +99,18 @@ const INLINE_CODE_FILE_EXTENSIONS = new Set([
 // boundary so email local-parts like `user@example.com` are not treated as mentions.
 const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/y;
 const GOAL_COMMAND_RE = /\/goal(?=\s|$)/y;
+// The stars stand at the words, not beside a space: `2 * 3 * 4` and `*.ts, *.js` are no emphasis.
+const EMPHASIS_RE = /\*(?=[^\s*.])((?:[^*]|\*\*[^*]+\*\*)*(?:[^\s*]|\*\*[^*]+\*\*))\*(?![A-Za-z0-9_*])/y;
 
 export interface MarkdownInlineOptions {
   recognizedCommand?: "goal";
+  /** `*words*` are emphasis (the phone); without it the stars stay as written. */
+  emphasis?: boolean;
+  /** A bare web address and a link to a file stay as written (the phone); without it both are links. */
+  keepsAddresses?: boolean;
 }
 
-function isMentionBoundary(previous: string): boolean {
+function isWordBoundary(previous: string): boolean {
   return previous === "" || !/[A-Za-z0-9_]/.test(previous);
 }
 
@@ -99,7 +120,9 @@ function isCommandBoundary(previous: string): boolean {
 
 export function parseMarkdownInline(text: string, options: MarkdownInlineOptions = {}): MarkdownInlineNode[] {
   const nodes: MarkdownInlineNode[] = [];
-  const nextTokenStart = tokenStartFinder(text, options.recognizedCommand === "goal");
+  const nextTokenStart = tokenStartFinder(text, [
+    ...(options.recognizedCommand === "goal" ? ["/goal"] : []), ...(options.emphasis ? ["*"] : []), ...TOKEN_STARTS
+  ]);
   let index = 0;
 
   while (index < text.length) {
@@ -108,6 +131,15 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       if (end > index + 2) {
         nodes.push({ type: "strong", children: parseMarkdownInline(text.slice(index + 2, end), options) });
         index = end + 2;
+        continue;
+      }
+    }
+
+    if (options.emphasis && text[index] === "*" && isWordBoundary(index > 0 ? text[index - 1] : "")) {
+      const emphasis = matchAt(EMPHASIS_RE, text, index);
+      if (emphasis) {
+        nodes.push({ type: "emphasis", children: parseMarkdownInline(emphasis[1], options) });
+        index += emphasis[0].length;
         continue;
       }
     }
@@ -153,11 +185,18 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
         index += artifactUriLink[0].length;
         continue;
       }
+      const chatLink = matchAt(CHAT_LINK_RE, text, index);
+      if (chatLink) {
+        nodes.push({ type: "chatLink", conversationId: chatLink[2], label: chatLink[1] });
+        index += chatLink[0].length;
+        continue;
+      }
       const fileLink = matchAt(MARKDOWN_FILE_LINK_RE, text, index);
       if (fileLink) {
         const target = parseFileLinkTarget(fileLink[2]);
         if (target) {
-          nodes.push({ type: "fileLink", label: fileLink[1], ...target });
+          if (options.keepsAddresses) nodes.push({ type: "text", text: "[" }, ...parseMarkdownInline(fileLink[1], options), { type: "text", text: `](${fileLink[2]})` });
+          else nodes.push({ type: "fileLink", label: fileLink[1], ...target });
           index += fileLink[0].length;
           continue;
         }
@@ -170,7 +209,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       }
     }
 
-    if (text[index] === "@" && isMentionBoundary(index > 0 ? text[index - 1] : "")) {
+    if (text[index] === "@" && isWordBoundary(index > 0 ? text[index - 1] : "")) {
       const mention = matchAt(MENTION_RE, text, index);
       if (mention) {
         nodes.push({ type: "mention", handle: mention[1] });
@@ -194,7 +233,12 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       }
     }
 
-    const bareExternal = matchAt(BARE_EXTERNAL_URL_RE, text, index);
+    const bareExternal = matchAt(options.keepsAddresses ? WRITTEN_URL_RE : BARE_EXTERNAL_URL_RE, text, index);
+    if (bareExternal && options.keepsAddresses) {
+      nodes.push({ type: "text", text: bareExternal[0] });
+      index += bareExternal[0].length;
+      continue;
+    }
     if (bareExternal) {
       const { url, suffix } = splitBareExternalUrl(bareExternal[0]);
       if (url) {
@@ -227,6 +271,7 @@ function inlineNodeText(node: MarkdownInlineNode): string {
     case "code":
       return node.text;
     case "strong":
+    case "emphasis":
       return node.children.map(inlineNodeText).join("");
     case "command":
       return `/${node.command}`;
@@ -236,10 +281,40 @@ function inlineNodeText(node: MarkdownInlineNode): string {
       return node.label ?? "↳ message";
     case "artifactLink":
       return node.label ?? "artifact";
+    case "chatLink":
     case "fileLink":
     case "externalLink":
       return node.label;
   }
+}
+
+/** A text with its references to chats as their words, where its markdown is
+ *  not drawn (a preview's line): a chat's id says nothing there. */
+export function withChatReferenceWords(text: string): string {
+  return text.includes("](#chat:") ? text.replace(CHAT_LINKS_RE, "$1") : text;
+}
+
+/** A text cut at its references to chats, for one whose other markdown is not
+ *  read (the phone's bold text). What is in backticks is an example. */
+export function chatReferencePieces(text: string): Array<{ text: string; conversationId?: string }> {
+  const pieces: Array<{ text: string; conversationId?: string }> = [];
+  let from = 0;
+  for (const match of text.matchAll(CHAT_LINKS_OR_CODE_RE)) {
+    if (match[2] === undefined) continue;
+    if (match.index > from) pieces.push({ text: text.slice(from, match.index) });
+    pieces.push({ text: match[1]!, conversationId: match[2] });
+    from = match.index + match[0].length;
+  }
+  if (from < text.length) pieces.push({ text: text.slice(from) });
+  return pieces;
+}
+
+/** The marks that stay on a chip's line (a member's mention, a chat): the
+ *  bracket or quote right before it, and what closes or ends the words right
+ *  after it. A line may break beside a chip, and would leave them behind.
+ *  A few of them: a long run (a row of dots) may break as any text. */
+export function chipEdges(before: string, after: string): [opening: string, closing: string] {
+  return [/[([{«“„"']{0,3}$/.exec(before)![0], /^[)\]}»”"'.,;:!?…]{0,3}/.exec(after)![0]];
 }
 
 /** The sticky `pattern` matched where the parse stands. */
@@ -251,15 +326,13 @@ function matchAt(pattern: RegExp, text: string, index: number): RegExpExecArray 
 // Where a token can start. The last two, a link's, are looked for in the
 // lowercased text (`HTTPS://`).
 const TOKEN_STARTS = ["**", "`", "[", "#msg:", "#artifact:", "@", "http://", "https://"];
-const GOAL_TOKEN_STARTS = ["/goal", ...TOKEN_STARTS];
 
 /**
  * Where the next token can start, from a place that only moves forward: each
  * kind's next start is looked up again only once the parse has passed it, so
  * a long line is not searched to its end at every token.
  */
-function tokenStartFinder(text: string, goal: boolean): (from: number) => number {
-  const starts = goal ? GOAL_TOKEN_STARTS : TOKEN_STARTS;
+function tokenStartFinder(text: string, starts: readonly string[]): (from: number) => number {
   const urlsFrom = starts.length - 2;
   let lowerText: string | undefined;
   // Per kind: the next start found, -1 when there is none, -2 before the first look.
@@ -292,7 +365,7 @@ export function parseFileLinkTarget(rawTarget: string): FileLinkTarget | undefin
     const parsedUri = parseFileUriTarget(target);
     return parsedUri && isPathLikeFileTarget(parsedUri.path) ? parsedUri : undefined;
   }
-  const parsed = parseTargetWithLineSuffix(target);
+  const parsed = parseTargetWithLineSuffix(windowsPathWithSlashes(target));
   return parsed && isPathLikeFileTarget(parsed.path) ? parsed : undefined;
 }
 
@@ -313,7 +386,7 @@ function parseFileUriTarget(target: string): FileLinkTarget | undefined {
 }
 
 export function parseInlineCodeFileLinkTarget(rawTarget: string): FileLinkTarget | undefined {
-  const target = rawTarget.trim();
+  const target = windowsPathWithSlashes(rawTarget.trim());
   if (
     !target ||
     /[\0\r\n\t\s]/.test(target) ||

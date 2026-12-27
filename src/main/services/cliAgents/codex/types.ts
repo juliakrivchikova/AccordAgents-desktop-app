@@ -1,5 +1,6 @@
 import type { AgentContextUsage, ChatAgentActivityKind } from "../../../../shared/types";
 import type { ParticipantRunResult } from "../../providers";
+import type { CliStatusRow, CliThought } from "../runs/outputText";
 import type {
   CliAgentCodexServerRequestCallback, CliAgentCompactResult, CliAgentOutputCallback, CliAgentSessionIdCallback
 } from "../types";
@@ -34,6 +35,12 @@ export interface CodexAppServerPendingTurn {
   nextAgentMessageStartsBlock: boolean;
   model?: string;
   contextUsage?: AgentContextUsage;
+  /** Codex is reconnecting (an error it retries itself), or compacting its context: its status rows. */
+  retryRow?: CliStatusRow;
+  compactionRow?: CliStatusRow;
+  /** Codex holding the answer for extra checks ("Giving this request a little extra thought"). */
+  waitRow?: CliStatusRow;
+  thought?: CliThought;
   nativeGoal?: {
     status?: CodexNativeGoalStatus | "cleared";
     turnCompleted: boolean;
@@ -66,6 +73,9 @@ export interface CodexAppServerPendingCompact {
   // We capture that turn id so we resolve on the right turn/completed.
   compactTurnId?: string;
   sawCompactTurn?: boolean;
+  /** Codex recorded the compaction (its contextCompaction item): a failure
+   *  after it still compacted the context. */
+  compactionRecorded?: boolean;
   timer: NodeJS.Timeout;
   abort?: () => void;
   onSessionId?: CliAgentSessionIdCallback;

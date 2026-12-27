@@ -26,6 +26,9 @@ export interface TerminalFocusRequest {
 
 export interface TerminalPanelState {
   open: boolean;
+  /** The project whose terminals show; absent until what the window showed
+   *  before a reload is back. The panel moves only within one. */
+  scope?: string;
   /** Tabs belonging to the current project folder. */
   terminals: TerminalSummary[];
   /** Every live shell across all projects (kept mounted while hidden so
@@ -257,6 +260,7 @@ export function useTerminalPanel(repoPath: string | undefined, ready = true): Te
 
   return {
     open,
+    scope: ready && restored ? scopeKey : undefined,
     terminals: scopedTerminals,
     allTerminals,
     activeTerminalId,

@@ -15,7 +15,8 @@ import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
 import { createArtifactToolDispatcher, wireArtifactToolHandler } from "../appToolWiring";
 import {
-  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DRAFT_SAVE_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL
+  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DRAFT_SAVE_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL,
+  APP_ARTIFACT_SIGN_TOOL
 } from "./appMcp";
 import { ArtifactClient } from "./artifactClient";
 import { ArtifactService } from "./artifacts";
@@ -269,6 +270,14 @@ test("a member on the computer creates and revises a document, a member on a mac
   assert.deepEqual(read.history?.map((meta) => [meta.version, meta.signatures.map((signature) => signature.signer)]), [[1, []], [2, ["drew"]]]);
   assert.equal(read.summary.approval.state, "partially-signed", "the User has not signed yet");
 
+  // The rationale goes through the server to every copy, with no version and
+  // no note, and @drew's signature stays.
+  const reasoned = published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_SET_RATIONALE_TOOL, { artifactId, rationale: "Because of the logs." }));
+  assert.equal(reasoned.rationale, "Because of the logs.");
+  const onMachineToo = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-a", artifactId }),
+    (current) => current.ok && current.value.lifecycle === "published" && current.value.rationale === "Because of the logs.");
+  assert.ok(onMachineToo.ok && onMachineToo.value.summary.headVersion === 2 && onMachineToo.value.summary.approval.signedCurrent.includes("drew"));
+
   // Each change's chat note was written by the device that acted.
   const notes = await until(() => h.page("chat-a"), (current) => current.messages.filter((message) => message.metadata?.artifactEventId).length === 3);
   const byText = (pattern: RegExp) => notes.messages.find((message) => message.metadata?.artifactEventId && pattern.test(message.content));
@@ -345,17 +354,22 @@ test("an Accord's collection records its launch: every device's copy and every n
   assert.equal(other?.metadata?.accordLaunchMessageId, undefined);
 
   // Through the App MCP wiring itself: the facilitator's collection in the
-  // launch's thread records it; a published document, or another member's
-  // collection, records nothing.
+  // launch's thread records it, with the launch's subject word for word as
+  // the document's whatever the member sent; a published document, or
+  // another member's collection, records nothing and keeps its own subject.
   let handler: ((actor: unknown, toolName: string, request: unknown) => Promise<unknown>) | undefined;
   wireArtifactToolHandler({ setArtifactToolHandler: (next: typeof handler) => { handler = next; } } as never, h.desktopChat, h.desktopTool);
   const facilitatorTurn = { ...actor, triggerMessageId: "a-reply", triggerThreadId: launchId };
   const viaTool = value<ArtifactReadResult>(await handler!(facilitatorTurn, APP_ARTIFACT_CREATE_TOOL, {
-    ...roster, name: "Via tool", operationId: "via-tool:create", originMessageId: undefined
+    ...roster, name: "Via tool", operationId: "via-tool:create", originMessageId: undefined, subject: "My retelling"
   }));
   assert.equal(viaTool.summary.originMessageId, launchId);
-  const publishedDoc = value<ArtifactReadResult>(await handler!(facilitatorTurn, APP_ARTIFACT_CREATE_TOOL, { name: "Plain", content: "Text" }));
+  assert.equal(viaTool.subject, "Sell now or hold?");
+  await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-accord", artifactId: viaTool.summary.id }),
+    (read) => read.ok && read.value.subject === "Sell now or hold?");
+  const publishedDoc = value<ArtifactReadResult>(await handler!(facilitatorTurn, APP_ARTIFACT_CREATE_TOOL, { name: "Plain", content: "Text", subject: "PR #7" }));
   assert.equal(publishedDoc.summary.originMessageId, undefined);
+  assert.equal(publishedDoc.subject, "PR #7");
 });
 
 test("a stale revision is refused on both devices, with the current version to redo it on", async (t) => {

@@ -305,4 +305,8 @@ test("a turn of labelled steps: each text stays its own paragraph where it was w
   assert.deepStrictEqual(texts, [first, second]);
   const phone = phoneWorkedOrder(view, events)!;
   assert.deepStrictEqual(phone.filter((piece) => "words" in piece).map((piece) => (piece as { words: string }).words), [first, second]);
+  // Display-normalized final text (collapsed blank lines or stripped control block) still splits cleanly via rawFinalContent.
+  const rawFinal = "Part 1\n\n\nPart 2\n\nParticipant requests: none";
+  const normalized = chatProcessingTranscriptView(`Intro.\n\n${rawFinal}`, "Part 1\n\nPart 2", { rawFinalContent: rawFinal });
+  assert.deepStrictEqual([normalized.renderFinalContent, normalized.leadingSegments.map((s) => s.content), normalized.finalSegment?.content], [true, ["Intro."], "Part 1\n\nPart 2"]);
 });

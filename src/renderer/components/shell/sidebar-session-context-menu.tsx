@@ -1,5 +1,5 @@
-import type { MouseEvent, ReactNode } from "react";
-import { ArchiveIcon, BoxArrowUpIcon, PushPinIcon, PushPinSlashIcon, TrashIcon } from "@phosphor-icons/react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { ArchiveIcon, BoxArrowUpIcon, GitForkIcon, PushPinIcon, PushPinSlashIcon, TrashIcon } from "@phosphor-icons/react";
 
 import {
   ContextMenu,
@@ -7,13 +7,25 @@ import {
   ContextMenuItem,
   ContextMenuTrigger
 } from "@/components/ui/context-menu";
+import { FORK_TO_NEW_CHAT_DETAIL } from "../../../shared/forkToNewChat";
 import type { ConversationSummary } from "../../../shared/types";
+import type { ChatForkCheck } from "../chat/use-fork-to-new-chat";
 
 export type SidebarRowSection = "pinned" | "recent" | "project" | "archived";
 
 export interface SidebarContextTarget {
   id: string;
   section?: SidebarRowSection;
+}
+
+/** Fork of a chat from its row: a new chat whose main session is a copy of
+ *  this chat's (the members' Fork to new chat, applied to it). */
+export interface SidebarChatFork {
+  /** The open chat's check, as it is shown; undefined for any other. */
+  known: (conversationId: string) => ChatForkCheck | undefined;
+  /** Any other chat's, as saved. */
+  read: (conversationId: string) => Promise<ChatForkCheck>;
+  fork: (conversationId: string, participantId: string) => void;
 }
 
 interface SidebarSessionContextMenuProps {
@@ -24,6 +36,7 @@ interface SidebarSessionContextMenuProps {
   onArchive?: (id: string) => void;
   onUnarchive?: (id: string) => void;
   onRequestDelete: (summary: ConversationSummary) => void;
+  chatFork?: SidebarChatFork;
   children: ReactNode;
 }
 
@@ -36,6 +49,7 @@ export const SidebarSessionContextMenu = ({
   onArchive,
   onUnarchive,
   onRequestDelete,
+  chatFork,
   children
 }: SidebarSessionContextMenuProps): JSX.Element => {
   const archived = targetSection === "archived" || targetSummary?.archived === true;
@@ -71,6 +85,7 @@ export const SidebarSessionContextMenu = ({
               {pinned ? "Unpin" : "Pin"}
             </ContextMenuItem>
           )}
+          {!archived && chatFork && targetSummary.kind === "chat" && <SidebarForkItem conversationId={targetSummary.id} chatFork={chatFork} />}
           {archived ? (
             <>
               <ContextMenuItem onSelect={() => onUnarchive?.(targetSummary.id)}>
@@ -91,5 +106,35 @@ export const SidebarSessionContextMenu = ({
         </ContextMenuContent>
       )}
     </ContextMenu>
+  );
+};
+
+/** The chat's check, read when its menu opens: at once for the open chat. */
+function useChatForkCheck(conversationId: string, chatFork: SidebarChatFork): ChatForkCheck | undefined {
+  const known = chatFork.known(conversationId);
+  const isOpenChat = known !== undefined;
+  const [read, setRead] = useState<{ conversationId: string; check: ChatForkCheck }>();
+  useEffect(() => {
+    if (isOpenChat) return;
+    let alive = true;
+    void chatFork.read(conversationId).then((check) => { if (alive) setRead({ conversationId, check }); });
+    return () => { alive = false; };
+  }, [chatFork, conversationId, isOpenChat]);
+  return known ?? (read?.conversationId === conversationId ? read.check : undefined);
+}
+
+/** Disabled with the reason its members' Fork gives while it cannot be
+ *  made, and while it is being checked. */
+const SidebarForkItem = ({ conversationId, chatFork }: { conversationId: string; chatFork: SidebarChatFork }): JSX.Element => {
+  const check = useChatForkCheck(conversationId, chatFork);
+  const participantId = check && !check.reason ? check.participantId : undefined;
+  return (
+    <ContextMenuItem disabled={!participantId} onSelect={() => { if (participantId) chatFork.fork(conversationId, participantId); }} data-testid="session-fork">
+      <GitForkIcon aria-hidden />
+      <span className="flex min-w-0 max-w-60 flex-col">
+        <span>Fork</span>
+        <span className="whitespace-normal text-ui-12 leading-snug text-ui-text-3">{check?.reason ?? FORK_TO_NEW_CHAT_DETAIL}</span>
+      </span>
+    </ContextMenuItem>
   );
 };

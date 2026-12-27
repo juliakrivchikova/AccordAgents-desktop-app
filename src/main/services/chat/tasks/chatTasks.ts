@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { CHECKLIST_NOT_KEPT_NOTE } from "../../../../shared/taskChecklist";
+import { openTaskCards } from "../../../../shared/taskCards";
 import { TASK_WAITS_NOTE, backgroundOnTask, chatTaskWork, turnTaskIds } from "../../../../shared/taskLive";
 import {
   TASK_APP_ACTOR, taskTypeRefusal, workColumn, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
@@ -23,7 +23,7 @@ import type { TaskServerAccess } from "../../taskTools";
 import { chatParticipants } from "../members/identity";
 import { delegationTurnGroup } from "../requests/delegationGroups";
 import { createChatMessage } from "../store/messages";
-import { emitChatRunFailure } from "../turns/replyMessages";
+import { runMemberWake } from "../turns/memberWakes";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -60,6 +60,7 @@ export interface DelegatedTask {
 export class ChatTasks {
   private access?: () => TaskServerAccess | undefined;
   private onChanged?: () => void;
+  private onCards?: () => void;
   /** Moves this run of the app is telling the main session about. */
   private readonly waking = new Set<string>();
   /** A Done move left to its resume for a while: the timer per move
@@ -73,10 +74,17 @@ export class ChatTasks {
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
 
-  /** `onChanged`: told after a task was made or given again here. */
-  setAccess(access: () => TaskServerAccess | undefined, onChanged?: () => void): void {
+  /** `onChanged`: told after a task was made or given again here. `onCards`:
+   *  a card that blocks a task was raised, answered or closed on the User's
+   *  server, by any device. */
+  setAccess(access: () => TaskServerAccess | undefined, onChanged?: () => void, onCards?: () => void): void {
     this.access = access;
     this.onChanged = onChanged;
+    this.onCards = onCards;
+  }
+
+  cardsMoved(): void {
+    this.onCards?.();
   }
 
   private server(): TaskServerAccess | undefined {
@@ -301,12 +309,15 @@ export class ChatTasks {
    *  only reads them): each that got to a blocked or done column after it,
    *  moved by someone other than its chat's main session, is told to it;
    *  not one the app put in Blocked while its member waits for an answer
-   *  (taskWaits): the member's card wakes the main session itself. */
+   *  (taskWaits): the member's card wakes the main session itself; nor one
+   *  blocked with cards, which the server tells it of (hub/taskCards). A
+   *  failure's card wakes it as the move always did. */
   async tasksChanged(changes: TaskChangesValue, after: number): Promise<void> {
     for (const task of changes.tasks) {
       if (task.columnSeq <= after || !task.conversationId) continue;
       if (task.labels.columnKind !== "blocked" && task.labels.columnKind !== "done") continue;
       if (task.columnNote === TASK_WAITS_NOTE && task.movedBy === TASK_APP_ACTOR) continue;
+      if (openTaskCards(task).some((card) => card.kind !== "failure")) continue;
       await this.taskReached(task).catch((error: unknown) => {
         void this.deps.debugLogs.write("chat.tasks.wake-error", { taskId: task.id, message: error instanceof Error ? error.message.slice(0, 200) : String(error) });
       });
@@ -320,13 +331,17 @@ export class ChatTasks {
     if (!conversation || conversation.kind !== "chat" || conversation.metadata.archived === true) return;
     const mainId = mainSessionParticipantId(conversation.metadata);
     const main = mainId ? chatParticipants(conversation).find((participant) => participant.id === mainId) : undefined;
-    if (!main || task.movedBy === `@${main.handle.toLowerCase()}`) return;
+    // A handle names a member of this chat only where the move came from it;
+    // a server that does not say so is taken at its word for the main session.
+    const movedBy = (participant: ChatParticipant) => task.movedBy === `@${participant.handle.toLowerCase()}`;
+    if (!main || (movedBy(main) && (task.movedIn ?? conversation.id) === conversation.id)) return;
+    const mover = task.movedIn === conversation.id ? chatParticipants(conversation).find(movedBy) : undefined;
     this.waking.add(key);
     const column = task.labels.column ?? "a closed column";
     const trigger = await this.chat.store.withChatMutation(conversation, async () => {
       if (conversation.messages.some((message) => message.metadata?.taskWake?.taskId === task.id && message.metadata.taskWake.columnSeq === task.columnSeq)) return undefined;
       const line = createChatMessage("system", taskWakeText(task, column), undefined, {
-        taskWake: { taskId: task.id, columnSeq: task.columnSeq, column, movedBy: task.movedBy }
+        taskWake: { taskId: task.id, columnSeq: task.columnSeq, column, movedBy: task.movedBy }, ...(mover ? { fromMemberIds: [mover.id] } : {})
       });
       conversation.messages.push(line);
       conversation.updatedAt = new Date().toISOString();
@@ -347,7 +362,7 @@ export class ChatTasks {
       this.holdForResume(key, conversation.id, main.id, task, trigger.id);
       return;
     }
-    void this.runMainTurn(conversation, main, trigger).catch(() => undefined);
+    void runMemberWake(this.chat, this.deps, conversation, main, trigger).catch(() => undefined);
   }
 
   /** The resume of a task's request carried its move's line: the main
@@ -383,36 +398,7 @@ export class ChatTasks {
     const resume = taskResume(conversation, mainId, task);
     void this.deps.debugLogs.write("chat.tasks.grace-ended", { conversationId, taskId: task.id, resume });
     if (resume === "due") return;
-    await this.runMainTurn(conversation, main, trigger);
-  }
-
-  private async runMainTurn(conversation: Conversation, main: ChatParticipant, trigger: ChatMessage): Promise<void> {
-    const runId = randomUUID();
-    const controller = new AbortController();
-    this.chat.activeRuns.registerTargetRun(runId, controller, { conversationId: conversation.id, participantId: main.id, participantHandle: main.handle });
-    let begun = false;
-    try {
-      await this.chat.activeRuns.beginChatRun(conversation, runId, [main.id]);
-      begun = true;
-      const replies = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, main, trigger, runId, controller.signal, this.deps.onReviewProgress, {
-        continuation: true,
-        warnings: []
-      });
-      if (replies.length === 0) return;
-      const toRun = await this.chat.store.withChatMutation(conversation, async () => {
-        const deferred = await this.chat.pendingReplies.appendParticipantTurnMessages(conversation, main, replies);
-        conversation.updatedAt = new Date().toISOString();
-        this.chat.store.queueSnapshot(conversation);
-        return deferred;
-      });
-      this.chat.participantRequests.startDeferredParticipantRequestRunners(conversation.id, toRun);
-    } catch (error) {
-      if (!controller.signal.aborted && !this.chat.appQuit.quitting) emitChatRunFailure(runId, this.deps.onReviewProgress, error);
-      throw error;
-    } finally {
-      if (begun) await this.chat.activeRuns.endChatRun(conversation, runId);
-      this.chat.activeRuns.unregisterTargetRun(runId, controller);
-    }
+    await runMemberWake(this.chat, this.deps, conversation, main, trigger);
   }
 }
 
@@ -421,7 +407,7 @@ export class ChatTasks {
 export function leftInWorkNote(tasks: ReadonlyArray<Pick<TaskSummary, "id" | "title">>, column: string): string {
   const named = tasks.map((task) => `${task.id} "${task.title}"`).join(", ");
   const one = tasks.length === 1;
-  return `${one ? "Your task" : "Your tasks"} ${named} ${one ? "is" : "are"} still in ${column} on the board, though your turn on ${one ? "it" : "them"} ended. ${column} means you are working on it right now: unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update to where the work stands (In review when you handed it back, Blocked while you wait for someone, Paused when you switched to other work, Done when nothing is left).`;
+  return `${one ? "Your task" : "Your tasks"} ${named} ${one ? "is" : "are"} still in ${column} on the board, though your turn on ${one ? "it" : "them"} ended. ${column} means you are working on it right now: unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update to where the work stands (In review when you handed it back, Paused when you switched to other work, Done when nothing is left), or block it with app_tasks_block when it waits for an answer.`;
 }
 
 /** The app's note to a member whose parts of tasks others lead still stand
@@ -429,14 +415,19 @@ export function leftInWorkNote(tasks: ReadonlyArray<Pick<TaskSummary, "id" | "ti
 export function partsLeftInWorkNote(tasks: ReadonlyArray<Pick<TaskSummary, "id" | "title">>, column: string): string {
   const named = tasks.map((task) => `${task.id} "${task.title}"`).join(", ");
   const one = tasks.length === 1;
-  return `Your ${one ? "part" : "parts"} of ${one ? "task" : "tasks"} ${named} ${one ? "is" : "are"} still in ${column}, though your turn on ${one ? "it" : "them"} ended. Unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update (column moves your part, not the task) to where your part stands: Done when nothing is left of it, Blocked while you wait for someone, Paused when you switched to other work.`;
+  return `Your ${one ? "part" : "parts"} of ${one ? "task" : "tasks"} ${named} ${one ? "is" : "are"} still in ${column}, though your turn on ${one ? "it" : "them"} ended. Unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update (column moves your part, not the task) to where your part stands: Done when nothing is left of it, Paused when you switched to other work; or block it with app_tasks_block when it waits for an answer.`;
 }
 
 /** What the main session reads when a task got to a blocked or done column. */
-export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy"> & Partial<Pick<TaskSummary, "columnNote">>, column: string): string {
+export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy"> & Partial<Pick<TaskSummary, "columnNote" | "cards" | "conversationId" | "movedIn">>, column: string): string {
+  // Another chat's main session is "@main" too.
+  const mover = `${task.movedBy}${task.movedIn && task.movedIn !== task.conversationId ? " of another chat" : ""}`;
+  if (task.cards?.some((card) => card.kind === "failure" && card.state === "open")) {
+    return `Task "${task.title}" (${task.id}) is now in ${column}, moved by ${mover}: User has a card with the reason and Continue. There is nothing to do, and nothing to ask her.`;
+  }
   return [
     // The app moved it (its assignee could not): why.
-    `Task "${task.title}" is now in ${column}, moved by ${task.movedBy}${task.columnNote ? ` (${task.columnNote})` : ""}.`,
+    `Task "${task.title}" is now in ${column}, moved by ${mover}${task.columnNote ? ` (${task.columnNote})` : ""}.`,
     `Read it with app_tasks_read (taskId ${task.id}) if it changes anything for you; otherwise there is nothing to do.`
   ].join("\n");
 }

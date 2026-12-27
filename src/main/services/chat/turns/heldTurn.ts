@@ -8,6 +8,13 @@ import type { ChatMessage } from "../../../../shared/types";
  *  started. */
 export type CombinedReply = ChatMessage[] | "stopped";
 
+/** A request taken into another's turn that the User stopped before the
+ *  member started: it ends stopped with it, as a Stop of that reply ends
+ *  every request it answers. */
+export class CombinedTurnStopped extends Error {
+  constructor() { super("Chat run cancelled."); }
+}
+
 /** Where a turn goes among the member's turns (reserveParticipantTurn):
  *  `next` right after what runs now, before every turn already waiting (a
  *  member's own compaction and the turn it goes on in, a request delivered now
@@ -47,12 +54,14 @@ export interface HeldTurn {
   /** Taken into the turn of the request before it: its reply answers it
    *  (`stopped`: that reply was stopped before the member started). */
   combinedInto?: Promise<CombinedReply>;
+  /** Its message goes to the member now: no other turn takes it any more. */
+  letGo?: boolean;
   /** Ends its wait once it is taken into another turn, or sent now. */
   wake?: () => void;
   /** Sent now (joinRunningTurn): it goes into the member's running turn, as
    *  a message delivered now does (`live`). */
   joinNow?: boolean;
-  /** Sent now as it was posted, a scheduled task's post (scriptPostJoinsRunningTurn):
+  /** Sent now as it was posted, a scheduled task's post (postJoinsRunningTurn):
    *  it never cuts a turn of the member, nor joins one that ended meanwhile. */
   postJoin?: boolean;
   /** Such a post its CLI did not take into the running turn: her own Send now

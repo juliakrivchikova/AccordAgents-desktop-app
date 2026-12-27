@@ -1,11 +1,13 @@
 import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import type {
-  AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantInput, ChatParticipantChangeRequest,
-  ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatParticipantRequestPermission, ChatParticipantSession,
+  AgentHealth, AppSettings, ChatAgentMode, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantInput, ChatParticipantChangeRequest,
+  ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatParticipantRequestPermission, ChatParticipantSession, ChatPendingDelegation,
   ChatProviderKind, ChatRosterChangeParticipantInput, Conversation
 } from "../../../../shared/types";
 import { accordCandidates } from "../../../../shared/accordCandidates";
+import { inCliOwnMode } from "../../../../shared/chatAccessModes";
+import { memberEffectiveModel, memberEffectiveReasoningEffort, memberInCodexPlan } from "../../../../shared/memberEffectiveRuntime";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { agentReadinessReason, CLI_PROVIDER_SETUP, readinessForProvider } from "../../../../shared/cliReadiness";
 import { chatSubagentProvidersOf, subagentMemberRuntime, subagentRemovedInChat } from "../../../../shared/subagentProviders";
@@ -14,20 +16,24 @@ import {
   clampChatAgentAccess, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions
 } from "../../../../shared/agentPermissions";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
-import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
+import { preservedRemoteExecution, runsOnThisComputerOnly } from "../../../../shared/chatParticipantHome";
+import { cliProviderHostForParticipant } from "../../../../shared/cliProviderHosts";
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
-import { newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { chatAppToolApprovals, newAppToolApproval, raisePendingCard, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { runMemberWake } from "../turns/memberWakes";
 import { CHAT_ADMINISTRATOR_ROLE_ID, GENERIC_PARTICIPANT_ROLE_ID } from "../constants";
-import { assertParticipantProvidersReady, chatParticipants, chatSessions, uniqueHandle, upsertSession } from "../members/identity";
+import { assertParticipantProvidersReady, chatParticipants, chatSessions, participantForRun, uniqueHandle, upsertSession } from "../members/identity";
 import { chatSubagentList, readySubagentKinds } from "../members/subagentList";
-import { subagentMachineOf, subagentReadyOnMachine } from "../../../../shared/subagentReadiness";
-import { delegationRefusal, markAddedWithoutCard, normalizeTaskDelegation, withTaskTitle } from "../members/removalRules";
+import { subagentMachineOf, subagentReadyOnMachine, type MemberPlace } from "../../../../shared/subagentReadiness";
+import { namedOtherPlace, pendingDelegation, pendingDelegationActor, placeLabel } from "./memberPlaces";
+import { delegationRefusal, markAddedWithoutCard, withTaskTitle } from "../members/removalRules";
+import { hasTask, normalizeTaskDelegation, type ChatTaskDelegationInput, type GivenTaskInput } from "../../../../shared/taskDelegationInput";
 import { delegatedMemberHandleBase, delegationRequestedPermissions, participantManagementChangeEscalates } from "../members/rosterRequests";
 import { CHAT_PARTICIPANT_REQUEST_WAIT_DEFAULT_MS } from "./constants";
 import { turnSegmentKey } from "./delegationGroups";
 import { formatParticipantRequestMessage, participantRequestSummary, recordPreparedParticipantRequest } from "./requestRecords";
 import { createChatMessage } from "../store/messages";
-import type { ChatAppMcpActor, ChatTaskDelegationInput } from "../types";
+import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -43,17 +49,18 @@ export class Delegation {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "agentEnvironment" | "creation" | "forks" | "host" | "memberSessions" | "participantRequests"
-      | "permissionRequests" | "rosterChanges" | "store" | "tasks"
+      | "activeRuns" | "agentEnvironment" | "appQuit" | "creation" | "forks" | "host" | "memberSessions" | "participantRequests"
+      | "pendingReplies" | "permissionRequests" | "rosterChanges" | "store" | "tasks" | "turnQueue"
     >,
-    private readonly deps: Pick<ChatDependencies, "debugLogs" | "settings">
+    private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings">
   ) {}
 
   /**
    * The main session gives a new member a task (app_chat_delegate_task,
    * docs/main-session.md): the member is added without a card, with nothing
    * beyond the main session's own rights, on the main session's provider,
-   * model, mode and machine unless it names others, and its task is asked of
+   * model, mode and place unless it names others (another place, or its
+   * Manage members "ask", waits for User's card: askForMember), and its task is asked of
    * it at once as a request from the main session, whose answer comes back in
    * a fresh main-session turn. "fork" starts the member from a copy of the
    * main session's CLI session; where the CLI cannot do that the call says so
@@ -79,23 +86,30 @@ export class Delegation {
     // Every task has a type of its board (the User, 2026-12-02): checked
     // before a member is added or asked.
     // Off the board (onBoard false) the work has no task, so no type.
-    const typeRefused = input.onBoard === false ? undefined
+    const typeRefused = input.onBoard === false || !input.task ? undefined
       : await this.chat.tasks.typeRefusal({ conversationId: conversation.id, mainId: caller.id, type: input.type, rework: Boolean(input.taskId), description: input.description });
     if (typeRefused) return delegationRefusal("invalid_request", typeRefused);
     // A member already in the chat, or the main session itself: no member is added.
-    if (input.assignee) return this.delegateToMember(actor, conversation, caller, input);
+    if (input.assignee) {
+      return hasTask(input) ? this.delegateToMember(actor, conversation, caller, input) : delegationRefusal("invalid_request", "The delegation needs a task.");
+    }
     const taskId = input.taskId ?? randomUUID();
+    // Where the main session runs, unless it names another place: only
+    // User's card adds a member there, as under her Manage members "ask".
+    const place = input.place ? namedOtherPlace(caller, await this.memberPlaces(), input.place) : undefined;
+    if (place && "unknown" in place) return delegationRefusal("unknown_place", place.unknown);
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(caller);
-    if (manage !== "allow") {
-      return delegationRefusal("not_allowed", manage === "ask"
-        ? `User asked to approve the members @${caller.handle} adds. Add it with app_participants_request_change (User approves it on a card), then give it the task with app_chat_request_participants.`
-        : `User turned off adding members for @${caller.handle}.`);
+    if (manage === "deny") return delegationRefusal("not_allowed", `User turned off adding members for @${caller.handle}.`);
+    const card = Boolean(place) || manage === "ask";
+    if (card && input.start === "fork") {
+      return delegationRefusal("fork_unavailable", "A member that waits for User's card starts clean: start a clean member and put what it needs from this conversation into the task.");
     }
     const settings = await this.deps.settings.getPublicSettings();
-    const prepared = await this.newMemberInput(conversation, caller, manage, settings, input);
+    const prepared = await this.newMemberInput(conversation, caller, manage, settings, input, undefined, place);
     if ("refusal" in prepared) {
       return prepared.refusal;
     }
+    if (card) return this.askForMember(conversation, caller, prepared, input, actor, place);
     const start = input.start ?? "clean";
 
     const requesterDepth = actor.participantRequestDepth ?? 0;
@@ -146,13 +160,17 @@ export class Delegation {
     if (refusal) {
       return refusal;
     }
+    const givenTask = input.task;
+    if (!givenTask) {
+      return this.memberAddedWithoutTask(conversation, caller, joined.child);
+    }
     // The task is on the board before its member is asked: the member is
     // told its id only when there is one (no server, or one that refused it,
     // leaves the member a plain request). Settled before the request is
     // written, so every device running the member reads the same.
     const batchId = randomUUID();
     const task: Record<string, unknown> = input.onBoard === false ? { onBoard: false } : await this.chat.tasks.delegated({
-      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(input.task),
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(givenTask),
       description: input.description ?? "", ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
       ...(input.checklist ? { checklist: input.checklist } : {}), assignee: { participantId: joined.child.id, handle: joined.child.handle }, requestId: `delegate-${batchId}`
     });
@@ -174,7 +192,7 @@ export class Delegation {
         targetParticipantId: child.id,
         targetHandle: child.handle,
         targetKind: child.kind,
-        prompt: input.task,
+        prompt: givenTask,
         ...(input.title ? { title: input.title } : {}),
         reason: input.reason,
         ...(made ? { taskId, ...(taskPart === true ? { taskPart: true } : {}) } : {}),
@@ -211,7 +229,7 @@ export class Delegation {
       );
       recordPreparedParticipantRequest(conversation, callerNow, {
         request: {
-          requests: [{ target: child.handle, prompt: input.task, reason: input.reason }],
+          requests: [{ target: child.handle, prompt: givenTask, reason: input.reason }],
           resumeRequester: true,
           source: "mcp",
           requestMessageId: requestMessage.id,
@@ -231,11 +249,12 @@ export class Delegation {
     if (refused) {
       return given ? { ...refused, taskError: notAskedNote(taskId, joined.child.handle) } : refused;
     }
+    const runtime = await this.delegatedRuntime(participantForRun(conversation, added.child));
     void this.deps.debugLogs.write("chat.main-session.delegated", {
       conversationId: conversation.id,
       requesterParticipantId: caller.id,
       participantId: added.child.id,
-      kind: added.child.kind,
+      ...runtime,
       start,
       requestMessageId: added.requestMessage.id
     });
@@ -254,6 +273,7 @@ export class Delegation {
       ok: true,
       participantId: added.child.id,
       handle: `@${added.child.handle}`,
+      ...runtime,
       requestId: added.batch.id,
       requestMessageId: added.requestMessage.id,
       status: "running",
@@ -264,13 +284,118 @@ export class Delegation {
   }
 
   /**
+   * A member User asked to add without a task (the User, 2026-12-18): it is
+   * in the chat now and nothing was sent to it, so nothing runs and nothing
+   * goes on the board until she writes to it or the main session gives it
+   * work.
+   */
+  private async memberAddedWithoutTask(conversation: Conversation, caller: ChatParticipant, child: ChatParticipant): Promise<Record<string, unknown>> {
+    const runtime = await this.delegatedRuntime(participantForRun(conversation, child));
+    void this.deps.debugLogs.write("chat.main-session.member-added", {
+      conversationId: conversation.id,
+      requesterParticipantId: caller.id,
+      participantId: child.id,
+      ...runtime
+    });
+    return { ok: true, participantId: child.id, handle: `@${child.handle}`, ...runtime, status: "added", note: MEMBER_ADDED_WITHOUT_TASK_NOTE };
+  }
+
+  /** A new member that waits for User's card (docs/main-session.md): in
+   *  another place than the main session's, or under its Manage members
+   *  "ask". The card is the one every member addition shows; once she
+   *  approves it the member is added and given its task (giveApprovedTask). */
+  private async askForMember(
+    conversation: Conversation, caller: ChatParticipant, prepared: PreparedMember, input: ChatTaskDelegationInput, actor: ChatAppMcpActor, place: MemberPlace | undefined
+  ): Promise<Record<string, unknown>> {
+    // Two cards waiting at once never name the same member: the second would be refused as she approves it.
+    const waiting = chatAppToolApprovals(conversation).filter((approval) => approval.status === "pending" && approval.toolName === APP_PARTICIPANTS_REQUEST_CHANGE_TOOL)
+      .flatMap((approval) => ((approval.request as ChatParticipantChangeRequest).operations ?? []).flatMap((operation) => operation.type === "add_new_participant_to_chat" ? [operation.participant.handle.toLowerCase()] : []));
+    const participant = { ...prepared.item, handle: uniqueHandle(prepared.baseHandle, new Set([...chatParticipants(conversation).map((member) => member.handle.toLowerCase()), ...waiting])) };
+    const request: ChatParticipantChangeRequest = {
+      // Where it runs is said by the card from its own Runs on choice.
+      reason: input.reason,
+      operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { ...participant, remoteExecution: preservedRemoteExecution(participant.remoteExecution) } }],
+      delegation: pendingDelegation(input, actor)
+    };
+    const summary = `Add @${participant.handle}${place ? ` on ${placeLabel(place)}` : ""}`;
+    const { summary: _summary, ...card } = await raisePendingCard(this.chat.store, conversation, caller, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, request, summary, "Member");
+    return { ...card, handle: `@${participant.handle}`, ...(place ? { place: place.id ? place.name : "computer" } : {}), note: PENDING_MEMBER_NOTE };
+  }
+
+  /** User approved on her card a member the main session asked for, and it
+   *  was added: its task goes to it now as to a member already in the chat,
+   *  from the turn that asked; its reply comes back to the main session. */
+  async giveApprovedTask(conversationId: string, requesterId: string, delegation: ChatPendingDelegation, childId: string): Promise<void> {
+    if (!hasTask(delegation)) return;
+    const conversation = await this.chat.store.requireChat(conversationId);
+    const main = chatParticipants(conversation).find((participant) => participant.id === requesterId);
+    const child = chatParticipants(conversation).find((participant) => participant.id === childId);
+    if (!main || !child) return;
+    const { from, ...task } = delegation;
+    const given = await this.delegateToMember(pendingDelegationActor(conversation.id, main, from), conversation, main, { ...task, assignee: child.handle });
+    if (given.ok !== false) return;
+    await this.tellMain(conversation.id, main.id, from, `@${child.handle} was added, but its task was not given: ${String(given.reason ?? given.error ?? "refused")}`);
+  }
+
+  /** What went wrong after User approved a member the main session asked for:
+   *  it is told in the thread that asked, not left waiting for a reply.
+   *  `settle` changes the chat in the same save. */
+  async tellMain(conversationId: string, mainId: string, from: ChatPendingDelegation["from"], text: string, settle?: (conversation: Conversation) => void): Promise<void> {
+    const conversation = await this.chat.store.requireChat(conversationId);
+    const main = chatParticipants(conversation).find((participant) => participant.id === mainId);
+    if (!main) {
+      if (settle) await this.chat.store.saveChatChange(conversation, () => settle(conversation));
+      return;
+    }
+    const line = createChatMessage("system", text, undefined, from.triggerThreadId ? { threadId: from.triggerThreadId } : undefined);
+    await this.chat.store.saveChatChange(conversation, () => {
+      settle?.(conversation);
+      conversation.messages.push(line);
+    });
+    if (this.chat.host.runsHere(main)) await runMemberWake(this.chat, this.deps, conversation, main, line);
+  }
+
+  /** Where a new member may run, with the CLIs ready there: on the computer
+   *  from its own records (as it publishes them for its machines), on a
+   *  machine as the computer last published them. */
+  async memberPlaces(): Promise<MemberPlace[]> {
+    if (this.chat.host.machineRuntime) return this.chat.host.publishedPlaces;
+    const settings = await this.deps.settings.getPublicSettings();
+    const computer: MemberPlace = { name: "computer", ready: readySubagentKinds(await this.readiness().catch((): AgentHealth[] => []), settings) };
+    return [computer, ...(await this.deps.settings.listMachines()).map((machine) => ({ id: machine.id, name: machine.name, ready: subagentReadyOnMachine(machine) }))];
+  }
+
+  /** Where a member she approved runs, as the card's summary says a place:
+   *  the main session learns it when she chose another place on the card. */
+  async memberPlaceLabel(member: Pick<ChatParticipant, "homeMachineId" | "cloudRun">): Promise<string> {
+    if (member.cloudRun) return "a Cloud run machine";
+    if (!member.homeMachineId) return placeLabel({ name: "computer", ready: [] });
+    const machines = this.chat.host.machineRuntime ? this.chat.host.publishedPlaces : await this.deps.settings.listMachines().catch(() => []);
+    const machine = machines.find((item) => item.id === member.homeMachineId);
+    return machine ? placeLabel({ id: machine.id, name: machine.name, ready: [] }) : "a machine";
+  }
+
+  /** Why a delegation's member cannot run where she put it on the card: its
+   *  CLI not ready there, checked as before any card. None where the card
+   *  was raised (checked then), nor on a Cloud run she chose, which is
+   *  prepared as she chooses it, as under the composer. */
+  async herPlaceRefusal(member: Pick<ChatParticipant, "kind" | "homeMachineId" | "cloudRun">, raised: Pick<ChatParticipant, "homeMachineId" | "cloudRun">): Promise<string | undefined> {
+    const same = (member.homeMachineId ?? "") === (raised.homeMachineId ?? "") && Boolean(member.cloudRun) === Boolean(raised.cloudRun) &&
+      (member.cloudRun?.instanceId ?? "") === (raised.cloudRun?.instanceId ?? "");
+    if (same || member.cloudRun) return undefined;
+    const place = (await this.memberPlaces()).find((item) => (item.id ?? "") === (member.homeMachineId ?? ""));
+    if (!place) return "The place chosen on the card is not one of User's places any more.";
+    return place.ready.includes(member.kind) ? undefined : `${CLI_PROVIDER_SETUP[member.kind].label} is not ready on ${placeLabel(place)}.`;
+  }
+
+  /**
    * A delegated task for a member already in the chat (its brief goes as a
    * member request, as app_chat_request_participants sends one) or for the
    * main session itself (nothing is sent: it works on it now). Either way
    * the task is on the board, in the backlog until its assignee takes it up
    * and moves it to In progress itself (the User, 2026-12-02).
    */
-  private async delegateToMember(actor: ChatAppMcpActor, conversation: Conversation, caller: ChatParticipant, input: ChatTaskDelegationInput): Promise<Record<string, unknown>> {
+  private async delegateToMember(actor: ChatAppMcpActor, conversation: Conversation, caller: ChatParticipant, input: GivenTaskInput): Promise<Record<string, unknown>> {
     const handle = (input.assignee ?? "").toLowerCase();
     const self = handle === "self" || handle === caller.handle.toLowerCase();
     const target = self ? caller : chatParticipants(conversation).find((participant) => participant.handle.toLowerCase() === handle);
@@ -311,10 +436,11 @@ export class Delegation {
       // sets it right (it is told so, nothing is undone by itself).
       if (request.ok === false) return given ? { ...request, taskError: notAskedNote(taskId, target.handle) } : request;
     }
-    void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, self, taskId });
+    const runtime = await this.delegatedRuntime(participantForRun(conversation, target));
+    void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, ...runtime, self, taskId });
     return self
-      ? { ok: true, assignee: "self", status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
-      : { ...request, assignee: `@${target.handle}`, ...taskAnswer };
+      ? { ok: true, assignee: "self", ...runtime, status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
+      : { ...request, assignee: `@${target.handle}`, ...runtime, ...taskAnswer };
   }
 
   /**
@@ -331,14 +457,10 @@ export class Delegation {
     kinds: readonly ChatProviderKind[],
     chosen: ReadonlyMap<ChatProviderKind, AccordAgentRuntime> = new Map()
   ): Promise<PreparedAccordMembers> {
-    const main = accordMainSession(conversation);
+    const main = chatMainSession(conversation);
     const settings = await this.deps.settings.getPublicSettings();
     const agents = await this.readiness();
-    // Where the main session's members run: here, or on its machine, whose
-    // CLIs are those it said it has (this computer's are not the machine's).
-    const ready = this.chat.host.ownsParticipant(main)
-      ? readySubagentKinds(agents, settings, main)
-      : subagentReadyOnMachine(subagentMachineOf(main, await this.deps.settings.listMachines()));
+    const ready = await this.readyWhereMembersRun(conversation, main, settings, agents);
     const unique = [...new Set(kinds)];
     assertAccordProviders(conversation, unique, settings, ready);
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(main);
@@ -359,16 +481,53 @@ export class Delegation {
     if (prepared.members.length === 0) {
       return [];
     }
-    const main = accordMainSession(conversation);
+    const main = chatMainSession(conversation);
     // The CLIs as read before the queue: probing them again here would hold it.
     assertAccordProviders(conversation, prepared.members.map((member) => member.item.kind), prepared.settings, prepared.ready);
     const added: ChatParticipant[] = [];
     for (const member of prepared.members) {
-      const { child, session } = await this.addNewMember(conversation, main, member, prepared.settings, { byUser: true });
+      const { child, session } = await this.addNewMember(conversation, main, member, prepared.settings, { byUser: "accord" });
       upsertSession(conversation, session);
       added.push(child);
     }
     return added;
+  }
+
+  /**
+   * A member the User adds herself with + on a CLI's row in the side panel's
+   * Agents (the User, 2026-12-18): made as the main session makes its
+   * members, on the row's model and effort, where the main session's members
+   * run. Nothing is sent to it: it waits until she writes to it.
+   */
+  async addAgentMemberByUser(conversationId: string, kind: ChatProviderKind): Promise<Conversation> {
+    const conversation = await this.chat.store.requireChat(conversationId);
+    const main = chatMainSession(conversation);
+    const settings = await this.deps.settings.getPublicSettings();
+    const agents = await this.readiness();
+    const ready = await this.readyWhereMembersRun(conversation, main, settings, agents);
+    const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(main);
+    const prepared = await this.newMemberInput(conversation, main, manage, settings, { kind, start: "clean" }, { agents, ready });
+    if ("refusal" in prepared) {
+      throw new Error(String(prepared.refusal.reason));
+    }
+    await this.chat.store.saveChatChange(conversation, async () => {
+      // The User may have taken the CLI out of the chat while its CLIs were checked.
+      if (subagentRemovedInChat(chatSubagentProvidersOf(conversation.metadata), kind)) {
+        throw new Error(`${CLI_PROVIDER_SETUP[kind].label} is not in this chat's Agents list any more.`);
+      }
+      const { session } = await this.addNewMember(conversation, chatMainSession(conversation), prepared, settings, { byUser: "agents" });
+      upsertSession(conversation, session);
+    });
+    return conversation;
+  }
+
+  /** The CLIs ready where the main session's members run: here, or on its
+   *  machine, whose CLIs are those it said it has (this computer's are not
+   *  the machine's). */
+  private async readyWhereMembersRun(conversation: Conversation, main: ChatParticipant, settings: AppSettings, agents: AgentHealth[]): Promise<readonly ChatProviderKind[]> {
+    return this.chat.host.ownsParticipant(main)
+      ? readySubagentKinds(agents, settings, { main, metadata: conversation.metadata })
+      : subagentReadyOnMachine(subagentMachineOf(main, await this.deps.settings.listMachines()));
   }
 
   /** What the main session's new member is made of: its CLI from the chat's
@@ -381,7 +540,9 @@ export class Delegation {
     settings: AppSettings,
     /** A model or effort of "" is the CLI's own default (the Accord window's choice). */
     input: Omit<ChatTaskDelegationInput, "task" | "title" | "reason" | "reasoningEffort"> & { reasoningEffort?: AccordAgentRuntime["reasoningEffort"] },
-    known?: { agents: AgentHealth[]; ready: readonly ChatProviderKind[] }
+    known?: { agents: AgentHealth[]; ready: readonly ChatProviderKind[] },
+    /** Another place than the main session's, with the CLIs ready there. */
+    place?: MemberPlace
   ): Promise<PreparedMember | { refusal: Record<string, unknown> }> {
     const refuse = (code: string, reason: string): { refusal: Record<string, unknown> } => ({ refusal: delegationRefusal(code, reason) });
     // A chat with a main session uses no roles (the User, 2026-11-29): every
@@ -402,19 +563,21 @@ export class Delegation {
     // run, less those the chat took out. The provider asked for must be one of
     // them; none named, the main session's own when it is one, else the first.
     // A Cloud run main session's members run there too, where Antigravity does not.
+    // Another place's CLIs are those it said it has, not this device's.
     let agents: AgentHealth[];
     try {
-      agents = known?.agents ?? await this.readiness();
+      agents = place ? [] : known?.agents ?? await this.readiness();
     } catch (error) {
       return refuse("provider_unavailable", error instanceof Error ? error.message : String(error));
     }
-    const ready = known?.ready ?? readySubagentKinds(agents, settings, caller);
-    const subagents = chatSubagentList(conversation, settings, ready, Boolean(caller.cloudRun));
+    const ready = place?.ready ?? known?.ready ?? readySubagentKinds(agents, settings, { main: caller, metadata: conversation.metadata });
+    const cloudRun = !place && Boolean(caller.cloudRun);
+    const subagents = chatSubagentList(conversation, settings, ready, cloudRun);
     const subagent = input.kind
       ? subagents.find((provider) => provider.kind === input.kind)
       : subagents.find((provider) => provider.kind === caller.kind) ?? subagents[0];
     if (!subagent) {
-      return subagentRefusal(conversation, settings, agents, subagents, input.kind, Boolean(caller.cloudRun));
+      return subagentRefusal(conversation, settings, agents, subagents, input.kind, cloudRun, place && placeLabel(place));
     }
     const kind = subagent.kind;
     const sameProvider = kind === caller.kind;
@@ -425,6 +588,14 @@ export class Delegation {
     // another vendor the main session's CLI may be bound to; a fork goes there too.
     const runtime = subagentMemberRuntime(subagent, caller, { model: input.model, reasoningEffort: input.reasoningEffort });
     const childHostId = runtime.hostId;
+    // The main session's added provider does not go to a machine with its
+    // member, whose turn is refused there (participantTurn.ts): said now,
+    // before User's card. On a model of its own the member has no such provider.
+    if (place?.id && runsOnThisComputerOnly(runtime)) {
+      const provider = cliProviderHostForParticipant(kind, childHostId, settings.cliProviderHosts ?? [])?.label ?? "an added provider";
+      const others = subagents.filter((item) => item.kind !== kind).map((item) => CLI_PROVIDER_SETUP[item.kind].label).join(", ");
+      return refuse("provider_unavailable", `${CLI_PROVIDER_SETUP[kind].label} runs on ${provider} in this chat, as the main session does. Added providers run on User's computer only, not on ${placeLabel(place)}. Leave place out${others ? `, or name another agent ready there (${others})` : ""}.`);
+    }
     // A model named without a provider is one of the main session's own CLI's.
     if (!input.kind && input.model && !sameProvider) {
       return refuse("invalid_request", `Name the provider (kind) for model ${input.model}: this chat's agents send the task to ${CLI_PROVIDER_SETUP[kind].label}, not your own CLI.`);
@@ -465,11 +636,11 @@ export class Delegation {
       hostId: childHostId,
       agentMode,
       permissions,
-      // Where the main session runs: a cloud main session's members run on
-      // the same machine.
-      remoteExecution: preservedRemoteExecution(caller.remoteExecution),
-      homeMachineId: caller.homeMachineId,
-      cloudRun: caller.cloudRun
+      // Where the main session runs (a cloud main session's members run on
+      // the same machine), or the other place it named.
+      remoteExecution: preservedRemoteExecution(place ? undefined : caller.remoteExecution),
+      homeMachineId: place ? place.id : caller.homeMachineId,
+      cloudRun: place ? undefined : caller.cloudRun
     };
     try {
       assertParticipantProvidersReady([item], agents, settings.providers ?? [], settings.cliProviderHosts ?? []);
@@ -484,6 +655,40 @@ export class Delegation {
     return this.chat.agentEnvironment.detectAgentsForReadiness();
   }
 
+  /** What the member runs on (DelegatedRuntime), as its launch sets it. */
+  private async delegatedRuntime(
+    participant: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor" | "homeMachineId" | "cloudRun">
+  ): Promise<DelegatedRuntime> {
+    const own = inCliOwnMode(participant.kind, participant.agentMode, participant.permissions);
+    const model = memberEffectiveModel(participant);
+    const saved = normalizeChatReasoningEffort(participant.reasoningEffort, participant.kind);
+    // A member on a machine runs that machine's Grok, whose models this
+    // device's list does not tell (its default model may differ).
+    const elsewhere = !this.chat.host.machineRuntime && Boolean(participant.cloudRun || participant.homeMachineId);
+    const offered = participant.kind === "grok-cli" && saved && !elsewhere ? await this.grokModelEfforts(model) : undefined;
+    const effort = memberEffectiveReasoningEffort(participant, offered);
+    return {
+      kind: participant.kind,
+      model: model ?? null,
+      reasoningEffort: effort ?? null,
+      // Grok's own list here does not say which efforts the model takes
+      // (or it runs elsewhere): its session decides whether this one is sent
+      // (grokAcpProcess).
+      ...(participant.kind === "grok-cli" && effort && !offered ? { reasoningEffortUnverified: true as const } : {}),
+      agentMode: memberInCodexPlan(participant) ? "plan" : own.agentMode,
+      requested: { model: participant.model?.trim() || null, reasoningEffort: saved ?? null }
+    };
+  }
+
+  /** The efforts Grok's own description of the model names (its default one
+   *  when none is chosen); undefined when it names none. */
+  private async grokModelEfforts(model: string | undefined): Promise<string[] | undefined> {
+    const catalog = await this.chat.agentEnvironment.safeCliModelCatalog("grok-cli", model);
+    const id = model ?? catalog?.startDefaults?.model;
+    const listed = catalog?.models.find((item) => (id ? item.id === id : item.recommended));
+    return listed?.reasoningEffortsFromCli ? listed.supportedReasoningEfforts?.map((option) => option.id) : undefined;
+  }
+
   /** Adds a prepared member to the chat as it is now (inside its queue), held
    *  to the main session (markAddedWithoutCard), with a new CLI session. The
    *  main session's own addition is recorded as its auto-applied member
@@ -493,7 +698,8 @@ export class Delegation {
     mainSession: ChatParticipant,
     prepared: PreparedMember,
     settings: AppSettings,
-    options: { reason?: string; title?: string; byUser?: boolean }
+    /** byUser: the User added it, for an Accord or from the Agents list. */
+    options: { reason?: string; title?: string; byUser?: "accord" | "agents" }
   ): Promise<{ child: ChatParticipant; session: ChatParticipantSession }> {
     const handles = new Set(chatParticipants(conversation).map((participant) => participant.handle.toLowerCase()));
     const [validated] = await this.chat.creation.validateParticipants(
@@ -522,7 +728,8 @@ export class Delegation {
     }), mainSession.id);
     const child = withTaskTitle(conversation, marked, options.title);
     if (options.byUser) {
-      conversation.messages.push(createChatMessage("system", `Added @${child.handle} to the chat for the Accord.`, undefined, { threadId: "system" }));
+      const purpose = options.byUser === "accord" ? " for the Accord" : "";
+      conversation.messages.push(createChatMessage("system", `Added @${child.handle} to the chat${purpose}.`, undefined, { threadId: "system" }));
     } else {
       // Recorded as the member change the main session made under its
       // Manage members "allow", one-off (not saved as a preset).
@@ -555,10 +762,10 @@ export interface PreparedAccordMembers {
   members: PreparedMember[];
 }
 
-function accordMainSession(conversation: Conversation): ChatParticipant {
+function chatMainSession(conversation: Conversation): ChatParticipant {
   const main = chatParticipants(conversation).find((participant) => isMainSessionParticipant(conversation.metadata, participant.id));
   if (!main) {
-    throw new Error("Only a chat with a main session adds agents for an Accord.");
+    throw new Error("Only a chat with a main session adds members from its Agents list.");
   }
   return main;
 }
@@ -583,13 +790,15 @@ function subagentRefusal(
   agents: AgentHealth[],
   subagents: readonly { kind: ChatProviderKind }[],
   kind: ChatProviderKind | undefined,
-  cloudRun: boolean
+  cloudRun: boolean,
+  /** Another place than the main session's, as User's card names it. */
+  where?: string
 ): { refusal: Record<string, unknown> } {
   const names = (list: readonly { kind: ChatProviderKind }[]): string => list.map((provider) => CLI_PROVIDER_SETUP[provider.kind].label).join(", ");
   const listed = subagents.length > 0 ? ` This chat's agents: ${names(subagents)}.` : "";
   const refuse = (code: string, reason: string) => ({ refusal: delegationRefusal(code, reason) });
   if (!kind) {
-    return refuse("provider_not_in_chat", "This chat has no agents: no CLI is ready here, or User took them all out of the chat's Agents list. Ask User to set one up in Settings or add one back in the chat's side panel.");
+    return refuse("provider_not_in_chat", `This chat has no agents: no CLI is ready ${where ? `on ${where}` : "here"}, or User took them all out of the chat's Agents list. Ask User to set one up in Settings or add one back in the chat's side panel.`);
   }
   const label = CLI_PROVIDER_SETUP[kind].label;
   if (subagentRemovedInChat(chatSubagentProvidersOf(conversation.metadata), kind)) {
@@ -598,9 +807,28 @@ function subagentRefusal(
   if (cloudRun && kind === "gemini-cli") {
     return refuse("provider_unavailable", `${label} does not run on Cloud run, where this chat's members run.${listed}`);
   }
-  const reason = agentReadinessReason(readinessForProvider(kind, agents, settings.providers ?? []), label) ?? `${label} is not ready here.`;
+  const reason = where ? `${label} is not ready on ${where}.`
+    : agentReadinessReason(readinessForProvider(kind, agents, settings.providers ?? []), label) ?? `${label} is not ready here.`;
   return refuse("provider_unavailable", `${reason}${listed}`);
 }
+
+/** What app_chat_delegate_task says the member runs on, so the caller can
+ *  check what was launched: `model` and `reasoningEffort` are what its CLI
+ *  is launched with (null: the CLI's own default; memberEffectiveRuntime),
+ *  `requested` what was saved for it. */
+interface DelegatedRuntime {
+  kind: ChatProviderKind;
+  model: string | null;
+  reasoningEffort: string | null;
+  /** Grok: whether its model takes this effort is not known here. */
+  reasoningEffortUnverified?: true;
+  agentMode: ChatAgentMode;
+  requested: { model: string | null; reasoningEffort: string | null };
+}
+
+const PENDING_MEMBER_NOTE = "Not added yet: User approves or declines it on a card. Approved, it is added and given its task, and its reply comes back to you; declined, nothing is added and you are not woken. End your turn or go on with other work; do not ask again or poll.";
+
+const MEMBER_ADDED_WITHOUT_TASK_NOTE = "Added without a task: nothing was sent to it and nothing runs. It waits until User writes to it in its session, or until you give it work (app_chat_delegate_task with its handle as assignee, or app_chat_request_participants).";
 
 /** A brief's first line, as the task's title when none was given. */
 function firstLine(text: string): string {

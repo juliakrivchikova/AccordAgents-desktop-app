@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { participantRequestVisibleRootId } from "../../shared/chatParticipantRequestThreads";
+import { waitingRequests } from "../../shared/waitingMessages";
 import { chatParts } from "./chat/test/chatParts";
 import { chatParticipant, selfCompactingChat, waitFor } from "./chat/test/compactionFixtures";
 import * as fixtures from "./chat/test/permissionFixtures";
@@ -57,6 +58,7 @@ test("three requests queued for a busy member go out in one turn when it frees u
   await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin do the long task" });
   await waitFor(() => adminPrompts(chat).length === 1, 5_000);
   for (const asker of ["asker1", "asker2", "asker3"]) await ask(chat, asked, asker);
+  await waitFor(() => waitingRequests(chat.storage.current.messages, "codex-admin").size === 3, 5_000);
   releaseBusy();
   await waitFor(() => ["asker1", "asker2", "asker3"].every((asker) => chat.prompts.filter((item) => item.participantId === asker).length === 2), 8_000);
   const prompts = adminPrompts(chat);
@@ -75,6 +77,39 @@ test("three requests queued for a busy member go out in one turn when it frees u
   const combined = chat.debugEvents.find(({ event }) => event === "chat.requests.combined");
   assert.equal((combined?.payload.combinedRequestMessageIds as string[]).length, 2);
   await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+});
+
+test("one reply to several requests of one member wakes it once, whether they went out together or one was delivered into the turn on another", async () => {
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const asker = chatParticipant({ id: "asker1", handle: "asker1", ...ASKS });
+  const chat = selfCompactingChat({
+    others: [asker],
+    turn: async ({ participantId, prompt, actor, service, call }) => {
+      if (participantId === "asker1") {
+        if (call <= 3) await service.requestParticipantsFromTool(actor, { requests: [{ target: "admin", prompt: `Question ${call}` }] });
+        return `Turn ${call}.`;
+      }
+      if (call === 1) await busy;
+      return `Answered ${[...prompt.matchAll(/Question (\d)/g)].map((match) => match[1]).join(", ")}.`;
+    }
+  });
+  const askerPrompts = () => chat.prompts.filter((item) => item.participantId === "asker1").map((item) => item.prompt);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin do the long task" });
+  await waitFor(() => adminPrompts(chat).length === 1, 5_000);
+  for (const turn of [1, 2, 3]) {
+    await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: `ask-${turn}`, content: "@asker1 ask admin" });
+    await waitFor(() => chat.replies().some((message) => message.content === `Turn ${turn}.`), 5_000);
+  }
+  release();
+  await waitFor(() => chat.replies().some((message) => message.content === "Turn 4."), 8_000);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  assert.equal(askerPrompts().length, 4, "woken once");
+  assert.match(askerPrompts()[3]!, /3 requests of yours have ended, all with the same reply:\n- @admin \(request "Question 1"\): answered/);
+  assert.equal(askerPrompts()[3]!.match(/Answered 1, 2, 3\./g)?.length, 1, "and given the reply once");
+  const batches = chat.storage.current.messages.flatMap((message: any) => message.metadata?.participantRequest ?? []);
+  assert.equal(new Set(batches.map((batch: any) => batch.autoResumeMessageId)).size, 1);
+  assert.deepEqual(batches.map((batch: any) => batch.status), ["completed", "completed", "completed"]);
 });
 
 test("the User's message waiting between requests keeps its place: the requests behind it go out in the turn after it", async () => {
@@ -228,6 +263,56 @@ test("a machine asked for a turn with requests that go out together prompts its 
   assert.deepEqual([...chat.prompts[0].prompt.matchAll(/Question from (a\d)/g)].map((match) => match[1]), ["a1", "a2"]);
   const reply = chat.replies().find((message) => message.content === "Answered both.");
   assert.deepEqual(reply.metadata.combinedRequestMessageIds, ["req-2"]);
+});
+
+test("a machine gives its member the requests that wait there with the urgent one made after them, and ends their turns without a bubble", async () => {
+  const boss = chatParticipant({ id: "boss", handle: "boss", ...ASKS });
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const chat = selfCompactingChat({ participant: { homeMachineId: "box", kind: "grok-cli" }, others: [boss], turn: async ({ call, options }) => {
+    if (call === 1) await busy;
+    (options.steerIntoRunningTurn as ((outcome: "steered") => void) | undefined)?.("steered");
+    release();
+    return `Answer ${call}.`;
+  } });
+  chat.storage.current.metadata.mainSessionParticipantId = "boss";
+  chat.service.setHostMachineId("box");
+  chatParts(chat.service).host.machineRuntime = true;
+  const link = fixtures.fakeServerLink("machine-device");
+  chat.service.setServerLink(link as never);
+  const asked = (index: number, deliver?: "now") => {
+    const at = new Date(Date.now() + index).toISOString();
+    chat.storage.current.messages.push({ id: `req-${index}`, role: "participant", participantId: "boss", content: `Part ${index}`, createdAt: at, status: "done",
+      metadata: { threadId: `req-${index}`, serverSeq: 9 + index, serverWriter: "desktop-device", participantRequest: { id: `batch-${index}`, requesterParticipantId: "boss", requesterHandle: "boss",
+        status: "running", source: "mcp", resumeRequester: true, createdAt: at, updatedAt: at,
+        items: [{ targetParticipantId: "codex-admin", targetHandle: "admin", prompt: `Part ${index}`, status: "running", updatedAt: at, ...(deliver ? { deliver } : {}) }] } } });
+    return chat.service.startServerTurn({ runId: `turn-${index}`, conversationId: chat.conversation.id, messageId: `req-${index}`, participantId: "codex-admin",
+      state: "requested", requestedBy: "desktop-device", request: { kind: "turn" } });
+  };
+  const turns = [asked(1)];
+  await waitFor(() => chat.prompts.length === 1, 5_000);
+  // Offered in one go, as after the machine was away: the server's order holds.
+  turns.push(asked(2), asked(3), asked(4, "now"));
+  await Promise.all(turns);
+  assert.deepEqual(chat.prompts.map((item) => [...item.prompt.matchAll(/^Part (\d)$/gm)].map((match) => match[1])), [["1"], ["2", "3", "4"]]);
+  await waitFor(() => link.ops.filter((op) => op.kind === "turn.finish").length === 4, 5_000);
+  assert.ok(link.ops.every((op) => op.kind !== "turn.finish" || op.outcome === "done"));
+  assert.deepEqual(chat.storage.current.messages.filter((message: ChatMessage) => message.participantId === "codex-admin").map((message: ChatMessage) => [message.content, message.metadata?.sourceMessageId, message.metadata?.combinedRequestMessageIds]),
+    [["Answer 1.", "req-1", undefined], ["Answer 2.", "req-4", ["req-2", "req-3"]]]);
+});
+
+test("a request its member's machine gave it with a later urgent one is answered by that one's reply", async () => {
+  const { service, target, turnRequests, requestMessage } = await machineMemberAskedThrice();
+  const request = turnRequests()[1];
+  const urgent = requestMessage("three").id;
+  const base = { runId: request.runId, conversationId: request.conversationId, messageId: request.messageId, participantId: request.participantId, state: "claimed" as const, executorDeviceId: "machine-device" };
+  await service.applyServerEntries([
+    fixtures.fromServer(request.conversationId, "machine-device", { kind: "turn.claim", turn: base }),
+    fixtures.fromServer(request.conversationId, "machine-device", { kind: "message.create", message: { ...fixtures.pendingParticipantMessage(target, "urgent-reply", "turn-urgent"), status: "done", content: "Both done.",
+      metadata: { runId: "turn-urgent", sourceMessageId: urgent, serverSeq: 30_000, serverWriter: "machine-device", combinedRequestMessageIds: [request.messageId] } } }),
+    fixtures.fromServer(request.conversationId, "machine-device", { kind: "turn.finish", turn: { ...base, state: "finished", outcome: "done" } })
+  ]);
+  await fixtures.waitFor(() => requestMessage("two").metadata!.participantRequest!.items[0].answeredWith?.requestMessageId === urgent, 5_000);
 });
 
 test("requests answered together by a member that compacts itself on the way get the reply it goes on to, each requester reading it", async () => {
@@ -495,4 +580,35 @@ test("a request its machine did not take together keeps its place: it runs befor
   await fixtures.memberDeviceAnswers(service, turnRequests()[1], { participant: target, content: "Answered two." });
   await fixtures.waitFor(() => turnRequests().length >= 3, 5_000);
   assert.equal(turnRequests()[2].messageId, requestMessage("three").id, "the request that waited goes first");
+});
+
+test("Send now on one of the requests that wait puts that one into the running turn; the others keep waiting", async () => {
+  let takeIn = () => {};
+  const asked: Record<string, any> = {};
+  const chat = selfCompactingChat({
+    others: ["asker1", "asker2"].map((id) => chatParticipant({ id, handle: id, ...ASKS })),
+    turn: async ({ participantId, actor, service, call, options }) => {
+      if (participantId !== "codex-admin") {
+        if (call === 1) asked[participantId] = await service.requestParticipantsFromTool(actor, { requests: [{ target: "admin", prompt: `Question from ${participantId}` }] });
+        return "Asked.";
+      }
+      if (call === 1) {
+        await new Promise<void>((resolve) => { takeIn = resolve; });
+        return { content: "Half.", turnContinues: true };
+      }
+      (options.steerIntoRunningTurn as ((outcome: "steered") => void) | undefined)?.("steered");
+      takeIn();
+      return "Done.";
+    }
+  });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin do the long task" });
+  await waitFor(() => adminPrompts(chat).length === 1, 5_000);
+  for (const asker of ["asker1", "asker2"]) await ask(chat, asked, asker);
+  await waitFor(() => waitingRequests(chat.storage.current.messages, "codex-admin").size === 2, 5_000);
+  const [running] = chatParts(chat.service).turnQueue.runningTurnRunIds(chat.conversation.id, "codex-admin");
+  await chat.service.sendNow(running!, itemFor(chat, "asker1").waitsAsRunId);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  const questions = adminPrompts(chat).slice(1).map((prompt) => [...prompt.matchAll(/Question from (asker\d)/g)].map((match) => match[1]));
+  assert.deepEqual(questions.map((ids) => ids.at(-1)), ["asker1", "asker2"], "each in a turn of its own");
+  assert.ok(!questions[0]!.includes("asker2"));
 });

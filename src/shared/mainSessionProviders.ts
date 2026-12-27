@@ -4,8 +4,8 @@
 // provider whose CLI is ready and which has its key. The same list on the
 // computer and, through the New chat offer, on the phone.
 
-import { CLI_PROVIDER_DISPLAY_ORDER, cliProviderMetadata, readinessForParticipant } from "./cliReadiness";
-import type { AgentHealth, ChatProviderKind, CliProviderHost, CliProviderHostVendor, ProviderSettings } from "./types";
+import { CLI_PROVIDER_DISPLAY_ORDER, cliProviderMetadata, readinessForParticipant, resolveAssistantProviderKind } from "./cliReadiness";
+import type { AgentHealth, AppSettings, ChatProviderKind, CliProviderHost, CliProviderHostVendor, ProviderSettings } from "./types";
 
 export interface MainSessionProviderOption {
   kind: ChatProviderKind;
@@ -47,8 +47,9 @@ export function mainSessionProviderOptions(
 /**
  * The provider a new chat's main session runs on: the one chosen on the
  * chip for this chat while it can still run, else the CLI Settings → General
- * names (resolveAssistantProviderKind: the saved one, or a ready one). The
- * choice never changes the setting.
+ * names (resolveAssistantProviderKind: the saved one, or a ready one), else,
+ * with no CLI signed in, the first added provider of the options: a key alone
+ * starts a chat. The choice never changes the setting.
  */
 export function resolveMainSessionProvider(
   chosen: MainSessionProviderChoice | undefined,
@@ -60,7 +61,20 @@ export function resolveMainSessionProvider(
     const match = options.find((option) => mainSessionProviderKey(option) === key);
     if (match) return match;
   }
-  if (!fallbackKind) return undefined;
+  if (!fallbackKind) return options[0];
   return options.find((option) => option.kind === fallbackKind && !option.hostId)
     ?? { kind: fallbackKind, label: cliProviderMetadata(fallbackKind).label };
+}
+
+/** What a new chat's main session starts on by the settings alone, where no
+ *  chip chose for it: nothing when no chat can start here now. */
+export function defaultMainSessionProvider(
+  agents: AgentHealth[],
+  settings: Pick<AppSettings, "assistantProviderKind" | "cliProviderHosts" | "providers">
+): MainSessionProviderOption | undefined {
+  return resolveMainSessionProvider(
+    undefined,
+    mainSessionProviderOptions(agents, settings.providers, settings.cliProviderHosts),
+    resolveAssistantProviderKind({ agents, providers: settings.providers, explicitKind: settings.assistantProviderKind })
+  );
 }

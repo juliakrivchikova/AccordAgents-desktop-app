@@ -9,8 +9,10 @@ import {
   GROK_CANCEL_META, GROK_INITIALIZE_META, GROK_PERMISSION_METHOD, GROK_PLAN_APPROVAL_METHOD, grokContextUsage, grokModelState,
   grokToolActivity, isGrokSessionMissing
 } from "./grokAcpEvents";
-import { errorText } from "../runs/outputText";
+import { endCliStatusRow, errorText, type CliStatusRows } from "../runs/outputText";
+import { handleGrokNotice } from "./grokNotices";
 import { GROK_USER_QUESTION_METHOD } from "../../../../shared/codexApproval";
+import { sessionsCompactionLineText } from "../../../../shared/mainSession";
 import { GROK_ASK_USER_QUESTION_CANCELLED } from "../../../../shared/userQuestions";
 
 /** How long Grok has to say it took a message into its turn (it answers at
@@ -48,6 +50,8 @@ export class GrokAcpProcess extends AcpAgentProcess {
   static interjectTimeoutMs = GROK_INTERJECT_TIMEOUT_MS;
   /** Grok's ids of the prompts the app sent (`_x.ai/queue/changed`). */
   private readonly appPromptIds = new Set<string>();
+  /** Its status lines (grokNotices.ts): they end with the turn. */
+  private readonly rows: CliStatusRows = {};
 
   /** A message sent now joins the running turn, as Grok's own Send now in
    *  its agents window does ("delivered at the next tool call", the turn not
@@ -207,12 +211,28 @@ export class GrokAcpProcess extends AcpAgentProcess {
       if (stringField(params, "sessionId") === this.sessionId) this.endOwnPrompt(stringField(params, "stopReason") ?? "end_turn");
       return true;
     }
+    const turn = this.turn, sid = stringField(params, "sessionId");
+    // Another session's (a subagent's) changes nothing of this member's.
+    const mine = turn?.sessionId ?? this.sessionId;
+    if (sid && mine && sid !== mine && (method === "_x.ai/session_notification" || method.startsWith("_x.ai/mcp"))) return true;
+    const out = turn ? (turn.compaction ? undefined : turn.onOutput) : this.startOutput;
+    if (handleGrokNotice(method, params, this.rows, out, (what, data) => void this.launch.debugLogs?.write(`cli.grok.${what}`, data))) return true;
     if (method === "_x.ai/session_notification") {
       const update = asRecord(params.update);
       const after = update?.tokens_after;
-      const turn = this.runningTurn();
-      if (turn?.compaction && stringField(update ?? {}, "sessionUpdate") === "auto_compact_completed" && typeof after === "number") {
-        turn.compactedTokens = after;
+      if (stringField(update ?? {}, "sessionUpdate") === "auto_compact_completed") {
+        if (turn?.compaction) {
+          // Grok's own record that it compacted: counted even if the command then
+          // fails, and told at once (memberCompactionReported, for a restart).
+          turn.compactionRecorded = true;
+          this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+          if (typeof after === "number") turn.compactedTokens = after;
+        } else {
+          // Its own compaction, a line in the turn as in its terminal (Grok 1.0.112): the one it started, ended.
+          this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+          if (this.rows.compactionRow) endCliStatusRow(this.rows, out, "completed", "compactionRow", sessionsCompactionLineText("grok-cli"));
+          else this.emitStatusActivity(sessionsCompactionLineText("grok-cli"));
+        }
       }
       return true;
     }
@@ -223,6 +243,12 @@ export class GrokAcpProcess extends AcpAgentProcess {
       return true;
     }
     return false;
+  }
+
+  protected override turnEnding(turn: AcpTurn, failed: boolean): void {
+    endCliStatusRow(this.rows, turn.onOutput, failed ? "failed" : "completed");
+    endCliStatusRow(this.rows, turn.onOutput, "failed", "compactionRow");
+    endCliStatusRow(this.rows, turn.onOutput, "remove", "mcpRow");
   }
 
   protected override noteTurnUpdate(turn: AcpTurnTokens, _update: Record<string, unknown>, params: Record<string, unknown>): void {

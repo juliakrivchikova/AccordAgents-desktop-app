@@ -152,9 +152,10 @@ export async function setup(t: test.TestContext, options: { oldServer?: boolean;
     machineId: "box", addedAt: "" }], new Date().toISOString());
   const clock = { now: new Date("2026-11-04T09:00:00.000Z") };
   const ops = new HubOps(hubStorage, (event, payload) => trace("hub", event, payload));
+  const search = new ChatSearchService(hubStorage);
   const memory = new HubMemory(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now,
-    options.semantic ? { semantic: options.semantic as never } : {});
-  const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops, memory });
+    { chatSearch: search, ...(options.semantic ? { semantic: options.semantic as never } : {}) });
+  const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search, vapidPublicKey: "BPUB", ops, memory });
   const http = await server.listenHttp(0, "127.0.0.1");
   const hubPort = (http.address() as AddressInfo).port;
   const between = options.oldServer ? await proxy(() => hubPort) : undefined;

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
+import { memberProviderAt } from "../../../shared/providerSwitch";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { StatusBadge } from "../primitives";
 import { participantProviderLabel } from "./chat-mention-directory";
@@ -45,7 +46,7 @@ export function ChatMessageMeta(props: {
     <div className="message-meta">
       <strong>{props.author}</strong>
       {participant && message.role === "participant" && (
-        <span className="message-provider">{participantProviderLabel(participant.kind, participant.hostLabel)}</span>
+        <span className="message-provider">{providerLabelAt(participant, message.createdAt)}</span>
       )}
       {message.role === "participant" && (
         props.queued ? (
@@ -70,6 +71,12 @@ export function ChatMessageMeta(props: {
       )}
     </div>
   );
+}
+
+/** The provider that wrote a member's message: its provider then, before any later switch. */
+function providerLabelAt(participant: ChatParticipant, at: string): string {
+  const provider = memberProviderAt(participant, at);
+  return participantProviderLabel(provider.kind, provider.hostLabel);
 }
 
 /** The time of a finished message in the sessions view, among its controls

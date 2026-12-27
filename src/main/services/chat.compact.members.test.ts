@@ -231,12 +231,13 @@ test("compactParticipant refreshes stored context usage from the session after c
     assert.equal(storage.current.metadata.agentContextUsageByParticipant?.[participant.id]?.usedTokens, 120);
     assert.equal(storage.current.metadata.agentContextUsageByParticipant?.[participant.id]?.percentage, 12);
     assert.deepEqual(readParticipantCompactions(storage.current.metadata), {});
-    // The list of memory notes was in the compacted context: the next turn shows it again.
-    assert.ok(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)));
-    // The CLI rebuilt its instructions from its launch's text: the next turn
-    // says its access again.
+    // Its list of notes is in its launch instructions, which outlive its compaction: none in the next message.
+    assert.equal(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)), false);
+    // The CLI rebuilt its instructions from its launch's text: the next turn says its access again.
     const session = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((item) => item.participantId === participant.id);
     assert.equal(session?.instructionsAccessHash, "restate");
+    assert.equal(session?.memoryListDue, undefined);
+    assert.equal(typeof session?.compactedAt, "string");
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
@@ -246,34 +247,57 @@ test("compactParticipant schedules prompt-fallback role redelivery after Gemini 
   const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-gemini-role-"));
   try {
     const participant = chatParticipant({ kind: "gemini-cli" });
-    const session = {
-      ...chatSession(participant, "gemini-before"),
-      roleRuntime: "prompt-fallback" as const
-    };
-    const conversation = chatConversation([participant], [session]);
-    const { service, storage } = testService({
-      conversation,
-      compactSession: async (runParticipant) => ({
-        participant: runParticipant,
-        ok: true,
-        sessionId: "gemini-after"
-      })
-    });
+    const conversation = chatConversation([participant], [{ ...chatSession(participant, "gemini-before"), roleRuntime: "prompt-fallback" as const }]);
+    let markAtCommand: number | undefined;
+    const { service, storage } = testService({ conversation, compactSession: async (runParticipant) => {
+      markAtCommand = (storage.current.metadata.participantSessions[0] as ChatParticipantSession).transcriptMark?.size;
+      return { participant: runParticipant, ok: true, sessionId: "gemini-after" };
+    } });
     chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
-
-    await service.compactParticipant({
-      conversationId: conversation.id,
-      participantId: participant.id,
-      runId: "compact-gemini-role"
-    });
-
+    // agy's transcript of a session it never read: read from its end, saved before the command (a restart as it compacts).
+    (chatDependencies(service).cliRunner as { memberRecordsMark?: unknown }).memberRecordsMark = (_chat: string, _member: string, saved?: unknown, fromEndOf?: string) =>
+      saved ?? (fromEndOf ? { sessionId: fromEndOf, size: 10, at: NOW } : undefined);
+    await service.compactParticipant({ conversationId: conversation.id, participantId: participant.id, runId: "compact-gemini-role" });
+    assert.equal(markAtCommand, 10);
     const storedSession = storage.current.metadata.participantSessions[0] as ChatParticipantSession;
     assert.equal(storedSession.sessionId, "gemini-after");
     assert.equal(storedSession.runtimeConfigVersion, undefined);
+    // Its list of notes came in a message, and the compaction took it: due in its next message, kept for a restart.
+    assert.equal(storedSession.memoryListDue, true);
+    assert.ok(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)));
     const next = await chatParts(service).memberSessions.sessionForParticipant(storage.current, participant);
     assert.equal(next.instructionsRefreshed, true);
     assert.equal(typeof next.session.runtimeConfigVersion, "number");
     assert.ok(next.session.runtimeConfigVersion > 0);
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("a /compact queued behind an agy first turn compacts and saves the session that turn left (its prompt fallback), not the copy read before it waited", async () => {
+  const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-queued-fallback-"));
+  try {
+    const participant = chatParticipant({ kind: "gemini-cli" });
+    const conversation = chatConversation([participant], [{ ...chatSession(participant, "gemini-s1"), roleRuntime: "acp-session-instructions" as const }]);
+    let compactedRole: string | undefined;
+    const { service, storage } = testService({
+      conversation,
+      compactSession: async (runParticipant, _cwd, _diff, _kind, _signal, options) => {
+        compactedRole = (options as { memoryList?: unknown } | undefined)?.memoryList === undefined ? "no list" : "list";
+        return { participant: runParticipant, ok: true, sessionId: "gemini-s1" };
+      }
+    });
+    chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+    const firstTurn = chatParts(service).turnQueue.reserveParticipantTurn(conversation.id, participant.id);
+    const compact = service.compactParticipant({ conversationId: conversation.id, participantId: participant.id, runId: "compact-queued" });
+    await delay(25);
+    // The first turn's end: agy took the instructions in its first message.
+    const stored = storage.current.metadata.participantSessions[0] as ChatParticipantSession;
+    storage.current.metadata.participantSessions = [{ ...stored, roleRuntime: "prompt-fallback", updatedAt: new Date().toISOString() }];
+    firstTurn.release();
+    await compact;
+    const after = storage.current.metadata.participantSessions[0] as ChatParticipantSession;
+    assert.deepEqual([after.roleRuntime, after.runtimeConfigVersion, after.memoryListDue, compactedRole], ["prompt-fallback", undefined, true, "no list"]);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
@@ -648,8 +672,7 @@ test("a member's access says when to compact only when it compacts on its own; a
   const lines = (right: "allow" | "ask" | "deny"): string =>
     compactionAccessLines(normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestCompaction: right })).join("\n");
   assert.match(lines("allow"), /User is not asked\..*the app calls you again/s);
-  // Between big finished stages, with the moments named; never mid-stage
-  // or for size alone (the User, 2026-11-27), and never a figure of how full
+  // Between big finished stages, with the moments named; never mid-stage or for size alone (the User, 2026-11-27), and never a figure of how full
   // the context is.
   assert.match(lines("allow"), /when a big stage of your work is finished, your next step is `app_chat_request_compaction`, not the next stage/);
   assert.match(lines("allow"), /inside one task given in stages too.*For example: findings written, compact/s);
@@ -737,8 +760,7 @@ test("a compaction that finds no live process starts the member's process exactl
     assert.equal(compaction.options.warm.onReplyStarted, undefined, "the grant was issued before the process was started");
     assert.equal(updated.at(-1)?.runId, turn.options.warm.origin.runId, "the next turn's reply moved the grant to itself when it started");
 
-    // With a connection already live, a compaction leaves its grant alone,
-    // unless it has to start the process: then the member's current grant
+    // With a connection already live, a compaction leaves its grant alone, unless it has to start the process: then the member's current grant
     // applies before the process connects, as for a turn.
     const grantsBefore = updated.length;
     await service.sendMessage({ conversationId: conversation.id, runId: "compact-run-2", content: "@admin /compact" });
@@ -764,8 +786,7 @@ test("a compaction gives Codex its app tools as a Codex turn does, gives Gemini 
     const conversation = chatConversation([codex, gemini, fallback], [
       chatSession(codex, "codex-session"),
       chatSession(gemini, "gemini-session"),
-      // At the current config version: one at an older version tries the
-      // CLI's own mechanism again (refreshExistingSessionForParticipant).
+      // At the current config version: one at an older version tries the CLI's own mechanism again (refreshExistingSessionForParticipant).
       { ...chatSession(fallback, "fallback-session"), roleRuntime: "prompt-fallback" as const, runtimeConfigVersion: runtimeConfigVersionFor(fallback) }
     ]);
     const issued: Array<Record<string, unknown>> = [];
@@ -801,16 +822,22 @@ test("a compaction gives Codex its app tools as a Codex turn does, gives Gemini 
   }
 });
 
-test("a compaction failure line ends with one period whatever the reason ends with", async () => {
+test("a compaction failure line ends with one period whatever the reason ends with; it says the context was compacted only for a compaction its CLI reported while the command ran", async () => {
   const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-line-"));
   try {
     const participant = chatParticipant();
     const conversation = chatConversation([participant], [chatSession(participant, "session-1")]);
     const errors: Array<string | undefined> = ["Compaction was cancelled.", undefined, "No messages to compact", " . "];
+    // Its CLI compacted on its own before the first command; during the last one.
+    let reported = 1;
     const { service, storage } = testService({
       conversation,
-      compactSession: async (runParticipant) => ({ participant: runParticipant, ok: false, error: errors.shift() })
+      compactSession: async (runParticipant) => {
+        if (errors.length === 1) reported = 1;
+        return { participant: runParticipant, ok: false, error: errors.shift() };
+      }
     });
+    (chatDependencies(service).cliRunner as { takeMemberCompactions?: () => number }).takeMemberCompactions = () => { const count = reported; reported = 0; return count; };
     chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
     const lines: string[] = [];
     for (let index = 0; index < 4; index += 1) {
@@ -821,7 +848,7 @@ test("a compaction failure line ends with one period whatever the reason ends wi
       "Could not compact @admin context: Compaction was cancelled.",
       "Could not compact @admin context: unknown error.",
       "Could not compact @admin context: No messages to compact.",
-      "Could not compact @admin context: unknown error."
+      "@admin context was compacted, but the compaction then failed: unknown error."
     ]);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
@@ -877,4 +904,25 @@ test("work another member gives carries one line on compacting between its stage
   assert.equal(stagedWorkCompactionNote(request, member, rights("ask")), "", "Compact without asking off: no line (the User, 2026-12-03)");
   assert.equal(stagedWorkCompactionNote(request, member, rights("deny")), "");
   assert.equal(stagedWorkCompactionNote(typed, member, rights("allow")), "");
+});
+
+test("a /compact after a compaction its CLI reported or recorded since the last context figure compacts from no stale figure", async () => {
+  const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-before-"));
+  try {
+    const before: unknown[] = [];
+    // `recorded`: one its CLI recorded after that figure (a /compact the app closed during), taken as this one starts.
+    for (let recorded = 0; recorded < 2; recorded += 1) {
+      const participant = chatParticipant();
+      const conversation = chatConversation([participant], [chatSession(participant, "session-1")]);
+      conversation.metadata.agentContextUsageByParticipant = { [participant.id]: { usedTokens: 326000, contextWindowTokens: 1048576, percentage: 31, source: "gemini-cli", updatedAt: NOW } };
+      const { service } = testService({ conversation, compactSession: async (runParticipant, _r, _d, _k, _s, options) => (before.push(options.compactBeforeUsedTokens), { participant: runParticipant, ok: true }) });
+      chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+      let left = recorded;
+      Object.assign(chatDependencies(service).cliRunner, { takeMemberCompactions: () => { const taken = left; left = 0; return taken; } });
+      await service.compactParticipant({ conversationId: conversation.id, participantId: participant.id, runId: `compact-${recorded}` });
+    }
+    assert.deepEqual(before, [326000, undefined]);
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
 });

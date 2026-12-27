@@ -3,6 +3,7 @@ import {
   APP_ARTIFACT_DRAFT_SET_ROSTER_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_DRAFT_WITHDRAW_TOOL, APP_ARTIFACT_PUBLISH_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
+import { artifactRef } from "./artifactTools";
 
 /** Drafts of documents, and publishing them. */
 export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
@@ -17,14 +18,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          }
+          ...artifactRef()
         }
       },
       "annotations": {
@@ -46,14 +40,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "draftId": {
             "type": "string"
           }
@@ -81,14 +68,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "draftId": {
             "type": "string"
           },
@@ -135,14 +115,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "draftId": {
             "type": "string"
           },
@@ -179,14 +152,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "supersedesDraftId": {
             "type": "string"
           },
@@ -229,14 +195,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "draftId": {
             "type": "string"
           },
@@ -268,14 +227,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "allowedDraftAuthors": {
             "type": "array",
             "items": {
@@ -349,14 +301,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "content": {
             "type": "string"
           },

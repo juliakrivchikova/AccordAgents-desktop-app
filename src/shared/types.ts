@@ -2,6 +2,7 @@
 export * from "./types/providers";
 export * from "./types/conversations";
 export * from "./types/repositories";
+export * from "./types/pullRequests";
 export * from "./types/reviews";
 export * from "./types/cloudRuns";
 export * from "./types/awsWorker";
@@ -21,6 +22,7 @@ export * from "./types/agents";
 export * from "./types/memberActivity";
 export * from "./types/chatSearch";
 export * from "./types/files";
+export * from "./types/composerDrafts";
 export * from "./types/fileChanges";
 export * from "./types/projectTree";
 export * from "./types/artifacts";
@@ -29,8 +31,13 @@ export * from "./types/phoneInvites";
 export * from "./types/speechToText";
 export * from "./types/subagentProviders";
 export * from "./types/cliImport";
+export * from "./types/sessionTransfer";
 export * from "./types/planUsage";
 export * from "./types/appUpdate";
+export * from "./types/thisMachine";
+export * from "./types/remoteVm";
+export * from "./types/machineAccounts";
+export * from "./types/hostedMachines";
 export type {
   MachineInstallRecord,
   MachineInstallRequest,

@@ -115,6 +115,8 @@ const STATIVE = "(?:is|was|has|had|does|did|runs|belongs|cannot|can't|isn't|wasn
 // still reads right.
 const FORK_COPY_MAY_INCLUDE = new RegExp(`^${MAIN}'s copy of ${ANY}'s session may include what ${ANY} did after you tapped Fork:`);
 const FORK_STARTED_FROM = new RegExp(`^${MAIN} could not start from a copy of ${ANY}'s session in the chat `);
+/** Fork from here's copy could not end at the message. */
+const FORK_CUT_REFUSED = new RegExp(`^${MAIN} could not copy ${ANY}'s session up to the message you forked from`);
 const FORK_COPY_OF_MAIN = new RegExp(`copy of ${MAIN}'s session`, "g");
 /** The words such a notice used before 2026-11-22, kept for the notices
  *  stored with them; it now says "the session it was forked from". */
@@ -144,7 +146,8 @@ const MEMBER_POSSESSIVE = new RegExp(`${OPEN}([^${CLOSE}]*)${CLOSE}'s\\b`, "g");
 const MEMBER = new RegExp(`${OPEN}([^${CLOSE}]*)${CLOSE}`, "g");
 
 function forkNotices(text: string): string {
-  let result = text.replace(FORK_COPY_MAY_INCLUDE, "The copy may include what was done after you tapped Fork:");
+  let result = text.replace(FORK_COPY_MAY_INCLUDE, "The copy may include what was done after you tapped Fork:")
+    .replace(FORK_CUT_REFUSED, "Could not copy the session up to the message you forked from");
   if (FORK_STARTED_FROM.test(result)) {
     result = result
       .replace(FORK_STARTED_FROM, "Could not start from a copy of the session in the chat ")

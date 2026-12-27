@@ -3,7 +3,7 @@ import test from "node:test";
 import { act } from "react";
 import { mount, unmount } from "./aws-settings-page-harness.test";
 
-// Settings → AWS → Projects: the one place where project copies on the
+// Settings → Machines → AWS instance → Projects: the one place where project copies on the
 // instance are added and deleted.
 
 test("projects on the instance are listed, deleted after asking with their members' work, and added from this computer's projects", async () => {
@@ -20,7 +20,7 @@ test("projects on the instance are listed, deleted after asking with their membe
   const dialog = ui.find("aws-project-delete-dialog");
   assert.match(dialog?.textContent ?? "", /Delete AccordAgents\?/);
   assert.match(dialog?.textContent ?? "", /holds members' work that is only there \(member's worktree · uncommitted changes\), which is deleted with it/);
-  assert.match(dialog?.textContent ?? "", /next message to a cloud member in it copies it again/);
+  assert.match(dialog?.textContent ?? "", /a chat in it copies it again when it next runs on the instance/);
   assert.equal(ui.bridge.calls.deleteAwsInstanceFiles?.length ?? 0, 0, "nothing before the confirmation");
   await ui.click(ui.find("aws-project-delete-dialog-confirm"));
   assert.deepEqual(ui.bridge.calls.deleteAwsInstanceFiles, [[["/home/ubuntu/own/workspace/mirrors/AccordAgents-0a6205133d"],
@@ -40,9 +40,9 @@ test("projects on the instance are listed, deleted after asking with their membe
   assert.equal(adding.find("aws-project-add-confirm")?.textContent, "Copy notes");
   await adding.click(adding.find("aws-project-add-confirm"));
   assert.deepEqual(adding.bridge.calls.addAwsInstanceProject, [["/Users/me/notes"]]);
-  await act(async () => { for (const listener of adding.bridge.projectProgress) listener({ localPath: "/Users/me/notes", message: "Copying your project to the cloud · 42%" }); });
+  await act(async () => { for (const listener of adding.bridge.projectProgress) listener({ localPath: "/Users/me/notes", message: "Copying the project to the cloud · 42%" }); });
   await adding.settle();
-  assert.match(adding.find("aws-project-add-dialog")?.textContent ?? "", /Copying your project to the cloud · 42%/);
+  assert.match(adding.find("aws-project-add-dialog")?.textContent ?? "", /Copying the project to the cloud · 42%/);
   assert.ok(adding.find<HTMLButtonElement>("aws-project-add-confirm")?.disabled);
   await act(async () => { finish(); });
   await adding.settle();

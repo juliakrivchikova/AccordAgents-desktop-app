@@ -9,7 +9,7 @@ import { chatActivityStandsAlone } from "./processingTranscript";
 import type { ChatAgentActivityEvent } from "./types";
 
 /** What a row is about: its icon. */
-export type SessionsActivityKind = "thinking" | "web" | "shell" | "read" | "edit" | "tool" | "status";
+export type SessionsActivityKind = "thinking" | "web" | "shell" | "read" | "edit" | "tool" | "status" | "warning";
 
 export interface SessionsActivityRow {
   kind: SessionsActivityKind;
@@ -28,6 +28,12 @@ export const PHONE_ACTIVITY_ROWS_MAX = 12;
 export const PHONE_ACTIVITY_ROW_CHARS = 120;
 
 const THINKING_LABEL = /^(thinking|reasoning)\b/i;
+/** A thought its CLI folds ("Thought for 6s"): the row says so and opens to what it thought. */
+export const THOUGHT_LABEL = /^thought for\b/i;
+/** A finished thought with nothing to open: its time is in its fold's line, so the fold's opened rows leave it out. */
+export function isEmptyThought(event: Pick<ChatAgentActivityEvent, "label" | "detail">): boolean {
+  return THOUGHT_LABEL.test(oneLine(event.label)) && !event.detail?.trim();
+}
 const READ_LABEL = /^(reading|viewing|read)\b/i;
 /** A label that only says what kind of step it is: the app's own words from
  *  before rows took each CLI's ("Using Bash", "Running command"), kept in
@@ -66,6 +72,7 @@ export function sessionsActivityRow(event: Pick<ChatAgentActivityEvent, "kind" |
   const label = oneLine(event.label);
   const detail = detailLine(event.detail);
   const text = (fallback: string) => (label && !KIND_ONLY_LABEL.test(label) ? label : detail) || fallback;
+  if (THOUGHT_LABEL.test(label)) return { kind: "thinking", text: label };
   if (THINKING_LABEL.test(label)) {
     return { kind: "thinking", text: detail || (label.replace(THINKING_LABEL, "").replace(/^[\s:.…-]+/, "") || label) };
   }
@@ -79,12 +86,15 @@ export function sessionsActivityRow(event: Pick<ChatAgentActivityEvent, "kind" |
     case "status":
     case "approval":
       return { kind: "status", text: label || detail };
+    case "warning":
+      return { kind: "warning", text: label || detail };
     default:
       return READ_LABEL.test(label) ? { kind: "read", text: text(label) } : { kind: "tool", text: label || detail };
   }
 }
 
 type PhoneActivityEvent = Pick<ChatAgentActivityEvent, "kind" | "label" | "detail" | "status">;
+const phoneLine = (text: string): string => (text.length > PHONE_ACTIVITY_ROW_CHARS ? `${text.slice(0, PHONE_ACTIVITY_ROW_CHARS - 1).trimEnd()}…` : text);
 
 /** A step's row; a notice about the run itself is marked: the phone keeps it
  *  in view under a running reply's one live step line (the User, 2026-11-27). */
@@ -129,10 +139,7 @@ export function phoneSessionsActivity(
   const all: PhoneActivityRow[] = options.claude ? foldedPhoneRows(events, options.live === true) : events.map(phoneActivityRow);
   const rows = all.filter((row) => row.text);
   if (rows.length === 0) return undefined;
-  const kept = rows.slice(-PHONE_ACTIVITY_ROWS_MAX).map((row) => ({
-    ...row,
-    text: row.text.length > PHONE_ACTIVITY_ROW_CHARS ? `${row.text.slice(0, PHONE_ACTIVITY_ROW_CHARS - 1).trimEnd()}…` : row.text
-  }));
+  const kept = rows.slice(-PHONE_ACTIVITY_ROWS_MAX).map((row) => ({ ...row, text: phoneLine(row.text) }));
   const more = rows.length - kept.length;
   const steps = events.length !== rows.length ? { activitySteps: events.length } : {};
   // While it runs, its newest fold names the step in progress (the live
@@ -141,7 +148,7 @@ export function phoneSessionsActivity(
   const blocks = options.claude && options.live ? claudeStepBlocks(events) : [];
   const lastBlock = blocks[newestStepBlock(blocks)];
   const summary = lastBlock?.fold ? claudeStepSummary(lastBlock.events) : "";
-  const live = summary ? { activityLiveSummary: summary.length > PHONE_ACTIVITY_ROW_CHARS ? `${summary.slice(0, PHONE_ACTIVITY_ROW_CHARS - 1).trimEnd()}…` : summary } : {};
+  const live = summary ? { activityLiveSummary: phoneLine(summary) } : {};
   return more > 0 ? { activity: kept, activityMore: more, ...steps, ...live } : { activity: kept, ...steps, ...live };
 }
 

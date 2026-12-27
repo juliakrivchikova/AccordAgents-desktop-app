@@ -3,7 +3,7 @@ import { CopyIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { CreateMachineResult, MachineLinkStatus, MachineListResult, MachineRecord } from "../../../shared/machineLink";
-import type { MachineInstallRecord, MachineInstallSnapshot, MachineRuntimePayloadInfo } from "../../../shared/machineInstall";
+import type { MachineInstallRecord, MachineInstallSnapshot } from "../../../shared/machineInstall";
 import type { MachineTrustedDevicesResult } from "../../../shared/machineLink";
 import { writeClipboardText } from "../../../shared/clipboard";
 import { MachineRow } from "./machine-row";
@@ -14,12 +14,6 @@ import { Spinner } from "@/components/ui/spinner";
  * participants. Adding one mints an enrollment file; installing that file on
  * the computer connects it through the User's own server.
  */
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const megabytes = bytes / (1024 * 1024);
-  return megabytes >= 1 ? `${megabytes.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
-}
-
 export function MachinesSection(): JSX.Element {
   const [machines, setMachines] = useState<MachineRecord[]>([]);
   const [status, setStatus] = useState<MachineLinkStatus[]>([]);
@@ -29,8 +23,6 @@ export function MachinesSection(): JSX.Element {
   const [enrollment, setEnrollment] = useState<CreateMachineResult | undefined>();
   const [copied, setCopied] = useState(false);
   const [installs, setInstalls] = useState<MachineInstallRecord[]>([]);
-  const [setupFor, setSetupFor] = useState<string | undefined>();
-  const [payload, setPayload] = useState<MachineRuntimePayloadInfo | undefined>();
   const [trust, setTrust] = useState<MachineTrustedDevicesResult | undefined>();
   /** The setup or update running on each machine right now, as it streams. */
   const [liveOps, setLiveOps] = useState<Record<string, MachineInstallSnapshot>>({});
@@ -38,10 +30,6 @@ export function MachinesSection(): JSX.Element {
   const [trustDraft, setTrustDraft] = useState({ name: "", deviceId: "", publicKeyDerBase64: "" });
   const [trustError, setTrustError] = useState<string | undefined>();
   const [identityCopied, setIdentityCopied] = useState(false);
-
-  const refreshInstalls = (): void => {
-    void window.consensus.listMachineInstalls().then(setInstalls).catch(() => undefined);
-  };
 
   useEffect(() => {
     let cancelled = false;
@@ -59,12 +47,6 @@ export function MachinesSection(): JSX.Element {
     });
     void window.consensus.listMachineInstalls().then((records) => {
       if (!cancelled) setInstalls(records);
-    }).catch(() => undefined);
-    // The runtime this app would put on a machine. Shown before a machine is
-    // added, so an incomplete copy of the app is visible before a setup that
-    // would fail halfway.
-    void window.consensus.machineRuntimePayload().then((info) => {
-      if (!cancelled) setPayload(info);
     }).catch(() => undefined);
     void window.consensus.listTrustedDevices().then((result) => {
       if (!cancelled) setTrust(result);
@@ -182,7 +164,7 @@ export function MachinesSection(): JSX.Element {
           <div className="gen-row-text">
             <div className="gen-row-title">Computers that host members</div>
             <div className="gen-row-desc">
-              Choose Cloud run in a member’s settings to use your running AWS instance. The app connects and prepares it for you.
+              Choose Cloud run in a member’s settings to use the running AWS instance. The app connects to it and prepares it.
               Add other computers here to run members on them.
             </div>
           </div>
@@ -213,18 +195,6 @@ export function MachinesSection(): JSX.Element {
             </button>
           </div>
         </div>
-        {payload ? (
-          <div
-            className={payload.ok ? "machines-payload" : "device-pairing-error"}
-            data-testid="machines-payload"
-            data-ok={payload.ok ? "true" : "false"}
-            data-source={payload.source}
-          >
-            {payload.ok
-              ? `Runtime to install: ${payload.version} · ${payload.files} files · ${formatBytes(payload.bytes)}`
-              : payload.message}
-          </div>
-        ) : null}
         {machines.length > 0 ? (
           <>
             <div className="gen-card-divider" />
@@ -237,10 +207,7 @@ export function MachinesSection(): JSX.Element {
                   install={installById.get(machine.id)}
                   liveOp={liveOps[machine.id]}
                   desktopVersion={appVersion}
-                  setupOpen={setupFor === machine.id}
                   busy={busy}
-                  onToggleSetup={() => setSetupFor((current) => (current === machine.id ? undefined : machine.id))}
-                  onSetupDone={refreshInstalls}
                   onShowEnrollment={() => void showEnrollment(machine)}
                   onRemove={() => void removeMachine(machine)}
                 />
@@ -280,9 +247,9 @@ export function MachinesSection(): JSX.Element {
       <div className="gen-card" data-testid="machines-trust">
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Devices that may use your machines</div>
+            <div className="gen-row-title">Devices that may use the machines</div>
             <div className="gen-row-desc">
-              A machine answers these devices, so your work continues on it when this computer is closed. Each device
+              A machine answers these devices, so work continues on it when this computer is closed. Each device
               shows its own identity below; paste another device&apos;s identity here to let it in, and remove it to
               take that away.
             </div>

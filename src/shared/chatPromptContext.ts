@@ -1,3 +1,4 @@
+import { asRecord } from "./stableJson";
 import type { ChatPromptContextScopeSettings, ChatPromptContextSettings } from "./types";
 
 export const CHAT_PROMPT_CONTEXT_LIMIT_MIN = 0;
@@ -10,9 +11,7 @@ export const DEFAULT_CHAT_PROMPT_CONTEXT: ChatPromptContextSettings = {
 };
 
 export function normalizeChatPromptContextSettings(value: unknown): ChatPromptContextSettings {
-  const record = value && typeof value === "object" && !Array.isArray(value)
-    ? value as { thread?: unknown; timeline?: unknown }
-    : {};
+  const record: { thread?: unknown; timeline?: unknown } = asRecord(value) ?? {};
   return {
     thread: normalizeChatPromptContextScope(record.thread, DEFAULT_CHAT_PROMPT_CONTEXT.thread),
     timeline: normalizeChatPromptContextScope(record.timeline, DEFAULT_CHAT_PROMPT_CONTEXT.timeline)
@@ -23,9 +22,7 @@ export function normalizeChatPromptContextScope(
   value: unknown,
   fallback: ChatPromptContextScopeSettings
 ): ChatPromptContextScopeSettings {
-  const record = value && typeof value === "object" && !Array.isArray(value)
-    ? value as { mode?: unknown; limit?: unknown }
-    : {};
+  const record: { mode?: unknown; limit?: unknown } = asRecord(value) ?? {};
   const rawMode = typeof record.mode === "string" ? record.mode : fallback.mode;
   const mode = rawMode === "off" || rawMode === "all_unseen" || rawMode === "latest_unseen"
     ? rawMode

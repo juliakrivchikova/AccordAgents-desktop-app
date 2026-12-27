@@ -357,11 +357,6 @@
 
 /* The connect dialogs: never taller than the window, the body scrolls
    instead. */
-.gen-aws-dialog.alerts-dialog {
-  max-height: calc(100vh - 32px);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-
 .alerts-dialog-body {
   display: flex;
   min-height: 0;

@@ -37,7 +37,7 @@ export async function launchMobileQaBrowser({
   const electronBin = process.env.QA_MOBILE_BROWSER_BIN ||
     path.join(repoRoot, "node_modules/electron/dist/Electron.app/Contents/MacOS/Electron");
   if (!existsSync(electronBin)) {
-    throw new Error(`Electron binary not found: ${electronBin}. Run npm install or npm rebuild electron.`);
+    throw new Error(`Electron binary not found: ${electronBin}. Run npm install, or node node_modules/electron/install.js and node scripts/sign-dev-electron.mjs.`);
   }
 
   const appDir = path.join(profileDir, "qa-electron-browser-app");

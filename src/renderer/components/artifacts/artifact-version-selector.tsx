@@ -155,7 +155,7 @@ export function ArtifactVersionSubmenu(props: {
         <CaretRightIcon className="artifact-menu-chevron" aria-hidden />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.SubContent className="artifact-menu artifact-version-menu" sideOffset={6} collisionPadding={12}>
+        <DropdownMenu.SubContent className="artifact-menu artifact-version-menu ui-motion-popup" sideOffset={6} collisionPadding={12}>
           {isEmpty && (
             <DropdownMenu.Item className="artifact-menu-item" disabled>
               <span className="artifact-menu-item-label">No versions or drafts yet</span>

@@ -9,6 +9,7 @@ import {
 } from "../../codexApprovals";
 import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, CODEX_USER_INPUT_METHOD, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
 import type { CliAgentCodexServerRequest, CliAgentRunner } from "../../cliAgents";
+import { deferredPromise } from "../../cliAgents/runs/records";
 import { CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS } from "../../../../shared/cliAgentRunSettings";
 import { sanitizeWarningText } from "../../../../shared/warnings";
 import {
@@ -123,17 +124,10 @@ export class CodexApprovals {
       return codexApprovalCancellationResult(prepared.request.method);
     }
 
-    let resolveDecision!: (result: unknown) => void;
-    let rejectDecision!: (error: Error) => void;
-    const decisionPromise = new Promise<unknown>((resolve, reject) => {
-      resolveDecision = resolve;
-      rejectDecision = reject;
-    });
-    // A connection, Stop, compaction, or next-turn invalidation can arrive while
-    // the durable card mutation is still awaiting storage. Attach a handler
-    // immediately so early cancellation cannot surface as a process-level
-    // unhandled rejection; callers still observe the original promise below.
-    void decisionPromise.catch(() => undefined);
+    // A connection, Stop, compaction, or next-turn invalidation can arrive while the durable card mutation is still
+    // awaiting storage: deferredPromise attaches a handler at once, so an early cancellation never surfaces as a
+    // process-level unhandled rejection; callers still observe the original promise below.
+    const { promise: decisionPromise, resolve: resolveDecision, reject: rejectDecision } = deferredPromise<unknown>();
     let finished = false;
     let resolver!: CodexApprovalResolver;
     const onAbort = (): void => {

@@ -24,14 +24,14 @@ function service(overrides: Partial<ConstructorParameters<typeof AwsInstanceProj
   const copies: Array<{ machineId: string; localPath: string; signal: AbortSignal }> = [];
   const forgotten: Array<[string, string[]]> = [];
   const projects = new AwsInstanceProjectsService({
-    record: async () => RECORD,
+    record: async () => ({ ...RECORD, ready: true }),
     listCopies: async () => LISTING,
     knownProjects: async () => [
       { path: "/Users/me/AccordAgents", label: "AccordAgents" },
       { path: "/Users/me/gone", label: "gone" },
       { path: "/Users/me/notes", label: "notes" }
     ],
-    copy: async (machineId, localPath, signal, report) => { copies.push({ machineId, localPath, signal }); report("Copying your project to the cloud · 50%"); },
+    copy: async (machineId, localPath, signal, report) => { copies.push({ machineId, localPath, signal }); report("Copying the project to the cloud · 50%"); },
     progress: (item) => { progress.push(item); },
     forget: async (machineId, localPaths) => { forgotten.push([machineId, localPaths]); },
     ...overrides
@@ -57,9 +57,9 @@ test("adding copies on this computer's machine with progress; without the progra
   const { projects, progress, copies } = service();
   await projects.add("/Users/me/notes");
   assert.deepEqual(copies.map(({ machineId, localPath }) => [machineId, localPath]), [["m1", "/Users/me/notes"]]);
-  assert.deepEqual(progress, [{ localPath: "/Users/me/notes", message: "Copying your project to the cloud · 50%" }]);
+  assert.deepEqual(progress, [{ localPath: "/Users/me/notes", message: "Copying the project to the cloud · 50%" }]);
   await assert.rejects(projects.add("relative/path"), /Choose a project/);
-  await assert.rejects(projects.add("/Users/me/.ssh"), /Choose one of your projects/, "only this computer's projects are copied");
+  await assert.rejects(projects.add("/Users/me/.ssh"), /Choose one of the projects on this computer/, "only this computer's projects are copied");
   assert.equal(copies.length, 1);
 
   const bare = service({ record: async () => undefined });

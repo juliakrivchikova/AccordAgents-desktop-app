@@ -191,6 +191,23 @@ test("parseInlineCodeFileLinkTarget accepts strict source-like paths", () => {
   );
 });
 
+test("a file named the way Windows writes it is a link: with backslashes, a drive, a line", () => {
+  const link = (target: string) => parseMarkdownInline(`[a](${target})`)[0];
+  assert.deepEqual(link("C:\\app\\src\\a.ts:12"), { type: "fileLink", label: "a", path: "C:/app/src/a.ts", line: 12 });
+  assert.deepEqual(link("/C:/app/src/a.ts"), { type: "fileLink", label: "a", path: "C:/app/src/a.ts" });
+  assert.deepEqual(link("<C:\\My app\\a.ts>"), { type: "fileLink", label: "a", path: "C:/My app/a.ts" });
+  assert.deepEqual(parseInlineCodeFileLinkTarget("src\\math.js:3:1"), { path: "src/math.js", line: 3, column: 1 });
+  for (const [windows, path] of [["C:\\my\\b+tree\\d\\a.ts", "C:/my/b+tree/d/a.ts"], ["app\\(tabs)\\[id]\\_layout.tsx", "app/(tabs)/[id]/_layout.tsx"], ["app\\.storybook\\main.ts", "app/.storybook/main.ts"],
+    [".\\.prettierrc.json", "./.prettierrc.json"], ["..\\src/utils.ts", "../src/utils.ts"], [".\\packages\\ui\\.eslintrc.json", "./packages/ui/.eslintrc.json"]]) {
+    assert.equal(parseInlineCodeFileLinkTarget(windows!)?.path, path);
+  }
+  // Text with a backslash that names no file: a pattern, an escape, a share.
+  for (const other of ["\\d+\\.js", ".\\d+\\.ts", ".\\w+.ts", "page-\\d+.ts", "test-\\d.ts", "src/file-\\d.ts", "file\\.spec.ts", "index\\.test\\.js", "a\\(1\\).ts", "src/foo\\_bar.ts", "src\\*.ts", "\\\\server\\share\\a.ts", "a\\\\b.ts"]) {
+    assert.equal(parseInlineCodeFileLinkTarget(other), undefined, other);
+    assert.notEqual(link(other)?.type, "fileLink", other);
+  }
+});
+
 test("parseInlineCodeFileLinkTarget rejects illustrative launcher tokens and broad paths", () => {
   assert.equal(parseInlineCodeFileLinkTarget("idea.sh"), undefined);
   assert.equal(parseInlineCodeFileLinkTarget("/opt/idea*/bin/idea.sh"), undefined);

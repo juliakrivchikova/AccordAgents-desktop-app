@@ -14,6 +14,7 @@ import type { NewChatMemberOption, NewChatProviderOffer } from "./newChat";
 import type { ForkToNewChatOffer } from "./forkToNewChat";
 import type { MachineProgressFrame } from "./machineProgress";
 import { stableJson } from "./stableJson";
+import type { HubMachineClaimRecord } from "./machineJoin";
 
 /** 2: phones pair with the hub itself (one-time invites), read and write
  *  only through it with their own signatures, and are rung by it. */
@@ -126,9 +127,14 @@ export interface HubRosterRequest {
 export interface HubRosterResponse {
   devices: HubDevice[];
   enrollments?: HubPhoneEnrollmentRecord[];
+  /** Machines that claimed one of the owner's Server links and wait for it. */
+  machineClaims?: HubMachineClaimRecord[];
   /** When each device that read the server's feed last did (a machine that
    *  works for the phone while the desktop is closed is active too). */
   feedReads?: Array<{ deviceId: string; readAt: string }>;
+  /** The server was restored from a snapshot: it releases no virtual
+   *  machine's disk key until the owner's computer puts its roster again. */
+  diskKeysLocked?: true;
 }
 
 export interface HubPhoneEnrollmentRecord {
@@ -513,6 +519,11 @@ export interface HubMemberRules {
    *  (compactionRightNow, machineMayCompact). Absent from a computer from
    *  before: the main session's stored right decides. */
   compactWithoutAsking?: boolean;
+  /** Settings → General → New chats → "Manage scheduled tasks without
+   *  asking" is on: a task a machine's member created without a card wakes
+   *  members that run elsewhere too, as one on the computer does
+   *  (machineTaskMayWake). */
+  scheduleWithoutAsking?: true;
 }
 
 export const HUB_MEMBER_RULES_PATH = "/v1/member-rules";

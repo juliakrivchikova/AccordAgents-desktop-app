@@ -1,0 +1,1 @@
+{"port": 18433, "cwd": "/tmp/provider-switch-step0/claude-code/work/return-r2", "args": ["--effort", "medium", "--permission-mode", "default", "--resume", "18b7ac65-eec2-4a83-8600-3b57e2d58962"], "turns": [{"text": "Without calling any tools, reply with one short sentence that includes the marker M-BACK-2."}]}

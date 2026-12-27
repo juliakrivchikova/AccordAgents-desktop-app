@@ -17,8 +17,9 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
 }): JSX.Element {
   const {
     activeRunSummary, waitingStops, sessions, artifacts, latestAccord, rightPanel, selectedThreadDraft,
-    setSelectedThreadDraft, sidePanel, localFileOpen, selectedThreadRoot, loadingRestoredThread,
-    selectedThreadSummary, panel, sessionsPanelOpen, sideFiles, hasThread, sessionsChrome
+    setSelectedThreadDraft, panelBack, localFileOpen, selectedThreadRoot, loadingRestoredThread,
+    selectedThreadSummary, panel, sessionsPanelOpen, sideFiles, sideLatestChanges, sidePullRequests,
+    hasThread, sessionsChrome, viewport
   } = model;
   return (
     <>
@@ -42,6 +43,7 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
         sessions={sessions && sessionsPanelOpen ? {
           view: sessions,
           rightPanel,
+          onBack: panelBack?.onClick,
           runIdsByParticipantId: activeRunSummary.runIdsByParticipantId,
           hasOlderMessages: props.hasOlderMessages,
           olderMessagesLoading: props.olderMessagesLoading,
@@ -62,6 +64,9 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
             onCreateArtifact: artifacts.openCreateArtifact
           },
           files: sideFiles,
+          latestChangesMessage: sideLatestChanges,
+          pullRequests: sidePullRequests,
+          onFocusMainMessage: (messageId) => { viewport.focusChatMessage(messageId); },
           onCloseSidePanel: () => {
             artifacts.closePanel();
             rightPanel.close();
@@ -73,14 +78,10 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
           conversation={props.conversation}
           settings={props.settings}
           artifacts={artifacts}
-          backToThread={sidePanel.backToThread}
-          backToSidePanel={sessions ? () => {
-            artifacts.closePanel();
-            rightPanel.openMembers();
-          } : undefined}
+          resolvedChangesMessage={sideLatestChanges}
+          back={panelBack}
           sharedResize={sessions ? panelWidth : undefined}
           openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
-          openAttachmentOutside={(item, action) => void localFileOpen.requestOpenAttachment(item, action)}
         />
       )}
     </>

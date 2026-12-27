@@ -40,7 +40,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-ui-overlay duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "ui-motion-fade fixed inset-0 isolate z-50 bg-ui-overlay",
         className
       )}
       {...props}
@@ -62,7 +62,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-ui-12 bg-ui-elevated p-4 text-ui-13 text-ui-text shadow-ui-lg duration-150 ease-ui-out outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "ui-motion-dialog fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-ui-12 bg-ui-elevated p-4 text-ui-13 text-ui-text shadow-ui-lg outline-none sm:max-w-sm",
           className
         )}
         {...props}
@@ -74,6 +74,25 @@ function DialogContent({
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>
+    </DialogPortal>
+  )
+}
+
+/** A dialog over the whole window, dark in both themes: a picture. */
+function DialogScreen({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  return (
+    <DialogPortal>
+      <DialogPrimitive.Content
+        data-slot="dialog-screen"
+        className={cn(
+          "dark ui-motion-fade fixed inset-0 z-50 bg-ui-picture-ground text-ui-13 text-ui-text outline-none",
+          className
+        )}
+        {...props}
+      />
     </DialogPortal>
   )
 }
@@ -156,6 +175,7 @@ export {
   DialogHeader,
   DialogOverlay,
   DialogPortal,
+  DialogScreen,
   DialogTitle,
   DialogTrigger,
 }

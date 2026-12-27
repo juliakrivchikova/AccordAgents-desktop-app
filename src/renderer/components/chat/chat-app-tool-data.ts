@@ -45,7 +45,6 @@ export const APP_ROLES_REQUEST_CHANGE_TOOL = "app_roles_request_change";
 export const APP_PARTICIPANTS_REQUEST_CHANGE_TOOL = "app_participants_request_change";
 export const APP_CHAT_REQUEST_PARTICIPANTS_TOOL = "app_chat_request_participants";
 export const APP_CHAT_REQUEST_COMPACTION_TOOL = "app_chat_request_compaction";
-export const CHAT_CUSTOM_CHOICE_OPTION_ID = "__custom__";
 export const APP_SCRIPTS_REQUEST_CHANGE_TOOL = "app_scripts_request_change";
 export const APP_CONNECTOR_SIGN_IN_TOOL = "app_connector_sign_in";
 export const APP_ENVIRONMENT_SAVE_TOOL = "app_environment_save";
@@ -167,7 +166,10 @@ export function chatParticipantChangeRequest(approval: ChatAppToolApproval): Cha
     )
     ? {
         reason: typeof request.reason === "string" ? request.reason : undefined,
-        operations: request.operations
+        operations: request.operations,
+        // The main session's delegation, or its new chat, waiting on the card: its place is hers to change.
+        ...(request.delegation ? { delegation: request.delegation } : {}),
+        ...(request.newChat ? { newChat: request.newChat } : {})
       }
     : undefined;
 }

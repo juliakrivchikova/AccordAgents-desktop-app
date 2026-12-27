@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { open } from "node:fs/promises";
 import { createInterface } from "node:readline";
 
 const TITLE_MAX_CHARS = 120;
@@ -25,6 +26,21 @@ export async function* fileLines(file: string): AsyncGenerator<string> {
   } finally {
     lines.close();
     input.destroy();
+  }
+}
+
+/** The last `bytes` of a file of `size` bytes as lines (the first may begin
+ *  mid-line, so it is dropped). */
+export async function tailLines(file: string, size: number, bytes: number): Promise<string[]> {
+  const handle = await open(file, "r");
+  try {
+    const start = Math.max(0, size - bytes);
+    const buffer = Buffer.alloc(size - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    const lines = buffer.toString("utf8", 0, bytesRead).split("\n");
+    return start > 0 ? lines.slice(1) : lines;
+  } finally {
+    await handle.close();
   }
 }
 

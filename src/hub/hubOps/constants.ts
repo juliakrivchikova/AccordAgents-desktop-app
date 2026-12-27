@@ -16,3 +16,8 @@ export const HUB_MEMBER_RULES_DOCUMENT = "member-rules";
 /** Chats kept in memory between operations, by their messages: a chat of
  *  hundreds of messages is not read again for every change. */
 export const CACHE_MESSAGE_LIMIT = 6_000;
+
+/** Why a notice the server writes again (its first telling was cut short) is
+ *  not written: its chat has it already, or the User removed it since. */
+export const NOTICE_EXISTS = "A message with this id already exists.";
+export const NOTICE_REMOVED = "This message was removed.";

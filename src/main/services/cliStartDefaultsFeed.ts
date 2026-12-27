@@ -12,6 +12,11 @@ export class CliStartDefaultsFeed {
   private readAt?: number;
   private reading?: Promise<void>;
   private said?: string;
+  /** Asks for another hello, as the last one said. */
+  private changed?: () => void;
+  private failed?: (error: unknown) => void;
+  /** Counts the changes of accounts: a read that began before one is old. */
+  private accountChanges = 0;
 
   constructor(
     private readonly read: () => Promise<CliStartDefaultsByKind | undefined>,
@@ -22,9 +27,19 @@ export class CliStartDefaultsFeed {
   /** What a hello says now; `changed` is called once a background read
    *  changes it (for another hello), `failed` when a read fails. */
   take(changed: () => void, failed?: (error: unknown) => void): CliStartDefaultsByKind | undefined {
-    this.refresh(changed, failed);
+    this.changed = changed;
+    this.failed = failed;
+    this.refresh();
     this.said = JSON.stringify(this.value ?? null);
     return this.value;
+  }
+
+  /** A CLI is on another account, which may start in another model: read
+   *  again now, not when what was read has grown old. */
+  accountChanged(): void {
+    this.accountChanges += 1;
+    this.readAt = undefined;
+    if (this.changed) this.refresh();
   }
 
   /** The read in progress, if any (tests). */
@@ -32,17 +47,21 @@ export class CliStartDefaultsFeed {
     return this.reading ?? Promise.resolve();
   }
 
-  private refresh(changed: () => void, failed?: (error: unknown) => void): void {
+  private refresh(): void {
+    const { accountChanges } = this;
     if (this.reading || (this.readAt !== undefined && this.now() - this.readAt < this.freshMs)) return;
     this.reading = this.read()
       .then((value) => {
         this.value = value;
         this.readAt = this.now();
-        if (JSON.stringify(value ?? null) !== this.said) changed();
+        if (JSON.stringify(value ?? null) !== this.said) this.changed?.();
       }, (error: unknown) => {
         this.readAt = this.now();
-        failed?.(error);
+        this.failed?.(error);
       })
-      .finally(() => { this.reading = undefined; });
+      .finally(() => {
+        this.reading = undefined;
+        if (accountChanges !== this.accountChanges) { this.readAt = undefined; this.refresh(); }
+      });
   }
 }

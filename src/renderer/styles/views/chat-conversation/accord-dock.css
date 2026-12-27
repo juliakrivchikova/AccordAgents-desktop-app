@@ -120,23 +120,8 @@
   flex: none;
 }
 
-/* Where the Accord stands: one state by the title, then its stages. */
-.chat-accord-progress-status {
-  flex: none;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--app-accent-soft);
-  color: var(--ui-link);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.chat-accord-dock.is-reached .chat-accord-progress-status {
-  background: var(--app-success-soft);
-  color: var(--app-success);
-}
-
+/* Where the Accord stands: one state by the title (a status pill,
+   member-chips.css), then its stages. */
 .chat-accord-progress-stages {
   margin: 0;
   padding: 6px 16px 8px 22px;
@@ -211,46 +196,10 @@
   overflow-wrap: anywhere;
 }
 
-.chat-accord-progress-members {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+/* A stage's members as chips (member-chips.css). A submitted draft and the
+   published version open in the document's panel. */
+.chat-accord-progress-stage .member-chips {
   margin-top: 5px;
-}
-
-.chat-accord-progress-members:empty {
-  display: none;
-}
-
-.chat-accord-progress-member {
-  display: inline-flex;
-  max-width: 100%;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px 2px 3px;
-  border: 1px solid var(--app-border);
-  border-radius: 999px;
-  color: var(--app-text);
-  font-size: 12px;
-  line-height: 18px;
-}
-
-.chat-accord-progress-member.is-waiting:not(.is-given) {
-  border-style: dashed;
-  border-color: var(--app-accent);
-}
-
-/* A submitted draft and the published version open in the document's panel. */
-button.chat-accord-progress-member {
-  background: none;
-  cursor: pointer;
-  font-family: inherit;
-  text-align: left;
-  transition: background-color 120ms var(--ui-ease-out);
-}
-
-button.chat-accord-progress-member:hover {
-  background: var(--ui-row-hover);
 }
 
 .chat-accord-progress-label.is-link {
@@ -268,30 +217,12 @@ button.chat-accord-progress-member:hover {
   color: var(--ui-link);
 }
 
-button.chat-accord-progress-member:focus-visible,
 .chat-accord-progress-label.is-link:focus-visible {
   outline: 2px solid var(--ui-focus-ring);
   outline-offset: 2px;
 }
 
-.chat-accord-progress-avatar-slot {
-  display: inline-flex;
-  flex: none;
-}
-
-.chat-accord-progress-avatar {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  font-size: 11px;
-}
-
-.chat-accord-progress-member-check {
-  margin-left: -1px;
-  color: var(--ui-link);
-}
-
-.chat-accord-dock.is-reached .chat-accord-progress-member-check {
+.chat-accord-dock.is-reached .member-chip-check {
   color: var(--app-success);
 }
 

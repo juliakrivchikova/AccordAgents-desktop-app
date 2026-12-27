@@ -28,7 +28,8 @@ version advances to v68 so an eventual deployment can replace the cached code.
 
 ## Evidence
 
-- `scripts/mobile-chat-isolation.test.mjs`: three reproduced failures before the
+- `scripts/mobile-chat-isolation.test.mjs` (now LIVE-6 to LIVE-8 in
+  `scripts/phone-chat-history.test.mjs`): three reproduced failures before the
   fix; nine scenarios pass afterwards (10/10 including the parent), covering
   delayed A→B and A→B→A reads, loading, Back, open-stream preservation on reload,
   a failed IDB read with an open stream/Stop control, legacy unscoped rows,

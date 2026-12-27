@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { nativeGoalObjective, parseNativeGoalCommand } from "../../shared/nativeGoalCommand";
+import { withPickedElements } from "../../shared/pickedElements";
 
 test("parseNativeGoalCommand accepts leading and trailing native goal commands", () => {
   assert.deepEqual(parseNativeGoalCommand("/goal finish the implementation"), {
@@ -39,6 +40,16 @@ test("nativeGoalObjective removes only the resolved routing mention", () => {
   assert.equal(nativeGoalObjective("@drew finish with @taylor's review", "drew"), "finish with @taylor's review");
   assert.equal(nativeGoalObjective("finish with @drewish", "drew"), "finish with @drewish");
   assert.equal(nativeGoalObjective("finish without an explicit mention", "drew"), "finish without an explicit mention");
+});
+
+test("a goal with elements picked on a page is the User's words alone; the message keeps the elements", () => {
+  const withElement = (text: string): string => withPickedElements(text, [{ url: "https://example.com/", selector: "#buy", html: "<b title=\"Delete all\">Buy</b>" }]);
+  for (const typed of ["/goal make it blue", "make it blue /goal"]) {
+    const parsed = parseNativeGoalCommand(withElement(typed));
+    assert.deepEqual(parsed, { kind: "valid", contentWithoutCommand: withElement("make it blue") });
+    assert.equal(nativeGoalObjective(withElement("make it blue"), "drew"), "make it blue");
+  }
+  assert.match(parseError(withElement("/goal")), /Add a goal/);
 });
 
 function parseError(content: string): string {

@@ -2,8 +2,9 @@ import { CLAUDE_PLAN_KEEP_PLANNING_ID, isClaudePlanApprovalRequest } from "../..
 import { APP_ASK_USER_TOOL, chatUserQuestionSet } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type { HubApprovalCardAnswer } from "../../../../shared/hubCards";
+import { taskBlockOf } from "../../../../shared/taskCards";
 import type {
-  ChatAppToolApproval, ChatParticipant, ChatRosterChangeRequest, Conversation, RespondToChatAppToolApprovalRequest
+  ChatAppToolApproval, ChatParticipant, ChatParticipantChangeRequest, ChatRosterChangeParticipantInput, ChatRosterChangeRequest, Conversation, RespondToChatAppToolApprovalRequest
 } from "../../../../shared/types";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
 import {
@@ -24,7 +25,8 @@ import type { PreparedPermissionChange } from "./types";
 import { recordSelfCompactionRequested, selfCompactionRequestGuard } from "../compaction/compactionText";
 import { selfCompactionResumeFrom } from "../compaction/selfCompactionMarks";
 import { chatParticipants, formatHandleList, setParticipantCompactionPermission } from "../members/identity";
-import { memberRemovalHandles, upsertRosterChatPolicy } from "../members/removalRules";
+import { memberRemovalHandles, upsertRosterChatPolicy, withTaskTitle } from "../members/removalRules";
+import { withHerCardChoices } from "../requests/memberPlaces";
 import {
   normalizeParticipantChangeRequest, normalizeRoleChangeRequest, normalizeRoleParticipantChangeRequest
 } from "../members/rosterRequests";
@@ -54,7 +56,7 @@ export class ApprovalDecisions {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "codexApprovals" | "connectorSignIns" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
+      | "codexApprovals" | "connectorSignIns" | "crossChat" | "delegation" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
       | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "environmentSaves" | "compactionRight" | "memberCompaction" | "selfCompaction"
       | "selfCompactionResumes" | "serverCards" | "store" | "toolPermissions"
     >,
@@ -100,8 +102,11 @@ export class ApprovalDecisions {
     if (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) {
       throw new Error("This request is answered on the device its member runs on.");
     }
+    if (taskBlockOf(approval)) throw new Error("This card is answered on your server.");
     const approvalOwner = chatParticipants(conversation).find(item => item.id === approval.requesterParticipantId);
-    if (approvalOwner) this.chat.host.assertOwnsParticipant(approvalOwner);
+    // A scheduled task's card raised here is answered here even when its
+    // member runs elsewhere by now: what it proposes is on this computer.
+    if (approvalOwner && approval.toolName !== APP_SCRIPTS_REQUEST_CHANGE_TOOL) this.chat.host.assertOwnsParticipant(approvalOwner);
     // A question answered as a message: the app's own tool's, Antigravity's,
     // and a CLI's no call waits on (its turn is gone: questionDetachedAt).
     // One its call asks again is waited on again and answered into it.
@@ -154,6 +159,11 @@ export class ApprovalDecisions {
             { threadId: "system" }
           ));
         }
+        // The main session's new member or chat: nothing is added, given or started (it is not woken).
+        const asked = approval.toolName === APP_PARTICIPANTS_REQUEST_CHANGE_TOOL ? approval.request as ChatParticipantChangeRequest : undefined;
+        if (asked?.delegation || asked?.newChat) {
+          conversation.messages.push(createChatMessage("system", `User declined: ${approval.summary}. ${asked.newChat ? "No chat was started" : "Nothing was added"}.`, undefined, { threadId: "system" }));
+        }
       });
       await this.emitAppToolApprovalDecision({
         conversationId: conversation.id,
@@ -202,9 +212,9 @@ export class ApprovalDecisions {
       }
       // A script approval is always for this one proposal: never "for this
       // chat", never with an edited draft. Missing keys keep it pending.
-      await host.assertApprovable(approval.request);
+      await host.assertApprovable(approval.request, conversation.id);
       await execution?.beforeApply(approval);
-      const appliedSummary = await host.applyApproved(approval.request);
+      const appliedSummary = await host.applyApproved(approval.request, conversation.id);
       await this.chat.store.withChatMutation(conversation, async () => {
         const current = chatAppToolApprovals(conversation).find((item) => item.id === approval.id) ?? approval;
         upsertAppToolApproval(conversation, {
@@ -330,19 +340,7 @@ export class ApprovalDecisions {
           normalizeRoleParticipantChangeRequest(request.draftOverride ?? approval.request)
         );
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        await this.chat.store.saveChatChange(conversation, () => {
-          upsertAppToolApproval(conversation, {
-            ...approval,
-            status: "denied",
-            updatedAt: now,
-            error: message
-          });
-          conversation.messages.push(createChatMessage("system", `Could not approve role and member request from @${approval.requesterHandle}: ${message}`, undefined, {
-            threadId: "system"
-          }));
-        });
-        return conversation;
+        return this.refuseApproval(conversation, approval, now, "role and member", error);
       }
       await execution?.beforeApply(approval);
       await this.chat.store.saveChatChange(conversation, async () => {
@@ -370,19 +368,7 @@ export class ApprovalDecisions {
       try {
         prepared = await this.chat.rosterChanges.prepareRoleChange(normalizeRoleChangeRequest(request.draftOverride ?? approval.request));
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        await this.chat.store.saveChatChange(conversation, () => {
-          upsertAppToolApproval(conversation, {
-            ...approval,
-            status: "denied",
-            updatedAt: now,
-            error: message
-          });
-          conversation.messages.push(createChatMessage("system", `Could not approve role request from @${approval.requesterHandle}: ${message}`, undefined, {
-            threadId: "system"
-          }));
-        });
-        return conversation;
+        return this.refuseApproval(conversation, approval, now, "role", error);
       }
       await execution?.beforeApply(approval);
       const appliedRoles = await this.chat.rosterChanges.applyPreparedRoleChange(prepared);
@@ -405,27 +391,31 @@ export class ApprovalDecisions {
     }
 
     if (approval.toolName === APP_PARTICIPANTS_REQUEST_CHANGE_TOOL) {
+      // The main session's delegation waiting on this card (Delegation.askForMember), as the card was raised.
+      const card = approval.request as ChatParticipantChangeRequest;
+      if (card.newChat) return this.approveNewChat(conversation, approval, card, request.draftOverride, now, execution);
+      const delegation = card.delegation;
       let prepared: PreparedParticipantChange;
       try {
-        prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, normalizeParticipantChangeRequest(request.draftOverride ?? approval.request));
+        const chosen = withHerCardChoices(normalizeParticipantChangeRequest(request.draftOverride ?? approval.request), card, request.draftOverride);
+        const [member] = chosen.operations;
+        const [raised] = card.operations;
+        const refused = delegation && member?.type === "add_new_participant_to_chat" && raised?.type === "add_new_participant_to_chat"
+          ? await this.chat.delegation.herPlaceRefusal(member.participant, raised.participant) : undefined;
+        if (refused) throw new Error(refused);
+        prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, chosen);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        await this.chat.store.saveChatChange(conversation, () => {
-          upsertAppToolApproval(conversation, {
-            ...approval,
-            status: "denied",
-            updatedAt: now,
-            error: message
-          });
-          conversation.messages.push(createChatMessage("system", `Could not approve member request from @${approval.requesterHandle}: ${message}`, undefined, {
-            threadId: "system"
-          }));
-        });
+        await this.refuseApproval(conversation, approval, now, "member", error);
+        if (delegation) void this.chat.delegation.tellMain(conversation.id, approval.requesterParticipantId, delegation.from,
+          `Could not add the member User approved for your task (${approval.summary}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
         return conversation;
       }
       await execution?.beforeApply(approval);
-      await this.chat.store.saveChatChange(conversation, async () => {
+      // Where a delegation's member runs is said: she may have chosen another place on the card.
+      const placed = delegation && prepared.participants[0] ? ` on ${await this.chat.delegation.memberPlaceLabel(prepared.participants[0])}` : "";
+      const added = await this.chat.store.saveChatChange(conversation, async () => {
         const applied = await this.chat.rosterChanges.applyPreparedParticipantChange(conversation, prepared);
+        if (delegation && applied[0]) applied[0] = withTaskTitle(conversation, applied[0], delegation.title);
         upsertAppToolApproval(conversation, {
           ...approval,
           status: "approved",
@@ -436,11 +426,17 @@ export class ApprovalDecisions {
         });
         conversation.messages.push(createChatMessage(
           "system",
-          `Applied member request from @${approval.requesterHandle}: ${prepared.summary}.`,
+          `Applied member request from @${approval.requesterHandle}: ${prepared.summary}${placed}.`,
           undefined,
           { threadId: "system" }
         ));
+        return applied;
       });
+      if (delegation && added[0]) {
+        void this.chat.delegation.giveApprovedTask(conversation.id, approval.requesterParticipantId, delegation, added[0].id).catch((error) => {
+          void this.deps.debugLogs.write("chat.delegation.approved-task.error", { conversationId: conversation.id, approvalId: approval.id, message: error instanceof Error ? error.message : String(error) });
+        });
+      }
       return conversation;
     }
 
@@ -452,21 +448,7 @@ export class ApprovalDecisions {
         ? preparePermissionChange(requester, approval.request)
         : await this.chat.rosterChanges.prepareRosterChange(conversation, approval.request as ChatRosterChangeRequest);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      await this.chat.store.saveChatChange(conversation, () => {
-        upsertAppToolApproval(conversation, {
-          ...approval,
-          status: "denied",
-          updatedAt: now
-        });
-        conversation.messages.push(createChatMessage(
-          "system",
-          `Could not approve app tool request from @${approval.requesterHandle}: ${message}`,
-          undefined,
-          { threadId: "system" }
-        ));
-      });
-      return conversation;
+      return this.refuseApproval(conversation, approval, now, "app tool", error);
     }
     if (!prepared) {
       return conversation;
@@ -529,6 +511,46 @@ export class ApprovalDecisions {
     return conversation;
   }
 
+  /** The chat the main session asked to start (CrossChat.askForChat), with
+   *  its main session as she left it on the card: no member joins this chat. */
+  private async approveNewChat(
+    conversation: Conversation, approval: ChatAppToolApproval, card: ChatParticipantChangeRequest, override: unknown, now: string, execution?: ChatApprovalExecutionGuard
+  ): Promise<Conversation> {
+    let member: ChatRosterChangeParticipantInput;
+    try {
+      const [chosen] = withHerCardChoices(normalizeParticipantChangeRequest(override ?? card), card, override).operations;
+      const [raised] = card.operations;
+      if (chosen?.type !== "add_new_participant_to_chat" || raised?.type !== "add_new_participant_to_chat") throw new Error("The card names no main session for the new chat.");
+      const refused = await this.chat.delegation.herPlaceRefusal(chosen.participant, raised.participant);
+      if (refused) throw new Error(refused);
+      member = chosen.participant;
+    } catch (error) {
+      await this.refuseApproval(conversation, approval, now, "new chat", error);
+      void this.chat.delegation.tellMain(conversation.id, approval.requesterParticipantId, card.newChat!.from,
+        `Could not start the chat User approved (${approval.summary}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
+      return conversation;
+    }
+    await execution?.beforeApply(approval);
+    await this.chat.store.saveChatChange(conversation, () => {
+      upsertAppToolApproval(conversation, { ...approval, status: "approved", approvalScope: "chat", updatedAt: now, newChatQueued: { at: now, mainSession: member } });
+      conversation.messages.push(createChatMessage("system", `User approved: ${approval.summary}.`, undefined, { threadId: "system" }));
+    });
+    void this.chat.crossChat.startQueued(conversation.id).catch((error) => {
+      void this.deps.debugLogs.write("chat.new-chat.approved.error", { conversationId: conversation.id, approvalId: approval.id, message: error instanceof Error ? error.message : String(error) });
+    });
+    return conversation;
+  }
+
+  /** A card the app could not apply: denied with why, and a line in the chat. */
+  private async refuseApproval(conversation: Conversation, approval: ChatAppToolApproval, now: string, what: string, error: unknown): Promise<Conversation> {
+    const message = error instanceof Error ? error.message : String(error);
+    await this.chat.store.saveChatChange(conversation, () => {
+      upsertAppToolApproval(conversation, { ...approval, status: "denied", updatedAt: now, error: message });
+      conversation.messages.push(createChatMessage("system", `Could not approve ${what} request from @${approval.requesterHandle}: ${message}`, undefined, { threadId: "system" }));
+    });
+    return conversation;
+  }
+
   resolveSupersededParticipantInteractions(
     conversation: Conversation,
     participantId: string,
@@ -584,6 +606,15 @@ export class ApprovalDecisions {
     if (approval.toolName === APP_TOOL_PERMISSION_TOOL) return this.chat.toolPermissions.callWaitsOn(approval.id);
     if (approval.toolName === CODEX_APPROVAL_TOOL_NAME) return this.chat.codexApprovals.callWaitsOn(approval);
     return false;
+  }
+
+  /** The cards a step cut short by Send now was waiting on: not answered any
+   *  more, on the chat as it is saved now (they were saved on another copy). */
+  async retireApprovalsCutBySendNow(conversation: Conversation, participant: ChatParticipant, runId: string): Promise<void> {
+    await this.chat.store.withChatMutation(conversation, async () => {
+      this.markPendingAppToolApprovalsForRunTerminal(conversation, runId, `@${participant.handle} moved on to the message sent now before this was answered.`);
+      this.chat.store.queueSnapshot(conversation);
+    });
   }
 
   markPendingAppToolApprovalsForRunTerminal(
@@ -700,6 +731,9 @@ export class ApprovalDecisions {
       ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
       ...(request.approve && request.signInCallbackUrl ? { signInCallbackUrl: request.signInCallbackUrl } : {})
     };
+    if (request.approve && approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL && isScriptChangeRequest(approval.request)) {
+      await this.chat.scheduledTasks.moves?.noteApproved(approval.request);
+    }
     await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,
       raisedHere: this.chat.serverCards.cardRaisedHere(conversation, approval.id) });
   }

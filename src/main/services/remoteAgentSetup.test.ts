@@ -1,18 +1,16 @@
 import assert from "node:assert/strict";
-import { cp, lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { runCommand } from "./command";
 import {
-  DefaultRemoteAgentSetupSync,
   buildPortableAgentSetupBundle,
   portableAgentSetupScaleAdvisories,
   remotePortableSetupActivationScript,
   sanitizeClaudeMcpServers,
   sanitizeCodexPortableConfig
 } from "./remoteAgentSetup";
-import type { RemoteMirrorSyncRunner } from "./remoteMirrorSync";
 
 test("portable bundle materializes global skills and excludes machine state", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "accordagents-portable-setup-test-"));
@@ -233,6 +231,23 @@ test("portable config sanitizers keep declarations but not secrets or local path
     environmentToken: { command: "npx", args: ["server", "--token", "${DOCS_TOKEN}"] },
     safe: { command: "npx", args: ["-y", "server"] }
   });
+});
+
+test("a skill's script from Windows runs on a Linux machine", { skip: process.platform !== "win32" }, async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "accordagents-portable-script-test-"));
+  const skill = path.join(root, "home", ".claude", "skills", "tool");
+  await mkdir(skill, { recursive: true });
+  await writeFile(path.join(skill, "SKILL.md"), "---\r\nname: tool\r\n---\r\n");
+  await writeFile(path.join(skill, "run.sh"), "#!/usr/bin/env bash\r\necho привет\r\n");
+  const bundle = await buildPortableAgentSetupBundle({ homeDir: path.join(root, "home"), tempDir: root });
+  try {
+    const copied = (await readdir(bundle.localPath, { recursive: true })).filter((name) => /(?:run\.sh|SKILL\.md)$/.test(name));
+    assert.deepEqual(await Promise.all(copied.sort().map((name) => readFile(path.join(bundle.localPath, name), "utf8"))),
+      ["---\r\nname: tool\r\n---\r\n", "#!/usr/bin/env bash\necho привет\n"]);
+  } finally {
+    await bundle.cleanup();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("oversized portable invocation configuration is omitted with an advisory", async () => {
@@ -516,90 +531,6 @@ test("remote activation rolls back earlier links when a later target fails", asy
   }
 });
 
-test("remote setup sync skips unchanged setup and resyncs changed setup", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "accordagents-portable-sync-test-"));
-  const homeDir = path.join(root, "home");
-  const skillDir = path.join(homeDir, ".codex", "skills", "review");
-  await mkdir(skillDir, { recursive: true });
-  await writeFile(path.join(skillDir, "SKILL.md"), "first\n");
-  let remoteManifest: Record<string, unknown> | undefined;
-  let remoteState: Record<string, unknown> | undefined;
-  let activations = 0;
-  let uploads = 0;
-  const uploadedPaths: string[] = [];
-  const mirrorSync: RemoteMirrorSyncRunner = {
-    async syncUp(request) {
-      uploads += 1;
-      assert.equal(request.contentMode, "exact");
-      uploadedPaths.push(request.remotePath);
-      remoteManifest = JSON.parse(await readFile(path.join(request.localPath, "manifest.json"), "utf8"));
-    },
-    async syncDown() {
-      throw new Error("unexpected sync down");
-    }
-  };
-  const commandRunner = async (command: string, args: string[], options?: Parameters<typeof runCommand>[2]) => {
-      const remoteCommand = args.at(-1) ?? "";
-      if (remoteCommand.includes("portable-agent-setup-probe-v1")) {
-        return commandResult(command, args, JSON.stringify({
-          marker: "portable-agent-setup-probe-v1",
-          manifest: remoteManifest ?? {},
-          state: remoteState ?? {}
-        }));
-      }
-      if (remoteCommand.includes("node - --")) {
-        assert.match(options?.input ?? "", /managed-portable-setup-target-modified/);
-        activations += 1;
-        remoteState = {
-          fingerprint: remoteManifest?.fingerprint,
-          sourceFingerprint: remoteManifest?.sourceFingerprint
-        };
-        return commandResult(command, args, JSON.stringify({ ok: true, fingerprint: remoteManifest?.fingerprint }));
-      }
-      throw new Error(`Unexpected command: ${remoteCommand}`);
-  };
-  const createSync = () => new DefaultRemoteAgentSetupSync({
-    homeDir,
-    tempDir: root,
-    mirrorSync,
-    commandRunner
-  });
-  const sync = createSync();
-  try {
-    const worker = { host: "worker.example", workerRoot: "/srv/worker/devices/device-a" };
-    const first = await sync.sync({ worker });
-    const unchanged = await sync.sync({ worker });
-    assert.equal(unchanged.fingerprint, first.fingerprint);
-    assert.equal(activations, 1);
-
-    const skillFile = path.join(skillDir, "SKILL.md");
-    const originalStats = await lstat(skillFile);
-    await writeFile(skillFile, "other\n");
-    await utimes(skillFile, originalStats.atime, originalStats.mtime);
-    const changed = await sync.sync({ worker });
-    assert.notEqual(changed.fingerprint, first.fingerprint);
-    assert.equal(activations, 2);
-
-    await rm(skillDir, { recursive: true, force: true });
-    const removed = await sync.sync({ worker });
-    assert.notEqual(removed.fingerprint, changed.fingerprint);
-    assert.equal(activations, 3);
-
-    const afterRestart = await createSync().sync({ worker });
-    assert.equal(afterRestart.fingerprint, removed.fingerprint);
-    assert.equal(activations, 3);
-    assert.equal(uploads, 3);
-    const fromSecondDevice = await createSync().sync({
-      worker: { host: "worker.example", workerRoot: "/srv/worker/devices/device-b" }
-    });
-    assert.equal(fromSecondDevice.fingerprint, removed.fingerprint);
-    assert.equal(uploads, 3);
-    assert.ok(uploadedPaths.every((value) => value.startsWith("/srv/worker/agent-setup/bundles/")));
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
 async function activate(
   bundlePath: string,
   statePath: string,
@@ -615,15 +546,4 @@ async function activate(
     ok: true,
     fingerprint: JSON.parse(await readFile(path.join(bundlePath, "manifest.json"), "utf8")).fingerprint
   });
-}
-
-function commandResult(command: string, args: string[], stdout: string) {
-  return {
-    command,
-    args,
-    stdout,
-    stderr: "",
-    exitCode: 0,
-    timedOut: false
-  };
 }

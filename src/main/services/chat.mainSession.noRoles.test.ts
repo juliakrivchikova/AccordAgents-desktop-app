@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { toolsForActor } from "./appMcp/protocol";
-import { chatParts } from "./chat/test/chatParts";
+import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import { appMcpToolNamesFor, appToolCapabilitiesForRun } from "./chat/turns/promptSections";
 import { forkedMemberIdentityNote } from "./chat/sessions/forkNotes";
 import { historyMarkdown } from "./chat/store/historyText";
@@ -154,4 +154,16 @@ test("in a chat with a main session the current context and the history file nam
   assert.match(members, /- @main: main session \(claude-code\)/);
   assert.match(members, new RegExp(`- @${manager.handle}: member \\(${manager.kind}\\)`));
   assert.deepEqual(roleWords(members), []);
+});
+
+test("the member list says who has the chat's browser: every member on this computer, an added provider's too, none on a machine", async () => {
+  const members = [mainSession("claude-code"), delegatedManager({ hostId: "openrouter" }), delegatedManager({ id: "far-id", handle: "far", homeMachineId: "machine-1" })];
+  const listed = async (offers: boolean) => {
+    const { service } = testService({ conversation: mainSessionChat(members) });
+    chatDependencies(service).appMcp = { offersBrowserTools: () => offers };
+    const { participants } = await service.describeChatParticipantsForTool(mainActor()) as { participants: Array<{ id: string; appToolCapabilities: string[] }> };
+    return participants.filter((entry) => entry.appToolCapabilities.includes("browser.use")).map((entry) => entry.id);
+  };
+  assert.deepEqual(await listed(true), ["main-id", "child-id"]);
+  assert.deepEqual(await listed(false), []);
 });

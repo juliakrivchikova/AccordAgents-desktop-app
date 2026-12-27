@@ -106,7 +106,7 @@ States of one event as seen by its emitter, all visible on the sending surface:
 3. **read by \<device\>** — that device's place in the server's order is past it. Nobody sends a separate acknowledgement.
 4. **applied / superseded there** — derived from that device's own projection.
 
-The **outbox** persists every event before the first send (Electron: SQLite; PWA: IndexedDB; headless machine: SQLite) and keeps it until the server holds it. A device then forgets its own events a week after the server has them (the newest of each chain stays, so the next one continues it), and the server forgets after its own grace periods (`docs/parity-requirements.md`, phase 2). A device that stops reading keeps everything after its place on the server, and Settings → Your server names it after a week.
+The **outbox** persists every event before the first send (Electron: SQLite; PWA: IndexedDB; headless machine: SQLite) and keeps it until the server holds it. A device then forgets its own events a week after the server has them (the newest of each chain stays, so the next one continues it), and the server forgets after its own grace periods (`docs/parity-requirements.md`, phase 2). A device that stops reading keeps everything after its place on the server, and Settings → Server names it after a week.
 
 ### Implemented delivery foundation, 2026-09-06
 
@@ -249,7 +249,7 @@ of the chats.
   into its copy; a device forgets its own events a week after the server has
   them (the newest of each chain stays, because the next one continues its
   sequence). A device that stops reading keeps everything after its place on
-  the server and is never dropped automatically: Settings → Your server names
+  the server and is never dropped automatically: Settings → Server names
   it after a week, and once every 10 days the User is asked about each
   machine that has not read for 10 days or more; "Remove" takes it out of the
   app. A machine that connects while the question is open is in use, and the

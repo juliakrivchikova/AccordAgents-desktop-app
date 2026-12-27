@@ -12,8 +12,9 @@ import { CHAT_AUTO_WATCH_WAKE_LIMIT_DEFAULT } from "../../../../shared/chatAutoW
 import { EMPTY_MOBILE_CONTROL_SETTINGS } from "../../../../shared/mobilePairing";
 import type {
   AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
-  ChatProviderKind, ChatRoleConfig, Conversation, ConversationUpdate, ParticipantConfig
+  ChatProviderKind, ChatRoleConfig, Conversation, ConversationUpdate, ParticipantConfig, ProviderModelCatalog
 } from "../../../../shared/types";
+import { withoutSentTimes } from "./sentTimes";
 
 // The main session of a chat (docs/main-session.md): it gives new members
 // tasks without a card, never with broader rights than its own, can fork its
@@ -145,10 +146,19 @@ export function testService(options: {
   onSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void;
   /** How long a save takes to reach the database (sqlite3 is never instant). */
   saveDelayMs?: number;
+  /** The app's client state: shared between two services, it is one app started twice. */
+  clientState?: Map<string, string>;
+  /** The CLIs' model lists (none: no list is read). */
+  modelCatalog?: (kind: ChatProviderKind, configuredModel?: string) => ProviderModelCatalog;
 }) {
   const tempRoot = path.join(tmpdir(), "accordagents-main-session-test");
+  const clientState = options.clientState ?? new Map<string, string>();
   const storage = {
     current: clone(options.conversation),
+    hub: () => ({
+      clientState: async (key: string) => clientState.get(key),
+      setClientState: async (key: string, value: string) => { clientState.set(key, value); }
+    }),
     async listConversations() {
       return [{ id: this.current.id, title: this.current.title, kind: this.current.kind, createdAt: this.current.createdAt, updatedAt: this.current.updatedAt }];
     },
@@ -180,7 +190,7 @@ export function testService(options: {
   const publicSettings = (): AppSettings => ({
     chatCustomAvatars: [],
     roundLimitDefault: 1,
-    betaUpdates: false,
+    betaUpdates: false, agentsAfterRestart: "ask",
     crashReports: true,
     crashReportsNotice: false,
     cliAgentRunTimeoutMs: 24 * 60 * 60_000,
@@ -219,11 +229,12 @@ export function testService(options: {
     async detectAgents() { options.onDetectAgents?.(); return clone(options.agents ?? []); },
     async closeConversationSessions(conversationId: string) { await options.closeSessions?.(conversationId); },
     async run(participant: ParticipantConfig, prompt: string, _repoPath: unknown, _diffMode: unknown, _kind: unknown, signal: AbortSignal | undefined, runOptions: any) {
-      runs.push({ participant, prompt, options: runOptions });
+      runs.push({ participant, prompt: withoutSentTimes(prompt), options: runOptions });
       return options.run
         ? options.run(participant, prompt, runOptions, signal)
         : { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1 };
-    }
+    },
+    ...(options.modelCatalog ? { async listModelCatalog(kind: ChatProviderKind, configuredModel?: string) { return options.modelCatalog!(kind, configuredModel); } } : {})
   };
   const debugEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
   const debugLogs = { async write(event: string, payload: Record<string, unknown>) { debugEvents.push({ event, payload }); } };

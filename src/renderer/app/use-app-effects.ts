@@ -1,6 +1,7 @@
 import { DesktopProgressReader } from "../../shared/desktopProgress";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { AgentDetectionRequest, Conversation } from "../../shared/types";
+import { chatNewsAtOf } from "../../shared/chatLastMessage";
 import { chatImportedAtMs } from "../../shared/mainSession";
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "./constants";
 import { conversationTimeValue, upsertConversationSummary } from "./conversation-summaries";
@@ -10,9 +11,8 @@ import { getProgressForRuns, getProgressLog, recordProgress } from "./progress-s
 import {
   conversationMatchesSnapshot,
   conversationRelevantRunIds,
-  mergeProgressIntoConversation,
-  threadExistsInConversation
-} from "../components/review/review-conversation-data";
+  mergeProgressIntoConversation
+} from "./conversation-helpers";
 import {
   fullConversationMessagePageInfo
 } from "../lib/conversation-message-pages";
@@ -70,6 +70,10 @@ export function useAppEffects(
     listedUpdatedAt.current = next;
   }, [state.summaries]);
 
+  // When each chat with a main session last had something for her, as its
+  // updates say (chatNewsAtOf): only a later one turns it unread.
+  const knownNewsAt = useRef(new Map<string, string>());
+
   useEffect(() => window.consensus.onConversationDeleted(conversationId => {
     deletedConversationIds.current.add(conversationId);
     state.activityRevisionByConversationRef.current = {
@@ -85,8 +89,6 @@ export function useAppEffects(
     if (state.conversation?.id === conversationId) {
       state.setConversation(undefined);
       state.setMessagePage(undefined);
-      state.setSelectedThreadId(undefined);
-      state.setFocusedThreadId(undefined);
     }
   }), [state.conversation?.id]);
 
@@ -145,6 +147,10 @@ export function useAppEffects(
       if (timeMoved) {
         listedUpdatedAt.current.set(update.id, update.updatedAt);
       }
+      const newsAt = update.messageDelta ? update.messageDelta.newsAt : chatNewsAtOf(update.metadata, update.messages, (message) => message);
+      const newsBefore = knownNewsAt.current.get(update.id) ?? state.lastViewedAtRef.current[update.id];
+      const hasNews = !newsAt || !newsBefore || conversationTimeValue(newsAt) > conversationTimeValue(newsBefore);
+      if (newsAt) knownNewsAt.current.set(update.id, newsAt);
       const updatedConversation = conversationFromUpdate(update);
       state.activityRevisionByConversationRef.current = {
         ...state.activityRevisionByConversationRef.current,
@@ -175,7 +181,7 @@ export function useAppEffects(
         const timelineVisible = conversationTimelineVisibleNow(state);
         if (!canReplace) {
           // An imported chat is news once something happens in it here.
-          if (!isActive && timeMoved && conversationTimeValue(update.updatedAt) > chatImportedAtMs(update.sidebar ?? update.metadata)) {
+          if (!isActive && timeMoved && hasNews && conversationTimeValue(update.updatedAt) > chatImportedAtMs(update.sidebar ?? update.metadata)) {
             const lastViewed = state.lastViewedAtRef.current[update.id];
             if (!lastViewed || conversationTimeValue(update.updatedAt) > conversationTimeValue(lastViewed)) {
               state.setUnreadConversationIds((prev) => {
@@ -191,8 +197,6 @@ export function useAppEffects(
           cachedResult = current;
           return current;
         }
-        state.setSelectedThreadId((selected) => (selected && !threadExistsInConversation(updated, selected) ? undefined : selected));
-        state.setFocusedThreadId((focused) => (focused && !threadExistsInConversation(updated, focused) ? undefined : focused));
         const relevantRunIds = conversationRelevantRunIds(updated);
         const remainingOptimistic = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, update.id, applied.conversation.messages);
         const relevantProgress = relevantRunIds.size > 0 ? getProgressForRuns(relevantRunIds) : [];

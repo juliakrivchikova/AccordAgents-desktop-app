@@ -64,6 +64,9 @@ export class PlanUsageLink {
     /** This device's id on the server: its own put is not read back. */
     ownDeviceId?: () => Promise<string>;
     log: (event: string, payload: Record<string, unknown>) => void;
+    /** Others following the computer's one live socket: told when it
+     *  connects (again) and of every word on it. */
+    alsoLive?: { connected: () => void; frame: (frame: { type: string } & Record<string, unknown>) => void };
   }) {}
 
   /** Starts listening to this device's CLIs (reads happen from now on). */
@@ -107,12 +110,17 @@ export class PlanUsageLink {
         this.liveConnected = connected;
         if (connected) {
           for (const waiter of this.pending.values()) waiter.send();
+          this.options.alsoLive?.connected();
           this.resumed();
           void this.readAfterCurrent().catch(() => undefined);
         } else {
           for (const waiter of this.pending.values()) waiter.finish("server-unreachable");
         }
-      }, (frame) => { if (generation === this.generation) this.handleLiveFrame(frame); });
+      }, (frame) => {
+        if (generation !== this.generation) return;
+        this.handleLiveFrame(frame);
+        this.options.alsoLive?.frame(frame);
+      });
     }
     this.emit();
   }

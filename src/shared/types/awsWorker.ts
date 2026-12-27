@@ -20,7 +20,37 @@ export interface AwsWorkerHandleInfo {
   // box gets a new one on every stop/start, so stored run/session handles go
   // stale; this is the one place that tracks where the machine is NOW.
   lastKnownHost?: string;
+  /** The instance joined the User's server by itself (agreement «единый
+   *  механизм…», 2.2): no key pair, no port 22; this computer reaches its
+   *  machine only through the server. keyName is empty then. */
+  joined?: boolean;
+  /** Set up over SSH, its machines since moved to the server (agreement
+   *  «единый механизм…», 2.9): joined from then on, with what this computer
+   *  still has to take away once nothing depends on it — its key on the
+   *  instance, then the key pairs and port 22. */
+  legacySsh?: AwsLegacySsh;
   createdAt: string;
+}
+
+export interface AwsLegacySsh {
+  /** This computer's key pair, the one its key on the instance is from. */
+  accessKeyName: string;
+  /** The key pair the instance was launched with. */
+  launchKeyName?: string;
+  movedAt: string;
+  /** This computer's key no longer opens the instance: it left its
+   *  authorized_keys once every environment there moved, or this computer
+   *  no longer has its private half. */
+  keyRemovedAt?: string;
+  /** Its key pair in AWS, its port 22 rule and its local keys are gone too,
+   *  once nothing depended on them. Nothing of SSH is left to take away. */
+  cleanedAt?: string;
+  /** The instance reads its own tags, so it takes another computer's
+   *  environment from them as a new machine does (the User, 2026-12-18). */
+  tagsReadAt?: string;
+  /** AWS refused to let it, to this computer's keys: they are from before
+   *  that right. Running the setup command again gives it to them. */
+  tagsRefusedAt?: string;
 }
 
 export interface AwsWorkerSpec {
@@ -77,13 +107,9 @@ export interface AwsWorkerStatus {
   /** The automatic-stop switch and, while it is on, anything that keeps the
    *  instance from stopping by itself. Absent when it could not be read. */
   autoStop?: AwsWorkerAutoStop;
-  /** The program on the running instance is still not back although the
-   *  app tried to bring it back itself, in plain words; shown in the Cloud
-   *  program section's Connection row. */
-  machineProblem?: string;
 }
 
-/** Automatic stop as Settings → AWS shows it: one switch, and, when the
+/** Automatic stop as Settings → Machines → AWS instance shows it: one switch, and, when the
  *  switch is on but the instance will not stop by itself, why. */
 export interface AwsWorkerAutoStop {
   /** The switch: a stop key is saved and the User left automatic stop on. */
@@ -132,7 +158,7 @@ export type AwsWorkerStartPhase =
 export type AwsWorkerSpecResolution = "keep" | "grow-disk" | "recreate";
 
 /** The parts of setting the AWS instance up, in the order they run. */
-export type AwsSetupStepId = "instance" | "tools" | "sign-in-codex" | "sign-in-claude" | "sign-in-grok" | "program";
+export type AwsSetupStepId = "instance" | "tools" | "sign-in-codex" | "sign-in-claude" | "sign-in-grok" | "program" | "sharing" | "projects";
 
 /** One part of the setup as the User sees it: what it is doing now, or how
  *  it ended. Kept with the operation, so a reopened page shows the same. */
@@ -157,6 +183,9 @@ export interface AwsWorkerStartRequest {
   expectedInstanceId?: string;
   expectedDesiredSpec?: AwsWorkerSpec;
   expectedActualSpec?: AwsWorkerSpec;
+  /** What the instance's machine gets from this computer, chosen when its
+   *  first setup asked (`machineChoice` on the operation). */
+  machineChoice?: import("../machineSharing").MachineFirstChoice;
 }
 
 export interface AwsWorkerOperationSnapshot {
@@ -177,6 +206,9 @@ export interface AwsWorkerOperationSnapshot {
   setupSteps?: AwsSetupStep[];
   status?: AwsWorkerStatus;
   specMismatch?: AwsWorkerSpecMismatch;
+  /** The first setup waits for the choice of what this computer's machine
+   *  on the instance gets (shared/machineSharing.ts). */
+  machineChoice?: { machineId: string };
   missingAwsActions?: string[];
   awsPrincipalArn?: string;
   awsPrincipalUserName?: string;

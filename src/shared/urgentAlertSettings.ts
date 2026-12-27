@@ -54,11 +54,11 @@ export function alertsPhoneProblem(phone: UrgentAlertSettingsView["phone"]): str
   return test.error ? `The last test call failed: ${sentence(test.error)}` : "The last test call failed.";
 }
 
-export function alertsPhoneStatus(view: Pick<UrgentAlertSettingsView, "phone" | "callMode">): AlertsChannelStatus {
+export function alertsPhoneStatus(view: Pick<UrgentAlertSettingsView, "phone">): AlertsChannelStatus {
   const phone = view.phone;
   if (!phone) return "not-set-up";
   if (alertsPhoneProblem(phone)) return "attention";
-  return urgentAlertPhoneTestPassed(phone.lastTest, view.callMode) ? "ready" : "not-tested";
+  return urgentAlertPhoneTestPassed(phone.lastTest) ? "ready" : "not-tested";
 }
 
 /** The one line on top: what reaches her now, the worst first. The page
@@ -87,34 +87,27 @@ export function alertsBand(view: UrgentAlertSettingsView): AlertsBand {
     };
   }
   if (!telegramWorks && !phoneWorks) {
-    return { kind: "off", title: "Alerts are off", detail: "An alert stays in the chat; nothing reaches you outside the app." };
+    return { kind: "off", title: "Alerts are off", detail: "An alert stays in the chat; nothing goes outside the app." };
   }
   if (view.embedded) {
     return {
       kind: "warn",
-      title: "Alerts work only while this Mac is awake",
-      detail: `Your server runs inside this app: if the Mac sleeps, nothing is sent and nothing rings.${phoneWorks ? " Answering the call counts as Got it, even voicemail." : ""}`,
+      title: "Alerts work only while this computer is awake",
+      detail: "The server runs inside this app: if the computer sleeps, nothing is sent and nothing rings.",
       action: "set-up-server"
     };
   }
-  if (phoneWorks && view.callMode === "answer") {
-    return {
-      kind: "warn",
-      title: "Answering the call counts as Got it",
-      detail: "Twilio can't reach your server, so it can't hear 1 on the call. Answering it, even voicemail, counts as Got it."
-    };
-  }
   if (telegramWorks && !phoneWorks) {
-    return { kind: "partial", title: "Alerts reach you in Telegram only", detail: "No call follows. Add a phone call so a missed message still reaches you." };
+    return { kind: "partial", title: "Alerts come in Telegram only", detail: "No call follows. Add a phone call to catch a missed message." };
   }
   if (phoneWorks && !telegramWorks) {
     return {
       kind: "partial",
-      title: "Alerts reach you only as a call",
+      title: "Alerts come only as a call",
       detail: `The first call comes ${view.waitMinutes} min after an alert. Connect Telegram to get the message at once.`
     };
   }
-  return { kind: "ok", title: "Alerts will reach you", detail: "Telegram at once, then a call if you don't press Got it. Works with this Mac closed." };
+  return { kind: "ok", title: "Alerts will get through", detail: "Telegram at once, then a call if Got it isn't pressed. Works with this computer asleep." };
 }
 
 /** How the flow names a channel that does not work right now. */
@@ -134,20 +127,15 @@ export const ALERTS_FLOW_CHANNEL_WORD: Record<Exclude<AlertsFlowChannel, "ready"
   none: "not set up"
 };
 
-/** The page's first sentence ends with what ends a call: 1, or answering it. */
-export function alertsIntroCall(view: Pick<UrgentAlertSettingsView, "callMode">): string {
-  return view.callMode === "answer" ? "answering the call counts as Got it." : "press 1 on the call for Got it.";
-}
-
 /** A test call in the connect dialog, in words (none before the first). */
-export function alertsDialogTestLine(test: UrgentAlertPhoneTest | undefined, to: string, keypad: boolean): string {
-  if (!test) return keypad ? "We call your phone; press 1 when you hear it." : "We call your phone; answer it.";
+export function alertsDialogTestLine(test: UrgentAlertPhoneTest | undefined, to: string): string {
+  if (!test) return "The phone rings; press 1 after the message.";
   const at = new Date(test.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   switch (test.state) {
-    case "calling": return `Calling ${to}… ${keypad ? "Press 1 when you hear it." : "Answer it."}`;
-    case "pressed": return `You pressed 1 at ${at}. Calls work.`;
-    case "answered": return keypad ? `You answered at ${at}, but calls now ask for 1. Call again?` : `You answered at ${at}. Calls work.`;
-    case "not-pressed": return "You picked up, but 1 wasn't pressed. Call again?";
+    case "calling": return `Calling ${to}… Press 1 after the message.`;
+    case "pressed": return `1 pressed at ${at}. Calls work.`;
+    case "answered": return `Answered at ${at}, but calls now ask for 1. Call again?`;
+    case "not-pressed": return "Answered, but 1 wasn't pressed. Call again?";
     case "no-answer": return "Nobody answered. Call again?";
     case "busy": return "The line was busy. Call again?";
     default: return test.lost ? "Its result never came. Call again?" : `The call didn't go through${test.error ? `: ${sentence(test.error)}` : "."} Call again?`;
@@ -182,7 +170,7 @@ export function alertsTelegramTestLine(view: Pick<UrgentAlertSettingsView, "tele
   const test = view.telegram?.connected ? view.telegram.lastTest : undefined;
   if (!test) return undefined;
   const when = alertsWhen(test.at, now);
-  return test.gotIt ? `Tested ${when} · you pressed Got it` : `Test message sent ${when} · press Got it on it`;
+  return test.gotIt ? `Tested ${when} · Got it pressed` : `Test message sent ${when} · press Got it on it`;
 }
 
 /** A test call still under way (not one whose answer never came). */
@@ -191,15 +179,15 @@ export function alertsPhoneTesting(view: Pick<UrgentAlertSettingsView, "phone">,
   return test?.state === "calling" && now.getTime() - Date.parse(test.at) < URGENT_ALERT_TEST_STALE_MS;
 }
 
-export function alertsPhoneTestLine(view: Pick<UrgentAlertSettingsView, "phone" | "callMode">, now?: Date): string | undefined {
+export function alertsPhoneTestLine(view: Pick<UrgentAlertSettingsView, "phone">, now?: Date): string | undefined {
   const test = view.phone?.lastTest;
   if (!test) return view.phone && !view.phone.error ? "Not tested yet" : undefined;
   const when = alertsWhen(test.at, now);
   switch (test.state) {
-    case "calling": return alertsPhoneTesting(view, now) ? "Calling you now…" : `Test ${when}: its result never came. Call again`;
-    case "pressed": return `Tested ${when} · you pressed 1`;
-    case "answered": return view.callMode === "keypad" ? `Tested ${when} by answering · calls now ask for 1, so test again` : `Tested ${when} · you answered`;
-    case "not-pressed": return `Test ${when}: you picked up, but 1 wasn't pressed`;
+    case "calling": return alertsPhoneTesting(view, now) ? "Calling now…" : `Test ${when}: its result never came. Call again`;
+    case "pressed": return `Tested ${when} · 1 pressed`;
+    case "answered": return `Tested ${when} by answering · calls now ask for 1, so test again`;
+    case "not-pressed": return `Test ${when}: answered, but 1 wasn't pressed`;
     case "no-answer": return `Test ${when}: no answer`;
     case "busy": return `Test ${when}: the line was busy`;
     default: return test.lost ? `Test ${when}: its result never came. Call again` : `Test ${when} failed${test.error ? `: ${test.error}` : ""}`;

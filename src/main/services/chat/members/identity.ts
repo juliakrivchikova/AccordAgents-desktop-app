@@ -1,5 +1,6 @@
 import { cloudRunSelection } from "../../../../shared/cloudRunPreparation";
 import { compactsByHerAnswer, memberAsItRunsNow } from "../../../../shared/forkToNewChat";
+import { crossChatOfMessage } from "../../../../shared/crossChat";
 import { inCliOwnMode } from "../../../../shared/chatAccessModes";
 import { isMainSessionChat, MAIN_SESSION_ROLE_ID, mainSessionParticipantId } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
@@ -13,12 +14,13 @@ import type {
 } from "../../../../shared/types";
 import { turnFinishedNoteOf } from "../../../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId } from "../../../../shared/accordProgress";
-import { cliProviderHostDefaultModel, cliProviderHostForParticipant } from "../../../../shared/cliProviderHosts";
+import { cliProviderHostForParticipant } from "../../../../shared/cliProviderHosts";
+import { memberHostDefaultModel } from "../../../../shared/memberEffectiveRuntime";
 import {
   effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions,
   normalizeChatParticipantRequestPermission, normalizeOptionalChatParticipantRequestPermission
 } from "../../../../shared/agentPermissions";
-import { chatParticipantHome } from "../../../../shared/chatParticipantHome";
+import { chatParticipantHome, runsOnThisComputerOnly } from "../../../../shared/chatParticipantHome";
 import { claudeCodePermissionMode, type ClaudePermissionMode } from "../../cliAgents";
 import { agentReadinessReason, cliProviderMetadata, providerEnabled, readinessForParticipant } from "../../../../shared/cliReadiness";
 import { CHAT_ADMINISTRATOR_ROLE_ID } from "../constants";
@@ -153,7 +155,7 @@ export function normalizedModel(value: string | undefined): string {
 /** Vendor default model for a member on an added provider; undefined for
  *  built-in members and for vendors whose catalog is the CLI's own. */
 export function participantHostDefaultModel(participant: Pick<ChatParticipant, "hostId" | "hostVendor">): string | undefined {
-  return participant.hostId && participant.hostVendor ? cliProviderHostDefaultModel({ vendor: participant.hostVendor }) : undefined;
+  return memberHostDefaultModel(participant);
 }
 
 /** The CLI config an added provider adds to every launch of the member:
@@ -325,10 +327,12 @@ export function conversationForMembers(conversation: Conversation): Conversation
 }
 
 /** A line of the User's own view of the chat, which members never read:
- *  a turn-finished note (it points at a reply that is there in full) and a
- *  closed Accord's line. */
+ *  a turn-finished note (it points at a reply that is there in full), a
+ *  closed Accord's line, and what a message she took back from its queue
+ *  left (its hidden line or reply: takenBackMessages.ts). */
 export function isUserOnlyMessage(message: ChatMessage): boolean {
-  return Boolean(turnFinishedNoteOf(message) || accordClosedLaunchId(message));
+  return Boolean(turnFinishedNoteOf(message) || accordClosedLaunchId(message) ||
+    (message.metadata?.takenBack && message.metadata.hiddenFromTimeline === true));
 }
 
 export function roleLabelForParticipant(conversation: Conversation, participant: ChatParticipant): string {
@@ -346,7 +350,8 @@ export function messageAuthor(message: ChatMessage): string {
   if (message.role === "script") {
     return `Scheduled task "${message.metadata?.scriptName ?? message.participantLabel ?? "task"}"`;
   }
-  return message.role;
+  const crossChat = crossChatOfMessage(message);
+  return crossChat ? `${crossChat.by} of another chat` : message.role;
 }
 
 export function formatHandleList(handles: string[]): string {
@@ -435,7 +440,12 @@ export function syncParticipantFromSavedConfig(
     // running on the built-in CLI.
     const presetHostDangling = Boolean(config.hostId?.trim()) &&
       !cliProviderHostForParticipant(config.kind, config.hostId, options.hosts ?? []);
-    if (options.host !== false && !presetHostDangling) {
+    // A member whose provider the User switched keeps it: its session moved
+    // there (ProviderSwitches), and a preset edit would leave it behind.
+    const switchedByUser = (participant.providerGeneration ?? 0) > 0;
+    // Nor does a member elsewhere take a provider that runs on this computer only.
+    const cannotRunThere = runsOnThisComputerOnly(config) && chatParticipantHome(synced).kind !== "this-machine";
+    if (options.host !== false && !presetHostDangling && !switchedByUser && !cannotRunThere) {
       const fields = participantHostFields(config.kind, config.hostId, options.hosts ?? []);
       if ((synced.hostId ?? undefined) !== (fields.hostId ?? undefined)) {
         // A model id only exists on the side it came from (glm-* vs first-party

@@ -9,16 +9,9 @@ import type { MachineInstallerDependencies } from "./dependencies";
 /** Which desktop a machine's environment belongs to. */
 export class EnvironmentOwner {
   constructor(
-    private readonly installer: Pick<MachineInstallerModules, "installs" | "machineProbe">,
+    private readonly installer: Pick<MachineInstallerModules, "installs">,
     private readonly deps: Pick<MachineInstallerDependencies, "options" | "sshExec">
   ) {}
-
-  async ensureEnvironmentOwner(record: Pick<MachineInstallRecord, "machineId" | "target" | "installRoot">, readOnly = false, signal?: AbortSignal): Promise<void> {
-    signal?.throwIfAborted();
-    if (!record.installRoot.startsWith("/")) throw new Error("Finish machine setup before using its files.");
-    const { enrollment } = await this.enrollmentForEnvironment(record, readOnly, signal);
-    await this.claimEnvironmentOwner(record.target, record.installRoot, enrollment, readOnly, signal);
-  }
 
   async enrollmentForEnvironment(record: Pick<MachineInstallRecord, "machineId" | "target" | "installRoot"> & { userDataDir?: string }, readOnly = false, signal?: AbortSignal, restoreIdentity = false): Promise<{ enrollment: string; machineId: string }> {
     const requested = await this.deps.options.getEnrollmentJson(record.machineId);
@@ -78,23 +71,12 @@ export class EnvironmentOwner {
         const reason = reasons.find(message => lines.includes(`RuntimeError: ${message}`));
         if (reason) throw new Error(reason);
       }
+      // SSH itself failed (its own exit 255): whatever the stream carried is
+      // not the machine's answer, so none of it is shown as one.
+      if (error instanceof CommandError && error.result.exitCode === 255) {
+        throw new Error("Could not reach the machine to check whose environment it is. Check the connection and try again.");
+      }
       throw error;
     }
-  }
-
-  /** Settings Start/Check/Set up also use this desktop's native profile.
-   * A failed first probe may have persisted only a tilde path and the intent
-   * to isolate; resolve that intent instead of falling back to the SSH home. */
-  async providerEnvironment(target: MachineSshTarget, defaultInstallRoot: string, readOnly = false): Promise<{ workerRoot: string; profileHome?: string }> {
-    const record = (await this.deps.options.store.listMachineInstalls()).find(
-      install => target.hostKeyAlias && install.target.hostKeyAlias === target.hostKeyAlias
-    );
-    const probe = await this.installer.machineProbe.probe(target, { installRoot: record?.installRoot || defaultInstallRoot,
-      userDataDir: record?.installRoot ? record.userDataDir || undefined : undefined,
-      serviceName: record?.installRoot ? record.serviceName : undefined });
-    if (record) await this.ensureEnvironmentOwner({ ...record, target, installRoot: probe.installRoot }, readOnly);
-    return { workerRoot: probe.installRoot,
-      profileHome: record?.installRoot ? record.profileHome ?? (record.isolatedProfile ? probe.installRoot + "/home" : undefined)
-        : probe.installRoot + "/home" };
   }
 }

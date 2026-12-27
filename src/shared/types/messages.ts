@@ -120,16 +120,35 @@ export interface ChatMessageMetadata {
   /** The line that woke the chat's main session because a member doing its
    *  task waits on an approval card (MainApprovals): once per card. */
   approvalWake?: { approvalId: string; participantId: string };
+  /** The line a member goes on with after a restart of the app cut its turns
+   *  (CutMembers): the run it goes on in, the runs it goes on from, and how
+   *  many times in a row that happened to this work. */
+  goesOnAfterRestart?: { participantId: string; runId: string; cutRunIds: string[]; times: number };
   /** The line that told the chat's main session a task got to a blocked or
    *  done column (ChatTasks): once per move. */
   taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };
+  /** On a line that woke a requester or the main session: the members whose
+   *  answer, follow-up, card, comment or move of a task it is about. */
+  fromMemberIds?: string[];
+  /** On the main session's reply to such a line: whose message it handles
+   *  ("Handled message from …"). */
+  handledMemberIds?: string[];
+  /** The main session ended a turn the User did not ask for with nothing new
+   *  for her (shared/nothingNew.ts): only "Worked for …" is drawn, nobody is
+   *  notified, and the chat keeps its place in the lists. */
+  nothingNew?: true;
   /** A comment under a task the member works on or follows, or its move to
    *  a blocked or done column (shared/tasks.ts TaskNotice): written into the
    *  member's chat by the User's server alone, with the turn that wakes it. */
-  taskNotice?: import("../tasks").TaskNotice;
+  taskNotice?: import("../tasks").TaskNotice | import("../taskCards").TaskCardNotice;
+  /** A message a member of another chat of the project sent this one
+   *  (shared/crossChat.ts CrossChatNotice), written the same way. */
+  crossChat?: import("../crossChat").CrossChatNotice;
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;
+  /** The line a member's provider switch left: shown, in that member's session in the sessions view. */
+  providerSwitch?: { participantId: string };
   /** The message's place in the User's server's order (agreement Д1): set
    *  by the server when it accepted the message, the same on every device. */
   serverSeq?: number;
@@ -176,6 +195,8 @@ export interface ChatMessageMetadata {
   /** "stop-unconfirmed": machines transport, Rule 2 — a Stop the member's
    *  machine never confirmed; shown as such, never as "stopped by user". */
   terminalReason?: "user-stopped" | "stop-unconfirmed";
+  /** "user-stopped" by the User's quit, not her Stop. */
+  endedByQuit?: true;
   mentions?: string[];
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
@@ -196,10 +217,10 @@ export interface ChatMessageMetadata {
   participantRequestDepth?: number;
   participantRequestBatchId?: string;
   participantRequestChainRootId?: string;
-  /** A reply to requests from other members that waited for the member
-   *  while it was busy and went out with its trigger in one turn: their
-   *  request messages' ids (the trigger's own is sourceMessageId). Each of
-   *  them is answered by this reply. */
+  /** A reply to requests from other members, or to scheduled tasks' posts,
+   *  that waited for the member while it was busy and went out with its
+   *  trigger in one turn: their messages' ids (the trigger's own is
+   *  sourceMessageId). Each of them is answered by this reply. */
   combinedRequestMessageIds?: string[];
   nativeCommand?: {
     name: "goal";
@@ -226,11 +247,11 @@ export interface ChatMessageMetadata {
    *  made: the machine lets the member's held turns go. */
   memberMoveCancelled?: { participantId: string; runId: string };
   workedMs?: number;
-  /** Not the end of its turn: Claude Code handed the User's next message to
-   *  the step this reply was answering, and the turn went on in that
-   *  message's reply. As in the CLI's transcript, it has no "Worked for" of
-   *  its own and its steps stay open; the turn's "Worked for" is on its last
-   *  part (counted from the turn's start, turnStartedAt). */
+  /** Not the end of its turn: its member took the next message in the middle
+   *  of it, and the turn went on in that message's reply. As in the CLI's
+   *  transcript its steps stay open; each part has a "Worked for" of its own
+   *  (the User, 2026-12-26; a part from before that has none, and its turn's
+   *  last part counts the whole turn). */
   turnContinues?: true;
   /** A reply to a message delivered now (Send now, a request with `deliver:
    *  "now"`): the runs of its member's turn that were running when it was
@@ -257,13 +278,21 @@ export interface ChatMessageMetadata {
    *  reply that never began, or on the line that stands in its place. No
    *  later turn is given that message (chat/turns/takenBackMessages.ts). */
   takenBack?: { participantId: string; messageId: string };
+  /** Her queued message's text was edited then (the queue's pencil): the
+   *  latest edit is its text in every copy (mergeStoredChat.ts). */
+  editedAt?: string;
+  /** Her edit of this queued message asked from another device: how each
+   *  member's device answered it (only her server writes this; turn.edit). */
+  queueEdit?: { editId: string; states: Record<string, "refused" | "saved">; reason?: string };
   /** When a reply that waited behind its member's turn before it began its
    *  own turn: its "Working for …" counts from here, not from when it was
    *  queued (desktop and phone). */
   turnStartedAt?: string;
+  /** When the turn a message joined began, on that message's reply (its own
+   *  clock starts at turnStartedAt): the member's row counts from here. */
+  turnBeganAt?: string;
   /** When its member took the message a queued reply answers: the moment a
-   *  Claude Code member took it mid-turn (its turnStartedAt is then that
-   *  turn's start, earlier), or its own turn began. The reply, and a message
+   *  Claude Code member took it mid-turn, or its own turn began. The reply, and a message
    *  of the User's it answers, stand there in the timeline
    *  (shared/timelineBottom.ts). */
   takenAt?: string;
@@ -271,6 +300,14 @@ export interface ChatMessageMetadata {
   /** Set on messages a scheduled script posted. */
   scriptId?: string;
   scriptName?: string;
+  /** On a scheduled task's message: the member that created the task and its
+   *  chat, whose rights and approvals there decide on the server whom a task
+   *  on a machine may wake. */
+  scriptOwner?: { conversationId: string; participantId: string };
+  /** On the computer's line about a scheduled task that moved with its
+   *  member: the task, and the members it wakes. A machine it moved to goes
+   *  on waking them (hubMachineScope machineTaskMayWake). */
+  scriptMoved?: { scriptId: string; participantIds: string[] };
   /** On a scheduled task's message that wakes the member which created the
    *  task while it answered a request: that request. Every reply of a turn
    *  it wakes that member in is a follow-up of it, as a background command's
@@ -295,6 +332,9 @@ export interface ChatMessageMetadata {
   /** A member's reply that ended a turn: the files that turn changed, as
    *  its CLI reported its edits (shared/fileChanges.ts). */
   fileChanges?: import("./fileChanges").ChatFileChanges;
+  /** The sites its member opened in a browser during the turn
+   *  (shared/openedSites.ts). */
+  openedSites?: ChatOpenedSite[];
   activityEvents?: ChatAgentActivityEvent[];
   processingTranscript?: ChatProcessingTranscript;
   remoteRunStatus?: ChatRemoteRunStatus;
@@ -347,7 +387,8 @@ export interface ChatRemoteRunStatus {
   processingStartedAt?: string;
 }
 
-export type ChatAgentActivityKind = "tool" | "command" | "file-edit" | "web" | "approval" | "status";
+/** `warning`: a CLI's own warning ("⚠ …" in Codex's terminal), a notice about the run like `status`. */
+export type ChatAgentActivityKind = "tool" | "command" | "file-edit" | "web" | "approval" | "status" | "warning";
 
 export interface ChatAgentActivityEvent {
   id: string;
@@ -359,6 +400,13 @@ export interface ChatAgentActivityEvent {
   createdAt: string;
   status?: "started" | "completed" | "failed";
   afterContentLength?: number;
+}
+
+/** `pane`: the app's built-in browser; `chrome`: the User's Chrome;
+ *  `browser`: one a member's tool runs by itself (Playwright). */
+export interface ChatOpenedSite {
+  url: string;
+  via: "pane" | "chrome" | "browser";
 }
 
 export interface ChatProcessingTranscript {
@@ -386,10 +434,17 @@ export interface ChatPromptContextPointerEntry {
   messageId: string;
   sequence: number;
   createdAt?: string;
+  /** Its place in the server's order, once the server took it: the order the
+   *  chat is read in (sortByServerOrder), which the devices' clocks may not keep. */
+  serverSeq?: number;
   /** The newest post of a reply still being written that the member has
    *  read (pendingReplyPostsForPromptContext), when newer than the message
    *  above: its next turn reads only posts made after it. */
   postsReadThrough?: string;
+  /** Messages before it that a turn left to turns of their own, which waited
+   *  then (messagesOfOwnTurns): one whose turn ended before the member had it
+   *  is given with the next turn. */
+  leftIds?: string[];
   /** When this device wrote the pointer: a member's context that started
    *  over (forgottenAt) keeps only pointers written after it. */
   committedAt?: string;

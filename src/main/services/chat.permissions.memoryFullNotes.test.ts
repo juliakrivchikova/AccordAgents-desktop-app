@@ -3,6 +3,7 @@ import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
 import type { ChatMessage } from "../../shared/types";
 import { chatConversation, chatParticipant, NOW, testService, waitFor } from "./chat/test/permissionFixtures";
+import { withoutSentTimes } from "./chat/test/sentTimes";
 
 /**
  * Notes loaded in full (loadFullContent): a session gets them whole with its
@@ -44,7 +45,7 @@ test("notes loaded in full: a new session has them whole with its instructions, 
   const { service, storage, tempRoot } = testService({
     conversation,
     run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options) => {
-      prompts.push(prompt);
+      prompts.push(withoutSentTimes(prompt));
       roles.push(options?.role?.instructions ?? "");
       return { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "codex-full-notes" };
     }
@@ -141,7 +142,7 @@ test("a change of a note loaded in full whose turn never reached the CLI comes a
   const { service, storage, tempRoot } = testService({
     conversation,
     run: async (runParticipant, prompt) => {
-      prompts.push(prompt);
+      prompts.push(withoutSentTimes(prompt));
       return fail
         ? { participant: runParticipant, ok: false, content: "", error: "codex exited with code 1", durationMs: 1 }
         : { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "codex-full-notes" };

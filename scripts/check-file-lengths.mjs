@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { REFACTOR_NOT_RAISE } from "./check-line-ratchets.mjs";
 
 export const MAX_LINES = 1000;
 const ROOTS = ["src", "scripts"];
@@ -32,6 +33,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (long.length > 0) {
     console.error(`Source files must stay at or below ${MAX_LINES} lines:`);
     for (const { file, lines } of long) console.error(`  ${String(lines).padStart(5)} ${file}`);
+    console.error(REFACTOR_NOT_RAISE);
     process.exit(1);
   }
   console.log(`File lengths passed (${MAX_LINES} lines max).`);

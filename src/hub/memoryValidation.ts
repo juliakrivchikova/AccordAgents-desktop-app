@@ -27,6 +27,12 @@ export function searchWords(query: string): string[] {
   return [...new Set(query.toLocaleLowerCase().split(/\s+/).map((word) => word.trim()).filter(Boolean))].slice(0, 12);
 }
 
+/** SQL: the ISO time in `column` is strictly before `moment` (any zone or
+ *  precision it was written with; one that cannot be read is not). */
+export function beforeSql(column: string, moment: string): string {
+  return `julianday(${column}) < julianday('${moment.replace(/'/g, "''")}')`;
+}
+
 export function clampLimit(limit: unknown): number {
   if (typeof limit !== "number" || !Number.isFinite(limit)) return MEMORY_SEARCH_DEFAULT_LIMIT;
   return Math.max(1, Math.min(MEMORY_SEARCH_MAX_LIMIT, Math.floor(limit)));

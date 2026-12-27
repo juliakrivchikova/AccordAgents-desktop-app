@@ -5,6 +5,8 @@ import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
 import { ChatMessageHoverWhen } from "./chat-message-meta";
 import { IconButton } from "../primitives";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
+import { ChatQueuedActions } from "./chat-queue";
+import { ChatMessageForkButton } from "./chat-message-fork";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import type { ChatMessageDerived } from "./chat-message-derived";
 
@@ -34,6 +36,25 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
     </>
   );
 
+  // An Accord launch's text is the prompt for its lead, not hers to copy.
+  const copyButton = !accordLaunch && (
+    <IconButton
+      size="xs"
+      icon={copied ? CheckCircleIcon : CopyIcon}
+      label={copied ? "Copied" : "Copy message"}
+      tooltip={copied ? "Copied" : "Copy message"}
+      disabled={!canCopy}
+      onClick={() => void copyMessage()}
+    />
+  );
+  if (props.queued) {
+    return (
+      <div className="message-actions is-queued">
+        <ChatQueuedActions messageId={message.id} row={props.queued} copy={copyButton} onTakeBack={props.onStopRun} />
+      </div>
+    );
+  }
+
   return (
           <div className={props.waiting?.length ? "message-actions is-waiting" : "message-actions"}>
             {sessions && !isStreaming && <ChatMessageHoverWhen createdAt={message.createdAt} />}
@@ -58,17 +79,8 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
                 onClick={() => props.activityDisclosure.toggleProcessingTranscript(message.id)}
               />
             )}
-            {/* An Accord launch's text is the prompt for its lead, not hers to copy. */}
-            {!accordLaunch && (
-              <IconButton
-                size="xs"
-                icon={copied ? CheckCircleIcon : CopyIcon}
-                label={copied ? "Copied" : "Copy message"}
-                tooltip={copied ? "Copied" : "Copy message"}
-                disabled={!canCopy}
-                onClick={() => void copyMessage()}
-              />
-            )}
+            {copyButton}
+            <ChatMessageForkButton message={message} />
             {reactAndReplyActions}
             {props.onStopRun && props.waiting?.map((line) => (
               <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={props.onStopRun!} onSendNow={props.onSendNow} />

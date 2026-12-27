@@ -9,7 +9,7 @@ import { Delayed } from "@/components/ui/delayed";
 
 /** How long Start may take before "Nothing yet?" offers the link again. */
 const START_HELP_MS = 30_000;
-const TELEGRAM_STEPS = ["Your bot", "Start", "Got it"] as const;
+const TELEGRAM_STEPS = ["Bot", "Start", "Got it"] as const;
 
 /**
  * Connect Telegram one step at a time, as the User approved it on 2026-11-16:
@@ -77,7 +77,7 @@ export function TelegramConnectDialog(props: {
     setTimeout(() => tokenField.current?.focus(), 0);
   }
 
-  const bot = telegram?.botUsername ? `@${telegram.botUsername}` : "your bot";
+  const bot = telegram?.botUsername ? `@${telegram.botUsername}` : "the bot";
   const openStart = () => void window.consensus.openExternal(`https://t.me/${telegram?.botUsername ?? ""}${telegram?.startCode ? `?start=${encodeURIComponent(telegram.startCode)}` : ""}`);
   const fieldError = step === 0 ? (error ?? telegram?.error) : undefined;
   const finishLater = <Button type="button" variant="outline" size="sm" disabled={busy} onClick={props.onClose} data-testid="alerts-telegram-close">Finish later</Button>;
@@ -97,7 +97,7 @@ export function TelegramConnectDialog(props: {
       // the page's menu, with a confirmation).
       onBack={step === 1 ? () => void differentBot() : undefined}
       backDisabled={busy}
-      note={step === 2 ? "Your bot is saved." : undefined}
+      note={step === 2 ? "The bot is saved." : undefined}
       actions={step === 0 ? (
         <Button type="button" size="sm" disabled={busy || !token.trim()} onClick={() => void connect()} data-testid="alerts-telegram-continue">
           {busy ? <Delayed><Spinner size={14} /></Delayed> : null}Next
@@ -112,7 +112,7 @@ export function TelegramConnectDialog(props: {
       )}
     >
       {step === 0 ? <>
-        <p className="alerts-wizard-text">Your own bot sends you each alert with a Got it button. About 3 minutes.</p>
+        <p className="alerts-wizard-text">A personal bot sends each alert with a Got it button. About 3 minutes.</p>
         <div className="alerts-step-actions">
           <Button type="button" variant="outline" size="sm" onClick={() => void window.consensus.openExternal("https://t.me/BotFather")}>
             Open BotFather <ArrowSquareOutIcon size={13} aria-hidden />
@@ -121,7 +121,7 @@ export function TelegramConnectDialog(props: {
         <ol className="alerts-howto">
           <li>Send <code>/newbot</code> <CopyButton text="/newbot" label="Copy /newbot" size="xs" /></li>
           <li>Name: anything. Username: must end in <b>bot</b>, like alerts_for_me_bot.</li>
-          <li>Copy the token it sends you.</li>
+          <li>Copy the token it sends.</li>
         </ol>
         <div className="alerts-field">
           <label htmlFor="alerts-telegram-token">Bot token</label>
@@ -149,22 +149,22 @@ export function TelegramConnectDialog(props: {
         </div>
         {fieldError
           ? <div className="gen-row-error" role="alert" id="alerts-telegram-token-hint">{fieldError}</div>
-          : <div className="alerts-hint" id="alerts-telegram-token-hint">Kept on your server only.</div>}
+          : <div className="alerts-hint" id="alerts-telegram-token-hint">Kept on the server only.</div>}
       </> : step === 1 ? <>
         <p className="alerts-wizard-text">Bot <b>{bot}</b></p>
-        <p className="alerts-wizard-text">Open it and press <b>Start</b> at the bottom of the chat. The button opens your bot with a one-time code, so only your Start connects it.</p>
+        <p className="alerts-wizard-text">Open it and press <b>Start</b> at the bottom of the chat. The button opens the bot with a one-time code, so only that Start connects it.</p>
         <div className="alerts-waiting" role="status"><Spinner size={13} /> Waiting for Start…</div>
         {startHelp ? <p className="alerts-wizard-text">Nothing yet? <button type="button" className="alerts-text-button" onClick={openStart}>Open it again</button></p> : null}
       </> : step === 2 ? <>
         <p className="alerts-wizard-title">Press Got it in Telegram</p>
-        <p className="alerts-wizard-text">A test message with a <b>Got it</b> button is in your chat with {bot}. Press Got it on it.{" "}
+        <p className="alerts-wizard-text">A test message with a <b>Got it</b> button is in the chat with {bot}. Press Got it on it.{" "}
           <button type="button" className="alerts-text-button" onClick={openStart}>Open {bot}</button></p>
         <div className="alerts-waiting" role="status"><Spinner size={13} /> Waiting for Got it…</div>
       </> : (
         <div className="alerts-wizard-done" role="status">
           <span className="alerts-wizard-done-mark"><CheckIcon size={20} aria-hidden /></span>
           <p className="alerts-wizard-title">Connected{telegram?.chatName ? ` to ${telegram.chatName}` : ""}</p>
-          <p className="alerts-wizard-text">Alerts come to your chat with {bot}.</p>
+          <p className="alerts-wizard-text">Alerts come to the chat with {bot}.</p>
         </div>
       )}
       {step !== 0 && error ? <div className="gen-row-error" role="alert">{error}</div> : null}

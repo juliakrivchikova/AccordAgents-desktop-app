@@ -23,6 +23,8 @@ const QUIT_USAGE_SEND_MS = 1_500;
  *  reach will-quit before it counts as cancelled. */
 const QUIT_CANCEL_DETECT_MS = 5_000;
 
+const CLOSING_DRAFTS_MIN_MS = 500;
+
 /** Ends members' turns and closes everything before the app goes. */
 export function listenToQuit(desktopApp: DesktopApp): void {
   app.on("before-quit", (event) => {
@@ -50,6 +52,7 @@ export function listenToQuit(desktopApp: DesktopApp): void {
       return;
     }
     desktopApp.quitCleanupStarted = true;
+    desktopApp.scriptMoves.stop();
     const cleanupStartedAt = Date.now();
     let cleanupDone = false;
     const cleanup = Promise.allSettled([
@@ -88,16 +91,45 @@ export function listenToQuit(desktopApp: DesktopApp): void {
     });
   });
 
-  app.on("will-quit", () => {
+  app.on("will-quit", (event) => {
     desktopApp.debugLogService.writeNow("app-quit.will-quit", { forUpdate: desktopApp.quittingForUpdate });
     if (desktopApp.quitCancelTimer) clearTimeout(desktopApp.quitCancelTimer);
     desktopApp.quitCancelTimer = undefined;
+    if (waitForClosingDrafts(desktopApp, event)) return;
+    // Once more, for what started while the restart was held up.
+    if (desktopApp.quittingForUpdate) endMembersForUpdate(desktopApp);
     stopWhatEndsWithTheApp(desktopApp);
   });
 
   app.on("quit", (_event, exitCode) => {
     desktopApp.debugLogService.writeNow("app-quit.quit", { exitCode, forUpdate: desktopApp.quittingForUpdate });
   });
+}
+
+let closingDraftsAwaited = false;
+
+/** The composer drafts a closing window sent last (a change the app made
+ *  after its save: a sent draft cleared, a picture read late) are written
+ *  before the app goes: until the deadline of that save, not past it (the
+ *  quit waits for drafts that long in all), or CLOSING_DRAFTS_MIN_MS when no
+ *  save set one. Then the quit goes on. Not for an update's restart, whose
+ *  installer waits for this quit: it saved before its windows closed
+ *  (startup.ts). */
+function waitForClosingDrafts(desktopApp: DesktopApp, event: Electron.Event): boolean {
+  if (closingDraftsAwaited || desktopApp.quittingForUpdate || !desktopApp.composerDraftStore?.busy()) return false;
+  const deadline = desktopApp.composerDraftsDeadline;
+  const wait = deadline === undefined ? CLOSING_DRAFTS_MIN_MS : deadline - Date.now();
+  if (wait <= 0) return false;
+  closingDraftsAwaited = true;
+  event.preventDefault();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  void Promise.race([desktopApp.composerDraftStore.idle(), new Promise<void>((resolve) => { timer = setTimeout(resolve, wait); })]).finally(() => {
+    clearTimeout(timer);
+    desktopApp.debugLogService.writeNow("app-quit.drafts-written", { waitedUpToMs: wait });
+    app.quit();
+  });
+
+  return true;
 }
 
 let endedWithTheApp = false;
@@ -111,12 +143,15 @@ function stopWhatEndsWithTheApp(desktopApp: DesktopApp): void {
   const stops: Array<() => unknown> = [
     // Every shell in the terminal panel gets its hangup.
     () => desktopApp.terminalService.shutdown(),
+    // The dev servers the browser started end with it, and its tabs are written down.
+    () => desktopApp.browserService.quit(),
     // The speech model leaves memory with the app (its engine would also
     // stop on its own once the app is gone).
     () => desktopApp.speechToTextService.shutdown(),
     () => desktopApp.localCliSignInService.shutdown(),
     // Its live link to the server and its timers end with the app.
     () => desktopApp.planUsageLink.stop(),
+    () => desktopApp.machineStartsWatch?.stop(),
     () => desktopApp.cliMemorySync?.stop()
   ];
   // One that fails leaves the others to stop.
@@ -217,6 +252,8 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
     desktopApp.mainWindow = desktopApp.mainWindowLetGoByQuit;
   }
   desktopApp.mainWindowLetGoByQuit = undefined;
+  // Its composers take typing again.
+  desktopApp.fileEditFlusher.cancel();
   // The next quit asks about the terminal's commands again.
   desktopApp.quitConfirmation.revoke();
   // Once the quit's own steps have really ended (they may outlast its time
@@ -233,7 +270,34 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
     // As the app starts: its local API before the scripts that call it.
     await desktopApp.appMcpService.start().catch(failed("app tools"));
     if (desktopApp.quitCleanupStarted) return;
-    void desktopApp.scriptService.start().catch(failed("scripts"));
-    void desktopApp.serverChatLink.start().catch(failed("server link"));
+    void desktopApp.scriptService.start().then(() => desktopApp.scriptMoves.start()).catch(failed("scripts"));
+    await desktopApp.serverChatLink.start().catch(failed("server link"));
+    if (!desktopApp.quitCleanupStarted) membersGoOnAfterEnd(desktopApp);
+  });
+}
+
+/** A restart for an update ends the members' turns, as a quit does. The
+ *  updater cannot await the quit's own steps: the CLIs' process trees are
+ *  killed synchronously, so detached background work cannot outlive the app
+ *  and keep mutating the repository during installation. */
+export function endMembersForUpdate(desktopApp: DesktopApp): void {
+  desktopApp.chatService.beginQuit();
+  desktopApp.cliAgentRunner.terminateWarmAgentsImmediately("update installation");
+}
+
+/** A restart for an update that did not happen, or not yet: turns start and
+ *  the members it cut go on. Should the app end after all, its next start
+ *  finds what they were at, as after a crash. */
+export function chatRunsAfterEnd(desktopApp: DesktopApp): void {
+  desktopApp.chatService.endQuit(true);
+  membersGoOnAfterEnd(desktopApp);
+}
+
+/** The app goes on after an end that cut its members' work and did not
+ *  happen: they go on as after a restart (CutMembers). */
+function membersGoOnAfterEnd(desktopApp: DesktopApp): void {
+  void desktopApp.chatService.cutMembers.appRuns().then(() => {
+    const window = desktopApp.mainWindow;
+    if (window && !window.isDestroyed()) window.webContents.send("chat:cut-members-changed");
   });
 }

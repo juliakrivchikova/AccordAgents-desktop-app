@@ -4,6 +4,7 @@ import {
   choiceCardId, hubCardDigest, hubCardOutcomeFrom, pendingMentionsOf, wantedHubCards, type HubApprovalCardPayload,
   type HubChoiceCardPayload, type HubCardOutcome, type WantedHubCard
 } from "../../../../shared/hubCards";
+import { taskBlockOf } from "../../../../shared/taskCards";
 import { ServerCardBook, type CardApplyResult, type ChatCardAppliers } from "../../chatCards";
 import type { HubOpOutcome } from "../../hubOpsClient";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
@@ -79,7 +80,8 @@ export class ServerCards {
       return memberHere(message.participantId);
     };
     const wanted = wantedHubCards(conversation, {
-      approval: (approval) => isChatAppToolApproval(approval) && (!approval.homeMachineId || approval.homeMachineId === this.chat.host.hostMachineId) &&
+      // One that blocks a task is the server's own (taskCards).
+      approval: (approval) => isChatAppToolApproval(approval) && !taskBlockOf(approval) && (!approval.homeMachineId || approval.homeMachineId === this.chat.host.hostMachineId) &&
         memberHere(approval.requesterParticipantId),
       // Only for a member that runs here, as the server allows: a member of
       // a machine no longer on the server's devices (its messages moved as

@@ -6,12 +6,14 @@ import { usedApprovalInTimeline } from "../../../shared/usedCardView";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { useTaskChatFocus } from "../tasks/use-task-chat-opens";
 import { buildChatTimelineRows, chatAppToolApprovals, chatContinuedMentionRequestIds, chatContextUsageByParticipant, chatInferredParticipantRequestBatchesByTrigger, chatMentionDirectory, chatParticipants, chatSessionsByParticipant, chatThinkingRows, chatThreadSummaryMap, chatTopLevelMessages, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-data";
-import { chatAwaitingItems, chatPinnedRowIds } from "./chat-awaiting-items";
+import { chatAwaitingItems, chatPinnedRowIds } from "../../../shared/awaitingItems";
+import { mainTimelineCardHolders } from "../../../shared/memberSessionCards";
 import { useChatCompactionRightOf } from "./chat-compaction-right";
 import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
 import { useDockedAccord } from "./use-accord-progress";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "../../../shared/artifacts";
 import { useChatSidePanel } from "./chat-side-panel";
+import { useChatPanelBack } from "./use-chat-panel-back";
 
 import { useChatConversationViewport } from "./use-chat-conversation-viewport";
 import { useChatActivityDisclosure } from "./use-chat-activity-disclosure";
@@ -22,18 +24,22 @@ import { useStableChatMessageActions } from "./use-stable-chat-message-actions";
 import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { useChatRightPanel } from "./use-chat-right-panel";
 import { useChatSideFiles } from "./use-chat-side-files";
+import { useSideLatestChanges } from "../side-panel/use-side-latest-changes";
+import { useSidePullRequests } from "../side-panel/use-side-pull-requests";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
 import { useChatWorkHeld } from "./use-chat-work-held";
 import { chatViewFor } from "../../../shared/mainSession";
 import { hasReplyBeingWritten } from "../../../shared/waitingMessages";
 import { useStableJsonValue, useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
 import { composerSendNow } from "./chat-waiting-message";
+import { queuedRowsOf, queueEditStates, useQueuedRows } from "./chat-queue";
 import { useRepoInfo } from "./composer-context";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { AgentRunProgress } from "../../../shared/types";
-import { conversationRelevantRunIds } from "../review/review-conversation-data";
+import { conversationRelevantRunIds } from "../../app/conversation-helpers";
 import { useChatThinkingRows } from "../../app/progress-store";
 import { useReplyCardPlacement } from "./chat-reply-cards";
+import { usePictureViewer } from "../files/use-picture-viewer";
 
 const NO_CLOSED_ACCORDS: readonly string[] = [];
 const NO_THREADS = new Map<string, ChatThreadSummary>();
@@ -171,7 +177,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   const { docked: dockedAccord, latest: latestAccord, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants,
     props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS);
   const rightPanel = useChatRightPanel(props.conversation.id);
-  const { selectedThreadRootId, selectThread: setSelectedThreadRootId, restoreThread } = rightPanel;
+  const { selectedThreadRootId, selectThread: setSelectedThreadRootId } = rightPanel;
   // A thread's unsent draft, kept across chat switches and app restarts.
   const threadTextKey = (rootId: string): string => draftKey("text", threadDraftKey(props.conversation.id, rootId));
   const [selectedThreadDraft, setSelectedThreadDraft] = useStoredDraft<string>(
@@ -194,14 +200,16 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   // Read when used, after the viewport below exists.
   const viewportRootRef = useRef<React.RefObject<HTMLDivElement> | undefined>(undefined);
   const chatRoot = useCallback((): HTMLElement | null => viewportRootRef.current?.current ?? null, []);
-  const sidePanel = useChatSidePanel({ artifacts, root: chatRoot, selectThread: setSelectedThreadRootId, restoreThread });
+  const panelBack = useChatPanelBack({ conversationId: props.conversation.id, inSessions: Boolean(sessions), root: chatRoot, rightPanel, artifacts });
+  const sidePanel = useChatSidePanel({ artifacts });
+  const pictureViewer = usePictureViewer(props.conversation.id);
   const localFileOpen = useChatLocalFileOpen({
     conversationId: props.conversation.id,
     repoFileOpenAction: props.settings.repoFileOpenAction,
     openInPanel: sidePanel.openInPanel,
     beginFileAttachmentOpen: sidePanel.attachmentContext.beginFileAttachmentOpen,
     openFileAttachmentInPanel: sidePanel.attachmentContext.openFileAttachment,
-    openImageAttachmentInPanel: sidePanel.attachmentContext.openAttachment
+    pictures: pictureViewer
   });
   const attachmentPanelContext = useMemo(() => ({
     ...sidePanel.attachmentContext,
@@ -252,11 +260,18 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     panel?.kind === "members" || panel?.kind === "accord" || panel?.kind === "task" ||
     (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true || props.hasOlderMessages))
   );
-  const sideFiles = useChatSideFiles(
-    props.conversation.id,
-    props.conversation.messages,
-    Boolean(sessions) && (sessionsPanelOpen || artifacts.panelOpen)
-  );
+  const sidePanelActive = Boolean(sessions) && (sessionsPanelOpen || artifacts.panelOpen);
+  const sideFiles = useChatSideFiles(props.conversation.id, props.conversation.messages, sidePanelActive);
+  const sideLatestChanges = useSideLatestChanges(props.conversation.id, props.conversation.messages, sidePanelActive);
+  const sidePullRequests = useSidePullRequests({
+    conversationId: props.conversation.id,
+    enabled: Boolean(sessions && panel?.kind === "members"),
+    activeRunIds: activeRunSummary.runIds,
+    messages: props.conversation.messages,
+    repoPath: props.conversation.repoPath,
+    mainSessionLocal,
+    currentBranch: repo ? (repo.currentBranch ?? "") : undefined
+  });
   const hasThread = Boolean(selectedThreadRoot) || loadingRestoredThread || sessionsPanelOpen;
   // Every pending card is pinned above the composer (chatAwaitingItems):
   // none stands in the timeline, under its message or at its end.
@@ -264,17 +279,24 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     () => chatAwaitingItems(props.conversation.messages, pendingAppToolApprovals),
     [pendingAppToolApprovals, props.conversation.messages]
   );
-  const pinnedRowIds = useMemo(() => chatPinnedRowIds(awaitingItems, sessions?.openCardMessageIds), [awaitingItems, sessions?.openCardMessageIds]);
+  const pinnedRowIds = useMemo(() => chatPinnedRowIds(awaitingItems, sessions?.cardMessageIds), [awaitingItems, sessions?.cardMessageIds]);
   const timelineMessages = useMemo(
     () => (pinnedRowIds.size > 0 ? topLevelMessages.filter((message) => !pinnedRowIds.has(message.id)) : topLevelMessages),
     [pinnedRowIds, topLevelMessages]
   );
+  // Her messages no member has taken yet: her queue at the bottom of the timeline.
+  const queuedRows = useQueuedRows(useMemo(() => queuedRowsOf(timelineMessages, props.conversation.messages), [props.conversation.messages, timelineMessages]));
+  const rawQueueEdits = useMemo(() => queueEditStates(props.conversation.messages), [props.conversation.messages]);
+  const queueEdits = useStableJsonValue(rawQueueEdits, JSON.stringify(rawQueueEdits));
   const timelineApprovals = useMemo(
     () => (sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals),
     [resolvedTimelineApprovals, sessions]
   );
-  // An answered card stands inside the reply whose turn asked it (shared/replyCards.ts).
-  const replyCards = useReplyCardPlacement(timelineMessages, timelineApprovals);
+  // An answered card stands inside the reply whose turn asked it
+  // (shared/replyCards.ts); a member's, in the sessions view, inside its reply
+  // in its session and as a row of its own here (mainTimelineCardHolders).
+  const placementMessages = useMemo(() => mainTimelineCardHolders(timelineMessages, sessionsMainId), [sessionsMainId, timelineMessages]);
+  const replyCards = useReplyCardPlacement(placementMessages, timelineApprovals);
   const chatTimelineRows = useMemo(() => buildChatTimelineRows({
     hasOlderMessages: props.hasOlderMessages,
     olderMessagesLoading: props.olderMessagesLoading,
@@ -291,17 +313,16 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     participantsById,
     artifactsOpen: artifacts.panelOpen,
     closeArtifacts: artifacts.closePanel,
+    leaveArtifacts: artifacts.leavePanel,
     accordOpen: Boolean(dockedAccord),
     hasOlderMessages: props.hasOlderMessages
   });
   // Accord needs one more agent (accordLaunch): the side panel opens on its
   // Agents list with Add open, in the place of any file or artifact there.
-  const openAgentsRef = useRef({ closeArtifacts: artifacts.closePanel, openAgentsToAdd: rightPanel.openAgentsToAdd });
-  openAgentsRef.current = { closeArtifacts: artifacts.closePanel, openAgentsToAdd: rightPanel.openAgentsToAdd };
   const openAgentsToAdd = useCallback((): void => {
-    openAgentsRef.current.closeArtifacts();
-    openAgentsRef.current.openAgentsToAdd();
-  }, []);
+    artifacts.leavePanel();
+    rightPanel.openAgentsToAdd();
+  }, [artifacts.leavePanel, rightPanel.openAgentsToAdd]);
   // The names the app's own words use in the sessions view, the same object
   // while no name changes (rows that read them are not drawn again per token).
   const sessionsNames = useStableSessionsViewNames(sessionsChrome.links);
@@ -349,7 +370,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     onLoadOlderMessages: props.onLoadOlderMessages,
     onLoadMessagePageForMessage: props.onLoadMessagePageForMessage
   });
-  useTaskChatFocus(props.conversation, { approval: viewport.focusApproval, member: rightPanel.openMember });
+  const openChatCard = useTaskChatFocus(props.conversation, { approval: viewport.focusApproval, member: rightPanel.openMember });
   viewportRootRef.current = viewport.viewRef;
 
   return {
@@ -359,10 +380,10 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts, artifactNoteProgress,
     dockedAccord, latestAccord, accordLines, rightPanel, selectedThreadRootId, setSelectedThreadRootId,
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
-    chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
+    chatMessageActions, chatRoot, panelBack, sidePanel, pictureViewer, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
-    sideFiles, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
-    sessionsNames, headerState, mainSendNow, viewport
+    sideFiles, sideLatestChanges, sidePullRequests, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
+    sessionsNames, headerState, mainSendNow, queuedRows, queueEdits, viewport, openChatCard
   };
 }
 

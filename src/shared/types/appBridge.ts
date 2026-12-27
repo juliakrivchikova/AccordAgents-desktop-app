@@ -1,13 +1,13 @@
 import type { WindowAppearanceSync } from "../appearance";
+import type { AgentsAfterRestart, CutMember } from "../cutMembers";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
+import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserStill } from "../browser";
+import type { MachinePageAsk, MachinePageEvent } from "../pageView";
 import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
   SaveTrustedDeviceRequest, RemoveMachineRequest, MachineInactivityQuestion, AnswerMachineInactivityRequest
 } from "../machineLink";
-import type {
-  MachineInstallRecord, MachineInstallRequest, MachineInstallResult, MachineInstallSnapshot, MachineMirrorBootstrapRequest,
-  MachineMirrorBootstrapResult, MachineRuntimePayloadInfo, MachineRuntimeProbe, MachineSshTarget, MachineUpgradeRequest
-} from "../machineInstall";
+import type { MachineInstallRecord, MachineInstallSnapshot } from "../machineInstall";
 import type { AvatarStudioTurnRequest, AvatarStudioTurnResult, ReadCustomAvatarResult, SaveCustomAvatarRequest } from "../avatarStudio";
 import type {
   AgentEnvironmentSnapshot, DeleteAgentEnvironmentVariableRequest, SaveAgentEnvironmentVariableRequest
@@ -32,18 +32,18 @@ import type {
 import type {
   AddChatParticipantRequest, ChatPinState, ChatTitleState, CloseAccordCardRequest, CompactChatParticipantRequest,
   CreateChatConversationRequest, DeleteChatConversationRequest, DismissConversationWarningsRequest,
-  DismissTurnFinishedNoteRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
+  DismissTurnFinishedNoteRequest, EditQueuedMessageRequest, EditQueuedMessageResult, ChatFeedPicture, ListChatAttachmentsRequest, ListChatAttachmentsResult, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
   RenameChatConversationRequest, ResolveChatAttachmentPathRequest, ResolveChatAttachmentPathResult, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
   RestartChatParticipantRequest, SendChatMessageRequest, SetChatArchivedRequest, SetChatPinnedRequest,
   StartChatAccordRequest, StartChatAccordResult, ToggleChatReactionRequest, UpdateChatParticipantRuntimeRequest
 } from "./chatRequests";
+import type { ChatProviderSwitchCheck, CheckChatProviderSwitchRequest, SwitchChatParticipantProviderRequest } from "./sessionTransfer";
 import type { SubagentDefaultUpdate, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult } from "./subagentProviders";
 import type { StopWaitingTaskRequest } from "./memberRequests";
 import type { ChatSearchRequest, ChatSearchResponse } from "./chatSearch";
 import type { CliImportListResult, CliImportRequest, CliImportResult } from "./cliImport";
 import type {
-  CloudCliKind, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress,
-  CloudRunWorkerTestResult
+  CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSetupProgress
 } from "./cloudRuns";
 import type {
   ChatPromptSuggestion, ChatPromptSuggestionsUpdate, ChatRunningMessageTarget, Conversation, ConversationMessagePage,
@@ -64,11 +64,8 @@ import type { ChatProviderKind, CliProviderHostUpdate, ProviderKind, ProviderMod
 import type {
   GitDiffRequest, GitDiffResult, GitRepoInfo, GitSwitchBranchRequest, RepoFileSearchRequest, RepoFileSearchResult
 } from "./repositories";
-import type {
-  ComposeImplementationPlanRequest, ContinueReviewRequest, PlanDecisionClarificationRequest, PlanItemReviewRequest,
-  RecoverImplementationPlanRequest, RetryImplementationPlanSynthesisRequest, ReviewRequest, ReviseImplementationPlanRequest,
-  StartReviewResult
-} from "./reviews";
+import type { ListChatPullRequestsRequest, ListChatPullRequestsResult } from "./pullRequests";
+import type { StartReviewResult } from "./reviews";
 import type { ChatBehaviorRuleConfigUpdate, ChatParticipantConfigUpdate, ChatRoleConfigUpdate, ChatSavedPromptConfigUpdate } from "./roles";
 import type { AppSettings, ChatPromptContextSettings, ClaudeChromeSetting, NewChatDefaultsUpdate } from "./settings";
 import type {
@@ -125,10 +122,27 @@ export interface AppBridge {
   saveUnsavedFileEdit(edit: UnsavedFileEdit): Promise<void>;
   clearUnsavedFileEdit(realPath: string): Promise<void>;
   listUnsavedFileEdits(): Promise<UnsavedFileEdit[]>;
+  /** The composer's unsent drafts, kept in the profile (main/services/composerDrafts.ts). */
+  /** An Electron 31 window passes what its IndexedDB holds. */
+  loadComposerDrafts(browser?: import("./composerDrafts").BrowserDraftSnapshot, page?: string): Promise<import("./composerDrafts").LoadedComposerDrafts>;
+  /** Resolves with the drafts that could not be written. */
+  writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[], page?: string): Promise<string[]>;
+  /** A closing window's last changes, sent without waiting for an answer. */
+  writeComposerDraftsOnClose(writes: import("./composerDrafts").ComposerDraftWrite[], page?: string): void;
   /** The main process asks the window to save every open panel file before it closes or quits. */
   onFlushFileEdits(callback: (requestId: string) => void): () => void;
   fileEditsFlushed(requestId: string): void;
+  /** The close, quit or update the window saved for (onFlushFileEdits) did not happen. */
+  onFileEditsFlushCancelled(callback: (requestId: string) => void): () => void;
   setBetaUpdates(enabled: boolean): Promise<AppSettings>;
+  setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<AppSettings>;
+  /** The members whose work the app's last end cut and the User has not
+   *  decided on: once the app runs (CutMembers). */
+  cutMembers(): Promise<CutMember[]>;
+  /** Her answer for all of them; returns those that could not go on. */
+  answerCutMembers(restart: boolean): Promise<CutMember[]>;
+  /** There may be more of them: a quit that did not happen cut their work. */
+  onCutMembersChanged(callback: () => void): () => void;
   /** Off takes effect at once; on applies from the next launch. */
   setCrashReports(enabled: boolean): Promise<AppSettings>;
   /** Settings → General → Claude reports progress every minute
@@ -149,11 +163,10 @@ export interface AppBridge {
   setChatAutoWatchWakeLimit(limit: number): Promise<AppSettings>;
   setChatPromptContext(settings: ChatPromptContextSettings): Promise<AppSettings>;
   saveCloudRunsSettings(update: CloudRunsSettingsUpdate): Promise<AppSettings>;
-  testCloudRunWorker(request?: CloudRunWorkerSettings): Promise<CloudRunWorkerTestResult>;
-  diagnoseCloudRunWorker(request?: CloudRunWorkerSettings): Promise<CloudRunWorkerDoctorReport>;
-  /** `signIn`: sign in only this provider; without it every enabled
-   *  provider must be signed in, as before. */
-  setupCloudRunWorker(request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }): Promise<CloudRunWorkerDoctorReport>;
+  /** The checks of this computer's machine on the AWS instance. */
+  diagnoseCloudRunWorker(): Promise<CloudRunWorkerDoctorReport>;
+  /** Installs what is missing there; it signs nobody in (Accounts does). */
+  setupCloudRunWorker(): Promise<CloudRunWorkerDoctorReport>;
   getCloudRunSetupProgress(): Promise<CloudRunWorkerSetupProgress | null>;
   submitCloudRunAuthCode(request: { requestId: string; code: string }): Promise<void>;
   cancelCloudRunAuth(requestId: string): Promise<void>;
@@ -181,7 +194,7 @@ export interface AppBridge {
    *  members' work, with the kinds of work she saw on each; a copy that
    *  holds any other kind by then stays. */
   deleteAwsInstanceFiles(paths: string[], options?: { withWork?: AwsDiskChosenWork }): Promise<AwsDiskChangeResult>;
-  /** Settings → AWS → Projects: the project copies on the instance and this
+  /** Settings → Machines → AWS instance → Projects: the project copies on the instance and this
    *  computer's projects that could be added. */
   listAwsInstanceProjects(): Promise<AwsInstanceProjects>;
   /** Copies one of this computer's projects to the instance; resolves when
@@ -241,12 +254,35 @@ export interface AppBridge {
   /** The path of a file dropped on a terminal ("" when it has none). */
   terminalPathForFile(file: unknown): string;
   onTerminalHostState(callback: (event: TerminalHostStateEvent) => void): () => void;
+  /** The browser in a chat's right panel (shared/browser.ts). Its pages are
+   *  drawn by the main process, over the slot the panel reports. */
+  browserState(conversationId: string): Promise<BrowserChatState>;
+  browserCommand(conversationId: string, command: BrowserCommand): Promise<void>;
+  setBrowserSlot(slot?: BrowserSlot): Promise<void>;
+  browserStill(conversationId: string): Promise<BrowserStill | undefined>;
+  /** The picture of a page this chat opened, for its card. */
+  browserPicture(conversationId: string, url: string): Promise<string | undefined>;
+  /** `machineId`: of the project's copy on that machine. */
+  browserServers(conversationId: string, machineId?: string): Promise<BrowserDevServers>;
+  browserServerCommand(conversationId: string, command: BrowserServerCommand, machineId?: string): Promise<void>;
+  browserPreferences(): Promise<BrowserPreferences>;
+  updateBrowserPreferences(update: BrowserPreferencesUpdate): Promise<BrowserPreferences>;
+  /** `machineId`: of the browser there. */
+  clearBrowserData(machineId?: string): Promise<void>;
+  /** The machines that have a browser of their own. */
+  browserMachines(): Promise<string[]>;
+  /** What the User does on the page of a machine's tab, and its live picture (shared/pageView.ts). */
+  /** `files`: the File objects she dropped. */
+  askMachinePage(tabId: string, ask: MachinePageAsk, files?: unknown[]): Promise<void>;
+  onMachinePageEvent(callback: (event: MachinePageEvent) => void): () => void;
+  onBrowserEvent(callback: (event: BrowserEvent) => void): () => void;
   selectRepoDirectory(): Promise<string | undefined>;
   inspectRepo(repoPath: string): Promise<GitRepoInfo>;
   /** Switches a folder to one of its own branches (`git switch`); rejects
    *  with git's words when it refuses. Returns the folder as it is after. */
   switchGitBranch(request: GitSwitchBranchRequest): Promise<GitRepoInfo>;
   getDiff(request: GitDiffRequest): Promise<GitDiffResult>;
+  listChatPullRequests(request: ListChatPullRequestsRequest): Promise<ListChatPullRequestsResult>;
   searchRepoFiles(request: RepoFileSearchRequest): Promise<RepoFileSearchResult[]>;
   searchUserSkills(request: UserSkillSearchRequest): Promise<UserSkillSearchResult>;
   getUserSkillDiagnostics(request?: UserSkillDiagnosticsRequest): Promise<UserSkillDiagnostics>;
@@ -272,9 +308,8 @@ export interface AppBridge {
   /** The member's message that is in progress right now, searched in the
    *  whole chat (an open chat holds only its latest page). */
   findRunningParticipantMessage(conversationId: string, participantId: string): Promise<ChatRunningMessageTarget | undefined>;
-  saveDecisionSelections(conversationId: string, selections: Record<string, string>): Promise<Conversation | undefined>;
-  saveDecisionResolutions(conversationId: string, resolutions: Record<string, boolean>): Promise<Conversation | undefined>;
-  savePlanItemReview(request: PlanItemReviewRequest): Promise<Conversation | undefined>;
+  /** Newest reply in the whole chat with recorded file changes (may be off-page). */
+  findLatestFileChangesMessage(conversationId: string): Promise<import("./messages").ChatMessage | undefined>;
   createChatConversation(request: CreateChatConversationRequest): Promise<StartReviewResult>;
   renameChatConversation(request: RenameChatConversationRequest): Promise<ChatTitleState | undefined>;
   setChatArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined>;
@@ -288,6 +323,10 @@ export interface AppBridge {
   dismissConversationWarnings(request: DismissConversationWarningsRequest): Promise<Conversation | undefined>;
   addChatParticipant(request: AddChatParticipantRequest): Promise<Conversation | undefined>;
   updateChatParticipantRuntime(request: UpdateChatParticipantRuntimeRequest): Promise<Conversation | undefined>;
+  /** What each provider and model would be for a member's session now (docs/design/provider-switch). */
+  checkChatProviderSwitch(request: CheckChatProviderSwitchRequest): Promise<ChatProviderSwitchCheck>;
+  /** Moves a member's session to another provider and model. */
+  switchChatParticipantProvider(request: SwitchChatParticipantProviderRequest): Promise<Conversation | undefined>;
   /** A change to the chat's Agents list (side panel), for this chat only. */
   updateChatSubagentProviders(request: UpdateChatSubagentProvidersRequest): Promise<UpdateChatSubagentProvidersResult>;
   removeChatParticipant(request: RemoveChatParticipantRequest): Promise<Conversation | undefined>;
@@ -302,8 +341,10 @@ export interface AppBridge {
   readChatAttachment(request: ReadChatAttachmentRequest): Promise<ReadChatAttachmentResult>;
   resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<ResolveChatAttachmentPathResult>;
   listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult>;
+  listChatFeedPictures(request: ListChatFeedPicturesRequest): Promise<ChatFeedPicture[]>;
   toggleChatReaction(request: ToggleChatReactionRequest): Promise<Conversation | undefined>;
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void>;
+  editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult>;
   closeAccordCard(request: CloseAccordCardRequest): Promise<void>;
   respondToChatMentions(request: RespondToChatMentionsRequest): Promise<StartReviewResult>;
   respondToChatChoice(request: RespondToChatChoiceRequest): Promise<StartReviewResult>;
@@ -344,13 +385,6 @@ export interface AppBridge {
   /** Asks the system for the microphone; false when it is refused or off. */
   requestMicrophoneAccess(): Promise<boolean>;
   onSpeechToTextState(callback: (state: SpeechToTextState) => void): () => void;
-  startReview(request: ReviewRequest): Promise<StartReviewResult>;
-  continueReview(request: ContinueReviewRequest): Promise<StartReviewResult>;
-  askPlanDecisionClarification(request: PlanDecisionClarificationRequest): Promise<StartReviewResult>;
-  composeImplementationPlan(request: ComposeImplementationPlanRequest): Promise<StartReviewResult>;
-  retryImplementationPlanSynthesis(request: RetryImplementationPlanSynthesisRequest): Promise<StartReviewResult>;
-  recoverImplementationPlan(request: RecoverImplementationPlanRequest): Promise<StartReviewResult>;
-  reviseImplementationPlan(request: ReviseImplementationPlanRequest): Promise<StartReviewResult>;
   cancelReview(runId: string, options?: CancelReviewOptions): Promise<void>;
   /** Send now on a message waiting behind the member's running reply `runId`
    *  (the CLI's send-now): the one waiting as `waitingRunId`, or every one. */
@@ -406,36 +440,86 @@ export interface AppBridge {
   /** The main window: a chat the board asked for (also one asked for while
    *  it was opening). */
   onTaskChatOpen(callback: (target: import("../tasks").TaskChatTarget) => void): () => void;
+  /** A machine's notice was clicked: Settings → Machines opens. */
+  onMachinesNoticeOpened(callback: () => void): () => void;
   // Search by meaning (Settings → General): the User's OpenAI key, kept on her server.
   getSemanticSearchSettings(): Promise<import("../memory").SemanticSettingsResult>;
   setSemanticSearchKey(request: { key: string }): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;
   removeSemanticSearchKey(): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;
   // Machines transport: machines that host participants.
   listMachines(): Promise<MachineListResult>;
+  /** This computer for Settings → Machines: its model, size and whether it can run virtual machines. */
+  getThisMachine(): Promise<import("./thisMachine").ThisMachineInfo>;
   getCloudRunPreparation(request: Pick<import("../cloudRunPreparation").PrepareCloudRunRequest, "provider" | "instanceId">): Promise<import("../cloudRunPreparation").CloudRunPreparationState | undefined>;
   prepareCloudRun(request: import("../cloudRunPreparation").PrepareCloudRunRequest): Promise<import("../cloudRunPreparation").PrepareCloudRunResult>;
   onCloudRunPreparationProgress(callback: (snapshot: import("../cloudRunPreparation").CloudRunPreparationState) => void): () => void;
   createMachine(request: CreateMachineRequest): Promise<CreateMachineResult>;
   removeMachine(request: RemoveMachineRequest): Promise<MachineListResult>;
   machineEnrollment(request: MachineEnrollmentRequest): Promise<CreateMachineResult>;
+  /** A Server link for a remote VM (Remote → Add machine → Remote VM). */
+  createMachineInvite(): Promise<import("../machineLink").CreateMachineInviteResult>;
+  /** Virtual machines on this Mac (Settings → Machines → Hosted). */
+  getHostedMachines(): Promise<import("./hostedMachines").HostedMachinesView>;
+  /** Prepares this Mac for machines once; the preparation that runs, if one does. */
+  prepareHostedMac(): Promise<import("./hostedMachines").HostedPrepareSnapshot>;
+  getHostedPreparation(): Promise<import("./hostedMachines").HostedPrepareSnapshot | undefined>;
+  onHostedPrepareProgress(callback: (snapshot: import("./hostedMachines").HostedPrepareSnapshot) => void): () => void;
+  /** A Server link checked with its server: whose it is, how long it works. */
+  checkHostedLink(link: string): Promise<import("./hostedMachines").HostedLinkCheck>;
+  /** What a new machine (no id) or this one may be given. */
+  getHostedSizeLimits(vmId?: string): Promise<import("./hostedMachines").HostedSizeLimits>;
+  createHostedMachine(request: import("./hostedMachines").CreateHostedVmRequest): Promise<import("./hostedMachines").HostedCreateSnapshot>;
+  listHostedCreations(): Promise<import("./hostedMachines").HostedCreateSnapshot[]>;
+  onHostedCreateProgress(callback: (snapshot: import("./hostedMachines").HostedCreateSnapshot) => void): () => void;
+  resizeHostedMachine(request: import("./hostedMachines").ResizeHostedVmRequest): Promise<import("./hostedMachines").HostedMachinesView>;
+  deleteHostedMachine(vmId: string): Promise<import("./hostedMachines").HostedMachinesView>;
+  onHostedMachinesUpdated(callback: (view: import("./hostedMachines").HostedMachinesView) => void): () => void;
+  /** A new AWS instance that joins the User's server by itself. */
+  createAwsMachine(request: import("../machineLink").CreateAwsMachineRequest): Promise<import("../machineLink").CreateAwsMachineResult>;
   onMachinesUpdated(callback: (result: MachineListResult) => void): () => void;
+  /** Virtual machines' starts waiting for confirmation (mockups v16 D1),
+   *  confirmed in Settings → Machines. */
+  getMachineStarts(): Promise<import("../machineDiskKey").MachineStartsView>;
+  /** Installs once more a release of a machine's program that was swapped back. */
+  retryMachineProgram(machineId: string): Promise<void>;
+  confirmMachineStart(requestId: string, startHash: string): Promise<import("../machineDiskKey").MachineStartsView>;
+  onMachineStartsChanged(callback: (view: import("../machineDiskKey").MachineStartsView) => void): () => void;
+  /** A remote VM's checks: what is installed and signed in there, through the server. */
+  checkRemoteVm(machineId: string): Promise<CloudRunWorkerDoctorReport>;
+  /** Finish setup of a remote VM; the one already running when there is one. */
+  /** `choice`: what the VM gets, chosen before its first setup. */
+  setUpRemoteVm(machineId: string, choice?: import("../machineSharing").MachineFirstChoice): Promise<import("./remoteVm").RemoteVmSetupSnapshot>;
+  /** What a machine gets from this computer; null for one from before the choice (it gets everything). */
+  getMachineSharing(machineId: string): Promise<import("../machineSharing").MachineSharingState | null>;
+  saveMachineSharing(machineId: string, sharing: import("../machineSharing").MachineSharing): Promise<import("../machineSharing").MachineSharingState>;
+  getMachineSharingSources(): Promise<import("../machineSharing").MachineSharingSources>;
+  measureMachineCopyRoom(machineId: string, projects: string[]): Promise<import("../machineSharing").MachineCopyRoom>;
+  /** A machine's disk and projects by its id: what the AWS page's Disk and Projects do, for a remote VM. */
+  getMachineDisk(machineId: string, options?: { refresh?: boolean }): Promise<AwsDiskReport>;
+  cleanMachineDisk(machineId: string, category: AwsDiskCleanCategory): Promise<AwsDiskChangeResult>;
+  listMachineFiles(machineId: string, path?: string): Promise<AwsDiskListing>;
+  deleteMachineFiles(machineId: string, paths: string[], options?: { withWork?: AwsDiskChosenWork }): Promise<AwsDiskChangeResult>;
+  listMachineProjects(machineId: string): Promise<AwsInstanceProjects>;
+  addMachineProject(machineId: string, localPath: string): Promise<void>;
+  cancelMachineProjectAdd(machineId: string, localPath: string): Promise<void>;
+  onMachineProjectProgress(callback: (progress: AwsInstanceProjectProgress & { machineId: string }) => void): () => void;
+  /** Signs a CLI on a machine in to another account, or to its first one; the
+   *  sign-in already running on the machine when there is one. */
+  signInMachineAccount(request: import("./machineAccounts").MachineAccountSignInRequest): Promise<import("./machineAccounts").MachineAccountSignIn>;
+  /** The last sign-in of each machine in this run of the app. */
+  listMachineAccountSignIns(): Promise<import("./machineAccounts").MachineAccountSignIn[]>;
+  onMachineAccountSignInProgress(callback: (signIn: import("./machineAccounts").MachineAccountSignIn) => void): () => void;
+  listRemoteVmSetups(): Promise<import("./remoteVm").RemoteVmSetupSnapshot[]>;
+  onRemoteVmSetupProgress(callback: (snapshot: import("./remoteVm").RemoteVmSetupSnapshot) => void): () => void;
   /** Machines the User is asked about because they stopped being used. */
   listMachineInactivityQuestions(): Promise<MachineInactivityQuestion[]>;
   answerMachineInactivity(request: AnswerMachineInactivityRequest): Promise<MachineInactivityQuestion[]>;
   onMachineInactivityQuestions(callback: (questions: MachineInactivityQuestion[]) => void): () => void;
-  // Machines transport: installing and upgrading the runtime on a machine.
-  // This is the only SSH path to a machine; messaging always goes through
-  // the User's server.
-  probeMachineInstall(request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe>;
-  installMachine(request: MachineInstallRequest): Promise<MachineInstallResult>;
-  upgradeMachine(request: MachineUpgradeRequest): Promise<MachineInstallResult>;
-  bootstrapMachineProjectMirror(request: MachineMirrorBootstrapRequest): Promise<MachineMirrorBootstrapResult>;
+  /** The programs this desktop installed on machines, and their updates. */
   listMachineInstalls(): Promise<MachineInstallRecord[]>;
   listTrustedDevices(): Promise<MachineTrustedDevicesResult>;
   trustDevice(request: SaveTrustedDeviceRequest): Promise<MachineTrustedDevicesResult>;
   untrustDevice(deviceId: string): Promise<MachineTrustedDevicesResult>;
-  /** What runtime this desktop would install on a machine, or why it cannot. */
-  machineRuntimePayload(): Promise<MachineRuntimePayloadInfo>;
   onMachineInstallProgress(callback: (snapshot: MachineInstallSnapshot) => void): () => void;
   onReviewProgress(callback: (progress: import("./desktopProgress").DesktopProgress) => void): () => void;
   resyncReviewProgress(key: string): Promise<import("./desktopProgress").DesktopProgressPacket | undefined>;

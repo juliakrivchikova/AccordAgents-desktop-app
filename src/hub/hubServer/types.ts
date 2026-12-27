@@ -7,8 +7,10 @@ import type { StorageService } from "../../main/services/storage";
 import type { HubPhoneApi } from "../hubPhone";
 import type { HubOps } from "../hubOps";
 import type { HubMemory } from "../hubMemory";
+import type { HubCrossChat } from "../hubCrossChat";
 import type { HubTasks } from "../hubTasks";
 import type { HubAlerts } from "../hubAlerts";
+import type { MachineKeyNotice } from "./machineDiskKeys";
 
 export interface HubServerOptions {
   hubId: string;
@@ -20,6 +22,9 @@ export interface HubServerOptions {
   hubKey?: HubKey;
   /** Files Let's Encrypt validation reads over plain HTTP. */
   acmeWebroot?: string;
+  /** The only addresses answered (IPv4 ranges); none given: any address.
+   *  Anyone may still read a certificate check on plain HTTP. */
+  allowedAddresses?: readonly string[];
   /** The phone's reads: chat list, pages and changes from the server's copy. */
   phone?: HubPhoneApi;
   /** The owner published the composer catalog. */
@@ -32,8 +37,13 @@ export interface HubServerOptions {
   memory?: HubMemory;
   /** Tasks and their boards (shared/tasks.ts). */
   tasks?: HubTasks;
+  /** Messages between chats and chats main sessions start (shared/crossChat.ts). */
+  crossChat?: HubCrossChat;
   /** Urgent alerts: Telegram and calls (shared/urgentAlerts.ts). */
   alerts?: HubAlerts;
+  /** A machine's start waits for its owner, or a copy tried one: her
+   *  phones are rung. */
+  onMachineKeyNotice?: (notice: MachineKeyNotice) => void;
   now?: () => number;
   debugLog?: (event: string, payload: Record<string, unknown>) => void;
 }

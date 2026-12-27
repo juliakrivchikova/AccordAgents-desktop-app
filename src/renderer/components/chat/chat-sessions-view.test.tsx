@@ -185,6 +185,32 @@ test("rows of the main timeline: no avatar, author or thread controls; the User'
   assert.match(textOf(choice), /Which database\?/);
 });
 
+test("a member's choice stays on the main timeline once answered, as in its session: who asked, the answer, the files its turn changed (the User, 2026-12-18: «Всё в обоих»)", () => {
+  const answered = (message: ChatMessage): ChatMessage => message.id !== "taylor-choice" ? message : {
+    ...message,
+    metadata: {
+      ...message.metadata,
+      pendingChoice: { ...message.metadata!.pendingChoice!, status: "selected", selectedOptionId: "pg", selectedAt: "2026-11-20T10:10:00.000Z" },
+      fileChanges: { files: [{ path: "/repo/db.ts", displayPath: "db.ts", status: "modified", additions: 3, deletions: 1 }] }
+    }
+  };
+  const messages = sessionsMessages().map(answered);
+  const sessions = sessionsOf(sessionsConversation({}, messages))!;
+  assert.deepEqual(sessions.mainMessages.map((message) => message.id), ["ask", "main-1", "main-answer", "taylor-choice"], "it stays where it was asked");
+  assert.equal(sessions.cardMessageIds.has("taylor-choice"), true);
+  assert.equal(sessions.changesMessageIds.has("taylor-choice"), false, "one row: the card, with its turn's files under it");
+  const row = renderRow(messages.find((message) => message.id === "taylor-choice")!, sessions);
+  assert.equal(row.findAll((node) => node.props?.["data-testid"] === "chat-sessions-member-choice").length, 1);
+  assert.match(textOf(row), /Agent asked/, "no longer asking");
+  assert.match(textOf(row), /Postgres/, "the answer she gave");
+  assert.equal(row.findAll((node) => node.props?.["data-testid"] === "file-changes-card").length, 1, "the files its turn changed");
+
+  const waiting = sessionsOf(sessionsConversation())!;
+  const open = renderRow(sessionsMessages().find((message) => message.id === "taylor-choice")!, waiting);
+  assert.match(textOf(open), /Agent asks/);
+  assert.equal(open.findAll((node) => node.props?.["data-testid"] === "file-changes-card").length, 0, "a waiting card is only the question");
+});
+
 test("a removed member's task row keeps its provider logo; a stopped task's line is a muted Stopped", () => {
   const entry = {
     messageId: "tasks", title: "Old task", status: "stopped" as const, line: "Stopped", lineMuted: true as const,

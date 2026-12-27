@@ -10,7 +10,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { WindowActions } from "./components/shell/window-actions";
 import { ThemeProvider } from "./components/theme-provider";
 import { AppLoadingState } from "./components/loading-states";
-import { AppShell, Sidebar, SidebarToggleButton, TopBar } from "./components/shell";
+import { AppShell, ScreenNavigationContext, Sidebar, TitleRowControls, TopBar } from "./components/shell";
 import { SettingsSidebar } from "./components/settings/settings-sidebar";
 import { ConversationPanel } from "./components/conversation/conversation-panel";
 import { useArtifacts } from "./components/artifacts/use-artifacts";
@@ -18,9 +18,10 @@ import { useFileEditLifecycle } from "./app/use-file-edit-lifecycle";
 import { IconButton } from "./components/primitives";
 import { ChatAccordLauncherDialog } from "./components/chat/chat-accord-launcher-dialog";
 import { ChatSearchModal } from "./components/search/chat-search-modal";
-import { CliImportDialog } from "./components/cli-import/cli-import-dialog";
+import { AppDialogs } from "./app/app-dialogs";
 import { ChatTopBarTitle } from "./components/chat/chat-top-bar-title";
 import { ChatClassicOnly, ChatViewHeaderControls } from "./components/chat/chat-view-switch";
+import { mainSessionProviderOptions } from "../shared/mainSessionProviders";
 import { useSessionsMemberSettings } from "./app/sessions-member-settings";
 import { forkToNewChatReasonFor, useMachineForkSupport } from "./components/chat/use-fork-to-new-chat";
 import { chatViewFor } from "../shared/mainSession";
@@ -29,8 +30,6 @@ import { useAppState } from "./app/app-state";
 import { useConversationActions } from "./app/use-conversation-actions";
 import { useAppEffects } from "./app/use-app-effects";
 import { useChatActions } from "./app/use-chat-actions";
-import { useReviewDecisionActions } from "./app/use-review-decision-actions";
-import { useReviewPlanActions } from "./app/use-review-plan-actions";
 import { useSettingsActions } from "./app/use-settings-actions";
 import { useAppViewModel } from "./app/use-app-view-model";
 import { useChatsWithBackgroundWork } from "./app/use-chats-with-background-work";
@@ -46,20 +45,23 @@ import { DictationHoldKey } from "./components/chat/dictation-hold-key";
 import { CHAT_SPLIT_WORKSPACE_MIN_WIDTH } from "./lib/chat-split-sizing";
 import { ChatBackgroundTasksContext } from "./components/chat/chat-roster-status";
 import { ChatEnvironmentPendingContext } from "./components/chat/chat-environment-pending";
-import { UrgentAlertActionsContext } from "./components/chat/urgent-alert-context";
-import { SubagentProvidersContext } from "./components/chat/subagent-providers-context";
 import { TerminalPanel } from "./components/terminal/terminal-panel";
 import { useTerminalPanel } from "./components/terminal/use-terminal-panel";
 import { useWindowScreenReport, windowScreenView } from "./app/window-screen";
 import { TopBarPlanUsage } from "./components/chat/plan-usage/top-bar-plan-usage";
 import { useAppAccord } from "./app/use-app-accord";
 import { usePluginNewChat } from "./app/use-plugin-new-chat";
+import { AppChatContexts } from "./app/app-chat-contexts";
 import { useAppChatContexts } from "./app/use-app-chat-contexts";
+import { useChatForks } from "./app/use-chat-forks";
 import { useSidebarFocusSwitch } from "./app/use-sidebar-focus-switch";
+import { useScreenNavigation } from "./app/use-screen-navigation";
 import { AppSettingsView } from "./app/app-settings-view";
 import { AppNewChatScreen } from "./app/app-new-chat-screen";
 import { AppRosterMenu } from "./app/app-roster-menu";
 import { useProjectFiles } from "./app/use-project-files";
+import { useBrowserPanel } from "./app/use-browser-panel";
+import { ExternalLinkContext } from "./components/browser/external-link-context";
 import { ProjectFilesAppContext } from "./components/project-files/project-files-actions";
 import "./styles/app.css";
 function App(): JSX.Element {
@@ -75,8 +77,6 @@ function App(): JSX.Element {
   const conversationActions = useConversationActions(state);
   const chatSearch = useChatSearch(searchOpen);
   const chatActions = useChatActions(state, conversationActions);
-  const reviewDecisionActions = useReviewDecisionActions(state, conversationActions);
-  const reviewPlanActions = useReviewPlanActions(state, conversationActions);
   const settingsActions = useSettingsActions(state);
   useAppEffects(state, conversationActions.refreshAll, conversationActions.refreshAgents);
   const view = useAppViewModel(state);
@@ -95,11 +95,14 @@ function App(): JSX.Element {
 
   const navigation = useAppNavigation(state, conversationActions);
   const projectFiles = useProjectFiles({ activeChat: view.activeChatConversation, projectGroups: view.projectSessionGroups, artifacts, terminal, openChat: navigation.openChat, enabled: state.railView === "chats" });
+  const browser = useBrowserPanel({ activeChat: view.activeChatConversation, artifacts, enabled: state.railView === "chats" });
   useTaskChatOpens(navigation);
   useFileEditLifecycle({ conversationId: state.conversation?.id, artifacts, openChat: navigation.openChat });
-  const { forkToNewChat, subagentActions, urgentAlertActions } = useAppChatContexts(state, chatActions, navigation);
+  const { forkToNewChat, ...chatContexts } = useAppChatContexts(state, chatActions, navigation);
+  const chatForks = useChatForks(state, chatActions, navigation.openChat, machineForkSupport);
   const { openSettingsSection } = navigation;
   const { focusAfterSwitch, collapseSidebar, expandSidebar, closeSettings } = useSidebarFocusSwitch(state, navigation);
+  const screenNavigation = useScreenNavigation(state, navigation, conversationActions);
 
   const isNewChatScreen = !state.initializing && !view.hasResultContext;
   useWindowScreenReport(windowScreenView({
@@ -120,22 +123,13 @@ function App(): JSX.Element {
       ? state.conversation?.title ?? view.openingConversation?.title ?? "Chat"
       : "New chat";
   const topBarLeading = state.railView === "chats" && state.sidebarCollapsed ? (
-    <SidebarToggleButton expanded={false} onToggle={expandSidebar} />
+    <TitleRowControls sidebarExpanded={false} onToggleSidebar={expandSidebar} />
   ) : undefined;
   const windowActions = React.useMemo(() => <WindowActions />, []);
-  const sidebarHandlersRef = React.useRef({
+  // The sidebar's handlers stay the same functions: it is not drawn again for them.
+  const sidebarHandlers = {
     showView: navigation.showView,
-    focusAfterSwitch,
-    openChat: navigation.openChat,
-    newChatSession: conversationActions.newChatSession,
-    newProjectSession: conversationActions.newProjectSession,
-    setChatArchived: chatActions.setChatArchived,
-    deleteChatConversation: chatActions.deleteChatConversation,
-    setChatPinned: chatActions.setChatPinned,
-    collapseSidebar
-  });
-  sidebarHandlersRef.current = {
-    showView: navigation.showView,
+    openSettingsSection,
     focusAfterSwitch,
     openChat: navigation.openChat,
     newChatSession: conversationActions.newChatSession,
@@ -145,9 +139,13 @@ function App(): JSX.Element {
     setChatPinned: chatActions.setChatPinned,
     collapseSidebar
   };
+  const sidebarHandlersRef = React.useRef(sidebarHandlers);
+  sidebarHandlersRef.current = sidebarHandlers;
+  React.useEffect(() => window.consensus?.onMachinesNoticeOpened?.(() => sidebarHandlersRef.current.openSettingsSection("machines")), []);
   const handleSidebarOpenSearch = React.useCallback(() => setSearchOpen(true), []);
-  const handleSidebarOpenSettings = React.useCallback(() => {
-    sidebarHandlersRef.current.showView("settings");
+  const handleSidebarOpenSettings = React.useCallback((section?: "machines") => {
+    if (section) sidebarHandlersRef.current.openSettingsSection(section);
+    else sidebarHandlersRef.current.showView("settings");
     sidebarHandlersRef.current.focusAfterSwitch("settings-back-to-chats");
   }, []);
   const handleSidebarSelect = React.useCallback((id: string) => sidebarHandlersRef.current.openChat(id), []);
@@ -178,7 +176,8 @@ function App(): JSX.Element {
   );
   // The sessions view's settings of one member: controls under its composer,
   // its … actions in its session's header, the main session's in the title's menu.
-  const sessionsMember = useSessionsMemberSettings({ view, chatActions, forkToNewChat, forkToNewChatReason });
+  const sessionsMember = useSessionsMemberSettings({ view, chatActions, forkToNewChat, forkToNewChatReason,
+    providerOptions: mainSessionProviderOptions(state.agents, state.settings.providers, state.settings.cliProviderHosts) });
   const handleOpenAccord = React.useCallback(() => setAccordDialogOpen(true), []);
   const topBarPlanUsage = (
     <TopBarPlanUsage agents={state.agents} providers={state.settings.providers} />
@@ -194,6 +193,7 @@ function App(): JSX.Element {
       {/* The open chat's view switch and members button (its chat view provides them). */}
       <ChatViewHeaderControls />
       {projectFiles.toggle}
+      {browser.toggle}
       {terminalToggle}
       {state.busy && (
         <Button variant="outline" size="sm" onClick={() => void conversationActions.cancelReview()}>
@@ -226,8 +226,6 @@ function App(): JSX.Element {
       view={view}
       conversationActions={conversationActions}
       chatActions={chatActions}
-      reviewDecisionActions={reviewDecisionActions}
-      reviewPlanActions={reviewPlanActions}
       settingsActions={settingsActions}
       accordDisabledReason={accordDisabledReason}
       accordNeedsAgent={accordState?.kind === "add-agent"}
@@ -237,6 +235,7 @@ function App(): JSX.Element {
       mainSessionActions={sessionsMember.mainSessionActions}
       topBar={chatUsesInlineTopBar ? chatTopBar : undefined}
       artifacts={artifacts}
+      messageFork={chatForks.messages}
     />
   ) : undefined;
   const shellTopBar = state.railView === "settings" || chatUsesInlineTopBar
@@ -283,6 +282,7 @@ function App(): JSX.Element {
             onUnarchive={handleSidebarUnarchive}
             onDelete={handleSidebarDelete}
             onSetPinned={handleSidebarSetPinned}
+            chatFork={chatForks.sidebar}
             onToggleSidebar={handleSidebarToggle}
             footerActions={windowActions}
           />
@@ -310,7 +310,7 @@ function App(): JSX.Element {
         setDismissedWarningKeysByScope={state.setDismissedWarningKeysByScope}
       />
 
-      <CliImportDialog onOpenConversation={navigation.openChat} />
+      <AppDialogs onOpenConversation={navigation.openChat} rememberAgentsAfterRestart={settingsActions.setAgentsAfterRestart} />
       <ChatSearchModal
         open={searchOpen}
         query={chatSearch.query}
@@ -362,11 +362,14 @@ function App(): JSX.Element {
   return (
     <ChatBackgroundTasksContext.Provider value={view.participantBackgroundTasksById}>
       <ChatEnvironmentPendingContext.Provider value={view.participantEnvironmentPending}>
-        <UrgentAlertActionsContext.Provider value={urgentAlertActions}>
-          <SubagentProvidersContext.Provider value={subagentActions}>
-            <ProjectFilesAppContext.Provider value={projectFiles.appActions}>{shell}</ProjectFilesAppContext.Provider>
-          </SubagentProvidersContext.Provider>
-        </UrgentAlertActionsContext.Provider>
+        <AppChatContexts {...chatContexts}>
+          <ProjectFilesAppContext.Provider value={projectFiles.appActions}>
+            <ExternalLinkContext.Provider value={browser.openLink}>
+              <ScreenNavigationContext.Provider value={screenNavigation}>{shell}</ScreenNavigationContext.Provider>
+              {browser.linkQuestion}
+            </ExternalLinkContext.Provider>
+          </ProjectFilesAppContext.Provider>
+        </AppChatContexts>
       </ChatEnvironmentPendingContext.Provider>
     </ChatBackgroundTasksContext.Provider>
   );
@@ -379,8 +382,10 @@ const ICON_DEFAULTS = { size: 16, weight: "regular" } as const;
 
 // Unsent drafts are read before the app is drawn, so every composer starts
 // with its own (composer-draft-store.ts); drafts that cannot be read never
-// keep the app from opening.
-void loadComposerDrafts().catch(() => undefined).then(() => createRoot(document.getElementById("root") as HTMLElement).render(
+// keep the app from opening. The task board has no composer: its window
+// leaves them to the app's window, whose start settles them.
+const draftsLoaded = isTasksBoardPage(window.location.hash) ? Promise.resolve() : loadComposerDrafts();
+void draftsLoaded.catch(() => undefined).then(() => createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider>
       <IconContext.Provider value={ICON_DEFAULTS}>

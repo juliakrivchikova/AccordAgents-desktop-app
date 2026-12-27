@@ -28,6 +28,8 @@ import { CHAT_GITHUB_APP_PERMISSION_MAX_LENGTH, CHAT_GITHUB_APP_PERMISSION_PATTE
 import { withoutFencedCode } from "../choices/mentions";
 import type { ChatAppMcpActor } from "../types";
 import { liveRunPositions } from "../turns/liveRunPositions";
+import { createChatMessage } from "../store/messages";
+import type { ChatStore } from "../store/chatStore";
 
 /** The run a permission approval resumes its member in. It is a turn of its
  *  own on the User's server: the turn that asked for the permission has ended
@@ -238,6 +240,19 @@ export function newAppToolApproval(
     createdAt: now,
     updatedAt: now
   };
+}
+
+/** A card put up for User on a member's request, the chat told so; the
+ *  tool's answer while it waits. */
+export async function raisePendingCard(
+  store: Pick<ChatStore, "saveChatChange">, conversation: Conversation, requester: ChatParticipant, toolName: string, request: ChatAppToolApprovalRequest, summary: string, what: string
+): Promise<{ ok: true; status: "pending_user_approval"; approvalId: string; summary: string }> {
+  const approval = newAppToolApproval(conversation, requester, toolName, "participants.manage", request, summary, "pending");
+  await store.saveChatChange(conversation, () => {
+    upsertAppToolApproval(conversation, approval);
+    conversation.messages.push(createChatMessage("system", `${what} approval needed from @${requester.handle}: ${summary}.`, undefined, { threadId: "system" }));
+  });
+  return { ok: true, status: "pending_user_approval", approvalId: approval.id, summary };
 }
 
 export function upsertAppToolApproval(conversation: Conversation, approval: ChatAppToolApproval): void {

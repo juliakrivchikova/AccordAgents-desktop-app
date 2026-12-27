@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { ChatAppToolApproval, ChatApprovalAnsweredBy, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Conversation } from "../../../../shared/types";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
@@ -6,12 +5,13 @@ import { isMainSessionParticipant, mainSessionParticipantId } from "../../../../
 import {
   isMemberCliApproval, memberApprovalAnswer, memberApprovalChoices, memberApprovalDeclineChoice, type MemberApprovalChoice
 } from "../../../../shared/memberApprovalChoices";
+import { taskBlockOf } from "../../../../shared/taskCards";
 import { chatUserQuestionSet, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
 import { chatAppToolApprovals } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
-import { emitChatRunFailure } from "../turns/replyMessages";
+import { runMemberWake } from "../turns/memberWakes";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -73,7 +73,10 @@ export class MainApprovals {
     if (!isMemberCliApproval(approval)) {
       return refused("rejected", "This card is the app's own (rights, members, a scheduled task, a sign-in), not one a member's CLI raised: User answers it.");
     }
-    if (approval.requesterParticipantId === caller.id) return refused("rejected", "Your own cards are User's to answer.");
+    const block = taskBlockOf(approval);
+    if ((block?.participantId ?? approval.requesterParticipantId) === caller.id) {
+      return refused("rejected", `Your own cards are User's to answer.${block ? " When she answered one in words in the chat, take it back (app_tasks_block with withdraw) and go on." : ""}`);
+    }
     if (approval.status !== "pending" || approval.machineDecisionPending) {
       const state = approval.status === "pending" ? "answered already and being applied" : `${approval.status} already`;
       return refused("already_answered", `This card is ${state}${approval.answeredBy ? ` (by @${approval.answeredBy.handle})` : ""}.`);
@@ -116,8 +119,8 @@ export class MainApprovals {
       status: "answered",
       approvalId,
       answered: choice.label,
-      member: `@${approval.requesterHandle}`,
-      next: `Your answer is on User's server; @${approval.requesterHandle} goes on with it. The card shows that you answered it.`
+      member: `@${block?.handle ?? approval.requesterHandle}`,
+      next: `Your answer is on User's server; @${block?.handle ?? approval.requesterHandle} goes on with it. The card shows that you answered it.`
     };
   }
 
@@ -266,6 +269,7 @@ export class MainApprovals {
         parentMessageId: request.id,
         chatThreadRootId: participantRequestVisibleRootId(conversation.messages, request),
         sourceMessageId: request.id,
+        fromMemberIds: [approval.requesterParticipantId],
         approvalWake: { approvalId, participantId: approval.requesterParticipantId }
       });
       conversation.messages.push(line);
@@ -275,36 +279,7 @@ export class MainApprovals {
     });
     if (!trigger) return;
     void this.deps.debugLogs.write("chat.main-approval.wake", { conversationId, approvalId, participantId: main.id });
-    await this.runMainTurn(conversation, main, trigger);
-  }
-
-  private async runMainTurn(conversation: Conversation, main: ChatParticipant, trigger: ChatMessage): Promise<void> {
-    const runId = randomUUID();
-    const controller = new AbortController();
-    this.chat.activeRuns.registerTargetRun(runId, controller, { conversationId: conversation.id, participantId: main.id, participantHandle: main.handle });
-    let begun = false;
-    try {
-      await this.chat.activeRuns.beginChatRun(conversation, runId, [main.id]);
-      begun = true;
-      const replies = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, main, trigger, runId, controller.signal, this.deps.onReviewProgress, {
-        continuation: true,
-        warnings: []
-      });
-      if (replies.length === 0) return;
-      const toRun = await this.chat.store.withChatMutation(conversation, async () => {
-        const deferred = await this.chat.pendingReplies.appendParticipantTurnMessages(conversation, main, replies);
-        conversation.updatedAt = new Date().toISOString();
-        this.chat.store.queueSnapshot(conversation);
-        return deferred;
-      });
-      this.chat.participantRequests.startDeferredParticipantRequestRunners(conversation.id, toRun);
-    } catch (error) {
-      if (!controller.signal.aborted && !this.chat.appQuit.quitting) emitChatRunFailure(runId, this.deps.onReviewProgress, error);
-      throw error;
-    } finally {
-      if (begun) await this.chat.activeRuns.endChatRun(conversation, runId);
-      this.chat.activeRuns.unregisterTargetRun(runId, controller);
-    }
+    await runMemberWake(this.chat, this.deps, conversation, main, trigger);
   }
 }
 

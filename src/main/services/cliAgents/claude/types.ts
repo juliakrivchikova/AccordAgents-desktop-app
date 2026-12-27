@@ -1,8 +1,9 @@
 import type { ClaudeToolActivityContext } from "../../cliToolActivity";
 import type { ClaudePermissionMode } from "./permissionModes";
+import type { ClaudeNotices } from "./claudeNotices";
 import type {
   ClaudeCompactBoundary, ClaudePermissionDenialLayer, ClaudeWarmReply, CliAgentBackgroundTasksCallback, CliAgentOutputEvent,
-  CliAgentReplyOrigin, CliAgentSelfResumedTurn
+  CliAgentReplyOrigin, CliAgentSelfResumedTurn, CliAgentToolSurfaceCallback
 } from "../types";
 
 export interface ClaudePermissionDenialDiagnostic {
@@ -16,6 +17,8 @@ export interface ClaudePermissionDenialDiagnostic {
 export interface ClaudeWarmProcessState {
   /** Unsettled replies in the order they were submitted or started. */
   replies: ClaudeWarmReply[];
+  /** The plan limits it warned of (claudeNotices.ts): once each per process. */
+  warnedLimits?: Set<string>;
   /** Set at the first step this process starts. */
   everStartedStep?: boolean;
   /** The reply receiving the running model step's output. */
@@ -50,6 +53,7 @@ export interface ClaudeWarmProcessState {
   model?: string;
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
   onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
+  onToolSurfaceChanged?: CliAgentToolSurfaceCallback;
   /** What was last reported through onBackgroundTasksChanged. */
   reportedBackgroundTasks: string;
   /** Whether the process still runs with environment values members no
@@ -70,6 +74,7 @@ export interface ClaudeWarmProcessState {
    *  on its way) is reported as stopped with it, not as a failure. */
   interruptTarget?: ClaudeWarmReply;
   interruptRequestId?: string;
+  /** The reply whose step her Send now asked the CLI to make way in (sendClaudeWarmReplyNow), until that step ends. */ sendNowCut?: ClaudeWarmReply;
   /** The error the CLI reported outside any reply, kept for what its end is
    *  said to be (a session it could not load, then exit code 1). */
   errorOutsideReply?: string;
@@ -82,10 +87,12 @@ export interface ClaudeWarmProcessState {
   /** What the CLI said about the last compaction of this session, numbered,
    *  so a /compact that compacted nothing is told from one that did. */
   lastCompactBoundary?: ClaudeCompactBoundary;
+  /** The CLI compacting its context in a reply's step now: that row (turnCompaction.ts). */
+  turnCompaction?: { itemId: string; reply: ClaudeWarmReply; shown: boolean; ended: boolean; timer: ReturnType<typeof setTimeout> };
   /** The session's folder and MCP servers, as its `system/init` said: a tool
    *  row names paths and servers the way the CLI's transcript does. */
   toolContext: ClaudeToolActivityContext;
-  /** The member this process runs (WarmAgents.claudeCompactionsUnreported). */
+  /** The member this process runs (WarmAgents.memberCompactionsUnreported). */
   scopeKey: string;
   /** The session's permission mode (WarmAgentEntry.permissionMode). */
   permissionMode?: string;
@@ -97,6 +104,9 @@ export interface ClaudeWarmProcessState {
   /** CliAgentWarmOptions.onCliPermissionMode, from the process's start. */
   onCliPermissionMode?: (mode: ClaudePermissionMode) => void;
 }
+
+/** One of the CLI's control requests: its answer, or undefined when it did not answer in time or the wait was stopped. */
+export type ClaudeWarmControlAsk = (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown> | undefined>;
 
 export interface ClaudeWarmProcessHooks {
   write: (message: Record<string, unknown>) => void;
@@ -110,7 +120,11 @@ export interface ClaudeWarmProcessHooks {
 }
 
 export interface ClaudeOneShotStreamState {
-  buffer: string;
+  /** See ClaudeWarmReply.notices; the plan limits it warned of. */
+  notices?: ClaudeNotices;
+  warnedLimits?: Set<string>;
+  /** Its stdout read line by line (lineSplitter): called with nothing at its end. */
+  lines?: (chunk?: string) => void;
   streamedText: string;
   toolContext: ClaudeToolActivityContext;
   messages: string[];

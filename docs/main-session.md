@@ -32,7 +32,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     "own_initiative").
   There is no card of its own for this (the User, 2026-12-03: "отдельную
   карточку не нужно"): it is the question card she already answers (the CLI's
-  own question tool, or `app_chat_ask_user`). As in Desktop, the fix for what
+  own question tool, or `app_chat_ask_user`); one thing it suggests doing next
+  is that tool's proposal card, with buttons (the User, 2026-12-26). As in
+  Desktop, the fix for what
   the main session just diagnosed stays with it; a new message about something
   else mid-task hands the task off to a member first (a fork or clean by the
   same rule as any task; its brief carries what was found so far, and nothing
@@ -43,11 +45,12 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   member with the context; a member's report is not proof. Desktop's rule that
   a session merges other sessions' branches only on the user's word is left
   out of the role (the User, 2026-12-03). What a member can use (a browser,
-  a tool, an MCP server): `tools` in `app_chat_get_participant_activity`
-  lists what its CLI reported, with each server's `status` (connected/ready
+  a tool, an MCP server): `tools` in `app_chat_get_participant_activity`,
+  asked with the member named, lists what its CLI reported, with each server's `status` (connected/ready
   means available, failed/needs-auth is not ready); what it does
-  not list proves nothing (Codex drives a browser through its `node_repl`
-  server, whose tools are named `js`; Antigravity and Grok report nothing).
+  not list proves nothing (a Codex member reaches Chrome through its
+  `node_repl` server, whose tool is named `js`, only where ChatGPT.app set
+  that server up; Antigravity and Grok report nothing).
   The main session never tells her or writes in a brief that a member cannot
   do something unless the member itself said so when asked, and says "not
   checked" instead (the User, 2026-12-04: a main session briefed a Codex
@@ -69,12 +72,89 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   bodies are never added to a prompt automatically (the User, 2026-12-03).
 - **It creates members itself, without a card** (once the User asked for a
   member or agreed to one in that chat, or for the hand-off when she changes
-  the subject mid-task), and gives them a task in the
+  the subject mid-task; another place, or her Manage members "ask", is her
+  card's, below), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
-  `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
-  has no fork, and a fork cannot cross providers or devices: the tool refuses
-  it and the main session starts a clean member with a full brief instead.
+  `--resume <id> --fork-session`, Codex app-server `thread/fork`,
+  Antigravity ACP `session/fork`). Grok and Antigravity on a Gemini API key
+  (print mode) have no fork, and a fork cannot cross providers or devices:
+  the tool refuses it and the main session starts a clean member with a full
+  brief instead.
+  The answer says what the member runs on, by the launch's own rules: its
+  CLI, the model and effort it is launched with (none: the CLI's own; Codex's
+  Plan mode takes Codex's own effort, Grok is not sent an effort its model
+  does not offer, and when Grok's own model list does not say which efforts
+  the model takes, or the member runs on a machine whose Grok this device
+  does not see, the answer marks the effort unverified; a member on an
+  added provider runs the vendor's default model), what was saved for it
+  (`requested`), and its mode.
+- **It adds a member without a task when the User asks for one with no work
+  named** (the User, 2026-12-18: "я хочу чтобы агент просто без разговоров
+  добавлял их по моей просьбе", replacing "a new member comes in with a task"
+  of 2026-12-06, after a main session refused "добавь астру" until she named
+  a task). `app_chat_delegate_task` without `task`: the member is added the
+  same way (same rights, provider, model and machine rules), nothing is sent
+  to it, nothing runs and nothing goes on the board; it waits until she writes
+  to it in its session or the main session gives it work. Anything that
+  belongs to a task (`assignee`, `taskId`, `type`, `priority`, `description`,
+  `checklist`) without `task` is refused as a task left out by mistake, and so
+  is a fork, which copies the conversation only for a task given now.
+- **A main session starts new chats** with `app_chat_create` (2026-12-23), under
+  the same Manage members setting and the same card as a new member, and any
+  member writes to members of the project's other chats:
+  `docs/cross-chat-messages.md`.
+- **A new member runs where the main session runs** (the User, 2026-12-20:
+  «инструкции должны говорить, что надо выбирать свою же unless нет веской
+  причины делать по другому, если все же решение создать на другой - это
+  всегда через аппрув пользователя»). `app_chat_delegate_task` takes an
+  optional `place`: `"computer"` (her computer) or one of her machines by its
+  name in Settings → Machines (its id works too); an unknown name is refused
+  with the places it knows (`namedOtherPlace`). Left out, or naming the main
+  session's own place, nothing changes. Another place is never added
+  silently: the call answers `pending_user_approval` and raises the card every
+  member addition shows ("Asks to add a member" on the computer: the new
+  member's composer chips, model with its effort, permission mode and where it
+  runs, changed on the card with the same menus, nothing else, no role and no
+  form, the User's mockup of 2026-12-22, `ChatAppToolMemberAddition`; on the
+  phone its summary), whose summary says where the member would run and whose
+  line under the chips says it is not where the main session runs, from the
+  card's own Runs on choice (`Delegation.askForMember`); the task
+  waits with the card (`ChatParticipantChangeRequest.delegation`). Approved,
+  the member is added there, its task goes on the board and to it as to a
+  member already in the chat (`Delegation.giveApprovedTask`), and its reply
+  comes back to the main session; declined, nothing is added or put on the
+  board, the chat says so in a line, and the main session is not woken (as a
+  CLI stops after a denial and waits for the user). The same card holds every
+  new member while the main session's Manage members is "ask" (before, the
+  tool refused and pointed at a tool that cannot add members in this chat). A
+  member that waits for the card starts clean, under a name no other waiting
+  card has. Once she approved it, a member that cannot be added, or a task
+  that cannot be given, is told to the main session in the thread that asked
+  (`Delegation.tellMain`), so it does not wait for a reply. The place is the
+  app's own or hers: the card's place as raised, or the one she chose on it,
+  and her card's mode stands too, Full Access included (`withHerCardChoices`);
+  no member's tool input places a member (`rosterRequests.ts` drops it). The
+  chat's line on her approval says where it runs, so the main session knows
+  when she moved it.
+  The place's CLIs are checked before any card, wherever the main session
+  runs: the computer publishes its places, each with its ready CLIs (its own,
+  and those each machine reported), in the settings document of every machine
+  whose owner chose what it gets, through her server (`MemberPlace`, `places`,
+  `Delegation.memberPlaces`), as stale as a machine's own report.
+  A main session on an added provider keeps its CLI's members on that
+  provider, which runs on her computer only: such a member is refused for a
+  machine at once (`provider_unavailable`), before any card, with the agents
+  ready there. With a model of its own (Settings or the chat) the CLI runs on
+  the machine's own sign-in, so the card is raised as for any other. A card for
+  a member on a machine offers no added provider in its form. No member is
+  created with both (`ChatCreation.validateParticipants`), a saved member's
+  preset does not bring the provider to one that is on a machine, and a member
+  that has both from before is not forked to a new chat.
+  Her server holds a machine to it: in a chat with a main session a member a
+  machine adds without a card runs on that machine (`additionAllowed` in
+  `src/hub/hubMachineScope/memberChanges.ts`); one elsewhere needs her
+  approval of that very addition, at the place she approved.
 - Work with another provider goes through AccordAgents. The main session
   delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.
@@ -92,7 +172,12 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   version (`subagentProvidersByProject`) are no longer read. Ready is counted
   where the main session's members run (`src/shared/subagentReadiness.ts`): for
   a main session here, the CLIs ready here, its own CLI included when it runs
-  through an added provider with a key; for one on a machine, on that machine
+  through an added provider with a key and neither Settings nor the chat names
+  a model for it (a named model runs on the CLI's own sign-in, which then has
+  to be ready: until it is, the panel keeps the row, marked "Needs sign-in",
+  so its model can be reset there, and nothing gives it a task: not a
+  delegation, the main session's roster, the row's + or an Accord; a model from
+  Settings is taken off in Settings); for one on a machine, on that machine
   when it gives a task, and the CLIs the machine said it has installed for the
   panel and an Accord started here; a Cloud run main session's list leaves out
   Antigravity. An agent's model and effort come, in this order (the User,
@@ -104,6 +189,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   An effort set alone (in the panel or General) goes with the CLI's own model,
   which it was chosen for; the main session's effort goes only with its own
   model (`Delegation.newMemberInput`, the panel's `SubagentValues`).
+  Each listed CLI's row has its own + ("New … member", the User,
+  2026-12-18): it adds a member on that CLI at once, on the model and effort
+  the main session's task would give it, with no task and nothing asked; the
+  row opens on it and it waits for the User or the main session
+  (`Delegation.addAgentMemberByUser`, `addChatParticipant` with `agent`).
   A task without a provider goes to the
   main session's own CLI when it is in the list, else to the first one; a CLI
   the chat took out is refused (`provider_not_in_chat`), one that is not ready
@@ -118,6 +208,35 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   and every one of them has ended (answered, failed or stopped), with every
   answer in that one resume (the User saw it resumed once per member and
   said so). A task given after its turn ended comes back on its own.
+- **One reply wakes a requester once** (the User, 2026-12-26), whoever asks.
+  When one reply answers several requests of the same member (they went out
+  together, or one was delivered into the turn an earlier one started), the
+  requester is resumed once, with the reply and the list of the requests it
+  ends (`RequesterResumes`, `requests/sharedReplies.ts`): the resume waits up
+  to 5 seconds for the others that end with that reply, and while the turn
+  that asked still runs. A request answered by another reply resumes it on
+  its own.
+- **A wake-up with nothing new for the User ends without a message** (the
+  User, 2026-12-26). When only the app or a scheduled task woke the main
+  session (a member's answer, follow-up, waiting card, cards that block its
+  task or board event, a post from another chat), its prompt says how to end
+  silently: write exactly `[[nothing new]]` (`src/shared/nothingNew.ts`),
+  after checking the result.
+  A result, a failure or a decision the User is needed for is always written;
+  a question that already stands as a card is not repeated in the chat. The
+  marker works on every provider: the app takes the words out of the reply,
+  while it streams too, and marks the reply `nothingNew`. A turn that answers
+  the User's own words (a running one that such a wake-up joins included) or a
+  member's request owes an answer (`owesAnswer`, `turns/nothingNewTurns.ts`):
+  ended with the marker alone, it is shown as failed. The turn that goes on
+  after the main session's own compaction and a reply its CLI starts itself are
+  not told the marker, but may end with it.
+- **What is news** (`isReplyNews`): in a chat with a main session a member's
+  request to another and the answer to it are none, since the requester reports
+  them, and neither is a reply marked `nothingNew`. What is no news sends no push and turns no
+  chat unread, on the desktop or the phone; a silent reply does not move the
+  chat up the list either. A waiting card is news, as before. Chats without a
+  main session keep their rule.
 - **A member never gets broader rights than the main session** (repo, edits,
   web, shell and its rules, mode, member requests, member management).
 - **No limit** on how many members run at once; every member is listed in
@@ -128,6 +247,18 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Approvals of members' commands still reach the User on the main timeline.
 - **Only the main session can start an Accord** (`app_chat_start_accord`); a
   member that needs one asks the main session. The User still can, as today.
+  Its subject is the Accord's matter: the User's question in her own words,
+  verbatim and untranslated, when she asked one; when her message is an
+  instruction to the main session ("update the plan and make a new accord"),
+  what is being agreed, named plainly ("the plan"), never the instruction
+  itself. At most one line may say where the context is (this chat, an
+  artifact link): no retelling, requirements or instructions of its own (the
+  User, 2026-12-19, 2026-12-22). The Accord's document holds the thing agreed
+  itself, whole (a plan: the whole plan), never that another document or
+  another Accord's version is right; to update a document an Accord already
+  produced, the main session revises it and collects new signatures, or starts
+  a new Accord whose new document holds the whole updated text (the User,
+  2026-12-22).
   Settings → General → New chats → **Any agent can start an Accord** (off
   unless she turns it on; the User, 2026-11-26: one switch, as for
   compaction) gives every member of every chat the tool, whatever its role
@@ -345,7 +476,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     no used approval cards).
     When and what it approves is between the User and it: the app adds no
     rule. The app's own cards (rights, members, scheduled tasks, sign-ins)
-    stay the User's.
+    stay the User's. A member's site or dev server command in the chat's
+    browser asks by a permission card like its CLI's (`MemberAccess`), so
+    the main session answers those too.
   - It is woken, once per card, when a member doing its task (asked by it, or
     by a member doing one of its tasks) waits on such a card: a line in the
     task's thread with the card's choices (`MainApprovals.chatSaved`, on the
@@ -400,6 +533,18 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Stop of one request that went out with others ends only that request (not
   the member going on after a compaction it asked for in that turn); a Stop
   of the reply ends all of them, before the member started too.
+  An urgent request (`deliver: "now"`) takes along everything the same
+  requester asked of that member before it and still waits, all of it and in
+  any place of the queue, as the User's Send now takes every message of hers
+  that waits (the User, 2026-12-26: an earlier request that came after its own
+  correction undid it). They come in the order sent, the urgent one last, and
+  its reply answers them all; what the User or anyone else sent keeps its
+  place. It is done where the member runs (`sentTogether.ts`
+  `earlierRequests`, `TurnQueue.takeRuns`), so also for requests
+  that wait on the member's machine: that machine's reply names the ones it
+  took, the asking device ends their turns with it, and a machine that comes
+  back takes the turns that waited there in the server's order first
+  (`ServerTurns.turnsPlaced`).
 - **A member's final result is never lost** (the User, 2026-11-28; design
   artifact "Итог участника и архив — схема"). Every chat, both views, every
   request (a task of the main session, a member's request), local and cloud
@@ -424,7 +569,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     started: an item whose reply is `interim` stays running with no run held
     for it; the member's later `final` reply ends it, its interim lines kept
     (`earlierReplyMessageIds`) and read too, and the requester is woken once
-    with it. Its own requests all ending without resuming it
+    with it. When that later turn goes on in the reply of a message the
+    member took meanwhile, which is marked for that message, the item ends as
+    that turn did (`unmarkedAnswer`); an `interim` mark naming another
+    request holds only that one. An answer over a day old ends its item
+    without waking the requester. Its own requests all ending without resuming it
     (`requesterResumeEnded`) end the task with that reason: a resume that
     is never made (the chat archived, the requester gone, a restart that
     will not make it) is written so by the device that wrote the request,
@@ -474,7 +623,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   still resumes a member that made it answering a task, which then answers
   it. No time limit: it waits until answered, stopped or its member removed.
   A cloud machine that wrote a waiting task stays awake for it, as for a
-  running request. An inline request (no resume of its own) whose member
+  running request; its restart for an update does not wait for it, and the
+  new program reads the chats of such tasks as it starts. An inline request (no resume of its own) whose member
   waits returns running in its call; its status tool shows the end.
 - **A background command's result reaches the requester** (the User,
   2026-11-28, as Claude Code notifies a parent again when a background task
@@ -638,7 +788,7 @@ once, in the main session's text, which every CLI's main session gets.
   - no avatars, author names or handles anywhere: a member is its
     provider's bare glyph (Claude's orange asterisk, Codex's glyph,
     Antigravity's "A", sized to the text line, no tile; `ProviderIcon`
-    `bare`, the phone's `providerLogoElement`; Settings → Local CLI setup and
+    `bare`, the phone's `ProviderMark`; Settings → Local CLI setup and
     the classic New chat keep the tile) and the short title of the task it
     is named by, as T3 Code titles a thread once: the 2–6 word `title` the
     main session gave the task in `app_chat_delegate_task`, kept with the
@@ -667,9 +817,14 @@ once, in the main session's text, which every CLI's main session gets.
     a little. The phone never receives such tasks (their carrier is
     hidden). With its
     CLI, its model by its name in the CLI's list ("Opus 5.5", never the id
-    "opus"; `useMemberModelSummary`, as its composer chip), its effort and a
-    non-generic role in its hover card and its session's header
-    (`sessionsMemberDetail`); in a message, in prose and in code
+    "opus"; `useMemberModelSummary`, as its composer chip), the effort its
+    CLI runs at ("Default effort" when that is the CLI's own: none chosen
+    on a model that takes one, Codex's Plan mode, an effort its model does
+    not offer; `src/shared/memberEffectiveRuntime.ts`), its access mode as
+    it runs now, and a non-generic role in its hover card and its session's
+    header (`sessionsMemberDetail`). The phone draws the same line from
+    what the computer names (`memberRuntimeLine`: the models and efforts
+    its New chat offers, else their ids); in a message, in prose and in code
     alike, only an exact `@handle` of a member or a former member (at most
     32 characters, not part of a longer word, an e-mail address, a path or
     a package name such as `@types/node`) is a chip (logo + task) that
@@ -687,24 +842,30 @@ once, in the main session's text, which every CLI's main session gets.
     member from any composer, the desktop's and the phone's alike
     (`compactCommandText`);
     offers no members to mention (`/` and `#` stay), and carries the main
-    session's settings as separate quiet controls; a member's composer the
-    same for that member. They are laid out as Claude's desktop app
-    ("Opus 5.5 · Extra · Auto"), Codex and T3 Code lay theirs out (the User,
-    2026-11-21: "please make a normal UI, look at how Claude Code, Codex and
-    T3 do it"): one control each for the model (with the provider's glyph),
-    the effort, the permission mode, Codex's Plan mode (a toggle beside the
-    permissions) and, once a machine exists, where it runs ("Local", the
-    machine's name, "Cloud run"); each opens its own small menu
-    (`ChatMemberComposerControls`, `composer-menu.tsx`): a muted title (the
-    vendor's: "Permission mode", "Permissions", "Agent Mode", "Model",
-    "Effort"), each choice's name with the vendor's description wrapped
-    under it and a check on the chosen one. A menu is laid over the window,
-    never inside the composer or the side panel: above its control when
-    there is more room there, never taller than that room nor wider than
-    the window less 8px, pushed inside its edges. A long model list is
-    split as Claude's desktop app splits it: the CLI's default first, the
-    newest model of each family, the rest under "More models" (opened in
-    place; open when the chosen model is there; `latestAndOlderModels`).
+    session's settings as quiet controls; a member's composer the
+    same for that member. They are laid out as Claude's desktop app,
+    Codex and T3 Code lay theirs out (the User, 2026-11-21: "please make a
+    normal UI, look at how Claude Code, Codex and T3 do it"): one unified
+    model and effort control (with the provider's glyph and a muted effort
+    label beside the model name; on New chat, its menu starts with a vertical
+    Provider section), the permission mode, Codex's Plan mode (a toggle beside
+    the permissions) and, once a machine exists, where it runs ("Local", the
+    machine's name, "Cloud run"). The model control opens a Radix
+    `DropdownMenu` with cascading flyout submenus (`ChatModelDropdown`,
+    `chat-model-menu.tsx`): flat parenthesized CLI variants (such as
+    Antigravity's `agy models`) fold into base models with sorted
+    "Thinking effort" or "Variant" submenus; providers with a separate effort
+    dimension (Claude Code, Codex, Grok) open per-model "Thinking effort" or
+    "Reasoning effort" submenus with a Default reset row; clicking a model row
+    directly picks it with its displayed default or compatible effort, while
+    hover and keyboard navigation open its submenu. Permission modes and Runs
+    on open small `ComposerMenu` popovers (`composer-menu.tsx`) with muted
+    vendor headings ("Permission mode", "Permissions", "Agent Mode") and
+    descriptions wrapped under each choice. Menus portal over the window,
+    never inside the composer or the side panel, keeping within the viewport.
+    A long model list is split as Claude's desktop app splits it: the CLI's
+    default first, the newest model of each family, the rest under a cascading
+    "More models" submenu (`buildModelMenuEntries`).
     The model control names the model that runs: for a member without a
     model of its own, the one the User's own CLI config starts the CLI on
     where it runs (Codex's `config.toml` `model`, the model Claude Code
@@ -714,8 +875,9 @@ once, in the main session's text, which every CLI's main session gets.
     marks that model `recommended` in the CLI's list
     (`withCliStartModel`); a member on a machine is named by that
     machine's own config (its hello's `cliStartDefaults`). With no effort
-    chosen and no model of its own, the effort control names the effort her
-    config sets ("Low"; its menu's Default row says it under "Default").
+    chosen and no model of its own, the model chip shows the effort her
+    config sets beside the model name ("Low"; the default model's effort
+    submenu lists it beside "Default").
     The effort a model lacks reads as Default; nothing is saved until a
     choice is made; Default sends the explicit reset; only the chosen
     setting is sent. Codex's Default collaboration mode said on a turn
@@ -724,12 +886,13 @@ once, in the main session's text, which every CLI's main session gets.
     own effort (seen 2026-11-22: turns went at no effort while her terminal
     ran `low`).
     In a narrow composer (the main column or the side panel at the smallest
-    window, both panels open) the controls turn into icons one by one, as
+    window, both panels open) the controls step down one by one, as
     T3 Code's composer footer does: where it runs, Codex's Plan mode, the
     mode (a lock for asking before changes, a pen for edits without asking,
     a list for planning, a checked shield for the CLI deciding, a crossed
-    one for Full Access, an eye for Read Only), the effort (a gauge); then
-    the model loses its glyph and last its name shortens, never under six
+    one for Full Access, an eye for Read Only), then the muted effort label
+    inside the model chip hides, then the model loses its glyph and last its
+    name shortens, never under six
     letters (`useComposerDensity`, measured before paint only when the
     row's width or what the controls say changes, from the fullest form,
     and when their own box narrows because something beside them took
@@ -800,7 +963,7 @@ once, in the main session's text, which every CLI's main session gets.
       Code's own rules in every mode, as if they were in her own Claude
       settings: shell allow rules and provider-native allow rules in
       `--allowedTools`, ask rules in `--settings permissions.ask`, deny rules
-      in `--disallowedTools`; Claude Code applies its parsing, deny > ask >
+      in `--disallowedTools` (both on Windows for its PowerShell too); Claude Code applies its parsing, deny > ask >
       allow, what its Auto strips from allow rules, and its Plan mode. In
       Plan a command a stored allow rule covers is treated as Claude Code
       treats a settings allow rule in plan mode (2.1.330 matches a
@@ -1043,7 +1206,22 @@ once, in the main session's text, which every CLI's main session gets.
   - the main timeline holds the User's messages to the main session, the
     main session's messages, system lines and the cards the User must
     answer; the member-added cards of its delegations are not shown
-    (`isMainSessionDelegationRosterCard`). The main session's answer to a
+    (`isMainSessionDelegationRosterCard`). Every card a member asks stands
+    in both places, on the main timeline and in that member's session,
+    waiting and answered, as its urgent alert does (the User, 2026-12-18:
+    «Всё в обоих»): its questions, permission and plan cards, its choices
+    and the answered lines of its requests ("Timer: … Created"). Waiting,
+    it is pinned above the main composer and above the member's own
+    composer; an answer in either place closes it in both, since both draw
+    the chat's one card. Of several that wait there the first is open and the
+    others are rows, and a card that blocks a task folds to its row when the
+    User writes without answering it (the User, 2026-12-26;
+    `docs/tasks-and-board.md`, "A blocked task has a card"). Answered, it stands in the member's session inside
+    the reply whose turn asked it, and on the main timeline as a row of its
+    own where it was asked (a member's choice as "… asked" with its answer
+    and the files its turn changed), never inside the member's turn there,
+    which is at most its card or its changed files (`memberCardMessages`,
+    `useMemberSessionCards`, `mainTimelineCardHolders`). The main session's answer to a
     member's request is there too, not as its text but as a "Replied" row
     (the User, 2026-11-27: an answer that also told her something reached
     only the member's session and she never saw it; the full text on the
@@ -1060,7 +1238,19 @@ once, in the main session's text, which every CLI's main session gets.
     links reach the answer there too. A task its turn gave is inside its
     "Worked for …" as in any reply (`sessionsAnsweredMemberOf`,
     `isMainTimelineMessage`, `sessionsReplyEntry`, `ChatRepliedRows`; the
-    phone's `sessionsRepliedElement`). The classic view is unchanged;
+    phone's `sessions/session-item.tsx`). The main session's reply to the User
+    is never such a row, even when it closes a member's request too (her
+    message joined the turn that was answering it, and the turn ends with one
+    answer for both): it stays whole on the main timeline as it streamed, and
+    the member's session shows it as well (the User, 2026-12-22: the reply
+    she was reading left the timeline as it ended). So the row is told by the
+    message a reply answers, known from its first token, never by the reply a
+    request names, which is set as the turn ends. A turn that goes on after a
+    compaction of its own answers what it was answering before it
+    (`answeredMessageIdOf`; the phone, which is not sent the app's line
+    between them, gets `answersMessageId`). A part of a turn that another
+    message joined before it wrote a word answered no one: its steps and
+    cards stay, with no "Replied" row. The classic view is unchanged;
   - a finished compaction leaves a muted line in the compacted session, as
     Claude Code leaves "Conversation compacted" in its transcript after
     `/compact` and after a compaction of its own: the main session's on the
@@ -1090,12 +1280,12 @@ once, in the main session's text, which every CLI's main session gets.
     and in a member's session: a quiet "Working for 4s" (live) over a
     hairline, then its words and steps in the order they came, as Claude
     Code shows a turn (the User, 2026-11-28; `liveReplyOrder.ts`
-    `chatLiveReplyPieces`, `chat-live-steps.tsx`, the phone's `liveOrder.js`):
+    `chatLiveReplyPieces`, `chat-live-steps.tsx`, the phone's `chat/steps.tsx`):
     each run of steps (no words between them) folds into one quiet line
     "N steps ›" where it was made, above the words that followed it, and
     opens to its steps; the newest run, when no words came after it, is the
     live line at the bottom under the latest words (the User, 2026-11-27;
-    the phone's `liveSteps.js`): the step it is at, in the words that step's
+    the phone's `chat/steps.tsx`): the step it is at, in the words that step's
     row has, shimmering (still for reduced motion), the newest step
     replacing it. Pressed, the line opens to every step of its run, which
     keeps growing while open; pressed again, it folds; once words follow
@@ -1108,7 +1298,12 @@ once, in the main session's text, which every CLI's main session gets.
     events the run already reports): thinking (brain), web search (globe),
     shell (terminal), file read (file), edit (pencil), any other tool
     (wrench). The classic view does the same, with its "Thinking" status
-    until the first words or step. A Claude Code member's reads, searches, listings, shell
+    until the first words or step. A member on a machine that has not taken
+    its turn yet has the wait as its live line, with the machine's icon:
+    "Waiting for Mac mini", or "Waiting for Mac mini · updating to <version>"
+    while the machine's program updates (the User, 2026-12-22;
+    `chat-machine-wait.ts`); its first step, words or status take that
+    line's place, and the wait never shows again for that reply. A Claude Code member's reads, searches, listings, shell
     commands and MCP calls in a row are folded into one row there, as its
     CLI folds them (the User, 2026-11-25; `claudeStepFold.ts`): how many of
     each ("Read 2 files, called accord_agents 4 times, ran 3 shell
@@ -1131,10 +1326,14 @@ once, in the main session's text, which every CLI's main session gets.
     the call), while a refusal keeps its reason. Claude's ExitPlanMode and
     EnterPlanMode get no row: the CLI draws nothing at the call, and the
     plan card is ExitPlanMode's dialog.
-    A message the User sends while a Claude member works waits until its
-    CLI hands it to the running step at the next tool result; from then its
-    reply is the turn's one "Working for", counted
-    from the start of the step it joined, as the CLI's one spinner is. The member's words, its posts
+    A message the User sends while a Claude member works, or a request
+    delivered to it now, waits until its CLI hands it to the running step at
+    the next tool result. From then the reply so far says its own "Worked
+    for" above its steps, and the message's reply is the turn's one
+    "Working for", counted from when the member took it (the User,
+    2026-12-26; an approved exception, `docs/parity-requirements.md`); the
+    member's own row, and how long its task took, count the whole turn
+    (`turnBeganAt`, `sessionsTaskDurationMs`). The member's words, its posts
     and its notices about the run itself (a stalled provider, a re-sign-in,
     a background task running or finished: `chatActivityStandsAlone`) stay
     in the reply in order, never folded into a run; its turn's tasks
@@ -1143,7 +1342,20 @@ once, in the main session's text, which every CLI's main session gets.
     text typed; a member's session head stops the member). A reply that
     has not started has no row (the User, 2026-11-25: as Claude does, no
     "Queued"); the message it answers has "Send now" and a × that takes the
-    message back (`waitingMessages.ts`, desktop and phone). Send now is not a
+    message back (`waitingMessages.ts`, desktop and phone). What another
+    member or the main session asks of a member stands in the member's
+    session as a message from another chat does (the User, 2026-12-26): a
+    card "Message from the main session", its words whole, with the same
+    "Send now" and × while it waits; its first task is such a message too,
+    never folded. A request that waits for
+    its member's turn has no reply yet: its item says the run it waits as
+    (`ChatParticipantRequestItem.waitsAsRunId`, `waitingRequests.ts`), which
+    every device reads, so one the member has not taken is never a second
+    "Working". Its × takes it back as a message of hers (`takenBackLine`):
+    the member goes on, never gets it, and its requester is told the User
+    took it back, not that the member was stopped
+    (`PARTICIPANT_REQUEST_TAKEN_BACK`); a request taken back or withdrawn
+    leaves the session (`requestsLeftQueue`). Send now is not a
     Stop (`RunCancel.sendNow`): the message goes into the member's running
     turn the same way a request the main session delivers now goes there
     (`TurnQueue.joinRunningTurn`: Claude Code's live CLI, Codex's steer,
@@ -1163,7 +1375,14 @@ once, in the main session's text, which every CLI's main session gets.
     it goes into a busy member's running turn at once, Claude Code's too,
     and never cuts a turn: a CLI that does not take it there runs it after
     that turn (always Antigravity on a Gemini API key), with Send now under
-    it (`scriptPostJoinsRunningTurn`). A Stop of a Claude Code member sends `spare_background_tasks`,
+    it (`postJoinsRunningTurn`). Posts that wait (behind such a turn, one
+    that waits on a card of hers, or a compaction) go out all at once (the
+    User, 2026-12-26): the first whose turn begins takes every other along,
+    from any scheduled task and past whatever stands between them, in the
+    order sent, up to 100,000 characters, and one reply answers them all
+    (`sentTogether.ts` `otherPosts`; that reply names them in
+    `combinedRequestMessageIds`, and follows up the request any of them was
+    made for). A Stop of a Claude Code member sends `spare_background_tasks`,
     so its background agents keep running, as with Esc in the CLI (since
     2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and
@@ -1197,47 +1416,69 @@ once, in the main session's text, which every CLI's main session gets.
     turn showed while it ran (and the words it wrote between them, which
     its final text does not repeat), then its tasks; a reply with neither
     is the muted text alone; the classic view keeps its pill;
+  - a turn that a member's answer, follow-up or card started names that member
+    under its head line (the User, 2026-12-26): "Working for 5s", then
+    "Handling message from" with the member's chip as in a message's text,
+    then the steps; once over, "Worked for 6s", "Handled message from" and
+    the steps folded; what the main session has to say to the User stands
+    below, and nothing does when it ended silently. Each turn has its own
+    block, several in a row are never put together. The chip opens the
+    member's session. The wake-up's line carries `fromMemberIds`, the reply
+    `handledMemberIds`. A post from another chat or a scheduled task has its
+    own row already, so its turn has only "Worked for". The same on the phone
+    (`chat-handled-from.tsx`, the phone's `sessions/turn-head.tsx`);
   - one icon at the top right opens the side panel (a running count on it,
     a dot while an Accord is open); the view switch is in the chat title's
     menu and the roster's popover is not shown. The side panel has no title,
     only its close button, as Claude desktop's right panel (the User,
-    2026-11-21), and is laid out as T3 Code's (the User, 2026-11-22;
-    `chat-members-panel.tsx`, `chat-agent-row.tsx`): sections divided by a
-    hairline; the chat's latest Accord as a row; then "Agents · N running"
-    (just "Agents" while none runs), the sessions the main session
-    delegated, never the main session itself (its settings are its
-    composer's controls), one 32px line each: the provider's bare glyph
-    with a dot only while its state matters, its only mark of it in the row
-    (no state words there; the User, 2026-11-22): Running, the accent, the
-    dot fading in and out with the app's own pulse (`chat-rt-pulse`, still
-    for reduced motion); Waiting for
-    you, amber; a session that ended (done, failed, stopped) or never
-    worked has no dot, in Previous agents and anywhere else, its hover
-    card says it (only the states `SessionsWorkStatus` has; Waiting for you also while its run is live when the User
-    holds its turn: its CLI's tool permission, a connector sign-in, a Codex
-    approval naming its run, or a choice or mention question of its that no
-    newer turn of its went past (`sessionsMembersWaitingForUser`,
-    `approvalHoldsTurn`); a request that returns at once, such as a script,
-    a role or a member, does not; its task rows and its session's header
-    say the same, and the phone reads it from its permission cards'
-    `requesterParticipantId` and `holdsTurn`), the title on one line, and
-    muted at the end how long it runs ("8m", T3 Code's compact time) or
-    worked (one waiting for the User: from its turn's start to when it
+    2026-11-21), and follows the unified Variant A flat layout (the User,
+    2026-11-22 and Accord v2 `docs/design/side-panel-v2/`;
+    `chat-members-panel.tsx`, `chat-agent-row.tsx`, `side-panel/`): 28px
+    headers and single-line rows divided by subtle hairlines, with no middle-dot
+    separators; the chat's latest Accord as a row; then Tasks (when present);
+    then collapsible Agents (open by default without tasks, folded by default
+    with tasks, remembering explicit per-chat choices) with quiet running and
+    waiting counters in the header, listing the sessions the main session
+    delegated (never the main session itself, whose settings stay in its
+    composer), one 28px line each: the provider's bare glyph with a dot only
+    while its state matters, its only mark of it in the row (no state words
+    there; the User, 2026-11-22): Running, the accent, the dot fading in and
+    out with the app's own pulse (`chat-rt-pulse`, still for reduced motion);
+    Waiting for you, amber; a session that ended (done, failed, stopped) or
+    never worked has no dot, in History and anywhere else, its hover card says
+    it (only the states `SessionsWorkStatus` has; Waiting for you also while
+    its run is live when the User holds its turn: its CLI's tool permission, a
+    connector sign-in, a Codex approval naming its run, or a choice or mention
+    question of its that no newer turn of its went past
+    (`sessionsMembersWaitingForUser`, `approvalHoldsTurn`); a request that
+    returns at once, such as a script, a role or a member, does not; its task
+    rows and its session's header say the same, and the phone reads it from its
+    permission cards' `requesterParticipantId` and `holdsTurn`), the title on
+    one line, and muted at the end how long it runs ("8m", T3 Code's compact
+    time) or worked (one waiting for the User: from its turn's start to when it
     began to wait), the same on every row; no model in a row (the User,
-    2026-11-22): its model and effort are in its hover card, its state in
-    words in its hover card and its accessible name. The phone's side panel
-    draws the same rows, without Stop all. Hovering a row that runs shows a quiet square
+    2026-11-22): its model and effort are in its hover card, its state in words
+    in its hover card and its accessible name. The phone's side panel draws the
+    same rows, without Stop all. Hovering a row that runs shows a quiet square
     Stop in the time's place (only while it runs: one waiting for her is
-    stopped from its session or answered); there is no Stop all. Hovering a row shows,
-    to its left, T3 Code's card: the title, CLI · model · effort (and a
-    non-generic role), the state · full time · "N background tasks", then
-    what it does now (its newest step) or how its task ended (its reply's
-    first line, or why it failed). While one runs or waits for the User the
-    ended ones are folded under "Previous agents" (its count while
-    folded); those no longer in the chat are folded under "Removed"
-    (`sessionsFormerMembers`). With nothing delegated it says nothing. A member opens its **whole session** in the
-    same panel (Back to the list) with its … menu in its header and a composer
-    that writes to it only; a removed member's session is read-only;
+    stopped from its session or answered); there is no Stop all. Hovering a row
+    shows, to its left, T3 Code's card: the title, CLI, model, effort (or
+    "Default effort"), access mode (and a non-generic role), the state, full
+    time, "N background tasks", then what it does now (its newest step) or how
+    its task ended (its reply's first line, or why it failed). While another
+    delegated agent runs or waits for the User, ended agent sessions fold under
+    a single "History" subfold inside Agents (keeping its count visible),
+    alongside removed agent sessions (`sessionsFormerMembers`); when no
+    delegated agent is active, finished sessions stay directly under their
+    provider. Below Agents come Changes (latest reply with recorded file changes across the whole
+    chat), Pull requests (chat and task links plus unambiguous local branch
+    PRs, capped at 4 rows with Show all), Background tasks (chat-wide running
+    background work across the main session and subagents), Artifacts (static
+    28px header with `+` when empty), Attachments (collapsed by default, hidden
+    when empty, fixed right hover slot), and MCP servers (CLI-reported runtime
+    surface only, collapsed by default). A member opens its **whole session** in
+    the same panel (Back to the list) with its … menu in its header and a
+    composer that writes to it only; a removed member's session is read-only;
   - the word "members" is never shown (desktop and phone): "Side panel",
     "Back", "Close";
   - no threads UI: every message has one place (`sessionsViewLane`); the
@@ -1435,14 +1676,20 @@ provider from its own, and a choice made there wins for that chat.
   mode, where it runs once a machine exists); the model's menu lists the
   providers first: every ready CLI and every added provider whose CLI is
   ready and which has its key (`mainSessionProviderOptions`). The default provider is Settings →
-  General → New chats' Provider (`resolveMainSessionProvider`); the
+  General → New chats' Provider (`resolveMainSessionProvider`), or, with no
+  CLI signed in, the first added provider in that list, so an API key alone
+  starts a chat; the
   controls' choice is for that one chat and never changes the setting. It
   stays with the unsent New chat, as its text does, when the User opens
   another chat or Settings and comes back and when she quits the app, until
   a chat is made from it (the User, 2026-12-02;
   `src/renderer/app/new-chat-draft.ts`). What was set
   for one provider (model, effort, access, where it runs) is dropped when
-  another is in effect, also between visits. A chosen or shown provider
+  another is in effect, also between visits. An added provider runs on this
+  computer only (`runsOnThisComputerOnly`): choosing one after a machine
+  returns the chat here, and "Runs on" shows Cloud run and the machines
+  dimmed with the reason, on the computer and the phone and in a member's
+  settings alike. A chosen or shown provider
   that stops being ready is said on the screen and the send is refused,
   never made on another one silently; so is a chosen machine that is no
   longer set up. The
@@ -1473,7 +1720,7 @@ provider from its own, and a choice made there wins for that chat.
   reply ("@main cannot start on this computer: …").
 
 The placement rules are in `src/shared/mainSession.ts` and are the same on
-the desktop and on the phone (bundled through `mobileSharedRules.ts`).
+the desktop and on the phone.
 
 ## Fork to new chat
 
@@ -1486,11 +1733,22 @@ chat as that chat's main session, with everything it knew
 - Offered as "Fork to new chat" in the sessions view in a member's … menu
   (its session's header) and, for the main session, in the chat title's
   menu, and as a fork button on its card in the classic roster. Disabled,
-  with the reason, for Antigravity (no fork), a member that never ran (no
+  with the reason, for Grok (no fork) or Antigravity on a Gemini API key
+  (print mode), a member that never ran (no
   session), one waiting for a machine, one on an added provider Settings no
   longer has (its copy would run on another provider), one on a machine
   whose program is older (Upgrade runtime) or has never greeted this
   computer, and one on this computer whose CLI is not ready.
+- On the computer it is also "Fork" in a chat's right-click menu in the
+  sidebar (a chat that is not archived), for that chat's main session, open
+  or not (`SidebarSessionContextMenu`, `useChatForks`): the open chat
+  is judged as shown, any other by its newest messages as saved, read as the
+  service reads its source (`FORK_SOURCE_MESSAGES`); the item stays disabled
+  while that read runs, then shows the same reason as above. A chat from
+  before without a main session shows it disabled ("This chat has no main
+  session. Fork one of its members instead."). A refusal of a chat that is
+  not open comes as a notice, never as the open chat's error. The phone's
+  chat list has no such item.
 - On the phone, in the sessions view it is in the title's menu: for the main
   session on the main timeline (under the chat's view), for a member on its
   own screen (the title opens that menu there; the side panel stays on its
@@ -1593,14 +1851,17 @@ chat as that chat's main session, with everything it knew
     (`ChatMessageMetadata.sessionCut` `{ sessionId, at }`, written by the
     device that ran the turn): Claude Code, the uuid of the turn's last
     assistant message on its stream (not a subagent's); Codex, the turn's
-    id (a goal's last turn).
+    id (a goal's last turn); Antigravity over ACP, the last `messageId`
+    (`step-<step_index>`) on `agent_message_chunk` / `agent_thought_chunk`.
   - At the tap the device making the chat records that reply in
     `forkOrigin.seen` (`{ messageId, sessionCut?, finishedAt? }`,
     `forkSeenReplyOf`): the member's newest reply that ended a turn
     (`isMemberTurnEnd`: a finished reply with `workedMs` or `sessionCut`,
     which only a turn's end sets; never a post, a request or an Accord
-    launch written during a turn, so a turn still running at the tap is
-    left out with what it posted). The computer and her server read it by
+    launch written during a turn, nor a reply whose turn went on in the next
+    message's reply (`turnContinues`: her message joined the running turn,
+    or Send now; it records the point it stopped at, mid-turn), so a turn
+    still running at the tap is left out with what it posted). The computer and her server read it by
     the same query (`StorageService.conversationLastTurnEnd`); the computer
     reads it first, before its checks. The phone takes her server's
     (`HubPhoneForkSource.seen`), read again when she taps (a reply that
@@ -1615,7 +1876,9 @@ chat as that chat's main session, with everything it knew
     the device that ran it (`finishedAt`, its turn's start plus `workedMs`):
     Claude Code, its last assistant message written by then; Codex, its last
     finished turn that started before then (Codex's turn ids are UUIDv7),
-    or, for an id that does not say, completed by then to the second.
+    or, for an id that does not say, completed by then to the second;
+    Antigravity, the highest `PLANNER_RESPONSE` `step_index` written by then
+    in `transcript.jsonl`.
   - Claude Code forks with `--resume <member's session> --fork-session
     --resume-session-at <uuid> --session-id <new>`, after reading the
     transcript a line at a time (`claudeForkCut`; her longest, 113 MB,
@@ -1636,7 +1899,11 @@ chat as that chat's main session, with everything it knew
     the copy is then all of it, as before this rule, and a turn the member
     starts while the copy is made stays out. A point on a tool call whose
     result never came (a stopped turn) is fine: Claude Code fills it in as
-    missing (checked). Antigravity has no fork.
+    missing (checked). Antigravity over ACP (`agy >= 1.5.28`, checked on
+    1.6.1) forks with `session/fork` (`_meta.jetbrains.air.fork.messageId`
+    for a per-turn cut; falls back to whole-session `session/fork` with a
+    missed-cut notice if the step is refused or its earlier session is gone);
+    Antigravity on a Gemini API key runs in print mode and cannot fork.
   - When no point can be named (no reply that ended a turn, it is not in
     the session on that device, the earlier session it was in is gone,
     Claude Code compacted the session after it, Codex could not list the
@@ -1670,13 +1937,67 @@ chat as that chat's main session, with everything it knew
     compaction kept) answers both words from the compacted session: its
     copy is the compaction's summary, that message and the new prompt, the
     `/compact` lines after it dropped.
+- Fork from here (agreed through the main session, 2026-12-18; the computer
+  only, every CLI Fork to new chat copies: Claude Code, Codex and, since its
+  session fork, Antigravity over ACP): Fork to new chat cut at one message instead
+  of at the member's newest turn. A fork button beside Copy under her message
+  sent to one member, and under a member's reply that ended its turn
+  (`forkFromMessageMember`: never a post or a request written during a turn,
+  a reply whose turn went on in the next one, a reply still being written, a
+  line, a message to several members), copies
+  that member: the main session on the main timeline, the member in its own
+  session (`ChatMessageForkButton`, `ChatMessageForkContext`,
+  `useChatForks`). Its hint says "Fork from here: a new chat with
+  everything up to this reply." or "Fork from here: a new chat with
+  everything before this message. The message waits in its composer.";
+  disabled, "Fork from here. <reason>". It is made, said and opened as Fork
+  to new chat is ("Forking to a new chat…", "Forked to a new chat: <title>"
+  with Open), and the new chat opens empty.
+  - Where it cuts (`forkFromMessagePoint`; the service reads the whole chat
+    as saved by the same rule, `StorageService.conversationForkPoint`,
+    checked by a test): under a reply, with its turn; under her message,
+    with the member's last turn that ended before it (one that joined a
+    running turn leaves that turn out, as Fork to new chat does a turn still
+    running), and her message waits
+    unsent in the new chat's composer as she wrote it
+    (`leaveForkedMessageInComposer`): its text with the caret after it, the
+    skills and project files she picked, and its pictures and files, read
+    from the chat forked from (loading until read; one that cannot be read
+    stays with "Could not copy this image from the message you forked
+    from." and holds the send until she removes it); before the member's
+    first turn, the new chat's main session is the same member
+    with a clean session (no `forkOrigin`, so "has not run yet" does not
+    apply).
+  - Refused when known in advance: Fork to new chat's reasons (Grok and
+    Antigravity on a Gemini API key keep theirs); for a member on a machine whose program does not
+    say it keeps the cut (hello `exactForkCutSupported`), on every message
+    of it, since it would copy past the message: "Its machine runs an older
+    program that cannot fork from a message. Upgrade its runtime in Settings
+    → Machines." (its Fork to new chat stays); for Claude Code, a compaction of its session after
+    the point with a turn after it too (`forkFromMessageRefusal`): "Its
+    session was compacted after this message, so it cannot be copied up to
+    here." The button is judged by the messages on screen; the service judges
+    again when it is chosen.
+  - At the member's newest turn it is Fork to new chat exactly (a point the
+    CLI cannot keep copies the whole session, with the "may include" line).
+    Before it (`forkOrigin.exactCut`, `forkFrom.cut.exact`), a point the CLI
+    cannot keep makes no copy, since a whole one would hold what came after
+    (`forkCutRefused` for Claude Code; Codex's `missedCut` and Antigravity's
+    `forkSession` throw): the turn
+    starts clean in the same turn, as a copy that failed does, and the chat
+    says "@main could not copy @x's session up to the message you forked
+    from (<why>), so it starts a clean session." (the sessions view: "Could
+    not copy the session up to the message you forked from (<why>), so it
+    starts a clean session.").
+  - The phone has no Fork from here yet (`forkOf.messageId` comes only from
+    the computer).
 - Claude Code 2.1.329 forks a session from another folder as well as from
   its own (checked 2026-11-21); the new chat keeps the member's project so
   the copy works in the folder it knew.
-- A machine says it can do this in its hello (`forkToNewChatSupported`).
-  The flag is new with this feature (no released runtime carries it), and
-  the program that sends it also cuts the copy, so no machine forks without
-  the cut.
+- A machine says it can do this in its hello (`forkToNewChatSupported`, and
+  `antigravityForkSupported` for Antigravity ACP forks). Older machines that
+  only send `forkToNewChatSupported` continue to fork Claude Code and Codex,
+  and show Upgrade runtime for Antigravity members.
 
 ## The CLIs' modes: evidence (2026-11-22)
 
@@ -1888,7 +2209,8 @@ the phone alike, and that the member's mode then follows the CLI.
   turn's tasks again; when the restart ended all of them the main session is
   not woken, as a lone task never was, unless it gave them answering a
   request asked of it: it owes that one an answer, and is woken with the
-  interruption. A turn that a restart ended while
+  interruption. Members the restart cut short go on once the User says so
+  (`docs/agents-after-restart.md`). A turn that a restart ended while
   its tasks were held, or whose resume a restart cut short, is looked at
   once on the first read of the chat (`recoverDelegationGroupsOfEndedTurns`):
   the main session is resumed with every answer; a resume that was made and

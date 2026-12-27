@@ -73,7 +73,12 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
  *  member's comment and the User's look alike, each with where it came
  *  from. Under a comment, only what went wrong: who it did not reach, or
  *  why it woke nobody. */
-export const TaskComments = (props: { task: TaskRecord; onChanged: () => void }): JSX.Element => {
+export const TaskComments = (props: {
+  task: TaskRecord;
+  onChanged: () => void;
+  /** Without its heading: under a tab that says it. */
+  untitled?: boolean;
+}): JSX.Element => {
   const { older, error: olderError, loadBefore } = useOlderComments(props.task.id);
   const comments = shownComments(older, props.task.comments ?? []);
   // A task's comments are numbered from 1 without gaps (none is deleted
@@ -83,9 +88,11 @@ export const TaskComments = (props: { task: TaskRecord; onChanged: () => void })
   const now = Date.now();
   return (
     <section className="task-section" data-testid="task-comments">
-      <TaskSectionHead title="Comments">
-        {(props.task.commentCount ?? 0) > 0 && <span className="task-section-count">{props.task.commentCount}</span>}
-      </TaskSectionHead>
+      {!props.untitled && (
+        <TaskSectionHead title="Comments">
+          {(props.task.commentCount ?? 0) > 0 && <span className="task-section-count">{props.task.commentCount}</span>}
+        </TaskSectionHead>
+      )}
       {hasOlder && comments.length > 0 && (
         <button type="button" className="task-add" onClick={() => loadBefore(comments[0]!.seq)} data-testid="task-older-comments">Show older comments</button>
       )}
@@ -178,6 +185,7 @@ const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCance
         </div>
       )}
       <Textarea aria-label="Comment" value={text} rows={3} maxLength={TASK_COMMENT_MAX_CHARS} placeholder="Comment for whoever works on or follows this task"
+        data-unsaved={Boolean(text.trim()) || undefined}
         onChange={(event) => { setText(event.target.value); setError(undefined); }} onKeyDown={onKeyDown} />
       {error && <p className="task-error" role="alert">{error}</p>}
       <div className="task-form-actions">

@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { ScriptsUpdatedEvent } from "../shared/scripts";
 import type { TaskChatTarget, TasksBoardTarget, TasksUpdatedEvent } from "../shared/tasks";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
+import type { BrowserCommand, BrowserEvent, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot } from "../shared/browser";
+import type { MachinePageAsk, MachinePageEvent } from "../shared/pageView";
 import type { WindowAppearanceSync } from "../shared/appearance";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
@@ -20,15 +22,7 @@ import type {
 } from "../shared/machineLink";
 import type {
   MachineInstallRecord,
-  MachineInstallRequest,
-  MachineInstallResult,
-  MachineInstallSnapshot,
-  MachineMirrorBootstrapRequest,
-  MachineMirrorBootstrapResult,
-  MachineRuntimePayloadInfo,
-  MachineRuntimeProbe,
-  MachineSshTarget,
-  MachineUpgradeRequest
+  MachineInstallSnapshot
 } from "../shared/machineInstall";
 import type {
   AwsDiskChosenWork,
@@ -66,8 +60,6 @@ import type {
   ChatSavedPromptConfigUpdate,
   ChatSearchRequest,
   CloudRunsSettingsUpdate,
-  CloudCliKind,
-  CloudRunWorkerSettings,
   CloudRunWorkerSetupProgress,
   ConnectAwsWorkerRequest,
   AwsWorkerOperationSnapshot,
@@ -79,8 +71,6 @@ import type {
   RestartChatParticipantRequest,
   ChatParticipantConfigUpdate,
   ChatRoleConfigUpdate,
-  ComposeImplementationPlanRequest,
-  ContinueReviewRequest,
   ConversationMessagePageRequest,
   Conversation,
   ConversationUpdate,
@@ -94,8 +84,6 @@ import type {
   GitDiffRequest,
   InspectLocalFileRequest,
   OpenLocalFileRequest,
-  PlanDecisionClarificationRequest,
-  PlanItemReviewRequest,
   PluginListRequest,
   ProviderSettingsUpdate,
   ReadChatAttachmentRequest,
@@ -108,17 +96,16 @@ import type {
   RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest,
   RespondToChatMentionsRequest,
-  RecoverImplementationPlanRequest,
-  ReviseImplementationPlanRequest,
-  RetryImplementationPlanSynthesisRequest,
-  ReviewRequest,
   SaveAgentEnvironmentVariableRequest,
   SendChatMessageRequest,
   StartChatAccordRequest,
   ToggleChatReactionRequest,
   CloseAccordCardRequest,
   DismissTurnFinishedNoteRequest,
+  EditQueuedMessageRequest,
   UpdateChatParticipantRuntimeRequest,
+  CheckChatProviderSwitchRequest,
+  SwitchChatParticipantProviderRequest,
   UpdateChatSubagentProvidersRequest,
   RemoveChatParticipantRequest,
   UserSkillDiagnosticsRequest,
@@ -332,6 +319,15 @@ function receiveChatUpdate(_event: Electron.IpcRendererEvent, packet: Conversati
   publishChatUpdate({ ...update, sidebar, messageDelta: { ...update.messageDelta!, tailIds: packet.tailIds, metadataRemoved: packet.metadataRemoved } });
 }
 
+/** Of a file the User gave the window: a page's script has no other to name. */
+function pathForFile(file: unknown): string {
+  try {
+    return webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]);
+  } catch {
+    return "";
+  }
+}
+
 const bridge: AppBridge = {
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
   isFullScreen: () => ipcRenderer.invoke("app:is-full-screen"),
@@ -355,17 +351,33 @@ const bridge: AppBridge = {
   connectTerminals: () => ipcRenderer.invoke("terminal:connect"),
   restartTerminals: () => ipcRenderer.invoke("terminal:restart"),
   terminalWorkspaceRoot: (repoPath?: string) => ipcRenderer.invoke("terminal:workspace-root", repoPath),
-  terminalPathForFile: (file: unknown) => {
-    try {
-      return webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]);
-    } catch {
-      return "";
-    }
-  },
+  terminalPathForFile: pathForFile,
   onTerminalHostState: (callback: (event: TerminalHostStateEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, update: TerminalHostStateEvent) => callback(update);
     ipcRenderer.on("terminal:host-state", listener);
     return () => ipcRenderer.removeListener("terminal:host-state", listener);
+  },
+  browserState: (conversationId: string) => ipcRenderer.invoke("browser:state", conversationId),
+  browserCommand: (conversationId: string, command: BrowserCommand) => ipcRenderer.invoke("browser:command", conversationId, command),
+  setBrowserSlot: (slot?: BrowserSlot) => ipcRenderer.invoke("browser:slot", slot),
+  browserStill: (conversationId: string) => ipcRenderer.invoke("browser:still", conversationId),
+  browserPicture: (conversationId: string, url: string) => ipcRenderer.invoke("browser:picture", conversationId, url),
+  browserServers: (conversationId: string, machineId?: string) => ipcRenderer.invoke("browser:servers", conversationId, machineId),
+  browserServerCommand: (conversationId: string, command: BrowserServerCommand, machineId?: string) => ipcRenderer.invoke("browser:server-command", conversationId, command, machineId),
+  browserPreferences: () => ipcRenderer.invoke("browser:preferences"),
+  updateBrowserPreferences: (update: BrowserPreferencesUpdate) => ipcRenderer.invoke("browser:update-preferences", update),
+  clearBrowserData: (machineId?: string) => ipcRenderer.invoke("browser:clear-data", machineId),
+  browserMachines: () => ipcRenderer.invoke("browser:machines"),
+  askMachinePage: (tabId: string, ask: MachinePageAsk, files: unknown[] = []) => ipcRenderer.invoke("browser:on-page", tabId, ask, files.map(pathForFile)),
+  onMachinePageEvent: (callback: (event: MachinePageEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: MachinePageEvent) => callback(update);
+    ipcRenderer.on("browser:page", listener);
+    return () => ipcRenderer.removeListener("browser:page", listener);
+  },
+  onBrowserEvent: (callback: (event: BrowserEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: BrowserEvent) => callback(update);
+    ipcRenderer.on("browser:event", listener);
+    return () => ipcRenderer.removeListener("browser:event", listener);
   },
   inspectLocalFile: (request: InspectLocalFileRequest) => ipcRenderer.invoke("app:inspect-local-file", request),
   openLocalFile: (request: OpenLocalFileRequest) => ipcRenderer.invoke("app:open-local-file", request),
@@ -397,12 +409,28 @@ const bridge: AppBridge = {
   saveUnsavedFileEdit: (edit) => ipcRenderer.invoke("files:unsaved-save", edit),
   clearUnsavedFileEdit: (realPath) => ipcRenderer.invoke("files:unsaved-clear", realPath),
   listUnsavedFileEdits: () => ipcRenderer.invoke("files:unsaved-list"),
+  loadComposerDrafts: (browser, page) => ipcRenderer.invoke("drafts:load", browser, page),
+  writeComposerDrafts: (writes, page) => ipcRenderer.invoke("drafts:write", writes, page),
+  writeComposerDraftsOnClose: (writes, page) => ipcRenderer.send("drafts:write-on-close", writes, page),
   onFlushFileEdits: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
     ipcRenderer.on("files:flush", listener);
     return () => ipcRenderer.removeListener("files:flush", listener);
   },
   fileEditsFlushed: (requestId) => ipcRenderer.send("files:flush-done", requestId),
+  onFileEditsFlushCancelled: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
+    ipcRenderer.on("files:flush-cancelled", listener);
+    return () => ipcRenderer.removeListener("files:flush-cancelled", listener);
+  },
+  setAgentsAfterRestart: (choice) => ipcRenderer.invoke("settings:set-agents-after-restart", choice),
+  cutMembers: () => ipcRenderer.invoke("chat:cut-members"),
+  answerCutMembers: (restart: boolean) => ipcRenderer.invoke("chat:answer-cut-members", restart),
+  onCutMembersChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on("chat:cut-members-changed", listener);
+    return () => ipcRenderer.removeListener("chat:cut-members-changed", listener);
+  },
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   setClaudeSilentTurnReminderEveryMinute: (enabled: boolean) => ipcRenderer.invoke("settings:set-claude-silent-turn-reminder", enabled),
@@ -426,9 +454,8 @@ const bridge: AppBridge = {
   setChatPromptContext: (settings: ChatPromptContextSettings) =>
     ipcRenderer.invoke("settings:set-chat-prompt-context", settings),
   saveCloudRunsSettings: (update: CloudRunsSettingsUpdate) => ipcRenderer.invoke("settings:save-cloud-runs", update),
-  testCloudRunWorker: (request?: CloudRunWorkerSettings) => ipcRenderer.invoke("cloud-runs:test-worker", request),
-  diagnoseCloudRunWorker: (request?: CloudRunWorkerSettings) => ipcRenderer.invoke("cloud-runs:diagnose-worker", request),
-  setupCloudRunWorker: (request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }) => ipcRenderer.invoke("cloud-runs:setup-worker", request, options),
+  diagnoseCloudRunWorker: () => ipcRenderer.invoke("cloud-runs:diagnose-worker"),
+  setupCloudRunWorker: () => ipcRenderer.invoke("cloud-runs:setup-worker"),
   getCloudRunSetupProgress: () => ipcRenderer.invoke("cloud-runs:get-setup-progress"),
   submitCloudRunAuthCode: request => ipcRenderer.invoke("cloud-runs:submit-auth-code", request),
   cancelCloudRunAuth: requestId => ipcRenderer.invoke("cloud-runs:cancel-auth", requestId),
@@ -505,6 +532,7 @@ const bridge: AppBridge = {
   inspectRepo: (repoPath: string) => ipcRenderer.invoke("git:inspect-repo", repoPath),
   switchGitBranch: (request) => ipcRenderer.invoke("git:switch-branch", request),
   getDiff: (request: GitDiffRequest) => ipcRenderer.invoke("git:get-diff", request),
+  listChatPullRequests: (request) => ipcRenderer.invoke("git:list-chat-pull-requests", request),
   searchRepoFiles: (request: RepoFileSearchRequest) => ipcRenderer.invoke("git:search-repo-files", request),
   searchUserSkills: (request: UserSkillSearchRequest) => ipcRenderer.invoke("skills:search", request),
   getUserSkillDiagnostics: (request?: UserSkillDiagnosticsRequest) => ipcRenderer.invoke("skills:diagnostics", request),
@@ -528,11 +556,8 @@ const bridge: AppBridge = {
   acknowledgeConversationPage,
   findRunningParticipantMessage: (conversationId: string, participantId: string) =>
     ipcRenderer.invoke("conversations:find-running-participant-message", conversationId, participantId),
-  saveDecisionSelections: (conversationId: string, selections: Record<string, string>) =>
-    ipcRenderer.invoke("conversations:save-decision-selections", conversationId, selections),
-  saveDecisionResolutions: (conversationId: string, resolutions: Record<string, boolean>) =>
-    ipcRenderer.invoke("conversations:save-decision-resolutions", conversationId, resolutions),
-  savePlanItemReview: (request: PlanItemReviewRequest) => ipcRenderer.invoke("conversations:save-plan-item-review", request),
+  findLatestFileChangesMessage: (conversationId: string) =>
+    ipcRenderer.invoke("conversations:find-latest-file-changes", conversationId),
   createChatConversation: (request: CreateChatConversationRequest) => ipcRenderer.invoke("chat:create", request),
   renameChatConversation: (request: RenameChatConversationRequest) => ipcRenderer.invoke("chat:rename", request),
   setChatArchived: (request: SetChatArchivedRequest) => ipcRenderer.invoke("chat:set-archived", request),
@@ -542,6 +567,8 @@ const bridge: AppBridge = {
   dismissConversationWarnings: (request: DismissConversationWarningsRequest) => ipcRenderer.invoke("chat:dismiss-warnings", request),
   addChatParticipant: (request: AddChatParticipantRequest) => ipcRenderer.invoke("chat:add-participant", request),
   updateChatParticipantRuntime: (request: UpdateChatParticipantRuntimeRequest) => ipcRenderer.invoke("chat:update-participant-runtime", request),
+  checkChatProviderSwitch: (request: CheckChatProviderSwitchRequest) => ipcRenderer.invoke("chat:check-provider-switch", request),
+  switchChatParticipantProvider: (request: SwitchChatParticipantProviderRequest) => ipcRenderer.invoke("chat:switch-participant-provider", request),
   updateChatSubagentProviders: (request: UpdateChatSubagentProvidersRequest) => ipcRenderer.invoke("chat:update-subagent-providers", request),
   removeChatParticipant: (request: RemoveChatParticipantRequest) => ipcRenderer.invoke("chat:remove-participant", request),
   compactChatParticipant: (request: CompactChatParticipantRequest) => ipcRenderer.invoke("chat:compact-participant", request),
@@ -554,8 +581,10 @@ const bridge: AppBridge = {
   readChatAttachment: (request: ReadChatAttachmentRequest) => ipcRenderer.invoke("chat:read-attachment", request),
   resolveChatAttachmentPath: (request: ResolveChatAttachmentPathRequest) => ipcRenderer.invoke("chat:resolve-attachment-path", request),
   listChatAttachments: (request: ListChatAttachmentsRequest) => ipcRenderer.invoke("chat:list-attachments", request),
+  listChatFeedPictures: (request) => ipcRenderer.invoke("chat:list-feed-pictures", request),
   toggleChatReaction: (request: ToggleChatReactionRequest) => ipcRenderer.invoke("chat:toggle-reaction", request),
   dismissTurnFinishedNote: (request: DismissTurnFinishedNoteRequest) => ipcRenderer.invoke("chat:dismiss-turn-finished-note", request),
+  editQueuedMessage: (request: EditQueuedMessageRequest) => ipcRenderer.invoke("chat:edit-queued-message", request),
   closeAccordCard: (request: CloseAccordCardRequest) => ipcRenderer.invoke("chat:close-accord-card", request),
   respondToChatMentions: (request: RespondToChatMentionsRequest) => ipcRenderer.invoke("chat:respond-to-mentions", request),
   respondToChatChoice: (request: RespondToChatChoiceRequest) => ipcRenderer.invoke("chat:respond-to-choice", request),
@@ -586,16 +615,6 @@ const bridge: AppBridge = {
     ipcRenderer.on("speech:state", listener);
     return () => ipcRenderer.removeListener("speech:state", listener);
   },
-  startReview: (request: ReviewRequest) => ipcRenderer.invoke("conversations:start-review", request),
-  continueReview: (request: ContinueReviewRequest) => ipcRenderer.invoke("conversations:continue-review", request),
-  askPlanDecisionClarification: (request: PlanDecisionClarificationRequest) => ipcRenderer.invoke("conversations:ask-plan-decision-clarification", request),
-  composeImplementationPlan: (request: ComposeImplementationPlanRequest) => ipcRenderer.invoke("conversations:compose-implementation-plan", request),
-  retryImplementationPlanSynthesis: (request: RetryImplementationPlanSynthesisRequest) =>
-    ipcRenderer.invoke("conversations:retry-implementation-plan-synthesis", request),
-  recoverImplementationPlan: (request: RecoverImplementationPlanRequest) =>
-    ipcRenderer.invoke("conversations:recover-implementation-plan", request),
-  reviseImplementationPlan: (request: ReviseImplementationPlanRequest) =>
-    ipcRenderer.invoke("conversations:revise-implementation-plan", request),
   cancelReview: (runId: string, options?: CancelReviewOptions) => ipcRenderer.invoke("conversations:cancel-review", runId, options),
   sendNowChatRun: (runId: string, waitingRunId?: string) => ipcRenderer.invoke("chat:send-now", runId, waitingRunId),
   listArtifacts: (request: ListArtifactsRequest) => ipcRenderer.invoke("artifacts:list", request),
@@ -616,6 +635,7 @@ const bridge: AppBridge = {
   updateArtifactDraftRoster: (request: UpdateArtifactDraftRosterRequest) => ipcRenderer.invoke("artifacts:drafts:set-roster", request),
   publishArtifact: (request: PublishArtifactRequest) => ipcRenderer.invoke("artifacts:publish", request),
   listMachines: (): Promise<MachineListResult> => ipcRenderer.invoke("machines:list"),
+  getThisMachine: () => ipcRenderer.invoke("machines:this-machine"),
   prepareCloudRun: (request) => ipcRenderer.invoke("machines:prepare-cloud-run", request),
   getCloudRunPreparation: (request) => ipcRenderer.invoke("machines:get-cloud-run-preparation", request),
   onCloudRunPreparationProgress: (callback) => {
@@ -626,19 +646,39 @@ const bridge: AppBridge = {
   createMachine: (request: CreateMachineRequest): Promise<CreateMachineResult> => ipcRenderer.invoke("machines:create", request),
   removeMachine: (request: RemoveMachineRequest): Promise<MachineListResult> => ipcRenderer.invoke("machines:remove", request),
   machineEnrollment: (request: MachineEnrollmentRequest): Promise<CreateMachineResult> => ipcRenderer.invoke("machines:enrollment", request),
-  probeMachineInstall: (request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe> =>
-    ipcRenderer.invoke("machines:install-probe", request),
-  installMachine: (request: MachineInstallRequest): Promise<MachineInstallResult> => ipcRenderer.invoke("machines:install", request),
-  upgradeMachine: (request: MachineUpgradeRequest): Promise<MachineInstallResult> => ipcRenderer.invoke("machines:upgrade", request),
-  bootstrapMachineProjectMirror: (request: MachineMirrorBootstrapRequest): Promise<MachineMirrorBootstrapResult> =>
-    ipcRenderer.invoke("machines:bootstrap-mirror", request),
+  createMachineInvite: (): Promise<import("../shared/machineLink").CreateMachineInviteResult> => ipcRenderer.invoke("machines:create-invite"),
+  getHostedMachines: () => ipcRenderer.invoke("hosted:view"),
+  prepareHostedMac: () => ipcRenderer.invoke("hosted:prepare"),
+  getHostedPreparation: () => ipcRenderer.invoke("hosted:prepare-state"),
+  checkHostedLink: (link) => ipcRenderer.invoke("hosted:check-link", link),
+  getHostedSizeLimits: (vmId) => ipcRenderer.invoke("hosted:limits", vmId),
+  createHostedMachine: (request) => ipcRenderer.invoke("hosted:create", request),
+  listHostedCreations: () => ipcRenderer.invoke("hosted:creations"),
+  resizeHostedMachine: (request) => ipcRenderer.invoke("hosted:resize", request),
+  deleteHostedMachine: (vmId) => ipcRenderer.invoke("hosted:delete", vmId),
+  onHostedPrepareProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").HostedPrepareSnapshot): void => callback(snapshot);
+    ipcRenderer.on("hosted:prepare-progress", listener);
+    return () => ipcRenderer.off("hosted:prepare-progress", listener);
+  },
+  onHostedCreateProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").HostedCreateSnapshot): void => callback(snapshot);
+    ipcRenderer.on("hosted:create-progress", listener);
+    return () => ipcRenderer.off("hosted:create-progress", listener);
+  },
+  onHostedMachinesUpdated: (callback) => {
+    const listener = (_event: unknown, view: import("../shared/types").HostedMachinesView): void => callback(view);
+    ipcRenderer.on("hosted:updated", listener);
+    return () => ipcRenderer.off("hosted:updated", listener);
+  },
+  createAwsMachine: (request: import("../shared/machineLink").CreateAwsMachineRequest): Promise<import("../shared/machineLink").CreateAwsMachineResult> =>
+    ipcRenderer.invoke("machines:create-aws", request),
   listMachineInstalls: (): Promise<MachineInstallRecord[]> => ipcRenderer.invoke("machines:install-list"),
   listTrustedDevices: (): Promise<MachineTrustedDevicesResult> => ipcRenderer.invoke("machines:trusted-devices"),
   trustDevice: (request: SaveTrustedDeviceRequest): Promise<MachineTrustedDevicesResult> =>
     ipcRenderer.invoke("machines:trust-device", request),
   untrustDevice: (deviceId: string): Promise<MachineTrustedDevicesResult> =>
     ipcRenderer.invoke("machines:untrust-device", deviceId),
-  machineRuntimePayload: (): Promise<MachineRuntimePayloadInfo> => ipcRenderer.invoke("machines:install-payload"),
   onMachineInstallProgress: (callback: (snapshot: MachineInstallSnapshot) => void) => {
     const listener = (_event: unknown, snapshot: MachineInstallSnapshot): void => callback(snapshot);
     ipcRenderer.on("machines:install-progress", listener);
@@ -651,10 +691,49 @@ const bridge: AppBridge = {
     ipcRenderer.on("plan-usage:changed", listener);
     return () => ipcRenderer.removeListener("plan-usage:changed", listener);
   },
+  checkRemoteVm: (machineId: string) => ipcRenderer.invoke("machines:remote-vm-checks", machineId),
+  setUpRemoteVm: (machineId, choice) => ipcRenderer.invoke("machines:remote-vm-setup", machineId, choice),
+  getMachineSharing: (machineId) => ipcRenderer.invoke("machines:sharing", machineId),
+  saveMachineSharing: (machineId, sharing) => ipcRenderer.invoke("machines:sharing-save", machineId, sharing),
+  getMachineSharingSources: () => ipcRenderer.invoke("machines:sharing-sources"),
+  measureMachineCopyRoom: (machineId, projects) => ipcRenderer.invoke("machines:copy-room", machineId, projects),
+  getMachineDisk: (machineId, options) => ipcRenderer.invoke("machines:disk", machineId, options),
+  cleanMachineDisk: (machineId, category) => ipcRenderer.invoke("machines:disk-clean", machineId, category),
+  listMachineFiles: (machineId, path) => ipcRenderer.invoke("machines:disk-list", machineId, path),
+  deleteMachineFiles: (machineId, paths, options) => ipcRenderer.invoke("machines:disk-delete", machineId, paths, options),
+  listMachineProjects: (machineId) => ipcRenderer.invoke("machines:projects", machineId),
+  addMachineProject: (machineId, localPath) => ipcRenderer.invoke("machines:project-add", machineId, localPath),
+  cancelMachineProjectAdd: (machineId, localPath) => ipcRenderer.invoke("machines:project-add-cancel", machineId, localPath),
+  onMachineProjectProgress: (callback) => {
+    const listener = (_event: unknown, progress: AwsInstanceProjectProgress & { machineId: string }): void => callback(progress);
+    ipcRenderer.on("machines:project-progress", listener);
+    return () => ipcRenderer.off("machines:project-progress", listener);
+  },
+  signInMachineAccount: (request) => ipcRenderer.invoke("machines:account-sign-in", request),
+  listMachineAccountSignIns: () => ipcRenderer.invoke("machines:account-sign-ins"),
+  onMachineAccountSignInProgress: (callback) => {
+    const listener = (_event: unknown, signIn: import("../shared/types").MachineAccountSignIn): void => callback(signIn);
+    ipcRenderer.on("machines:account-sign-in-progress", listener);
+    return () => ipcRenderer.off("machines:account-sign-in-progress", listener);
+  },
+  listRemoteVmSetups: () => ipcRenderer.invoke("machines:remote-vm-setups"),
+  onRemoteVmSetupProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").RemoteVmSetupSnapshot): void => callback(snapshot);
+    ipcRenderer.on("machines:remote-vm-setup-progress", listener);
+    return () => ipcRenderer.off("machines:remote-vm-setup-progress", listener);
+  },
   onMachinesUpdated: (callback: (result: MachineListResult) => void) => {
     const listener = (_event: unknown, result: MachineListResult): void => callback(result);
     ipcRenderer.on("machines:updated", listener);
     return () => ipcRenderer.off("machines:updated", listener);
+  },
+  getMachineStarts: () => ipcRenderer.invoke("machine-starts:view"),
+  retryMachineProgram: (machineId) => ipcRenderer.invoke("machines:program-retry", machineId),
+  confirmMachineStart: (requestId, startHash) => ipcRenderer.invoke("machine-starts:confirm", requestId, startHash),
+  onMachineStartsChanged: (callback) => {
+    const listener = (_event: unknown, view: import("../shared/machineDiskKey").MachineStartsView): void => callback(view);
+    ipcRenderer.on("machine-starts:changed", listener);
+    return () => ipcRenderer.off("machine-starts:changed", listener);
   },
   listScripts: () => ipcRenderer.invoke("scripts:list"),
   getScriptRevision: (request) => ipcRenderer.invoke("scripts:get-revision", request),
@@ -689,6 +768,13 @@ const bridge: AppBridge = {
     const listener = (_event: Electron.IpcRendererEvent, target: TasksBoardTarget) => callback(target);
     ipcRenderer.on("tasks:board-target", listener);
     return () => ipcRenderer.removeListener("tasks:board-target", listener);
+  },
+  onMachinesNoticeOpened: (callback) => {
+    // Asked now too: a window that opened for the click was not listening yet.
+    const take = (): void => { void ipcRenderer.invoke("machines:take-notice-opened").then((clicked: boolean) => { if (clicked) callback(); }, () => undefined); };
+    ipcRenderer.on("machines:notice-opened", take);
+    take();
+    return () => ipcRenderer.removeListener("machines:notice-opened", take);
   },
   openTaskChat: (target) => ipcRenderer.invoke("tasks:open-chat", target),
   onTaskChatOpen: (callback) => {

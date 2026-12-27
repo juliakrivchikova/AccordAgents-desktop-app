@@ -13,7 +13,9 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  isAllowedAddressList,
   isHubServerAddress,
+  parseAllowedAddresses,
   parseHubServerBlob,
   type HubInstallRequest,
   type HubLinkConfig,
@@ -27,6 +29,7 @@ import { shellQuotePosix } from "./cloudRunWorkers";
 import { CommandError, runCommand, type CommandOptions, type CommandResult } from "./command";
 import { hubProofVerifies } from "./hubAuth";
 import { buildHubSetupCommand } from "./hubProvisioning";
+import { MIN_NODE_MAJOR, nodeSourceInstallLines } from "./nodeSourceInstall";
 
 const HUB_SERVICE_NAME = "accordagents-hub";
 const HUB_ROOT = "/opt/accordagents-hub";
@@ -42,10 +45,12 @@ const DEPLOY_HOOK = "/usr/local/sbin/accordagents-hub-cert-deploy";
 const CERT_NAME = "accordagents-hub";
 /** The certificate lives six days; it is renewed this long before its end. */
 const CERT_RENEW_BEFORE_DAYS = 2;
-const NODE_MAJOR = 22;
-const MIN_NODE_MAJOR = 20;
-/** Of the server's 512 MB: what the hub's JavaScript may use, swap beside it. */
-const HUB_HEAP_MB = 320;
+/** What the hub's JavaScript may use: three quarters of the server's memory,
+ *  at least this much (a server on the $5 plan has 512 MB, swap beside it). */
+const HUB_HEAP_MIN_MB = 320;
+/** Starts the hub with that heap, worked out on the server at each start: a
+ *  server moved to a bigger plan gets more without a new setup. */
+const HUB_LAUNCHER = `${HUB_ROOT}/run-hub`;
 /** Longer than any setup keeps the hub stopped. */
 const RESTART_GUARD_MIN = 45;
 
@@ -157,11 +162,12 @@ export class HubInstaller {
     return this.withVersion(linked?.url ? { status: "ready", ...link, ...extra } : { status: "none", ...extra });
   }
 
-  /** The command for Settings; it names this desktop's key for the server
-   *  and a label the line it prints must carry. */
-  async command(region: string): Promise<string> {
+  /** The command for Settings; it names this desktop's key for the server,
+   *  a label the line it prints must carry, and the only addresses the
+   *  server is to let in (typed; empty: any). */
+  async command(region: string, allowedAddresses = ""): Promise<string> {
     const nonce = randomBytes(18).toString("base64url");
-    const command = buildHubSetupCommand(region, await this.publicKey(), nonce);
+    const command = buildHubSetupCommand(region, await this.publicKey(), nonce, process.platform, parseAllowedAddresses(allowedAddresses));
     await this.rememberNonce(nonce);
     return command;
   }
@@ -363,6 +369,8 @@ export class HubInstaller {
       const hubKey = typeof owner.hubKey === "string" && owner.hubKey ? owner.hubKey : undefined;
 
       this.progress("starting", "Starting the hub…");
+      // The hub refuses everyone else too, the same addresses AWS lets in.
+      await this.remote(server, hubAllowedAddressesScript(server.allowedAddresses ?? []), SHORT_TIMEOUT_MS);
       await this.remote(server, hubServiceScript(), SHORT_TIMEOUT_MS);
       serviceMayBeStopped = false;
       await this.waitForHealth(`http://${server.ip}`, hubId, "the hub over HTTP", hubKey);
@@ -378,7 +386,7 @@ export class HubInstaller {
       const { nonce: _nonce, hostKeys: _hostKeys, ...where } = server;
       const record: HubServerRecord = { ...where, installedAt: this.now().toISOString(), installedVersion: version };
       await this.options.link({ url, hubId, ...(hubKey ? { hubKey } : {}), server: record });
-      this.progress("ready", "Your hub is ready.", { url, server: record });
+      this.progress("ready", "The server is ready.", { url, server: record });
       return this.withVersion(this.snapshot);
     } catch (error) {
       if (serviceMayBeStopped) {
@@ -405,7 +413,8 @@ export class HubInstaller {
         await (this.options.sleep ?? delay)(CONNECT_RETRY_MS);
       }
     }
-    throw new Error(`This computer could not log in to the server at ${server.ip}: ${setupFailure(last)}`);
+    const listed = server.allowedAddresses?.length ? ` The server lets in only ${server.allowedAddresses.join(", ")}: if this computer's address is not among them, set up again with it added.` : "";
+    throw new Error(`This computer could not log in to the server at ${server.ip}: ${setupFailure(last)}${listed}`);
   }
 
   private async waitForHealth(url: string, hubId: string, what: string, hubKey?: string): Promise<void> {
@@ -453,18 +462,11 @@ export function hubPrepareScript(): string {
     "set -eo pipefail",
     "export DEBIAN_FRONTEND=noninteractive",
     "APT='apt-get -o DPkg::Lock::Timeout=600 -y -q'",
-    // 512 MB of memory: swap keeps a large move of chats or search from being killed.
+    // Swap keeps a large move of chats or search from being killed (512 MB on the $5 plan).
     "if ! swapon --show | grep -q .; then fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile && (grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab); fi",
     "need=''; for p in sqlite3 curl ca-certificates gnupg; do dpkg -s $p >/dev/null 2>&1 || need=\"$need $p\"; done",
     "if [ -n \"$need\" ]; then $APT update >/dev/null && $APT install $need >/dev/null; fi",
-    "NODE_HAVE=$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\\1/' || true)",
-    // NodeSource's signed apt repository, not a script piped to a shell.
-    `if [ -z "$NODE_HAVE" ] || [ "$NODE_HAVE" -lt ${MIN_NODE_MAJOR} ]; then`,
-    "  install -d -m 755 /etc/apt/keyrings",
-    "  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg",
-    `  echo 'deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main' > /etc/apt/sources.list.d/nodesource.list`,
-    "  $APT update >/dev/null && $APT install nodejs >/dev/null",
-    "fi",
+    ...nodeSourceInstallLines(),
     // An IP address certificate needs certbot 5.4 or later (webroot for IPs).
     "if ! snap list certbot >/dev/null 2>&1; then snap install --classic certbot >/dev/null; else snap refresh certbot >/dev/null 2>&1 || true; fi",
     "ln -sf /snap/bin/certbot /usr/bin/certbot",
@@ -487,12 +489,26 @@ export function hubActivateScript(staging: string, version: string): string {
     `rm -rf ${release}.new && cp -r ${staging} ${release}.new && chown -R root:root ${release}.new && chmod 755 ${release}.new && chmod 644 ${release}.new/*`,
     `rm -rf ${release} && mv ${release}.new ${release}`,
     `ln -sfn ${release} ${HUB_ROOT}/current.new && mv -T ${HUB_ROOT}/current.new ${HUB_ROOT}/current`,
+    `cat > ${HUB_LAUNCHER}.new <<'RUN'`,
+    hubLauncher(),
+    "RUN",
+    `chown root:root ${HUB_LAUNCHER}.new && chmod 755 ${HUB_LAUNCHER}.new && mv ${HUB_LAUNCHER}.new ${HUB_LAUNCHER}`,
     `rm -rf ${staging}`
   ].join("\n");
 }
 
+/** Runs the hub with three quarters of the server's memory for its heap. */
+export function hubLauncher(): string {
+  return [
+    "#!/bin/sh",
+    `HEAP=$(awk '/^MemTotal:/ { m = int($2 / 1024 * 3 / 4); print (m < ${HUB_HEAP_MIN_MB} ? ${HUB_HEAP_MIN_MB} : m) }' /proc/meminfo 2>/dev/null)`,
+    `case "$HEAP" in ''|*[!0-9]*) HEAP=${HUB_HEAP_MIN_MB} ;; esac`,
+    `exec node --max-old-space-size="$HEAP" ${HUB_ROOT}/current/accordagents-hub.cjs "$@"`
+  ].join("\n");
+}
+
 function hubCli(args: string): string {
-  return `sudo -u ${HUB_SERVICE_USER} env NODE_OPTIONS=--max-old-space-size=${HUB_HEAP_MB} node ${HUB_ROOT}/current/accordagents-hub.cjs --user-data ${HUB_DATA} ${args}`;
+  return `sudo -u ${HUB_SERVICE_USER} ${HUB_LAUNCHER} --user-data ${HUB_DATA} ${args}`;
 }
 
 /** The owner's identity arrives on stdin. The service is stopped meanwhile:
@@ -523,6 +539,19 @@ export function hubStartOverScript(stamp: string): string {
   ].join("\n");
 }
 
+/**
+ * Run before each start: the hub's copies of the certificate, left unusable
+ * by a sudden stop (empty, or a new key beside the old certificate), are put
+ * back from the one certbot holds. With no copies yet (before the first
+ * certificate) nothing is done.
+ */
+export function hubCertificateRepair(): string {
+  const live = `/etc/letsencrypt/live/${CERT_NAME}`;
+  // Both read, and the key is the certificate's own.
+  const usable = (dir: string) => `[ -n "$(openssl x509 -in ${dir}/fullchain.pem -noout -pubkey 2>/dev/null)" ] && [ "$(openssl x509 -in ${dir}/fullchain.pem -noout -pubkey 2>/dev/null)" = "$(openssl pkey -in ${dir}/privkey.pem -pubout 2>/dev/null)" ]`;
+  return `if [ -e ${HUB_TLS}/fullchain.pem ] && ! { ${usable(HUB_TLS)}; } && { ${usable(live)}; }; then RENEWED_LINEAGE=${live} ${DEPLOY_HOOK}; fi`;
+}
+
 export function hubServiceUnit(): string {
   return [
     "[Unit]",
@@ -535,7 +564,10 @@ export function hubServiceUnit(): string {
     "[Service]",
     `User=${HUB_SERVICE_USER}`,
     `Group=${HUB_SERVICE_USER}`,
-    `ExecStart=/usr/bin/env node ${HUB_ROOT}/current/accordagents-hub.cjs --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME}`,
+    // As root ("+"), and a failure never stops the start ("-").
+    // systemd reads "$$" as "$".
+    `ExecStartPre=-+/bin/sh -c '${hubCertificateRepair().replaceAll("$", () => "$$")}'`,
+    `ExecStart=${HUB_LAUNCHER} --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME} --allowed-addresses ${HUB_ALLOWED_ADDRESSES}`,
     "AmbientCapabilities=CAP_NET_BIND_SERVICE",
     "CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
     "NoNewPrivileges=true",
@@ -543,7 +575,6 @@ export function hubServiceUnit(): string {
     "ProtectHome=true",
     "PrivateTmp=true",
     `ReadWritePaths=${HUB_DATA}`,
-    `Environment=NODE_OPTIONS=--max-old-space-size=${HUB_HEAP_MB}`,
     "Restart=always",
     // Retried sooner at first, then once a minute: a hub that keeps failing
     // does not use up the small server's CPU (and with it SSH).
@@ -554,6 +585,22 @@ export function hubServiceUnit(): string {
     "[Install]",
     "WantedBy=multi-user.target",
     ""
+  ].join("\n");
+}
+
+/** The addresses the hub lets in, in root's directory: the service reads
+ *  the file and cannot point root's write elsewhere. */
+const HUB_ALLOWED_ADDRESSES = `${HUB_VAR}/allowed-addresses.json`;
+
+/** Writes the addresses the hub lets in, or removes the file (any address). */
+export function hubAllowedAddressesScript(allowedAddresses: readonly string[]): string {
+  const file = HUB_ALLOWED_ADDRESSES;
+  if (!allowedAddresses.length) return `rm -f ${file}`;
+  if (!isAllowedAddressList([...allowedAddresses])) throw new Error("The allowed addresses are not IPv4 addresses or ranges.");
+  return [
+    "set -e",
+    `printf '%s\n' '${JSON.stringify({ addresses: allowedAddresses })}' > ${file}.tmp`,
+    `chown root:root ${file}.tmp && chmod 644 ${file}.tmp && mv -f ${file}.tmp ${file}`
   ].join("\n");
 }
 
@@ -586,6 +633,8 @@ export function hubCertificateScript(ip: string): string {
     `install -o root -g ${HUB_SERVICE_USER} -m 640 "$RENEWED_LINEAGE/fullchain.pem" ${HUB_TLS}/fullchain.pem.new`,
     `install -o root -g ${HUB_SERVICE_USER} -m 640 "$RENEWED_LINEAGE/privkey.pem" ${HUB_TLS}/privkey.pem.new`,
     `mv ${HUB_TLS}/privkey.pem.new ${HUB_TLS}/privkey.pem && mv ${HUB_TLS}/fullchain.pem.new ${HUB_TLS}/fullchain.pem`,
+    // On disk now: a sudden stop (or a snapshot) right after leaves no empty files.
+    "sync",
     "HOOK",
     `chmod 755 ${DEPLOY_HOOK}`,
     // Kept while it is for this address and has more than the renewal margin left.
@@ -599,6 +648,8 @@ export function hubCertificateScript(ip: string): string {
     "fi",
     `sed -i '/^renew_before_expiry/d' /etc/letsencrypt/renewal/${CERT_NAME}.conf && sed -i '1i renew_before_expiry = ${CERT_RENEW_BEFORE_DAYS} days' /etc/letsencrypt/renewal/${CERT_NAME}.conf`,
     `[ -f ${HUB_TLS}/fullchain.pem ] || RENEWED_LINEAGE=/etc/letsencrypt/live/${CERT_NAME} ${DEPLOY_HOOK}`,
+    // certbot's own account and copies too.
+    "sync",
     `systemctl restart ${HUB_SERVICE_NAME}`,
     "echo issued"
   ].join("\n");

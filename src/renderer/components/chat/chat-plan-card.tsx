@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CaretRightIcon, CheckCircleIcon, ListChecksIcon } from "@phosphor-icons/react";
 
+import { Fold } from "@/components/ui/fold";
 import type { TaskPlanStep } from "../../../shared/tasks";
 import { TaskPlanSteps } from "../tasks/task-sections";
 
@@ -71,16 +72,14 @@ export const ChatPlanCard = (props: ChatPlanCardProps): JSX.Element | null => {
         </span>
         <span className="chat-plan-card-end">
           <span className="chat-plan-card-meter" aria-hidden="true">
-            <span className="chat-plan-card-meter-fill" style={{ width: `${summary.percent}%` }} />
+            <span className="chat-plan-card-meter-fill" style={{ transform: `scaleX(${summary.percent / 100})` }} />
           </span>
           <CaretRightIcon size={12} className="chat-plan-card-caret" aria-hidden="true" />
         </span>
       </button>
-      {open && (
-        <div className="chat-plan-card-body">
-          <TaskPlanSteps plan={props.plan} foldCompleted={!summary.allDone} />
-        </div>
-      )}
+      <Fold open={open} motion="fade" className="chat-plan-card-body">
+        <TaskPlanSteps plan={props.plan} foldCompleted={!summary.allDone} />
+      </Fold>
     </section>
   );
 };

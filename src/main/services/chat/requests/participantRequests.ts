@@ -9,15 +9,19 @@ import {
   CHAT_PARTICIPANT_REQUEST_MAX_DEPTH_DEFAULT, CHAT_PARTICIPANT_REQUEST_PROMPT_MAX_CHARS_DEFAULT
 } from "../../../../shared/chatParticipantRequests";
 import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
+import { isTakenBackReply } from "../../../../shared/waitingMessages";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { hasPendingPermissionApprovalForParticipantTurn } from "../approvals/approvalRecords";
 import { participantForMentionHandle } from "../choices/mentions";
-import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION } from "../constants";
+import {
+  CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER,
+  PARTICIPANT_REQUEST_TAKEN_BACK
+} from "../constants";
 import { requesterReplyText } from "./delegationGroups";
 import { answerThroughJoinedTurn, continuesTurn, settleJoinedTurnItem } from "./joinedTurns";
 import { chatParticipants, participantForRun } from "../members/identity";
 import { memberDeliveryWay } from "../members/roleRuntime";
-import { CombinedTurnStopped } from "../turns/turnQueue";
+import { CombinedTurnStopped } from "../turns/heldTurn";
 import {
   awaitParticipantRequestRunner, formatParticipantRequestMessage, isOpenParticipantRequestStatus, normalizeParticipantRequest,
   participantRequestBatchForTool, participantRequestFailedToolResult, participantRequestLimitError, participantRequestSummary,
@@ -25,7 +29,7 @@ import {
   updateParticipantRequestBatch
 } from "./requestRecords";
 import type { ParticipantRequestRunResult, PreparedParticipantRequest } from "./types";
-import { requestStopText, servedRequestId } from "./requestAnswers";
+import { MEMBER_STOP, requestStopText, servedRequestId } from "./requestAnswers";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -380,6 +384,8 @@ export class ParticipantRequests {
         throw new Error("A member cannot request itself.");
       }
       if (targets.has(target.id)) {
+        // Said, never dropped: the member would get only the first.
+        if (source === "mcp") throw new Error(`Two requests to @${target.handle} in one call: put them in one prompt, or ask in two calls.`);
         continue;
       }
       targets.set(target.id, target);
@@ -563,7 +569,8 @@ export class ParticipantRequests {
       let targetRunId: string | undefined;
       let targetRunBegun = false;
       let targetController: AbortController | undefined;
-      const abortFromInlineParent = (): void => targetController?.abort();
+      // The parent's reason goes with it (the User's Stop, the chat's archiving).
+      const abortFromInlineParent = (): void => targetController?.abort(inlineParentSignal?.reason);
       try {
         const requestRootId = participantRequestVisibleRootId(conversation.messages, requestMessage);
         const targetTriggerMessage: ChatMessage = {
@@ -582,7 +589,7 @@ export class ParticipantRequests {
         targetRunId = randomUUID();
         targetController = new AbortController();
         if (inlineParentSignal?.aborted) {
-          targetController.abort();
+          targetController.abort(inlineParentSignal.reason);
         } else {
           inlineParentSignal?.addEventListener("abort", abortFromInlineParent, { once: true });
         }
@@ -648,7 +655,7 @@ export class ParticipantRequests {
           joined = !waitingOnPermissionApproval && continuesTurn(reply) &&
             (!targetController!.signal.aborted || this.chat.activeRuns.sentNowRunIds.has(targetRunId!));
           const stoppedByUser = reply?.metadata?.terminalReason === "user-stopped" || (reply?.metadata?.turnContinues === true && !joined) ||
-            (notRun && (targetController!.signal.aborted || Boolean(withdrawal)));
+            (notRun && (targetController!.signal.aborted || Boolean(withdrawal) || Boolean(this.chat.serverTurns.stoppedElsewhere(targetRunId!))));
           continues = !waitingOnPermissionApproval && !stoppedByUser && !joined && Boolean(reply?.metadata?.selfCompaction && reply.metadata.runId);
           // Its turn ended while requests it made answering this one will
           // resume it: the item waits, and ends by its later reply's mark
@@ -674,7 +681,7 @@ export class ParticipantRequests {
                       ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION
                       : stoppedByUser
                         ? (reply?.metadata?.turnContinues === true || (notRun && this.chat.activeRuns.sentNowRunIds.has(targetRunId!))
-                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : requestStopText(conversation, stopReason))
+                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : this.stopText(conversation, targetRunId!, stopReason, reply))
                         : reply?.status === "error" ? reply.content : notRun ? `@${target.handle} did not start on this request.` : undefined,
                   updatedAt: now
                 }
@@ -711,8 +718,8 @@ export class ParticipantRequests {
             // Cut short for a message the User sent now: what it wrote is not its answer.
             : reply?.metadata?.turnContinues === true ? `@${target.handle} was interrupted before it finished: it was sent a message to take now (by the User, or a request delivered now).`
             : !reply ? (this.chat.requestChanges.withdrawalOf(targetRunId) ? requestStopText(conversation, this.chat.requestChanges.withdrawalOf(targetRunId))
-              : !targetController.signal.aborted ? `@${target.handle} did not start on this request.`
-              : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : requestStopText(conversation, targetController.signal.reason)) : undefined
+              : !targetController.signal.aborted && !this.chat.serverTurns.stoppedElsewhere(targetRunId) ? `@${target.handle} did not start on this request.`
+              : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : this.stopText(conversation, targetRunId, targetController.signal.reason)) : undefined
         });
       } catch (error) {
         // A Stop that lands before any reply exists (the member still waits
@@ -724,7 +731,7 @@ export class ParticipantRequests {
         // Cut for a request delivered now, not stopped by the User.
         const cut = targetRunId !== undefined && this.chat.activeRuns.sentNowRunIds.has(targetRunId);
         const message = stoppedBeforeStart
-          ? (cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : archivedBeforeStart ? CHAT_ARCHIVED_INTERRUPTION : requestStopText(conversation, targetController?.signal.reason))
+          ? (cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : archivedBeforeStart ? CHAT_ARCHIVED_INTERRUPTION : this.stopText(conversation, targetRunId, targetController?.signal.reason))
           : error instanceof Error ? error.message : String(error);
         const now = new Date().toISOString();
         updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({
@@ -765,6 +772,16 @@ export class ParticipantRequests {
       };
     })) ?? batch;
     return { batch: updatedBatch, replies };
+  }
+
+  /** Why a request's run was stopped: with its member, or taken back while it
+   *  waited, here or on its member's device. */
+  private stopText(conversation: Conversation, runId: string | undefined, reason: unknown, reply?: ChatMessage): string {
+    const text = requestStopText(conversation, reason);
+    if (text !== PARTICIPANT_REQUEST_STOPPED_BY_USER || reason === MEMBER_STOP) return text;
+    const takenBack = reply ? isTakenBackReply(reply)
+      : runId !== undefined && (this.chat.activeRuns.takenBackRunIds.has(runId) || this.chat.serverTurns.stoppedElsewhere(runId) === "message");
+    return takenBack ? PARTICIPANT_REQUEST_TAKEN_BACK : text;
   }
 
   /** A request answered by the turn of a request before it, which it went

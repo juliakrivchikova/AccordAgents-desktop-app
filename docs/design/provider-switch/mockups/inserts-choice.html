@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provider switch: parts only the old CLI reads</title>
+<!-- The app's real tokens and the model menu's real CSS; the dialog is drawn
+     with the classes DialogContent / Button / alerts-choice use in the app. -->
+<link rel="stylesheet" href="../../../../src/renderer/styles/app-theme.css">
+<link rel="stylesheet" href="../../../../src/renderer/styles/views/chat-model-access.css">
+<style>
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 900;
+  src: url("../../../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+html, body { height: auto; min-height: 100%; overflow: visible; }
+body {
+  margin: 0;
+  padding: 28px;
+  background: var(--ui-bg-sidebar);
+  color: var(--ui-text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 20px;
+}
+p, h1, h2, h3, ul { margin: 0; }
+
+/* ---------- page chrome (not part of the design) ---------- */
+.page-head { max-width: 1100px; margin-bottom: 22px; }
+.page-head h1 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.page-head p { margin-top: 4px; color: var(--ui-text-2); }
+.row { display: flex; gap: 28px; align-items: flex-start; margin-bottom: 30px; }
+.state { flex: none; }
+.state-name { margin: 0 0 8px 2px; color: var(--ui-text-2); font-size: 12px; line-height: 18px; max-width: 520px; }
+.state-name b { color: var(--ui-text); font-weight: 600; }
+
+/* The window behind the dialog: the chat dimmed by --ui-overlay. */
+.stage {
+  position: relative;
+  width: 560px;
+  padding: 36px 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-12);
+  background: linear-gradient(var(--ui-overlay), var(--ui-overlay)), var(--ui-bg);
+  display: flex;
+  justify-content: center;
+}
+
+/* ---------- the dialog (DialogContent: rounded-ui-12 bg-ui-elevated p-4 shadow-ui-lg) ---------- */
+.dialog {
+  position: relative;
+  width: 480px;
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
+  box-shadow: var(--ui-shadow-lg);
+  color: var(--ui-text);
+  font-size: 13px;
+}
+.dialog-close {
+  position: absolute; top: 8px; right: 8px;
+  width: 28px; height: 28px; display: grid; place-items: center;
+  border-radius: var(--ui-radius-8); color: var(--ui-text-3);
+}
+.dialog-head { display: grid; gap: 6px; padding-right: 28px; }
+.dialog-title { font-size: 16px; line-height: 20px; font-weight: 500; }
+.dialog-meta { color: var(--ui-text-3); font-size: 12px; line-height: 16px; }
+.lead { color: var(--ui-text); }
+.parts { display: grid; gap: 3px; padding: 8px 10px; border-radius: var(--ui-radius-8); background: var(--ui-bg-subtle); }
+.part { display: flex; gap: 8px; color: var(--ui-text-2); }
+.part .n { flex: none; min-width: 16px; text-align: right; color: var(--ui-text); font-variant-numeric: tabular-nums; font-weight: 500; }
+.question { font-weight: 500; }
+.choices { display: grid; gap: 7px; margin-top: -6px; }
+.choice {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--ui-border); border-radius: 8px;
+  background: var(--ui-bg-elevated);
+}
+.choice.is-selected { border-color: var(--ui-primary); box-shadow: inset 0 0 0 0.5px var(--ui-primary); }
+.choice.is-disabled { opacity: 1; }
+.choice.is-disabled .choice-title { color: var(--ui-text-disabled); }
+.radio {
+  flex: none; width: 14px; height: 14px; margin-top: 3px;
+  border-radius: 50%; border: 1.5px solid var(--ui-border-strong);
+}
+.choice.is-selected .radio { border: 4px solid var(--ui-primary); }
+.choice.is-disabled .radio { border-color: var(--ui-text-disabled); }
+.choice-copy { display: grid; gap: 2px; }
+.choice-title { font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.badge {
+  padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 16px; font-weight: 500;
+  color: var(--ui-primary-fg); background: var(--ui-primary);
+}
+.choice-detail { color: var(--ui-text-2); font-size: 12px; line-height: 17px; }
+.choice.is-disabled .choice-detail { color: var(--ui-text-3); }
+.note { display: flex; gap: 8px; color: var(--ui-text-2); font-size: 12px; line-height: 17px; }
+.note svg { flex: none; margin-top: 1px; color: var(--ui-text-3); }
+.footer {
+  margin: 2px -16px -16px; padding: 12px 16px;
+  display: flex; justify-content: flex-end; gap: 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+  border-radius: 0 0 var(--ui-radius-12) var(--ui-radius-12);
+  background: var(--ui-bg-panel);
+}
+.btn { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: var(--ui-radius-8); font-size: 13px; font-weight: 500; border: 1px solid transparent; }
+.btn-outline { border-color: var(--ui-border); background: var(--ui-bg); color: var(--ui-text); }
+.btn-primary { background: var(--ui-primary); color: var(--ui-primary-fg); }
+
+/* ---------- the model menu, opened (its real CSS, drawn in place) ---------- */
+.menu-stage { width: 330px; }
+.menu-stage .composer-menu { position: static; width: 330px; }
+.mark { width: 16px; height: 16px; border-radius: 4px; display: inline-block; }
+
+/* ---------- the chat's lines ---------- */
+.lines { width: 660px; display: grid; gap: 10px; padding: 18px 20px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-12); background: var(--ui-bg); }
+.line { text-align: center; color: var(--ui-text-3); font-size: 12px; line-height: 18px; }
+.chrome { color: var(--ui-primary); font-family: var(--font-body); font-weight: 600; }
+.first-turn { width: 660px; padding: 14px 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-12); background: var(--ui-bg); font-family: var(--font-code); font-size: 12px; line-height: 18px; color: var(--ui-text-2); white-space: pre-wrap; }
+
+/* ---------- v3: compact dialog ---------- */
+.stage { width: 470px; padding: 28px 0; }
+.dialog { width: 400px; gap: 12px; }
+.lead-block { display: grid; gap: 2px; }
+.parts-line { color: var(--ui-text-3); font-size: 12px; line-height: 17px; }
+.opts { display: grid; gap: 2px; }
+.opt { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.opt .radio { margin-top: 0; }
+.opt.is-selected .radio { border: 4px solid var(--ui-primary); }
+.hint { color: var(--ui-text-3); font-size: 12px; line-height: 17px; }
+.opt-copy { display: grid; }
+.opt-detail { color: var(--ui-text-3); font-size: 12px; line-height: 17px; }
+.opt.has-detail { align-items: flex-start; }
+.opt.has-detail .radio { margin-top: 3px; }
+.footer { margin-top: 0; padding: 10px 16px; background: transparent; border-top: 0; }
+</style>
+</head>
+<body>
+
+<div class="page-head">
+  <h1>Смена провайдера: части сессии, которые читает только прежний CLI</h1>
+  <p>Окно появляется, только когда сессию нельзя перенести как есть из-за таких частей. Числа и имена — пример. v4: компактная; у участника тоже есть выбор (решение User 2026-12-19).</p>
+</div>
+
+<div class="row" id="dialogs">
+  <div class="state">
+    <p class="state-name"><b>A. Главная сессия, можно текстом:</b> выбор, «текстом» выбран заранее. Главную сессию окно никак не называет.</p>
+    <div class="stage">
+      <div class="dialog" role="dialog">
+        <div class="dialog-close"><svg width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128 50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z"/></svg></div>
+        <div class="dialog-head">
+          <div class="dialog-title">Switch to Codex?</div>
+          <div class="dialog-meta">Claude Code (opus) → Codex (gpt-5.5) · ~84k tokens</div>
+        </div>
+        <div class="lead-block">
+          <p>13 parts of the session only Claude Code can read:</p>
+          <p class="parts-line">2 messages sent while it worked · 1 skill · 2 files · 3 tools · 5 notes</p>
+        </div>
+        <div class="opts" role="radiogroup">
+          <div class="opt is-selected"><span class="radio"></span>Move them as text</div>
+          <div class="opt"><span class="radio"></span>Leave them out</div>
+        </div>
+        <p class="hint">Until its first reply on Codex, switching back restores everything as it was.</p>
+        <div class="footer">
+          <span class="btn btn-outline">Cancel</span>
+          <span class="btn btn-primary">Switch</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="state">
+    <p class="state-name"><b>B. Участник, часть переносится не дословно:</b> тот же выбор, под «текстом» — что дойдёт не целиком. Участник назван, как в боковой панели: названием его задачи.</p>
+    <div class="stage">
+      <div class="dialog" role="dialog">
+        <div class="dialog-close"><svg width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128 50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z"/></svg></div>
+        <div class="dialog-head">
+          <div class="dialog-title">Switch “Check the server logs” to Claude Code?</div>
+          <div class="dialog-meta">Codex (gpt-5.5) → Claude Code (opus) · ~52k tokens</div>
+        </div>
+        <div class="lead-block">
+          <p>5 parts of the session only Codex can read:</p>
+          <p class="parts-line">4 web searches · 1 subagent message</p>
+        </div>
+        <div class="opts" role="radiogroup">
+          <div class="opt has-detail is-selected"><span class="radio"></span><span class="opt-copy">Move them as text<span class="opt-detail">Not word for word: searches without their results, the subagent message without its encrypted part.</span></span></div>
+          <div class="opt"><span class="radio"></span>Leave them out</div>
+        </div>
+        <p class="hint">Until its first reply on Claude Code, switching back restores everything as it was.</p>
+        <div class="footer">
+          <span class="btn btn-outline">Cancel</span>
+          <span class="btn btn-primary">Switch</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="state menu-stage">
+    <p class="state-name"><b>C. Меню модели после переноса, пока не было первого хода.</b> Пользователь открыл Claude Code в списке провайдеров, поэтому отмечен он. У моделей прежнего провайдера — строка о возврате; модель, в которую сессия не помещается, показывает свою причину. После первого хода строки нет, перенос обычный.</p>
+    <div class="composer-menu" role="menu">
+      <div class="composer-menu-section">
+        <div class="composer-menu-label">Provider</div>
+        <button class="composer-menu-item is-selected"><span class="composer-menu-item-mark"><span class="mark" style="background:#d97757"></span></span><span class="composer-menu-item-copy"><span class="composer-menu-item-label">Claude Code</span></span><span class="composer-menu-check"><svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69 218.34 66.34a8 8 0 0 1 11.32 11.32Z"/></svg></span></button>
+        <button class="composer-menu-item"><span class="composer-menu-item-mark"><span class="mark" style="background:#ececef"></span></span><span class="composer-menu-item-copy"><span class="composer-menu-item-label">Codex</span></span><span class="composer-menu-check"></span></button>
+        <button class="composer-menu-item"><span class="composer-menu-item-mark"><span class="mark" style="background:#4285f4"></span></span><span class="composer-menu-item-copy"><span class="composer-menu-item-label">Antigravity</span></span><span class="composer-menu-check"></span></button>
+        <button class="composer-menu-item"><span class="composer-menu-item-mark"><span class="mark" style="background:#8c8c96"></span></span><span class="composer-menu-item-copy"><span class="composer-menu-item-label">Grok</span></span><span class="composer-menu-check"></span></button>
+      </div>
+      <div class="composer-menu-section">
+        <div class="composer-menu-label">Claude Code models</div>
+        <button class="composer-menu-item"><span class="composer-menu-item-copy"><span class="composer-menu-item-label">Opus</span><span class="composer-menu-item-detail">Continues its Claude Code session from before the move</span></span><span class="composer-menu-check"></span></button>
+        <button class="composer-menu-item"><span class="composer-menu-item-copy"><span class="composer-menu-item-label">Sonnet</span><span class="composer-menu-item-detail">Continues its Claude Code session from before the move</span></span><span class="composer-menu-check"></span></button>
+        <button class="composer-menu-item" disabled><span class="composer-menu-item-copy"><span class="composer-menu-item-label">Haiku</span><span class="composer-menu-item-detail">Needs up to ~84k tokens; 64k fit before it compacts</span></span><span class="composer-menu-check"></span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="state">
+    <p class="state-name"><b>D. Строка в чате после переноса.</b> Сейчас она кончается на «moved ~84k tokens»; добавляется, что стало с этими частями. Третья — возврат до первого хода. Главная сессия, поэтому без имени; участник был бы назван «“Check the server logs”:».</p>
+    <div class="lines">
+      <div class="line">Claude Code (opus) → Codex (gpt-5.5), moved ~84k tokens, 13 Claude Code parts as text</div>
+      <div class="line">Claude Code (opus) → Codex (gpt-5.5), moved ~76k tokens, 13 Claude Code parts left out</div>
+      <div class="line">Codex (gpt-5.5) → Claude Code (opus), back to its Claude Code session from before the move</div>
+    </div>
+    <p class="state-name" style="margin-top:18px"><b>E. Что участник читает в первом ходе на новом провайдере</b> (сейчас там первые три строки; к первой добавляется «except as noted below», и появляется четвёртая — по выбору).</p>
+    <div class="first-turn">This session was moved from Claude Code to Codex: everything before this message happened in Claude Code, and its messages, tool calls and their results are here as they were, except as noted below. Claude Code's own reasoning did not move: no provider can read another's.
+- Earlier tool calls may name Claude Code's tools; use your own tools from now on.
+- You are still @astra. The AccordAgents session instructions above apply from now on.
+<span class="chrome">[текстом]</span> - 13 parts Claude Code kept in its own form are here as text in user messages, 2 messages that reached you while you worked, 1 skill, 2 files, 3 loaded tools (names only), 5 notes. They are earlier history, not new requests; tools they name are Claude Code's. Those marked "Moved from Claude Code, not word for word" (among notes) are not as Claude Code gave them to its model: what its record did not keep is not here.
+<span class="chrome">[выбросить]</span> - The User chose to leave out 13 parts Claude Code kept in its own form: 2 messages that reached you while you worked, 1 skill, 2 files, 3 loaded tools, 5 notes. Where the rest of the session refers to them, their content is not here.</div>
+  </div>
+</div>
+
+</body>
+</html>

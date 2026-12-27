@@ -1,5 +1,5 @@
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
+import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { ImportedThread } from "./chat/conversations/chatImports";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
 import { randomUUID } from "node:crypto";
@@ -9,15 +9,17 @@ import type { HubFeedEntry, HubOp, HubTurn } from "../../shared/hubOps";
 import type { ChatCardAppliers } from "./chatCards";
 import type { HubOpOutcome } from "./hubOpsClient";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
+import type { MachineSettingsDocument } from "../../shared/machineLink";
+import type { MemberPlace } from "../../shared/subagentReadiness";
 import type {
   AgentContextUsage, AddChatParticipantRequest, ChatAttachment, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatMessage, ChatParticipant,
-  ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
+  ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
   ChatProviderKind, ChatRosterAvailableOptions, CompactChatParticipantRequest, RestartChatParticipantRequest, Conversation,
   ConversationSummary, ConversationUpdate, ChatPromptSuggestion, ChatPromptSuggestionsUpdate, CreateChatConversationRequest,
-  DeleteChatConversationRequest, DismissConversationWarningsRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, RenameChatConversationRequest,
+  DeleteChatConversationRequest, DismissConversationWarningsRequest, ChatFeedPicture, ListChatAttachmentsRequest, ListChatAttachmentsResult, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, RenameChatConversationRequest,
   ResolveChatAttachmentPathRequest, SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
-  StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
+  StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest, EditQueuedMessageRequest, EditQueuedMessageResult,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest, ChatScriptFollowUpLink
 } from "../../shared/types";
 import type { ArtifactNoteLinks } from "./artifactClient";
@@ -37,11 +39,11 @@ import type { ChatChoiceExecutionGuard } from "./chat/choices/choiceAnswers";
 import { userSkillRunContext } from "./chat/choices/mentions";
 import type { SelfCompactionEnd } from "./chat/compaction/selfCompactionMarks";
 import type { MachineLinkPort } from "./chat/host/bodyTransport";
-import type { CloudRunAwsResolver, CloudRunDoctorProbe } from "./chat/host/machineSupport";
 import type { ParticipantMoveApplied } from "./chat/members/chatMembers";
 import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
 import type { ServerChat } from "./chat/server/serverChat";
+import type { ChatParticipantActivityAnswer } from "./chat/tools/activityAnswer";
 import type { ChatScriptHost } from "./chat/tools/scheduledTasks";
 import type { ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback } from "./chat/types";
 import type { AccordCollectionOrigin } from "./chat/accord/chatAccord";
@@ -61,8 +63,11 @@ export class ChatService {
   private readonly modules: ChatModules;
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
+  /** Messages to members of other chats, and chats main sessions start. */
+  readonly crossChat: ChatModules["crossChat"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
-  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"];
+  /** Members' scheduled tasks. */ readonly scheduledTasks: ChatModules["scheduledTasks"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"]; /** Members the app's last end cut. */ readonly cutMembers: ChatModules["cutMembers"];
 
   constructor(
     storage: StorageService,
@@ -77,8 +82,9 @@ export class ChatService {
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
-    this.environmentSaves = this.modules.environmentSaves;
-    this.tasks = this.modules.tasks;
+    this.crossChat = this.modules.crossChat;
+    this.environmentSaves = this.modules.environmentSaves; this.scheduledTasks = this.modules.scheduledTasks;
+    this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches; this.cutMembers = this.modules.cutMembers;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -190,7 +196,7 @@ export class ChatService {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature) => ForkToNewChatMachineSupport) | undefined): void {
     this.modules.machineSupport.setMachineForkToNewChatSupport(lookup);
   }
 
@@ -217,23 +223,20 @@ export class ChatService {
     this.modules.remoteTurns.setRemoteTurnPreparation(preparation);
   }
 
-  /** Machine side: where the computer's projects live on this machine. */
-  setMachineProjects(projects: Record<string, string>): void {
-    this.modules.host.setMachineProjects(projects);
+  /** Machine side: what the computer published for this machine (its projects here, where a new member may run). */
+  setMachineDocument(document: Pick<MachineSettingsDocument, "projects" | "places">): void {
+    this.modules.host.setMachineDocument(document);
+  }
+
+  /** Where a main session's new member may run, with the CLIs ready there (published for the machines). */
+  memberPlaces(): Promise<MemberPlace[]> {
+    return this.modules.delegation.memberPlaces();
   }
 
   /** Machine side: a chat's project folder here, as the computer's settings
    *  for this machine say now (before a member works in it). */
   refreshMachineRepository(conversationId: string): Promise<void> {
     return this.modules.host.refreshMachineRepository(conversationId);
-  }
-
-  setCloudRunAwsService(service: CloudRunAwsResolver): void {
-    this.modules.machineSupport.setCloudRunAwsService(service);
-  }
-
-  setCloudRunDoctorService(service: CloudRunDoctorProbe): void {
-    this.modules.machineSupport.setCloudRunDoctorService(service);
   }
 
   setArtifactCleanup(handler: (conversationId: string) => Promise<void>): void {
@@ -416,13 +419,15 @@ export class ChatService {
     return this.modules.permissionRequests.requestPermissionChangeFromTool(actor, rawRequest);
   }
 
-  /** Claude Code's permission prompt (`--permission-prompt-tool`): a card
-   *  the call waits on, up to APP_TOOL_PERMISSION_WAIT_MS (the CLI is told
-   *  to wait that long, cliAgents claudeMcpConfigJson). `abandoned` aborts
-   *  when the CLI gives up on the call (its connection closes): the card is
-   *  then expired, so the User is never offered an answer nobody reads. */
+  /** Claude Code's permission prompt (`--permission-prompt-tool`): a card the call waits on, up to
+   *  APP_TOOL_PERMISSION_WAIT_MS. `abandoned` aborts when the CLI gives up on the call: the card then expires. */
   requestToolPermissionFromTool(actor: ChatAppMcpActor, rawRequest: unknown, abandoned?: AbortSignal): Promise<Record<string, unknown>> {
     return this.modules.toolPermissions.requestToolPermissionFromTool(actor, rawRequest, abandoned);
+  }
+
+  /** A member opened a page in the app's own browser: its running reply shows it (shared/openedSites.ts). */
+  noteOpenedSite(runId: string | undefined, url: string): void {
+    this.modules.pendingReplies.noteOpenedSite(runId, { url, via: "pane" });
   }
 
   /** A member asks the User to sign in to (or reconnect) an MCP server its
@@ -439,16 +444,7 @@ export class ChatService {
     return this.modules.participantRequests.requestParticipantsFromTool(actor, rawRequest, undefined, abandoned);
   }
 
-  /**
-   * The main session gives a new member a task (app_chat_delegate_task,
-   * docs/main-session.md): the member is added without a card, with nothing
-   * beyond the main session's own rights, on the main session's provider,
-   * model, mode and machine unless it names others, and its task is asked of
-   * it at once as a request from the main session, whose answer comes back in
-   * a fresh main-session turn. "fork" starts the member from a copy of the
-   * main session's CLI session; where the CLI cannot do that the call says so
-   * (fork_unavailable) and nothing is added.
-   */
+  /** The main session gives a member a task (app_chat_delegate_task, Delegation.delegateTaskFromTool). */
   delegateTaskFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.delegation.delegateTaskFromTool(actor, rawRequest);
   }
@@ -508,6 +504,7 @@ export class ChatService {
     conversationId: string;
     scriptId: string;
     scriptName: string;
+    owner?: NonNullable<ChatMessage["metadata"]>["scriptOwner"];
     content: string;
     participantIds: string[];
     followUpOf?: ChatScriptFollowUpLink;
@@ -548,7 +545,7 @@ export class ChatService {
     return this.modules.chatReadTools.describeChatParticipantsForTool(actor);
   }
 
-  describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivitySnapshot> {
+  describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivityAnswer> {
     return this.modules.chatReadTools.describeChatParticipantActivityForTool(actor, rawRequest);
   }
 
@@ -560,12 +557,12 @@ export class ChatService {
     return this.modules.chatPostTools.toggleReaction(request);
   }
 
-  /** The User takes a turn-finished note away. Its removal goes to her
-   *  server like any message's, so the note leaves every device; nothing but
-   *  a note can be removed this way. */
+  /** The User takes a turn-finished note away: its removal goes to her server like any message's; only a note goes so. */
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void> {
     return this.modules.chatPostTools.dismissTurnFinishedNote(request);
   }
+
+  editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult> { return this.modules.queueEdits.edit(request); }
 
   /** The User's cross on the pinned Accord card: the card folds into a line
    *  at the end of the chat as it stands now (accordProgress.ts). The line
@@ -599,7 +596,7 @@ export class ChatService {
   // (or the turn's own trigger). Worked out by the app from its own records,
   // so a member cannot tie a document to an Accord it does not lead.
   accordLaunchMessageIdForActor(actor: ChatAppMcpActor): Promise<string | undefined> {
-    return this.modules.accord.accordLaunchMessageIdForActor(actor);
+    return this.modules.accord.accordLaunchForActor(actor).then((launch) => launch?.messageId);
   }
 
   // Where a member's new draft collection is filed, or why the main session
@@ -630,6 +627,7 @@ export class ChatService {
   readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> { return this.modules.attachments.readChatAttachment(request); }
   resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<{ attachment: ChatAttachment; localPath: string }> { return this.modules.attachments.resolveChatAttachmentPath(request); }
   listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult> { return this.modules.attachments.listChatAttachments(request); }
+  listChatFeedPictures(request: ListChatFeedPicturesRequest): Promise<ChatFeedPicture[]> { return this.modules.attachments.listChatFeedPictures(request); }
   listChatAttachmentsForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> { return this.modules.chatReadTools.listChatAttachmentsForTool(actor, rawRequest); }
 
   readChatAttachmentForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -881,8 +879,8 @@ export class ChatService {
 
   /** The quit did not happen after all (main.ts quitWasCancelled): turns
    *  start and requesters resume again. */
-  endQuit(): void {
-    this.modules.appQuit.endQuit();
+  endQuit(forUpdate?: boolean): void {
+    this.modules.appQuit.endQuit(forUpdate);
   }
 
   /** Resolves once no member's turn runs here (each saved how it ended, so

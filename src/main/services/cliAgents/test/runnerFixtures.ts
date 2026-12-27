@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import { chmod, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CliAgentRunner } from "../../cliAgents";
+import { cliParts } from "./cliParts";
 import { defaultChatAgentPermissions } from "../../../../shared/agentPermissions";
 
 export function makeRunner(): CliAgentRunner {
-  return new CliAgentRunner();
+  const runner = new CliAgentRunner();
+  // Their stand-ins have no `--help`: no flag Claude Code may lack (cliAgents.promptSuggestions.test.ts reads a real help).
+  cliParts(runner).claudeSettings.claudeSupportsFlag = async () => false;
+  return runner;
 }
 
 export async function writeCodexAppServerFixture(fixtureDir: string, source: string): Promise<string> {
@@ -219,20 +223,27 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (text === "Fill the context.") {
-    // Claude Code compacting on its own while it answers, its context full
-    // (the boundary it emits for an automatic compaction).
+    // Claude Code compacting on its own while it answers, its context full,
+    // in the order 2.1.337 says it (its 30 s heartbeat repeats "compacting").
     send({ type: "system", subtype: "init", session_id: "fixture-session" });
     const pre = baseline + messagesTokens + 900000;
     messagesTokens = 9000;
-    send({ type: "system", subtype: "compact_boundary", session_id: "fixture-session", compact_metadata: { trigger: "auto", pre_tokens: pre, post_tokens: messagesTokens } });
-    send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Answered after compacting." }] } });
-    send({ type: "result", subtype: "success", result: "Answered after compacting.", session_id: "fixture-session" });
-    send({ type: "command_lifecycle", command_uuid: uuid, state: "completed" });
+    send({ type: "system", subtype: "status", status: "compacting", session_id: "fixture-session" });
+    setTimeout(() => {
+      send({ type: "system", subtype: "status", status: "compacting", session_id: "fixture-session" });
+      send({ type: "system", subtype: "status", status: null, compact_result: "success", session_id: "fixture-session" });
+      send({ type: "system", subtype: "compact_boundary", session_id: "fixture-session", compact_metadata: { trigger: "auto", pre_tokens: pre, post_tokens: messagesTokens } });
+      send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Answered after compacting." }] } });
+      send({ type: "result", subtype: "success", result: "Answered after compacting.", session_id: "fixture-session" });
+      send({ type: "command_lifecycle", command_uuid: uuid, state: "completed" });
+    }, 1300);
     return;
   }
   if (text === "Fill then fail.") {
-    // Compacting on its own, then failing in the same step.
+    // An attempt with too little to compact (over at once), then a compaction told only by its boundary (an older CLI), then a failure.
     send({ type: "system", subtype: "init", session_id: "fixture-session" });
+    send({ type: "system", subtype: "status", status: "compacting", session_id: "fixture-session" });
+    send({ type: "system", subtype: "status", status: null, compact_result: "failed", compact_error: "too_few_groups", session_id: "fixture-session" });
     send({ type: "system", subtype: "compact_boundary", session_id: "fixture-session", compact_metadata: { trigger: "auto", pre_tokens: 950000, post_tokens: 9000 } });
     send({ type: "result", subtype: "error_during_execution", is_error: true, result: "", session_id: "fixture-session" });
     send({ type: "command_lifecycle", command_uuid: uuid, state: "completed" });
@@ -241,6 +252,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (text === "Subagent compacts.") {
     // A subagent's own compaction (its own context): the member's is as it was.
     send({ type: "system", subtype: "init", session_id: "fixture-session" });
+    send({ type: "system", subtype: "status", status: "compacting", parent_tool_use_id: "toolu_sub", session_id: "fixture-session" });
     send({ type: "system", subtype: "compact_boundary", session_id: "fixture-session", parent_tool_use_id: "toolu_sub", compact_metadata: { trigger: "auto", pre_tokens: 190000, post_tokens: 9000 } });
     send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Subagent done." }] } });
     send({ type: "result", subtype: "success", result: "Subagent done.", session_id: "fixture-session" });

@@ -93,7 +93,7 @@ test("after a crash the reloaded window starts afresh, and its own hang is still
   const watch = startedWatch(() => now, () => metrics);
   const fake = fakeWindow(1, 10);
   watch.watch(fake.window);
-  watch.report(1, { screen: "settings/aws", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
+  watch.report(1, { screen: "settings/machines", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
   watch.sample();
   fake.emit("unresponsive");
   watch.recordCrash(fake.contents, { exitCode: 5 });
@@ -116,7 +116,7 @@ test("a reload that is not a crash forgets the old page's screen and heap", () =
   const watch = startedWatch(() => 0, () => []);
   const fake = fakeWindow(1, 10);
   watch.watch(fake.window);
-  watch.report(1, { screen: "settings/aws", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
+  watch.report(1, { screen: "settings/machines", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
   fake.navigate();
   assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), { screen: "unknown", exit_code: 5, window_visible: true });
 });

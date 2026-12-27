@@ -403,3 +403,21 @@ test("codex app-server keeps a stable fallback identity for no-id subagent compl
   assert.deepEqual(outputs.map((event) => event.activityItemId), ["subAgentActivity", "subAgentActivity"]);
   assert.deepEqual(outputs.map((event) => event.activityDetail), ["thinking", "done"]);
 });
+
+test("codex app-server: an MCP call that completed with an error of its tool is a failed row and opens no site", () => {
+  const runner = makeRunner() as any;
+  const outputs: Array<{ activityStatus?: string; openedSite?: { url: string } }> = [];
+  const pending = makeCodexPendingTurn({ onOutput: (event: typeof outputs[number]) => outputs.push(event) });
+  const call = (id: string, end: Record<string, unknown>): void => {
+    for (const [method, item] of [["item/started", {}], ["item/completed", end]] as const) {
+      cliParts(runner).codexAppServerNotifications.handleCodexAppServerNotification(
+        { method, params: { threadId: "thread-1", item: { id, type: "mcpToolCall", server: "chrome-devtools", tool: "new_page", arguments: { url: `https://${id}.dev/` }, ...item } } },
+        { id: "p1", label: "Agent" }, pending, () => pending, (error: Error): never => { throw error; });
+    }
+  };
+  call("opened", { status: "completed", result: { content: [] } });
+  call("refused", { status: "completed", result: { isError: true, content: [{ type: "text", text: "net::ERR_NAME_NOT_RESOLVED" }] } });
+  call("broken", { status: "completed", error: { message: "server closed" } });
+  assert.deepEqual(outputs.flatMap((event) => event.openedSite ? [event.openedSite.url] : []), ["https://opened.dev/"]);
+  assert.deepEqual(outputs.flatMap((event) => event.activityStatus && event.activityStatus !== "started" ? [event.activityStatus] : []), ["completed", "failed", "failed"]);
+});

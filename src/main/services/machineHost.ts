@@ -14,30 +14,31 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
-import path from "node:path";
 import {
-  MACHINE_LINK_PROTOCOL, backgroundTasksToWire, isMachineLinkEnvelope, type MachineAttachmentResultBody, type MachineEnvironmentAnswerBody,
-  type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage,
-  type MachineScriptsOperation, type MachineScriptsRequestBody
+  MACHINE_LINK_PROTOCOL, backgroundTasksToWire, isMachineLinkEnvelope, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage, type MachineScriptsOperation
 } from "../../shared/machineLink";
+import { DesktopAsks } from "./machineHostDesktopAsks";
+import { MachineScriptRequests } from "./machineHostScripts";
+import type { MachineBrowserAsk, MachineBrowserNews } from "../../shared/machineBrowser";
 import type { MachinePluginReport } from "../../shared/pluginMirror";
+import type { MachineMaintenanceInputBody, MachineMaintenanceOp, MachineMaintenanceProgressBody, MachineMaintenanceRequestBody, MachineMaintenanceResultBody, MachineReport } from "../../shared/machineMaintenance";
+import { isMachineCopyPiece, type MachineCopyAckBody, type MachineCopyPieceBody } from "../../shared/machineProjectCopy";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
-import { isEnvironmentNameState, isEnvironmentSaveResult, type EnvironmentNameState, type EnvironmentSaveResult } from "../../shared/environmentSave";
-import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import { CliStartDefaultsFeed } from "./cliStartDefaultsFeed";
+import type { CliStartDefaultsFeed } from "./cliStartDefaultsFeed";
 import type { MachineProgressFrame } from "../../shared/machineProgress";
 import type { AgentHealth, ChatBackgroundTasksEvent, ReviewProgress } from "../../shared/types";
 import type { NativeRuntimeIdentity } from "../../shared/nativeCommands";
 import type { ChatService } from "./chat";
+import type { MachineBrowser } from "./machineBrowser/machineBrowser";
 import type { DebugLogService } from "./debugLogs";
 import type { DeviceIdentityRecord, StorageService } from "./storage";
-import { advanceInstanceSequence } from "./machineTurnOutcome";
+import { nextInstanceSequenceInFile } from "./machineTurnOutcome";
 import { openChannelPayload, openMachinePayload, sealMachinePayload } from "./machineChannelSealing";
 import type { TunnelClient } from "./hubTunnelClient";
 import { signMachineControl, verifyMachineControl, machineControlSender } from "./machineControlAuthentication";
 import { MachineProgressSender } from "./machineProgressSender";
+import { openViewRoom, type ViewRoom, type ViewRoomOptions } from "./viewRoom";
 import { readOwnProcessIdentity } from "./processTermination";
 import { MachineApprovalExecutor } from "./machineApprovalExecutor";
 import { MachineChoiceExecutor, MachineMentionExecutor } from "./chatActionNativeClaims";
@@ -60,13 +61,15 @@ export interface MachineHostOptions {
   nativeProcessDbPath?: string;
   /** True while another deployment on this host has committed an idle stop. */
   hostStopCommitted?: () => boolean;
+  /** Why the desktop's changes to its scheduled tasks are refused now. */
+  scriptChangesRefused?: () => string | undefined;
   /** A stop another program on this instance has made final, as read (not
    *  assumed when it cannot be read): the feed is not read then. */
   hostStopSeen?: () => boolean;
   detectProviders?: () => Promise<AgentHealth[]>;
   /** What each CLI here starts a new session in with this machine's own
    *  config (src/shared/cliStartDefaults.ts), said in the hello. */
-  readCliStartDefaults?: () => Promise<CliStartDefaultsByKind | undefined>;
+  startDefaults?: CliStartDefaultsFeed;
   /** Commits idle accounting once a member's run here has ended. */
   onNativeActivitySettled?: () => Promise<void>;
   idleStopWarning?: () => string | undefined;
@@ -91,45 +94,44 @@ export interface MachineHostOptions {
     /** True while an enabled script needs this machine awake for its next run,
      *  or a script is running now. */
     keepsHostAwake(): boolean;
+    /** True while a script runs or is starting. */
+    running?(): boolean;
     /** How many switched-on scripts keep it awake, for the desktop to show. */
     scheduledCount?(): number;
   };
   /** Where the plugins its computer gave it stand (shared/pluginMirror.ts). */
   plugins?: () => MachinePluginReport[];
+  /** The browser of its members (machineBrowser/machineBrowser.ts). */
+  browser?: Pick<MachineBrowser, "supported" | "greet" | "computerLeft" | "ask" | "inUse">;
+  /** Maintenance this machine does itself, asked by its computer through the
+   *  server (machineOperations/runner.ts). */
+  maintenance?: {
+    operations: MachineMaintenanceOp[];
+    /** Whether it can move to its owner's next server (an encrypted VM whose
+     *  root helper cannot name another server on its boot cannot). */
+    followsServer?: boolean;
+    /** Whether its program updates itself from its document, with its
+     *  watchdog to swap a release back (hello.maintenance). */
+    updatesItself?: boolean;
+    /** Its stop key and the last one it refused (hello.maintenance). */
+    powerKey?(): { powerKeyId?: string; powerKeyRefusedId?: string };
+    request(body: MachineMaintenanceRequestBody): void;
+    input(body: MachineMaintenanceInputBody): void;
+    piece?(body: MachineCopyPieceBody): void;
+    report(): MachineReport;
+    /** An operation is under way: the machine is not idle. */
+    busy(): boolean;
+  };
 }
 
-/** How long one part of a picture may take to arrive from the desktop before
- *  the member's read fails. Restarted by every part, so it bounds silence,
- *  not the whole transfer. */
-const ATTACHMENT_PART_TIMEOUT_MS = 120_000;
-/** How long a member's save into Settings → Environment waits for the
- *  desktop: one settings write there. */
-const ENVIRONMENT_SAVE_TIMEOUT_MS = 30_000;
 /** One run changes several things at once; the desktop hears about them together. */
 const SCRIPTS_CHANGED_COALESCE_MS = 250;
-/** How far the desktop's clock may be ahead of this machine's when it dates a request. */
-const SCRIPTS_REQUEST_CLOCK_SKEW_MS = 30_000;
 /** How often a running member's text goes to the server for the phone. */
 const SERVER_PROGRESS_TEXT_FLUSH_MS = 1_000;
 /** How often it goes to the computer's window (as a local member's does). */
 const LIVE_PROGRESS_TEXT_FLUSH_MS = 100;
 /** Runs whose progress is sent at once, at most (the oldest stop). */
 const PROGRESS_RUNS_MAX = 32;
-
-const changesScripts = (operation: MachineScriptsOperation): boolean => operation.op !== "list" && operation.op !== "revision" && operation.op !== "runs";
-
-interface MachineAttachmentBytes { dataBase64: string; mediaType?: string; fileName?: string }
-
-interface MachineAttachmentWaiter {
-  resolve: (value: MachineAttachmentBytes) => void;
-  reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-  timeoutMs: number;
-  chunks: Map<number, Buffer>;
-  parts?: number;
-  mediaType?: string;
-  fileName?: string;
-}
 
 type HostChat = Pick<ChatService, "respondToChoice" | "respondToAppToolApproval" | "respondToMentions"> &
   Partial<Pick<ChatService, "activeParticipantRuns" | "liveRunIds" | "onParticipantRunSettled" | "conversationIdForRun" | "setPromptSuggestionForwarder" |
@@ -167,27 +169,12 @@ export class MachineHostService {
   private fencedFeedResume?: () => void;
   private unsubscribeRunSettled?: () => void;
   private unsubscribeBackgroundTasks?: () => void;
-  /** requestId -> whoever is waiting for those picture bytes. */
-  private readonly pendingAttachments = new Map<string, MachineAttachmentWaiter>();
-  /** requestId -> a member's save into Settings → Environment (or its
-   *  question where a name stands there) waiting for the desktop's answer. */
-  private readonly pendingEnvironment = new Map<string, {
-    accepts: (result: unknown) => boolean;
-    resolve: (result: string) => void;
-    reject: (error: Error) => void;
-    timer: ReturnType<typeof setTimeout>;
-    awayMessage: string;
-  }>();
   /** Live progress of each run, to the computer's window (in the room) and
    *  to the server (for the phone): one stream each per run. */
   private readonly roomProgress = new Map<string, MachineProgressSender<void>>();
   private readonly serverProgress = new Map<string, MachineProgressSender<void>>();
   private scriptsChangedTimer?: ReturnType<typeof setTimeout>;
-  /** The CLIs' start defaults said in the hello (a read that changes them
-   *  greets again). */
-  private readonly startDefaults?: CliStartDefaultsFeed;
-  /** Script operations run one at a time, in order, off the inbound chain. */
-  private scriptsQueue: Promise<void> = Promise.resolve();
+  private readonly scriptRequests: MachineScriptRequests;
   private readonly approvalExecutor: MachineApprovalExecutor;
   private readonly choiceExecutor: MachineChoiceExecutor;
   private readonly mentionExecutor: MachineMentionExecutor;
@@ -198,8 +185,10 @@ export class MachineHostService {
     private readonly options: MachineHostOptions
   ) {
     this.now = options.now ?? (() => new Date());
-    if (options.readCliStartDefaults) this.startDefaults = new CliStartDefaultsFeed(options.readCliStartDefaults);
-    const sequence = this.nextInstanceSequence();
+    this.scriptRequests = new MachineScriptRequests({ scripts: options.scripts, instanceId: this.instanceId, now: this.now,
+      stopping: () => this.idleFenced || Boolean(this.options.hostStopCommitted?.()), changeRefused: () => this.options.scriptChangesRefused?.(),
+      send: (reply, to) => this.send(reply, to) });
+    const sequence = nextInstanceSequenceInFile(options.instancePath);
     this.instanceSequence = sequence.sequence;
     if (sequence.error) void this.debugLogs.write("machine-host.instance.unavailable", { message: sequence.error });
     const pairing = options.pairing;
@@ -288,7 +277,7 @@ export class MachineHostService {
   }
 
   close(): void {
-    this.failAllAttachments("The machine runtime is closing; this picture was not fetched.");
+    this.desktopAsks.failAll("The machine runtime is closing; this picture was not fetched.");
     this.closed = true;
     for (const sender of [...this.roomProgress.values(), ...this.serverProgress.values()]) sender.close();
     this.roomProgress.clear();
@@ -398,25 +387,31 @@ export class MachineHostService {
     return Boolean(this.desktopDeviceId);
   }
 
-  /** All work of this runtime: members running, scripts that keep it awake,
-   *  and anything it wrote that the server has not taken yet. */
-  async hasWorkForIdleStop(): Promise<boolean> {
-    // An enabled scheduled script must find the machine awake at its next
-    // due time. This vetoes idle stop only; it is not a run, so the desktop's
-    // update gate (hello run ids) does not wait for it.
-    if (this.options.scripts?.keepsHostAwake()) return true;
+  async hasWorkForIdleStop(): Promise<boolean> { return Boolean(await this.workGoingOn()); }
+
+  /** What work of this runtime goes on, if any: members running, scripts that
+   *  keep it awake, and anything it wrote that the server has not taken yet.
+   *  A restart does not wait for what the next start takes up as it stands: its
+   *  scripts (it holds new runs itself), and a task whose member waits, its
+   *  turn over, on its own requests. */
+  async workGoingOn(forRestart = false): Promise<string | undefined> {
+    if (this.options.maintenance?.busy()) return "maintenance";
+    // An enabled scheduled script must find the machine awake at its next due time.
+    if (!forRestart && (this.options.scripts?.keepsHostAwake() || this.options.scripts?.running?.())) return "scripts";
     // A desktop's hold (an update about to run) keeps it on, as the update's
     // own maintenance does: a turn it turned down meanwhile is taken when the
     // hold ends, and other programs on the instance see it busy.
-    if (this.closed || this.draining || this.held() || this.declinedWhileFenced || this.approvalExecutor.hasActiveWork() || this.choiceExecutor.hasActiveWork() ||
-        this.mentionExecutor.hasActiveWork() || (this.chat.activeParticipantRuns?.().length ?? 0) > 0 || (this.chat.liveRunIds?.().length ?? 0) > 0 ||
-        // A turn taken from the server that has not become a run yet.
-        (this.chat.serverTurnsStarting?.() ?? 0) > 0 ||
-        // A task this machine wrote whose member waits on its own requests:
-        // its answer ends it here (RequestSettling), as a runner would.
-        (this.chat.requestSettling?.waitingTaskCount() ?? 0) > 0) return true;
+    if (this.closed || this.draining || this.held() || this.declinedWhileFenced) return "held";
+    if (this.approvalExecutor.hasActiveWork() || this.choiceExecutor.hasActiveWork() || this.mentionExecutor.hasActiveWork()) return "answers";
+    if (this.chat.activeParticipantRuns?.().length || this.chat.liveRunIds?.().length) return "runs";
+    // The User uses a page of its browser.
+    if (this.options.browser?.inUse()) return "browser";
+    // A turn taken from the server that has not become a run yet.
+    if (this.chat.serverTurnsStarting?.()) return "turns starting";
+    // Its answer ends a waiting task here (RequestSettling), as a runner would.
+    if (!forRestart && this.chat.requestSettling?.waitingTaskCount()) return "waiting tasks";
     const unsent = await this.options.unsentServerWrites?.().catch(() => ({ queued: 1 }));
-    return (unsent?.queued ?? 0) > 0;
+    return unsent?.queued ? "unsent writes" : undefined;
   }
 
   /** Fences new work, then lets the idle stop commit only if nothing came in
@@ -443,7 +438,7 @@ export class MachineHostService {
       await this.inbound;
       // A script request already taken (switching one on) is part of what
       // decides whether this machine may stop.
-      await this.scriptsQueue;
+      await this.scriptRequests.queue;
       if (await this.hasWorkForIdleStop()) return undefined;
       releaseNative = request.fenceNative();
       if (!releaseNative) return undefined;
@@ -516,136 +511,10 @@ export class MachineHostService {
     return identity;
   }
 
-  // --- pictures -------------------------------------------------------------
+  // --- what is asked of the desktop -----------------------------------------
 
-  /**
-   * The bytes of a picture this chat carries, from the desktop that holds it.
-   * The picture arrives in parts; the wait is bounded per part, so a desktop
-   * that stops answering fails the read rather than leaving the member waiting
-   * for the rest of its turn.
-   */
-  async requestAttachment(conversationId: string, attachmentId: string, timeoutMs = ATTACHMENT_PART_TIMEOUT_MS): Promise<MachineAttachmentBytes> {
-    const requestId = randomUUID();
-    const pending = new Promise<MachineAttachmentBytes>((resolve, reject) => {
-      const waiter: MachineAttachmentWaiter = {
-        resolve, reject, timeoutMs, chunks: new Map(),
-        timer: setTimeout(() => this.failAttachment(requestId, "The desktop did not answer with this attachment in time."), timeoutMs)
-      };
-      waiter.timer.unref?.();
-      this.pendingAttachments.set(requestId, waiter);
-    });
-    try {
-      await this.send({ type: "machine.attachment.request", requestId, conversationId, attachmentId });
-    } catch (error) {
-      this.failAttachment(requestId, errorMessage(error));
-    }
-    return pending;
-  }
-
-  private failAttachment(requestId: string, message: string): void {
-    const waiter = this.pendingAttachments.get(requestId);
-    if (!waiter) return;
-    this.pendingAttachments.delete(requestId);
-    clearTimeout(waiter.timer);
-    waiter.reject(new Error(message));
-  }
-
-  private failAllAttachments(message: string): void {
-    for (const requestId of [...this.pendingAttachments.keys()]) this.failAttachment(requestId, message);
-  }
-
-  private receiveAttachmentPart(body: MachineAttachmentResultBody): void {
-    const waiter = this.pendingAttachments.get(body.requestId);
-    if (!waiter) return;
-    if (!body.ok || typeof body.dataBase64 !== "string") {
-      this.failAttachment(body.requestId, body.error ?? "The desktop could not read this attachment.");
-      return;
-    }
-    const parts = Number.isInteger(body.parts) && (body.parts as number) > 0 ? (body.parts as number) : 1;
-    const part = Number.isInteger(body.part) && (body.part as number) >= 0 ? (body.part as number) : 0;
-    if (part >= parts) return;
-    waiter.parts = parts;
-    waiter.chunks.set(part, Buffer.from(body.dataBase64, "base64"));
-    if (body.mediaType) waiter.mediaType = body.mediaType;
-    if (body.fileName) waiter.fileName = body.fileName;
-    if (waiter.chunks.size < parts) {
-      // Progress: the bound restarts with every part that arrives.
-      clearTimeout(waiter.timer);
-      waiter.timer = setTimeout(() => this.failAttachment(body.requestId, "The desktop stopped sending this attachment."), waiter.timeoutMs);
-      waiter.timer.unref?.();
-      return;
-    }
-    this.pendingAttachments.delete(body.requestId);
-    clearTimeout(waiter.timer);
-    const ordered = Array.from({ length: parts }, (_, index) => waiter.chunks.get(index) as Buffer);
-    waiter.resolve({
-      dataBase64: Buffer.concat(ordered).toString("base64"),
-      ...(waiter.mediaType ? { mediaType: waiter.mediaType } : {}),
-      ...(waiter.fileName ? { fileName: waiter.fileName } : {})
-    });
-  }
-
-  // --- Settings → Environment ----------------------------------------------
-
-  /**
-   * A member here saves a value into the User's Settings → Environment, which
-   * the desktop keeps: sent to it sealed, through the User's server. Fails at
-   * once when the desktop is not connected, and after a bounded wait when it
-   * does not answer; nothing is kept here to send later.
-   */
-  async requestEnvironmentSave(name: string, value: string, replace: boolean, timeoutMs = ENVIRONMENT_SAVE_TIMEOUT_MS): Promise<EnvironmentSaveResult> {
-    return await this.askEnvironment({ type: "machine.environment.save", name, value, replace }, isEnvironmentSaveResult, timeoutMs, {
-      timeout: "The User's computer did not answer in time, so it is not known whether the value was saved.",
-      away: "The User's computer went away before it answered; the value may not have been saved."
-    }) as EnvironmentSaveResult;
-  }
-
-  /** Where a name stands in the User's Settings → Environment, asked of the
-   *  desktop that keeps it (as a member there sees it). */
-  async requestEnvironmentState(name: string, timeoutMs = ENVIRONMENT_SAVE_TIMEOUT_MS): Promise<EnvironmentNameState> {
-    return await this.askEnvironment({ type: "machine.environment.state", name }, isEnvironmentNameState, timeoutMs, {
-      timeout: "The User's computer did not answer in time.",
-      away: "The User's computer went away before it answered."
-    }) as EnvironmentNameState;
-  }
-
-  private async askEnvironment(
-    body: Omit<MachineEnvironmentSaveBody, "requestId"> | Omit<MachineEnvironmentStateBody, "requestId">,
-    accepts: (result: unknown) => boolean,
-    timeoutMs: number,
-    words: { timeout: string; away: string }
-  ): Promise<string> {
-    if (!this.desktopDeviceId) throw new Error("The User's computer is not connected, and Settings → Environment is kept there; nothing was saved. Try again once it is on.");
-    const requestId = randomUUID();
-    const pending = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => this.failEnvironment(requestId, words.timeout), timeoutMs);
-      timer.unref?.();
-      this.pendingEnvironment.set(requestId, { accepts, resolve, reject, timer, awayMessage: words.away });
-    });
-    try {
-      await this.send({ ...body, requestId } as MachineEnvironmentSaveBody | MachineEnvironmentStateBody);
-    } catch (error) {
-      this.failEnvironment(requestId, `It could not be sent to the User's computer: ${errorMessage(error)}`);
-    }
-    return pending;
-  }
-
-  private failEnvironment(requestId: string, message: string): void {
-    const waiter = this.pendingEnvironment.get(requestId);
-    if (!waiter) return;
-    this.pendingEnvironment.delete(requestId);
-    clearTimeout(waiter.timer);
-    waiter.reject(new Error(message));
-  }
-
-  private receiveEnvironmentAnswer(body: MachineEnvironmentAnswerBody): void {
-    const waiter = this.pendingEnvironment.get(body.requestId);
-    if (!waiter) return;
-    this.pendingEnvironment.delete(body.requestId);
-    clearTimeout(waiter.timer);
-    if (body.ok && typeof body.result === "string" && waiter.accepts(body.result)) waiter.resolve(body.result);
-    else waiter.reject(new Error(body.error || "The User's computer could not do it."));
-  }
+  /** What this machine asks of the User's computer for its members. */
+  readonly desktopAsks = new DesktopAsks({ desktopHere: () => Boolean(this.desktopDeviceId), send: (body) => this.send(body) });
 
   // --- the desktop in the room ----------------------------------------------
 
@@ -654,8 +523,8 @@ export class MachineHostService {
     const deviceId = this.desktopDeviceId;
     this.desktopDeviceId = undefined;
     void this.debugLogs.write("machine-host.desktop.away", { deviceId, reason });
-    this.failAllAttachments("The desktop went away before answering with this picture.");
-    for (const [requestId, waiter] of [...this.pendingEnvironment]) this.failEnvironment(requestId, waiter.awayMessage);
+    this.desktopAsks.failAll("The desktop went away before answering with this picture.");
+    this.options.browser?.computerLeft();
     // The next streams to it start whole.
     for (const sender of this.roomProgress.values()) sender.close();
     this.roomProgress.clear();
@@ -692,7 +561,7 @@ export class MachineHostService {
     const unsent = await this.options.unsentServerWrites?.().catch(() => undefined);
     // The CLIs' start defaults as last read; reading them again (they take a
     // few seconds) greets once more when they changed.
-    const startDefaults = this.startDefaults?.take(() => {
+    const startDefaults = this.options.startDefaults?.take(() => {
       if (this.closed) return;
       void this.sendHello().catch((error) => {
         void this.debugLogs.write("machine-host.hello.error", { message: errorMessage(error) });
@@ -713,7 +582,7 @@ export class MachineHostService {
       instanceStartedAt: this.instanceStartedAt,
       ...(typeof this.instanceSequence === "number" ? { instanceSequence: this.instanceSequence } : {}),
       ...(unsent && unsent.queued > 0 && unsent.lastError
-        ? { unsentWarning: `${unsent.queued} change${unsent.queued === 1 ? "" : "s"} from this machine ha${unsent.queued === 1 ? "s" : "ve"} not reached your server yet: ${unsent.lastError}` }
+        ? { unsentWarning: `${unsent.queued} change${unsent.queued === 1 ? "" : "s"} from this machine ha${unsent.queued === 1 ? "s" : "ve"} not reached the server yet: ${unsent.lastError}` }
         : {}),
       ...(this.options.idleStopWarning?.() ? { idleStopWarning: this.options.idleStopWarning() } : {}),
       ...(typeof this.options.autoStopEnabled?.() === "boolean" ? { autoStopEnabled: this.options.autoStopEnabled() } : {}),
@@ -721,14 +590,20 @@ export class MachineHostService {
       memberStopSupported: true,
       sessionMoveSupported: true,
       forkToNewChatSupported: true,
+      antigravityForkSupported: true,
+      exactForkCutSupported: true,
       cliModesSupported: true,
       neverAskingModes: ["codex-cli", "claude-code", "grok-cli", "gemini-cli"],
       liveModeChangeSupported: true,
       fileAttachmentsSupported: true,
       ...(this.options.plugins ? { pluginMirrorSupported: true } : {}),
+      ...(this.options.browser?.supported() ? { browserSupported: true } : {}),
+      ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations, followsServer: this.options.maintenance.followsServer !== false,
+        ...(this.options.maintenance.updatesItself ? { updatesItself: true } : {}), ...this.options.maintenance.powerKey?.() } } : {}),
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {
         scriptsSupported: true,
+        scriptMovesSupported: true,
         keepAwake: this.options.scripts.keepsHostAwake(),
         keepAwakeScripts: this.options.scripts.scheduledCount?.() ?? 0
       } : {})
@@ -737,6 +612,47 @@ export class MachineHostService {
     // now, and where its plugins stand here.
     this.sendMemberBackgroundSnapshot(to);
     this.notePluginsChanged(to);
+    this.noteReportChanged(to);
+    this.options.browser?.greet();
+  }
+
+  /** What its members' browser says to the computer; false while that is away. */
+  tellBrowser(news: MachineBrowserNews): boolean {
+    if (this.closed || !this.desktopDeviceId) return false;
+    void this.send({ type: "machine.browser", message: { from: "machine", news } }).catch(() => undefined);
+    return true;
+  }
+
+  /** The room of a page's live picture, with the computer this machine is of. */
+  openViewRoom(handlers: Pick<ViewRoomOptions, "onMessage" | "onPeer">): Promise<ViewRoom> {
+    const { pairing, createClient, identity } = this.options;
+    const { originId, publicKeyDerBase64 } = pairing.issuer;
+    return openViewRoom({ pairing, createClient, identity, peer: { deviceId: originId, publicKeyDerBase64 }, ...handlers });
+  }
+
+  private async answerBrowser(requestId: string, ask: MachineBrowserAsk): Promise<void> {
+    try {
+      const result = await this.options.browser?.ask(ask);
+      this.tellBrowser({ type: "answer", requestId, result });
+    } catch (error) {
+      this.tellBrowser({ type: "answer", requestId, error: errorMessage(error) });
+    }
+  }
+
+  /** This runtime's id, as its hello says it (maintenance requests name it). */
+  get runtimeInstanceId(): string {
+    return this.instanceId;
+  }
+
+  /** A maintenance operation's step or end, to the computer if it is here. */
+  async sendMaintenance(body: MachineMaintenanceProgressBody | MachineMaintenanceResultBody | MachineCopyAckBody): Promise<void> {
+    if (!this.closed && this.desktopDeviceId) await this.send(body);
+  }
+
+  /** Tells the computer how this machine is (best effort, as plugins). */
+  noteReportChanged(to?: string): void {
+    if (this.closed || !this.options.maintenance || !(to ?? this.desktopDeviceId)) return;
+    void this.send({ type: "machine.report", report: this.options.maintenance.report() }, to).catch(() => undefined);
   }
 
   /** Tells the desktop where its plugins stand here (best effort: a desktop
@@ -849,43 +765,6 @@ export class MachineHostService {
     this.scriptsChangedTimer.unref?.();
   }
 
-  /** One desktop request on this machine's scripts, always answered. A
-   *  request made for an earlier run of this runtime is refused, so a frame
-   *  kept and replayed after a restart changes nothing. */
-  private answerScriptsRequest(body: MachineScriptsRequestBody, replyTo: string | undefined): void {
-    const fail = (error: string): MachineLinkMessage => ({ type: "machine.scripts.result", requestId: body.requestId, ok: false, error });
-    const answer = async (): Promise<void> => {
-      const scripts = this.options.scripts;
-      const expiresAt = typeof body.expiresAt === "string" ? Date.parse(body.expiresAt) : Number.NaN;
-      let reply: MachineLinkMessage;
-      if (!scripts) {
-        reply = fail("This machine runtime does not host scheduled tasks; upgrade it.");
-      } else if (body.instanceId !== this.instanceId) {
-        reply = fail("The machine restarted since this was asked; try again.");
-      } else if (!Number.isFinite(expiresAt) || this.now().getTime() > expiresAt + SCRIPTS_REQUEST_CLOCK_SKEW_MS) {
-        // The desktop has stopped waiting for it: doing it now would be a
-        // change the User was told did not happen.
-        reply = fail("This request is too old; nothing was changed.");
-      } else if (changesScripts(body.operation) && (this.idleFenced || this.options.hostStopCommitted?.())) {
-        reply = fail("The machine is stopping after being idle; try again when it is awake.");
-      } else {
-        try {
-          reply = { type: "machine.scripts.result", requestId: body.requestId, ok: true, result: await scripts.handle(body.operation) };
-        } catch (error) {
-          reply = fail(errorMessage(error));
-        }
-      }
-      await this.send(reply, replyTo).catch(() => undefined);
-    };
-    if (!changesScripts(body.operation)) {
-      // Reads need no order.
-      void answer().catch(() => undefined);
-      return;
-    }
-    const run = this.scriptsQueue.then(answer);
-    this.scriptsQueue = run.catch(() => undefined);
-  }
-
   // --- the room -------------------------------------------------------------
 
   private async handleMessage(ciphertext: string): Promise<void> {
@@ -936,10 +815,11 @@ export class MachineHostService {
         if (this.desktopInRoom) this.setDesktop(this.options.pairing.issuer.originId, { announce: true });
         return;
       case "machine.attachment.result":
-        this.receiveAttachmentPart(body);
+        this.desktopAsks.receiveAttachmentPart(body);
         return;
       case "machine.environment.answer":
-        this.receiveEnvironmentAnswer(body);
+      case "machine.chat-scripts.answer":
+        this.desktopAsks.receiveAnswer(body);
         return;
       case "machine.turns.hold":
         this.holdTurns(body.until, body.reason);
@@ -947,8 +827,21 @@ export class MachineHostService {
       case "machine.turns.release":
         this.releaseTurns("released");
         return;
+      case "machine.browser":
+        // Off the inbound chain: the User may take her time picking an element.
+        if (body.message.from === "computer") void this.answerBrowser(body.message.requestId, body.message.ask);
+        return;
       case "machine.scripts.request":
-        this.answerScriptsRequest(body, replyTo);
+        this.scriptRequests.answer(body, replyTo);
+        return;
+      case "machine.maintenance.request":
+        this.options.maintenance?.request(body);
+        return;
+      case "machine.maintenance.input":
+        this.options.maintenance?.input(body);
+        return;
+      case "machine.copy.piece":
+        if (isMachineCopyPiece(body)) this.options.maintenance?.piece?.(body);
         return;
       default:
         return;
@@ -975,21 +868,6 @@ export class MachineHostService {
     const signed = signMachineControl(envelope, identity, this.options.pairing.rendezvousId, to);
     const ciphertext = await sealMachinePayload(signed, identity, this.options.pairing.issuer.publicKeyDerBase64, this.options.pairing.rendezvousId);
     await this.client.sendCiphertext({ logicalMessageId: envelope.messageId, ciphertext, to });
-  }
-
-  private nextInstanceSequence(): { sequence?: number; error?: string } {
-    const file = this.options.instancePath;
-    if (!file) return { sequence: Date.now() };
-    return advanceInstanceSequence({
-      read: () => readFileSync(file, "utf8"),
-      write: (content) => {
-        mkdirSync(path.dirname(file), { recursive: true });
-        const temp = `${file}.${process.pid}.tmp`;
-        writeFileSync(temp, content, "utf8");
-        renameSync(temp, file);
-      },
-      now: () => Date.now()
-    });
   }
 }
 

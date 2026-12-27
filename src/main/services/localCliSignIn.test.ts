@@ -46,6 +46,29 @@ async function until(states: CliSignInState[], predicate: (state: CliSignInState
   }
 }
 
+// Claude Code 2.1.352 prints a short page with no state on it: it still takes
+// the code, so the field shows and the code goes to the CLI, which checks it.
+test("Claude's short sign-in page without its state still takes the code the page shows", async (t) => {
+  const cli = await fakeCli(t, `
+process.stdout.write("Opening browser to sign in…\\nIf the browser didn't open, visit:\\nhttps://claude.ai/oauth/authorize?z-KmY-HaRwbim\\nPaste code here if prompted > ");
+let input = "";
+process.stdin.on("data", (chunk) => {
+  input += chunk;
+  if (!input.includes("\\n")) return;
+  fs.writeFileSync(dir + "/code", input);
+  process.stdout.write("Login successful.\\n"); process.exit(0);
+});
+`);
+  const { signIns, states } = service(cli.path);
+  const { requestId } = signIns.start("claude-code");
+  const page = await until(states, (state) => Boolean(state.pageUrl));
+  assert.equal(page.pageGivesCode, true);
+  assert.throws(() => signIns.submitCode(requestId, "two words"), /complete sign-in code/);
+  signIns.submitCode(requestId, " code#STATE ");
+  await until(states, (state) => state.status === "succeeded");
+  assert.equal(await readFile(path.join(cli.dir, "code"), "utf8"), "code#STATE\n");
+});
+
 test("a sign-in that completes in the browser ends as succeeded and shows the CLI's fallback page", async (t) => {
   const cli = await fakeCli(t, `
 fs.writeFileSync(dir + "/argv", JSON.stringify(process.argv.slice(2)));
@@ -89,7 +112,7 @@ process.stdin.on("data", (chunk) => {
   assert.deepEqual(JSON.parse(await readFile(path.join(cli.dir, "argv"), "utf8")), ["auth", "login"]);
 
   assert.throws(() => signIns.submitCode(requestId, "good#OTHER"), /another sign-in/);
-  assert.throws(() => signIns.submitCode(requestId, "not a code"), /complete code/);
+  assert.throws(() => signIns.submitCode(requestId, "not a code"), /complete sign-in code/);
   assert.throws(() => signIns.submitCode("someone-else", "good#STATE123"), /has ended/);
   signIns.submitCode(requestId, "  good#STATE123 ");
   signIns.submitCode(requestId, "good#STATE123");

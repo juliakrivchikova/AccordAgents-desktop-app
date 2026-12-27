@@ -1,5 +1,5 @@
 import type { ScriptSchedule } from "./scriptSchedule";
-import { APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
+import { APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
 
 export type { ScriptSchedule } from "./scriptSchedule";
 
@@ -8,6 +8,11 @@ export type { ScriptSchedule } from "./scriptSchedule";
 export type ScriptRuntime = "node" | "bash";
 
 export const SCRIPT_RUNTIMES: readonly ScriptRuntime[] = ["node", "bash"];
+
+/** Windows has no bash of its own. */
+export function scriptRuntimeRunsOn(runtime: ScriptRuntime, platform: string): boolean {
+  return runtime !== "bash" || platform !== "win32";
+}
 export const SCRIPT_MAX_FILES_BYTES = 64 * 1024;
 export const SCRIPT_MAX_FILES = 16;
 export const SCRIPT_MIN_TIMEOUT_SECONDS = 10;
@@ -15,11 +20,11 @@ export const SCRIPT_DEFAULT_TIMEOUT_SECONDS = 300;
 export const SCRIPT_MAX_TIMEOUT_SECONDS = 3600;
 export const SCRIPT_MAX_CHATS = 10;
 /** Every post counts here, mentions or not: a looping script must not flood
- *  a chat. Posts over a limit are held for the User, up to a held maximum. */
+ *  a chat. Posts over a limit wait and go out together once it allows, up to
+ *  a held maximum. */
 export const SCRIPT_MAX_MESSAGES_PER_RUN = 20;
 export const SCRIPT_MAX_MESSAGES_PER_HOUR = 60;
 export const SCRIPT_MAX_HELD_MESSAGES = 100;
-export const SCRIPT_DEFAULT_MAX_WAKEUPS_PER_HOUR = 6;
 export const SCRIPT_MAX_WAKEUPS_PER_HOUR = 60;
 export const SCRIPT_OUTPUT_TAIL_CHARS = 4096;
 export const SCRIPT_MESSAGE_MAX_CHARS = 8000;
@@ -50,13 +55,18 @@ export interface ScriptFile {
   content: string;
 }
 
+/** A file of a proposal: its text, or the file on the member's host that
+ *  holds it, which the app reads there as it takes the proposal. */
+export type ScriptFileSource = ScriptFile | { path: string; fromFile: string };
+
 /** What a script may do through the script API. Bound to stable ids. */
 export interface ScriptPermissions {
   /** Chats the script may post into. v1: existing chats only. */
   chatIds: string[];
   /** Members the script may mention (and so start). */
   participantIds: string[];
-  /** Messages that mention anyone, per rolling hour; the rest are held. */
+  /** Messages that mention anyone, per rolling hour, as the member that
+   *  created the task set it; the rest wait and go out together. */
   maxWakeupsPerHour: number;
 }
 
@@ -132,6 +142,11 @@ export interface ScheduledScriptSummary {
   lastRunStatus?: ScriptRunStatus;
   nextRunAt?: string;
   running: boolean;
+  /** On its way to another computer with its member: it leaves this host
+   *  (`out`), or is here and not started yet (`in`). */
+  moving?: "in" | "out";
+  /** Where it moves once that computer is connected (the desktop knows). */
+  movesTo?: string;
   heldMessageCount: number;
   lastError?: string;
   /** False for a machine's script while that machine is away: the summary
@@ -149,7 +164,7 @@ export interface ScriptChangeToolRequest {
   description?: string;
   runtime?: ScriptRuntime;
   entry?: string;
-  files?: ScriptFile[];
+  files?: ScriptFileSource[];
   schedule?: ScriptSchedule;
   timeoutSeconds?: number;
   secretNames?: string[];
@@ -307,7 +322,7 @@ export function scriptHealthLabel(health: ScriptHealth): string {
     case "off": return "Off";
     case "failing": return "Failing";
     case "blocked": return "Blocked";
-    case "holding-messages": return "Holding messages";
+    case "holding-messages": return "Messages waiting";
     case "ok": return "OK";
     case "never-run": return "Not run yet";
   }

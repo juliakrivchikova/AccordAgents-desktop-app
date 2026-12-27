@@ -1,16 +1,16 @@
 import type { ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
 import type { ParticipantRunResult } from "../../providers";
-import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
+import { CLAUDE_WARM_CANCELLED_MESSAGE, CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./constants";
 import { claudeWarmStreamError } from "./output";
 import {
   activateClaudeWarmReply, claudeBackgroundTaskLabel, claudeWarmReplyOutput, claudeWarmSegmentText, newClaudeWarmReply,
   noteClaudeWarmReplyIdentity, removeClaudeWarmReply, sendClaudeWarmControl
 } from "./replies";
-import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
+import type { ClaudeWarmControlAsk, ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { SESSION_LOG_RETRIES } from "../constants";
-import { emitLiveOutput, errorText, reportSessionId } from "../runs/outputText";
-import { asRecord, findSessionId, stringField } from "../runs/records";
+import { emitLiveOutput, emitStatusRow, errorText, reportSessionId } from "../runs/outputText";
+import { asRecord, deferredPromise, findSessionId, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentBackgroundTask, CliAgentOutputEvent, CliAgentReplyStart, CliAgentSelfResumedTurn } from "../types";
 import type { CliModules } from "../modules";
 
@@ -54,21 +54,14 @@ export class ClaudeReplyFlow {
     hooks: ClaudeWarmProcessHooks
   ): ClaudeWarmReply {
     const origin = state.idleOrigin ?? state.lastOrigin;
-    let resolveReply!: (result: ParticipantRunResult) => void;
-    let rejectReply!: (error: Error) => void;
-    const settled = new Promise<ParticipantRunResult>((resolve, reject) => {
-      resolveReply = resolve;
-      rejectReply = reject;
-    });
-    settled.catch(() => undefined);
-    const buffered: CliAgentOutputEvent[] = [];
+    const { promise: settled, resolve: resolveReply, reject: rejectReply } = deferredPromise<ParticipantRunResult>();
     const reply = newClaudeWarmReply({
       origin,
       written: true,
       allowEmptyContent: true,
       sessionId: state.sessionId,
       model: state.model ?? participant.model,
-      buffered,
+      buffered: [],
       onOutput: (event) => {
         // Text events carry the whole reply so far; while nobody is attached,
         // keep one merged text event instead of every cumulative copy.
@@ -100,9 +93,7 @@ export class ClaudeReplyFlow {
     const turn: CliAgentSelfResumedTurn = {
       origin,
       attach: (handlers) => {
-        if (attached) {
-          return settled;
-        }
+        if (attached) return settled;
         attached = true;
         const replay = reply.buffered ?? [];
         reply.buffered = undefined;
@@ -170,16 +161,13 @@ export class ClaudeReplyFlow {
     const uuid = stringField(record, "command_uuid");
     const lifecycle = stringField(record, "state");
     const reply = uuid ? state.replies.find((candidate) => candidate.commandUuid === uuid) : undefined;
-    if (!reply || reply.settled) {
-      return;
-    }
+    if (!reply || reply.settled) return;
     if (lifecycle === "started") {
       const previous = state.active;
       let start: CliAgentReplyStart | undefined;
       if (previous && previous !== reply && previous.stopRequested && !previous.settled) {
         // Stopped as the next message joined its step: it ends stopped.
-        removeClaudeWarmReply(state, previous);
-        previous.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+        removeClaudeWarmReply(state, previous, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       } else if (previous && previous !== reply && !previous.settled) {
         // The CLI handed this message to the step that was running. Like the
         // CLI's transcript, which shows the message at that point and the rest
@@ -204,12 +192,35 @@ export class ClaudeReplyFlow {
       return;
     }
     if ((lifecycle === "cancelled" || lifecycle === "discarded") && state.active !== reply) {
-      removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(reply.stopRequested
+      reply.withdrawn?.(true);
+      removeClaudeWarmReply(state, reply, new Error(reply.withdrawn ? CLAUDE_WARM_WITHDRAWN_MESSAGE : reply.stopRequested
         ? CLAUDE_WARM_CANCELLED_MESSAGE
         : "Claude Code dropped this message before working on it."));
       hooks.settled();
     }
+  }
+
+  /** Her message taken out of the CLI's queue while she edits it, to be written again (QueueEdits): true once the CLI
+   *  dropped it (its run ends with CLAUDE_WARM_WITHDRAWN_MESSAGE); false when a step took it first: it runs as it would have. */
+  withdrawClaudeWarmReply(state: ClaudeWarmProcessState, reply: ClaudeWarmReply, hooks: ClaudeWarmProcessHooks): Promise<boolean> {
+    if (!state.lifecycleSupported || !reply.written || reply.started || reply.settled || reply.stopRequested || reply.withdrawn || !reply.commandUuid) return Promise.resolve(false);
+    const dropped = new Promise<boolean>((resolve) => { reply.withdrawn = resolve; });
+    state.cancelRequests.set(sendClaudeWarmControl(hooks, { subtype: "cancel_async_message", message_uuid: reply.commandUuid }), reply);
+    return dropped;
+  }
+
+  /** Her Send now, as Claude desktop sends it: the CLI's send-now (interrupt_send_now_v1) moves what the running step waits on to the background so
+   *  the step takes the message in, or cuts the step (finishClaudeWarmStep). A CLI without it is not asked (it would read a plain interrupt). */
+  sendClaudeWarmReplyNow(state: ClaudeWarmProcessState, reply: ClaudeWarmReply, participant: ParticipantConfig, ask: ClaudeWarmControlAsk): void {
+    // One send-now at a time for the reply a step answers: what else waits goes along with the message named (the CLI's rule).
+    if (!state.capabilities.has("interrupt_send_now_v1") || !reply.commandUuid || !reply.written || reply.started || reply.settled || !state.active || state.active === reply || state.sendNowCut === state.active) return;
+    const cut = state.sendNowCut = state.active;
+    void ask({ subtype: "interrupt", send_now: true, message_uuid: reply.commandUuid }, this.claudeWarmStopAckTimeoutMs).then((answer) => {
+      const outcome = asRecord(answer?.response)?.send_now ?? "none";
+      // It said it neither cut the step nor delivers there: an abort that ends the step later is not hers.
+      if (answer && outcome !== "stopped" && outcome !== "delivering" && state.sendNowCut === cut) state.sendNowCut = undefined;
+      void this.cli.cliRuns.writeDebugLog("cli-agent-claude-send-now", { participantId: participant.id, outcome });
+    });
   }
 
   /** Stop: a running reply is interrupted, which ends only the current step
@@ -222,13 +233,10 @@ export class ClaudeReplyFlow {
     hooks: ClaudeWarmProcessHooks,
     participant: ParticipantConfig
   ): void {
-    if (reply.settled || reply.stopRequested) {
-      return;
-    }
+    if (reply.settled || reply.stopRequested) return;
     reply.stopRequested = true;
     if (!reply.written) {
-      removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+      removeClaudeWarmReply(state, reply, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       hooks.settled();
       return;
     }
@@ -240,16 +248,13 @@ export class ClaudeReplyFlow {
       state.cancelRequests.set(requestId, reply);
     }
     reply.stopTimer = setTimeout(() => {
-      if (reply.settled) {
-        return;
-      }
+      if (reply.settled) return;
       // The CLI never acknowledged the Stop: settle it and retire the process
       // before the next turn rather than leave the reply running.
       void this.cli.cliRuns.writeDebugLog("cli-agent-claude-stop-unacknowledged", { participantId: participant.id });
       hooks.markUnusable();
       // An active step keeps draining into the settled reply (see above).
-      removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+      removeClaudeWarmReply(state, reply, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       hooks.settled();
     }, this.claudeWarmStopAckTimeoutMs);
     reply.stopTimer.unref();
@@ -268,6 +273,8 @@ export class ClaudeReplyFlow {
     state.stepActive = false;
     const reply = state.active;
     state.active = undefined;
+    const cutBySendNow = state.sendNowCut === reply && stringField(record, "subtype") === "error_during_execution" && /^aborted_/.test(stringField(record, "terminal_reason") ?? "");
+    state.sendNowCut = undefined;
     if (!reply || reply.settled) {
       if (!reply && record.is_error === true) {
         state.errorOutsideReply = claudeWarmStreamError(event);
@@ -295,8 +302,7 @@ export class ClaudeReplyFlow {
     }
     if (record.is_error === true && reply.stopRequested) {
       // The interrupt ended the step (`error_during_execution`).
-      removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+      removeClaudeWarmReply(state, reply, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
     } else if (record.is_error === true && interruptTarget && interruptTarget !== reply
       && stringField(record, "subtype") === "error_during_execution") {
       // A Stop meant for the previous reply reached the CLI after this message
@@ -312,6 +318,8 @@ export class ClaudeReplyFlow {
         ),
         ...(state.toolContext.toolSurface ? { toolSurface: state.toolContext.toolSurface } : {})
       });
+    } else if (cutBySendNow) {
+      this.finishClaudeWarmReply(state, reply, claudeWarmSegmentText(reply, undefined), event, participant, { allowEmpty: true, turnContinues: true });
     } else if (record.is_error === true) {
       const message = claudeWarmStreamError(event) ?? "claude warm process returned an error result";
       removeClaudeWarmReply(state, reply);
@@ -340,15 +348,10 @@ export class ClaudeReplyFlow {
 
   private noteClaudeBackgroundWorkStillRunning(state: ClaudeWarmProcessState, reply: ClaudeWarmReply): void {
     const tasks = Array.from(state.backgroundTasks.values());
-    if (tasks.length === 0) {
-      return;
-    }
+    if (tasks.length === 0) return;
     // A note on the finished reply, not a live row: the work belongs to the
     // process, and its result arrives as a reply of its own.
-    emitLiveOutput(claudeWarmReplyOutput(reply), "tool", `Running in the background: ${tasks.join("; ")}\n`, undefined, {
-      activityKind: "status",
-      activityStatus: "completed"
-    });
+    emitStatusRow(claudeWarmReplyOutput(reply), `Running in the background: ${tasks.join("; ")}`, "completed");
     void this.cli.cliRuns.writeDebugLog("cli-agent-claude-reply-left-background-work", {
       liveTasks: tasks.length
     });
@@ -414,9 +417,7 @@ export class ClaudeReplyFlow {
     }));
     const environmentPending = tasks.length > 0 && state.environmentPending?.() === true;
     const signature = JSON.stringify([tasks.map((task) => [task.id, task.label, task.origin?.messageId]), environmentPending]);
-    if (signature === state.reportedBackgroundTasks) {
-      return;
-    }
+    if (signature === state.reportedBackgroundTasks) return;
     state.reportedBackgroundTasks = signature;
     try {
       // Ended with tasks still live (a report with some went before): they
@@ -465,9 +466,7 @@ export class ClaudeReplyFlow {
       for (const task of Array.isArray(record.tasks) ? record.tasks : []) {
         const taskRecord = asRecord(task);
         const taskId = taskRecord ? stringField(taskRecord, "task_id") : undefined;
-        if (!taskRecord || !taskId || state.finishedTaskIds.has(taskId)) {
-          continue;
-        }
+        if (!taskRecord || !taskId || state.finishedTaskIds.has(taskId)) continue;
         const label = claudeBackgroundTaskLabel(
           stringField(taskRecord, "description") ?? state.backgroundTaskLabels.get(taskId) ?? taskId
         );
@@ -494,9 +493,7 @@ export class ClaudeReplyFlow {
       }
       return;
     }
-    if (subtype !== "task_notification") {
-      return;
-    }
+    if (subtype !== "task_notification") return;
     const taskId = stringField(record, "task_id");
     const status = stringField(record, "status") ?? "stopped";
     const backgroundLabel = taskId ? state.backgroundTaskLabels.get(taskId) : undefined;
@@ -513,9 +510,7 @@ export class ClaudeReplyFlow {
     // ends). Its result reaches the model inline and its own tool activity is
     // already shown, so only a task the member put in the background gets a
     // "background task finished" row.
-    if (backgroundLabel === undefined) {
-      return;
-    }
+    if (backgroundLabel === undefined) return;
     const completed = status === "completed";
     const notice: CliAgentOutputEvent = {
       kind: "tool",
@@ -555,9 +550,7 @@ export class ClaudeReplyFlow {
       delivered: Boolean(target && suggestion),
       chars: suggestion?.length ?? 0
     });
-    if (!target || !suggestion) {
-      return;
-    }
+    if (!target || !suggestion) return;
     try {
       target(suggestion);
     } catch (error) {
@@ -578,15 +571,11 @@ const TASK_STARTS_KEPT = 200;
  *  `task_started`), so the first one to name it starts its clock. */
 function taskStartedAt(state: ClaudeWarmProcessState, taskId: string): string {
   const known = state.backgroundTaskStartedAt.get(taskId);
-  if (known) {
-    return known;
-  }
+  if (known) return known;
   const now = new Date().toISOString();
   state.backgroundTaskStartedAt.set(taskId, now);
   for (const oldest of state.backgroundTaskStartedAt.keys()) {
-    if (state.backgroundTaskStartedAt.size <= TASK_STARTS_KEPT) {
-      break;
-    }
+    if (state.backgroundTaskStartedAt.size <= TASK_STARTS_KEPT) break;
     if (oldest !== taskId && !state.backgroundTasks.has(oldest)) {
       state.backgroundTaskStartedAt.delete(oldest);
     }

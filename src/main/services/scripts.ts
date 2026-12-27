@@ -3,6 +3,7 @@ import type {
 } from "../../shared/scripts";
 import type { ProposeScriptChangeInput, ProposeScriptChangeResult } from "./scripts/types";
 import { DEFAULT_TICK_MS } from "./scripts/constants";
+import type { ScriptMoving } from "./scripts/moves/scriptMoving";
 import type { ScriptServiceOptions } from "./scripts/types";
 import { createScriptModules, type ScriptModules } from "./scripts/modules";
 
@@ -46,6 +47,21 @@ export class ScriptService {
     return this.modules.scheduler.keepsHostAwake();
   }
 
+  /** True while a script runs or is starting. */
+  scriptsRunning(): boolean {
+    return this.modules.scheduler.running();
+  }
+
+  /** Holds new scheduled runs while a restart waits for the ones going. */
+  holdStarts(held: boolean): void {
+    this.modules.scheduler.holdStarts(held);
+  }
+
+  /** A restart is committed: no run starts, Run now included, until it went or could not. */
+  closeForRestart(closing: boolean): void {
+    this.modules.scheduler.closeForRestart(closing);
+  }
+
   /** Settings → Environment changed on this host: a task waiting for one
    *  of its variables is shown as it now is. */
   environmentChanged(): void {
@@ -71,15 +87,14 @@ export class ScriptService {
     return this.modules.scriptPosts.postFromScript(context, body);
   }
 
-  /** Post the held messages in order. Each leaves the held list only once it
-   *  is posted; one that cannot be posted (its member left the chat) stays
-   *  held, the rest still go out, and the failures are reported. */
+  /** Posts everything that waits for the hourly limit now. What cannot be
+   *  posted (its member left the chat) stays held, and is reported. */
   releaseHeld(id: string): Promise<void> {
-    return this.modules.scriptPosts.releaseHeld(id);
+    return this.modules.heldMessages.releaseAll(id);
   }
 
   discardHeld(id: string): Promise<void> {
-    return this.modules.scriptPosts.discardHeld(id);
+    return this.modules.heldMessages.discardAll(id);
   }
 
   proposeChange(input: ProposeScriptChangeInput): Promise<ProposeScriptChangeResult> {
@@ -116,6 +131,11 @@ export class ScriptService {
 
   // ------------------------------------------------------- direct controls
 
+  /** This host's side of a task moving to another computer. */
+  get moving(): ScriptMoving {
+    return this.modules.scriptMoving;
+  }
+
   setEnabled(id: string, enabled: boolean): Promise<void> {
     return this.modules.scriptRecords.setEnabled(id, enabled);
   }
@@ -136,8 +156,8 @@ export class ScriptService {
     return this.modules.scriptRecords.list();
   }
 
-  summary(id: string, savedNames?: string[], environment?: string[]): Promise<ScheduledScriptSummary> {
-    return this.modules.scriptRecords.summary(id, savedNames, environment);
+  summary(id: string): Promise<ScheduledScriptSummary> {
+    return this.modules.scriptRecords.summary(id);
   }
 
   /** Run history, newest first. With a chat id, only that chat's scripts. */
@@ -149,9 +169,8 @@ export class ScriptService {
     return this.modules.scriptRecords.revisionContent(id, revisionId);
   }
 
-  /** Read-only view for agents in one chat: that chat's scripts only, no
-   *  file contents, no key values. */
-  listForAgent(conversationId: string): Promise<Array<Record<string, unknown>>> {
-    return this.modules.scriptRecords.listForAgent(conversationId);
+  /** Whether the task is on this host. */
+  has(id: string): Promise<boolean> {
+    return this.modules.scriptRecords.has(id);
   }
 }

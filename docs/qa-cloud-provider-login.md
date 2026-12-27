@@ -7,7 +7,7 @@ was not reset or signed out.
 
 ## Real successful Claude sign-in
 
-1. Settings → AWS → Diagnostics → Set up opened the native Claude Code
+1. Settings → Machines → AWS instance → Diagnostics → Set up opened the native Claude Code
    authorization page and displayed the application's sign-in card.
 2. The User clicked Authorize in Chrome. The page displayed the new request's
    authentication code.

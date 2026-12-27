@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act } from "react";
 
-import type { AwsSetupStep, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerSetupProgress } from "../../../shared/types";
-import { RUNNING, SETTINGS, mount, unmount } from "./aws-settings-page-harness.test";
+import type { AwsSetupStep, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../../shared/types";
+import { CHECKS, RUNNING, SETTINGS, mount, unmount } from "./aws-settings-page-harness.test";
 
-test("the page is sections: status, program, instance, projects, disk and setup", async () => {
+test("the page is sections: status, program, accounts, instance, projects, disk and setup", async () => {
   const ui = await mount();
   assert.equal(ui.find("aws-worker-state")?.textContent, "Running · billable");
   const titles = [...document.querySelectorAll(".gen-section-title")].map((title) => title.textContent);
-  assert.deepEqual(titles, ["Cloud program", "Instance", "Projects on the instance", "Disk", "Setup"]);
+  assert.deepEqual(titles, ["Cloud program", "Accounts", "Instance", "Projects on the instance", "Disk", "Setup"]);
   assert.equal(document.querySelectorAll(".gen-aws-problem, .gen-aws-feedback").length, 0, "problems are red lines, not boxes");
   await unmount();
 });
@@ -37,10 +37,10 @@ test("Delete asks first and hands back to Settings once AWS confirms", async () 
 });
 
 test("an instance the app removed by itself is said in one line on the page that offers a new one", async () => {
-  const gone = { configured: false, notices: ["Your cloud machine no longer exists in AWS, so it was removed."] } as AwsWorkerStatus;
+  const gone = { configured: false, notices: ["The cloud machine no longer exists in AWS, so it was removed."] } as AwsWorkerStatus;
   const ui = await mount({ status: gone });
-  assert.equal(ui.find("aws-instance-gone-notice")?.textContent, "Your cloud machine no longer exists in AWS, so it was removed.");
-  assert.ok(ui.find("aws-worker-connect"), "the page offers a new instance");
+  assert.equal(ui.find("aws-instance-gone-notice")?.textContent, "The cloud machine no longer exists in AWS, so it was removed.");
+  assert.ok(ui.find("machines-add"), "Machines offers a new machine");
   assert.deepEqual(ui.deleted, [], "nothing is saved for it");
   await unmount();
 
@@ -50,7 +50,7 @@ test("an instance the app removed by itself is said in one line on the page that
 });
 
 test("Delete that finished with something to say shows it, and the old-machine line, on the page that offers a new instance", async () => {
-  const line = "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.";
+  const line = "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.";
   const ui = await mount({ remove: async () => ({ configured: false, message: "Worker terminated with 1 cleanup warning(s).", notices: [line] } as AwsWorkerStatus) });
   await ui.click(ui.find("aws-instance-delete"));
   await ui.click(ui.find("aws-delete-dialog-confirm"));
@@ -62,7 +62,7 @@ test("Delete that finished with something to say shows it, and the old-machine l
 });
 
 test("a running instance's page says when an old cloud machine is still on this computer", async () => {
-  const line = "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.";
+  const line = "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.";
   const ui = await mount({ status: { ...RUNNING, notices: [line] } as AwsWorkerStatus });
   assert.equal(ui.find("aws-instance-notice")?.textContent, line);
   assert.equal(ui.find("aws-worker-state")?.textContent, "Running · billable", "the instance itself is fine");
@@ -73,8 +73,8 @@ test("a running instance's page says when an old cloud machine is still on this 
 });
 
 test("both lines show, each on its own line, when the instance is gone and one of its machines is still here", async () => {
-  const gone = "Your cloud machine no longer exists in AWS, so it was removed.";
-  const unconfirmed = "We couldn't confirm your old cloud machine is gone, so it is still listed on this computer: AWS refused the keys its instance was made with.";
+  const gone = "The cloud machine no longer exists in AWS, so it was removed.";
+  const unconfirmed = "The old cloud machine could not be confirmed gone, so it is still listed on this computer: AWS refused the keys its instance was made with.";
   const ui = await mount({ status: { configured: false, notices: [gone, unconfirmed] } as AwsWorkerStatus, settings: { ...SETTINGS, hasAwsCredentials: false } });
   const lines = [...(ui.find("aws-instance-gone-notice")?.children ?? [])].map((line) => line.textContent);
   assert.deepEqual(lines, [gone, unconfirmed]);
@@ -168,29 +168,22 @@ test("the disk shows what fills it, warns when it is low, and cleans up only aft
   await unmount();
 });
 
-test("setup puts problems first and signs a provider in through its own sign-in", async () => {
-  const ui = await mount();
+test("setup puts problems first; an agent's CLI shows there only until it is installed, its account is in Accounts", async () => {
+  const ui = await mount({ checks: { ...CHECKS, checks: CHECKS.checks.map((check) => check.id === "claude" ? { ...check, status: "fail" as const, fixable: true } : check) } });
   const rows = [...document.querySelectorAll('[data-testid="aws-setup"] .gen-row[data-testid]')].map((row) => row.getAttribute("data-testid"));
-  assert.equal(rows[0], "aws-setup-codex-auth", "the problem comes first");
-  assert.ok(rows.includes("aws-setup-connect") && rows.includes("aws-setup-gh"));
-  assert.match(ui.find("aws-setup-meta")?.textContent ?? "", /1 of \d+ need attention/);
-  assert.match(ui.find("aws-setup-codex-auth")?.querySelector(".gen-row-error")?.textContent ?? "", /Not signed in/);
-  await ui.click(ui.find("aws-setup-codex-auth-fix"));
+  assert.deepEqual(rows, ["aws-setup-claude", "aws-setup-connect", "aws-setup-gh"], "the problem comes first");
+  assert.match(ui.find("aws-setup-meta")?.textContent ?? "", /1 of 3 need attention/);
+  assert.equal(ui.find("machine-account-claude-code"), null, "not before it is installed");
+  assert.match(ui.find("machine-account-codex-cli")?.textContent ?? "", /Not signed in: Codex members cannot run on the instance/);
+  await ui.click(ui.find("aws-setup-claude-fix"));
   assert.equal(ui.bridge.calls.setupCloudRunWorker?.length, 1);
-  assert.deepEqual(ui.bridge.calls.setupCloudRunWorker?.[0], [undefined, { signIn: "codex-cli" }], "Sign in… signs in that provider only");
-  assert.match(ui.find("aws-sign-in-dialog")?.textContent ?? "", /Preparing the sign-in/);
-  await act(async () => { for (const listener of ui.bridge.progress) listener({ stage: "codex-auth", message: "Approve", authUrl: "https://auth.example/device", authCode: "K7QF-2M9D" } as CloudRunWorkerSetupProgress); });
-  await ui.settle();
-  assert.equal(ui.find("aws-sign-in-code")?.textContent, "K7QF-2M9D");
-  await ui.click(ui.find("aws-sign-in-open"));
-  assert.deepEqual(ui.bridge.calls.openExternal, [["https://auth.example/device"]]);
   await unmount();
 });
 
-test("no instance yet: one switch, and connecting needs the pasted result", async () => {
+test("no instance yet: Machines → Add machine → On AWS, and connecting needs the pasted result", async () => {
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, settings: { ...SETTINGS, hasAwsCredentials: false } });
-  assert.equal(ui.find<HTMLInputElement>("aws-instance-switch")?.checked, false);
-  await ui.click(ui.find("aws-instance-switch"));
+  assert.ok(ui.find("machines-remote-empty"), "Remote says there is no machine yet");
+  await ui.openConnect();
   assert.match(ui.find("aws-connect-dialog")?.textContent ?? "", /Connect AWS/);
   assert.equal(ui.find("aws-worker-command")?.textContent, "command-for-us-east-1");
   assert.equal(ui.find<HTMLButtonElement>("aws-worker-connect-start")?.disabled, true);
@@ -201,11 +194,11 @@ test("no instance yet: one switch, and connecting needs the pasted result", asyn
 
 test("connecting without the User's server says so before anything is created", async () => {
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, settings: { ...SETTINGS, hasAwsCredentials: false }, hubUrl: null });
-  await ui.click(ui.find("aws-instance-switch"));
-  assert.match(ui.find("aws-connect-no-server")?.textContent ?? "", /Set up your server first/);
+  await ui.openConnect();
+  assert.match(ui.find("aws-connect-no-server")?.textContent ?? "", /Set up the server first/);
   await unmount();
   const withServer = await mount({ status: { configured: false } as AwsWorkerStatus, settings: { ...SETTINGS, hasAwsCredentials: false } });
-  await withServer.click(withServer.find("aws-instance-switch"));
+  await withServer.openConnect();
   assert.equal(withServer.find("aws-connect-no-server"), null);
   await unmount();
 });
@@ -223,7 +216,7 @@ test("setting up shows every step as it runs, a sign-in in its own row with Skip
     status: { configured: false } as AwsWorkerStatus,
     start: () => new Promise((resolve) => { finish = resolve; })
   });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   await ui.click(ui.find("aws-worker-connect-start"));
   const operationId = (ui.bridge.calls.startAwsWorker?.[0]?.[0] as AwsWorkerStartRequest).operationId;
   const send = async (operation: AwsWorkerOperationSnapshot): Promise<void> => {
@@ -261,7 +254,7 @@ test("setting up shows every step as it runs, a sign-in in its own row with Skip
     { id: "sign-in-codex", state: "skipped", detail: "Codex sign-in skipped." },
     { id: "program", state: "current", detail: "Copying chats to the machine…", startedAt: new Date().toISOString() }
   ]));
-  assert.match(ui.find("aws-setup-step-sign-in-codex")?.textContent ?? "", /Codex sign-in skipped\. Sign in later from Setup/);
+  assert.match(ui.find("aws-setup-step-sign-in-codex")?.textContent ?? "", /Codex sign-in skipped\. Sign in later from Accounts/);
   await ui.click(ui.find("aws-setup-progress-hide"));
   assert.equal(ui.find("aws-setup-progress"), null);
   assert.match(ui.find("aws-setup-progress-line")?.textContent ?? "", /Cloud program: Copying chats to the machine…/);
@@ -277,7 +270,7 @@ test("setting up shows every step as it runs, a sign-in in its own row with Skip
   const done = setupSnapshot(operationId, [
     { id: "instance", state: "done" }, { id: "tools", state: "done" },
     { id: "sign-in-codex", state: "skipped", detail: "Codex sign-in skipped." }, { id: "program", state: "done", detail: "Installed and connected." }
-  ], { phase: "ready", message: "Ready. Codex is not signed in; sign in from Setup on this page when you need it." });
+  ], { phase: "ready", message: "Ready. Codex is not signed in; Accounts on the AWS page signs it in later." });
   await act(async () => { finish({ operation: done, status: RUNNING }); });
   await ui.settle();
   assert.match(ui.find("aws-setup-progress-message")?.textContent ?? "", /Ready\. Codex is not signed in/);
@@ -289,13 +282,13 @@ test("setting up shows every step as it runs, a sign-in in its own row with Skip
 test("a setup that stopped says where and why, and Try again continues the same setup", async () => {
   const failed = (operationId: string): AwsWorkerOperationSnapshot => setupSnapshot(operationId, [
     { id: "instance", state: "done" }, { id: "tools", state: "done" },
-    { id: "program", state: "failed", detail: "Set up your server first (Settings → Your server): cloud machines connect through it." }
-  ], { phase: "error", message: "The cloud program could not be installed: Set up your server first." });
+    { id: "program", state: "failed", detail: "Set up the server first (Settings → Server): cloud machines connect through it." }
+  ], { phase: "error", message: "The cloud program could not be installed: Set up the server first." });
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus,
     start: async (request) => ({ operation: failed(request.operationId), status: RUNNING }) });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   await ui.click(ui.find("aws-worker-connect-start"));
-  assert.match(ui.find("aws-setup-step-program")?.textContent ?? "", /Set up your server first/);
+  assert.match(ui.find("aws-setup-step-program")?.textContent ?? "", /Set up the server first/);
   await ui.click(ui.find("aws-setup-progress-retry"));
   const requests = (ui.bridge.calls.startAwsWorker ?? []).map((call) => call[0] as AwsWorkerStartRequest);
   assert.equal(requests.length, 2);
@@ -305,7 +298,7 @@ test("a setup that stopped says where and why, and Try again continues the same 
 
 test("a setup closed after it stopped shows again when the same setup runs again", async () => {
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, start: () => new Promise(() => undefined) });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   await ui.click(ui.find("aws-worker-connect-start"));
   const operationId = (ui.bridge.calls.startAwsWorker?.[0]?.[0] as AwsWorkerStartRequest).operationId;
   const send = async (operation: AwsWorkerOperationSnapshot): Promise<void> => {
@@ -315,14 +308,14 @@ test("a setup closed after it stopped shows again when the same setup runs again
   await send(setupSnapshot(operationId, [{ id: "instance", state: "failed", detail: "AWS refused." }], { phase: "error", message: "AWS refused." }));
   await ui.click(ui.button("Close"));
   assert.equal(ui.find("aws-setup-progress"), null);
-  await send(setupSnapshot(operationId, [{ id: "instance", state: "current", detail: "Looking for your AWS instance…" }]));
+  await send(setupSnapshot(operationId, [{ id: "instance", state: "current", detail: "Looking for the AWS instance…" }]));
   assert.ok(ui.find("aws-setup-progress"), "the retried setup shows its steps again");
   await unmount();
 });
 
 test("a setup hidden while it ran shows again when it is tried again after it stopped", async () => {
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, start: () => new Promise(() => undefined) });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   await ui.click(ui.find("aws-worker-connect-start"));
   const operationId = (ui.bridge.calls.startAwsWorker?.[0]?.[0] as AwsWorkerStartRequest).operationId;
   const send = async (operation: AwsWorkerOperationSnapshot): Promise<void> => {
@@ -337,16 +330,6 @@ test("a setup hidden while it ran shows again when it is tried again after it st
   // snapshot stamped the same as the failure is a late event and is dropped.
   await send(setupSnapshot(operationId, [{ id: "instance", state: "current", detail: "Looking…" }], { updatedAt: new Date(Date.now() + 1000).toISOString() }));
   assert.ok(ui.find("aws-setup-progress"), "the retried setup shows its steps again");
-  await unmount();
-});
-
-test("Install or Fix in Setup signs in nobody", async () => {
-  const ui = await mount({ checks: { ok: false, message: "1 problem", checks: [
-    { id: "connect", label: "SSH connection", status: "pass" },
-    { id: "gh", label: "GitHub CLI", status: "fail", fixable: true }
-  ] } });
-  await ui.click(ui.find("aws-setup-gh-fix"));
-  assert.deepEqual(ui.bridge.calls.setupCloudRunWorker?.[0], [undefined, { signIn: "none" }]);
   await unmount();
 });
 

@@ -1,6 +1,7 @@
 import type { AgentContextUsage, AgentContextUsageSource } from "../../../../shared/types";
 import { asRecord, stringField } from "../runs/records";
 import type { CliAgentImageInput } from "../types";
+import type { AcpToolActivity } from "./acpTypes";
 
 /** The prompt of one ACP `session/prompt`: the text, then the pictures. */
 export function acpPromptBlocks(prompt: string, images: CliAgentImageInput[] | undefined): Array<Record<string, unknown>> {
@@ -11,6 +12,16 @@ export function acpPromptBlocks(prompt: string, images: CliAgentImageInput[] | u
   }
   if (blocks.length === 0) blocks.push({ type: "text", text: "" });
   return blocks;
+}
+
+/** Joins streamed ACP text after a tool call with at most one blank line (`\n\n`),
+ *  avoiding `\n\n\n\n` when the CLI already begins the next chunk with newlines. */
+export function acpTextChunk(existing: string, text: string, breakBeforeText: boolean): { piece: string; breakBeforeText: boolean } {
+  if (!breakBeforeText || !existing.trim()) return { piece: text, breakBeforeText: false };
+  if (!text.trim()) return { piece: "", breakBeforeText: true };
+  const tail = existing.slice(-4).replace(/\r\n/g, "\n");
+  const sep = "\n".repeat(tail.endsWith("\n\n") ? 0 : tail.endsWith("\n") ? 1 : 2);
+  return { piece: `${sep}${text.replace(/^(?:\r?\n)+/, "")}`, breakBeforeText: false };
 }
 
 /** The id of the CLI's first offered choice of these kinds. */
@@ -40,6 +51,14 @@ export function acpErrorText(error: Record<string, unknown>): string | undefined
   const detail = (typeof data === "string" ? data : stringField(asRecord(data) ?? {}, "message"))?.trim();
   if (!detail || message?.includes(detail)) return message || undefined;
   return message ? `${message}: ${detail}` : detail;
+}
+
+/** Maps ACP tool call status values to live activity statuses. */
+export function acpActivityStatus(status: string | undefined): AcpToolActivity["status"] {
+  if (status === "completed") return "completed";
+  if (status === "failed") return "failed";
+  if (status === "pending" || status === "in_progress") return "started";
+  return undefined;
 }
 
 /** The context a session holds, from the count and window the CLI gave. */

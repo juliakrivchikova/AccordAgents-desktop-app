@@ -3,10 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { chatImportOps } from "../main/services/chatServerOps";
 import { createDeviceIdentity } from "../main/services/deviceIdentity";
 import { signHubRequest } from "../main/services/hubAuth";
 import { hubTurnRunId, type HubChatPage, type HubFeedResponse, type HubOp, type HubOpsResponse, type HubTurn } from "../shared/hubOps";
-import type { ChatMessage } from "../shared/types";
+import { crossChatOfMessage } from "../shared/crossChat";
+import { taskCardNoticeOf } from "../shared/taskCards";
+import type { ChatMessage, Conversation } from "../shared/types";
 import { createChat, hub, id, type Identity, members, reply, userMessage } from "./hubOps/test/hubOpsFixtures";
 
 test("a write is accepted once, with its place; the same id again is a duplicate with the same place", async (t) => {
@@ -319,6 +322,44 @@ test("Send now is a command of its own (turn.sendNow): its executor hears it in 
   assert.ok((stop.body.results[0] as { turn?: HubTurn }).turn?.stopRequestedAt);
 });
 
+test("her edit of a queued message from her phone (turn.edit) reaches the member's device as a turn.stop that is no Stop; that device's answer and saved text go on her message", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  await h.write(h.phone, { opId: id("op"), kind: "message.create", conversationId: chat, message: userMessage("u1", "@box go", ["p-box"]) });
+  const run = hubTurnRunId("u1", "p-box");
+  const edit = (action: "hold" | "save" | "cancel" | "refused" | "saved", extra: Partial<Extract<HubOp, { kind: "turn.edit" }>> = {}) =>
+    ({ opId: id("op"), kind: "turn.edit" as const, conversationId: chat, runId: run, messageId: "u1", participantId: "p-box", editId: "e1", action, ...extra });
+  assert.equal((await h.write(h.phone, edit("hold"))).body.results[0].status, "rejected", "not taken by its device yet: nothing holds it");
+  await h.write(h.machine, { opId: id("op"), kind: "turn.claim", conversationId: chat, runId: run, messageId: "u1", participantId: "p-box" });
+  assert.equal((await h.write(h.machine, edit("hold"))).body.results[0].status, "rejected", "a machine never edits her words");
+  const before = (await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0")).body.entries.length;
+  await h.write(h.phone, edit("hold"));
+  await h.write(h.phone, edit("save", { content: "@box go now" }));
+  const fed = (await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0")).body.entries.slice(before).map((entry) => (entry.effect as { kind: string; turn: HubTurn }));
+  assert.deepEqual(fed.map((effect) => [effect.kind, effect.turn.editRequest?.action, effect.turn.editRequest?.content, effect.turn.stopRequestedAt]),
+    [["turn.stop", "hold", undefined, undefined], ["turn.stop", "save", "@box go now", undefined]], "read by an older program as nothing");
+  assert.equal((await h.write(h.phone, edit("saved", { content: "@box no" }))).body.results[0].status, "rejected", "only the device that took it answers");
+  await h.write(h.machine, edit("saved", { content: "@box go now" }));
+  let message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;
+  assert.equal(message.content, "@box go now", "her server writes the text the phone wrote, for the device that saved it");
+  assert.ok(message.metadata?.editedAt);
+  assert.deepEqual(message.metadata?.queueEdit, { editId: "e1", states: { "p-box": "saved" } });
+  await h.write(h.machine, edit("refused", { editId: "e2", reason: "This message was already taken." }));
+  message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;
+  assert.deepEqual([message.content, message.metadata?.queueEdit], ["@box go now", { editId: "e2", states: { "p-box": "refused" }, reason: "This message was already taken." }]);
+  for (const [content, nativeCommand] of [["@box /goal make it red", { name: "goal", objective: "make it red" }], ["@box make it red", undefined]] as const) {
+    await h.write(h.machine, edit("saved", { content }));
+    message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;
+    assert.deepEqual([message.content, message.metadata?.nativeCommand], [content, nativeCommand], "the goal the saved text asks for goes with it");
+  }
+  await h.write(h.machine, edit("refused", { editId: "e2", reason: "This message was already taken." }));
+  // Only her server writes the answers: a device's copy keeps them as they are.
+  await h.write(h.phone, { opId: id("op"), kind: "message.update", conversationId: chat, message: { ...message, metadata: { ...message.metadata, queueEdit: { editId: "forged", states: {} } } } });
+  message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;
+  assert.equal(message.metadata?.queueEdit?.editId, "e2");
+});
+
 test("the feed gives every device the same order, waits for news, and says when it was forgotten", async (t) => {
   const h = await hub(t);
   const chat = id("chat");
@@ -532,6 +573,36 @@ test("in a chat with a main session no device starts a turn for a request inferr
     const real = await h.write(h.owner, turn(chat, "turn.request", "asked-1"));
     assert.equal(real.body.results[0].status, "accepted", "a request made with the app tool runs");
   }
+});
+
+test("a message from another chat moves to another server with its chat, and a device still cannot write one", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  const note = (messageId: string): ChatMessage => ({ id: messageId, role: "system", content: "@main wrote", createdAt: "2026-12-23T10:00:00.000Z", status: "done",
+    metadata: { serverWriter: "server", serverSeq: 4, crossChat: { participantId: "p-desk", by: "@main", fromParticipantId: "p-x", fromChatId: "chat-x", text: "Hi", chain: 1 } } });
+  const conversation = { id: chat, title: "Moved", kind: "chat", createdAt: note("n").createdAt, updatedAt: note("n").createdAt, messages: [note("n")], metadata: { participants: members } } as unknown as Conversation;
+  for (const op of chatImportOps(conversation)) assert.equal((await h.write(h.owner, op)).body.results[0].status, "accepted");
+  await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: chat, message: note("forged") });
+  const { messages } = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body;
+  assert.deepEqual(messages.map((message) => [message.id, crossChatOfMessage(message)?.text]), [["n", "Hi"], ["forged", undefined]]);
+});
+
+test("an answer to a card that its member had not taken goes with its chat to another server and starts the member there, once", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  const at = "2026-12-26T10:00:00.000Z";
+  const notice = (messageId: string): ChatMessage => ({ id: messageId, role: "system", content: "Postgres", createdAt: at, status: "done",
+    metadata: { serverWriter: "server", serverSeq: 4, taskNotice: { kind: "answer", taskId: "t", project: "p", taskTitle: "T", column: "Blocked", participantId: "p-desk", cardId: "c", cardKind: "question",
+      answered: { question: "Which?", answer: "Postgres", askedAt: at, by: "User" }, waiting: [] } } });
+  const taken: ChatMessage = { id: "went-on", role: "participant", participantId: "p-desk", content: "Went on.", createdAt: at, status: "done", metadata: { runId: "run-1", sourceMessageId: "taken" } };
+  const conversation = { id: chat, title: "Moved", kind: "chat", createdAt: at, updatedAt: at, messages: [notice("taken"), taken, notice("waits")], metadata: { participants: members } } as unknown as Conversation;
+  for (const op of chatImportOps(conversation)) assert.equal((await h.write(h.owner, op)).body.results[0].status, "accepted");
+  assert.ok("refused" in await h.ops.writeServerNotice(chat, notice("taken"), "p-desk"), "its member went on with it there");
+  assert.ok("seq" in await h.ops.writeServerNotice(chat, notice("waits"), "p-desk"));
+  assert.ok("refused" in await h.ops.writeServerNotice(chat, notice("waits"), "p-desk"), "told once here");
+  const { messages } = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body;
+  assert.deepEqual(messages.map((message) => [message.id, Boolean(taskCardNoticeOf(message))]), [["taken", true], ["went-on", false], ["waits", true]]);
+  assert.deepEqual((await h.storage.hubOps().turnsFor(chat, ["taken", "waits"])).map((turn) => [turn.messageId, turn.state]), [["waits", "requested"]]);
 });
 
 test("the computer moves its chats to the server once: its order wins, and messages only the server had keep their place", async (t) => {

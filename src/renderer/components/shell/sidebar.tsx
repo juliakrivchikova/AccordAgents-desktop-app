@@ -1,42 +1,36 @@
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
-import { ArrowSquareInIcon, CaretRightIcon, GearSixIcon, MagnifyingGlassIcon, NotePencilIcon } from "@phosphor-icons/react";
+import { memo, type ReactNode, useMemo, useState } from "react";
+import { ArrowSquareInIcon, GearSixIcon, MagnifyingGlassIcon, NotePencilIcon } from "@phosphor-icons/react";
 
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { HistoryLoadingState } from "@/renderer/components/loading-states";
 import { EmptyState, IconButton } from "@/renderer/components/primitives";
 import { cn } from "@/lib/utils";
-import { SidebarToggleButton } from "./sidebar-toggle-button";
+import { TitleRowControls } from "./title-row-controls";
 import { DeleteConfirmationDialog } from "../settings/delete-confirmation-dialog";
 import type { ConversationSummary } from "../../../shared/types";
 import { SidebarSessionRow } from "./sidebar-session-row";
 import { SidebarProjectRow, type SidebarProjectActions } from "./sidebar-project-row";
-import { CARET, ROW } from "./sidebar-row-classes";
+import { ROW } from "./sidebar-row-classes";
 import {
   SidebarSessionContextMenu,
+  type SidebarChatFork,
   type SidebarContextTarget,
   type SidebarRowSection
 } from "./sidebar-session-context-menu";
 import { openCliImport } from "../cli-import/cli-import-store";
 import { SidebarTasksItem } from "../tasks/sidebar-tasks-item";
 import { SidebarNavItem } from "./sidebar-nav-item";
+import { MachinesMark } from "./machines-mark";
 import { updateSidebarSections, useSidebarSections, withKeyToggled } from "./sidebar-sections";
 import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-search-shortcut";
-import { formatCompactRelativeTime } from "../../app/compact-relative-time";
+import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { chatActivityIso } from "../../../shared/chatLastMessage";
 import { isMacPlatform } from "../../lib/platform";
+import { useMinuteNow } from "../../lib/use-minute-now";
 
 const INITIAL_PROJECT_SESSION_LIMIT = 5;
 const NO_SESSIONS: ConversationSummary[] = [];
-const RELATIVE_TIME_TICK_MS = 60_000;
-
-function useMinuteNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), RELATIVE_TIME_TICK_MS);
-    return () => window.clearInterval(id);
-  }, []);
-  return now;
-}
 
 export interface ProjectSessionGroup {
   key: string;
@@ -63,7 +57,8 @@ export interface SidebarProps {
   backgroundWorkIds?: ReadonlySet<string>;
   macShortcuts?: boolean;
   onOpenSearch: () => void;
-  onOpenSettings: () => void;
+  /** Settings, or one of its sections (the machines' mark opens Machines). */
+  onOpenSettings: (section?: "machines") => void;
   onSelect: (id: string) => void;
   onNewSession: () => void;
   onNewProjectSession: (repoPath?: string) => void;
@@ -73,6 +68,8 @@ export interface SidebarProps {
   onUnarchive?: (id: string) => void;
   onDelete?: (id: string) => Promise<void>;
   onSetPinned?: (id: string, pinned: boolean) => void;
+  /** Fork in a chat's menu (stable: the sidebar is not drawn again for it). */
+  chatFork?: SidebarChatFork;
   onToggleSidebar?: () => void;
   // Small window-level controls (the theme) shown next to Settings.
   footerActions?: ReactNode;
@@ -100,6 +97,7 @@ export const Sidebar = memo(function Sidebar({
   onUnarchive,
   onDelete,
   onSetPinned,
+  chatFork,
   onToggleSidebar,
   footerActions
 }: SidebarProps): JSX.Element {
@@ -167,7 +165,7 @@ export const Sidebar = memo(function Sidebar({
       <div data-shell="sidebar-brand" data-titlebar className="app-titlebar-row sidebar-brand-row">
         {/* No name by the lights: the toggle sits where the collapsed
             sidebar keeps it, so it never moves (the User, 2026-11-22). */}
-        {onToggleSidebar && <SidebarToggleButton expanded onToggle={onToggleSidebar} />}
+        {onToggleSidebar && <TitleRowControls sidebarExpanded onToggleSidebar={onToggleSidebar} />}
       </div>
 
       <div className="px-2 pt-1">
@@ -210,6 +208,7 @@ export const Sidebar = memo(function Sidebar({
           onArchive={onArchive}
           onUnarchive={onUnarchive}
           onRequestDelete={setDeleteTarget}
+          chatFork={chatFork}
         >
           {pinnedSessions.length > 0 && (
             <SidebarSection label="Pinned" testId="pinned-group" open={!pinnedCollapsed} onOpenChange={(open) => updateSidebarSections(() => ({ pinnedCollapsed: !open }))}>
@@ -247,9 +246,7 @@ export const Sidebar = memo(function Sidebar({
               const visibleSessions = expanded ? group.sessions : group.sessions.slice(0, INITIAL_PROJECT_SESSION_LIMIT);
               const extraCount = group.sessions.length - INITIAL_PROJECT_SESSION_LIMIT;
               return (
-                // The project's row and its chats' rows keep the same 1px gap
-                // between them, so two highlighted rows never touch.
-                <section key={group.key} className="flex min-w-0 flex-col gap-px" data-testid="project-group" data-project-key={group.key}>
+                <section key={group.key} className="min-w-0" data-testid="project-group" data-project-key={group.key}>
                   <SidebarProjectRow
                     label={group.label}
                     repoPath={group.isNoProject ? undefined : group.repoPath}
@@ -259,22 +256,26 @@ export const Sidebar = memo(function Sidebar({
                     onNewChat={() => onNewProjectSession(group.repoPath)}
                     actions={projectActions}
                   />
-                  {!collapsed && (
-                    <div className={GROUP_BODY}>
-                      {visibleSessions.map((summary) => renderSessionRow(summary, "project"))}
-                      {extraCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => toggleAllSessions(group.key)}
-                          aria-expanded={expanded}
-                          data-testid={expanded ? "project-show-less" : "project-show-more"}
-                          className={cn(ROW, "pl-7 text-ui-12 text-ui-text-3 hover:text-ui-text-2")}
-                        >
-                          {expanded ? "Show less" : `Show ${extraCount} more`}
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  {/* The project's row and its chats' rows keep the same 1px gap
+                      between them, so two highlighted rows never touch. */}
+                  <Fold open={!collapsed} className={cn(GROUP_BODY, "pt-px")}>
+                    {() => (
+                      <>
+                        {visibleSessions.map((summary) => renderSessionRow(summary, "project"))}
+                        {extraCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleAllSessions(group.key)}
+                            aria-expanded={expanded}
+                            data-testid={expanded ? "project-show-less" : "project-show-more"}
+                            className={cn(ROW, "pl-7 text-ui-12 text-ui-text-3 hover:text-ui-text-2")}
+                          >
+                            {expanded ? "Show less" : `Show ${extraCount} more`}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </Fold>
                 </section>
               );
             })
@@ -284,10 +285,10 @@ export const Sidebar = memo(function Sidebar({
             <section className="mt-1 min-w-0" data-testid="archived-group">
               <button type="button" onClick={() => updateSidebarSections((sections) => ({ archivedCollapsed: !sections.archivedCollapsed }))} aria-expanded={!archivedCollapsed} data-testid="archived-toggle" className={SECTION_TOGGLE}>
                 <span className="min-w-0 flex-1 truncate">Archived</span>
-                <CaretRightIcon className={cn(CARET, !archivedCollapsed && "rotate-90")} aria-hidden />
+                <FoldCaret />
                 <span className="tabular-nums text-ui-11 font-normal">{archivedSessions.length}</span>
               </button>
-              {!archivedCollapsed && <div className={GROUP_BODY}>{archivedSessions.map((summary) => renderSessionRow(summary, "archived"))}</div>}
+              <Fold open={!archivedCollapsed} motion="fade" className={GROUP_BODY}>{() => archivedSessions.map((summary) => renderSessionRow(summary, "archived"))}</Fold>
             </section>
           )}
         </SidebarSessionContextMenu>
@@ -295,8 +296,9 @@ export const Sidebar = memo(function Sidebar({
 
       <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-ui-border-subtle px-2">
         <div className="min-w-0 flex-1">
-          <SidebarNavItem icon={GearSixIcon} label="Settings" onClick={onOpenSettings} testId="sidebar-settings" />
+          <SidebarNavItem icon={GearSixIcon} label="Settings" onClick={() => onOpenSettings()} testId="sidebar-settings" />
         </div>
+        <MachinesMark onOpen={() => onOpenSettings("machines")} />
         {footerActions}
       </div>
 
@@ -330,8 +332,7 @@ Sidebar.displayName = "Sidebar";
 const SECTION_LABEL = "flex h-6 min-w-0 items-center gap-1 px-2 pt-1 text-left text-ui-12 font-medium text-ui-text-3";
 /** A section heading that folds its group: the whole row is the target. */
 const SECTION_TOGGLE = cn(SECTION_LABEL, "w-full rounded-ui-8 hover:text-ui-text-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus-ring");
-/** A group opening: its rows fade and slide in; closing is immediate. */
-const GROUP_BODY = "flex min-w-0 flex-col gap-px animate-in fade-in-0 slide-in-from-top-1 duration-180 ease-ui-out";
+const GROUP_BODY = "flex min-w-0 flex-col gap-px";
 
 /** A top-level list of chats (Pinned, Recents): a heading that folds it. */
 function SidebarSection({
@@ -351,9 +352,9 @@ function SidebarSection({
     <section className="min-w-0 pb-1" data-testid={testId}>
       <button type="button" onClick={() => onOpenChange(!open)} aria-expanded={open} data-testid={`${testId}-toggle`} className={SECTION_TOGGLE}>
         <span className="min-w-0 truncate">{label}</span>
-        <CaretRightIcon className={cn(CARET, open && "rotate-90")} aria-hidden />
+        <FoldCaret />
       </button>
-      {open && <div className={GROUP_BODY}>{children}</div>}
+      <Fold open={open} className={GROUP_BODY}>{children}</Fold>
     </section>
   );
 }

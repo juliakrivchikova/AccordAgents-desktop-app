@@ -24,17 +24,6 @@ export interface RemoteRunWorkerTarget {
   profileHome?: string;
 }
 
-export interface RemoteWorkerStopLease {
-  leaseId: string;
-  expiresAt: string;
-}
-
-export interface RemoteWorkerStopAuthorization {
-  allowed: boolean;
-  reason?: string;
-  lease?: RemoteWorkerStopLease;
-}
-
 /** Local shell furniture stays local: a worker gets the User's own variables,
  *  not this Mac's paths, sockets, terminal or package-manager state. */
 const REMOTE_ENV_DENYLIST_EXACT = new Set([

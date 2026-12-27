@@ -3,6 +3,7 @@ import path from "node:path";
 import { runCommand } from "../command";
 import { DatabaseFileGuard } from "../databaseFileGuard";
 import { migrateArtifactRevisions } from "../artifactRevisions";
+import { oneStatementPerLine } from "../sqliteStatements";
 import { SQLITE_BUSY_TIMEOUT_MS, SQLITE_COMMAND_TIMEOUT_MS } from "./sqlText";
 import type { ArtifactStoreDependencies } from "./dependencies";
 
@@ -85,7 +86,9 @@ export class ArtifactDatabase {
       ["audience_policy_json", "alter table artifacts add column audience_policy_json text not null default '{}';"],
       ["draft_roster_revision", "alter table artifacts add column draft_roster_revision integer not null default 0;"],
       ["archived_at", "alter table artifacts add column archived_at text;"],
-      ["origin_message_id", "alter table artifacts add column origin_message_id text;"]
+      ["origin_message_id", "alter table artifacts add column origin_message_id text;"],
+      ["rationale", "alter table artifacts add column rationale text;"],
+      ["subject", "alter table artifacts add column subject text;"]
     ] as const;
     for (const [name, sql] of additions) {
       await this.ensureArtifactColumn(name, sql);
@@ -208,7 +211,7 @@ export class ArtifactDatabase {
     // In a multi-statement transaction that can reach COMMIT after an outbox
     // insert failed, making an apparently rejected mutation partially durable.
     // Bail closes the connection with the transaction still open, so SQLite
-    // rolls the whole transaction back.
+    // rolls the whole transaction back (see also oneStatementPerLine).
     return ["-bail", "-cmd", `.timeout ${SQLITE_BUSY_TIMEOUT_MS}`, ...args];
   }
 }
@@ -220,5 +223,5 @@ export class ArtifactDatabase {
  *  every read answered "not found" (a large input failed with EPIPE). A dot
  *  command such as `.timeout` given as `-cmd` is not affected. */
 export function withSessionPragmas(sql: string): string {
-  return `pragma synchronous = FULL;\n${sql}`;
+  return `pragma synchronous = FULL;\n${oneStatementPerLine(sql)}`;
 }

@@ -10,7 +10,7 @@ import { CODEX_APP_MCP_TOOL_TIMEOUT_SEC, CODEX_APP_SERVER_MCP_TOKEN_ENV } from "
 import { errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import { agentModeForRun, permissionsForRun } from "../runs/runEnvironment";
-import type { CliAgentImageInput, CliAgentRunOptions } from "../types";
+import type { CliAgentImageInput, CliAgentRunOptions, MemberRunArgs } from "../types";
 
 const CODEX_AUTO_APPROVALS_REVIEWER = "auto_review";
 
@@ -34,12 +34,8 @@ export function codexModelReasoningEfforts(record: Record<string, unknown> | und
   return options;
 }
 
-export function codexAppServerThreadStartParams(
-  participant: ParticipantConfig,
-  repoPath: string | undefined,
-  kind: ConversationKind,
-  options: CliAgentRunOptions
-): Record<string, unknown> {
+/** What a thread runs with, as the member's settings say: the same for a new thread and a resumed one. */
+function codexAppServerThreadSettings(...[participant, repoPath, kind, options]: MemberRunArgs): Record<string, unknown> {
   const { mode, permissions } = codexRunAccess(kind, options);
   return {
     model: participant.model ?? null,
@@ -48,43 +44,30 @@ export function codexAppServerThreadStartParams(
     approvalsReviewer: codexAppServerApprovalsReviewer(mode, permissions),
     sandbox: codexAppServerSandbox(mode, permissions),
     config: codexAppServerConfig(participant, permissions, options),
-    developerInstructions: options.role?.instructions ?? null,
+    developerInstructions: options.role?.instructions ?? null
+  };
+}
+
+export function codexAppServerThreadStartParams(...[participant, repoPath, kind, options]: MemberRunArgs): Record<string, unknown> {
+  return {
+    ...codexAppServerThreadSettings(participant, repoPath, kind, options),
     ephemeral: !options.persistSession,
     experimentalRawEvents: false,
     persistExtendedHistory: false
   };
 }
 
-export function codexAppServerThreadResumeParams(
-  sessionId: string,
-  participant: ParticipantConfig,
-  repoPath: string | undefined,
-  kind: ConversationKind,
-  options: CliAgentRunOptions
-): Record<string, unknown> {
-  const { mode, permissions } = codexRunAccess(kind, options);
+export function codexAppServerThreadResumeParams(sessionId: string, ...[participant, repoPath, kind, options]: MemberRunArgs): Record<string, unknown> {
   return {
     threadId: sessionId,
-    model: participant.model ?? null,
-    cwd: repoPath ?? null,
-    approvalPolicy: codexAppServerApprovalPolicy(mode, permissions),
-    approvalsReviewer: codexAppServerApprovalsReviewer(mode, permissions),
-    sandbox: codexAppServerSandbox(mode, permissions),
-    config: codexAppServerConfig(participant, permissions, options),
-    developerInstructions: options.role?.instructions ?? null,
+    ...codexAppServerThreadSettings(participant, repoPath, kind, options),
     excludeTurns: true,
     persistExtendedHistory: false
   };
 }
 
 /** thread/fork: the copy gets this member's own settings, as a resume does. */
-export function codexAppServerThreadForkParams(
-  sourceThreadId: string,
-  participant: ParticipantConfig,
-  repoPath: string | undefined,
-  kind: ConversationKind,
-  options: CliAgentRunOptions
-): Record<string, unknown> {
+export function codexAppServerThreadForkParams(sourceThreadId: string, ...[participant, repoPath, kind, options]: MemberRunArgs): Record<string, unknown> {
   return {
     ...codexAppServerThreadResumeParams(sourceThreadId, participant, repoPath, kind, options),
     ephemeral: !options.persistSession
@@ -235,15 +218,6 @@ export function codexPrompt(
   ]
     .filter(Boolean)
     .join("\n\n");
-}
-
-function insertCodexOptionBeforePrompt(args: string[], resuming: boolean, ...items: string[]): void {
-  const promptIndex = resuming ? Math.max(args.length - 2, 2) : Math.max(args.length - 1, 1);
-  args.splice(promptIndex, 0, ...items);
-}
-
-function tomlString(value: string): string {
-  return JSON.stringify(value);
 }
 
 export function isCodexDeveloperInstructionsUnsupported(error: unknown): boolean {

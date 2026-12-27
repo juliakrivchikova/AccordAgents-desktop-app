@@ -27,6 +27,7 @@ import {
   type ReviseArtifactRequest,
   type SaveArtifactDraftRequest,
   type SetArtifactArchivedRequest,
+  type SetArtifactRationaleRequest,
   type SignArtifactRequest,
   type SubmitArtifactDraftRequest,
   type UpdateArtifactAccessRequest,
@@ -196,6 +197,7 @@ export class HubArtifacts {
       case "artifact.draft.withdraw": return this.rules.withdrawDraft(actor, request as unknown as WithdrawArtifactDraftRequest);
       case "artifact.roster": return this.rules.updateDraftRoster(actor, request as unknown as UpdateArtifactDraftRosterRequest);
       case "artifact.publish": return this.rules.publish(actor, request as unknown as PublishArtifactRequest);
+      case "artifact.rationale": return this.rules.setRationale(actor, request as unknown as SetArtifactRationaleRequest);
     }
   }
 

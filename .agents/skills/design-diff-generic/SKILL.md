@@ -18,12 +18,12 @@ If the engine looks absent (you see only this SKILL.md, no `scripts/design-diff.
 you are in a checkout that lacks it — `cd` to one that has it. Don't report
 "engine not installed."
 
-## What it compares (read this)
+## What it compares
 
-The COMPUTED STYLE of ONE representative element per mapped type — a chip, a row, the
-submit button. It does NOT compare text, values, or the NUMBER of repeated items
-(rows / chips / pills). Different data, a 1-row vs 3-row table, 2 chips vs 12,
-different copy — all expected and ignored.
+The computed style of one representative element per mapped type (a chip, a row, the
+submit button). It does not compare text, values, or the number of repeated items
+(rows, chips, pills): different data, a 1-row vs 3-row table, 2 chips vs 12, or
+different copy are all expected and ignored.
 
 ## Usage (deterministic mode — preferred)
 
@@ -57,7 +57,7 @@ Use `scripts/design-diff.map.json` as the worked example. Each component:
 }
 ```
 
-Pick ONE representative element per type. Selectors differ between the two systems —
+Pick one representative element per type. Selectors differ between the two systems —
 map by role/structure, not by shared class names. `props` accept friendly names
 (`borderRadius`, `padding`, `gap`, `margin`) that expand to longhands. Mark composed
 components (e.g. a styled button) `"composed": true`.
@@ -67,8 +67,8 @@ components (e.g. a styled button) `"composed": true`.
 When there's no renderable design file or live URL — just a design screenshot and an
 implementation screenshot — compare by eye:
 
-- IGNORE content, data values, and the quantity of repeated items.
-- COMPARE styling (radius, spacing, weight, color, alignment), structure, hierarchy,
+- Ignore content, data values, and the quantity of repeated items.
+- Compare styling (radius, spacing, weight, color, alignment), structure, hierarchy,
   and the presence/absence of *kinds* of UI affordances (e.g. brand icons missing).
 - Report missing, extra or differently styled elements. Apply the scope rules below if implementation is requested.
 

@@ -1,7 +1,8 @@
 import { CloudProviderAuth } from "../cloud-provider-auth";
 import { ChatMessageRefusal } from "./chat-message-refusal";
 import { WarningIcon, FileTextIcon, ListChecksIcon } from "@phosphor-icons/react";
-import { machineStopPendingText, machineWaitingText } from "../../../shared/machineWaitingText";
+import { machineStopPendingText } from "../../../shared/machineWaitingText";
+import { splitPickedElements, type PickedElement } from "../../../shared/pickedElements";
 import type { ChatParticipantRequestBatch } from "../../../shared/types";
 import { participantRequestStatusLabel, providerLabel } from "./chat-conversation-data";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
@@ -18,6 +19,7 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
   toggleReaction: (emoji: string) => void;
 }): JSX.Element {
   const { message } = props;
+  const pickedElements = message.role === "user" ? splitPickedElements(message.content).elements : NO_ELEMENTS;
   const { accordLaunch, isStreaming, participantRequests, skillMentions, repoFileMentions, imageAttachments, fileAttachments, stopPending, reactionEntries, delivery } = d;
   return (
         <>
@@ -32,11 +34,6 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
               <span>{machineStopPendingText(stopPending.machineName)}</span>
             </div>
           )}
-          {isStreaming && message.metadata?.machinePending && !stopPending && (
-            <div className="chat-queued-badge">
-              <span>{machineWaitingText(message.metadata.machinePending.machineName, message.metadata.machinePending.reason)}</span>
-            </div>
-          )}
           {repoFileMentions.length > 0 && (
             <div className="repo-file-reference-footer">
               <FileTextIcon size={14} />
@@ -49,8 +46,8 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
               <span>Skills: {skillMentions.map((mention) => `${mention.displayName} (${mention.variants.map((variant) => providerLabel(variant.providerKind)).join(", ")})`).join(", ")}</span>
             </div>
           )}
-          {imageAttachments.length > 0 && (
-            <ChatImageAttachmentStrip conversationId={props.conversationId} attachments={imageAttachments} />
+          {imageAttachments.length + pickedElements.length > 0 && (
+            <ChatImageAttachmentStrip conversationId={props.conversationId} attachments={imageAttachments} elements={pickedElements} />
           )}
           {fileAttachments.length > 0 && (
             <ChatFileAttachmentStrip conversationId={props.conversationId} attachments={fileAttachments} />
@@ -67,6 +64,8 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
         </>
   );
 }
+
+const NO_ELEMENTS: PickedElement[] = [];
 
 export function participantRequestNoteClass(request: ChatParticipantRequestBatch): string {
   return `is-${request.status.replace(/_/g, "-")}`;

@@ -13,6 +13,8 @@ export class ScriptApiError extends Error {
 export interface ScriptChatParticipant {
   id: string;
   handle: string;
+  /** The machine it runs on; absent on the User's computer. */
+  homeMachineId?: string;
   /** False when the member runs on another host than this one. */
   runsHere?: boolean;
 }
@@ -31,6 +33,8 @@ export interface ScriptChatGateway {
     conversationId: string;
     scriptId: string;
     scriptName: string;
+    /** The member that created the task. */
+    owner: { conversationId: string; participantId: string };
     content: string;
     participantIds: string[];
     /** The request its creator's replies to this message follow up. */
@@ -72,6 +76,8 @@ export interface ScriptServiceOptions {
    *  machine runtime on a machine. */
   node: { command: string; env: Record<string, string> };
   bash?: string;
+  /** The system this host runs on (this process's own when absent). */
+  platform?: NodeJS.Platform;
   now?: () => number;
   tickMs?: number;
   bootAt?: () => number;
@@ -80,9 +86,6 @@ export interface ScriptServiceOptions {
   /** Host-wide admission (a cloud machine): refuses new work while the
    *  instance is committed to stopping. */
   admit?: (what: string) => Promise<MachineHostAdmission> | MachineHostAdmission;
-  /** A machine can start only its own members; a script there may mention
-   *  only members that run on that machine. */
-  localMembersOnly?: boolean;
   debugLog?: (event: string, payload: Record<string, unknown>) => void;
   onChanged?: () => void;
 }

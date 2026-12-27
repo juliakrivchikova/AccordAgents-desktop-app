@@ -1,10 +1,11 @@
 import { memo, useMemo, useState } from "react";
-import { CaretRightIcon, PulseIcon, BrainIcon, FileTextIcon, GlobeIcon, PencilSimpleIcon, TerminalIcon, WrenchIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, PulseIcon, BrainIcon, FileTextIcon, GlobeIcon, PencilSimpleIcon, TerminalIcon, WarningIcon, WrenchIcon } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
+import { Fold } from "@/components/ui/fold";
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
 import { isReplyCardEvent } from "../../../shared/replyCards";
-import { sessionsActivityRow, stepRunLabel, type SessionsActivityKind } from "../../../shared/sessionsActivity";
+import { isEmptyThought, sessionsActivityRow, stepRunLabel, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatReplyCard } from "./chat-reply-cards";
 
@@ -23,7 +24,8 @@ export const SESSIONS_ACTIVITY_ICONS: Record<SessionsActivityKind, PhosphorIcon>
   read: FileTextIcon,
   edit: PencilSimpleIcon,
   tool: WrenchIcon,
-  status: PulseIcon
+  status: PulseIcon,
+  warning: WarningIcon
 };
 
 /** How many of a running reply's newest steps are drawn; the earlier ones
@@ -36,6 +38,7 @@ export const ChatSessionsActivityRow = memo(function ChatSessionsActivityRow(pro
 }): JSX.Element {
   const row = sessionsActivityRow(props.event);
   const Icon = SESSIONS_ACTIVITY_ICONS[row.kind];
+  if (props.event.detail && THOUGHT_LABEL.test(row.text)) return <ChatThoughtRow text={row.text} thought={props.event.detail} />;
   return (
     <div
       className={`chat-sessions-activity-row is-${row.kind}${props.current ? " is-current" : ""}`}
@@ -48,6 +51,22 @@ export const ChatSessionsActivityRow = memo(function ChatSessionsActivityRow(pro
     </div>
   );
 }, (before, after) => before.current === after.current && sameActivityRow(before.event, after.event));
+
+/** A thought its CLI folds, "Thought for 6s ›", which opens to what it
+ *  thought (the User, 2026-12-18: docs/design/member-status/mockup.png). */
+function ChatThoughtRow(props: { text: string; thought: string }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="chat-sessions-activity-row chat-sessions-step-fold is-thinking" data-testid="chat-thought-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <BrainIcon className="chat-sessions-activity-icon" size={14} aria-hidden />
+        <span className="chat-sessions-activity-text">{props.text}</span>
+        <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
+      </button>
+      <Fold open={open} motion="fade" className="chat-thought-text">{props.thought}</Fold>
+    </>
+  );
+}
 
 /** A row is drawn again only when what it shows changed (a streamed update
  *  hands it a new object for the same step). */
@@ -114,14 +133,12 @@ export function newestActivityBlocks<T extends { kind: string; event?: ChatAgent
 }
 
 /** Steps Claude Code folds: one line, the step it is at while `live`, then
- *  how many of each they were; pressed, their rows under it. */
+ *  how many of each they were; pressed, their rows under it (an empty thought only where the line says its time). */
 function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]; live?: boolean }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const newest = props.events[props.events.length - 1]!;
   const text = props.live ? sessionsActivityRow(newest).text : claudeStepSummary(props.events);
-  if (!text) {
-    return null;
-  }
+  if (!text) return null;
   return (
     <>
       <button
@@ -134,17 +151,19 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
         <span className="chat-sessions-activity-text">{text}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
-      {open && <div className="chat-sessions-step-fold-rows">{props.events.map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</div>}
+      <Fold open={open} motion="fade" className="chat-sessions-step-fold-rows">{() => props.events.filter((event) => props.live || !isEmptyThought(event)).map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</Fold>
     </>
   );
 }
 
-/** A finished turn's block of steps, closed to one line in the app's step
- *  words ("Read 1 file ›", "3 steps ›"); pressed, its rows under it, in place;
- *  pressed again, it folds. Each block opens and closes alone. */
+/** A finished turn's block of steps, closed to one line in the app's step words ("Read 1 file ›", "3 steps ›"); pressed,
+ *  its rows under it, in place; pressed again, it folds. Each block opens and closes alone. Thoughts with nothing to
+ *  open are left out only where the line says their time ("Thought for 19s, read 3 files"). */
 export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const label = useMemo(() => stepRunLabel(props.events, props.foldSteps), [props.events, props.foldSteps]);
+  const rows = useMemo(() => (THOUGHT_LABEL.test(label) ? props.events.filter((event) => !isEmptyThought(event)) : props.events), [label, props.events]);
+  if (rows.length === 0) return <ChatSessionsActivityRows events={props.events} foldSteps={props.foldSteps} />;
   return (
     <>
       <button
@@ -157,7 +176,7 @@ export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityE
         <span className="chat-sessions-activity-text">{label}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
-      {open && <div className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={props.events} /></div>}
+      <Fold open={open} motion="fade" className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={rows} /></Fold>
     </>
   );
 }

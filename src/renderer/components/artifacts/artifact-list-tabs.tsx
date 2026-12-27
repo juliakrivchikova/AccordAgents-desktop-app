@@ -1,3 +1,5 @@
+import { useTabSlide } from "@/components/ui/use-tab-slide";
+
 export type ArtifactListStatus = "active" | "archived";
 
 export function ArtifactListTabs(props: {
@@ -6,8 +8,9 @@ export function ArtifactListTabs(props: {
   archivedCount: number;
   onChange: (status: ArtifactListStatus) => void;
 }): JSX.Element {
+  const track = useTabSlide<HTMLDivElement>(props.status);
   return (
-    <div className="artifact-list-tabs" role="tablist" aria-label="Artifact status">
+    <div ref={track} className="artifact-list-tabs" role="tablist" aria-label="Artifact status">
       <button
         type="button"
         className={`artifact-list-tab${props.status === "active" ? " is-active" : ""}`}

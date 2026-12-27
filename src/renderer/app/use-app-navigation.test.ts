@@ -59,3 +59,9 @@ test("Settings opens expanded, on the requested section", () => {
   settings.navigation.openSettingsSection("general");
   assert.deepEqual(settings.calls, ["section:general", "clearFocus", "view:settings", "collapsed:false"]);
 });
+
+test("Back to Settings leaves the sidebar as it is", () => {
+  const settings = harness({ conversation: loaded });
+  settings.navigation.returnToSettings("general");
+  assert.deepEqual(settings.calls, ["clearFocus", "section:general", "view:settings"]);
+});

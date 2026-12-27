@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  claudeForkCut, codexForkCut, FORK_CUT_COMPACTED, FORK_CUT_NO_TURN_BY_THEN, FORK_CUT_NOT_IN_SESSION, isForkCutMissingError, uuidV7Ms
+  antigravityForkCut, claudeForkCut, codexForkCut, FORK_CUT_COMPACTED, FORK_CUT_NO_TURN_BY_THEN, FORK_CUT_NOT_IN_SESSION,
+  FORK_CUT_TRANSCRIPT_UNREADABLE, isForkCutMissingError, readAntigravityForkCut, uuidV7Ms
 } from "./forkCut";
 
 // Fork to new chat: the copy ends with the turn of the reply the User saw
@@ -200,7 +201,22 @@ test("codex: a turn still running is never the point, and ids that do not say wh
 test("the CLIs refuse an unknown point in their own words, and only those count", () => {
   assert.equal(isForkCutMissingError("claude warm process exited with code 1: No message found with message.uuid of: 00000000-0000-4000-8000-000000000000"), true);
   assert.equal(isForkCutMissingError("{\"code\":-32600,\"message\":\"turn not found: 019a0000-0000-7000-8000-000000000000\"}"), true);
-  for (const other of ["No conversation found with session ID: x", "Model not found", undefined]) {
+  assert.equal(isForkCutMissingError("Failed to fork session abc: invalid_argument: conversation abc has no step 99999 to fork at"), true);
+  assert.equal(isForkCutMissingError('fork point message "bad" is not a message of this agent'), true);
+  for (const other of ["No conversation found with session ID: x", "Session not found: abc", "Model not found", "step 5 failed", undefined]) {
     assert.equal(isForkCutMissingError(other), false, String(other));
   }
+});
+
+test("antigravity: finishedBy picks the highest PLANNER_RESPONSE step_index written by then, and unreadable files report missed", async () => {
+  const transcript = [
+    JSON.stringify({ step_index: 0, type: "USER_INPUT", created_at: "2026-12-18T10:00:00Z" }),
+    JSON.stringify({ step_index: 3, type: "PLANNER_RESPONSE", created_at: "2026-12-18T10:00:05Z" }),
+    JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", created_at: "2026-12-18T10:00:02Z" }),
+    JSON.stringify({ step_index: 5, type: "PLANNER_RESPONSE", created_at: "2026-12-18T10:00:10Z" }),
+    "{broken"
+  ].join("\n");
+  assert.deepEqual(antigravityForkCut(transcript, "2026-12-18T10:00:06.000Z"), { kind: "cut", at: "step-3" });
+  assert.deepEqual(antigravityForkCut(transcript, "2026-12-18T09:59:59.000Z"), { kind: "missed", reason: FORK_CUT_NO_TURN_BY_THEN });
+  assert.deepEqual(await readAntigravityForkCut("/nonexistent/agy-transcript.jsonl", "2026-12-18T10:00:06.000Z"), { kind: "missed", reason: FORK_CUT_TRANSCRIPT_UNREADABLE });
 });

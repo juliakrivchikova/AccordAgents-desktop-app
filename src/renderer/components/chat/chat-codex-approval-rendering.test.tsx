@@ -14,7 +14,7 @@ import { ChatCodexApprovalOperation } from "./chat-codex-approval-operation";
 import { ChatCodexApprovalResult } from "./chat-codex-approval-result";
 import { chatToolPermissionAllowsChatScope, chatToolPermissionRequest } from "./chat-app-tool-data";
 import { formatChatTime } from "./chat-format";
-import { chatAwaitingItems, chatPinnedRowIds } from "./chat-awaiting-items";
+import { chatAwaitingItems, chatPinnedRowIds } from "../../../shared/awaitingItems";
 
 const NOW = "2026-08-01T05:00:00.000Z";
 

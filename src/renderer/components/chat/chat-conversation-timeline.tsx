@@ -5,15 +5,12 @@ import type {
   AgentRunProgress,
   AppSettings,
   ChatAppToolApproval,
-  ChatAppToolApprovalRequest,
-  ChatClaudePlanDecision,
-  ChatUserQuestionAnswers,
-  ChatAppToolApprovalScope,
   ChatParticipant,
   ChatMessage,
   ChatParticipantRequestBatch,
   ChatParticipantSession
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import type { ParticipantCompactHandler } from "../content/participant-hover-card";
 import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
@@ -26,6 +23,7 @@ import { ChatMessageItem, type ChatChoiceResponse } from "./chat-message-item";
 import type { ChatThreadSummary } from "./chat-thread-data";
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { ChatThinkingRowItem } from "./chat-streaming";
+import type { ChatQueuedRow } from "./chat-queue";
 import { ChatSessionsTimelineRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import { unmeasuredRowClip } from "./chat-timeline-row-clip";
 import { isScrollKey } from "./chat-timeline-follow";
@@ -57,16 +55,7 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
   onLoadOlderMessages: () => void;
   onOpenThread: (messageId: string) => void;
   onRejectMentions: (sourceMessageId: string, targetParticipantIds: string[]) => void;
-  onRespondToAppToolApproval: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespondToAppToolApproval: RespondToChatAppToolApproval;
   onRespondToChoice: (sourceMessageId: string, choiceId: string, response: ChatChoiceResponse) => void | Promise<void>;
   onScroll: () => void;
   onScrollIntent: () => void;
@@ -79,6 +68,8 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
   rows: ChatTimelineRow[];
   /** The answered cards each reply's turn asked, drawn inside it. */
   replyCardsByMessageId: ReadonlyMap<string, readonly ChatAppToolApproval[]>;
+  /** Her queue (queuedRowsOf), by message. */
+  queuedRows: ReadonlyMap<string, ChatQueuedRow>;
   /** The sessions view: rows without avatars or threads, task cards. */
   sessions?: ChatSessionsTimelineContext;
   selectedThreadRootId?: string;
@@ -188,6 +179,7 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
                   inferredParticipantRequests={props.inferredParticipantRequestsByTrigger.get(row.message.id)}
                   liveProgress={props.liveProgressById.get(row.message.id)}
                   replyCards={props.replyCardsByMessageId.get(row.message.id)}
+                  queued={props.queuedRows.get(row.message.id)}
                 />
               )}
             </div>
@@ -211,6 +203,7 @@ interface ChatMessageRowProps {
   inferredParticipantRequests?: ChatParticipantRequestBatch[];
   liveProgress?: AgentRunProgress;
   replyCards?: readonly ChatAppToolApproval[];
+  queued?: ChatQueuedRow;
 }
 
 // Drawn again only when its own message or what it shows of the chat changes.

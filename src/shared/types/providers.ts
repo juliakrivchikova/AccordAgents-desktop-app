@@ -66,6 +66,10 @@ export interface ProviderModel {
   hidden?: boolean;
   supportedReasoningEfforts?: ProviderReasoningEffortOption[];
   defaultReasoningEffort?: ChatReasoningEffort;
+  /** Grok: its own description of this model named the efforts it takes
+   *  (~/.grok/models_cache.json); without it, `supportedReasoningEfforts` is
+   *  Grok's list for every model, not this model's. */
+  reasoningEffortsFromCli?: true;
 }
 
 export interface ProviderModelCatalog {

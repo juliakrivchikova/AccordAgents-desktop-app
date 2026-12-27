@@ -1,6 +1,6 @@
 import { useContext, type ReactNode } from "react";
-import { HoverCard } from "radix-ui";
 import { KeyIcon, SquareIcon } from "@phosphor-icons/react";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
 import { SESSIONS_WORK_STATUS_LABELS, sessionsCompactDuration, type SessionsWorkStatus } from "../../../shared/mainSessionView";
 import type { MachineListResult } from "../../../shared/machineLink";
@@ -8,8 +8,8 @@ import type { ChatParticipant } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import { ChatBackgroundTasksContext } from "./chat-roster-status";
 import { ChatEnvironmentPendingContext, ENVIRONMENT_PENDING_TITLE, environmentPendingText } from "./chat-environment-pending";
-import { useStreamingElapsedSeconds } from "./chat-streaming";
-import { formatWorkedDuration } from "./chat-worked-row";
+import { formatWorkedDuration } from "../../../shared/timeWords";
+import { useStreamingElapsedSeconds } from "./chat-worked-row";
 import { useMemberModelSummary, type MemberModelSummary } from "./use-member-model-summary";
 
 /** A duration as T3 Code's agent row says it: "5s", "8m", "1.5h", "12h"
@@ -52,8 +52,9 @@ export interface ChatAgentRowData {
   onOpen: () => void;
 }
 
-/** A member's line under the title in its hover card: its CLI, model and
- *  effort (and a role that is not the ordinary member's). */
+/** A member's line under the title in its hover card: its CLI, model, effort
+ *  (or "Default effort" when unset on a CLI that supports effort), effective
+ *  access mode, and a role that is not the ordinary member's. */
 export type ChatAgentDetail = (model: MemberModelSummary) => string;
 
 /** A row's end, the same in every state (the User, 2026-11-22): how long it
@@ -99,8 +100,8 @@ export function ChatAgentCard(props: { row: ChatAgentRowData; detail: string; ba
       {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
       <span className="chat-agent-card-line">
         {row.status !== "idle" && <span className={`chat-agent-card-status is-${row.status}`}>{row.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[row.status]}</span>}
-        {time !== undefined && <>{row.status !== "idle" && " · "}{time}</>}
-        {background && <>{(row.status !== "idle" || time !== undefined) && " · "}{background}</>}
+        {time !== undefined && <>{row.status !== "idle" && ", "}{time}</>}
+        {background && <>{(row.status !== "idle" || time !== undefined) && ", "}{background}</>}
       </span>
       {line && <span className="chat-agent-card-now">{line}</span>}
       {props.environmentPending && (
@@ -154,8 +155,8 @@ function AgentRowView(props: { row: ChatAgentRowData; detail: string }): JSX.Ele
       data-participant-id={row.id}
       data-member-status={row.status}
     >
-      <HoverCard.Root openDelay={400} closeDelay={60}>
-        <HoverCard.Trigger asChild>
+      <HoverCard openDelay={400} closeDelay={60}>
+        <HoverCardTrigger asChild>
           <button
             type="button"
             className="chat-agent-row-main"
@@ -169,13 +170,11 @@ function AgentRowView(props: { row: ChatAgentRowData; detail: string }): JSX.Ele
             <span className="chat-agent-title">{row.title}</span>
             <RowMeta row={row} environmentPending={environmentPending} />
           </button>
-        </HoverCard.Trigger>
-        <HoverCard.Portal>
-          <HoverCard.Content side="left" align="start" sideOffset={12} collisionPadding={8} className="chat-agent-card" data-testid="chat-agent-card">
-            <ChatAgentCard row={row} detail={props.detail} backgroundTasks={backgroundTasks} environmentPending={environmentPending} />
-          </HoverCard.Content>
-        </HoverCard.Portal>
-      </HoverCard.Root>
+        </HoverCardTrigger>
+        <HoverCardContent side="left" align="start" sideOffset={12} collisionPadding={8} className="chat-agent-card" data-testid="chat-agent-card">
+          <ChatAgentCard row={row} detail={props.detail} backgroundTasks={backgroundTasks} environmentPending={environmentPending} />
+        </HoverCardContent>
+      </HoverCard>
       {row.stop && (
         <IconButton
           size="xs"

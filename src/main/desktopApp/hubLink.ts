@@ -1,11 +1,15 @@
 import path from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { app } from "electron";
+import { app, Notification } from "electron";
 import { HubClient } from "../services/hubClient";
 import { PlanUsageLink } from "../services/planUsageLink";
+import { MachineStartsWatch } from "../services/machineStartsWatch";
+import { backgroundTestCopy } from "../services/backgroundTestCopy";
+import { showMainWindow } from "./appEvents";
 import { sendToMainWindow } from "./windowState";
 import { compareVersions } from "../../shared/machineInstall";
 import { publishHubRoster, scheduleEnrolledPhones } from "./hubRoster";
+import { moveMachinesToServer, removeMachine } from "./machines";
 import type { DesktopApp } from "./desktopApp";
 
 const HUB_PROGRAM_UPDATE_DELAY_MS = 60_000;
@@ -26,10 +30,45 @@ export function createHubLink(desktopApp: DesktopApp): void {
     client: () => desktopApp.hubClient,
     readsMachines: true,
     ownDeviceId: async () => (await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity()).originId,
-    log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
+    // Machines' starts follow the same live socket.
+    alsoLive: {
+      connected: () => void desktopApp.machineStartsWatch.refresh(),
+      frame: (frame) => { if (frame.type === "machine-starts") void desktopApp.machineStartsWatch.refresh(); }
+    }
   });
   desktopApp.planUsageLink.onChanged((view) => sendToMainWindow(desktopApp, "plan-usage:changed", view));
+  desktopApp.machineStartsWatch = new MachineStartsWatch({
+    client: () => desktopApp.hubClient,
+    machines: async () => {
+      const connected = new Set(desktopApp.machineLinkService?.status().filter((link) => link.connected).map((link) => link.machineId));
+      return (await desktopApp.settingsService.listMachines()).map((machine) => ({ id: machine.id, deviceId: machine.deviceId, online: connected.has(machine.id) }));
+    },
+    notify: (notice) => showSystemNotice(desktopApp, notice),
+    finishRemoval: async (machineId) => { await removeMachine(desktopApp, machineId); },
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
+    toldPath: path.join(app.getPath("userData"), "hub", "machine-starts-told.json")
+  });
+  desktopApp.machineStartsWatch.onChanged((view) => sendToMainWindow(desktopApp, "machine-starts:changed", view));
   desktopApp.planUsageLink.start();
+}
+
+/** Kept until clicked or closed: a notification that is collected loses its click. */
+const shownNotices = new Set<Notification>();
+
+/** A system notification that opens the app's window when clicked. A test
+ *  copy started in the background never shows one on the User's screen: it
+ *  writes it to its debug log instead. */
+function showSystemNotice(desktopApp: DesktopApp, notice: { title: string; body: string }): void {
+  if (backgroundTestCopy() || !Notification.isSupported()) {
+    void desktopApp.debugLogService.write("system-notice.skipped", { title: notice.title, body: notice.body });
+    return;
+  }
+  const shown = new Notification({ title: notice.title, body: notice.body });
+  shownNotices.add(shown);
+  shown.on("click", () => { shownNotices.delete(shown); desktopApp.machineStartsWatch.noticeOpened(); showMainWindow(desktopApp); sendToMainWindow(desktopApp, "machines:notice-opened"); });
+  shown.on("close", () => shownNotices.delete(shown));
+  shown.show();
 }
 
 export async function startHubLink(desktopApp: DesktopApp): Promise<void> {
@@ -57,7 +96,12 @@ export async function startHubLink(desktopApp: DesktopApp): Promise<void> {
   desktopApp.hubPhonePublisher.reset();
   desktopApp.hubMemberRulesPublisher.reset();
   desktopApp.planUsageLink.serverChanged();
+  desktopApp.machineStartsWatch.serverChanged();
   publishHubRoster(desktopApp);
+  // Machines that follow their server are met on this one from now on.
+  void moveMachinesToServer(desktopApp).catch((error: unknown) => {
+    void desktopApp.debugLogService.write("machine.server-move.error", { message: error instanceof Error ? error.message : String(error) });
+  });
   // Phones that paired while this desktop was away are on the server's
   // roster: learned now, and the roster is read again from then on.
   scheduleEnrolledPhones(desktopApp, 0);

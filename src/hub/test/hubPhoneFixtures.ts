@@ -23,7 +23,7 @@ function vapid() {
   return { publicKey: point.toString("base64url"), privateJwk: privateKey.export({ format: "jwk" }) };
 }
 
-export async function hub(t: test.TestContext) {
+export async function hub(t: test.TestContext, extra: { hubKey?: { publicKeyDerBase64: string; privateKeyDerBase64: string } } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-phone-"));
   const storage = new StorageService({ dbPath: path.join(dir, "hub.sqlite3"), sqliteExecutable: "sqlite3" });
   await storage.init();
@@ -40,7 +40,7 @@ export async function hub(t: test.TestContext) {
     aws.push({ url: text, body: String(init?.body ?? "") });
     return new Response("<StartInstancesResponse/>", { status: 200 });
   }) as typeof fetch;
-  const composed = composeHub({ storage, hubId: "hub-phone-test", version: "test", keys: vapid(), log: () => undefined, fetchImpl, pushDebounceMs: 50 });
+  const composed = composeHub({ storage, hubId: "hub-phone-test", version: "test", keys: vapid(), log: () => undefined, fetchImpl, pushDebounceMs: 50, ...extra });
   const http = await composed.server.listenHttp(0, "127.0.0.1");
   const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   t.after(async () => {

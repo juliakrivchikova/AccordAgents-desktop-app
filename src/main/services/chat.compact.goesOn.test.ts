@@ -4,6 +4,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { readParticipantCompactions } from "../../shared/chatRunState";
+import { requestsLeftQueue, waitingRequests } from "../../shared/waitingMessages";
 import { chatParts } from "./chat/test/chatParts";
 import { selfCompactionResumeText } from "./chat/compaction/compactionText";
 import type { HubOp, HubTurn } from "../../shared/hubOps";
@@ -466,7 +467,7 @@ test("a message in a Claude Code member's live CLI whose reply the CLI started i
   await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
 });
 
-test("a Stop of another member's request waiting for a busy member is a Stop of that member, never a message taken back", async () => {
+test("another member's request waiting for a busy member is taken back like the User's message: the member goes on, never gets it, and its requester hears it was stopped", async () => {
   const asker = chatParticipant({ id: "asker", handle: "asker", permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) });
   let releaseLong!: () => void;
   const chat = selfCompactingChat({
@@ -488,12 +489,19 @@ test("a Stop of another member's request waiting for a busy member is a Stop of 
   const heldRuns = (): Array<[string, any]> => [...((parts.turnQueue as any).heldRuns as Map<string, any>).entries()];
   await waitFor(() => heldRuns().some(([, entry]) => entry.participantId === "worker" && !entry.held.running), 5_000);
   const requestRun = heldRuns().find(([, entry]) => entry.participantId === "worker" && !entry.held.running)![0];
-  assert.equal(parts.activeRuns.messageWaits(requestRun), false, "what another member asked is no message the User takes back");
+  const request = chat.storage.current.messages.find((message: any) => message.metadata?.participantRequest)!;
+  await waitFor(() => waitingRequests(chat.storage.current.messages, "worker").size === 1, 5_000);
+  const waits = waitingRequests(chat.storage.current.messages, "worker").get(request.id)!;
+  assert.deepEqual([waits.runId, waits.behind?.messageId], [requestRun, chat.storage.current.messages.find((message: any) => message.role === "user")!.id]);
   assert.equal(chat.service.cancelRun(requestRun), true);
-  assert.equal(typeof (parts.selfCompactionResumes as any).memberStoppedAt.get(`${chat.conversation.id}\u0000worker`), "number", "its Stop stops the member");
+  assert.equal((parts.selfCompactionResumes as any).memberStoppedAt.get(`${chat.conversation.id}\u0000worker`), undefined, "the member is not stopped");
+  await waitFor(() => chat.prompts.filter((item) => item.participantId === "asker").length === 2, 5_000);
+  assert.match(chat.prompts.filter((item) => item.participantId === "asker")[1].prompt, /Taken back by User/);
   releaseLong();
   await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
-  assert.equal(chat.storage.current.messages.some((message: any) => message.metadata?.takenBack), false);
+  assert.equal(chat.prompts.filter((item) => item.participantId === "worker").length, 1);
+  assert.deepEqual([...requestsLeftQueue(chat.storage.current.messages, "worker")], [request.id]);
+  assert.equal(chat.storage.current.messages.some((message: any) => message.participantId === "worker" && message.metadata?.sourceMessageId === request.id), false, "nothing of it is answered");
 });
 
 test("a turn stopped on another device before anyone took it stops its member and says so once, whatever queue marks a stale reply of it still shows", async () => {

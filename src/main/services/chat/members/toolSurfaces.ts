@@ -1,5 +1,8 @@
 import { normalizeAgentToolSurface, type AgentToolSurface } from "../../../../shared/agentToolSurface";
 import type { Conversation } from "../../../../shared/types";
+import type { ChatDependencies } from "../dependencies";
+import type { ChatModules } from "../modules";
+import { chatSessions } from "./identity";
 
 /** What each member's CLI said its session can use, kept in the chat's
  *  local metadata as its context use is (`agentToolSurfaceByParticipant`);
@@ -30,6 +33,25 @@ export function updateParticipantToolSurface(conversation: Conversation, partici
   if (!report) return;
   const current = agentToolSurfaceByParticipant(conversation);
   conversation.metadata = { ...conversation.metadata, [KEY]: { ...current, [participantId]: report } };
+}
+
+/** A report that changed after the reply it came with ended (a slow MCP
+ *  server connected): saved while the member still runs that CLI session. It
+ *  is not activity in the chat, so `updatedAt` stays and no chat turns unread. */
+export function saveLateToolSurface(
+  chat: Pick<ChatModules, "store">,
+  deps: Pick<ChatDependencies, "debugLogs">,
+  member: { conversationId: string; participantId: string; sessionId: string },
+  surface: AgentToolSurface
+): void {
+  const conversation = { id: member.conversationId, kind: "chat", messages: [], metadata: {} } as unknown as Conversation;
+  void chat.store.withSavedChat(conversation, async () => {
+    if (chatSessions(conversation).find((session) => session.participantId === member.participantId)?.sessionId !== member.sessionId) return;
+    updateParticipantToolSurface(conversation, member.participantId, surface);
+    await chat.store.saveConversation(conversation);
+  }).catch((error) => deps.debugLogs.write("chat.tool-surface.late-save-failed", {
+    conversationId: member.conversationId, participantId: member.participantId, message: error instanceof Error ? error.message : String(error)
+  })).catch(() => undefined);
 }
 
 /** A stored copy and the current one: each member's newer report. */

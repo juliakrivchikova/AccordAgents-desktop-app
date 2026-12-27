@@ -74,8 +74,10 @@ export class ArtifactReads {
       content: versionRecord.content
     };
     const sources = await this.deps.store.listVersionSources(record.id, versionRecord.version);
+    const subject = record.subject ? { subject: record.subject } : {};
+    const rationale = record.rationale ? { rationale: record.rationale } : {};
     if (!request.includeHistory) {
-      return ok({ lifecycle: "published", summary, version: versionContent, sources });
+      return ok({ lifecycle: "published", summary, version: versionContent, ...subject, ...rationale, sources });
     }
     const metas = await this.deps.store.listVersionMetas(record.id);
     const history: ArtifactVersionMeta[] = metas.map((meta) => ({
@@ -89,7 +91,7 @@ export class ArtifactReads {
         .filter((signature) => signature.versionEventId === meta.versionEventId && signature.contentHash === meta.contentHash)
         .map((signature) => ({ signer: signature.signer, signedAt: signature.signedAt, versionEventId: signature.versionEventId, contentHash: signature.contentHash }))
     }));
-    return ok({ lifecycle: "published", summary, version: versionContent, history, sources });
+    return ok({ lifecycle: "published", summary, version: versionContent, ...subject, ...rationale, history, sources });
   }
 
   async diff(actorRaw: string, request: DiffArtifactRequest): Promise<ArtifactResult<ArtifactDiffResult>> {

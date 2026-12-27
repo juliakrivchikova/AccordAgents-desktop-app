@@ -273,8 +273,8 @@ test("Antigravity: a conversation the app lists is listed by its preview where i
   );
   const history = await agyService.readHistory({ kind: "gemini-cli", sessionId: agy.sessionId });
   assert.ok(history.model, "the model of its responses");
-  assert.deepEqual(history.entries.map((entry) => [entry.role, entry.role === "user" ? entry.text : "reply", entry.cut]), [
-    ["user", "Reply with: ok", undefined], ["assistant", "reply", undefined], ["user", "Reply with: two", undefined], ["assistant", "reply", undefined]
+  assert.deepEqual(history.entries.map((entry) => [entry.role, entry.role === "user" ? entry.text : "reply", entry.role === "assistant" ? /^step-\d+$/.test(entry.cut ?? "") : entry.cut]), [
+    ["user", "Reply with: ok", undefined], ["assistant", "reply", true], ["user", "Reply with: two", undefined], ["assistant", "reply", true]
   ]);
 });
 

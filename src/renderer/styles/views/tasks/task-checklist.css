@@ -72,14 +72,6 @@
   min-height: 24px;
 }
 
-.tasks-board-card-checklist {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  font-variant-numeric: tabular-nums;
-}
-
 @media (hover: none) {
   .task-checklist-tools {
     opacity: 1;
@@ -106,10 +98,11 @@
   cursor: grabbing;
 }
 
-.task-checklist-item.is-before::before,
-.task-checklist-item.is-after::after {
+:is(.task-checklist-item, .tasks-settings-entry).is-before::before,
+:is(.task-checklist-item, .tasks-settings-entry).is-after::after {
   content: "";
   position: absolute;
+  z-index: 1;
   right: 6px;
   left: 6px;
   height: 2px;

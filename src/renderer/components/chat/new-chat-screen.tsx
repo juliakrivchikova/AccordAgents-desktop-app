@@ -20,7 +20,6 @@ import { ComposerBranchMenu, ComposerContextStrip, ComposerFooterSlot } from "./
 import { FOLDER_BUSY_REASON, folderBusy, normalizeProjectPath, projectLabelForPath } from "../../../shared/newChat";
 import { useComposerNoticeClearance } from "./use-composer-notice-clearance";
 import { FolderPicker } from "./new-chat-folder-picker";
-import { ParticipantPicker } from "./new-chat-participant-picker";
 import { NewChatComposerToolbar } from "./new-chat-composer-toolbar";
 import { handleNewChatPromptKeyDown } from "./new-chat-prompt-keydown";
 import { useNewChatPromptEffects } from "./use-new-chat-prompt-effects";
@@ -50,7 +49,6 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
     setPendingImages: props.onPendingImagesChange
   });
   const {
-    readyKinds,
     sessionsView,
     providerOptions,
     mainProvider,
@@ -59,10 +57,8 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
     chosenProviderInEffect,
     chosenProviderGone,
     assistantNote,
-    mainSessionParticipant,
     mainSessionDraft,
     mainSessionRemote,
-    savedParticipantOptions,
     mentionParticipants,
     prospectiveParticipantDrafts,
     changeMainSession,
@@ -132,7 +128,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
   const hasPrompt = props.prompt.trim().length > 0;
   const canSubmit = Boolean(mainKind) && (hasPrompt || dictation.hasPendingSpeech || images.readyImages.length > 0 || mentions.selectedSkillMentions.length > 0) && !images.hasInvalidImages && !props.busy && !dictation.sending && !validation;
   const hasLeadingPluginToken = draftStartsWithPluginMention(props.prompt, mentions.selectedPluginMentions);
-  const needsProviderSetup = readyKinds.length === 0;
+  const needsProviderSetup = !mainProvider;
 
   useNewChatPromptEffects({
     promptRef,
@@ -207,7 +203,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
           </div>
         )}
 
-        {readyKinds.length > 0 && validation && <div className="inline-error new-chat-error">{validation}</div>}
+        {!needsProviderSetup && validation && <div className="inline-error new-chat-error">{validation}</div>}
         {!needsProviderSetup && chosenProviderGone && mainProvider && (
           <p className="new-chat-assistant-note" data-testid="new-chat-assistant-note">
             {`The provider chosen on the model chip is not ready now: this chat would start on ${mainProvider.label || mainProvider.kind}.`}
@@ -258,7 +254,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
             )}
           </>
         )}>
-          {sessionsView ? (mainProvider && mainSessionDraft && (
+          {sessionsView && mainProvider && mainSessionDraft && (
             <NewChatModelChip
               draft={mainSessionDraft}
               provider={mainProvider}
@@ -266,17 +262,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
               onProviderChange={chooseMainProvider}
               onChange={changeMainSession}
             />
-          )) : <ParticipantPicker
-            mainSessionParticipant={mainSessionParticipant}
-            savedParticipantOptions={savedParticipantOptions}
-            cliProviderHosts={props.settings.cliProviderHosts}
-            selectedParticipantIds={props.selectedParticipantIds}
-            selectedParticipantRuntimeOverrides={props.selectedParticipantRuntimeOverrides}
-            renderParticipantAvatar={props.renderParticipantAvatar}
-            participantRoleLabel={props.participantRoleLabel}
-            onSelectedParticipantIdsChange={props.onSelectedParticipantIdsChange}
-            onSelectedParticipantRuntimeOverridesChange={props.onSelectedParticipantRuntimeOverridesChange}
-          />}
+          )}
         </ComposerContextStrip>
         <ChatComposerAttachmentChips
           pendingImages={images.pendingImages}
@@ -293,6 +279,8 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
             insertMention={mentions.insertMention}
             mentionIndex={mentions.mentionIndex}
             mentionOptions={mentions.mentionOptions}
+            onFileIndexChange={mentions.setFileIndex}
+            onMentionIndexChange={mentions.setMentionIndex}
             participantRoleLabel={props.participantRoleLabel}
             renderParticipantAvatar={props.renderParticipantAvatar}
             slashMenu={mentions.slashMenu}

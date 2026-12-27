@@ -1,6 +1,6 @@
 import { accordLaunchCardForMessage } from "./accordLaunchCard";
 import { isEmptyFinishedReply } from "./turnContinues";
-import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts";
+import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts/toolNames";
 import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage, Conversation } from "./types";
 import { chatViewFor, mainSessionParticipantId } from "./mainSession";
 import { isMainSessionDelegationRosterCard } from "./mainSessionView";

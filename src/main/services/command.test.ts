@@ -285,6 +285,30 @@ test("timed-out Windows process-tree run leaves no descendant", async (t) => {
   await assertProcessStops(helperPid);
 });
 
+test("stopping a command started through a Windows launcher ends the program the launcher started", async (t) => {
+  if (process.platform !== "win32") {
+    t.skip("taskkill process-tree behavior is only available on Windows");
+    return;
+  }
+  const root = await mkdtemp(path.join(tmpdir(), "accordagents-windows-launcher-stop-"));
+  const pidFile = path.join(root, "program.pid");
+  const program = path.join(root, "program.cjs");
+  const launcher = path.join(root, "launcher.cmd");
+  await writeFile(program, `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`);
+  await writeFile(launcher, `@"${process.execPath}" "${program}"\r\n`);
+  const controller = new AbortController();
+  let programPid: number | undefined;
+  t.after(async () => {
+    if (programPid && processExists(programPid)) process.kill(programPid, "SIGKILL");
+    await rm(root, { recursive: true, force: true });
+  });
+  const run = runCommand(launcher, [], { timeoutMs: 30_000, killProcessGroup: true, primeLoginShellEnv: false, signal: controller.signal });
+  programPid = await waitForPidFile(pidFile);
+  controller.abort();
+  await assert.rejects(run, /cancelled/);
+  await assertProcessStops(programPid);
+});
+
 for (const extension of ["cmd", "bat"]) {
   test(`Windows .${extension} launchers preserve path-with-spaces arguments without command injection`, async (t) => {
     if (process.platform !== "win32") {
@@ -326,6 +350,15 @@ for (const extension of ["cmd", "bat"]) {
     await assert.rejects(readFile(injectionMarker, "utf8"), { code: "ENOENT" });
   });
 }
+
+test("a database run is not timed out for the time the app could not run, as in sleep", async () => {
+  const run = runCommand("sqlite3", [":memory:"], { input: "select 'answered meanwhile';", timeoutMs: 300, primeLoginShellEnv: false });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+  assert.equal((await run).stdout, "answered meanwhile\n");
+  await assert.rejects(runCommand("sqlite3", [":memory:"], {
+    input: "with recursive c(n) as (select 1 union all select n+1 from c where n<1000000000) select sum(n) from c;", timeoutMs: 300, primeLoginShellEnv: false
+  }), /timed out after 300ms/);
+});
 
 test("runCommand treats timeoutMs 0 as no wall-clock deadline", async () => {
   const result = await runCommand(process.execPath, ["-e", "setTimeout(() => process.stdout.write('done'), 50);"], {

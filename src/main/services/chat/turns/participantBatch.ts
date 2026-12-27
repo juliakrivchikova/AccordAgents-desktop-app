@@ -1,19 +1,19 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Conversation } from "../../../../shared/types";
 import { formatHandleList } from "../members/identity";
-import { participantTurnMode, scriptPostJoinsRunningTurn } from "../members/roleRuntime";
-import { mainSessionParticipantId } from "../../../../shared/mainSession";
+import { handledMembers } from "./nothingNewTurns";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { turnShown } from "../runs/runOwnerRecords";
 import { RemoteTurnNotStartedError } from "../server/remoteTurnErrors";
-import { recordLastMessageByParticipant, repairLastMessagePointerAfterRemoval } from "../store/lastMessages";
-import { markChatMessageRemoved } from "../store/mergeStoredChat";
+import { recordLastMessageByParticipant } from "../store/lastMessages";
+import { removePendingBubble } from "../store/mergeStoredChat";
 import { clone, createChatMessage } from "../store/messages";
 import { promptContextScopeForTrigger } from "./promptContextRecords";
 import { emitProgress } from "./replyMessages";
 import { memberStoppedText } from "../../machineTurnOutcome";
-import { takenBackLine, takenBackMark } from "./takenBackMessages";
-import { isTakeableMessage } from "../../../../shared/waitingMessages";
+import { removeTakenBackMessage, takenBackLine, takenBackMark } from "./takenBackMessages";
+import { canLeaveQueue } from "../../../../shared/waitingMessages";
+import { remotePlaceholderMarks } from "../../../../shared/remotePlaceholders";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
 
@@ -23,8 +23,8 @@ export class ParticipantBatch {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "members" | "messageSending"
-      | "participantRequests" | "pendingReplies" | "promptContext" | "serverLink" | "serverPlaceholders" | "serverTurns"
-      | "store" | "titles" | "turnQueue"
+      | "participantRequests" | "pendingReplies" | "promptContext" | "queueEdits" | "remoteTurns" | "serverLink" | "serverPlaceholders"
+      | "serverTurns" | "store" | "titles" | "turnQueue" | "workingMembers"
     >
   ) {}
 
@@ -42,16 +42,20 @@ export class ParticipantBatch {
        *  message id the desktop created, so both copies name the same bubble. */
       pendingMessageIds?: ReadonlyMap<string, string>;
       onTargetRunBegun?: (participantId: string, runId: string) => Promise<void> | void;
+      /** Each member's turn has its place in the member's queue. */
+      onTurnPlaced?: () => void;
       /** Requests that go out with the trigger, put together by the device
        *  that asked for this turn (TurnQueue takeCombinableTurns). */
       combinedTriggers?: ChatMessage[];
+      /** The message's own turn on the server ended: this is one more. */
+      ownServerTurn?: boolean;
     } = {}
   ): Promise<void> {
     if (conversation.metadata.archived === true) throw new Error("Unarchive the chat before starting a member.");
     // Taken before anything awaits, in the order the User sent the messages:
     // a Claude Code member gets them in that order even when they overlap.
     const writeGates = new Map(participants
-      .filter((participant) => participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared")
+      .filter((participant) => this.chat.turnQueue.cardAnswers.mode(conversation, participant, triggerMessage) === "shared")
       .map((participant) => [participant.id, this.chat.promptContext.openMessageWriteGate(conversation.id, participant.id)] as const));
     // Each member cannot be removed from here until its turn is registered
     // below (chatRunMeta), before that turn's first await.
@@ -133,7 +137,7 @@ export class ParticipantBatch {
         let serverTurn: ServerTurnOpen = { kind: "none" };
         if (this.chat.serverLink.current) {
           try {
-            serverTurn = await this.chat.serverTurns.openServerTurn(conversation, participant, triggerMessage, targetRunId, targetController.signal);
+            serverTurn = await this.chat.serverTurns.openServerTurn(conversation, participant, triggerMessage, targetRunId, targetController.signal, options.ownServerTurn);
           } catch (error) {
             serverTurn = { kind: "skip", serverRunId: "", reason: error instanceof Error ? error.message : String(error) };
             if (!targetController.signal.aborted) warnings.push(`@${participant.handle} could not start: ${serverTurn.reason}`);
@@ -158,16 +162,18 @@ export class ParticipantBatch {
             return;
           }
         }
-        // A scheduled task's post goes into the member's running turn at
-        // once, as Send now takes it (scriptPostJoinsRunningTurn).
+        // A scheduled task's post, a message from another chat, or an answer to
+        // a card of the task it works on goes into the member's running turn at
+        // once, as Send now takes it (CardAnswerTurns.joins).
         const turnReservation = this.chat.turnQueue.reserveTurnFor(conversation, participant, triggerMessage,
-          scriptPostJoinsRunningTurn(participant, triggerMessage));
+          this.chat.turnQueue.cardAnswers.joins(conversation, participant, triggerMessage));
         // Its CLI holds a message sent while the member works (behindMemberTurn)
         // where the CLI runs: a member on a machine says so on its own bubble
         // (turnQueued), which replaces this one; a local mark here would stay.
-        const queuedHere = turnReservation.queued || (serverTurn.kind !== "remote" && Boolean(turnReservation.behindMemberTurn));
+        // So does one to a member whose messages wait for her edit (QueueEdits.keepsOrder).
+        const queuedHere = turnReservation.queued || (serverTurn.kind !== "remote" && (Boolean(turnReservation.behindMemberTurn) || this.chat.queueEdits.keepsOrder(conversation.id, participant.id)));
         // Its reply shows queued from now: taken back, it stops nothing (ActiveRuns.messageWaits).
-        if (queuedHere && isTakeableMessage(triggerMessage, participant.id)) this.chat.activeRuns.waitingRunIds.add(targetRunId);
+        if (queuedHere && canLeaveQueue(triggerMessage, participant.id)) this.chat.activeRuns.waitingRunIds.add(targetRunId);
         // Pre-create the pending message inside the shared mutation queue, before
         // the per-participant turn queue wait, so the queued/streaming bubble is
         // visible immediately even if a prior same-participant turn is still running.
@@ -180,6 +186,7 @@ export class ParticipantBatch {
             parentMessageId: triggerMessage.id,
             chatThreadRootId: triggerMessage.metadata?.chatThreadRootId,
             sourceMessageId: triggerMessage.id,
+            ...handledMembers(participant, triggerMessage),
             runId: targetRunId,
             queuedBehind: queuedHere ? { handle: participant.handle } : undefined,
             turnQueued: queuedHere ? true : undefined
@@ -212,6 +219,8 @@ export class ParticipantBatch {
             if (existingIndex >= 0) {
               conversation.messages[existingIndex] = pendingMessage;
             } else {
+              // What the member's device will say of its reply, from the first frame.
+              if (serverTurn.kind === "remote" && !queuedHere) Object.assign(pendingMessage.metadata ??= {}, remotePlaceholderMarks(conversation.messages, participant, triggerMessage, () => this.chat.remoteTurns.machinePendingOf(participant.homeMachineId)));
               conversation.messages.push(pendingMessage);
             }
             recordLastMessageByParticipant(conversation, pendingMessage);
@@ -227,9 +236,12 @@ export class ParticipantBatch {
             existingPendingMessage: pendingMessage,
             turnReservation,
             writeGate: writeGates.get(participant.id),
-            ...(options.combinedTriggers ? { combinedTriggers: options.combinedTriggers } : {})
+            ...(options.combinedTriggers ? { combinedTriggers: options.combinedTriggers } : {}),
+            onPlaced: options.onTurnPlaced
           });
-          if (serverTurn.kind === "remote") {
+          if (this.chat.turnQueue.takeAnsweredTogether(targetRunId)) {
+            // Another turn took its message in and answered it: that reply is the only one.
+          } else if (serverTurn.kind === "remote") {
             // The member's own device wrote its reply and ran what follows it.
             await this.chat.serverPlaceholders.dropServerPlaceholder(conversation, pendingMessage.id);
           } else if (targetController.signal.aborted && !this.chat.activeRuns.sentNowRunIds.has(targetRunId)) {
@@ -239,7 +251,9 @@ export class ParticipantBatch {
             await appendCompletedTurn(participant, messages);
           }
         } catch (error) {
-          if (serverTurn.kind === "remote" && error instanceof RemoteTurnNotStartedError && !targetController.signal.aborted) {
+          if (this.chat.turnQueue.isJoinedRun(targetRunId)) {
+            // Stopped with, or after, the turn that took its message in: what that turn says of the Stop stands for both.
+          } else if (serverTurn.kind === "remote" && error instanceof RemoteTurnNotStartedError && !targetController.signal.aborted) {
             await this.chat.pendingReplies.finalizeFailedPrecreatedPendingMessage(conversation, pendingMessage.id, participant, new Error(error.message));
           } else if (serverTurn.kind === "remote") {
             await this.chat.serverPlaceholders.dropServerPlaceholder(conversation, pendingMessage.id);
@@ -260,6 +274,7 @@ export class ParticipantBatch {
             await this.chat.activeRuns.endChatRun(conversation, targetRunId);
           }
           this.chat.activeRuns.unregisterTargetRun(targetRunId, targetController);
+          this.chat.turnQueue.endJoinedRun(targetRunId);
         }
         completed += 1;
         emitProgress(runId, progress, "debate", `@${participant.handle} finished.`, {
@@ -296,10 +311,12 @@ export class ParticipantBatch {
       let chatThreadRootId: string | undefined;
       let keptStoppedParticipantMessage = false;
       let takenBack: ReturnType<typeof takenBackMark>;
+      let sourceMessageId: string | undefined;
       if (pendingMessageId) {
         const idx = conversation.messages.findIndex((message) => message.id === pendingMessageId);
         if (idx >= 0) {
           const pending = conversation.messages[idx];
+          sourceMessageId = pending.metadata?.sourceMessageId;
           threadId = pending.metadata?.threadId;
           chatThreadRootId = pending.metadata?.chatThreadRootId;
           if (marks) takenBack = takenBackMark(pending);
@@ -307,13 +324,7 @@ export class ParticipantBatch {
             if (memberStop && (pending.metadata?.queuedBehind || pending.metadata?.turnQueued)) {
               droppedWaitingByMemberStop = true;
             }
-            conversation.messages.splice(idx, 1);
-            markChatMessageRemoved(conversation, pendingMessageId);
-            // The pending bubble was recorded as this participant's last-message pointer when
-            // the turn began. Pointers only ever advance, so removing it would leave the roster
-            // jump aimed at a message that no longer exists (a silent no-op). Repair from the
-            // remaining full history (refreshStoredChatState already merged it here).
-            repairLastMessagePointerAfterRemoval(conversation, pendingMessageId);
+            removePendingBubble(conversation, pendingMessageId);
           } else if (pending.metadata?.queuedBehind || pending.metadata?.turnQueued) {
             const { queuedBehind: _queuedBehind, turnQueued: _turnQueued, ...metadata } = pending.metadata;
             conversation.messages[idx] = {
@@ -347,6 +358,7 @@ export class ParticipantBatch {
           ? takenBackLine(participant.handle, takenBack.takenBack, { threadId, chatThreadRootId })
           : createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, { threadId, chatThreadRootId, ...takenBack }));
       }
+      if (takesBack && sourceMessageId) removeTakenBackMessage(conversation, sourceMessageId);
       conversation.updatedAt = new Date().toISOString();
       this.chat.store.queueSnapshot(conversation);
     });
@@ -365,6 +377,7 @@ export class ParticipantBatch {
         participantId: participant.id,
         participantHandle: participant.handle
       });
+      this.chat.workingMembers.changed();
       return {
         signal: parentSignal,
         cleanup: () => {

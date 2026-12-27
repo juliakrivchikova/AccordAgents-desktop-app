@@ -121,7 +121,10 @@ async function agyTranscript(file: string): Promise<{ entries: CliImportHistoryE
       // A response that only calls tools has no content.
       const content = typeof step.content === "string" ? step.content : "";
       const text = (isUser ? agyUserRequest(content) : content).trim();
-      if (text) entries.push({ role: isUser ? "user" : "assistant", text, at });
+      const cut = !isUser && typeof step.step_index === "number" && Number.isInteger(step.step_index) && step.step_index >= 0
+        ? `step-${step.step_index}`
+        : undefined;
+      if (text) entries.push({ role: isUser ? "user" : "assistant", text, at, ...(cut ? { cut } : {}) });
     }
   } catch {
     throw new Error("Antigravity's transcript of this conversation could not be read");

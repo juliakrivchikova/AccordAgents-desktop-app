@@ -1,6 +1,6 @@
 import type { PluginCatalogItem, PluginListResult } from "../../../shared/types";
 import { PLUGIN_MIRROR_PROVIDERS, isPluginId, isPluginMirrorProviderKind } from "../../../shared/pluginMirror";
-import type { DesktopPluginMirror } from "./desktopPluginMirror";
+import type { DesktopPluginMirror, WithheldPlugins } from "./desktopPluginMirror";
 
 /**
  * Settings → Plugins as the CLIs see it: each plugin a CLI has in its user
@@ -8,7 +8,8 @@ import type { DesktopPluginMirror } from "./desktopPluginMirror";
  * each one a CLI offers from its marketplaces is listed with its id for
  * Install (the CLI's own catalog, as `/plugin` shows it).
  */
-export function withPluginInstalls(result: PluginListResult, mirror: Pick<DesktopPluginMirror, "installedOn" | "availableOn" | "places">): PluginListResult {
+export function withPluginInstalls(result: PluginListResult, mirror: Pick<DesktopPluginMirror, "installedOn" | "availableOn" | "places">,
+  withheld?: ReadonlyMap<string, WithheldPlugins>): PluginListResult {
   const targeted = new Set<string>();
   const plugins = result.plugins.map((item) => {
     const provider = item.providerKind;
@@ -18,7 +19,7 @@ export function withPluginInstalls(result: PluginListResult, mirror: Pick<Deskto
       installed.some((plugin) => plugin.pluginId === entry.key));
     if (record) {
       targeted.add(`${provider}\0${record.key}`);
-      const places = mirror.places(provider, record.key);
+      const places = mirror.places(provider, record.key, withheld);
       return { ...item, installTarget: { providerKind: provider, pluginId: record.key }, ...(places ? { places } : {}) };
     }
     if (item.installedProviderKinds.length > 0) return item;
@@ -34,7 +35,7 @@ export function withPluginInstalls(result: PluginListResult, mirror: Pick<Deskto
       const key = `${provider}\0${plugin.pluginId}`;
       if (targeted.has(key)) continue;
       targeted.add(key);
-      const places = mirror.places(provider, plugin.pluginId);
+      const places = mirror.places(provider, plugin.pluginId, withheld);
       plugins.push(installedItem(provider, plugin.pluginId, plugin.enabled, places));
     }
     const installed = new Set((mirror.installedOn(provider) ?? []).map((plugin) => plugin.pluginId));

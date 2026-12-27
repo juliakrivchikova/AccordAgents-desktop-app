@@ -103,9 +103,9 @@
 .chat-plan-card-meter-fill {
   display: block;
   height: 100%;
-  border-radius: var(--ui-radius-4);
   background: var(--ui-primary);
-  transition: width var(--ui-duration-fast) var(--ui-ease-out);
+  transform-origin: left;
+  transition: transform var(--ui-duration-slow) var(--ui-ease-out);
 }
 
 .chat-plan-card.is-complete .chat-plan-card-meter-fill {

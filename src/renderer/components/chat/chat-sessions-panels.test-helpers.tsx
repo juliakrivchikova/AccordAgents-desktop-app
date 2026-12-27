@@ -137,3 +137,21 @@ export async function chooseInDom(trigger: HTMLElement, label: string): Promise<
   await domAct(async () => { option.focus(); option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   await domAct(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
 }
+
+/** Opens a kit DropdownMenu via keyboard Enter on its trigger. */
+export async function openDropdownInDom(trigger: HTMLElement): Promise<void> {
+  await domAct(async () => { trigger.focus(); trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await domAct(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+}
+
+/** Opens a kit DropdownMenuSub via keyboard ArrowRight on its sub-trigger. */
+export async function openSubmenuInDom(subTrigger: HTMLElement): Promise<void> {
+  await domAct(async () => { subTrigger.focus(); subTrigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+  await domAct(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+}
+
+/** Selects a Radix DropdownMenuItem in jsdom. */
+export async function clickInDom(element: HTMLElement): Promise<void> {
+  await domAct(async () => { element.click(); });
+  await domAct(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+}

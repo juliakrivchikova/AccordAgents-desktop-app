@@ -163,7 +163,7 @@ export class ChatAccord {
   // facilitator: the User's launch message at the root of the turn's thread
   // (or the turn's own trigger). Worked out by the app from its own records,
   // so a member cannot tie a document to an Accord it does not lead.
-  async accordLaunchMessageIdForActor(actor: ChatAppMcpActor, loaded?: Conversation): Promise<string | undefined> {
+  async accordLaunchForActor(actor: ChatAppMcpActor, loaded?: Conversation): Promise<AccordLaunchRef | undefined> {
     const conversation = loaded ?? await this.chat.store.requireChat(actor.conversationId);
     const participant = chatParticipants(conversation).find((candidate) => candidate.id === actor.participantId);
     if (!participant) {
@@ -180,7 +180,7 @@ export class ChatAccord {
       // message the chat draws as an Accord card.
       const card = message ? accordLaunchCardForMessage(message) : undefined;
       if (card && normalizeArtifactMember(card.facilitator) === handle) {
-        return messageId;
+        return { messageId, subject: card.subject };
       }
     }
     return undefined;
@@ -190,7 +190,7 @@ export class ChatAccord {
    * Where a new draft collection is filed, so its Accord shows as one card
    * (the User, 2026-11-26: an Accord looks the same whether she starts it or
    * the main session does): under the launch the member's turn runs for
-   * (accordLaunchMessageIdForActor), else under the chat's newest launch when
+   * (accordLaunchForActor), else under the chat's newest launch when
    * the member leads it, it is open and no document is filed under it yet --
    * the Accord the member is running though its turn's trigger is another
    * message (her message joined the running step and took the turn's tools
@@ -203,11 +203,11 @@ export class ChatAccord {
    */
   async accordCollectionOrigin(actor: ChatAppMcpActor): Promise<AccordCollectionOrigin> {
     let conversation: Conversation;
-    let originMessageId: string | undefined;
+    let launch: AccordLaunchRef | undefined;
     try {
       // One read of the chat for every question: a long chat is costly to load.
       conversation = await this.chat.store.requireChat(actor.conversationId);
-      originMessageId = await this.accordLaunchMessageIdForActor(actor, conversation);
+      launch = await this.accordLaunchForActor(actor, conversation);
     } catch (error) {
       // The chat could not be read: filed under nothing, as before, rather
       // than refused for a reason that is not the member's.
@@ -218,13 +218,10 @@ export class ChatAccord {
       }).catch(() => undefined);
       return {};
     }
-    if (originMessageId) {
-      return { originMessageId };
-    }
     const participant = chatParticipants(conversation).find((candidate) => candidate.id === actor.participantId);
-    const open = participant ? openLaunchLedBy(conversation, normalizeArtifactMember(participant.handle)) : undefined;
+    const open = launch ?? (participant ? openLaunchLedBy(conversation, normalizeArtifactMember(participant.handle)) : undefined);
     if (open) {
-      return { originMessageId: open };
+      return { originMessageId: open.messageId, subject: open.subject };
     }
     // Refused only where the way it is pointed to is open to it.
     if (!await this.startsAccord(conversation, actor)) {
@@ -270,7 +267,7 @@ export class ChatAccord {
           appMessageSource: ARTIFACT_NOTE_MESSAGE_SOURCE,
           artifactEventId: eventId,
           // Only an Accord's launch is recorded as a document's origin (see
-          // accordLaunchMessageIdForActor), so the note is filed under it.
+          // accordLaunchForActor), so the note is filed under it.
           ...(launchId ? { accordLaunchMessageId: launchId } : {}),
           ...(launch ? { accordLaunch: { facilitator: launch.facilitator, members: launch.members } } : {})
         }
@@ -481,16 +478,19 @@ export class ChatAccord {
   }
 }
 
-/** Where a new draft collection is filed, or why it is refused (ChatAccord.accordCollectionOrigin). */
+type AccordLaunchRef = { messageId: string; subject: string };
+
+/** Where a new draft collection is filed and its subject, or why it is refused (ChatAccord.accordCollectionOrigin). */
 export interface AccordCollectionOrigin {
   originMessageId?: string;
+  subject?: string;
   refusal?: { code: string; message: string };
 }
 
 /** The chat's newest Accord launch, when the member leads it, it is not
  *  folded away and no document is filed under it yet. Only the newest: an
  *  older launch is never reached back for. */
-function openLaunchLedBy(conversation: Conversation, handle: string): string | undefined {
+function openLaunchLedBy(conversation: Conversation, handle: string): AccordLaunchRef | undefined {
   for (let index = conversation.messages.length - 1; index >= 0; index -= 1) {
     const message = conversation.messages[index]!;
     const card = accordLaunchCardForMessage(message);
@@ -498,7 +498,7 @@ function openLaunchLedBy(conversation: Conversation, handle: string): string | u
     if (normalizeArtifactMember(card.facilitator) !== handle || accordClosedLaunchIds(conversation.messages).includes(message.id)) {
       return undefined;
     }
-    return conversation.messages.some((other) => other.metadata?.accordLaunchMessageId === message.id) ? undefined : message.id;
+    return conversation.messages.some((other) => other.metadata?.accordLaunchMessageId === message.id) ? undefined : { messageId: message.id, subject: card.subject };
   }
   return undefined;
 }

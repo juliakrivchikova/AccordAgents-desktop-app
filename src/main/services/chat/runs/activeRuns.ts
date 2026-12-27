@@ -45,7 +45,10 @@ export class ActiveRuns {
    *  the member's session, as an interrupt in its own CLI does. Until the run
    *  unregisters. */
   readonly promptSentRunIds = new Set<string>();
-  /** Runs of a message the User can take back (isTakeableMessage) that
+  /** Runs whose prompt was only written, for the CLI to take in its turn
+   *  (ACP, Claude Code), and whether it has: cliHas. */
+  private readonly writtenPromptTaken = new Map<string, boolean>();
+  /** Runs of a message the User can take back (canLeaveQueue) that
    *  waits: in the queue here, its reply shown queued, until its turn begins
    *  (ParticipantBatch, TurnQueue), or in the member's live CLI until the CLI
    *  starts its reply (participantTurn onReplyStarted). With
@@ -69,7 +72,7 @@ export class ActiveRuns {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "autoWatch" | "chatPostTools" | "members" | "participantRequests" | "runOwners" | "store" | "titles" | "turnQueue"
+      | "autoWatch" | "chatPostTools" | "members" | "participantRequests" | "runOwners" | "store" | "titles" | "turnQueue" | "workingMembers"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
   ) {}
@@ -168,6 +171,7 @@ export class ActiveRuns {
   registerTargetRun(runId: string, controller: AbortController, meta: { conversationId: string; participantId: string; participantHandle: string }): void {
     this.registerRunController(runId, controller);
     this.chatRunMeta.set(runId, { ...meta });
+    this.chat.workingMembers.changed();
     // Decided as it stops (its × takes a waiting message back; a member Stop
     // removes it from the queue without taking it back), from where its turn
     // is then: the reply's queue marks may still show for a moment after its
@@ -201,17 +205,35 @@ export class ActiveRuns {
     }
   }
 
-  /** The run's prompt went to its CLI: a cut asked before is made now. */
-  promptSent(runId: string): void {
-    if (this.promptSentRunIds.has(runId) || !this.chatRunControllers.has(runId)) return;
+  /** The run's prompt went to its CLI: a cut asked before is made now.
+   *  `takenLater`: only written, promptTaken says when the CLI took it. */
+  promptSent(runId: string, takenLater = false): void {
+    if (!this.chatRunControllers.has(runId)) return;
+    if (takenLater && !this.writtenPromptTaken.has(runId)) this.writtenPromptTaken.set(runId, false);
+    if (this.promptSentRunIds.has(runId)) return;
     this.promptSentRunIds.add(runId);
+    this.chat.workingMembers.changed();
     this.makeCutWhenSent(runId);
+  }
+
+  /** The CLI began on a prompt that was only written to it. */
+  promptTaken(runId: string): void {
+    if (!this.chatRunControllers.has(runId)) return;
+    this.writtenPromptTaken.set(runId, true);
+    this.chat.workingMembers.changed();
+  }
+
+  /** Whether the CLI has the run's message, and with it the member's
+   *  session: one that waits in a live CLI is gone with its process. */
+  cliHas(runId: string): boolean {
+    return this.promptSentRunIds.has(runId) && this.writtenPromptTaken.get(runId) !== false;
   }
 
   /** The run calls its CLI again (a retry): its prompt has to go again, and
    *  its CLI has not answered this call yet. */
   cliRunsAgain(runId: string): void {
     this.promptSentRunIds.delete(runId);
+    this.writtenPromptTaken.delete(runId);
     this.cliReturnedRunIds.delete(runId);
   }
 
@@ -240,9 +262,11 @@ export class ActiveRuns {
       return;
     }
     this.chatRunMeta.delete(runId);
+    this.chat.workingMembers.changed();
     this.sentNowRunIds.delete(runId);
     this.cliReturnedRunIds.delete(runId);
     this.promptSentRunIds.delete(runId);
+    this.writtenPromptTaken.delete(runId);
     this.waitingRunIds.delete(runId);
     this.takenBackRunIds.delete(runId);
     this.memberStoppedWaitingRunIds.delete(runId);

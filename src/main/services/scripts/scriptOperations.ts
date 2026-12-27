@@ -4,6 +4,10 @@ import type { ScriptService } from "../scripts";
 /** One operation from the desktop on a machine's scripts. The operation
  *  arrived over the link, so its fields are checked before use. */
 export async function handleScriptsOperation(service: ScriptService, operation: MachineScriptsOperation): Promise<unknown> {
+  const whole = (value: unknown, field: string): number => {
+    if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`The request has no ${field}.`);
+    return value as number;
+  };
   const text = (value: unknown, field: string): string => {
     if (typeof value !== "string" || !value) throw new Error(`The request has no ${field}.`);
     return value;
@@ -33,6 +37,13 @@ export async function handleScriptsOperation(service: ScriptService, operation: 
     case "delete": await service.deleteScript(text(operation.scriptId, "script")); return undefined;
     case "releaseHeld": await service.releaseHeld(text(operation.scriptId, "script")); return undefined;
     case "discardHeld": await service.discardHeld(text(operation.scriptId, "script")); return undefined;
+    case "moveOut": return service.moving.out(text(operation.scriptId, "script"), text(operation.moveId, "move"), whole(operation.part, "part"));
+    case "moveIn":
+      return service.moving.in(text(operation.scriptId, "script"), text(operation.moveId, "move"), whole(operation.part, "part"), whole(operation.parts, "parts"),
+        Buffer.from(text(operation.dataBase64, "content"), "base64"));
+    case "moveStart": return service.moving.start(text(operation.scriptId, "script"), text(operation.moveId, "move"));
+    case "moveDone": return service.moving.done(text(operation.scriptId, "script"), text(operation.moveId, "move"));
+    case "moveCancel": return service.moving.cancel(text(operation.scriptId, "script"), text(operation.moveId, "move"));
     default: {
       const unknown: never = operation;
       throw new Error(`This machine does not know the scheduled tasks operation ${(unknown as { op?: unknown }).op}; upgrade its runtime.`);

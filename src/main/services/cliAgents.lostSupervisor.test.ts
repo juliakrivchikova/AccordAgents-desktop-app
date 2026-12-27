@@ -87,7 +87,7 @@ test("a Codex member whose supervisor died while it idled answers its next messa
     agentMode: "default",
     warm: { conversationId: "c-lost", participantId: "codex-1", contextKey: "k", idleTimeoutMs: 60_000 }
   };
-  const run = () => cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(member, "Say your pid.", directory, undefined, "chat", undefined, options);
+  const run = () => cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: member, prompt: "Say your pid.", repoPath: directory, diffMode: undefined, kind: "chat", signal: undefined, options });
   try {
     const first = replyPid(await run());
     const generation = await loseSupervisor(runner, registry, "c-lost:codex-1");
@@ -115,7 +115,7 @@ test("a Grok (ACP) member whose supervisor died while it idled answers its next 
     agentMode: applied.agentMode, permissions: applied.permissions,
     warm: { conversationId: "c-lost", participantId: "grok-1", contextKey: "k", idleTimeoutMs: 60_000 }
   };
-  const run = () => cliParts(runner).grokRuns.runGrok(member, "Say your pid.", directory, "chat", undefined, options);
+  const run = () => cliParts(runner).grokRuns.runGrok({ participant: member, prompt: "Say your pid.", repoPath: directory, kind: "chat", signal: undefined, options });
   try {
     const first = replyPid(await run());
     const generation = await loseSupervisor(runner, registry, "c-lost:grok-1");

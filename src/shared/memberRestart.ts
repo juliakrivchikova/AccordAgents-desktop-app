@@ -42,7 +42,7 @@ export function memberRestartLine(handle: string, backgroundTasks: number): stri
 
 export interface MemberRestartInProgress {
   runId: string;
-  /** Its latest word ("Restarting @x." or "… Waiting for machine Box"). */
+  /** Its latest word ("Restarting @x." or "… Waiting for Box"). */
   message: string;
   /** It is in its machine's hands (asked, waiting, running there): the
    *  User can stop waiting for it. */

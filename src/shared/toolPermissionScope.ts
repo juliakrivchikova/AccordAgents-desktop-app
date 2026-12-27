@@ -4,7 +4,11 @@
  *
  * - Bash: the command's prefix, one for each command of a compound command
  *   (`Bash(mkdir:*)`; "Yes, and don't ask again for mkdir and date commands").
+ * - PowerShell (the other shell Claude Code has on Windows): that very same
+ *   command, since what reads Bash here would misread PowerShell.
  * - WebFetch: the domain (`WebFetch(domain:example.com)`).
+ * - Browser (a page of the chat's browser, app_browser_*): the site, as the
+ *   browser names it (browserSite), without a port.
  * - File edits (Edit, Write, NotebookEdit): the folder: the member's working
  *   folder for a file in it, else the file's own folder.
  * - Any other tool (WebSearch, an MCP tool): the tool itself, as the CLI's
@@ -18,20 +22,27 @@
  * chat" option: it is asked each time.
  */
 
+import { browserSite } from "./browser";
+
 export type ChatToolPermissionScope =
   | { kind: "commands"; prefixes: string[] }
   | { kind: "domain"; domain: string }
   | { kind: "folder"; path: string };
 
+/** How a card names the chat's browser (src/shared/browser.ts). */
+export const BROWSER_PERMISSION_TOOL = "Browser";
+
 export const CHAT_TOOL_PERMISSION_EDIT_TOOLS: readonly string[] = ["Edit", "Write", "NotebookEdit", "MultiEdit"];
 
 const MAX_COMMAND_PREFIXES = 5;
 const MAX_COMMAND_PREFIX_LENGTH = 160;
-/** Constructs whose command is decided only when they run, and characters
- *  the shell reads otherwise than this parser would (a whitespace other than
- *  a space or a tab is part of a word to the shell; control characters) or
- *  that make a label read otherwise than it runs (bidi and zero-width marks). */
-const OPAQUE_COMMAND = /`|\$\(|<\(|>\(|[^\S \t]|[\u0000-\u0008\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u;
+/** Constructs whose command is decided only when they run. */
+const OPAQUE_COMMAND = /`|\$\(|<\(|>\(/;
+/** Characters the shell reads otherwise than this parser would (a whitespace
+ *  other than a space or a tab is part of a word to the shell; control
+ *  characters) or that make a label read otherwise than it runs (bidi and
+ *  zero-width marks). */
+const UNREADABLE_TEXT = /[^\S \t]|[\u0000-\u0008\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u;
 /** Commands that run another command, a script or code they are given: their
  *  prefix is the whole command and covers only that same command, never the
  *  bare program (`Bash(sudo:*)` would allow anything); one with nothing after
@@ -40,7 +51,8 @@ const COMMAND_RUNNERS = new Set([
   "sudo", "doas", "su", "env", "exec", "eval", "command", "builtin", "nohup", "time", "timeout", "nice", "xargs", "watch",
   "caffeinate", "script", "source", ".", "open", "npx", "bunx", "pnpx",
   "bash", "sh", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "python", "python3", "node", "deno", "bun", "ruby", "perl",
-  "php", "lua", "osascript", "ssh", "find", "awk", "gawk", "sed", "tar", "curl", "wget", "git-shell", "parallel"
+  "php", "lua", "osascript", "ssh", "find", "awk", "gawk", "sed", "tar", "curl", "wget", "git-shell", "parallel",
+  "powershell", "pwsh", "cmd", "wsl", "winpty", "start", "py", "pythonw", "cscript", "wscript", "mshta", "rundll32", "regsvr32", "forfiles"
 ]);
 /** Shell words that start or end a compound command: what they run is the
  *  command inside, which a prefix of them would never name. */
@@ -55,17 +67,20 @@ const SUBCOMMAND_PROGRAMS = new Set([
 ]);
 const SCRIPT_RUNNERS = new Set(["npm", "pnpm", "yarn"]);
 /** Files whose edit runs code later (a git hook, a shell's start-up file,
- *  the CLI's own settings): asked each time, never covered by a folder. */
-const PROTECTED_PATH_SEGMENTS = new Set([".git", ".claude", ".ssh", ".aws", ".gnupg", "LaunchAgents", "LaunchDaemons"]);
+ *  the CLI's own settings): asked each time, never covered by a folder. In
+ *  lower case: macOS and Windows open them by any. */
+const PROTECTED_PATH_SEGMENTS = new Set([".git", ".claude", ".ssh", ".aws", ".gnupg", "launchagents", "launchdaemons", "start menu"]);
 const PROTECTED_FILE_NAMES = new Set([
   ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout",
-  ".gitconfig", ".gitmodules", ".npmrc", ".mcp.json", ".envrc"
+  ".gitconfig", ".gitmodules", ".npmrc", ".mcp.json", ".envrc", "profile.ps1", "microsoft.powershell_profile.ps1"
 ]);
+/** The start of a path on a Windows drive. */
+const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
 
-/** Whether this tool's "for this chat" answer is scoped (Bash, WebFetch,
+/** Whether this tool's "for this chat" answer is scoped (the shells, WebFetch,
  *  file edits); another tool's covers the tool. */
 export function chatToolPermissionIsScoped(toolName: string): boolean {
-  return toolName === "Bash" || toolName === "WebFetch" || CHAT_TOOL_PERMISSION_EDIT_TOOLS.includes(toolName);
+  return toolName === "Bash" || toolName === "PowerShell" || toolName === "WebFetch" || toolName === BROWSER_PERMISSION_TOOL || CHAT_TOOL_PERMISSION_EDIT_TOOLS.includes(toolName);
 }
 
 /** What "for this chat" would cover for this request; undefined when the
@@ -81,8 +96,12 @@ export function chatToolPermissionScope(
     const prefixes = typeof input.command === "string" ? commandPrefixes(input.command) : undefined;
     return prefixes ? { kind: "commands", prefixes } : undefined;
   }
-  if (toolName === "WebFetch") {
-    const domain = typeof input.url === "string" ? urlDomain(input.url) : undefined;
+  if (toolName === "PowerShell") {
+    const command = wholeCommand(input);
+    return command ? { kind: "commands", prefixes: [command] } : undefined;
+  }
+  if (toolName === "WebFetch" || toolName === BROWSER_PERMISSION_TOOL) {
+    const domain = requestDomain(toolName, input);
     return domain ? { kind: "domain", domain } : undefined;
   }
   if (CHAT_TOOL_PERMISSION_EDIT_TOOLS.includes(toolName)) {
@@ -93,9 +112,10 @@ export function chatToolPermissionScope(
     const folder = inHome ? home : parentFolder(file);
     // A folder high up would cover far more than the file asked about: the
     // root or a top-level folder (/etc, /Users), and outside the working
-    // folder also a user's home (/Users/name).
-    const depth = folder ? folder.split("/").filter(Boolean).length : 0;
-    return folder && depth >= (inHome ? 2 : 3) ? { kind: "folder", path: folder } : undefined;
+    // folder also a user's home (/Users/name). A project may be right on a
+    // Windows drive (D:\project).
+    const depth = folder ? pathParts(folder).length : 0;
+    return folder && depth >= (!inHome ? 3 : WINDOWS_DRIVE.test(folder) ? 1 : 2) ? { kind: "folder", path: folder } : undefined;
   }
   return undefined;
 }
@@ -120,8 +140,12 @@ export function chatToolPermissionCoveredByScopes(
       return prefixes.some((prefix) => prefixCovers(prefix, segment.words));
     });
   }
-  if (toolName === "WebFetch") {
-    const domain = typeof input.url === "string" ? urlDomain(input.url) : undefined;
+  if (toolName === "PowerShell") {
+    const command = wholeCommand(input);
+    return command !== undefined && scopes.some((scope) => scope.kind === "commands" && scope.prefixes.includes(command));
+  }
+  if (toolName === "WebFetch" || toolName === BROWSER_PERMISSION_TOOL) {
+    const domain = requestDomain(toolName, input);
     return Boolean(domain) && scopes.some((scope) => scope.kind === "domain" && scope.domain === domain);
   }
   if (CHAT_TOOL_PERMISSION_EDIT_TOOLS.includes(toolName)) {
@@ -153,10 +177,25 @@ export function chatToolPermissionScopeOptionLabel(scope: ChatToolPermissionScop
 
 /** What a saved rule covers, for the chat's system line ("Allowed @x to run
  *  mkdir commands for this chat."). */
-export function chatToolPermissionScopeSummary(scope: ChatToolPermissionScope): string {
+export function chatToolPermissionScopeSummary(toolName: string, scope: ChatToolPermissionScope): string {
   if (scope.kind === "commands") return `run ${listed(scope.prefixes)} commands`;
-  if (scope.kind === "domain") return `fetch from ${scope.domain}`;
+  if (scope.kind === "domain") return toolName === BROWSER_PERMISSION_TOOL ? browserUse(scope.domain) : `fetch from ${scope.domain}`;
   return `edit files in ${scope.path}`;
+}
+
+/** What a request to use the chat's browser asks for ("use example.com in
+ *  the browser"); undefined for any other tool. Allowed once, it holds until
+ *  the member's reply ends: a page is used in many calls. */
+export function browserPermissionUse(toolName: string, toolInput: unknown): string | undefined {
+  if (toolName !== BROWSER_PERMISSION_TOOL) return undefined;
+  const page = browserPermissionPage(toolName, toolInput);
+  return browserUse((page && browserSite(page)) ?? "a page");
+}
+
+/** The page such a request is about. */
+export function browserPermissionPage(toolName: string, toolInput: unknown): string | undefined {
+  const { url } = (toolInput ?? {}) as { url?: unknown };
+  return toolName === BROWSER_PERMISSION_TOOL && typeof url === "string" ? url : undefined;
 }
 
 /** A scope as stored, or undefined when it is not one. */
@@ -202,9 +241,11 @@ export function commandPrefixes(command: string): string[] | undefined {
   for (const segment of segments) {
     const prefix = segmentPrefix(segment.words);
     if (!prefix) return undefined;
-    if (!prefixes.includes(prefix)) prefixes.push(prefix);
+    if (prefixes.includes(prefix)) continue;
+    if (prefixes.length === MAX_COMMAND_PREFIXES) return undefined;
+    prefixes.push(prefix);
   }
-  return prefixes.length <= MAX_COMMAND_PREFIXES ? prefixes : undefined;
+  return prefixes;
 }
 
 function segmentPrefix(words: string[]): string | undefined {
@@ -237,8 +278,17 @@ function segmentPrefix(words: string[]): string | undefined {
   return text.length <= MAX_COMMAND_PREFIX_LENGTH ? text : undefined;
 }
 
+/** The program a command names, however it is spelled: `/bin/bash`,
+ *  `C:\Windows\System32\cmd.exe`, `PowerShell`. */
 function programName(program: string): string {
-  return program.slice(program.lastIndexOf("/") + 1);
+  const name = program.slice(Math.max(program.lastIndexOf("/"), program.lastIndexOf("\\")) + 1).toLowerCase();
+  return name.replace(/\.(?:exe|com|cmd|bat)$/, "");
+}
+
+/** A command as one whole, when a card's option can name it. */
+function wholeCommand(input: Record<string, unknown>): string | undefined {
+  const command = typeof input.command === "string" ? input.command.trim() : "";
+  return command && command.length <= MAX_COMMAND_PREFIX_LENGTH && !UNREADABLE_TEXT.test(command) ? command : undefined;
 }
 
 function hasAssignment(words: string[]): boolean {
@@ -248,7 +298,7 @@ function hasAssignment(words: string[]): boolean {
 /** A shell command split into its commands (at `&&`, `||`, `;`, `|`, `&`),
  *  each as its words with quotes removed and redirections left out. */
 function commandSegments(command: string): CommandSegment[] | undefined {
-  if (OPAQUE_COMMAND.test(command)) return undefined;
+  if (OPAQUE_COMMAND.test(command) || UNREADABLE_TEXT.test(command)) return undefined;
   const segments: CommandSegment[] = [];
   let words: string[] = [];
   let word = "";
@@ -281,7 +331,8 @@ function commandSegments(command: string): CommandSegment[] | undefined {
     const next = command[index + 1];
     if (quote) {
       if (char === quote) quote = undefined;
-      else if (char === "\\" && quote === "\"" && next !== undefined) word += command[++index];
+      // Between double quotes a backslash escapes only these: "C:\Tools\a.exe" keeps its own.
+      else if (char === "\\" && quote === "\"" && next !== undefined && /["\\$`]/.test(next)) word += command[++index];
       else word += char;
       continue;
     }
@@ -357,6 +408,18 @@ function listed(items: string[]): string {
 
 // --- domains and folders --------------------------------------------------------
 
+function browserUse(site: string): string {
+  return `use ${site} in the browser`;
+}
+
+function requestDomain(toolName: string, input: Record<string, unknown>): string | undefined {
+  if (typeof input.url !== "string") return undefined;
+  if (toolName !== BROWSER_PERMISSION_TOOL) return urlDomain(input.url);
+  // Another port is another site, which a domain alone does not name.
+  const site = browserSite(input.url);
+  return site && !site.includes(":") ? site : undefined;
+}
+
 function urlDomain(url: string): string | undefined {
   try {
     const host = new URL(url).hostname.toLowerCase().replace(/\.+$/, "");
@@ -371,33 +434,47 @@ function editedFile(input: Record<string, unknown>): string | undefined {
   return typeof raw === "string" ? normalizedAbsolute(raw) : undefined;
 }
 
-/** An absolute POSIX path with `.` and `..` resolved; undefined for a
- *  relative one or one that climbs above the root. */
+/** An absolute path, POSIX or on a Windows drive (`C:\project`), with `.`
+ *  and `..` resolved; undefined for a relative one, one that climbs above
+ *  the root, or a Windows name that opens another file than it says. */
 function normalizedAbsolute(path: string): string | undefined {
-  if (!path.startsWith("/")) return undefined;
+  const drive = WINDOWS_DRIVE.test(path) ? path.slice(0, 2).toUpperCase() : "";
+  // On Windows `//server/share` is another computer's folder, not `/server/share`.
+  if (!drive && !/^\/(?![\\/])/.test(path)) return undefined;
   const parts: string[] = [];
-  for (const part of path.split("/")) {
+  for (const part of path.slice(drive.length).split(drive ? /[\\/]/ : "/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") {
       if (parts.length === 0) return undefined;
       parts.pop();
       continue;
     }
+    // Windows opens `.git.`, `.git ` and `.git::$DATA` as `.git`.
+    if (drive && /[. ]$|:/.test(part)) return undefined;
     parts.push(part);
   }
-  return `/${parts.join("/")}`;
+  return drive ? `${drive}\\${parts.join("\\")}` : `/${parts.join("/")}`;
+}
+
+/** The names in a normalized path, without its drive. */
+function pathParts(path: string): string[] {
+  return (WINDOWS_DRIVE.test(path) ? path.slice(2).split("\\") : path.split("/")).filter(Boolean);
 }
 
 function parentFolder(file: string): string | undefined {
-  const index = file.lastIndexOf("/");
+  const index = file.lastIndexOf(WINDOWS_DRIVE.test(file) ? "\\" : "/");
   return index > 0 ? file.slice(0, index) : undefined;
 }
 
 function protectedFile(file: string): boolean {
-  const parts = file.split("/").filter(Boolean);
+  const parts = pathParts(file.toLowerCase());
   return parts.some((part) => PROTECTED_PATH_SEGMENTS.has(part)) || PROTECTED_FILE_NAMES.has(parts[parts.length - 1] ?? "");
 }
 
+/** Whether a normalized path is the folder or in it, in any case of letters on Windows. */
 function within(file: string, folder: string): boolean {
-  return folder === "/" ? file.startsWith("/") && file !== "/" : file === folder || file.startsWith(`${folder}/`);
+  const comparable = (path: string): string => WINDOWS_DRIVE.test(path) ? path.toLowerCase().replace(/\\/g, "/") : path;
+  const inner = comparable(file);
+  const outer = comparable(folder);
+  return outer.endsWith("/") ? inner.startsWith(outer) && inner !== outer : inner === outer || inner.startsWith(`${outer}/`);
 }

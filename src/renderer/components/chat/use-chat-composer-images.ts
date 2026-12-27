@@ -8,6 +8,7 @@ import {
   inferChatAttachmentMimeType,
   isRasterChatImageMimeType
 } from "../../../shared/chatAttachments";
+import type { PickedElement } from "../../../shared/pickedElements";
 import type { ChatFileInput, ChatImageInput } from "../../../shared/types";
 import { draftKey, isEmptyDraftList, useStoredDraft } from "../../app/composer-draft-store";
 import { defaultImageFilename, formatBytes } from "./chat-format";
@@ -22,6 +23,8 @@ export interface PendingChatImage {
   dataBase64?: string;
   status: "loading" | "ready" | "error";
   error?: string;
+  /** Picked on a page: this is its picture, or stands for it when there is none. It goes in the message's text (pickedElementsOf). */
+  element?: Omit<PickedElement, "picture">;
 }
 
 const NO_IMAGES: PendingChatImage[] = [];
@@ -35,9 +38,15 @@ export function isPendingChatImage(item: PendingChatImage): boolean {
 /** The attachments a draft keeps on disk: the ready ones, without their blob
  *  address (it lives only as long as the window). */
 export function storedDraftImages(images: PendingChatImage[]): PendingChatImage[] {
-  return images
-    .filter((image) => image.status === "ready" && typeof image.dataBase64 === "string")
-    .map(({ objectUrl: _url, ...image }) => image);
+  return images.filter(isReady).map(({ objectUrl: _url, ...image }) => image);
+}
+
+const hasBytes = (item: PendingChatImage): boolean => typeof item.dataBase64 === "string";
+const isReady = (item: PendingChatImage): boolean => item.status === "ready" && (hasBytes(item) || item.element !== undefined);
+
+/** The elements among a draft's attachments, as its message carries them. */
+export function pickedElementsOf(images: PendingChatImage[]): PickedElement[] {
+  return images.flatMap((item) => item.element ? [{ ...item.element, ...(hasBytes(item) ? { picture: item.filename } : {}) }] : []);
 }
 
 /** A picture's address for its chip: its blob while the window that read
@@ -94,10 +103,10 @@ export function useChatComposerImages(
   );
   const pendingImages = controlled?.pendingImages ?? storedImages;
   const setPendingImages = controlled?.setPendingImages ?? setStoredImages;
-  const readyImages = pendingImages.filter((item) => item.status === "ready" && typeof item.dataBase64 === "string");
+  const readyImages = pendingImages.filter(isReady);
   const hasInvalidImages = pendingImages.some((item) => item.status !== "ready");
   const readyImageInputs: ChatImageInput[] = readyImages
-    .filter((item) => isPendingChatImage(item))
+    .filter((item) => isPendingChatImage(item) && hasBytes(item))
     .map((item) => ({
       filename: item.filename,
       mimeType: item.mimeType,
@@ -127,7 +136,7 @@ export function useChatComposerImages(
       }
       return;
     }
-    const existingValid = pendingImages.filter((item) => item.status !== "error");
+    const existingValid = validAttachments(pendingImages);
     const availableSlots = CHAT_FILE_MAX_ATTACHMENTS - existingValid.length;
     if (availableSlots <= 0) {
       setPendingImages((current) => [...current, ...dirErrors, tooManyAttachmentsError()]);
@@ -135,16 +144,13 @@ export function useChatComposerImages(
     }
     const acceptedFiles = files.slice(0, availableSlots);
     const overflow = files.length - acceptedFiles.length;
-    let totalBytes = existingValid.reduce((sum, item) => sum + item.sizeBytes, 0);
+    let totalBytes = totalSize(existingValid);
 
     const placeholders = acceptedFiles.map((file): PendingChatImage => {
       const inferredMime = inferChatAttachmentMimeType(file.name, file.type);
       const isImage = isRasterChatImageMimeType(inferredMime);
       const kind: "image" | "file" = isImage ? "image" : "file";
-      let validationError = pendingAttachmentValidationError(file, kind);
-      if (!validationError && totalBytes + file.size > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
-        validationError = `Total attachments must stay under ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)}.`;
-      }
+      const validationError = pendingAttachmentValidationError(file.size, kind, totalBytes);
       if (!validationError) {
         totalBytes += file.size;
       }
@@ -248,12 +254,39 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
-function pendingAttachmentValidationError(file: File, kind: "image" | "file"): string | undefined {
-  if (kind === "image" && file.size > CHAT_IMAGE_MAX_BYTES) {
+/** Those that count as the message's files, one still loading too: not one that failed, nor an element without a picture. */
+function validAttachments(images: PendingChatImage[]): PendingChatImage[] {
+  return images.filter((item) => item.status === "loading" || (item.status === "ready" && (!item.element || hasBytes(item))));
+}
+
+function totalSize(images: PendingChatImage[]): number {
+  return images.reduce((sum, item) => sum + item.sizeBytes, 0);
+}
+
+/** `attachedBytes`: what the draft's other attachments take. */
+function pendingAttachmentValidationError(sizeBytes: number, kind: "image" | "file", attachedBytes: number): string | undefined {
+  if (kind === "image" && sizeBytes > CHAT_IMAGE_MAX_BYTES) {
     return `Use images up to ${formatBytes(CHAT_IMAGE_MAX_BYTES)}.`;
   }
-  if (kind === "file" && file.size > CHAT_FILE_MAX_BYTES) {
+  if (kind === "file" && sizeBytes > CHAT_FILE_MAX_BYTES) {
     return `Use files up to ${formatBytes(CHAT_FILE_MAX_BYTES)}.`;
   }
+  if (attachedBytes + sizeBytes > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
+    return `Total attachments must stay under ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)}.`;
+  }
   return undefined;
+}
+
+/** A draft's attachments with an element picked on a page. Its picture is held to the limits of a file the User adds: over them, the element goes without it. */
+export function withPickedElementAttached(images: PendingChatImage[], element: Omit<PickedElement, "picture">, dataBase64?: string): PendingChatImage[] {
+  const valid = validAttachments(images);
+  const sizeBytes = Math.floor((dataBase64?.length ?? 0) * 3 / 4);
+  const fits = Boolean(dataBase64) && valid.length < CHAT_FILE_MAX_ATTACHMENTS && !pendingAttachmentValidationError(sizeBytes, "image", totalSize(valid));
+  const names = new Set(images.map((image) => image.filename));
+  let number = 1;
+  while (names.has(`element-${number}.jpg`)) number += 1;
+  return [...images, {
+    id: crypto.randomUUID(), kind: "image", filename: `element-${number}.jpg`, mimeType: "image/jpeg", status: "ready", element,
+    ...(fits ? { sizeBytes, dataBase64 } : { sizeBytes: 0 })
+  }];
 }

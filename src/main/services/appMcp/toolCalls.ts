@@ -9,9 +9,10 @@ import {
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
   APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
   APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS,
-  APP_ENVIRONMENT_SAVE_TOOL
+  APP_CHAT_CREATE_TOOL, APP_CROSS_CHAT_TOOL_NAMES,
+  APP_ENVIRONMENT_SAVE_TOOL, isAppBrowserTool
 } from "../../../shared/appMcpToolContracts";
-import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolTextResult } from "./toolResults";
+import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolPartsResult, toolTextResult } from "./toolResults";
 import type { AppMcpActor } from "./types";
 import type { AppMcpModules } from "./modules";
 import type { AppMcpDependencies } from "./dependencies";
@@ -42,7 +43,7 @@ function requireRoles(actor: AppMcpActor): void {
     throw new Error("This member is not allowed to manage chat members.");
   }
   if (!hasChatAppToolCapability(actor.capabilities, "roles.manage")) {
-    throw new Error("Roles and saved members are not used in this chat: a new member comes in with a task (app_chat_delegate_task).");
+    throw new Error("Roles and saved members are not used in this chat: a new member is added with app_chat_delegate_task (without task when User asked to add one with no work named).");
   }
 }
 
@@ -118,11 +119,27 @@ export class ToolCalls {
       }
       return toolTextResult(await this.mcp.toolHandlers.taskToolHandler(actor, record.name, record.arguments));
     }
+    if (typeof record.name === "string" && (APP_CROSS_CHAT_TOOL_NAMES as readonly string[]).includes(record.name)) {
+      if (record.name === APP_CHAT_CREATE_TOOL && !hasChatAppToolCapability(actor.capabilities, "participants.delegate")) {
+        throw new Error("Only a chat's main session starts new chats; ask it to.");
+      }
+      if (!this.mcp.toolHandlers.crossChatToolHandler) {
+        throw new Error("Writing to other chats is not available on this host yet.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.crossChatToolHandler(actor, record.name, record.arguments));
+    }
     if (typeof record.name === "string" && (APP_SCRIPT_TOOL_NAMES as readonly string[]).includes(record.name)) {
       if (!this.mcp.toolHandlers.scriptToolHandler) {
         throw new Error("Scheduled tasks are not available on this host yet.");
       }
       return toolTextResult(await this.mcp.toolHandlers.scriptToolHandler(actor, record.name, record.arguments));
+    }
+    if (isAppBrowserTool(record.name)) {
+      const { browserTools } = this.mcp.toolHandlers;
+      if (!browserTools || !hasChatAppToolCapability(actor.capabilities, "browser.use")) {
+        throw new Error("The browser is not available to this member.");
+      }
+      return toolPartsResult(await browserTools.call(actor, record.name, record.arguments, signal));
     }
     if (record.name === APP_ENVIRONMENT_SAVE_TOOL) {
       if (!this.mcp.toolHandlers.environmentToolHandler) {
@@ -271,9 +288,6 @@ export class ToolCalls {
       return toolTextResult(await this.mcp.toolHandlers.chatCompactParticipantHandler(actor, record.arguments));
     }
     if (record.name === APP_CHAT_ASK_USER_TOOL) {
-      if (!hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
-        throw new Error("Your CLI asks User with its own question tool here.");
-      }
       if (!this.mcp.toolHandlers.chatAskUserHandler) {
         throw new Error("Asking User questions is not available.");
       }

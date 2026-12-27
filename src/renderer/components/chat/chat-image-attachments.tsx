@@ -1,35 +1,27 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { ImageIcon } from "@phosphor-icons/react";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle
-} from "@/components/ui/dialog";
+import { pairElementPictures, type PickedElement } from "../../../shared/pickedElements";
 import type { ChatImageAttachment } from "../../../shared/types";
-import { AttachmentPanelContext, FilePanelOriginContext } from "../files/file-panel-context";
+import { AttachmentPanelContext, FilePanelOriginContext, pictureFeedOf } from "../files/file-panel-context";
 import { formatBytes } from "./chat-format";
+import { PickedElementChip } from "./picked-element-chip";
+
+const NO_ELEMENTS: readonly PickedElement[] = [];
 
 export function ChatImageAttachmentStrip(props: {
   conversationId: string;
   attachments: ChatImageAttachment[];
+  /** The page elements some of them are pictures of: drawn as chips, those without a picture too. */
+  elements?: readonly PickedElement[];
 }): JSX.Element {
   const [dataById, setDataById] = useState<Record<string, { dataUrl?: string; error?: string }>>({});
-  const [selectedId, setSelectedId] = useState<string | undefined>();
   const signature = useMemo(
     () => props.attachments.map((attachment) => `${attachment.id}:${attachment.sizeBytes}`).join("|"),
     [props.attachments]
   );
-  const selectedAttachment = useMemo(
-    () => selectedId ? props.attachments.find((attachment) => attachment.id === selectedId) : undefined,
-    [props.attachments, selectedId]
-  );
-  const selectedData = selectedId ? dataById[selectedId]?.dataUrl : undefined;
-  // In a chat the image follows Default file open destination; elsewhere it opens in a dialog.
-  const { requestOpenAttachment, openAttachment } = useContext(AttachmentPanelContext);
-  const { threadRootId } = useContext(FilePanelOriginContext);
+  const { requestOpenAttachment } = useContext(AttachmentPanelContext);
+  const origin = useContext(FilePanelOriginContext);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,49 +57,43 @@ export function ChatImageAttachmentStrip(props: {
     };
   }, [props.conversationId, signature]);
 
+  // Over the window, flipped through its feed, or in the User's own program (Default file open destination).
+  const open = (attachment: ChatImageAttachment): void => void requestOpenAttachment?.({
+    attachmentId: attachment.id,
+    kind: "image",
+    filename: attachment.filename,
+    feed: pictureFeedOf(origin),
+    beside: props.attachments
+  });
+  const unavailable = (attachment: ChatImageAttachment): void =>
+    setDataById((current) => ({ ...current, [attachment.id]: { error: "Image unavailable" } }));
+  const { pairs, others: pictures } = pairElementPictures(props.elements ?? NO_ELEMENTS, props.attachments);
+
   return (
     <>
-      <div className="chat-image-attachments" aria-label="Attached images">
-        {props.attachments.map((attachment) => {
+      {pairs.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Elements from the browser">
+          {pairs.map(({ element, picture: attachment }, index) => {
+            const picture = attachment && dataById[attachment.id]?.dataUrl;
+            return <PickedElementChip key={index} element={element} picture={picture}
+              onPictureError={attachment && (() => unavailable(attachment))} onOpen={picture ? () => open(attachment) : undefined} />;
+          })}
+        </div>
+      )}
+      {pictures.length > 0 && <div className="chat-image-attachments" aria-label="Attached images">
+        {pictures.map((attachment) => {
           const imageData = dataById[attachment.id];
           return (
             <button
               type="button"
               className={`chat-image-attachment ${imageData?.error ? "error" : ""}`}
               disabled={!imageData?.dataUrl}
-              onClick={() => {
-                const dataUrl = imageData?.dataUrl;
-                const description = `${attachment.width}x${attachment.height}, ${formatBytes(attachment.sizeBytes)}`;
-                if (requestOpenAttachment && dataUrl) {
-                  void requestOpenAttachment({
-                    attachmentId: attachment.id,
-                    kind: "image",
-                    filename: attachment.filename,
-                    dataUrl,
-                    description,
-                    returnThreadRootId: threadRootId
-                  });
-                  return;
-                }
-                if (openAttachment && dataUrl) {
-                  openAttachment({
-                    attachmentId: attachment.id,
-                    filename: attachment.filename,
-                    dataUrl,
-                    description,
-                    returnThreadRootId: threadRootId
-                  });
-                  return;
-                }
-                setSelectedId(attachment.id);
-              }}
+              onClick={() => open(attachment)}
               title={imageData?.error ?? attachment.filename}
               key={attachment.id}
             >
               {imageData?.dataUrl ? (
-                <img src={imageData.dataUrl} alt={attachment.filename} onError={() => {
-                  setDataById((current) => ({ ...current, [attachment.id]: { error: "Image unavailable" } }));
-                }} />
+                <img src={imageData.dataUrl} alt={attachment.filename} onError={() => unavailable(attachment)} />
               ) : (
                 <ImageIcon size={18} aria-hidden />
               )}
@@ -120,26 +106,7 @@ export function ChatImageAttachmentStrip(props: {
             </button>
           );
         })}
-      </div>
-      <Dialog open={Boolean(selectedAttachment)} onOpenChange={(open) => {
-        if (!open) {
-          setSelectedId(undefined);
-        }
-      }}>
-        <DialogContent className="chat-image-preview-dialog max-w-[min(92vw,1100px)] sm:max-w-[min(92vw,1100px)]">
-          <DialogHeader>
-            <DialogTitle>{selectedAttachment?.filename ?? "Image"}</DialogTitle>
-            <DialogDescription>
-              {selectedAttachment ? `${selectedAttachment.width}x${selectedAttachment.height}, ${formatBytes(selectedAttachment.sizeBytes)}` : ""}
-            </DialogDescription>
-          </DialogHeader>
-          {selectedAttachment && selectedData && (
-            <div className="chat-image-preview-frame">
-              <img src={selectedData} alt={selectedAttachment.filename} />
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      </div>}
     </>
   );
 }

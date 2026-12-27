@@ -1,5 +1,6 @@
 import { isEmptyDraftText, setStoredDraft, storedDraft } from "../../app/composer-draft-store";
-import type { ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
+import type { ChatFileInput, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { mainComposerTargetIds } from "./chat-sessions-composer";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { ChatViewModel } from "./use-chat-view-model";
@@ -47,21 +48,8 @@ export function createChatViewSends(props: ChatConversationViewProps, model: Cha
     return sent;
   }
 
-  function handleAppToolApproval(
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ): Promise<void> {
-    return approvalSubmission.runWithSubmittingId(
-      approvalId,
-      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers, signInCallbackUrl)
-    );
-  }
+  const handleAppToolApproval: RespondToChatAppToolApproval = (approvalId, ...answer) =>
+    approvalSubmission.runWithSubmittingId(approvalId, () => props.onRespondToAppToolApproval(approvalId, ...answer));
 
   return { sendDraft, sendThreadDraft, handleAppToolApproval };
 }

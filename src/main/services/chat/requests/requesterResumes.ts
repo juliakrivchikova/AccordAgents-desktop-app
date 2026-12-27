@@ -9,11 +9,16 @@ import {
   updateParticipantRequestBatch
 } from "./requestRecords";
 import { isWithdrawnItem } from "./requestAnswers";
+import { deepestRequest, requestsOfTheSameReply } from "./sharedReplies";
 import { createChatMessage } from "../store/messages";
 import { emitChatRunFailure } from "../turns/replyMessages";
 import type { ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
+
+/** How long a resume waits for the other requests its reply ended to be
+ *  written ended (requestsOfTheSameReply): their runs look again every 2 s. */
+const SHARED_REPLY_WAIT_MS = 5_000;
 
 /** The turn that gives a requester its answers back. */
 export class RequesterResumes {
@@ -22,11 +27,17 @@ export class RequesterResumes {
   private readonly autoResumeRechecks = new Set<string>();
   /** Groups of the main session's tasks being resumed now, by chat and turn. */
   readonly delegationGroupResumes = new Set<string>();
+  /** Requests being given back to their requester now, those that came
+   *  back with another's reply (requestsOfTheSameReply) included. */
+  private readonly resuming = new Set<string>();
+  /** Requests that come back with one asked in a turn of their requester
+   *  that still runs, by that turn: looked at again when it ends. */
+  private readonly waitingForTurn = new Map<string, Map<string, () => void>>();
 
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "chatHistory" | "delegation" | "host" | "participantRequests" | "pendingReplies" | "store" | "tasks"
+      | "activeRuns" | "appQuit" | "chatHistory" | "cutMembers" | "delegation" | "host" | "participantRequests" | "pendingReplies" | "store" | "tasks"
       | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
@@ -64,6 +75,7 @@ export class RequesterResumes {
     if (ownsEntry) this.participantRequestAutoResumes.add(requestMessageId);
     let backgroundStarted = false;
     let claimedGroupKey: string | undefined;
+    let claimedRequestIds: string[] = [];
     // The requests that went out in one turn with this one ended with it
     // (settleRequestsAnsweredWith): their requesters are resumed too.
     let answeredWith: string[] = [];
@@ -74,6 +86,9 @@ export class RequesterResumes {
       // chat as it is by then.
       let stillInWork: ReadonlyMap<string, string> | undefined;
       let tasksToRead: { ids: string[]; requesterId: string } | undefined;
+      let waitsForEnding = false;
+      let waitedForEnding = false;
+      const cutNote = await this.chat.cutMembers.notesFor(conversationId);
       const look = () => this.chat.activeRuns.withChatRunLock(conversationId, async () => {
         // Read as saved: a task of the same turn that ended a moment ago
         // must be seen ended.
@@ -113,13 +128,17 @@ export class RequesterResumes {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "already-auto-resuming", batch);
           return;
         }
+        if (this.resuming.has(requestMessageId)) {
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "already-auto-resuming", batch);
+          return;
+        }
         // The main session's tasks of one turn resume it once, when the turn
         // is over and all of them have ended; any other request on its own.
         if (batch.autoResumeMessageId) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "already-auto-resumed", batch);
           return;
         }
-        const group = delegationTurnGroup(conversation, requestMessage, batch);
+        let group = delegationTurnGroup(conversation, requestMessage, batch);
         const groupKey = batch.delegation?.turnId ? turnSegmentKey(conversationId, batch.delegation.turnId) : undefined;
         if (groupKey && (this.delegationGroupResumes.has(groupKey) || (group.length > 1 && group.some((entry) => entry.batch.status === "resuming_requester")))) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "already-auto-resuming", batch);
@@ -177,6 +196,24 @@ export class RequesterResumes {
           if (!requester) await this.endResumes(conversation, group, "not-made");
           return;
         }
+        // The other requests of its requester the same reply answers come back with it.
+        const shared = requestsOfTheSameReply(conversation, group,
+          ({ message }) => !this.resuming.has(message.id) && !this.chat.host.writtenElsewhere(conversation, message),
+          ({ batch: other }) => {
+            const turn = other.delegation?.turnId ? turnSegmentKey(conversationId, other.delegation.turnId) : undefined;
+            return turn && this.chat.delegation.liveTurnSegments.has(turn) ? turn : undefined;
+          });
+        if (shared.askedIn) {
+          const again = () => void this.autoResumeParticipantRequest(conversationId, requestMessageId, resumeProgress, options).catch(() => undefined);
+          this.waitingForTurn.set(shared.askedIn, new Map([...this.waitingForTurn.get(shared.askedIn) ?? [], [requestMessageId, again]]));
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "waiting-for-the-asking-turn", batch);
+          return;
+        }
+        if (shared.ending && !waitedForEnding) {
+          waitsForEnding = true;
+          return undefined;
+        }
+        group = shared.group;
         // Not a task its member's background work still runs on (ChatTasks.backgroundWorkOn).
         const answeredTaskIds = group.flatMap((entry) => entry.batch.items.flatMap((item) =>
           item.taskId && (item.status === "answered" || item.status === "completed") && !this.chat.tasks.backgroundWorkOn(conversationId, item) ? [item.taskId] : []));
@@ -189,7 +226,9 @@ export class RequesterResumes {
           claimedGroupKey = groupKey;
         }
         const now = new Date().toISOString();
+        claimedRequestIds = group.map((entry) => entry.message.id);
         for (const entry of group) {
+          this.resuming.add(entry.message.id);
           updateParticipantRequestBatch(conversation, entry.message.id, (current) => ({
             ...current,
             status: "resuming_requester",
@@ -200,12 +239,13 @@ export class RequesterResumes {
         const participantRequestRootId = participantRequestVisibleRootId(conversation.messages, first);
         // The line of a task's move is in this resume (taskMoveNote): no wake of its own.
         this.chat.tasks.resumeCarried(group.flatMap((entry) => entry.batch.items.flatMap((item) => item.taskId ? [item.taskId] : [])));
+        const cut = cutNote(conversation, group);
         const trigger = createChatMessage(
           "system",
           // The main session's tasks always come back as a list of each task
           // and how it ended (stopped, failed, answered), one task too; so
           // does a board task given to a member already in the chat.
-          group.length > 1 || batch.delegation || batch.items.some((item) => item.taskId)
+          [group.length > 1 || batch.delegation || batch.items.some((item) => item.taskId)
             ? delegationGroupResumeText(conversation, requester, group, stillInWork ?? new Map(), (item) => this.chat.tasks.backgroundWorkOn(conversationId, item))
             : [
                 `Auto-resumed @${requester.handle} after member request.`,
@@ -214,13 +254,15 @@ export class RequesterResumes {
                 // hold no words at all: why it ended is said here.
                 ...batch.items.filter((item) => (item.status === "interrupted" && item.error) || item.status === "denied")
                   .map((item) => `@${item.targetHandle}: ${item.error ?? "The User denied this request."}`)
-              ].join("\n"),
+              ].join("\n"), ...(cut ? [cut] : [])].join("\n"),
           undefined,
           {
             threadId: first.metadata?.threadId ?? first.id,
             parentMessageId: first.id,
             chatThreadRootId: participantRequestRootId,
-            sourceMessageId: first.id
+            sourceMessageId: first.id,
+            // Not one she declined: nobody answered there, and she is told what comes of it.
+            fromMemberIds: [...new Set(group.flatMap((entry) => entry.batch.items.flatMap((item) => item.status === "denied" ? [] : [item.targetParticipantId])))]
           }
         );
         conversation.messages.push(trigger);
@@ -245,7 +287,7 @@ export class RequesterResumes {
         return {
           conversation,
           requestMessageIds: group.map((entry) => entry.message.id),
-          batch: group[0]!.batch,
+          batch: deepestRequest(group),
           requester,
           trigger,
           resumeRunId,
@@ -253,6 +295,16 @@ export class RequesterResumes {
         };
       });
       let ingest = await look();
+      for (const until = Date.now() + SHARED_REPLY_WAIT_MS; !ingest && waitsForEnding;) {
+        if (this.chat.appQuit.quitting) {
+          this.chat.appQuit.resumesSkippedWhileQuitting.set(requestMessageId, { conversationId, options });
+          return;
+        }
+        waitedForEnding = Date.now() >= until;
+        waitsForEnding = false;
+        if (!waitedForEnding) await this.chat.store.nextChatSave(conversationId, 1_000, undefined);
+        ingest = await look();
+      }
       if (!ingest && tasksToRead) {
         stillInWork = await this.chat.tasks.stillInWork(conversationId, tasksToRead.requesterId, tasksToRead.ids);
         ingest = await look();
@@ -280,6 +332,7 @@ export class RequesterResumes {
           });
         })
         .finally(() => {
+          for (const id of claimedRequestIds) this.resuming.delete(id);
           if (ownsEntry) {
             this.participantRequestAutoResumes.delete(requestMessageId);
             this.autoResumeRechecks.delete(requestMessageId);
@@ -288,6 +341,7 @@ export class RequesterResumes {
         });
     } finally {
       if (!backgroundStarted) {
+        for (const id of claimedRequestIds) this.resuming.delete(id);
         if (ownsEntry) this.participantRequestAutoResumes.delete(requestMessageId);
         if (claimedGroupKey) this.delegationGroupResumes.delete(claimedGroupKey);
       }
@@ -386,8 +440,12 @@ export class RequesterResumes {
 
   /** The main session's turn that gave tasks is over: once all of them have
    *  ended it is resumed now, with every answer (autoResumeParticipantRequest
-   *  waits for the rest otherwise). */
+   *  waits for the rest otherwise). So is a request that waited to come back
+   *  with one asked in that turn. */
   resumeDelegationsOfEndedTurn(liveTurnKey: string): void {
+    const waiting = this.waitingForTurn.get(liveTurnKey);
+    this.waitingForTurn.delete(liveTurnKey);
+    for (const lookAgain of waiting?.values() ?? []) lookAgain();
     const delegating = this.chat.delegation.delegatingTurns.get(liveTurnKey);
     if (!delegating) return;
     this.chat.delegation.delegatingTurns.delete(liveTurnKey);

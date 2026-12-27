@@ -23,6 +23,12 @@ export function normalizedCliProviderHosts(stored: StoredSettings): StoredCliPro
   return hosts;
 }
 
+/** What a machine is told of the added providers. They run on the User's
+ *  computer only (runsOnThisComputerOnly), so no key goes with them. */
+export function keylessCliProviderHosts(stored: StoredSettings): StoredCliProviderHost[] {
+  return normalizedCliProviderHosts(stored).map(({ encryptedApiKey: _key, protection: _protection, ...host }) => host);
+}
+
 export function publicCliProviderHosts(stored: StoredSettings): CliProviderHost[] {
   return normalizedCliProviderHosts(stored).map((host) => ({
     id: host.id,

@@ -1,11 +1,14 @@
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
-import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { CaretRightIcon } from "@phosphor-icons/react";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import { chatActivityStandsAlone } from "../../../shared/processingTranscript";
 import { sessionsActivityRow, type SessionsActivityRow } from "../../../shared/sessionsActivity";
 import type { ChatLiveReplyPiece } from "../../../shared/liveReplyOrder";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "../../../shared/types";
 import { ChatSessionsCappedRows, SESSIONS_ACTIVITY_ICONS } from "./chat-activity-rows";
+import { ChatElapsed } from "./chat-task-card";
 
 /**
  * A running reply's newest run of steps, when no words came after it (the
@@ -14,12 +17,14 @@ import { ChatSessionsCappedRows, SESSIONS_ACTIVITY_ICONS } from "./chat-activity
  * the same words its row has, shimmering; the newest step replaces it.
  * Pressed, it opens to every step of the run, which keeps growing while
  * open; pressed again, it folds. Without a step yet it says where the run
- * stands (`fallback`), as a line that does not open. `open`/`onToggle`: kept
- * by the run (ChatStepRun), so the run stays open once words follow it.
+ * stands (`fallback`, with `fallbackIcon` when not the status one), as a
+ * line that does not open. `open`/`onToggle`: kept by the run (ChatStepRun),
+ * so the run stays open once words follow it.
  */
 export function ChatLiveSteps(props: {
   events: readonly ChatAgentActivityEvent[];
   fallback?: string;
+  fallbackIcon?: PhosphorIcon;
   foldSteps?: boolean;
   open?: boolean;
   onToggle?: () => void;
@@ -32,11 +37,14 @@ export function ChatLiveSteps(props: {
   if (!line) {
     return null;
   }
-  const Icon = SESSIONS_ACTIVITY_ICONS[line.kind];
+  const Icon = steps.length === 0 && props.fallbackIcon ? props.fallbackIcon : SESSIONS_ACTIVITY_ICONS[line.kind];
+  const newest = steps[steps.length - 1];
   const words = (
     <>
       <Icon className="chat-sessions-activity-icon" size={14} aria-hidden />
       <span className="chat-sessions-activity-text">{line.text}</span>
+      {/* How long it has run once it is long, as Claude Code's "Running… (45s)" (the User, 2026-12-18). */}
+      {newest?.status === "started" && <ChatElapsed since={newest.createdAt} minSeconds={10} className="chat-step-time" />}
     </>
   );
   if (steps.length === 0) {
@@ -59,11 +67,9 @@ export function ChatLiveSteps(props: {
         {words}
         <CaretRightIcon className="chat-live-step-caret" size={12} aria-hidden />
       </button>
-      {open && (
-        <div className="chat-live-steps-rows" data-testid="chat-live-steps-rows">
-          <ChatSessionsCappedRows events={steps} foldSteps={props.foldSteps} />
-        </div>
-      )}
+      <Fold open={open} motion="fade" className="chat-live-steps-rows" data-testid="chat-live-steps-rows">
+        <ChatSessionsCappedRows events={steps} foldSteps={props.foldSteps} />
+      </Fold>
     </div>
   );
 }
@@ -173,8 +179,8 @@ export function chatLiveStepOf(events: readonly ChatAgentActivityEvent[], fallba
  * Steps folded into one quiet line, "N steps ›", which opens to them and
  * folds again (the User, 2026-11-27): a run of a running reply's steps
  * above the words that followed it (ChatStepRun), and a part of a turn the
- * User's next message joined (turnContinues), which has no "Worked for" of
- * its own. `folded` is what shows while it is closed.
+ * next message joined (turnContinues). `folded` is what shows while it is
+ * closed.
  */
 export function ChatStepsFold(props: { count: number; children: ReactNode; folded?: ReactNode; open?: boolean; onToggle?: () => void }): JSX.Element {
   const [ownOpen, setOwnOpen] = useState(false);
@@ -185,9 +191,10 @@ export function ChatStepsFold(props: { count: number; children: ReactNode; folde
       <button type="button" className="chat-worked-fold-toggle chat-steps-fold" data-testid="chat-steps-fold" aria-expanded={open}
         onClick={props.onToggle ?? (() => setOwnOpen(!ownOpen))}>
         <span>{label}</span>
-        {open ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
+        <FoldCaret />
       </button>
-      {open ? props.children : props.folded}
+      <Fold open={open} motion="fade" className="min-w-0">{props.children}</Fold>
+      {!open && props.folded}
     </>
   );
 }

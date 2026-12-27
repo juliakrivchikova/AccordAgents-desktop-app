@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AwsDiskChangeResult, AwsDiskChosenWork, AwsDiskCleanCategory, AwsDiskLockReason, AwsDiskReport, AwsDiskWorkReason } from "../../../shared/types";
 import { cleanError } from "./aws-shared";
+import { useMachineFiles } from "./machine-files-api";
 
 /** Below this, the disk section says so in red: updates and agents fail
  *  under about 2 GB, and a busy day of logs fills a gigabyte or two. */
@@ -17,7 +18,7 @@ export function formatBytes(bytes: number): string {
 
 export const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
-/** Why the instance kept a file, in the words the file browser uses. */
+/** Why the machine kept a file, in the words the file browser uses. */
 export const LOCK_TEXT: Record<AwsDiskLockReason, string | undefined> = {
   "system": undefined,
   "sign-ins": "holds the agents' sign-ins",
@@ -60,12 +61,13 @@ export function keptText(failed: AwsDiskChangeResult["failed"]): string | undefi
 }
 
 /**
- * The instance's disk as last measured, measured again by itself when the
+ * The machine's disk as last measured, measured again by itself when the
  * page opens and the last measurement is old, and after every change. A
  * change applies its result at once (free space, the category it emptied)
  * and the full picture follows from the next measurement.
  */
 export function useAwsDisk(running: boolean) {
+  const api = useMachineFiles();
   const [report, setReport] = useState<AwsDiskReport>();
   const [measuring, setMeasuring] = useState(false);
   const [error, setError] = useState<string>();
@@ -76,14 +78,14 @@ export function useAwsDisk(running: boolean) {
     setMeasuring(true);
     setError(undefined);
     try {
-      const next = await window.consensus.getAwsInstanceDisk({ refresh });
+      const next = await api.disk({ refresh });
       if (mounted.current) setReport(next);
     } catch (cause) {
       if (mounted.current) setError(cleanError(cause));
     } finally {
       if (mounted.current) setMeasuring(false);
     }
-  }, []);
+  }, [api]);
   useEffect(() => { if (running) void measure(); }, [running, measure]);
 
   /** What a change did, shown before the next measurement arrives. */
@@ -98,12 +100,12 @@ export function useAwsDisk(running: boolean) {
     void measure(true);
   };
   const clean = async (category: AwsDiskCleanCategory): Promise<AwsDiskChangeResult> => {
-    const result = await window.consensus.cleanAwsInstanceDisk(category);
+    const result = await api.clean(category);
     if (mounted.current) applyChange(result, category);
     return result;
   };
   const remove = async (paths: string[], withWork: AwsDiskChosenWork = {}): Promise<AwsDiskChangeResult> => {
-    const result = await window.consensus.deleteAwsInstanceFiles(paths, Object.keys(withWork).length ? { withWork } : undefined);
+    const result = await api.remove(paths, Object.keys(withWork).length ? { withWork } : undefined);
     if (mounted.current) applyChange(result);
     return result;
   };

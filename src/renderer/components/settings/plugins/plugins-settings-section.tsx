@@ -8,6 +8,7 @@ import type {
   UserSkillListResult
 } from "../../../../shared/types";
 import { Delayed } from "@/components/ui/delayed";
+import { useTabSlide } from "@/components/ui/use-tab-slide";
 import { matchesPlugin, matchesSkill, type ProviderFilter } from "./plugin-catalog-filters";
 import { PluginCatalog } from "./plugin-catalog";
 import { SkillCatalog } from "./skill-catalog";
@@ -27,6 +28,7 @@ export function PluginsSettingsSection(props: {
   onHeaderActionChange?: (action: ReactNode | undefined) => void;
 }): JSX.Element {
   const [activeTab, setActiveTab] = useState<CatalogTab>("plugins");
+  const catalogTabs = useTabSlide<HTMLDivElement>(activeTab);
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<ProviderFilter>("all");
   const [state, setState] = useState<CatalogState>({ loading: true });
@@ -112,7 +114,7 @@ export function PluginsSettingsSection(props: {
   return (
     <section className="plugins-settings-screen" data-testid="plugins-settings-section">
       <div className="plugins-settings-toolbar">
-        <div className="plugins-tabs" role="tablist" aria-label="Plugin and skill catalog">
+        <div ref={catalogTabs} className="plugins-tabs" role="tablist" aria-label="Plugin and skill catalog">
           <button
             type="button"
             role="tab"

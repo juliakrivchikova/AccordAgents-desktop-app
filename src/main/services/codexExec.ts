@@ -65,6 +65,9 @@ export interface CodexExecOptions {
   // Extra environment for the codex process. App-managed per-run vars (the
   // App-MCP token) always take precedence over entries here.
   extraEnv?: NodeJS.ProcessEnv;
+  // `-c` overrides this computer's Codex takes on every launch
+  // (codexLaunchConfigOverrides: its node_repl reaching Chrome).
+  launchConfigOverrides?: string[];
 }
 
 export interface CodexExecInvocation {
@@ -119,7 +122,7 @@ export function buildCodexExecInvocation(request: BuildCodexExecInvocationReques
   // Added-provider routing (custom model_provider, key env var, auth preference)
   // applies to fresh and resumed sessions alike: a resumed thread still has to
   // reach the same backend.
-  for (const override of request.participant.codexConfigOverrides ?? []) {
+  for (const override of [...(request.participant.codexConfigOverrides ?? []), ...(options.launchConfigOverrides ?? [])]) {
     insertCodexOptionBeforePrompt(args, resuming, "-c", override);
   }
   if (!resuming) {

@@ -60,7 +60,7 @@ function installComposerFakes(): Fakes {
 }
 
 const SETTINGS: AppSettings = {
-  roundLimitDefault: 2, betaUpdates: false, crashReports: true, crashReportsNotice: false,
+  roundLimitDefault: 2, betaUpdates: false, agentsAfterRestart: "ask", crashReports: true, crashReportsNotice: false,
   cliAgentRunTimeoutMs: 86_400_000, chatParticipantRequestMaxDepth: 2, chatParticipantRequestPromptMaxChars: 50_000,
   chatAutoWatchWakeLimit: 3, chatPromptContext: { thread: { mode: "off" }, timeline: { mode: "off" } },
   mobileControl: EMPTY_MOBILE_CONTROL_SETTINGS,

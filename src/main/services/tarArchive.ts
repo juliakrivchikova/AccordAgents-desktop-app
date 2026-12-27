@@ -8,7 +8,9 @@ export type TarEntry =
   | { kind: "directory"; path: string; mode: number; mtimeMs: number }
   /** `scriptToLf`: a script written with CRLF goes with LF, as Linux runs it
    *  ("#!/usr/bin/env bash\r" is no interpreter there). */
-  | { kind: "file"; path: string; mode: number; mtimeMs: number; size: number; scriptToLf?: boolean }
+  | { kind: "file"; path: string; mode: number; mtimeMs: number; size: number; scriptToLf?: boolean;
+    /** Its mode as it is, as rsync -a sends it: no script rule. */
+    exactMode?: boolean; }
   | { kind: "symlink"; path: string; mode: number; mtimeMs: number; linkTarget: string };
 
 const MAX_CONVERTED_SCRIPT_BYTES = 1 << 20;
@@ -40,10 +42,9 @@ async function* tarChunks(root: string, entries: Iterable<TarEntry>, onFileBytes
     if (!handle) continue;
     try {
       const stats = await handle.stat();
-      const head = Buffer.alloc(2);
-      const script = stats.size >= 2 && (await handle.read(head, 0, 2, 0)).bytesRead === 2 && head.toString("latin1") === "#!";
+      const script = !entry.exactMode && await startsAsScript(handle);
       const file = { ...entry, size: stats.size, mtimeMs: stats.mtimeMs, mode: script ? entry.mode | 0o111 : entry.mode };
-      const converted = script && entry.scriptToLf && stats.size <= MAX_CONVERTED_SCRIPT_BYTES ? lfScript(await handle.readFile()) : undefined;
+      const converted = script && entry.scriptToLf ? await lfScript(handle, stats.size) : undefined;
       if (converted) {
         yield* entryHeaders({ ...file, size: converted.length });
         onFileBytes?.(stats.size);
@@ -60,9 +61,17 @@ async function* tarChunks(root: string, entries: Iterable<TarEntry>, onFileBytes
   yield Buffer.alloc(BLOCK * 2);
 }
 
-/** The script with LF line ends when its first line ends in CRLF; otherwise
- *  nothing, and it goes as it is. */
-function lfScript(content: Buffer): Buffer | undefined {
+/** A script by its first two bytes: Windows keeps no executable bit to tell one. */
+export async function startsAsScript(handle: FileHandle): Promise<boolean> {
+  const head = Buffer.alloc(2);
+  return (await handle.read(head, 0, 2, 0)).bytesRead === 2 && head.toString("latin1") === "#!";
+}
+
+/** The script with LF line ends when its first line ends in CRLF; otherwise,
+ *  and for one too large to be written by hand, nothing: it goes as it is. */
+export async function lfScript(handle: FileHandle, size: number): Promise<Buffer | undefined> {
+  if (size > MAX_CONVERTED_SCRIPT_BYTES) return undefined;
+  const content = await handle.readFile();
   const firstLineEnd = content.indexOf(0x0a);
   if (firstLineEnd < 1 || content[firstLineEnd - 1] !== 0x0d) return undefined;
   return Buffer.from(content.toString("latin1").replace(/\r\n/g, "\n"), "latin1");

@@ -5,8 +5,8 @@ import type {
 } from "../../../../shared/types";
 import type { ConversationWindowRanges } from "../../../../shared/conversationUpdates";
 import { sanitizeConversationWarnings } from "../../../../shared/warnings";
-import { forkSeenReplyOf, isMemberTurnEnd } from "../../../../shared/forkToNewChat";
-import type { ForkReplyView } from "../../../../shared/forkToNewChat";
+import { forkFromMessageMember, forkSeenReplyOf, isMemberTurnEnd } from "../../../../shared/forkToNewChat";
+import type { ForkFromMessagePoint, ForkReplyView } from "../../../../shared/forkToNewChat";
 import { clearLegacyAccordState, normalizeMessagePageLimit } from "./conversationBody";
 import { parseHexJson, sqlString, sqlStringList } from "../database/sqlText";
 import type { StorageModules } from "../modules";
@@ -15,6 +15,16 @@ import type { StorageModules } from "../modules";
 // always comes): a page of 80 replies with their tool steps ran to about 1 MB,
 // read, decoded and sent to the window on every scroll to older history.
 export const HISTORY_PAGE_MAX_BYTES = 256 * 1024;
+
+/** What a fork's cut reads of a reply (a reply can carry a long transcript). */
+interface TurnEndRow { id: string; sequence: number; createdAt?: string; turnStartedAt?: string; workedMs?: number; sessionCut?: string; turnContinues?: number }
+
+const TURN_END_FIELDS = `message_id as id, sequence,
+              json_extract(payload_json, '$.createdAt') as createdAt,
+              json_extract(payload_json, '$.metadata.turnStartedAt') as turnStartedAt,
+              json_extract(payload_json, '$.metadata.workedMs') as workedMs,
+              json_extract(payload_json, '$.metadata.sessionCut') as sessionCut,
+              (json_type(payload_json, '$.metadata.turnContinues') = 'true') as turnContinues`;
 
 /** Reads one conversation, or a page of its messages. */
 export class ConversationReads {
@@ -488,23 +498,76 @@ export class ConversationReads {
   }
 
   /** The member's newest reply that ended a turn of its CLI (the rule of
-   *  isMemberTurnEnd), as Fork to new chat keeps it (forkSeenReplyOf): where
-   *  the copy ends. Read newest first, stopping at the first, and only the
-   *  fields the cut needs (a reply can carry a long transcript). */
+   *  isMemberTurnEnd: not one whose turn went on in the next reply), as Fork
+   *  to new chat keeps it (forkSeenReplyOf): where the copy ends. Read newest
+   *  first, stopping at the first, and only the fields the cut needs (a reply
+   *  can carry a long transcript). */
   async conversationLastTurnEnd(conversationId: string, participantId: string): Promise<ChatForkSeenReply | undefined> {
+    return (await this.turnEnd(conversationId, participantId))?.seen;
+  }
+
+  /**
+   * Fork from here (the rule of forkFromMessagePoint), read from the whole
+   * chat as saved: the message, the member it forks, the member's turn end
+   * the copy is cut at (that reply, or the last before a User's message),
+   * and whether a turn of the member ended, or its session was compacted,
+   * after it. Only the fields the rule needs.
+   */
+  async conversationForkPoint(conversationId: string, messageId: string): Promise<ForkFromMessagePoint | undefined> {
     await this.storage.schema.init();
-    const rows = await this.storage.sqlite.queryJson<{ id: string; createdAt?: string; turnStartedAt?: string; workedMs?: number; sessionCut?: string }>(
-      `select message_id as id,
-              json_extract(payload_json, '$.createdAt') as createdAt,
-              json_extract(payload_json, '$.metadata.turnStartedAt') as turnStartedAt,
-              json_extract(payload_json, '$.metadata.workedMs') as workedMs,
-              json_extract(payload_json, '$.metadata.sessionCut') as sessionCut
+    const [target] = await this.storage.sqlite.queryJson<TurnEndRow & { role?: string; participantId?: string; status?: string; placeholder?: number; delivered?: string; asked?: string }>(
+      `select ${TURN_END_FIELDS},
+              json_extract(payload_json, '$.role') as role,
+              json_extract(payload_json, '$.participantId') as participantId,
+              json_extract(payload_json, '$.status') as status,
+              json_extract(payload_json, '$.metadata.serverPlaceholder') as placeholder,
+              json_extract(payload_json, '$.metadata.deliveryTargets') as delivered,
+              json_extract(payload_json, '$.metadata.askedParticipantIds') as asked
          from conversation_messages
-        where conversation_id = ${sqlString(conversationId)}
+        where conversation_id = ${sqlString(conversationId)} and message_id = ${sqlString(messageId)} limit 1;`
+    );
+    if (!target) return undefined;
+    const list = (text: string | undefined): unknown => { try { return typeof text === "string" ? JSON.parse(text) : undefined; } catch { return undefined; } };
+    const view = this.turnEndView(target, target.participantId ?? "");
+    const participantId = forkFromMessageMember({
+      ...view, role: target.role ?? "", ...(target.status ? { status: target.status } : {}),
+      metadata: { ...view.metadata, serverPlaceholder: target.placeholder === 1, deliveryTargets: list(target.delivered), askedParticipantIds: list(target.asked) }
+    });
+    if (!participantId) return undefined;
+    const end = target.role === "user"
+      ? await this.turnEnd(conversationId, participantId, `and sequence < ${Number(target.sequence)}`)
+      : { sequence: Number(target.sequence), seen: forkSeenReplyOf(view) };
+    const after = `and sequence > ${end ? end.sequence : Number(target.sequence)}`;
+    const compactions = end ? await this.storage.sqlite.queryJson<{ found: number }>(
+      `select 1 as found from conversation_messages
+        where conversation_id = ${sqlString(conversationId)} ${after}
+          and json_extract(payload_json, '$.role') = 'system'
+          and json_extract(payload_json, '$.metadata.compaction.outcome') = 'completed'
+          and json_extract(payload_json, '$.metadata.compaction.participantId') = ${sqlString(participantId)}
+        limit 1;`
+    ) : [];
+    return {
+      participantId,
+      kind: target.role === "user" ? "user" : "reply",
+      ...(end ? { seen: end.seen } : {}),
+      latest: !end || !await this.turnEnd(conversationId, participantId, after),
+      compactedAfter: compactions.length > 0
+    };
+  }
+
+  /** The member's newest turn end among its replies in `range` (an SQL
+   *  condition on their sequence), with where it is. */
+  private async turnEnd(conversationId: string, participantId: string, range = ""): Promise<{ sequence: number; seen: ChatForkSeenReply } | undefined> {
+    await this.storage.schema.init();
+    const rows = await this.storage.sqlite.queryJson<TurnEndRow>(
+      `select ${TURN_END_FIELDS}
+         from conversation_messages
+        where conversation_id = ${sqlString(conversationId)} ${range}
           and json_extract(payload_json, '$.role') = 'participant'
           and json_extract(payload_json, '$.participantId') = ${sqlString(participantId)}
           and coalesce(json_extract(payload_json, '$.status'), '') <> 'pending'
           and coalesce(json_extract(payload_json, '$.metadata.serverPlaceholder'), 0) <> 1
+          and coalesce(json_type(payload_json, '$.metadata.turnContinues'), '') <> 'true'
           and (json_type(payload_json, '$.metadata.workedMs') in ('integer', 'real')
             or (json_type(payload_json, '$.metadata.sessionCut.sessionId') = 'text'
               and json_type(payload_json, '$.metadata.sessionCut.at') = 'text'))
@@ -513,21 +576,20 @@ export class ConversationReads {
     // The first that ends a turn by the shared rule (the query narrows to
     // the same, but a cut it cannot use is skipped, as on the phone's view).
     for (const row of rows) {
-      const seen = this.lastTurnEndRow(row, participantId);
-      if (seen) return seen;
+      const view = row && typeof row.id === "string" ? this.turnEndView(row, participantId) : undefined;
+      if (view && isMemberTurnEnd(view, participantId)) return { sequence: Number(row.sequence), seen: forkSeenReplyOf(view) };
     }
     return undefined;
   }
 
-  private lastTurnEndRow(row: { id: string; createdAt?: string; turnStartedAt?: string; workedMs?: number; sessionCut?: string }, participantId: string): ChatForkSeenReply | undefined {
-    if (!row || typeof row.id !== "string") return undefined;
+  private turnEndView(row: TurnEndRow, participantId: string): ForkReplyView {
     let sessionCut: unknown;
     try {
       sessionCut = typeof row.sessionCut === "string" ? JSON.parse(row.sessionCut) : undefined;
     } catch {
       sessionCut = undefined;
     }
-    const view: ForkReplyView = {
+    return {
       id: row.id,
       role: "participant",
       participantId,
@@ -535,10 +597,10 @@ export class ConversationReads {
       metadata: {
         ...(typeof row.turnStartedAt === "string" ? { turnStartedAt: row.turnStartedAt } : {}),
         ...(typeof row.workedMs === "number" ? { workedMs: row.workedMs } : {}),
-        ...(sessionCut !== undefined ? { sessionCut } : {})
+        ...(sessionCut !== undefined ? { sessionCut } : {}),
+        ...(row.turnContinues === 1 ? { turnContinues: true } : {})
       }
     };
-    return isMemberTurnEnd(view, participantId) ? forkSeenReplyOf(view) : undefined;
   }
 
   /** One message of a chat by its id: a single read through the chat's

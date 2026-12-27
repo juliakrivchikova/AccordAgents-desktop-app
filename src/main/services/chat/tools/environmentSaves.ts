@@ -1,7 +1,4 @@
-import { constants } from "node:fs";
-import { open, realpath, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { rm } from "node:fs/promises";
 import {
   AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS, agentEnvironmentNameChangesHowProgramsStart, assertAgentEnvironmentKeyAllowed
 } from "../../../../shared/agentEnvironment";
@@ -17,6 +14,7 @@ import { chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from 
 import { chatParticipants, participantForRun } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor } from "../types";
+import { readMemberFile, resolveMemberFile } from "./memberFiles";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -80,7 +78,7 @@ export class EnvironmentSaves {
     if (!requester) throw new Error("The requesting member is no longer in this chat.");
     this.chat.host.assertOwnsParticipant(requester);
     const input = parseRequest(rawRequest);
-    const file = await resolveValueFile(input.fromFile, conversation.repoPath);
+    const file = await resolveMemberFile(input.fromFile, conversation.repoPath);
     const changesHowProgramsStart = agentEnvironmentNameChangesHowProgramsStart(input.name);
     let state: EnvironmentNameState;
     if (!changesHowProgramsStart && await this.savesNewVariablesWithoutCard(conversation, requester)) {
@@ -145,7 +143,7 @@ export class EnvironmentSaves {
   async prepareApproved(conversation: Conversation, request: ChatEnvironmentSaveRequest): Promise<{ value: string; state: EnvironmentNameState }> {
     const host = this.requireHost();
     assertAgentEnvironmentKeyAllowed(request.name);
-    const value = await readValueFile(await resolveValueFile(request.fromFile, conversation.repoPath), conversation.repoPath);
+    const value = await readValueFile(await resolveMemberFile(request.fromFile, conversation.repoPath), conversation.repoPath);
     const state = await host.state(request.name);
     // A card that did not say it replaces never replaces: the name was saved
     // since it was asked (another member's card, the Environment page).
@@ -195,82 +193,22 @@ function parseRequest(raw: unknown): { name: string; fromFile: string; deleteFil
   return { name, fromFile, ...(request.deleteFile === true ? { deleteFile: true } : {}), ...(reason ? { reason } : {}) };
 }
 
-/** The folders a value file may be in: the chat's project folder on this
- *  host and the temporary folder, where a member's own command writes. */
-async function allowedRoots(repoPath: string | undefined): Promise<string[]> {
-  const candidates = [repoPath, tmpdir(), "/tmp"].filter((item): item is string => Boolean(item && item.trim()));
-  const roots: string[] = [];
-  for (const candidate of candidates) {
-    const resolved = await realpath(candidate).catch(() => undefined);
-    if (resolved && !roots.includes(resolved)) roots.push(resolved);
-  }
-  return roots;
-}
-
-function inside(root: string, file: string): boolean {
-  const relative = path.relative(root, file);
-  return relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-}
-
-/** The file, resolved (links followed) and checked: a regular file inside
- *  the project folder or the temporary folder. */
-export async function resolveValueFile(fromFile: string, repoPath: string | undefined): Promise<string> {
-  const named = path.isAbsolute(fromFile) ? fromFile : repoPath ? path.join(repoPath, fromFile) : "";
-  if (!named) throw new Error("This chat has no project folder: name the file by its absolute path in the temporary folder.");
-  let resolved: string;
-  try {
-    resolved = await realpath(named);
-  } catch {
-    throw new Error(`There is no file ${fromFile}.`);
-  }
-  const roots = await allowedRoots(repoPath);
-  if (!roots.some((root) => inside(root, resolved))) {
-    throw new Error("The file must be in your project folder or the temporary folder.");
-  }
-  return resolved;
-}
-
-/** Opened without following a link and without waiting for a writer (a
- *  pipe would hold the read forever). */
-const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
-
 /** The value: the file's text without trailing newlines, as a shell's
- *  `$(command)` gives it. Never logged, never returned to the member.
- *  Only a file the member's own command could have written for this: a
- *  regular file of this computer's user with no other name (a hard link
- *  would let a file outside the allowed folders through), still at the
- *  checked path once open. */
+ *  `$(command)` gives it. Never logged, never returned to the member. */
 async function readValueFile(file: string, repoPath: string | undefined): Promise<string> {
-  const handle = await open(file, OPEN_FLAGS).catch(() => {
-    throw new Error("The file cannot be read.");
-  });
-  try {
-    const stats = await handle.stat();
-    if (!stats.isFile()) throw new Error("fromFile is not a regular file.");
-    if (stats.nlink !== 1) throw new Error("The file has another name (a hard link): write the value into a new file.");
-    if (typeof process.getuid === "function" && stats.uid !== process.getuid()) throw new Error("The file belongs to another user of this computer.");
-    const named = await stat(file).catch(() => undefined);
-    if (!named || named.ino !== stats.ino || named.dev !== stats.dev || await resolveValueFile(file, repoPath).catch(() => "") !== file) {
-      throw new Error("The file changed while it was read: write the value into a new file.");
-    }
-    if (stats.size > READ_MAX_BYTES) throw new Error(`The value is longer than ${AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS} characters.`);
-    const buffer = Buffer.alloc(stats.size);
-    const { bytesRead } = await handle.read(buffer, 0, stats.size, 0);
-    const value = buffer.subarray(0, bytesRead).toString("utf8").replace(/(\r?\n)+$/, "");
-    if (!value) throw new Error("The file is empty: the command wrote no value.");
-    if (value.includes("\u0000")) throw new Error("The value has a NUL character, which an environment variable cannot hold.");
-    if (value.length > AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS) throw new Error(`The value is longer than ${AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS} characters.`);
-    return value;
-  } finally {
-    await handle.close().catch(() => undefined);
-  }
+  const tooLong = `The value is longer than ${AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS} characters.`;
+  const value = (await readMemberFile(file, repoPath, READ_MAX_BYTES, tooLong)).toString("utf8").replace(/(\r?\n)+$/, "");
+  if (!value) throw new Error("The file is empty: the command wrote no value.");
+  if (value.includes("\u0000")) throw new Error("The value has a NUL character, which an environment variable cannot hold.");
+  if (value.length > AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS) throw new Error(tooLong);
+  return value;
 }
 
 /** Removes the value file once its value is saved; a file that is gone or
  *  outside the allowed folders now is left alone. */
 async function deleteValueFile(file: string, repoPath: string | undefined, deps: Pick<ChatDependencies, "debugLogs">): Promise<void> {
   try {
-    const resolved = await resolveValueFile(file, repoPath);
+    const resolved = await resolveMemberFile(file, repoPath);
     await rm(resolved, { force: true });
   } catch (error) {
     void deps.debugLogs.write("chat.environment-save.delete-file-failed", { message: error instanceof Error ? error.message : String(error) });

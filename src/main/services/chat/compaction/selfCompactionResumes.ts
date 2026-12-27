@@ -73,7 +73,7 @@ export class SelfCompactionResumes {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "appQuit" | "chatHistory" | "host" | "participantRequests" | "pendingReplies" | "promptContext"
-      | "selfCompaction" | "store" | "turnQueue"
+      | "selfCompaction" | "store" | "turnQueue" | "workingMembers"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
@@ -95,6 +95,16 @@ export class SelfCompactionResumes {
 
   openSelfCompactionResume(conversationId: string, participantId: string, runId: string, card: boolean): void {
     this.selfCompactionResumes.set(selfCompactionResumeKey(conversationId, participantId, runId), { card });
+    this.chat.workingMembers.changed();
+  }
+
+  /** The runs whose member goes on by itself after a compaction it asked
+   *  for, without an answer of the User's. */
+  goingOn(): Array<{ conversationId: string; participantId: string; runId: string }> {
+    return [...this.selfCompactionResumes].flatMap(([key, { card }]) => {
+      const [conversationId = "", participantId = "", runId = ""] = key.split("\u0000");
+      return card ? [] : [{ conversationId, participantId, runId }];
+    });
   }
 
   /** The mark a reply takes as it ends: its member goes on after it. A Stop
@@ -182,6 +192,7 @@ export class SelfCompactionResumes {
     error?: string
   ): Promise<void> {
     this.selfCompactionResumes.delete(selfCompactionResumeKey(conversationId, participantId, runId));
+    this.chat.workingMembers.changed();
     // Its place behind the compaction is given up: what waits runs.
     this.takeGoOnTurn(selfCompactionResumeKey(conversationId, participantId, runId))?.release();
     void this.deps.debugLogs.write("chat.self-compaction.not-resumed", { conversationId, participantId, askingRunId: runId, reason, ...(error ? { message: error } : {}) });

@@ -5,7 +5,7 @@ import { ClockCounterClockwiseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { scriptHealthLabel, type ScheduledScriptSummary, type ScriptRunRow } from "../../../shared/scripts";
-import { errorText } from "../review/review-conversation-data";
+import { errorText } from "../../app/conversation-helpers";
 
 function when(value: string | undefined): string {
   if (!value) return "—";
@@ -30,7 +30,7 @@ export function ScriptSettingsItem(props: {
   const target = { scriptId: script.id, hostId: script.hostId };
   const away = script.hostReachable === false;
   const [busyState, setBusy] = useState(false);
-  const busy = busyState || away;
+  const busy = busyState || away || script.moving !== undefined;
   const [runs, setRuns] = useState<ScriptRunRow[] | undefined>();
   const [showRuns, setShowRuns] = useState(false);
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
@@ -59,6 +59,8 @@ export function ScriptSettingsItem(props: {
     });
   }
 
+  const movingText = script.moving ? `Moving${script.movesTo ? ` to ${script.movesTo}` : ""} with its member.`
+    : script.movesTo ? `Moves to ${script.movesTo} with its member once both computers are connected and it is not running.` : undefined;
   const chats = script.permissions.chatIds.map((chatId) => script.chatLabels[chatId] ?? chatId).join(", ");
   const members = script.permissions.participantIds.map((id) => script.participantLabels[id] ?? id).join(", ");
 
@@ -94,6 +96,7 @@ export function ScriptSettingsItem(props: {
             {script.createdByLabel ? ` · created by ${script.createdByLabel}` : ""}
           </div>
           {script.lastError && <div className="scripts-settings-error">{script.lastError}</div>}
+          {movingText && <div className="gen-row-desc" data-testid="script-moves">{movingText}</div>}
           {away && <div className="gen-row-desc" data-testid="script-host-away">{script.hostLabel} is not connected; this is what it last reported.</div>}
         </div>
       </div>
@@ -159,12 +162,12 @@ export function ScriptSettingsItem(props: {
       {script.heldMessageCount > 0 && (
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">{script.heldMessageCount} held {script.heldMessageCount === 1 ? "message" : "messages"}</div>
-            <div className="gen-row-desc">Over the hourly wake-up limit. Held messages are dropped after 24 hours.</div>
+            <div className="gen-row-title">{script.heldMessageCount} {script.heldMessageCount === 1 ? "message" : "messages"} waiting</div>
+            <div className="gen-row-desc">Over the hourly limit. They go out together as soon as it allows{script.enabled ? "" : " and the task is on"}.</div>
           </div>
           <div className="scripts-settings-actions">
             <Button type="button" variant="outline" size="sm" disabled={busy}
-              onClick={() => void act(() => window.consensus.releaseHeldScriptMessages(target))}>Release</Button>
+              onClick={() => void act(() => window.consensus.releaseHeldScriptMessages(target))}>Send now</Button>
             <Button type="button" variant="outline" size="sm" disabled={busy}
               onClick={() => void act(() => window.consensus.discardHeldScriptMessages(target))}>Discard</Button>
           </div>

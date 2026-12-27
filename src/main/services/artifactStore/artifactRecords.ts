@@ -28,7 +28,7 @@ export class ArtifactRecords {
         contributors_json, required_signers_json, labels_json,
         lifecycle, allowed_draft_authors_json, required_draft_authors_json,
         audience_policy_json, draft_roster_revision,
-        head_version, created_at, updated_at
+        head_version, created_at, updated_at, subject
       ) select
         ${sqlString(record.id)},
         ${sqlString(record.conversationId)},
@@ -45,7 +45,8 @@ export class ArtifactRecords {
         ${Math.floor(record.draftRosterRevision)},
         ${Math.floor(record.headVersion)},
         ${sqlString(record.createdAt)},
-        ${sqlString(record.updatedAt)}
+        ${sqlString(record.updatedAt)},
+        ${sqlString(record.subject)}
       where not exists (
         select 1 from artifact_conversation_tombstones
         where conversation_id = ${sqlString(record.conversationId)}
@@ -85,7 +86,7 @@ export class ArtifactRecords {
         contributors_json, required_signers_json, labels_json,
         lifecycle, allowed_draft_authors_json, required_draft_authors_json,
         audience_policy_json, draft_roster_revision,
-        head_version, created_at, updated_at, origin_message_id
+        head_version, created_at, updated_at, origin_message_id, subject
       )
       select
         ${sqlString(record.id)},
@@ -104,7 +105,8 @@ export class ArtifactRecords {
         0,
         ${sqlString(record.createdAt)},
         ${sqlString(record.updatedAt)},
-        ${sqlString(record.originMessageId)}
+        ${sqlString(record.originMessageId)},
+        ${sqlString(record.subject)}
       where ${operationPendingSql(operation)}
         and not exists (
           select 1 from artifact_conversation_tombstones
@@ -194,6 +196,16 @@ export class ArtifactRecords {
         labels_json = ${sqlString(JSON.stringify(access.labels))},
         updated_at = ${sqlString(updatedAt)}
       where id = ${sqlString(id)};
+      ${alsoCommitSql ?? ""}
+      commit;
+    `);
+  }
+
+  async updateRationale(id: string, rationale: string | undefined, updatedAt: string, alsoCommitSql?: string): Promise<void> {
+    await this.store.artifactDatabase.init();
+    await this.store.artifactDatabase.runSql(`
+      begin immediate;
+      update artifacts set rationale = ${sqlString(rationale)}, updated_at = ${sqlString(updatedAt)} where id = ${sqlString(id)};
       ${alsoCommitSql ?? ""}
       commit;
     `);

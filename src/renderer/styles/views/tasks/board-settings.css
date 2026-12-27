@@ -1,0 +1,271 @@
+/* Board settings (components/tasks/board/board-settings*): the sections on
+   the left, the open one's list on the right. One height for all of them, so
+   going between them moves nothing. */
+.tasks-settings-panes {
+  height: min(600px, calc(100vh - 48px));
+}
+
+.tasks-settings-nav {
+  display: flex;
+  flex: 0 0 176px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 8px;
+  border-right: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-panel);
+}
+
+.tasks-settings-nav > :not([role="tablist"]) {
+  margin-inline: 8px;
+}
+
+.tasks-settings-nav > [role="tablist"] {
+  margin-top: 4px;
+}
+
+.tasks-settings-project {
+  overflow: hidden;
+  color: var(--ui-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-settings-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tasks-settings-sections {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tasks-settings-section {
+  min-height: 0;
+}
+
+.tasks-settings-section[data-state="active"] {
+  display: flex;
+  flex-direction: column;
+}
+
+.tasks-settings-section > h3 {
+  margin: 0;
+  /* Clear of the dialog's close button. */
+  padding: 16px 48px 0 16px;
+  font-size: var(--ui-fs-14);
+  font-weight: 600;
+  line-height: var(--ui-lh-14);
+}
+
+.tasks-settings-about {
+  margin: 4px 0 0;
+  padding: 0 16px 12px;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+  line-height: var(--ui-lh-12);
+}
+
+.tasks-settings-scroll {
+  min-height: 0;
+  padding: 0 16px 16px;
+  overflow: auto;
+}
+
+.tasks-settings-list {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+}
+
+.tasks-settings-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tasks-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px;
+}
+
+/* A line between rows, none above the first. */
+.tasks-settings-entry + .tasks-settings-entry,
+.tasks-settings-row + .tasks-settings-row,
+.tasks-settings-list ul:not(:empty) + *,
+.tasks-settings-list > .tasks-settings-row ~ .tasks-settings-row,
+.tasks-settings-row ~ ul:not(:empty) {
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.tasks-settings-row > input {
+  flex: 1;
+}
+
+/* Every column's kind the same width: they line up. */
+.tasks-settings-kind {
+  flex: 0 0 112px;
+  justify-content: space-between;
+}
+
+.tasks-settings-mark {
+  display: inline-flex;
+  color: var(--ui-text-3);
+}
+
+.tasks-settings-note {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A row's own buttons show with it, as the list stays quiet; its handle is
+   faint until then, so that it is seen the rows can be moved. */
+.tasks-settings-handle,
+.tasks-settings-remove-button {
+  flex: none;
+  opacity: 0;
+}
+
+.tasks-settings-handle {
+  opacity: 0.5;
+}
+
+.tasks-settings-row:hover > .tasks-settings-handle,
+.tasks-settings-row:hover > .tasks-settings-remove-button,
+.tasks-settings-row:focus-within > .tasks-settings-handle,
+.tasks-settings-row:focus-within > .tasks-settings-remove-button,
+.is-dragging .tasks-settings-handle {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tasks-settings-handle,
+  .tasks-settings-remove-button {
+    opacity: 1;
+  }
+}
+
+.tasks-settings-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.is-dragging .tasks-settings-handle {
+  cursor: grabbing;
+}
+
+/* Dragging: the rows stay, a line shows where the entry would land, as in a checklist (task-checklist.css). */
+.tasks-settings-entry {
+  position: relative;
+}
+
+.tasks-settings-entry.is-dragging {
+  opacity: 0.5;
+}
+
+.tasks-settings-entry.is-before::before {
+  top: -1.5px;
+}
+
+.tasks-settings-entry.is-after::after {
+  bottom: -1.5px;
+}
+
+.tasks-settings-add {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 13px;
+  gap: 13px;
+}
+
+/* Removing a type tasks have: where they move to, in place of its row. */
+.tasks-settings-remove {
+  flex-wrap: wrap;
+  padding: 6px 8px 6px 40px;
+  color: var(--ui-text-2);
+}
+
+.tasks-settings-remove .grow {
+  flex: 1 1 240px;
+}
+
+.tasks-settings-scroll > .tasks-settings-remove {
+  margin-top: 8px;
+  padding-left: 13px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+}
+
+/* Fields: a table. */
+.tasks-settings-list.is-table .tasks-settings-row {
+  display: grid;
+  grid-template-columns: 24px 136px 120px minmax(0, 1fr) 56px 48px;
+}
+
+.tasks-settings-list.is-table .tasks-settings-row > :last-child {
+  justify-self: end;
+}
+
+.tasks-settings-list.is-table .tasks-settings-table-head {
+  min-height: 32px;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+}
+
+/* Heads and fixed values start where the text of the controls under them does. */
+.tasks-settings-table-head > span:nth-child(2),
+.tasks-settings-table-head > span:nth-child(4),
+.tasks-settings-fixed {
+  padding-left: 11px;
+}
+
+.tasks-settings-table-head > span:nth-child(3),
+.tasks-settings-fixed + .tasks-settings-fixed {
+  padding-left: 7px;
+}
+
+.tasks-settings-fixed + .tasks-settings-fixed {
+  color: var(--ui-text-2);
+}
+
+.tasks-settings-values > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tasks-settings-nested {
+  padding: 0 8px 8px 32px;
+}
+
+.tasks-settings-nested > .tasks-settings-list {
+  border: 0;
+}
+
+.tasks-settings-list.is-table .tasks-settings-nested .tasks-settings-row {
+  display: flex;
+  min-height: 36px;
+}
+
+.tasks-settings-new > svg {
+  justify-self: center;
+  color: var(--ui-text-3);
+}
+
+.tasks-settings-foot {
+  align-items: center;
+  margin-top: auto;
+}
+
+.tasks-settings-foot > .task-error {
+  flex: 1;
+  margin: 0;
+}

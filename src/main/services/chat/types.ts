@@ -2,7 +2,7 @@ import type {
   ChatAgentMode, ChatAgentPermissions, ChatAppToolApproval, ChatBehaviorRuleSnapshot, ChatAppToolCapability,
   ChatAgentActivityEvent, ChatImageMimeType, ChatParticipant, ChatParticipantConfig, ChatParticipantChangeRequest,
   ChatPromptContextPointerScope, ChatProviderKind, ChatRemoteRunStatus, ChatRoleChangeRequest, ChatRoleParticipantDefaults,
-  ChatRoleParticipantChangeRequest, ChatRosterChangeRequest, ChatReasoningEffort, CloudRunStatus, ReviewProgress
+  ChatRoleParticipantChangeRequest, ChatRosterChangeRequest, CloudRunStatus, ReviewProgress
 } from "../../../shared/types";
 import type { AppMcpClientStatus } from "../appMcp";
 
@@ -35,6 +35,8 @@ export interface ChatMemberAccess {
   /** It saves a new variable into Settings → Environment without a card
    *  (EnvironmentSaves.savesNewVariablesWithoutCard), as this turn read it. */
   saveEnvironmentWithoutAsking?: boolean;
+  /** It has the chat's browser (memberHasBrowser), as this turn read it. */
+  browser?: boolean;
 }
 
 export type ChatPromptContextScope = ChatPromptContextPointerScope;
@@ -83,6 +85,8 @@ export interface ChatAppMcpGateway {
   }): { url: string; token: string } | undefined;
   revokeToken?(token: string): void;
   updateToken?(token: string, grant: ChatAppMcpTokenGrant): { url: string; token: string } | undefined;
+  /** The browser's tools are here (the desktop app) and the User lets members use them. */
+  offersBrowserTools?(): boolean;
   clientStatus?(clientGenerationId: string): AppMcpClientStatus | undefined;
 }
 
@@ -112,41 +116,6 @@ export interface ChatAppMcpActor {
   historyJsonPath?: string;
   agentMode?: ChatAgentMode;
   runPermissions?: ChatAgentPermissions;
-}
-
-/** What the main session asks for when it gives a new member a task
- *  (app_chat_delegate_task). */
-export interface ChatTaskDelegationInput {
-  task: string;
-  /** Its short title (sessionsTaskTitle), as given. */
-  title?: string;
-  start?: "clean" | "fork";
-  handle?: string;
-  kind?: ChatProviderKind;
-  model?: string;
-  reasoningEffort?: ChatReasoningEffort;
-  agentMode?: ChatAgentMode;
-  /** The rights asked for, as given: what is left out is the main
-   *  session's own. */
-  permissions?: Record<string, unknown>;
-  reason?: string;
-  /** Who does it: "new" (a new member, the default), a member of the chat
-   *  by handle, or "self" (the main session itself). */
-  assignee?: string;
-  /** The task's type and priority on the board, by name. */
-  type?: string;
-  priority?: string;
-  /** Rework: the task on the board given again. */
-  taskId?: string;
-  /** false: no task on the board (a question, a lookup, a one-off check);
-   *  the member is asked as app_chat_request_participants asks it. */
-  onBoard?: boolean;
-  /** A new task's description on the board: what and why in 2 to 3 lines,
-   *  written by the main session (the brief stays in the member's chat). */
-  description?: string;
-  /** Its checklist's items (shared/taskChecklist.ts): a new task's, or, on
-   *  a rework, those to add (one already on it is not added twice). */
-  checklist?: string[];
 }
 
 export interface PreparedRosterChange {

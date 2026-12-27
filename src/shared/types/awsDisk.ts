@@ -71,7 +71,7 @@ export interface AwsDiskListing {
   space?: AwsDiskSpace;
 }
 
-/** One project copy on the AWS instance, as Settings → AWS → Projects shows it. */
+/** One project copy on the AWS instance, as Settings → Machines → AWS instance → Projects shows it. */
 export interface AwsInstanceProject {
   /** The copy's folder on the instance. */
   path: string;
@@ -94,7 +94,7 @@ export interface AwsInstanceProjects {
   freeBytes?: number;
 }
 
-/** A project being copied to the instance from Settings → AWS → Projects. */
+/** A project being copied to the instance from Settings → Machines → AWS instance → Projects. */
 export interface AwsInstanceProjectProgress {
   localPath: string;
   message: string;

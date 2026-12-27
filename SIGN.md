@@ -1,6 +1,7 @@
 # Signing and Releasing AccordAgents
 
-Use this when `.env.local` is already provided.
+Use this when the signing values are already in AccordAgents Settings →
+Environment.
 
 ## Agent Runbook: User Asks for a Signed DMG
 
@@ -15,13 +16,18 @@ Use this when `.env.local` is already provided.
    The keychain must include the `Developer ID Application` identity matching
    `APPLE_CODESIGN_IDENTITY`.
 
-3. Use `.env.local` if it exists; this is the expected no-extra-input path for
-   repeat signed DMG requests. If it is missing, ask the user to restore
-   `.env.local` in the repo root from their secure local copy/password manager.
-   Do not ask the user to re-explain the signing process. Use Apple signing
-   values only from a user-approved source for the current build command. Never
-   commit or document Apple IDs, app-specific passwords, certificate passwords,
-   or `.p12` files.
+3. Take the signing values from the environment variables in AccordAgents
+   Settings → Environment, not from `.env.local`; every local member and the
+   app's terminal panel get them. Check they are set without printing them:
+   ```bash
+   for name in APPLE_CODESIGN_IDENTITY APPLE_TEAM_ID APPLE_NOTARIZE_APPLE_ID APPLE_NOTARIZE_PASSWORD MACOS_BUNDLE_ID; do
+     [ -n "$(printenv "$name")" ] && echo "$name: set" || echo "$name: missing"
+   done
+   ```
+
+   If one is missing, ask the user to add it in Settings → Environment. Do not
+   ask the user to re-explain the signing process. Never commit or document
+   Apple IDs, app-specific passwords, certificate passwords, or `.p12` files.
 
 4. Build the signed and notarized arm64 artifacts:
    ```bash
@@ -58,9 +64,9 @@ Use this when `.env.local` is already provided.
 ## Restoring the Local Signing Environment
 
 If an agent reports that the signing environment is missing, it means one of
-these local-only prerequisites is absent:
+these prerequisites is absent:
 
-- `.env.local` in the repo root with:
+- these variables in AccordAgents Settings → Environment:
   - `APPLE_CODESIGN_IDENTITY`
   - `APPLE_TEAM_ID`
   - `APPLE_NOTARIZE_APPLE_ID`
@@ -69,11 +75,11 @@ these local-only prerequisites is absent:
 - the matching `Developer ID Application` certificate and private key imported
   into the macOS login Keychain.
 
-Agents should first ask the user to restore `.env.local` from their secure local
-copy/password manager. If `security find-identity -p codesigning -v` still does
-not show the matching `Developer ID Application` identity, ask the user to import
-the `.p12` certificate into Keychain Access. Do not commit `.env.local`,
-`.p12`, or certificate passwords.
+Agents should first ask the user to add the missing variables in Settings →
+Environment. If `security find-identity -p codesigning -v` still does not show
+the matching `Developer ID Application` identity, ask the user to import the
+`.p12` certificate into Keychain Access. Do not commit signing values, `.p12`,
+or certificate passwords.
 
 ## One-Time Setup
 
@@ -90,7 +96,8 @@ the `.p12` certificate into Keychain Access. Do not commit `.env.local`,
    npm install
    ```
 
-4. Put the provided `.env.local` in the project root.
+4. Add the five signing values listed above in AccordAgents Settings →
+   Environment.
 
 5. Import the provided `Developer ID Application` certificate `.p12` into
    Keychain Access:
@@ -105,12 +112,14 @@ the `.p12` certificate into Keychain Access. Do not commit `.env.local`,
    security find-identity -p codesigning -v
    ```
 
-   The output must include the exact `APPLE_CODESIGN_IDENTITY` value from
-   `.env.local`.
+   The output must include the exact `APPLE_CODESIGN_IDENTITY` value.
+   `npm run signed:mac-arm64` checks this itself before it builds.
 
 ## Build
 
-Run from any branch:
+Run from any branch, from an AccordAgents member or the app's terminal panel:
+they get the variables from Settings → Environment, while a shell started
+outside the app does not:
 
 ```bash
 npm run signed:mac-arm64

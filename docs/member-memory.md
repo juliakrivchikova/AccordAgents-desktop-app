@@ -134,8 +134,18 @@ requirement 1). Every request names the chat and the member; the server checks
 against its own copy of that chat that the member is in it and runs on the
 device that asks, and takes the member's role and project from the chat, never
 from what the member says (a member may file a note under another of the
-User's projects, above, but sees only its chat's). The phone has no access; Settings uses owner-only
+User's projects, above; its list and searches stay its chat's unless it names
+another project, below). The phone has no access; Settings uses owner-only
 actions (`list`, `owner-read`, `delete`).
+
+Any member of any chat may search another of the User's projects and read
+what it finds there (the User, 2026-12-20: «Любому, поиск и чтение»):
+`project` on `app_memory_search` and `app_chat_search` names it by folder
+name or path, `""` for no project (one she has no chat in is refused with the
+list of hers), and `app_memory_read` opens a project note of any project by
+its full id (a short id names only the member's own notes). Chat and role
+notes of other chats stay closed; filing a note and a session's list are
+unchanged.
 
 ### Moving to another server
 
@@ -173,8 +183,9 @@ not there yet.
   spelling of it (members are told to reuse tags).
 - The way to keep memory is part of every member's static instructions
   (`MEMBER_MEMORY_INSTRUCTIONS` in `chat/`).
-- A session's first turn and the first turn after a compaction carry the
-  list of every note the member sees, one short line each: kind, title,
+- A session's first turn carries the list of every note the member sees,
+  and so does the first turn after a compaction where the list came in a
+  message (below); one short line each: kind, title,
   scope and id (the User, 2026-11-27: a full index, instead of the 25 most
   relevant). Instructions given again (a role change, a new instructions
   version) do not bring it again: the session has it (2026-12-03). Where the
@@ -283,6 +294,41 @@ not there yet.
   `repoPath`), and by meaning when it is on, the two taking turns. With neither answering it says so rather than finding nothing. It returns the chat's title, the author, the time and the
   passage, never whole messages. It goes through the memory route, so the
   server checks the member as for memory.
+- **At a moment, in another project** (2026-12-20). `before` (ISO 8601 with
+  its zone, or a date: midnight UTC) on `app_chat_search`,
+  `app_memory_search` and `app_chat_read_messages` keeps only what stood
+  complete strictly before it: a message by the time it was complete, a note
+  by its last change (the server keeps no earlier version of a note, so one changed at
+  or after the moment is left out, not shown as it was; one archived since
+  was live then, archiving changes no text). It applies before
+  the ranking and the cut to `limit`: by words in the index query
+  (`ChatSearchIndex` `settledBefore`), by meaning to the messages complete
+  before it, the only ones compared (`messageCloseness` `only`), and for
+  notes in the query both rankings share. A read with `before` sees nothing
+  written since, a message's neighbours and the page counts included; a hit
+  passes its search's `before` on in `readArguments`. A message is complete
+  once it stood as it is stored now, and is given as it stood then
+  (`src/main/services/messageAtMoment.ts`, one rule in the code and in SQL; @main
+  for the User, 2026-12-20: whatever the stored message cannot tell is left
+  out): a member's reply when its turn ended (its turn's start plus
+  `workedMs`; a turn reply that recorded no end, one still running, or a
+  message edited since is not there, nor the posts a member made inside
+  such a reply), a post of its own, a request or her message when it was
+  written. A card answered, cancelled or expired at or after the
+  moment is open; reactions keep those given before it (each has its time);
+  a request's statuses and its answers' ids carry no time and are not given;
+  of the rest of what it stores only what is fixed once it is complete is
+  given (where its turns ran, how its approvals went are not). `project` searches
+  that project's chats (`""`: the chats with no project), and its notes with
+  the global ones, instead of the member's own; `app_chat_read_messages`
+  reads a chat of any project (attachments and documents of another
+  project's chats stay closed, not decided, so its messages carry no hint to
+  read them). The server says the `before`
+  and `project` it applied, and for messages `beforeSettled` (each given as
+  it stood then); an app that asked for one and is not told (a server older
+  than the app, beta.18 and beta.19 among them for messages: they gave them
+  as they are now) gives nothing of the answer and says so. The member never
+  sees `beforeSettled`.
 
 ## Runbooks are skills
 
@@ -711,11 +757,20 @@ CLIs remember in members' memory too, one note per entry
 - A project is its folder path as the chat names it: a moved or renamed folder
   is another project. A role note follows the role id. A project a member
   files a note under must have a chat on the server.
-- The list is not shown again after a compaction the CLI starts on its own, nor
-  in a fresh session the CLI starts when a resume fails; members are told to
+- After a compaction (`/compact`, or a live CLI's own: Claude Code, Codex,
+  Antigravity, Grok) the list goes in the next message only where the
+  session got it in a message (the prompt fallback, `roleRuntime`
+  `prompt-fallback`, an ACP session whose instructions were refused
+  included): the launch instructions carry it past the CLI's compaction
+  everywhere else. That mark is kept on the session (`memoryListDue`), so a
+  restart or a move keeps it, and clears once a turn carrying the list reached
+  the CLI with no compaction meanwhile. The list is not shown again in a fresh
+  session the CLI starts silently when a resume fails; members are told to
   search memory when they start a task.
 - Search reads the notes holding the first letters of any word asked,
   without an index; fine for hundreds of notes.
+- `before` dates a member reply by when it started; a session's list and
+  the notes picked for a message are not bound by it.
 
 ## Not in v1
 

@@ -16,9 +16,16 @@ export class Scheduler {
   /** Timers arm only after start(); runs are refused only after stop(). */
   private started = false;
   stopped = false;
+  /** A restart is committed to going: no run starts, by hand either. */
+  closing = false;
+  /** While a restart waits for the runs going now: nothing new starts, and
+   *  what falls due meanwhile stays due, for after the restart. */
+  private startsHeld = false;
+  /** Scripts this pass took a due run of and is about to start. */
+  private claiming = 0;
 
   constructor(
-    private readonly scripts: Pick<ScriptModules, "scriptHost" | "scriptRecords" | "scriptRuns">,
+    private readonly scripts: Pick<ScriptModules, "heldMessages" | "scriptHost" | "scriptRecords" | "scriptRuns">,
     private readonly deps: Pick<ScriptDependencies, "now" | "options" | "tickMs">
   ) {}
 
@@ -125,7 +132,28 @@ export class Scheduler {
   /** True while a switched-on script needs this host awake for its next
    *  run, or a script is running. A cloud machine does not stop when idle then. */
   keepsHostAwake(): boolean {
-    return this.scheduledIds.size > 0 || this.scripts.scriptRuns.running.size > 0 || this.scripts.scriptRuns.starting.size > 0;
+    return this.scheduledIds.size > 0 || this.running();
+  }
+
+  /** True while a script runs or is starting, or a due run of one is being
+   *  taken: a restart that held new runs waits for that one too. */
+  running(): boolean {
+    return this.claiming > 0 || this.scripts.scriptRuns.running.size > 0 || this.scripts.scriptRuns.starting.size > 0;
+  }
+
+  /** Holds new runs (a restart waits for the ones going), or lets them go. */
+  holdStarts(held: boolean): void {
+    if (this.startsHeld === held) return;
+    this.startsHeld = held;
+    if (!held) this.schedule(0);
+  }
+
+  /** A restart that found nothing running is committed: from then on no run
+   *  starts, Run now included, until it goes or could not (closing review, 2026-12-20). */
+  closeForRestart(closing: boolean): void {
+    if (this.closing === closing) return;
+    this.closing = closing;
+    if (!closing) this.schedule(0);
   }
 
   /** How many switched-on scripts keep the host awake, for "Kept on by …". */
@@ -135,9 +163,9 @@ export class Scheduler {
 
   /** Keeps the set behind keepsHostAwake in step with a record; a change is
    *  announced, so a machine tells the desktop at once whether it may stop. */
-  noteScheduled(id: string, record: Pick<ScriptRecord, "approvedHash" | "enabled"> | undefined): void {
+  noteScheduled(id: string, record: Pick<ScriptRecord, "approvedHash" | "enabled" | "moving"> | undefined): void {
     const before = this.scheduledIds.has(id);
-    const after = Boolean(record?.approvedHash && record.enabled);
+    const after = Boolean(record?.approvedHash && record.enabled && !record.moving);
     if (after) this.scheduledIds.add(id);
     else this.scheduledIds.delete(id);
     if (before !== after) this.scripts.scriptHost.changed();
@@ -155,7 +183,29 @@ export class Scheduler {
       }
       return undefined;
     }
-    if (!record.enabled) return undefined;
+    if (!record.enabled || record.moving) return undefined;
+    if (this.startsHeld || this.closing) return undefined;
+    // Off the pass: a slow chat save never holds the other tasks up.
+    void this.scripts.heldMessages.deliverDue(record).catch((error) => {
+      this.scripts.scriptHost.log("scripts.held.error", { scriptId: id, message: errorMessage(error) });
+    });
+    let claimed = false;
+    try {
+      return await this.takeDueRun(id, record, now, () => {
+        // Held meanwhile (a restart): it stays due, for after it. Otherwise
+        // from here its run is taken (its next time written) and started,
+        // and a restart that holds new runs waits for it (closing review, 2026-12-20).
+        if (this.startsHeld || this.closing) return false;
+        this.claiming += 1;
+        claimed = true;
+        return true;
+      });
+    } finally {
+      if (claimed) this.claiming -= 1;
+    }
+  }
+
+  private async takeDueRun(id: string, record: ScriptRecord, now: number, claim: () => boolean): Promise<number | undefined> {
     const due = await this.deps.options.store.withScript(id, async () => {
       const runtime = await this.deps.options.store.readRuntime(id);
       let dueAt = runtime.nextDueAt ? Date.parse(runtime.nextDueAt) : Number.NaN;
@@ -164,7 +214,7 @@ export class Scheduler {
         runtime.nextDueAt = iso(dueAt);
         await this.deps.options.store.writeRuntime(id, runtime);
       }
-      if (dueAt > now) return { run: false as const, nextAt: dueAt };
+      if (dueAt > now || !claim()) return { run: false as const, nextAt: dueAt };
       const next = nextScriptDueAt(record.schedule, dueAt, now);
       runtime.nextDueAt = iso(next);
       await this.deps.options.store.writeRuntime(id, runtime);
@@ -177,7 +227,7 @@ export class Scheduler {
       this.scripts.scriptHost.changed();
       return due.nextAt;
     }
-    if (this.scripts.scriptRuns.running.has(id) || this.scripts.scriptRuns.starting.has(id)) {
+    if (this.scripts.scriptRuns.isBusy(id)) {
       await this.scripts.scriptRuns.recordRun(id, { status: "skipped", at: now, messagesSent: 0, detail: "The previous run was still going." });
       this.scripts.scriptHost.changed();
       return due.nextAt;

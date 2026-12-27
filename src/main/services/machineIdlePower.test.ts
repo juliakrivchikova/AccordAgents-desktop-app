@@ -6,6 +6,7 @@ import test from "node:test";
 import { MachineIdlePower, assertNativeRegistryClosed, nativeRegistryHasLiveWork } from "./machineIdlePower";
 import { capturePosixProcessIdentity } from "./processTermination";
 import { MachineHostPowerRegistry, machineHostProfileId } from "./machineHostPower";
+import { MachineHostService } from "./machineHost";
 import { assertCurrentAwsMachine } from "./awsMachineIdentity";
 import { StorageService } from "./storage";
 import { NATIVE_PROCESS_REGISTRY_FILE, NativeProcessRegistry } from "./nativeProcessRegistry";
@@ -495,4 +496,17 @@ test("a neighbour that keeps crashing is reported instead of holding the instanc
     assert.equal(h.stops, 0);
     looping.release();
   } finally { h.power.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("a restart for an update does not wait for a task whose member's turn is over, nor for scripts; the idle stop does, and both wait for a member at work", async () => {
+  const idle = { hasActiveWork: () => false };
+  const host = (chat: object, scripts?: object) => Object.assign(Object.create(MachineHostService.prototype), {
+    options: { scripts }, chat, held: () => false, approvalExecutor: idle, choiceExecutor: idle, mentionExecutor: idle
+  }) as MachineHostService;
+  const both = async (machine: MachineHostService) => [await machine.workGoingOn(true), await machine.hasWorkForIdleStop()];
+  const waiting = { requestSettling: { waitingTaskCount: () => 3 } };
+  assert.deepEqual(await both(host({})), [undefined, false]);
+  assert.deepEqual(await both(host(waiting)), [undefined, true]);
+  assert.deepEqual(await both(host({}, { keepsHostAwake: () => true })), [undefined, true]);
+  assert.deepEqual(await both(host({ ...waiting, liveRunIds: () => ["run-1"] })), ["runs", true]);
 });

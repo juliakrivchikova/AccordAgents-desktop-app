@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { FilesIcon, FileTextIcon } from "@phosphor-icons/react";
 
 import type {
@@ -10,8 +10,9 @@ import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
 import { chatParticipantDisplayName } from "../conversation/conversation-display";
 import { repoFileBasename } from "./chat-composer-draft-utils";
 import { ChatSlashMenu, type ChatSlashMenuProps } from "./chat-slash-menu";
+import { ComposerPopup, ComposerPopupFooter, ComposerPopupGroup, ComposerPopupItem, ComposerPopupList } from "./composer-popup";
 
-export function ChatComposerMenus(props: {
+interface ChatComposerMenusProps {
   artifactOptions?: ArtifactSummary[];
   fileIndex: number;
   insertArtifactMention?: (artifact: ArtifactSummary) => void;
@@ -19,118 +20,112 @@ export function ChatComposerMenus(props: {
   insertMention: (participant: ChatParticipant) => void;
   mentionIndex: number;
   mentionOptions: ChatParticipant[];
+  onFileIndexChange: (index: number) => void;
+  onMentionIndexChange: (index: number) => void;
   participantRoleLabel: (participant: ChatParticipant) => string;
   renderParticipantAvatar: (participant: ChatParticipant) => ReactNode;
   slashMenu?: ChatSlashMenuProps;
   visibleFileOptions: RepoFileSearchResult[];
-}): JSX.Element {
-  const mentionRefs = useActiveOptionScroll(props.mentionIndex, props.mentionOptions.length);
-  // Artifacts and repository files share the "#" popover and one index space.
-  const artifactOptions = props.artifactOptions ?? [];
-  const hashOptionCount = artifactOptions.length + props.visibleFileOptions.length;
-  const fileRefs = useActiveOptionScroll(props.fileIndex, hashOptionCount);
+}
 
+const NO_ARTIFACTS: ArtifactSummary[] = [];
+
+/** What the composer offers while a "@", "#" or "/" is being typed. */
+export const ChatComposerMenus = (props: ChatComposerMenusProps) => {
+  const artifacts = props.artifactOptions ?? NO_ARTIFACTS;
   return (
     <>
-      {props.mentionOptions.length > 0 && (
-        <div className="mention-menu member-mention-menu" role="listbox" aria-label="Members">
-          <div className="chat-popover-section-title">Members</div>
-          {props.mentionOptions.map((participant, index) => (
-            <button
-              ref={setOptionRef(mentionRefs, index)}
-              className={index === props.mentionIndex ? "selected" : ""}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                props.insertMention(participant);
-              }}
-              role="option"
-              aria-selected={index === props.mentionIndex}
-              key={participant.id}
-            >
-              {props.renderParticipantAvatar(participant)}
-              <strong>{chatParticipantDisplayName(participant)}</strong>
-              <span>{props.participantRoleLabel(participant)}</span>
-              {index === 0 && <kbd>Enter</kbd>}
-            </button>
-          ))}
-        </div>
-      )}
-      {hashOptionCount > 0 && (
-        <div
-          className="mention-menu file-mention-menu"
-          role="listbox"
-          aria-label={artifactOptions.length > 0
-            ? (props.visibleFileOptions.length > 0 ? "Artifacts and repository files" : "Artifacts")
-            : "Repository files"}
-        >
-          {artifactOptions.length > 0 && <div className="chat-popover-section-title">Artifacts</div>}
-          {artifactOptions.map((artifact, index) => (
-            <button
-              ref={setOptionRef(fileRefs, index)}
-              className={index === props.fileIndex ? "selected" : ""}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                props.insertArtifactMention?.(artifact);
-              }}
-              role="option"
-              aria-selected={index === props.fileIndex}
-              key={artifact.id}
-            >
-              <span className="file-mention-icon"><FilesIcon size={18} /></span>
-              <strong>{artifact.name}</strong>
-              <span>{artifactSummaryStatusLabel(artifact)}</span>
-              {index === 0 && <kbd>Enter</kbd>}
-            </button>
-          ))}
-          {props.visibleFileOptions.length > 0 && <div className="chat-popover-section-title">Repository files</div>}
-          {props.visibleFileOptions.map((file, index) => {
-            const optionIndex = artifactOptions.length + index;
-            return (
-              <button
-                ref={setOptionRef(fileRefs, optionIndex)}
-                className={optionIndex === props.fileIndex ? "selected" : ""}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  props.insertFileMention(file);
-                }}
-                role="option"
-                aria-selected={optionIndex === props.fileIndex}
-                key={file.path}
-              >
-                <span className="file-mention-icon"><FileTextIcon size={18} /></span>
-                <strong>{repoFileBasename(file.path)}</strong>
-                <span>{file.path}</span>
-                {optionIndex === 0 && <kbd>Enter</kbd>}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {props.mentionOptions.length > 0 && <MembersMenu {...props} />}
+      {artifacts.length + props.visibleFileOptions.length > 0 && <HashMenu {...props} artifacts={artifacts} />}
       {props.slashMenu && <ChatSlashMenu {...props.slashMenu} />}
     </>
   );
-}
+};
 
-function useActiveOptionScroll(activeIndex: number, optionCount: number): MutableRefObject<Array<HTMLButtonElement | null>> {
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+const MembersMenu = (props: ChatComposerMenusProps) => (
+  <ComposerPopup>
+    <ComposerPopupList
+      label="Members"
+      activeIndex={props.mentionIndex}
+      count={props.mentionOptions.length}
+      onHover={props.onMentionIndexChange}
+    >
+      {(onHover) => (
+        <>
+          <ComposerPopupGroup title="Members" count={props.mentionOptions.length} />
+          {props.mentionOptions.map((participant, index) => (
+            <ComposerPopupItem
+              key={participant.id}
+              index={index}
+              active={index === props.mentionIndex}
+              onHover={onHover}
+              onActivate={() => props.insertMention(participant)}
+              icon={props.renderParticipantAvatar(participant)}
+              name={chatParticipantDisplayName(participant)}
+              nameText={chatParticipantDisplayName(participant)}
+              description={props.participantRoleLabel(participant)}
+              descriptionText={props.participantRoleLabel(participant)}
+            />
+          ))}
+        </>
+      )}
+    </ComposerPopupList>
+    <ComposerPopupFooter canInsert />
+  </ComposerPopup>
+);
 
-  useEffect(() => {
-    refs.current.length = optionCount;
-    const selected = refs.current[activeIndex];
-    if (!selected) {
-      return;
-    }
-    selected.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeIndex, optionCount]);
-
-  return refs;
-}
-
-function setOptionRef(
-  refs: MutableRefObject<Array<HTMLButtonElement | null>>,
-  index: number
-): (node: HTMLButtonElement | null) => void {
-  return (node) => {
-    refs.current[index] = node;
-  };
-}
+/** Artifacts and project files share the "#" popup and one index space. */
+const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[] }) => {
+  const { artifacts, visibleFileOptions: files } = props;
+  const label = artifacts.length === 0 ? "Project files" : files.length === 0 ? "Artifacts" : "Artifacts and project files";
+  return (
+    <ComposerPopup>
+      <ComposerPopupList
+        label={label}
+        activeIndex={props.fileIndex}
+        count={artifacts.length + files.length}
+        onHover={props.onFileIndexChange}
+      >
+        {(onHover) => (
+          <>
+            {/* No counts: both lists hold only the best matches, not all of them. */}
+            {artifacts.length > 0 && <ComposerPopupGroup title="Artifacts" />}
+            {artifacts.map((artifact, index) => (
+              <ComposerPopupItem
+                key={artifact.id}
+                index={index}
+                active={index === props.fileIndex}
+                onHover={onHover}
+                onActivate={() => props.insertArtifactMention?.(artifact)}
+                icon={<FilesIcon size={14} />}
+                name={artifact.name}
+                nameText={artifact.name}
+                description={artifactSummaryStatusLabel(artifact)}
+                descriptionText={artifactSummaryStatusLabel(artifact)}
+              />
+            ))}
+            {files.length > 0 && <ComposerPopupGroup title="Project files" />}
+            {files.map((file, fileIndex) => {
+              const index = artifacts.length + fileIndex;
+              return (
+                <ComposerPopupItem
+                  key={file.path}
+                  index={index}
+                  active={index === props.fileIndex}
+                  onHover={onHover}
+                  onActivate={() => props.insertFileMention(file)}
+                  icon={<FileTextIcon size={14} />}
+                  name={repoFileBasename(file.path)}
+                  nameText={repoFileBasename(file.path)}
+                  description={file.path}
+                  descriptionText={file.path}
+                />
+              );
+            })}
+          </>
+        )}
+      </ComposerPopupList>
+      <ComposerPopupFooter canInsert />
+    </ComposerPopup>
+  );
+};

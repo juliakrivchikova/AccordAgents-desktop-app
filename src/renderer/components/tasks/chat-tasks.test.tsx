@@ -29,9 +29,9 @@ test("a chat's tasks sit on top of its side panel: waiting first, then at work, 
     const root = renderer.root;
     const rows = root.findAll(byTestId("chat-task-row"));
     assert.deepEqual(rows.map((row) => row.props["data-task-id"]), ["Waiting one", "Running one", "Idle one"]);
-    assert.equal(textOf(rows[0]), "Waiting onenoraBug·Critical·Blocked·Waits for answer·2h");
-    assert.equal(textOf(rows[1]), "Running onedrewFeature·In progress·Running·2/6·Drawing mockups");
-    assert.match(textOf(rows[2]), /^Idle onedrewWaiting for delivery·since \d\d:\d\d$/);
+    assert.equal(textOf(rows[0]), "Waiting onenoraBugCriticalBlockedWaits for answer2h");
+    assert.equal(textOf(rows[1]), "Running onedrewFeatureIn progressRunning2/6Drawing mockups");
+    assert.match(textOf(rows[2]), /^Idle onedrewWaiting for deliverysince \d\d:\d\d$/);
     assert.equal(textOf(root.find(byTestId("chat-tasks-waits"))), "1 waits for you");
     // Closed: folded with the chat's whole count; opened, the few the list gave.
     const closed = root.find(byTestId("chat-tasks-closed"));
@@ -51,14 +51,17 @@ test("a chat's tasks sit on top of its side panel: waiting first, then at work, 
   }
 });
 
-test("a chat without tasks shows its Agents as before, no fold", () => {
+test("a chat without tasks opens Agents by default with a collapsible fold", () => {
   let renderer!: ReturnType<typeof create>;
   act(() => {
     renderer = create(<TooltipProvider><ChatMembersPanel conversationId="chat-2" rows={{ current: [], previous: [] }}
       activity={sessionsMemberActivity([])} runIdsByParticipantId={new Map()} memberTitle={() => ""} onOpenMember={noop} onClose={noop} /></TooltipProvider>);
   });
   assert.equal(renderer.root.findAll(byTestId("chat-tasks")).length, 0);
-  assert.equal(renderer.root.findAll(byTestId("chat-agents-fold")).length, 0);
+  const fold = renderer.root.find(byTestId("chat-agents-fold"));
+  assert.equal(fold.props["aria-expanded"], true);
+  act(() => fold.props.onClick());
+  assert.equal(renderer.root.find(byTestId("chat-agents-fold")).props["aria-expanded"], false);
   act(() => renderer.unmount());
 });
 
@@ -147,7 +150,7 @@ test("an open task says after its assignee how it is doing: Running in purple, b
       document.body.append(host);
       const root = createRoot(host);
       domAct(() => {
-        root.render(<TooltipProvider><TaskView task={task} board={board} live={live} update={async () => undefined} reload={noop} /></TooltipProvider>);
+        root.render(<TooltipProvider><TaskView task={task} board={board} live={live} update={async () => undefined} rewrite={async () => undefined} reload={noop} /></TooltipProvider>);
       });
       const shown = host.querySelector("[data-testid=task-assignee] .task-assignee-state"), state = shown ? `${shown.textContent}${shown.querySelector(".chat-task-status.is-run") ? " (purple)" : ""}` : undefined;
       domAct(() => root.unmount());
@@ -204,7 +207,7 @@ test("background tasks alone are their own state in the side panel, neutral, not
   });
   const status = host.querySelector("[data-testid=chat-task-row] [data-testid=task-session-state]");
   assert.equal(status?.className, "chat-task-status is-background");
-  assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent, "In progress·2 background tasks");
+  assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent, "In progress2 background tasks");
   domAct(() => root.unmount());
   host.remove();
 });
@@ -238,9 +241,9 @@ test("background work that stopped without finishing: amber in the side panel, k
       root.render(<TooltipProvider><ChatTasksSection tasks={[task]} board={board} closedTotal={0} lives={new Map([["Soak", stopped]])} onOpenTask={() => undefined} /></TooltipProvider>);
     });
     assert.equal(host.querySelector("[data-testid=chat-task-row] [data-testid=task-session-state]")?.className, "chat-task-status is-stopped");
-    assert.match(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent ?? "", /^In progress·Background stopped·1h$/);
+    assert.match(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent ?? "", /^In progressBackground stopped1h$/);
     domAct(() => {
-      root.render(<TooltipProvider><TaskView task={{ ...task, notes: "", history: [] }} board={board} live={stopped} update={async () => undefined} /></TooltipProvider>);
+      root.render(<TooltipProvider><TaskView task={{ ...task, notes: "", history: [] }} board={board} live={stopped} update={async () => undefined} rewrite={async () => undefined} /></TooltipProvider>);
     });
     const box = host.querySelector("[data-testid=task-background-stopped]");
     assert.equal(box?.querySelector(".task-stoppedbox-title")?.textContent, "Background stopped · 1h");

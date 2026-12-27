@@ -8,7 +8,6 @@ import test, { type TestContext } from "node:test";
 import { CloudRunDoctorService, codexAuthProbeShell, enabledCloudProviders, grokProbeShell, providersSignedInByKey } from "./cloudRunDoctor";
 import { shellQuotePosix } from "./cloudRunWorkers";
 import type { CloudRunSshExecRequest } from "./cloudRunDoctor";
-import { isTransientSshError, runWithSshRetries } from "./sshRetry";
 import { CommandError } from "./command";
 
 function commandError(fields: { stderr?: string; exitCode?: number | null; timedOut?: boolean; message?: string }): CommandError {
@@ -47,16 +46,10 @@ function doctorWith(handler: (request: CloudRunSshExecRequest) => Promise<string
   return { service, commands };
 }
 
-test("AWS check, setup, login and recheck stay in the resolved environment", async () => {
+test("the machine's check, setup, sign-in and recheck stay in its own environment", async () => {
   const calls: CloudRunSshExecRequest[] = [];
-  let resolutions = 0;
   let signedIn = false;
   const service = new CloudRunDoctorService({
-    environmentForWorker: async (_worker, readOnly) => {
-      assert.equal(readOnly, resolutions === 0, "diagnosis only reads ownership; setup may establish it");
-      resolutions += 1;
-      return { profileHome: "/srv/home/profile", workerRoot: "/srv/home" };
-    },
     sshExec: async request => {
       calls.push(request);
       if (request.command.includes("login --device-auth")) {
@@ -66,20 +59,12 @@ test("AWS check, setup, login and recheck stay in the resolved environment", asy
       return signedIn ? FULLY_PROVISIONED : FULLY_PROVISIONED.replace("codex-auth=ok", "codex-auth=missing");
     }
   });
-  assert.equal((await service.diagnose(WORKER)).ok, false);
-  assert.equal((await service.setup(WORKER)).ok, true);
-  assert.equal(resolutions, 2, "one resolution per action, including setup's probes");
+  const here = { ...WORKER, workerRoot: "/srv/home" };
+  assert.equal((await service.diagnose(here, { profileHome: "/srv/home/profile" })).ok, false);
+  assert.equal((await service.setup(here, undefined, { profileHome: "/srv/home/profile" })).ok, true);
   assert.ok(calls.every(call => call.worker.profileHome === "/srv/home/profile"));
   assert.ok(calls.some(call => call.command.includes("login --device-auth")));
   assert.ok(calls.filter(call => call.command.includes("worker_root=")).every(call => call.command.includes("'/srv/home'")));
-});
-
-test("an explicit legacy profile does not get replaced by a new environment", async () => {
-  const { service } = doctorWith(async request => {
-    assert.equal(request.worker.profileHome, undefined);
-    return FULLY_PROVISIONED;
-  }, { environmentForWorker: async () => { throw new Error("must not reinterpret a remembered legacy profile"); } });
-  assert.equal((await service.diagnose(WORKER, { profileHome: undefined })).ok, true);
 });
 
 test("Claude login stays in its resolved profile and ready requires a successful native status after the reply", async () => {
@@ -87,7 +72,6 @@ test("Claude login stays in its resolved profile and ready requires a successful
     let signedIn = false;
     let replied = false;
     const service = new CloudRunDoctorService({
-      environmentForWorker: async () => ({ profileHome: "/srv/claude-profile", workerRoot: "/srv/claude" }),
       sshExec: async request => {
         assert.equal(request.worker.profileHome, "/srv/claude-profile");
         if (request.command.includes('["auth", "login"]')) {
@@ -102,7 +86,7 @@ test("Claude login stays in its resolved profile and ready requires a successful
     });
     const report = await service.setup(WORKER, p => {
       if (p.authUrl && p.authRequestId) service.submitAuthCode(p.authRequestId, "code#native-state");
-    }, { requiredProviderKind: "claude-code" });
+    }, { requiredProviderKind: "claude-code", profileHome: "/srv/claude-profile" });
     assert.equal(replied, true); assert.equal(report.ok, statusPass);
     assert.equal(report.checks.find(check => check.id === "claude-auth")?.status, statusPass ? "pass" : "fail");
   }
@@ -121,10 +105,8 @@ test("provider requirements are explicit: disabled providers do not prevent read
 
 test("a failed progress save stops setup before side effects, including either native sign-in", async () => {
   for (const provider of ["codex-cli", "claude-code"] as const) {
-    let opened = false;
     let authAborted = false;
     const service = new CloudRunDoctorService({
-      openExternal: () => { opened = true; },
       sshExec: async request => {
         if (request.command.includes("have rsync")) {
           return FULLY_PROVISIONED.replace(`${provider === "claude-code" ? "claude" : "codex"}-auth=ok`,
@@ -141,7 +123,7 @@ test("a failed progress save stops setup before side effects, including either n
     const publish = async (p: { authUrl?: string }): Promise<void> => { if (p.authUrl) throw new Error("save failed"); };
     if (provider === "codex-cli") await assert.rejects(service.setup(WORKER, publish, { requiredProviderKind: provider }), /could not save/);
     else assert.equal((await service.setup(WORKER, publish, { requiredProviderKind: provider })).ok, false);
-    assert.equal(authAborted, true); assert.equal(opened, false);
+    assert.equal(authAborted, true);
   }
   let ran = false;
   const service = new CloudRunDoctorService({ sshExec: async () => { ran = true; return FULLY_PROVISIONED; } });
@@ -291,35 +273,14 @@ test("diagnose fails on required gaps and warns on optional gaps", async () => {
   assert.equal(byId.get("git-identity"), "warn");
 });
 
-test("diagnose classifies public-key failures as likely AWS key mismatches", async () => {
+test("a machine that cannot run its checks says so in words", async () => {
   const { service } = doctorWith(async () => {
-    throw new Error("Permission denied (publickey).");
+    throw new Error("bash: python3: command not found");
   });
   const report = await service.diagnose(WORKER);
   assert.equal(report.ok, false);
-  assert.match(report.message, /SSH connection failed/);
-  assert.match(report.message, /private key is missing or does not match/);
-  assert.match(report.message, /Delete and recreate the AWS worker/);
+  assert.match(report.message, /The machine could not run its checks: bash: python3: command not found/);
   assert.equal(report.checks[0].id, "connect");
-});
-
-test("diagnose classifies missing identity files as likely AWS key mismatches", async () => {
-  const { service } = doctorWith(async () => {
-    throw new Error("Warning: Identity file /tmp/key.pem not accessible: No such file or directory.");
-  });
-  const report = await service.diagnose(WORKER);
-  assert.equal(report.ok, false);
-  assert.match(report.message, /private key is missing or does not match/);
-});
-
-test("diagnose keeps generic connection errors generic", async () => {
-  const { service } = doctorWith(async () => {
-    throw new Error("Connection timed out.");
-  });
-  const report = await service.diagnose(WORKER);
-  assert.equal(report.ok, false);
-  assert.match(report.message, /SSH connection failed: Connection timed out/);
-  assert.doesNotMatch(report.message, /Delete and recreate/);
 });
 
 test("diagnose caps connection-check retries", async () => {
@@ -400,7 +361,6 @@ test("setup installs Claude Code for Claude-required workers and surfaces auth a
 
 test("setup drives codex device-auth and surfaces url + code to the user", async () => {
   const progress: Array<{ authUrl?: string; authCode?: string }> = [];
-  let opened: string | undefined;
   let probes = 0;
   const { service } = doctorWith(
     async (request) => {
@@ -421,15 +381,13 @@ test("setup drives codex device-auth and surfaces url + code to the user", async
         return "";
       }
       return "";
-    },
-    { openExternal: (url: string) => { opened = url; } }
+    }
   );
   await service.setup(WORKER, (event) => {
     if (event.authUrl) {
       progress.push({ authUrl: event.authUrl, authCode: event.authCode });
     }
   });
-  assert.equal(opened, "https://auth.openai.com/codex/device");
   assert.equal(progress.at(-1)?.authUrl, "https://auth.openai.com/codex/device");
   assert.equal(progress.at(-1)?.authCode, "KIAK-7ETT8");
 });
@@ -520,7 +478,6 @@ const GROK_DEVICE_AUTH_OUTPUT = [
 test("a Grok member's machine gets grok from its own installer, without sudo, and signs in with grok login --device-auth", async () => {
   let probes = 0;
   const progress: Array<{ stage: string; message: string; authUrl?: string; authCode?: string; authProvider?: string }> = [];
-  let opened: string | undefined;
   const { service, commands } = doctorWith(async (request) => {
     if (request.command.includes("have rsync")) {
       probes += 1;
@@ -534,7 +491,7 @@ test("a Grok member's machine gets grok from its own installer, without sudo, an
       return "";
     }
     return "";
-  }, { openExternal: (url: string) => { opened = url; } });
+  });
   const report = await service.setup(WORKER, (event) => { progress.push(event); }, { requiredProviderKind: "grok-cli" });
   const install = commands.find((command) => command.includes("x.ai/cli/install.sh"));
   assert.ok(install, commands.join("\n"));
@@ -552,7 +509,6 @@ test("a Grok member's machine gets grok from its own installer, without sudo, an
   assert.equal(challenge?.authUrl, "https://accounts.x.ai/oauth2/device?user_code=TJ2T-424G");
   assert.equal(challenge?.authCode, "TJ2T-424G");
   assert.equal(challenge?.message, "Approve the Grok sign-in with the device code.");
-  assert.equal(opened, "https://accounts.x.ai/oauth2/device?user_code=TJ2T-424G");
   assert.ok(progress.some((event) => event.stage === "grok" && event.message === "Installing the Grok CLI…"));
   assert.ok(progress.some((event) => event.stage === "grok-auth" && event.message === "Grok sign-in completed."));
   assert.equal(report.ok, true);
@@ -667,70 +623,24 @@ test("setup without sudo skips installs and reports remaining gaps", async () =>
   assert.equal(report.checks.find((check) => check.id === "rsync")?.status, "fail");
 });
 
-test("isTransientSshError retries connection failures but not auth/command failures", () => {
-  assert.equal(isTransientSshError(commandError({ stderr: "kex_exchange_identification: Connection timed out" })), true);
-  assert.equal(isTransientSshError(commandError({ stderr: "ssh: connect to host x port 22: Connection refused" })), true);
-  assert.equal(isTransientSshError(commandError({ timedOut: true })), true);
-  assert.equal(isTransientSshError(commandError({ stderr: "client_loop: send disconnect: Broken pipe" })), true);
-  // Non-transient: a real auth failure or command error must NOT be retried.
-  assert.equal(isTransientSshError(commandError({ stderr: "Permission denied (publickey)." })), false);
-  assert.equal(isTransientSshError(commandError({ stderr: "sudo: a password is required", exitCode: 1 })), false);
-  assert.equal(isTransientSshError(new Error("boom")), false);
-});
-
-test("runWithSshRetries retries a transient failure then succeeds", async () => {
-  let calls = 0;
-  const delays: number[] = [];
-  const result = await runWithSshRetries(async () => {
-    calls += 1;
-    if (calls < 3) throw commandError({ stderr: "Connection timed out during banner exchange" });
-    return "ok";
-  }, { baseDelayMs: 1, sleep: async (ms) => { delays.push(ms); } });
-  assert.equal(result, "ok");
-  assert.equal(calls, 3);
-  assert.equal(delays.length, 2);
-});
-
-test("runWithSshRetries gives up after the attempt cap and rethrows", async () => {
-  let calls = 0;
-  await assert.rejects(
-    () => runWithSshRetries(async () => { calls += 1; throw commandError({ stderr: "banner exchange", message: "banner exchange" }); },
-      { attempts: 4, sleep: async () => {} }),
-    /banner exchange/
-  );
-  assert.equal(calls, 4);
-});
-
-test("runWithSshRetries does not retry a non-transient failure", async () => {
-  let calls = 0;
-  await assert.rejects(
-    () => runWithSshRetries(async () => { calls += 1; throw commandError({ stderr: "Permission denied (publickey).", message: "Permission denied (publickey)." }); },
-      { sleep: async () => {} }),
-    /Permission denied/
-  );
-  assert.equal(calls, 1);
-});
-
-test("runWithSshRetries stops when the signal is already aborted", async () => {
-  const controller = new AbortController();
-  controller.abort();
-  let calls = 0;
-  await assert.rejects(
-    () => runWithSshRetries(async () => { calls += 1; return "unreached"; }, { signal: controller.signal, sleep: async () => {} })
-  );
-  assert.equal(calls, 0);
-});
-
-test("runWithSshRetries can stop retrying once output is produced (device-auth safety)", async () => {
-  let produced = false;
-  let calls = 0;
-  await assert.rejects(() => runWithSshRetries(async () => {
-    calls += 1;
-    if (calls === 1) throw commandError({ stderr: "banner exchange", message: "banner exchange" }); // pre-output drop -> retry
-    produced = true; // second attempt emits output, then the connection dies
-    throw commandError({ stderr: "banner exchange", message: "banner exchange" });
-  }, { sleep: async () => {}, isTransient: (e) => !produced && isTransientSshError(e) }));
-  assert.equal(calls, 2); // retried the pre-output failure once, did not retry after output
+test("a machine without blanket sudo installs through its root helper when the helper is there", async () => {
+  const probe = (rsync: string) => [
+    `rsync=${rsync}`, "git=ok", "gh=ok", "java=ok", "node=ok", "codex=ok",
+    "build-essential=ok", "sudo=missing", "userns=0",
+    "git-name=Dev", "git-email=dev@example.com", "persistent-storage=ok", "codex-auth=ok"
+  ].join("\n");
+  let installed = false;
+  const { service, commands } = doctorWith(async (request) => {
+    if (request.command.startsWith("ROOT ")) {
+      installed = true;
+      return "";
+    }
+    return request.command.includes("have rsync") ? probe(installed ? "ok" : "missing") : "";
+  }, { rootCommand: (request: { action: string }) => `ROOT ${request.action}`, rootHelperReady: () => true });
+  const report = await service.setup(WORKER);
+  assert.ok(commands.includes("ROOT apt"), "the missing package is installed through the root helper");
+  assert.equal(report.checks.find((check) => check.id === "rsync")?.status, "pass");
+  assert.equal(report.checks.find((check) => check.id === "sudo")?.status, "pass", "no sudo warning while the root helper runs the fixes");
 });
 
 type FakeCodexMode = "logged-in" | "login-odd" | "login-broken" | "no-openai-auth" | "account" | "signed-out" | "initialize-error" | "error" | "error-with-account" | "crash" | "silent" | "stuck";

@@ -1,12 +1,10 @@
-import { createHash } from "node:crypto";
 import type {
-  AwsWorkerActualSpec, AwsWorkerHandleInfo, AwsWorkerSpec, AwsWorkerSpecMismatch, AwsWorkerStatus, CloudRunWorkerSettings
+  AwsWorkerActualSpec, AwsWorkerHandleInfo, AwsWorkerSpec, AwsWorkerSpecMismatch, AwsWorkerStatus
 } from "../../../../shared/types";
 import { normalizeAwsInstanceType, normalizeAwsRootVolumeSizeGb } from "../../../../shared/cloudRuns";
 import { assertAwsMachinePowerConfig, type AwsMachinePowerConfig } from "../../../../shared/machinePower";
 import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
 import type { AwsWorkerInstanceInfo } from "../../awsWorkerLifecycle";
-import { WORKER_ROOT, WORKER_SSH_USER } from "../constants";
 
 export function actualSpecFrom(info: AwsWorkerInstanceInfo, handle: AwsWorkerHandleInfo): AwsWorkerActualSpec {
   return {
@@ -30,17 +28,6 @@ export function specMismatch(actual: AwsWorkerActualSpec, desired: AwsWorkerSpec
   return diskTooSmall || computeTooSmall
     ? { instanceId: actual.instanceId, actual, desired, diskTooSmall, computeTooSmall }
     : undefined;
-}
-
-export function workerSettings(publicIp: string, identityFile: string, deviceId: string, instanceId: string): CloudRunWorkerSettings {
-  const safeDeviceId = deviceId.replace(/[^A-Za-z0-9._-]/g, "_");
-  return {
-    host: publicIp,
-    user: WORKER_SSH_USER,
-    identityFile,
-    hostKeyAlias: `accordagents-${instanceId}`,
-    workerRoot: `${WORKER_ROOT}/devices/${safeDeviceId}`
-  };
 }
 
 export function knownInstanceCapacity(instanceType: string): { vCpu?: number; memoryMiB?: number } {
@@ -84,25 +71,6 @@ export function powerConfigFor(credentials: AwsWorkerCredentials, handle: AwsWor
 export function multipleWorkerError(workers: AwsWorkerInstanceInfo[]): Error {
   const ids = workers.map((worker) => `${worker.instanceId} (${worker.region ?? "unknown region"})`).join(", ");
   return new Error(`Multiple tagged AccordAgents workers exist: ${ids}. Resolve the conflict in AWS before retrying; nothing was changed.`);
-}
-
-export function growRootFilesystemCommand(targetSizeGb: number): string {
-  const minimumBytes = Math.floor(targetSizeGb * 1024 * 1024 * 1024 * 0.85);
-  return [
-    "set -eu",
-    "root=$(findmnt -n -o SOURCE /)",
-    "parent=$(lsblk -n -o PKNAME \"$root\" | head -1 | tr -d '[:space:]')",
-    "if [ -n \"$parent\" ]; then part=$(lsblk -n -o PARTN \"$root\" | head -1 | tr -d '[:space:]'); sudo -n env TMPDIR=/run growpart \"/dev/$parent\" \"$part\" || true; fi",
-    "fstype=$(findmnt -n -o FSTYPE /)",
-    "if [ \"$fstype\" = ext4 ]; then sudo -n resize2fs \"$root\"; elif [ \"$fstype\" = xfs ]; then sudo -n xfs_growfs -d /; else echo \"Unsupported root filesystem: $fstype\" >&2; exit 2; fi",
-    `size=$(df -B1 --output=size / | tail -1 | tr -d ' '); [ \"$size\" -ge ${minimumBytes} ] || { echo \"Root filesystem did not reach the requested size.\" >&2; exit 3; }`
-  ].join("; ");
-}
-
-export function replacementLaunchToken(operationId: string, instanceId: string): string {
-  return createHash("sha256")
-    .update(`accordagents:replacement:${operationId}:${instanceId}`)
-    .digest("hex");
 }
 
 export function retainedActionFailure(

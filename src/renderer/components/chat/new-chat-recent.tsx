@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { ChatCircleIcon } from "@phosphor-icons/react";
 
 import type { ConversationSummary } from "../../../shared/types";
-import { formatCompactRelativeTime } from "../../app/compact-relative-time";
+import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { projectChatSummaries } from "../../app/conversation-summaries";
 
 const RECENT_LIMIT = 3;

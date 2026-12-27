@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act } from "react";
 
-import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerSetupProgress } from "../../../shared/types";
+import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../../shared/types";
 import { DISK, RUNNING, mount, unmount } from "./aws-settings-page-harness.test";
 import { AWS_TRANSITION_POLL_MS } from "./use-aws-worker-status";
 
@@ -181,27 +181,12 @@ test("Fix access with the app's AWS user waits for the policy, checks every 15 s
   await unmount();
 });
 
-test("a sign-in closes only through Cancel, which ends it on the instance", async () => {
-  const ui = await mount();
-  await ui.click(ui.find("aws-setup-codex-auth-fix"));
-  await act(async () => { for (const listener of ui.bridge.progress) listener({ stage: "codex-auth", message: "Approve", authUrl: "https://auth.example/device", authCode: "K7QF-2M9D", authRequestId: "auth-1" } as CloudRunWorkerSetupProgress); });
-  await ui.settle();
-  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-  await ui.settle();
-  assert.ok(ui.find("aws-sign-in-dialog"), "Escape does not end a sign-in");
-  assert.equal(ui.bridge.calls.cancelCloudRunAuth, undefined);
-  await ui.click(ui.button("Cancel", ui.find("aws-sign-in-dialog")!));
-  assert.deepEqual(ui.bridge.calls.cancelCloudRunAuth, [["auth-1"]]);
-  assert.equal(ui.find("aws-sign-in-dialog"), null);
-  await unmount();
-});
-
 test("the sidebar's AWS mark follows what the page found and clears when the instance is gone", async () => {
   const ui = await mount();
   assert.equal(ui.find("attention-probe")?.getAttribute("data-attention"), "true", "little free space");
   await ui.click(ui.find("aws-instance-delete"));
   await ui.click(ui.find("aws-delete-dialog-confirm"));
-  assert.ok(ui.find("aws-worker-connect"));
+  assert.ok(ui.find("machines-add"), "back on Machines, which offers a new machine");
   assert.equal(ui.find("attention-probe")?.getAttribute("data-attention"), "false");
   await unmount();
 });
@@ -276,7 +261,7 @@ test("a clean-up that could not remove something says why, not that it is in use
 
 test("a status read that loses contact with AWS does not keep an old-machine line that is gone", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
-  const line = "Your old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.";
+  const line = "The old cloud machine could not be removed from this computer yet: disk full. The app tries again by itself.";
   // The access check the page then starts by itself stays pending, so what
   // is shown is the merged status of the failed read.
   const ui = await mount({ status: { ...RUNNING, notices: [line] } as AwsWorkerStatus, start: () => new Promise(() => undefined) });

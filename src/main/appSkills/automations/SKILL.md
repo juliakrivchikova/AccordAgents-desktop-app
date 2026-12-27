@@ -40,12 +40,20 @@ to outside events. If the User wants something done once, now, just do it.
   task, `applied` for the others): nobody reads its code first, so check it
   yourself before you send it.
 - In this version a script posts only into **existing chats**. It cannot create
-  chats. Default target: the current chat.
+  chats. Default target: the current chat. When what it finds belongs to
+  topics of different chats, post it to one chat and let the member woken
+  there pass it on: `app_chat_message_member` writes to a member of another
+  chat of the project, and a main session starts a chat for a new topic with
+  `app_chat_create`.
 - A script may mention only the members listed in `members`. Mentions wake
   them; a message without mentions wakes nobody (use that for plain notes).
-- At most `maxWakeupsPerHour` messages with mentions per rolling hour (default
-  6). Extra ones are held for the User to release or discard in Settings →
-  Scheduled Tasks.
+- At most `maxWakeupsPerHour` messages with mentions go out per rolling hour.
+  You set it, for this task; it is required to create one and has no default.
+  Think how often the task can find work and how soon its members must act on
+  it: a watcher that may find something every few minutes needs room for that,
+  a daily reminder needs 1. Messages over it are not lost and wait for nobody:
+  they go out together as one message, each with its time, as soon as the
+  limit allows.
 - Key values (API tokens) are entered by the User on the card. You never see
   them. Name them in `secretNames`; the script reads them from its environment.
 - A key that is in Settings → Environment goes in `environmentNames` instead
@@ -94,6 +102,11 @@ Call `app_scripts_request_change` with:
   `bash`. Prefer node for anything that parses JSON. On Windows only `node`
   runs: there is no bash.
 - Files total at most 64 KB. `timeoutSeconds` defaults to 300.
+- A file's code can come from a file you already have instead of `content`:
+  `{ "path": "watch.mjs", "fromFile": "/tmp/watch.mjs" }` (in the project
+  folder or the temporary folder). The app reads it once, as you propose, and
+  the User sees that code on the card. Write a long script to a file with your
+  own tools, and change one line of it there instead of sending it all again.
 - `op: "update"` with `scriptId` changes a script (send `files` to change the
   code). `delete`, `enable`, `disable` take only `scriptId`. Every one of these
   needs the User's approval, unless your access says she lets you manage
@@ -105,9 +118,23 @@ Call `app_scripts_request_change` with:
   when it runs (unless it is gone or switched off), and that it is in
   Settings → Scheduled Tasks.
 
-Use `app_scripts_list` to see scripts and their status, and
+Use `app_scripts_list` to see this chat's scripts and their status, and
 `app_scripts_read_runs` to read a script's history and last output when it is
 failing or the User asks what it did.
+
+## Which computer it runs on
+
+A task runs on the computer of the member that created it: the User's own, or
+a machine. When that member moves to another one, its tasks move with it
+(code, keys, saved files, history) and stop where they were; the chat says so.
+What a script reaches only on one computer (a file there, a program installed
+there, an address of its own network) is not there after a move: check such a
+task after you moved.
+
+`app_scripts_list` shows this chat's tasks on every computer of the User's,
+those on another one with `runsElsewhere`. You can switch them off and on, run
+them now, delete them and read their runs like your own; only a member on that
+computer changes their code.
 
 ## The script's environment
 
@@ -121,6 +148,7 @@ entered on the card and those named in `environmentNames`):
 | `ACCORD_STATE_DIR` | A directory that persists between runs (also the working directory) |
 | `ACCORD_SCRIPT_ID`, `ACCORD_RUN_ID` | Identifiers, for logging |
 | `PATH`, `HOME`, `LANG`, `TZ` | The basics |
+| `APPDATA`, `LOCALAPPDATA`, `ProgramData`, `ProgramFiles`, `ProgramFiles(x86)`, `PATHEXT`, `ComSpec` | On Windows only: where programs such as `gh` and `npm` keep their settings, and how Windows starts them |
 
 Exit code 0 means the run went fine, also when nothing was found. Any other
 exit code marks the run failed; the User is told once when a script starts
@@ -145,7 +173,8 @@ Content-Type: application/json
   what triggered the message (the newest alert's id), so a retry after a crash
   does not post twice.
 - Answers: `{"ok":true,"status":"posted","messageId":…}`, `"duplicate"`, or
-  `"held"` (over the hourly limit; the User decides). Errors are JSON
+  `"held"` (over the hourly limit; it goes out by itself, together with the
+  others that wait, as soon as the limit allows). Errors are JSON
   `{"ok":false,"error":"…"}` with HTTP 400/403/404/409; treat them as failures.
 - The message starts its own thread; the woken member's work goes there.
 

@@ -189,7 +189,7 @@ test("with no cloud machine set up, a Cloud run member is offered and says why i
   const { service } = testService({ agents: installedChatAgents(), settings: { chatRoleConfigs: [ADMIN_ROLE, ROLE], chatParticipantConfigs: [cloud] } });
   const offered = await service.newChatOptions([]);
   const remote = offered?.members.find((member) => member.configId === cloud.id);
-  assert.equal(remote?.machineUnavailable, "Its cloud machine is not set up yet. Set it up in Settings → AWS on your computer.");
+  assert.equal(remote?.machineUnavailable, "Its cloud machine is not set up yet. Set it up in Settings → Machines on your computer.");
   assert.equal(remote?.unavailable, undefined);
   assert.ok(remote?.participant.cloudRun, "shown as a Cloud run member");
 });

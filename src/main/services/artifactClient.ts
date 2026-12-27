@@ -1,5 +1,6 @@
 import { normalizeArtifactMember } from "../../shared/artifacts";
 import {
+  HUB_UNKNOWN_OP_KIND,
   isHubArtifactOpKind,
   isHubChatId,
   type HubArtifactAnswer,
@@ -34,6 +35,7 @@ import type {
   ReviseArtifactRequest,
   SaveArtifactDraftRequest,
   SetArtifactArchivedRequest,
+  SetArtifactRationaleRequest,
   SignArtifactRequest,
   SubmitArtifactDraftRequest,
   UpdateArtifactAccessRequest,
@@ -78,7 +80,7 @@ export interface ArtifactServerLink {
 /** The document actions the tools and the window call. The same on the
  *  computer and on every machine (parity requirement 1). */
 export type ArtifactOperations = Pick<ArtifactService,
-  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" |
+  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" |
   "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish">;
 
 /** What a document's chat note is filed under besides its own text. */
@@ -189,6 +191,10 @@ export class ArtifactClient implements ArtifactOperations {
     return this.write("artifact.archive", actor, request, (answer, member) => this.summaryBack(member, request, answer));
   }
 
+  setRationale(actor: string, request: SetArtifactRationaleRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.rationale", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
   saveDraft(actor: string, request: SaveArtifactDraftRequest): Promise<ArtifactResult<ArtifactDraftContent>> {
     return this.write("artifact.draft.save", actor, request, (answer, member) => this.draftBack(member, request, answer));
   }
@@ -257,6 +263,10 @@ export class ArtifactClient implements ArtifactOperations {
       ...(outcome.status === "rejected" ? { reason: outcome.reason } : {}) });
     if (outcome.status === "unconfirmed") return unavailable(outcome.reason);
     if (outcome.status === "rejected") {
+      // A server of an older program than this device's (it updates with the app).
+      if (outcome.reason === HUB_UNKNOWN_OP_KIND) {
+        return invalid("Your server runs an older program that does not know this document action yet: update your server, then try again.");
+      }
       return (outcome.artifact?.result as ArtifactResult<T> | undefined) ?? invalid(outcome.reason);
     }
     // Accepted: the caller's next read on this device sees its own change.

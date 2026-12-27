@@ -35,6 +35,24 @@ const result = await build({
   metafile: true
 });
 
+// The loader a new machine runs before it has the program: small, because
+// an AWS instance gets it in its start-up data (16 KB with the bootstrap).
+await build({
+  entryPoints: [path.join(repoRoot, "src/machine/loader.ts")],
+  outfile: path.join(outdir, "accordagents-loader.cjs"),
+  bundle: true, format: "cjs", platform: "node", target: ["node20"], minify: true,
+  external: externals, logLevel: "warning"
+});
+// An AWS instance's: without the disk encryption only a virtual machine made
+// from a Server link does, so its start-up data stays within AWS's 16 KB.
+await build({
+  entryPoints: [path.join(repoRoot, "src/machine/loader.ts")],
+  outfile: path.join(outdir, "accordagents-loader-aws.cjs"),
+  bundle: true, format: "cjs", platform: "node", target: ["node20"], minify: true,
+  define: { "process.env.ACCORDAGENTS_LOADER_FOR_AWS": "\"1\"" },
+  external: externals, logLevel: "warning"
+});
+
 // The provider supervisor has an independent OS lifetime and must remain an
 // executable beside the main bundle (not inline in its module graph).
 await build({
@@ -96,6 +114,16 @@ await cp(path.join(repoRoot, "src/main/appSkills"), path.join(outdir, "appSkills
 // flags and would start a SECOND machine runtime on that user-data directory.
 // The wrapper checks for this marker instead of assuming.
 await writeFile(path.join(outdir, "maintenance-v1"), "1\n", "utf8");
+// What the machine's watchdog installs from each release that runs: its root
+// helper, and the watchdog itself from a confirmed release with a newer one
+// (src/main/services/machineWatchdog.ts). Printed by the program just built,
+// so they are exactly its own, and covered by the manifest and the digest.
+for (const [flag, file] of [["--root-helper", "root-helper.sh"], ["--watchdog", "watchdog.sh"]]) {
+  const printed = execFileSync(process.execPath, [path.join(outdir, "accordagents-machine.cjs"), flag], { cwd: repoRoot, encoding: "utf8" });
+  const { script } = JSON.parse(printed.trim().split("\n").pop());
+  if (typeof script !== "string" || !script.startsWith("#!/bin/bash\n")) throw new Error(`The machine program printed no script for ${flag}.`);
+  await writeFile(path.join(outdir, file), script, { encoding: "utf8", mode: 0o755 });
+}
 await writeFile(path.join(outdir, "README.md"), `# AccordAgents machine runtime ${pkg.version}
 
 Install on a Linux computer that will host chat members:
@@ -103,6 +131,7 @@ Install on a Linux computer that will host chat members:
 1. Install Node 20+, the sqlite3 CLI, git, and the provider CLIs you use (codex, claude); log the CLIs in on this computer.
 2. Copy this directory somewhere stable (for example ~/accordagents-machine) and run \`npm ci --omit=dev\` inside it (it installs exactly the versions in npm-shrinkwrap.json).
 3. In the desktop app, Settings > General > Machines > Add machine, copy the enrollment and save it as ~/accordagents-machine/enrollment.json (it carries the relay key; keep it private).
+   Or, with a Server link from Settings > Machines > Add machine > Remote VM > Get link: run \`read -r LINK\`, paste the link (it stays out of the shell history), then \`printf '%s\\n' "$LINK" | node accordagents-machine.cjs --join --user-data ~/.accordagents/machine --enrollment ~/accordagents-machine/enrollment.json\`. It waits until its owner's computer accepts it and writes the enrollment there. A machine serves one owner: a link from another owner's computer is refused.
 4. Start the runtime: \`node accordagents-machine.cjs --enrollment enrollment.json --user-data ~/.accordagents/machine --name <machine name>\`.
    Keep it running with systemd (see docs/machines/03-machine-runtime.md in the repository).
 

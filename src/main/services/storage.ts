@@ -5,8 +5,12 @@ import type {
   ConversationMessagePageRequest, ConversationSummary
 } from "../../shared/types";
 import type { ChatSearchDocument } from "../../shared/chatSearchDocuments";
+import type { ForkFromMessagePoint } from "../../shared/forkToNewChat";
 import { DeviceEventBlobStorage } from "./deviceEventBlobStorage";
 import { HubStorage } from "./hubStorage";
+import type { HubMachineJoinStore } from "./hubMachineJoinStore";
+import type { HubMachineDiskKeyStore } from "./hubMachineDiskKeyStore";
+import { systemSqliteExecutable } from "./sqliteCli";
 import { HubOpsStore } from "./hubOpsStore";
 import { HubClientOpsStore } from "./hubOpsClient";
 import { NativeCommandStore } from "./nativeCommandStore";
@@ -30,7 +34,7 @@ export class StorageService {
   constructor(options: StorageServiceOptions = {}) {
     this.modules = createStorageModules({
       dbPath: options.dbPath ?? path.join(userDataPath(), "accordagents.sqlite3"),
-      sqliteExecutable: options.sqliteExecutable ?? "sqlite3"
+      sqliteExecutable: options.sqliteExecutable ?? systemSqliteExecutable()
     });
   }
 
@@ -202,11 +206,18 @@ export class StorageService {
   }
 
   /** The member's newest reply that ended a turn of its CLI (the rule of
-   *  isMemberTurnEnd), as Fork to new chat keeps it (forkSeenReplyOf): where
-   *  the copy ends. Read newest first, stopping at the first, and only the
-   *  fields the cut needs (a reply can carry a long transcript). */
+   *  isMemberTurnEnd: not one whose turn went on in the next reply), as Fork
+   *  to new chat keeps it (forkSeenReplyOf): where the copy ends. Read
+   *  newest first, stopping at the first, and only the fields the cut needs
+   *  (a reply can carry a long transcript). */
   conversationLastTurnEnd(conversationId: string, participantId: string): Promise<ChatForkSeenReply | undefined> {
     return this.modules.conversationReads.conversationLastTurnEnd(conversationId, participantId);
+  }
+
+  /** Fork from here: where a fork from this message copies and cuts, read
+   *  from the whole chat (forkFromMessagePoint's rule). */
+  conversationForkPoint(conversationId: string, messageId: string): Promise<ForkFromMessagePoint | undefined> {
+    return this.modules.conversationReads.conversationForkPoint(conversationId, messageId);
   }
 
   /** One message of a chat by its id: a single read through the chat's
@@ -243,6 +254,14 @@ export class StorageService {
    *  the answer stays a handful of short rows on any chat. */
   findRunningParticipantMessage(conversationId: string, participantId: string): Promise<ChatRunningMessageTarget | undefined> {
     return this.modules.chatActivity.findRunningParticipantMessage(conversationId, participantId);
+  }
+
+  findLatestFileChangesMessage(conversationId: string): Promise<ChatMessage | undefined> {
+    return this.modules.chatActivity.findLatestFileChangesMessage(conversationId);
+  }
+
+  listConversationPullRequestTexts(conversationId: string): Promise<string[]> {
+    return this.modules.chatActivity.listConversationPullRequestTexts(conversationId);
   }
 
   listChatSearchConversationSnapshots(options: { includeParticipants?: boolean } = {}): Promise<ChatSearchConversationSnapshot[]> {
@@ -364,6 +383,15 @@ export class StorageService {
     return this.modules.relatedStores.hub();
   }
 
+  /** On the User's server: Server links and the machines that claimed them. */
+  hubMachineJoin(): HubMachineJoinStore {
+    return this.modules.relatedStores.hubMachineJoin();
+  }
+
+  hubMachineDiskKeys(): HubMachineDiskKeyStore {
+    return this.modules.relatedStores.hubMachineDiskKeys();
+  }
+
   /** This device's operations for the User's server, and its failed sends. */
   hubClientOps(): HubClientOpsStore {
     return this.modules.relatedStores.hubClientOps();
@@ -458,6 +486,11 @@ export class StorageService {
    *  taken (ChatService.resendUndeliveredAnswersAtStart). */
   conversationIdsWithUndeliveredAnswers(): Promise<string[]> {
     return this.modules.conversationLists.conversationIdsWithUndeliveredAnswers();
+  }
+
+  /** The chats holding a member request that has not ended (RequestSettling.lookAtWaitingTasks). */
+  conversationIdsWithRunningRequests(): Promise<string[]> {
+    return this.modules.conversationLists.conversationIdsWithRunningRequests();
   }
 
   /** The chats holding a member's choice that still waits for the User

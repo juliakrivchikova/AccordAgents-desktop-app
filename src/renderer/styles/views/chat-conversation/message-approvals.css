@@ -61,7 +61,7 @@
   margin-top: 10px;
   color: var(--app-success);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .chat-approval-note.is-denied,
@@ -81,23 +81,12 @@
   color: var(--app-muted);
 }
 
-.chat-stop-all-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 12px;
-  margin: 0 12px;
-  border: 1px solid var(--app-border-strong, var(--app-border));
-  border-radius: var(--radius-control);
-  background: var(--app-surface, var(--app-surface));
-  font-size: 12px;
-  color: var(--muted-foreground, var(--app-muted));
-}
-
+/* The line box of the live line it hands over to (.chat-cloud-preparation > p,
+   a run's first step), so the running reply keeps its height (2026-12-21). */
 .chat-queued-badge {
   margin-top: 6px;
   font-size: 11px;
+  line-height: calc(13px * 1.4);
   color: var(--muted-foreground, var(--app-muted));
   font-style: italic;
 }

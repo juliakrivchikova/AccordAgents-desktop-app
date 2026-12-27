@@ -1,0 +1,24 @@
+{
+ "port": 18432,
+ "cwd": "/tmp/provider-switch-step0/claude-code/work/native",
+ "args": [
+  "--effort",
+  "medium",
+  "--permission-mode",
+  "default"
+ ],
+ "answer": "delta",
+ "contextUsage": true,
+ "turns": [
+  {
+   "text": "<<<APP 9f8e7d6c>>>\nApp note seen by the member. Marker N-APP-1\n<<<END APP 9f8e7d6c>>>\nStep 1: in ONE response, call the Read tool twice in parallel: /private/tmp/provider-switch-step0/claude-code/work/native/alpha-N-ARG-1.txt and /private/tmp/provider-switch-step0/claude-code/work/native/beta-N-ARG-2.txt (the second one does not exist).\nStep 2: after both results, call AskUserQuestion once: question \"Which file next? N-QUESTION-1\", header \"Next file\", options gamma (description \"N-OPTION-1\") and delta (description \"N-OPTION-2\").\nStep 3: reply with one short sentence that includes the marker N-ASSIST-1 and names the color of the attached picture.\nMarker N-USER-1",
+   "images": [
+    "../probe-image.png"
+   ]
+  },
+  {
+   "text": "Use the Agent tool once to start a general-purpose subagent with the prompt: Reply with exactly N-SUB-RESULT-1 and nothing else. Then reply with one sentence that includes the marker N-ASSIST-2 and the subagent's answer. Marker N-USER-2"
+  }
+ ],
+ "note": "run from probes/claude-code: node drive.mjs scenarios/native-1.json <out-prefix>"
+}

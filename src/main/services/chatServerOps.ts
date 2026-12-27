@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LOCAL_MESSAGE_METADATA_KEYS, SHARED_CONVERSATION_METADATA_KEYS, type ChatChange } from "./chatChanges";
 import { HUB_OP_MAX_BYTES, type HubCard, type HubConversationFields, type HubOp, type HubOpEffect, type HubTurn } from "../../shared/hubOps";
+import { isServerNotice } from "../../shared/serverNotices";
 import type { HubOpOutcome, HubOpWithdrawal } from "./hubOpsClient";
 import type { ChatMessage, Conversation } from "../../shared/types";
 
@@ -28,7 +29,7 @@ export interface ChatServerLink {
   /** Turns asked of this device's members that nobody took yet, and the
    *  ones this device took and never finished (it stopped or restarted). */
   waitingTurns(): Promise<{ requested: HubTurn[]; claimed: HubTurn[] }>;
-  /** A machine's name, for "waiting for machine …". */
+  /** A machine's name, for "waiting for …". */
   machineName(machineId: string): string | undefined;
   /** The chat moved to the server whole: what was queued for it is in that move. */
   settleMoved?(conversationId: string): Promise<void>;
@@ -288,6 +289,7 @@ function messageForImport(message: ChatMessage): ChatMessage {
   const shared: Record<string, unknown> = { ...metadata };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete shared[key];
   delete shared.serverSeq;
-  delete shared.serverWriter;
+  // Only a server writes a message from another chat or a task's notice: it says so to the next.
+  if (!isServerNotice(message)) delete shared.serverWriter;
   return Object.keys(shared).length ? { ...rest, metadata: shared as ChatMessage["metadata"] } : { ...rest };
 }

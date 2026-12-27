@@ -20,6 +20,7 @@ import {
   firstTextLine,
   isMainSessionDelegationRosterCard,
   latestTaskByMember,
+  memberCardMessages,
   memberRunningSince,
   openMemberCardMessages,
   sessionsMemberRows,
@@ -33,6 +34,8 @@ import {
   sessionsMemberDetail,
   sessionsMemberTitle,
   sessionsTitleWithoutHandles,
+  sessionsTaskDurationMs,
+  turnWorkedMs,
   sessionsTaskEntries,
   sessionsTaskStatus,
   sessionsTaskTitle,
@@ -125,6 +128,23 @@ test("a member's open card stays on the main timeline", () => {
   assert.deepEqual(openMemberCardMessages([...answered, onServer], index), [], "answered on her server, it waits for the machine in the member's session");
 });
 
+test("a member's choice stands on the main timeline waiting and answered, as in its session (the User, 2026-12-18: «Всё в обоих»)", () => {
+  const messages = chat();
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.deepEqual(memberCardMessages(messages, index).map((entry) => entry.id), ["taylor-choice"], "waiting");
+  const answered = messages.map((entry) => entry.id === "taylor-choice"
+    ? { ...entry, metadata: { pendingChoice: { ...entry.metadata!.pendingChoice!, status: "selected" as const } } }
+    : entry);
+  assert.deepEqual(memberCardMessages(answered, index).map((entry) => entry.id), ["taylor-choice"], "answered, it stays");
+  const cancelled = messages.map((entry) => entry.id === "taylor-choice"
+    ? { ...entry, metadata: { pendingChoice: { ...entry.metadata!.pendingChoice!, status: "cancelled" as const } } }
+    : entry);
+  assert.deepEqual(memberCardMessages(cancelled, index).map((entry) => entry.id), ["taylor-choice"], "closed without an answer too");
+  const mainChoice = message("main-choice", "participant", 12, { participantId: "p-main", content: "Pick one", metadata: { pendingChoice: messages.find((entry) => entry.id === "taylor-choice")!.metadata!.pendingChoice! } });
+  assert.deepEqual(memberCardMessages([...messages, mainChoice], index).map((entry) => entry.id), ["taylor-choice"], "the main session's own choice is its message, not a member's card");
+  assert.deepEqual(memberCardMessages(messages.filter((entry) => entry.id !== "taylor-choice"), index), [], "a member's message with no card is not here");
+});
+
 test("a task's status follows its item and its member", () => {
   const given = (status: ChatParticipantRequestItem["status"]) => ({ status, createdAt: at(10) });
   assert.equal(sessionsTaskStatus(given("running"), "running"), "running");
@@ -200,6 +220,9 @@ test("the members panel lists every member but the main session; ended ones unde
   const rows = sessionsMemberRows(participants, "p-main", statuses, tasks);
   assert.deepEqual(rows.current.map((row) => [row.participant.handle, row.status]), [["drew", "running"], ["taylor", "idle"]]);
   assert.deepEqual(rows.previous.map((row) => [row.participant.handle, row.status]), [["gera", "done"]]);
+  // Compacting its context, it runs and says so in its CLI's word.
+  const compacting = sessionsMemberRows(participants, "p-main", new Map([["p-drew", "compacting" as const]]), tasks);
+  assert.deepEqual(compacting.current.map((row) => [row.participant.handle, row.status, row.statusLabel]), [["drew", "running", "Compacting"], ["taylor", "idle", undefined]]);
 });
 
 test("with nobody running or waiting, the members panel lists every member directly: no Previous group", () => {
@@ -268,6 +291,16 @@ test("a compaction's line is in the compacted member's session, the main session
   assert.equal(sessionsCompactionLineOf(message("plain", "system", 41)), undefined);
 });
 
+test("a provider switch's line is in the switched member's session, the main session's own on the main timeline", () => {
+  const switched = (id: string, participantId: string): ChatMessage =>
+    message(id, "system", 40, { content: `@${participantId.slice(2)}: Codex (gpt-6.3-astra) → Claude Code (opus), moved ~1k tokens`, metadata: { providerSwitch: { participantId } } });
+  const messages = [...chat(), switched("main-switched", "p-main"), switched("drew-switched", "p-drew")];
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.deepEqual(sessionsViewLane(messages.at(-2)!, index), { kind: "main" });
+  assert.deepEqual(sessionsViewLane(messages.at(-1)!, index), { kind: "member", participantId: "p-drew" });
+  assert.ok(!mainTimelineMessages(messages, index).some((entry) => entry.id === "drew-switched"));
+});
+
 test("a compaction's line says what the member's CLI says after it", () => {
   assert.equal(sessionsCompactionLineText("claude-code"), "Conversation compacted");
   assert.equal(sessionsCompactionLineText("gemini-cli"), "Conversation compacted");
@@ -308,6 +341,17 @@ test("the main session's answer to a member's question is in that member's sessi
   assert.ok(!memberSessionMessages([...messages, otherBatch], "p-drew", buildSessionsViewIndex([...messages, otherBatch], "p-main")).some((entry) => entry.id === "main-other"));
 });
 
+test("a reply that closes a member's request but answers something else stays whole, also where what it answers is not held (the phone gets no hidden answer to a card)", () => {
+  const question = message("drew-asks", "participant", 30, { participantId: "p-drew", metadata: { participantRequest: batch("b-ask", "p-drew", [item("p-main", "answered", 30, "main-says")]) } });
+  const reply = message("main-says", "participant", 32, { participantId: "p-main", metadata: { sourceMessageId: "card-answer", runId: "r1" } });
+  const cardAnswer = message("card-answer", "user", 31, { metadata: { hiddenFromTimeline: true, sourceMessageId: "main-1" } });
+  for (const messages of [[...chat(), question, cardAnswer, reply], [...chat(), question, reply]]) {
+    const index = buildSessionsViewIndex(messages, "p-main");
+    assert.deepEqual([sessionsAnsweredMemberOf(reply, index), sessionsViewLane(reply, index)], [undefined, { kind: "main" }]);
+    assert.ok(memberSessionMessages(messages, "p-drew", index).includes(reply), "drew's session has it too");
+  }
+});
+
 test("the main session's continuation after its own request was answered answers no member and stays off members' sessions", () => {
   const asks = message("main-asks", "participant", 50, { participantId: "p-main", metadata: { participantRequest: batch("b-main", "p-main", [item("p-drew", "answered", 50, "drew-says")], { autoResumeMessageId: "main-goes-on" }) } });
   const drewSays = message("drew-says", "participant", 51, { participantId: "p-drew", content: "Done." });
@@ -343,15 +387,15 @@ test("a Replied row reads like a task's: the member's title and logo, the answer
   assert.deepEqual(done, { messageId: "a", participantId: "p-drew", title: "Restyle the login button", kind: "codex-cli", status: "done", durationMs: 6000, line: "Use Staging" },
     "its first line without markdown, read by the view's mention rule; its time is how long its turn worked");
   const failed = sessionsReplyEntry(message("a", "participant", 31, { ...base, status: "error", content: "@main failed: limit" }), member, (text) => text.replace("@main ", ""));
-  assert.equal(failed.status, "failed");
-  assert.equal(failed.line, "failed: limit", "a failure is worded by the app's rule");
+  assert.equal(failed?.status, "failed");
+  assert.equal(failed?.line, "failed: limit", "a failure is worded by the app's rule");
   const stopped = sessionsReplyEntry(message("a", "participant", 31, { ...base, status: "error", content: "partial", metadata: { ...base.metadata, terminalReason: "user-stopped" } }), member);
-  assert.deepEqual([stopped.status, stopped.line, stopped.lineMuted], ["stopped", "Stopped", true]);
+  assert.deepEqual([stopped?.status, stopped?.line, stopped?.lineMuted], ["stopped", "Stopped", true]);
   const cut = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "Use the", metadata: { ...base.metadata, turnContinues: true } }), member);
-  assert.deepEqual([cut.status, cut.line], ["done", "Use the"], "a part a message delivered now joined: the turn goes on, nothing was stopped");
+  assert.deepEqual([cut?.status, cut?.line], ["done", "Use the"], "a part a message delivered now joined: the turn goes on, nothing was stopped");
+  assert.equal(sessionsReplyEntry(message("a", "participant", 31, { ...base, content: " ", metadata: { ...base.metadata, turnContinues: true } }), member), undefined, "such a part that wrote nothing answered no one: no row");
   const removed = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "" }), { id: "p-gone", title: "Agent" });
-  assert.equal(removed.kind, undefined, "no provider known: no logo");
-  assert.equal(removed.line, undefined, "nothing written: no line");
+  assert.deepEqual([removed?.status, removed?.kind, removed?.line], ["done", undefined, undefined], "no provider known: no logo; nothing written: no line");
   assert.equal(SESSIONS_REPLIED_SUMMARY, "Replied");
 });
 
@@ -429,6 +473,10 @@ test("members are named by their task, not their handle", () => {
   assert.equal(sessionsMemberTitle({ handle: "@drew" }), "Agent", "never a handle: a member with no task is Agent");
   assert.equal(sessionsMemberDetail({ provider: "Claude Code", model: "opus", roleLabel: "Member", roleConfigId: "generic-participant" }), "Claude Code · opus");
   assert.equal(sessionsMemberDetail({ provider: "Codex CLI", roleLabel: "Reviewer", roleConfigId: "reviewer" }), "Codex CLI · Reviewer");
+  assert.equal(
+    sessionsMemberDetail({ provider: "Claude Code", model: "Fable 5.2", effort: "Default effort", mode: "Bypass permissions", roleLabel: "Member", roleConfigId: "generic-participant" }),
+    "Claude Code · Fable 5.2 · Default effort · Bypass permissions"
+  );
   assert.equal(sessionsDelegationSummary(1), "Delegated 1 task");
   assert.equal(sessionsDelegationSummary(3), "Delegated 3 tasks");
   assert.equal(withoutLeadingMention("@main Reply to me", "main"), "Reply to me");
@@ -465,13 +513,11 @@ test("a title that names a handle shows the word without its \"@\": the sessions
   // A title given with the task, and a task's first line.
   assert.equal(sessionsMemberTitle({ handle: "z" }, { prompt: "x", targetHandle: "z", title: "Relay @y's answer to @main." }), "Relay y's answer to main.");
   assert.equal(sessionsMemberTitle({ handle: "z" }, { prompt: "@y run the tests. Then report.", targetHandle: "z" }), "y run the tests");
-  // Every handle as a word, as the view's sentences quote a title; an
-  // e-mail address and a path stay as written.
+  // Every handle as a word, as the view's sentences quote a title; an e-mail address and a path stay as written.
   assert.equal(sessionsTitleWithoutHandles("Ask @gera, then @drew/x and @_bot."), "Ask gera, then drew/x and _bot.");
   assert.equal(sessionsMemberTitle({ taskTitle: "Mail a@b.dev the src/@x folder" }), "Mail a@b.dev the src/@x folder");
   assert.equal(sessionsTaskTitle({ prompt: "x", title: "Ask @main" }), "Ask main", "a task's row reads it the same way");
-  // The title is cut after the "@"s are gone, so it keeps its full room,
-  // kept with the member or given with its task.
+  // The title is cut after the "@"s are gone, so it keeps its full room, kept with the member or given with its task.
   const full = `@main ${"word ".repeat(14)}abcde`;
   assert.equal(full.length, 81);
   assert.equal(sessionsMemberTitle({ taskTitle: full }), full.slice(1));
@@ -588,8 +634,7 @@ test("a task the app made from a reply that mentions a member is named by that s
   const started = Date.now();
   assert.equal(title(long, "codex", members), "Agent");
   assert.ok(Date.now() - started < 200, "a long line is read only as far as a title needs");
-  // A task kept from before such tasks were titled: from the words its text
-  // quotes, on the desktop and the phone (the same shared rule).
+  // A task kept from before such tasks were titled: from the words its text quotes, on the desktop and the phone (the same shared rule).
   const prompt = [
     "@main appeared to request your input in this chat reply.",
     "Relevant excerpt: I checked the logs first. @claude is now in the chat, added from its saved preset.",
@@ -616,6 +661,28 @@ test("a task entry carries its title, its state, its time and one line of its re
     ["p-gera", "Task for gera", "done", undefined, "Done: the token refresh is fixed"]
   ]);
   assert.equal(entries[1]!.durationMs, 0);
+});
+
+test("a turn a request joined is counted whole: by the member's row from its beginning, by its task with the parts before", () => {
+  const part = message("part", "participant", 1, { participantId: "p-drew", metadata: { turnContinues: true, workedMs: 230_000 } });
+  const joined = (extra: Partial<ChatMessage>) => message("joined", "participant", 5, { participantId: "p-drew", ...extra,
+    metadata: { runId: "run", turnStartedAt: at(5), turnBeganAt: at(1), ...extra.metadata } });
+  assert.equal(memberRunningSince("p-drew", [part, joined({ status: "pending" })]), at(1));
+  const byId = new Map([part, joined({ metadata: { workedMs: 60_000 } })].map((entry) => [entry.id, entry]));
+  const given = item("p-drew", "answered", 1, "joined");
+  assert.equal(sessionsTaskDurationMs({ ...given, earlierReplyMessageIds: ["part"] }, byId), 290_000);
+  assert.equal(sessionsTaskDurationMs(given, byId), 60_000);
+  assert.equal(turnWorkedMs(joined({ metadata: { workedMs: 60_000 } })), 300_000, "what the turn changed says the whole turn's time");
+});
+
+test("a request taken back is not in the member's session", () => {
+  const request = (id: string, minute: number) =>
+    message(id, "participant", minute, { participantId: "p-main", metadata: { participantRequest: batch(id, "p-main", [item("p-drew", "running", minute)]) } });
+  const messages = [request("task", 1), request("later", 2), request("gone", 3),
+    message("mark", "system", 5, { metadata: { takenBack: { participantId: "p-drew", messageId: "gone" }, hiddenFromTimeline: true } })];
+  assert.deepEqual(memberSessionMessages(messages, "p-drew", buildSessionsViewIndex(messages, "p-main")).map((entry) => entry.id), ["task", "later"]);
+  const latest = (ids: string[]) => latestTaskByMember(messages.filter((entry) => ids.includes(entry.id))).get("p-drew")?.messageId;
+  assert.deepEqual([latest(["later", "gone", "mark"]), latest(["gone", "mark"])], ["later", "gone"], "nor does it set the state of the member's row, unless it was its only one");
 });
 
 test("the member-added card of the main session's delegation is not shown; cards that need the User stay", () => {
@@ -662,7 +729,8 @@ test("a member's running reply is the one it works on, not one queued behind it,
     message("queued", "participant", 15, { participantId: "p-drew", status: "pending", metadata: { turnQueued: true } }),
     message("queued-here", "participant", 16, { participantId: "p-drew", status: "pending", metadata: { queuedBehind: { handle: "drew" } } }),
     message("first", "participant", 20, { participantId: "p-ana", status: "pending" }),
-    message("second", "participant", 21, { participantId: "p-ana", status: "pending" })
+    message("second", "participant", 21, { participantId: "p-ana", status: "pending" }),
+    { ...message("no-time", "participant", 22, { participantId: "p-ana", status: "pending" }), createdAt: "" }
   ];
   const activity = sessionsMemberActivity(messages);
   assert.equal(activity.runningReply.get("p-drew")?.id, "running");

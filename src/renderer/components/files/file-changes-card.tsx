@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { CaretRightIcon, GitDiffIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { Fold } from "@/components/ui/fold";
 import { fileChangeTotals } from "../../../shared/fileChanges";
 import type { ChatFileChanges } from "../../../shared/types";
 import { FileChangeCounts, FileChangeIcon, FileChangeTag, fileChangeName } from "./file-change-parts";
@@ -37,39 +38,41 @@ export const FileChangesCard = (props: { messageId: string; changes: ChatFileCha
           </Button>
         )}
       </div>
-      {open && (
-        <ul className="file-changes-list">
-          {props.changes.files.map((file) => {
-            const { name, folder } = fileChangeName(file);
-            const body = (
-              <>
-                <FileChangeIcon name={name} />
-                <span className="file-changes-name" data-status={file.status}>{name}</span>
-                <FileChangeTag status={file.status} />
-                {/* The end of a long folder stays visible; bdi keeps its slashes in order. */}
-                <span className="file-changes-folder"><bdi>{folder}</bdi></span>
-                <FileChangeCounts additions={file.additions} deletions={file.deletions} />
-              </>
-            );
-            return (
-              <li key={file.path}>
-                {openFileChange ? (
-                  <button
-                    type="button"
-                    className="file-changes-row"
-                    onClick={() => openFileChange({ messageId: props.messageId, path: file.path, returnThreadRootId: threadRootId })}
-                  >
-                    {body}
-                  </button>
-                ) : <div className="file-changes-row">{body}</div>}
-              </li>
-            );
-          })}
-          {props.changes.omittedFiles ? (
-            <li className="file-changes-more">and {props.changes.omittedFiles} more</li>
-          ) : null}
-        </ul>
-      )}
+      <Fold open={open} motion="fade">
+        {() => (
+          <ul className="file-changes-list">
+            {props.changes.files.map((file) => {
+              const { name, folder } = fileChangeName(file);
+              const body = (
+                <>
+                  <FileChangeIcon name={name} />
+                  <span className="file-changes-name" data-status={file.status}>{name}</span>
+                  <FileChangeTag status={file.status} />
+                  {/* The end of a long folder stays visible; bdi keeps its slashes in order. */}
+                  <span className="file-changes-folder"><bdi>{folder}</bdi></span>
+                  <FileChangeCounts additions={file.additions} deletions={file.deletions} />
+                </>
+              );
+              return (
+                <li key={file.path}>
+                  {openFileChange ? (
+                    <button
+                      type="button"
+                      className="file-changes-row"
+                      onClick={() => openFileChange({ messageId: props.messageId, path: file.path, returnThreadRootId: threadRootId })}
+                    >
+                      {body}
+                    </button>
+                  ) : <div className="file-changes-row">{body}</div>}
+                </li>
+              );
+            })}
+            {props.changes.omittedFiles ? (
+              <li className="file-changes-more">and {props.changes.omittedFiles} more</li>
+            ) : null}
+          </ul>
+        )}
+      </Fold>
     </section>
   );
 };

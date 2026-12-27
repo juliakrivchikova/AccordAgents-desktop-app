@@ -50,7 +50,7 @@ function render(answer: ChatMessage, live: boolean): ReactTestInstance {
   const conversation = sessionsConversation();
   const messages = conversation.messages.map((message) => message.id === "main-answer" ? answer : message);
   const sessions = sessionsOf({ ...conversation, messages })!;
-  assert.ok(sessions.repliedByMessageId.has("main-answer"), "it answers drew");
+  assert.equal(sessions.repliedByMessageId.has("main-answer"), Boolean(answer.content), "it answers drew once it says something");
   let renderer: ReturnType<typeof create> | undefined;
   act(() => {
     renderer = create(
@@ -74,6 +74,11 @@ test("running: its words, its step and its card in place; its answer after them 
   const answer = { ...base, status: "pending" as const, content: TEXT, metadata: { ...base.metadata, runId: "run-answer", activityEvents: steps() } };
   const order = orderOf(render(answer, true));
   assert.deepEqual(order, [`text:${WORDS}`, "steps", "card", `replied:${ANSWER}`]);
+});
+
+test("the User's message joined its turn before it wrote a word to drew: its step and its card stay, with no empty Replied row", () => {
+  const answer = { ...base, content: "", metadata: { ...base.metadata, runId: "run-answer", turnContinues: true as const, activityEvents: steps() } };
+  assert.deepEqual(orderOf(render(answer, false)), ["steps", "card", "text:"], "its text is empty, with no row in place of it");
 });
 
 test("finished: its turn as any reply's before the Replied row; the reply to drew itself is not on the main timeline", () => {

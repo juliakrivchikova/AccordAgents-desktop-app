@@ -66,7 +66,7 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className="artifact-menu" align="start" sideOffset={6} collisionPadding={12}>
+        <DropdownMenu.Content className="artifact-menu ui-motion-popup" align="start" sideOffset={6} collisionPadding={12}>
           <div className="artifact-menu-meta">
             {props.meta.map((line) => <div key={line}>{line}</div>)}
           </div>

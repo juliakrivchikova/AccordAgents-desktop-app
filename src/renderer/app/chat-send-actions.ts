@@ -1,9 +1,10 @@
 import type { SendChatMessageOptions, StartChatOptions } from "./chat-action-types";
 import type { Conversation } from "../../shared/types";
+import { splitPickedElements } from "../../shared/pickedElements";
 import { applyConversationUpdate, messagePageAfterUpdate } from "../../shared/conversationUpdates";
 import { newChatStartParticipants, startAccordInNewChat } from "./new-chat-start";
-import { hasMultipleMentionedParticipants, initialChatTitle } from "./chat-action-helpers";
-import { errorText, mergeProgressIntoConversation } from "../components/review/review-conversation-data";
+import { deliveryTargetIds, hasMultipleMentionedParticipants, initialChatTitle } from "./chat-action-helpers";
+import { errorText, mergeProgressIntoConversation } from "./conversation-helpers";
 import { buildOptimisticUserMessage, clearOptimisticMessage, isOptimisticSendContent, pruneCommittedOptimisticMessages, recordOptimisticMessage, withOptimisticMessages, withoutOptimisticMessage, withoutOptimisticMessages } from "./optimistic-messages";
 import { clearNewChatChoices } from "./new-chat-draft";
 import { serializeComposerDraft } from "../components/chat/chat-composer-draft-utils";
@@ -181,7 +182,7 @@ export function createChatSendActions(state: AppState, conversationActions: Conv
     // The draft belongs to the chat it was typed in; by the time the send
     // settles the User may have opened another chat.
     const conversationId = state.conversation.id;
-    let draftBeforeSend = state.chatMessageDraft || (options.content ?? "");
+    let draftBeforeSend = state.chatMessageDraft || splitPickedElements(options.content ?? "").text;
     const content = (options.content ?? state.chatMessageDraft).trim();
     const imageAttachments = options.imageAttachments ?? [];
     const fileAttachments = options.fileAttachments ?? [];
@@ -221,7 +222,9 @@ export function createChatSendActions(state: AppState, conversationActions: Conv
           chatThreadRootId: options.chatThreadRootId,
           skillMentions,
           repoFileMentions: options.repoFileMentions,
-          targetParticipantIds
+          targetParticipantIds: targetParticipantIds ?? (state.conversation?.id === conversationId
+            ? deliveryTargetIds(state.conversation, content, { threadId: options.threadId, parentMessageId: options.parentMessageId, chatThreadRootId: options.chatThreadRootId })
+            : undefined)
         })
       : undefined;
     if (optimisticMessage) {

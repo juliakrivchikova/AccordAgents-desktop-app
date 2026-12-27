@@ -204,6 +204,13 @@
   color: var(--ui-text-2);
 }
 
+/* Its copy button ends level with the values above it. */
+.plan-usage-detail-fact.is-session {
+  align-items: center;
+  margin-right: -6px;
+  gap: 2px;
+}
+
 .plan-usage-detail-fact.is-idle {
   padding: 0 8px;
   color: var(--ui-text);

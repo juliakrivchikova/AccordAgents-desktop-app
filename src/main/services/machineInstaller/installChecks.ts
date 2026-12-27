@@ -80,9 +80,7 @@ export function missingRequirements(probe: ParsedMachineProbe): string[] {
   return missing;
 }
 
-export function releaseName(bundle: MachineBundle): string {
-  return `${bundle.version}-${bundle.digest.slice(0, 12)}`;
-}
+export { releaseName } from "./machineBundle";
 
 /** Installing an older runtime over a newer one opens the machine's SQLite
  *  with an old binary. The accord's upgrade rule makes rollback a whole-version

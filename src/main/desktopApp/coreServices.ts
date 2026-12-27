@@ -1,11 +1,10 @@
 import path from "node:path";
-import { app, dialog, MessageChannelMain, protocol, utilityProcess } from "electron";
+import { app, dialog, MessageChannelMain, protocol, session, utilityProcess } from "electron";
 import { TerminalService } from "../terminal/terminalService";
 import { createQuitConfirmation, installQuitConfirmation } from "../terminal/quitConfirmation";
 import { DeviceIdentityService } from "../services/deviceIdentity";
 import { MobilePairingService } from "../services/mobilePairing";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, CliAgentRunner } from "../services/cliAgents";
-import { ConsensusService } from "../services/consensus";
 import { AppMcpService } from "../services/appMcp";
 import { AppSkillsService } from "../services/appSkills";
 import { AgentEnvironmentService } from "../services/agentEnvironment";
@@ -13,9 +12,13 @@ import { commandEnvironment, ensureLoginShellEnvPrimed, onComputerEnvironmentRea
 import { LocalCliSignInService } from "../services/localCliSignIn";
 import { DebugLogService } from "../services/debugLogs";
 import { GitService } from "../services/git";
+import { createDesktopPullRequestsService } from "../services/github/pullRequests";
 import { ProviderRunner } from "../services/providers";
 import { LocalFileOpenerService } from "../services/localFileOpener";
 import { FilePreviewService } from "../services/filePreview";
+import { ComposerDraftStore } from "../services/composerDrafts";
+import { createBrowserDraftImporter, removeDraftImportCopies } from "../services/composerDraftImport";
+import { browserStoreIsPrimary } from "../../shared/composerDraftCodec";
 import { ProjectTreeService } from "../services/projectTree";
 import { createExternalOpenLimiter, createFileEditFlusher, FILE_EDIT_FLUSH_TIMEOUT_MS } from "../services/filePanelWindow";
 import { WorkspaceFileResolver } from "../services/workspaceFiles";
@@ -26,6 +29,7 @@ import { ChatSearchService } from "../services/chatSearch";
 import { CliImportService } from "../services/cliImport";
 import { defaultLocalAppDataDir } from "../services/cliImport/claudeAppSessions";
 import { resolveSqliteExecutable } from "../services/sqliteCli";
+import { useSqliteExecutableForTranscripts } from "../services/cliAgents/transcripts";
 import { PluginService } from "../services/plugins";
 import { DesktopPluginMirror } from "../services/pluginMirror/desktopPluginMirror";
 import { PluginCli, memberCommandEnvironment } from "../services/pluginMirror/pluginCli";
@@ -48,16 +52,15 @@ export function createCoreServices(desktopApp: DesktopApp): void {
   desktopApp.gitService = new GitService();
   desktopApp.settingsService = new SettingsService();
 
-  desktopApp.agentEnvironmentService = new AgentEnvironmentService(desktopApp.settingsService, undefined, undefined, (error) => {
+  const logReconcileError = (error: unknown) => {
     void desktopApp.debugLogService.write("agent-environment.reconcile-error", { message: error instanceof Error ? error.message : String(error) });
-  });
+  };
+  desktopApp.agentEnvironmentService = new AgentEnvironmentService(desktopApp.settingsService, undefined, undefined, logReconcileError);
 
   // Every successful reading of this computer brings the automatic variables in
   // step, so the cloud machines follow it without the Environment page open.
   onComputerEnvironmentRead(() => {
-    void desktopApp.agentEnvironmentService.reconcile().catch((error: unknown) => {
-      void desktopApp.debugLogService.write("agent-environment.reconcile-error", { message: error instanceof Error ? error.message : String(error) });
-    });
+    void desktopApp.agentEnvironmentService.reconcile().catch(logReconcileError);
   });
 
   desktopApp.sqliteExecutable = resolveSqliteExecutable({
@@ -66,7 +69,9 @@ export function createCoreServices(desktopApp: DesktopApp): void {
     isPackaged: app.isPackaged
   });
 
+  useSqliteExecutableForTranscripts(desktopApp.sqliteExecutable);
   desktopApp.storageService = new StorageService({ sqliteExecutable: desktopApp.sqliteExecutable });
+  desktopApp.pullRequestsService = createDesktopPullRequestsService(desktopApp);
   desktopApp.debugLogService = new DebugLogService();
   desktopApp.chatSearchService = new ChatSearchService(desktopApp.storageService, desktopApp.debugLogService);
   // The User's own CLI threads on this computer, read where each CLI keeps
@@ -137,6 +142,14 @@ export function createCoreServices(desktopApp: DesktopApp): void {
     env: async () => ({ ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment().catch(() => ({ env: {} }))).env })
   });
 
+  // On Electron 31 the window keeps its IndexedDB current itself, and the
+  // copies a newer Electron read it through are removed; a newer Electron
+  // reads a copy of it (services/composerDraftImport.ts).
+  const browserStoragePath = () => session.defaultSession.getStoragePath() ?? app.getPath("userData");
+  const browserStorePrimary = browserStoreIsPrimary(process.versions.electron);
+  if (browserStorePrimary) void app.whenReady().then(() => removeDraftImportCopies(browserStoragePath())).catch(() => undefined);
+  desktopApp.composerDraftStore = new ComposerDraftStore(app.getPath("userData"), browserStorePrimary ? undefined : createBrowserDraftImporter(browserStoragePath));
+
   desktopApp.projectTreeService = new ProjectTreeService({
     chats: desktopApp.storageService,
     git: (cwd, args, input) => desktopApp.gitService.runGit(cwd, args, input),
@@ -161,6 +174,10 @@ export function createCoreServices(desktopApp: DesktopApp): void {
       if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return false;
       window.webContents.send("files:flush", requestId);
       return true;
+    },
+    cancel: (requestId) => {
+      const window = desktopApp.mainWindow;
+      if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send("files:flush-cancelled", requestId);
     },
     log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });
@@ -246,10 +263,6 @@ export function createCoreServices(desktopApp: DesktopApp): void {
   desktopApp.deviceIdentityService = new DeviceIdentityService(desktopApp.storageService);
 
   desktopApp.mobilePairingService = new MobilePairingService(desktopApp.deviceIdentityService);
-
-  desktopApp.consensusService = new ConsensusService(desktopApp.gitService, desktopApp.storageService, desktopApp.providerRunner, desktopApp.cliAgentRunner, desktopApp.debugLogService, (conversation) => {
-    desktopApp.chatWindowUpdates.queue(conversation, conversation, packet => sendToMainWindow(desktopApp, "conversations:updated", packet));
-  });
 }
 
 function installQuitSignalHandlers(desktopApp: DesktopApp): void {
@@ -268,7 +281,20 @@ function installQuitSignalHandlers(desktopApp: DesktopApp): void {
  * window that does not answer loses nothing; it is offered again at the next start.
  */
 export function flushRendererFileEdits(desktopApp: DesktopApp): Promise<void> {
-  return desktopApp.fileEditFlusher.flush(FILE_EDIT_FLUSH_TIMEOUT_MS);
+  const deadline = Date.now() + FILE_EDIT_FLUSH_TIMEOUT_MS;
+  desktopApp.composerDraftsDeadline = deadline;
+  return desktopApp.fileEditFlusher.flush(FILE_EDIT_FLUSH_TIMEOUT_MS).then(() => composerDraftsWritten(desktopApp, deadline));
+}
+
+/** The composer drafts the window sent (its flush sends them) are on disk,
+ *  or failed, before the window closes or the app quits: within the same
+ *  FILE_EDIT_FLUSH_TIMEOUT_MS as the window's save. */
+function composerDraftsWritten(desktopApp: DesktopApp, deadline: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    desktopApp.composerDraftStore.idle(),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, Math.max(0, deadline - Date.now())); })
+  ]).finally(() => clearTimeout(timer));
 }
 
 function runtimeErrorDetails(error: unknown): { message: string; stack?: string } {
@@ -290,8 +316,11 @@ function recordMainProcessRuntimeError(desktopApp: DesktopApp, kind: "uncaughtEx
     ...details
   });
   // Before the app's window is up startup failed; while only the server
-  // update's loader is up, the window still comes once it is done.
-  if ((!desktopApp.mainWindow || desktopApp.mainWindow.isDestroyed()) && !desktopApp.serverUpdateLoaderOpen) {
+  // update's loader is up, the window still comes once it is done. Once
+  // startup opened the window, a failure is recorded and the app goes on,
+  // also with the window closed (Cmd+W) or gone with its renderer: it used
+  // to quit then, members' work and all.
+  if (!desktopApp.appWindowOpened && !desktopApp.serverUpdateLoaderOpen) {
     dialog.showErrorBox("AccordAgents failed", details.message);
     app.quit();
   }

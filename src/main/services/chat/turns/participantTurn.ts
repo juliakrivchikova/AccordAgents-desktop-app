@@ -1,34 +1,31 @@
-import { claudeMemberSessionName } from "./promptSections";
 import { memberPlanSeed, settleReplyFileChanges } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP, MEMBER_STOP } from "../requests/requestAnswers";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
-import { isMainSessionChat, mainSessionParticipantId } from "../../../../shared/mainSession";
-import type {
-  ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation
-} from "../../../../shared/types";
+import { isMainSessionChat } from "../../../../shared/mainSession";
+import { isForkableSessionParticipant } from "../../../../shared/forkToNewChat";
+import type { ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation } from "../../../../shared/types";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { parseNativeGoalCommand } from "../../../../shared/nativeGoalCommand";
-import { chatParticipantHome, chatParticipantHomeUnassignedMessage } from "../../../../shared/chatParticipantHome";
+import { isServerNotice } from "../../../../shared/serverNotices";
+import { chatParticipantHome, chatParticipantHomeUnassignedMessage, runsOnThisComputerOnly } from "../../../../shared/chatParticipantHome";
 import { claudeCodePermissionMode, isForkSourceMissingError, type ClaudePermissionMode, type CliAgentReplyStart } from "../../cliAgents";
 import type { ParticipantRunResult } from "../../providers";
 import { NativeProcessUnavailableError } from "../../nativeProcess";
 import { consumeOneTimePermissionApprovals, oneTimePermissionApprovalsForParticipant } from "../approvals/permissionGrants";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
-import { updateParticipantToolSurface } from "../members/toolSurfaces";
-import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS, INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
+import { saveLateToolSurface, updateParticipantToolSurface } from "../members/toolSurfaces";
+import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { missingRunFolderText, startFailedOnMissingPath } from "../host/runFolders";
+import { claudeMemberMode, cliParticipantWithHost, lockParticipantRoleVersion, participantForRun, upsertSession } from "../members/identity";
 import {
-  claudeMemberMode, cliParticipantWithHost, lockParticipantRoleVersion, participantForRun, upsertSession
-} from "../members/identity";
-import {
-  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, memoryIndexKey, participantTurnMode,
+  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession,
   runPathForParticipant, warmAgentContextKey
 } from "../members/roleRuntime";
 import { closedByQuit, INTERRUPTED_REPLY_TEXT, markStoppedByQuit } from "../runs/interruptions";
 import {
-  forkCopyFailed, forkedMemberIdentityNote, forkStartedCleanIdentityNote, forkStartedCleanNotice, importedMainSessionNote, otherChatForkOrigin,
+  forkCopyFailed, forkedMemberIdentityNote, forkStartedCleanIdentityNote, forkStartedCleanNotice, forgetProviderSwitch, importedMainSessionNote, otherChatForkOrigin, providerSwitchedNote,
   recordReplySessionCut
 } from "../sessions/forkNotes";
 import { chatHistoryFiles } from "../store/chatFolder";
@@ -38,14 +35,16 @@ import {
   commitPromptContextPointerAdvance, forgetPromptContextPointers, promptContextScopeForTrigger, waitForEarlierMessages
 } from "./promptContextRecords";
 import {
-  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, combinedChainRootIds,
-  combinedRequestDepth, newMessageNonce, preauthorizedAppMcpToolNamesFor
+  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, claudeMemberSessionName, combinedChainRootIds,
+  combinedRequestDepth, memberHasBrowser, newMessageNonce, preauthorizedAppMcpToolNamesFor
 } from "./promptSections";
 import {
-  cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
-  mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
+  cliStartedReplyStart, emitProgress, endReplyPart, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
+  mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart, withWorkedTime
 } from "./replyMessages";
+import { handledMembers, mayHaveNothingNew, noteNothingNew, owesAnswer, resultWithoutNothingNew } from "./nothingNewTurns";
 import { endQueuedReply } from "./takenBackMessages";
+import { requestsTaken } from "./waitingRequests";
 import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
 import { memberSkillsLaunchDir } from "../../memberSkills";
 import type { MessageWriteGate } from "./types";
@@ -63,8 +62,8 @@ export class ParticipantTurn {
       ChatModules,
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
       | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "compactionRight" | "environmentSaves" | "executorLeases" | "forks" | "host"
-      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "requestSettling" | "scheduledTasks"
-      | "selfCompactionResumes" | "selfResumedTurns" | "store" | "tasks" | "turnPrompt"
+      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "queueEdits" | "requestSettling" | "scheduledTasks"
+      | "selfCompactionResumes" | "selfResumedTurns" | "store" | "tasks" | "turnPrompt" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "appMcp" | "cliRunner" | "debugLogs">
   ) {}
@@ -88,7 +87,6 @@ export class ParticipantTurn {
       participantRequestBatchId?: string;
       chainRootId?: string;
       turnSegmentId: string;
-      queuedBehindHandle?: string;
       existingPendingMessage?: ChatMessage;
       writeGate?: MessageWriteGate;
       /** Its message waits in the member's CLI behind the running step
@@ -107,36 +105,28 @@ export class ParticipantTurn {
     }
   ): Promise<ChatMessage[]> {
     this.chat.host.assertOwnsParticipant(participant);
-    const sessionState = await this.chat.memberSessions.sessionForParticipant(conversation, participant);
+    const sessionState = await this.chat.memberSessions.sessionForParticipant(conversation, participant, runId);
     const session = sessionState.session;
     const sourcePromptConversation = options.promptConversation ?? conversation;
-    const nativeGoal = triggerMessage.role === "user" && triggerMessage.metadata?.nativeCommand?.name === "goal"
-      ? triggerMessage.metadata.nativeCommand
-      : undefined;
-    const parsedTrigger = nativeGoal ? parseNativeGoalCommand(triggerMessage.content) : { kind: "none" as const };
-    const promptTriggerMessage = parsedTrigger.kind === "valid"
-      ? { ...triggerMessage, content: parsedTrigger.contentWithoutCommand }
-      : triggerMessage;
-    const promptConversation = parsedTrigger.kind === "valid"
-      ? {
-          ...sourcePromptConversation,
-          messages: sourcePromptConversation.messages.map((message) =>
-            message.id === triggerMessage.id ? promptTriggerMessage : message
-          )
-        }
-      : sourcePromptConversation;
+    // The goal its message asks for, and what its prompt says of it without the command.
+    const readTrigger = () => {
+      const goal = triggerMessage.role === "user" && triggerMessage.metadata?.nativeCommand?.name === "goal" ? triggerMessage.metadata.nativeCommand : undefined;
+      const parsed = goal ? parseNativeGoalCommand(triggerMessage.content) : { kind: "none" as const };
+      if (parsed.kind !== "valid") return { nativeGoal: goal, promptTriggerMessage: triggerMessage, promptConversation: sourcePromptConversation };
+      const said = { ...triggerMessage, content: parsed.contentWithoutCommand };
+      return { nativeGoal: goal, promptTriggerMessage: said,
+        promptConversation: { ...sourcePromptConversation, messages: sourcePromptConversation.messages.map((message) => message.id === said.id ? said : message) } };
+    };
+    let { nativeGoal, promptTriggerMessage, promptConversation } = readTrigger();
     const workspacePath = options.workspacePath ?? await this.chat.chatHistory.ensureHistoryFiles(promptConversation);
-    // A member made as a fork of another's session starts from a copy of it
-    // (Claude Code and Codex only): the copy already holds the conversation,
-    // so its first turn is prompted as a resumed one.
+    // A member made as a fork starts from a copy of its source session (prompted as a resumed one).
     const forkSource = !session.sessionId?.trim() && session.forkFrom?.sessionId && session.forkFrom.kind === participant.kind &&
-      (participant.kind === "claude-code" || participant.kind === "codex-cli")
-      ? session.forkFrom
-      : undefined;
-    const isResumingSession = Boolean(session.sessionId) || Boolean(forkSource);
+      isForkableSessionParticipant(participant) ? session.forkFrom : undefined;
+    const isResumingSession = Boolean(session.sessionId) || Boolean(forkSource) || sessionState.joinsStarting === true;
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
     const importNotTold = session.importIntroPending === true;
+    const compactionRestate = await this.chat.turnPrompt.prepareCompactionRestate(conversation, participant, session, promptTriggerMessage, isResumingSession, runId);
     const taskReminder = this.chat.tasks.leftInWork(conversation, participant.id, triggerMessage.id, options); // its tasks left In progress, asked meanwhile
     // Its folder as this turn runs it (its rights with what the User granted
     // once; a read with no side effect, before the turn claims a grant).
@@ -148,24 +138,28 @@ export class ParticipantTurn {
       conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory,
       instructionsTakeList: session.roleRuntime !== "prompt-fallback"
     });
-    // A Claude Code member may take this message while an earlier one is
-    // still waiting in its CLI; context counts as delivered only once the CLI
-    // has handed that message to a step (onReplyStarted below).
-    const sharedClaudeTurn = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared";
-    // How a reply its CLI never started ends (endQueuedReply): taken back
-    // while its message waited (ActiveRuns.takenBackRunIds), stopped (not by
-    // Send now, the archive or a quit: each says so as for a turn that ran),
-    // or only ended.
+    // A Claude Code member may take this message while an earlier one is still waiting in its CLI; context counts as
+    // delivered only once the CLI has handed that message to a step (onReplyStarted below).
+    const sharedClaudeTurn = this.chat.turnQueue.cardAnswers.mode(conversation, participant, triggerMessage) === "shared";
+    // Its reply starts after the CLI's work before it (a goal she made of a message in the queue, too).
+    const startsLater = sharedClaudeTurn || Boolean(options.queuedInCli);
+    // How a reply its CLI never started ends (endQueuedReply): taken back while its message waited
+    // (ActiveRuns.takenBackRunIds), stopped (not by Send now, the archive or a quit: each says so as for a turn that
+    // ran), or only ended.
     const queuedReplyEnd = (): "taken-back" | "stopped" | "ended" => {
       if (!signal?.aborted || this.chat.appQuit.endsByQuit(runId) || this.chat.activeRuns.sentNowRunIds.has(runId)) return "ended";
       if (this.chat.activeRuns.takenBackRunIds.has(runId)) return "taken-back";
       return signal.reason === ARCHIVE_STOP || signal.reason === MEMBER_STOP ? "ended" : "stopped";
     };
-    const droppedWaitingByMemberStop = (): boolean => Boolean(signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId) && signal?.reason === MEMBER_STOP && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
+    // Its waiting bubble was made before its turn (ParticipantBatch), which takes it away: a member Stop dropped it from the queue.
+    const droppedWaitingByMemberStop = (): boolean => Boolean(options.existingPendingMessage && signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId) && signal?.reason === MEMBER_STOP && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
-    const preparedPromptContext = await this.chat.promptContext.preparePromptContextForRun(
+    const triggers = [triggerMessage, ...options.combinedTriggers ?? []];
+    const owes = owesAnswer(conversation, participant, triggers, options.continuesRunIds);
+    const nothingNewAllowed = mayHaveNothingNew(participant, triggers, owes);
+    const prepareContext = () => this.chat.promptContext.preparePromptContextForRun(
       conversation,
       promptConversation,
       participant,
@@ -177,6 +171,7 @@ export class ParticipantTurn {
       turnNonce,
       options.combinedTriggers?.map((message) => message.id)
     );
+    let preparedPromptContext = await prepareContext();
     const agentMode = agentModeForSession(session, participant);
     // A once-only approval is used by one turn: one that another turn of the
     // member still running has already applied is not applied again.
@@ -195,12 +190,10 @@ export class ParticipantTurn {
       this.chat.permissionRequests.oneTimeApprovalClaims.set(approvalId, runId);
     }
     session.participantPermissions = normalizeChatAgentPermissions(permissions);
-    // Claude Code's own modes: the mode the member is in as this turn read it,
-    // and the mode this turn runs. A once-only grant of file edits ("Allow
-    // once") is no mode of the session, which overlapping turns of the member
-    // share (its live process): it lets this run's next file edit through,
-    // once, when Claude Code asks for it, as "Yes, allow once" does in the CLI
-    // (claudeOnceEditGrants, requestToolPermissionFromTool).
+    // Claude Code's own modes: the mode the member is in as this turn read it, and the mode this turn runs. A
+    // once-only grant of file edits ("Allow once") is no mode of the session, which overlapping turns of the member
+    // share (its live process): it lets this run's next file edit through, once, when Claude Code asks for it, as
+    // "Yes, allow once" does in the CLI (claudeOnceEditGrants, requestToolPermissionFromTool).
     const claudeModeRead = claudeMemberMode(conversation, participant);
     const ownModeBase = claudeModeRead ? normalizeChatAgentPermissions(participantForRun(conversation, participant).permissions) : undefined;
     const onceEditGrant = Boolean(ownModeBase && !ownModeBase.workspaceWrite && permissions.workspaceWrite);
@@ -236,24 +229,24 @@ export class ParticipantTurn {
     const carriedMoveNote = moveNoteBlock && moveNoteKey ? moveNoteKey : undefined;
     if (carriedMoveNote) this.moveNotesInFlight.add(carriedMoveNote);
     // A fork's copy holds its source's instructions: who it is and its own
-    // access are said with its messages until a turn of it succeeded (its
-    // first one may fail after the copy was made: the copy's id is reported
+    // access are said with its messages until its CLI began on one (its
+    // first turn may fail after the copy was made: the copy's id is reported
     // before the turn runs).
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
-      ?? (importNotTold ? importedMainSessionNote(participant) : undefined);
+      ?? (importNotTold ? (session.providerSwitchedFrom ? providerSwitchedNote(participant, session.providerSwitchedFrom) : importedMainSessionNote(participant)) : undefined);
+    const browser = memberHasBrowser(this.deps.appMcp, this.chat.host.ownsParticipant(participant));
     const access: ChatMemberAccess = {
       agentMode,
       permissions,
       // Told only while the User's switch lets it (savesNewVariablesWithoutCard).
-      saveEnvironmentWithoutAsking: await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant)
+      saveEnvironmentWithoutAsking: await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant),
+      browser
     };
     // Compacted since its access was last said (accessRestateDue; after a
     // restart, as its session keeps it): said again in full. A new session
     // starts from its launch's text, which holds its access now.
-    const restateKey = memoryIndexKey(conversation.id, participant.id);
-    if (session.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE) this.chat.memberSessions.accessRestateDue.add(restateKey);
-    const restateDue = isResumingSession && this.chat.memberSessions.accessRestateDue.has(restateKey);
+    const { restateKey, restateDue, skillRestateNote, compactionsAtStart: restateSince, namedSkills } = compactionRestate;
     const carriesCurrentAccess = restateDue || !isResumingSession || importNotTold;
     const accessNote = forkNotTold || restateDue
       ? `Your access: ${this.chat.turnPrompt.participantDynamicHeader(conversation, participant, session, access)}`
@@ -261,7 +254,7 @@ export class ParticipantTurn {
     // The message's pictures and attached files, prepared for the CLI.
     const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
     const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, filesNote: turnImages.filesNote, imageCount: turnImages.images?.items.length ?? 0,
-      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder };
+      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder, skillRestateNote: skillRestateNote || undefined, mayHaveNothingNew: nothingNewAllowed };
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
       turnNonce,
@@ -299,10 +292,10 @@ export class ParticipantTurn {
           ...(forkSource ? { identityNoteBlock: forkStartedCleanIdentityNote(conversation, participant, session) } : {})
         })
       : undefined;
-    const [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];
+    let [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];
     const combinedRequestMessageIds = imageOptions.combinedTriggers?.map((message) => message.id);
     if (combinedRequestMessageIds) void this.deps.debugLogs.write("chat.requests.combined", { conversationId: conversation.id, participantId: participant.id, runId, triggerMessageId: triggerMessage.id, combinedRequestMessageIds });
-    const prompt = primary.prompt;
+    let prompt = primary.prompt;
     const role = usePromptRole ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, access, workspacePath, promptFallbackPrompt,
       memoryNotesNow.instructionsList);
     void this.deps.debugLogs.write("chat.prompt.size", {
@@ -352,14 +345,15 @@ export class ParticipantTurn {
           sourceMessageId: triggerMessage.id,
           requesterParticipantId: options.continuation ? triggerMessage.participantId : undefined,
           approvedContinuation: options.continuation || undefined,
+          ...handledMembers(participant, triggerMessage),
           runId,
           turnSegmentId: options.turnSegmentId,
           participantRequestDepth: requestDepth,
           participantRequestBatchId: options.participantRequestBatchId,
           participantRequestChainRootId: options.chainRootId,
           combinedRequestMessageIds, ...(options.continuesRunIds?.length ? { continuesRunIds: options.continuesRunIds } : {}),
-          queuedBehind: options.queuedBehindHandle ? { handle: options.queuedBehindHandle } : undefined,
-          turnQueued: options.queuedBehindHandle ? true : undefined
+          queuedBehind: options.queuedInCli ? { handle: participant.handle } : undefined,
+          turnQueued: options.queuedInCli ? true : undefined
         },
         "pending"
       );
@@ -367,6 +361,7 @@ export class ParticipantTurn {
       await this.chat.store.withChatMutation(conversation, async () => {
         this.chat.approvalDecisions.resolveSupersededParticipantInteractions(conversation, participant.id, pendingMessage.id);
         conversation.messages.push(pendingMessage);
+        requestsTaken(conversation, participant.id, [triggerMessage.id, ...combinedRequestMessageIds ?? []]);
         this.chat.choiceExpiry.noteChoiceExpiry(conversation);
         recordLastMessageByParticipant(conversation, pendingMessage);
         conversation.updatedAt = new Date().toISOString();
@@ -389,7 +384,7 @@ export class ParticipantTurn {
     // `permissions.request` and the appMcp `app_tool_permission` handler on both,
     // so if either is ever removed or scoped back to role config, native
     // escalation silently denies every un-pre-approved tool call.
-    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, await this.chat.accord.accordFromAnySession());
+    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, await this.chat.accord.accordFromAnySession(), browser);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);
     const appMcpClientGenerationId = appMcpClientGenerationIdFor(conversation, participant, session, appMcpToolInventoryKey);
@@ -443,23 +438,38 @@ export class ParticipantTurn {
       return { ...appMcpGrant, agentMode: access.agentMode, runPermissions: effectiveChatAgentPermissionsForProvider(participant.kind, access.agentMode, access.permissions) };
     };
     const existingConnection = this.chat.appMcpGrants.appMcpTokens.has(memberKey) ? this.chat.appMcpGrants.appMcpConnections.get(memberKey) : undefined;
-    const grantAtReplyStart = (participant.kind === "claude-code" || (participant.kind === "codex-cli" && Boolean(options.steerIntoRunningTurn))) && !nativeGoal && Boolean(existingConnection);
+    const grantAtReplyStart = (participant.kind === "claude-code" || (participant.kind === "codex-cli" && Boolean(options.steerIntoRunningTurn))) && (!nativeGoal || startsLater) && Boolean(existingConnection);
     const grantThisRun = (): void => {
       const grant = grantNow();
       this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
-      if (participant.kind === "claude-code") {
-        this.chat.appMcpGrants.lastAppMcpGrants.set(memberKey, grant);
-      }
+      if (participant.kind === "claude-code") this.chat.appMcpGrants.lastAppMcpGrants.set(memberKey, grant);
+    };
+    // Its CLI has its message (ActiveRuns.cliHas) and started on it: what it said and the skills it selected are the session's from
+    // now. A message withdrawn from its queue, or never written, sets none.
+    let replyStarted = false;
+    const written = (): boolean => this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
+    const cliHas = (): boolean => this.chat.activeRuns.cliHas(runId);
+    const said = { restateKey, compactionsAtStart: restateSince, carriesCurrentAccess, namedSkills, carriedMemoryList: memoryNotesNow.listGiven === true };
+    const noteSaid = (): void => {
+      delete session.importIntroPending;
+      forgetProviderSwitch(session);
+      if (memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
+      if (carriedMoveNote) delete session.movedHere;
+    };
+    const cliTook = (): void => {
+      if (!replyStarted || !cliHas()) return;
+      noteSaid();
+      this.chat.turnPrompt.promptReachedCli(conversation, participant, session, promptTriggerMessage, access, said, runId);
     };
     const onReplyStarted = (start?: CliAgentReplyStart): void => {
-      if (grantAtReplyStart) {
-        grantThisRun();
-      }
+      if (grantAtReplyStart) grantThisRun();
       if (sharedClaudeTurn && preparedPromptContext.pointerAdvance) {
         this.chat.promptContext.registerInFlightPromptContext(conversation.id, participant.id, preparedPromptContext.pointerAdvance, runId);
       }
       this.chat.activeRuns.waitingRunIds.delete(runId);
-      if (sharedClaudeTurn || options.queuedInCli) {
+      replyStarted = true;
+      cliTook();
+      if (startsLater) {
         const started = cliStartedReplyStart(conversation, pendingMessage, start);
         if (started) {
           // The run's own copy too: its "Worked for …" is counted from it.
@@ -496,9 +506,17 @@ export class ParticipantTurn {
     // The last session id this turn's CLI reported (a fork's copy, or one
     // Claude Code was given before it made it).
     let reportedHere: string | undefined;
-    const persistSessionId = (sessionId: string): void => {
+    const persistSessionId = (sessionId: string, roleRuntime?: "prompt-fallback"): void => {
       reportedHere = sessionId.trim() || reportedHere;
-      this.chat.memberSessions.persistParticipantSessionId(conversation, session, sessionId);
+      this.chat.memberSessions.persistParticipantSessionId(conversation, session, sessionId, roleRuntime);
+    };
+    // A turn that cannot start: its reply says why, and the cards it raised close.
+    const refuse = (message: string): ChatMessage[] => {
+      pendingMessage.status = "error";
+      pendingMessage.content = message;
+      options.warnings.push(message);
+      this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, message, true);
+      return [pendingMessage];
     };
     let executionLease: ChatExecutionLeaseMetadata | undefined;
     try {
@@ -511,32 +529,15 @@ export class ParticipantTurn {
       // and it has no machine to run on until the User gives it one.
       const home = chatParticipantHome(participant);
       if (home.kind === "unassigned") {
-        const message = chatParticipantHomeUnassignedMessage(participant.handle);
-        pendingMessage.status = "error";
-        pendingMessage.content = message;
-        options.warnings.push(message);
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, message, true);
-        return [pendingMessage];
+        return refuse(chatParticipantHomeUnassignedMessage(participant.handle));
       }
-      if (participant.hostId?.trim() && home.kind !== "this-machine") {
-        // A machine runtime reads its own Settings; an added provider and its
-        // key exist only on the computer that added them, so such a member is
-        // refused there instead of failing as "provider removed".
-        const message = `@${participant.handle} cannot start: members on an added provider (${participant.hostLabel ?? "provider"}) run on this computer only. Choose this computer as its machine in the member settings.`;
-        pendingMessage.status = "error";
-        pendingMessage.content = message;
-        options.warnings.push(message);
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, message, true);
-        return [pendingMessage];
+      if (runsOnThisComputerOnly(participant) && home.kind !== "this-machine") {
+        // Refused here instead of failing on the machine as "provider removed".
+        return refuse(`@${participant.handle} cannot start: members on an added provider (${participant.hostLabel ?? "provider"}) run on this computer only. Choose this computer as its machine in the member settings.`);
       }
       if (agentEnvironment.problem) {
-        const message = `${agentEnvironment.problem}.`;
         await this.chat.agentEnvironment.closeWarmAgentsForParticipant(conversation.id, participant.id);
-        pendingMessage.status = "error";
-        pendingMessage.content = message;
-        options.warnings.push(message);
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, message, true);
-        return [pendingMessage];
+        return refuse(`${agentEnvironment.problem}.`);
       }
       // A member's first turn here, on a provider perhaps chosen elsewhere (a
       // chat the phone made from an offer this computer published earlier):
@@ -587,19 +588,16 @@ export class ParticipantTurn {
         agentEnvGeneration,
         agentMode,
         permissions: cliPermissions,
-        nativeGoal,
+        nativeGoal, mayEndSilently: nothingNewAllowed || isServerNotice(triggerMessage),
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
-        // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate).
-        onPromptSent: () => {
-          this.chat.activeRuns.promptSent(runId);
-          if (participant.kind !== "claude-code") {
-            // A steer was accepted, or its fallback prompt actually went in.
-            // Claude reports a separate reply start after its own queue.
-            onReplyStarted();
-            options.writeGate?.markWritten();
-          }
+        // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate); a steer accepted or a
+        // prompt written starts their reply (Claude reports its own, after its queue). ACP says later it took it.
+        onPromptSent: (later) => {
+          this.chat.activeRuns.promptSent(runId, later);
+          if (participant.kind !== "claude-code") { onReplyStarted(); options.writeGate?.markWritten(); }
         },
+        onPromptTaken: () => { this.chat.activeRuns.promptTaken(runId); cliTook(); },
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(
@@ -615,18 +613,16 @@ export class ParticipantTurn {
           participantId: participant.id,
           contextKey: warmAgentContextKey(conversation, participant, session, runPath, workspacePath, permissions, appMcpToolInventoryKey),
           idleTimeoutMs: CHAT_WARM_AGENT_IDLE_TIMEOUT_MS,
-          origin: {
-            runId,
-            messageId: pendingMessage.id,
-            threadId: pendingMessage.metadata?.threadId,
-            chatThreadRootId: pendingMessage.metadata?.chatThreadRootId
-          },
+          origin: { runId, messageId: pendingMessage.id, threadId: pendingMessage.metadata?.threadId, chatThreadRootId: pendingMessage.metadata?.chatThreadRootId },
+          byUser: triggerMessage.role === "user",
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
+          onToolSurfaceChanged: (surface, sessionId) => saveLateToolSurface(this.chat, this.deps, { conversationId: conversation.id, participantId: participant.id, sessionId }, surface),
           // Always: a message that waited in the live CLI stops waiting only here
-          // (waitingRunIds, its queue marks), whatever else its start does.
-          onReplyStarted,
-          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
+          // (waitingRunIds, its queue marks), whatever else its start does. A goal whose place came starts at once.
+          onReplyStarted: nativeGoal && !startsLater ? undefined : onReplyStarted,
+          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId, true); cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); this.chat.queueEdits.written(runId); },
+          onWithdrawable: (withdraw, sendNow) => this.chat.queueEdits.withdrawable(runId, withdraw, sendNow),
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,
@@ -647,7 +643,11 @@ export class ParticipantTurn {
         this.chat.activeRuns.cliRunsAgain(runId);
         try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
       };
-      let result = await runCli();
+      // In its place among her messages to the member while she edits one of them (QueueEdits), made again with what she saved.
+      let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, triggerMessage.id, signal, async (kept) => {
+        if (kept) { ({ nativeGoal, promptTriggerMessage, promptConversation } = readTrigger()); preparedPromptContext = await prepareContext(); [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
+        return runCli();
+      });
       if (!this.chat.host.machineRuntime) {
         this.chat.promptSuggestions.suggestions.replyEnded(conversation.id, participant.id, runId);
       }
@@ -669,13 +669,15 @@ export class ParticipantTurn {
         }
       }
       // The CLI could not make the copy: her message still gets its reply in
-      // this turn. When the CLI says the source session is gone, the member
-      // starts clean at once; any other failure of the copy is tried once
-      // more first. Never a failure that is not the copy's (a project folder
-      // gone, a Stop, a turn that failed after the copy was made).
+      // this turn. When the CLI says the source session is gone, or Fork from
+      // here's copy cannot end at the message, the member starts clean at
+      // once; any other failure of the copy is tried once more first. Never
+      // a failure that is not the copy's (a project folder gone, a Stop, a
+      // turn that failed after the copy was made).
       let forkStartedCleanThisTurn = false;
+      const forkCutRefused = forkSource?.cut?.exact && forkCopyFailed(result, signal) ? result.forkCutMissed : undefined;
       if (forkSource && !missingRunFolderSaid && forkCopyFailed(result, signal)) {
-        const sourceGone = isForkSourceMissingError(result.error);
+        const sourceGone = isForkSourceMissingError(result.error) || Boolean(forkCutRefused);
         void this.deps.debugLogs.write("chat.session.fork-failed", {
           conversationId: conversation.id,
           participantId: participant.id,
@@ -717,7 +719,7 @@ export class ParticipantTurn {
           });
           // Said before the clean turn runs (it may last hours, and the app
           // may stop during it) when the CLI said the copy cannot be made.
-          if (gone) this.chat.forks.postForkNotice(conversation, participant, "started-clean", forkStartedCleanNotice(conversation, participant, forkSource, "turn"));
+          if (gone) this.chat.forks.postForkNotice(conversation, participant, "started-clean", forkStartedCleanNotice(conversation, participant, forkSource, "turn", forkCutRefused));
           const reportedBeforeClean = reportedHere;
           progressSink.beginAttempt();
           result = await runCli(true);
@@ -747,7 +749,7 @@ export class ParticipantTurn {
       // raised it, and a fork may run on a cloud machine, or have been asked
       // from the phone (postForkNotice).
       const forkStartedClean = forkSource && forkStartedCleanThisTurn
-        ? forkStartedCleanNotice(conversation, participant, forkSource, "turn")
+        ? forkStartedCleanNotice(conversation, participant, forkSource, "turn", forkCutRefused)
         : forkSource && result.sessionRestarted
           ? forkStartedCleanNotice(conversation, participant, forkSource, "now")
           : undefined;
@@ -789,15 +791,16 @@ export class ParticipantTurn {
         consumeOneTimePermissionApprovals(conversation, participant, appliedOneTimePermissionApprovalIds);
       }
       const now = new Date().toISOString();
-      session.updatedAt = now;
+      session.updatedAt = new Date(Math.max(Date.parse(now), Date.parse(session.updatedAt ?? "") + 1 || 0)).toISOString(); // newer than a save mid-turn
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
       updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
       const writtenBeforeEnd = pendingMessage.content;
+      result = resultWithoutNothingNew(participant, result, owes);
       pendingMessage.content = result.content;
       if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
         // on the chat as saved now (the card was saved on another copy).
-        await this.retireApprovalsCutBySendNow(conversation, participant, runId);
+        await this.chat.approvalDecisions.retireApprovalsCutBySendNow(conversation, participant, runId);
         // Cut for the message waiting behind it: what it had written stays,
         // never the CLI's cancellation notice.
         if (!(result.ok && result.content.trim())) {
@@ -840,18 +843,11 @@ export class ParticipantTurn {
         options.warnings.push(`@${participant.handle}: ${result.error}`);
       }
       if ((result.ok && result.turnContinues && !signal?.aborted) || sentNow) {
-        // The turn goes on in the next message's reply (as in the CLI's
-        // transcript): no "Worked for" of its own, its steps stay open.
-        const { workedMs: _workedMs, ...metadata } = pendingMessage.metadata ?? {};
-        pendingMessage.metadata = { ...metadata, turnContinues: true };
+        endReplyPart(pendingMessage, now);
       } else {
-        // Worked from its own turn's start: a reply that waited in the queue
-        // does not count the wait (turnStartedAt).
-        const workedMs = Date.parse(now) - Date.parse(pendingMessage.metadata?.turnStartedAt ?? pendingMessage.createdAt);
-        if (Number.isFinite(workedMs) && workedMs >= 0) {
-          pendingMessage.metadata = { ...pendingMessage.metadata, workedMs };
-        }
+        pendingMessage.metadata = withWorkedTime(pendingMessage.metadata, pendingMessage.createdAt, now);
       }
+      if (!owes) noteNothingNew(participant, pendingMessage);
       recordReplySessionCut(pendingMessage, result);
       await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() });
       pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);
@@ -863,11 +859,9 @@ export class ParticipantTurn {
         );
       }
       if (processingTranscript) pendingMessage.metadata = { ...pendingMessage.metadata, processingTranscript };
-      // A reply Send now cut short read its prompt as one that finished did.
+      // A reply Send now cut short read its prompt as one that finished did, and so did one with no words.
       const promptRead = (!signal?.aborted && result.ok) || sentNow;
-      if (sentNow) commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
       if (!signal?.aborted && result.ok && result.content.trim()) {
-        commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
         this.chat.pendingReplies.logMissingSelectedSkillStatus(triggerMessage, participant, pendingMessage, runId);
         const pendingMentions: ChatPendingMention[] = [];
         const pendingChoice = pendingChoiceFromAgentReply(result.content);
@@ -885,29 +879,26 @@ export class ParticipantTurn {
       }
       // Antigravity ended its turn on its own question: asked on a card.
       if (!signal?.aborted && result.ok) this.chat.questionMessages.afterTurn(conversation, participant.id, result, runId, triggerMessage.id);
-      // Told where it is now (its CLI answered this prompt): not again.
-      if (carriedMoveNote && promptRead) delete session.movedHere;
-      // Its access as this turn's CLI was told it (its instructions, or a
-      // note): a later turn says only a change of it. A compaction of its
-      // conversation (by its CLI, in this turn or in a reply nobody waited
-      // on) makes the next turn say it again, unless this turn said it after.
-      const told = promptRead;
-      if (told) delete session.importIntroPending;
-      if (told && memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
-      const compactedNow = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant);
-      if (told && carriesCurrentAccess && !compactedNow) this.chat.memberSessions.accessRestateDue.delete(restateKey);
-      if (this.chat.memberSessions.accessRestateDue.has(restateKey)) {
-        if (told || session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
-      } else if (told) {
-        session.instructionsAccessHash = this.chat.memberSessions.accessHash(conversation, participant, session, access);
-      }
-      // Its instructions given again in this message, in a turn that did not
-      // succeed (it may never have reached the CLI): given again next turn.
+      // What it said (where it is now, its access, its instructions) was told once its CLI read the prompt or began on
+      // it (then kept in its conversation): a later turn says only a change of it; a compaction of its conversation
+      // (by its CLI, in this turn or in a reply nobody waited on) makes the next turn say it again.
+      const promptDelivered = cliHas() && !this.chat.activeRuns.waitingRunIds.has(runId);
+      const told = promptRead || (replyStarted && promptDelivered);
+      if (told) noteSaid();
+      // So is the chat it was given, a turn that was stopped or failed on the way included: its session holds it.
+      if (promptRead || (told && session.sessionId?.trim() && !(forkStartedClean && forkStartedCleanThisTurn))) commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
+      this.chat.turnPrompt.finishTurnCompactionState(conversation, participant, session, promptTriggerMessage, access, {
+        ...said, told, promptDelivered, promptWritten: written(), signal, runId,
+        replyContent: !signal?.aborted && result.ok ? result.content : undefined, completedCleanly: !signal?.aborted && result.ok
+      });
+      // Its instructions given again in a message its CLI never had: given again next turn.
       if (!told && includeRefreshedRoleInstructions) session.runtimeConfigVersion = undefined;
       upsertSession(conversation, session);
       lockParticipantRoleVersion(conversation, participant, session.roleConfigVersion);
       return [pendingMessage];
     } catch (error) {
+      const delivered = cliHas() && !this.chat.activeRuns.waitingRunIds.has(runId);
+      if (this.chat.turnPrompt.noteThrownTurnCompaction(conversation.id, participant, session, promptTriggerMessage, delivered, signal, runId, written())) upsertSession(conversation, session);
       if (signal?.aborted && error instanceof NativeProcessUnavailableError) {
         markParticipantMessageStopUnconfirmed(pendingMessage, participant, error.message);
       }
@@ -916,6 +907,7 @@ export class ParticipantTurn {
       if (carriedMoveNote) this.moveNotesInFlight.delete(carriedMoveNote);
       void turnImages.cleanup();
       unregisterRunProgressCallback();
+      this.chat.memberSessions.turnEnded(conversation.id, participant.id, runId); // before the next message is let through
       options.writeGate?.markWritten();
       // A turn that ran in another mode by a once-only grant ("Allow once" of
       // file edits: Accept edits): the member's live process goes back to its
@@ -984,15 +976,5 @@ export class ParticipantTurn {
       }
       progressSink.finish();
     }
-  }
-
-  /** The cards a step cut short by Send now was waiting on: not answered any
-   *  more, on the chat as it is saved now (they were saved on another copy). */
-  private async retireApprovalsCutBySendNow(conversation: Conversation, participant: ChatParticipant, runId: string): Promise<void> {
-    await this.chat.store.withChatMutation(conversation, async () => {
-      this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId,
-        `@${participant.handle} moved on to the message sent now before this was answered.`);
-      this.chat.store.queueSnapshot(conversation);
-    });
   }
 }

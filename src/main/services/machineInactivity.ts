@@ -27,6 +27,8 @@ export interface InactiveMachine {
   /** Whole days since the machine was last active. */
   inactiveDays: number;
   lastActiveAt: string;
+  /** A VM whose disk is encrypted: removing it erases what is on it for good. */
+  encrypted?: boolean;
 }
 
 export interface MachineInactivityCheckOptions {
@@ -35,6 +37,9 @@ export interface MachineInactivityCheckOptions {
   /** When the machine was last active where this desktop does not see it
    *  (its last read of the User's server). */
   lastActiveAt(machine: MachineRecord): Promise<string | undefined>;
+  /** A start of the machine waits for confirmation: only an encrypted VM's
+   *  does, and one waiting for its first has sent no report yet. */
+  startWaiting?: (machineId: string) => boolean;
   lastCheckAt(): Promise<string | undefined>;
   saveLastCheckAt(at: string): Promise<void>;
   /** Resolves once the User's answer has been carried out ("remove" after
@@ -99,7 +104,9 @@ export class MachineInactivityCheck {
         id: machine.id,
         name: machine.name,
         inactiveDays: Math.floor((now - lastActive) / DAY_MS),
-        lastActiveAt: new Date(lastActive).toISOString()
+        lastActiveAt: new Date(lastActive).toISOString(),
+        // As its page tells (machines-remote-vm-page).
+        ...(machine.lastReport?.diskEncrypted === true || this.options.startWaiting?.(machine.id) ? { encrypted: true } : {})
       });
     }
     // Asked about all at once; each answer is carried out as it comes.

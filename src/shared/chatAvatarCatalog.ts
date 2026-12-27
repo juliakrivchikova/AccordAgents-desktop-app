@@ -157,7 +157,7 @@ export interface ResolvedChatAvatar {
   initials?: string;
 }
 
-export const CHAT_ASSISTANT_AVATAR_ASSET_ID = "accordagents-mark";
+const CHAT_ASSISTANT_AVATAR_ASSET_ID = "accordagents-mark";
 
 export function resolveChatParticipantAvatar(
   participant: { id?: string; handle: string; kind: ChatProviderKind; avatarId?: string },

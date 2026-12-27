@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isCliTerminalPlatform } from "../../shared/cliReadiness";
-import { BrowserWindow, dialog, shell, type WebContents } from "electron";
+import { BrowserWindow, dialog, screen, shell, type WebContents } from "electron";
 import { createQuitQuestion, quitConfirmationDetail } from "../terminal/quitConfirmation";
 import { normalizeExternalUrlForOpen } from "../../shared/externalLinks";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
@@ -56,6 +56,7 @@ function guardFilePreviewNavigation(desktopApp: DesktopApp, contents: WebContent
     if (!details.isMainFrame || details.isSameDocument) return;
     desktopApp.filePreviewService.releaseAll();
     desktopApp.projectTreeService.releaseAll();
+    desktopApp.browserService.windowGone();
   });
 }
 
@@ -95,11 +96,43 @@ export async function openTerminal(): Promise<void> {
   throw new Error("Terminal could not be opened.");
 }
 
-/** The window an update question is asked on: the main one, or any other
- *  still open. */
-export function updatePromptWindow(desktopApp: DesktopApp): BrowserWindow | undefined {
+/** The app's own window, also one whose page crashed; never the task board. */
+export function openAppWindow(desktopApp: DesktopApp): BrowserWindow | undefined {
   if (desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed()) return desktopApp.mainWindow;
-  return BrowserWindow.getAllWindows().find((window) => !window.isDestroyed() && !isServerUpdateLoaderWindow(window));
+  return BrowserWindow.getAllWindows().find((window) =>
+    !window.isDestroyed() && window !== desktopApp.boardWindow && !isServerUpdateLoaderWindow(window));
+}
+
+/** The window an update question is asked on: the app's own, or the task board open alone. */
+export function updatePromptWindow(desktopApp: DesktopApp): BrowserWindow | undefined {
+  const board = desktopApp.boardWindow;
+  return openAppWindow(desktopApp) ?? (board && !board.isDestroyed() ? board : undefined);
+}
+
+/** A window's size where the screen has room for it, and its least size where
+ *  the smallest one has: at 150% a 1080p screen leaves 1280x672 above the
+ *  Windows taskbar, and a taller window would keep its composer under it. */
+export function sizeOnScreen(size: Record<"width" | "height" | "minWidth" | "minHeight", number>): typeof size {
+  const room = screen.getPrimaryDisplay().workAreaSize;
+  const rooms = screen.getAllDisplays().map((display) => display.workAreaSize);
+  return {
+    width: Math.min(size.width, room.width),
+    height: Math.min(size.height, room.height),
+    minWidth: Math.min(size.minWidth, ...rooms.map(({ width }) => width)),
+    minHeight: Math.min(size.minHeight, ...rooms.map(({ height }) => height))
+  };
+}
+
+/** Its least size again as screens come and go: a laptop taken off a large one. */
+export function followScreens(window: BrowserWindow, size: Parameters<typeof sizeOnScreen>[0]): void {
+  const fit = (): void => {
+    const { minWidth, minHeight } = sizeOnScreen(size);
+    window.setMinimumSize(minWidth, minHeight);
+  };
+  screen.on("display-added", fit).on("display-removed", fit).on("display-metrics-changed", fit);
+  window.once("closed", () => {
+    screen.off("display-added", fit).off("display-removed", fit).off("display-metrics-changed", fit);
+  });
 }
 
 /** Whether a frame shows the app's own page: the dev server's in a dev run,
@@ -174,13 +207,22 @@ async function showTerminalQuitQuestion(desktopApp: DesktopApp, commands: Array<
   }
 }
 
+/** Tells a window's page when it enters or leaves full screen. macOS hides
+ *  the traffic lights there: the page's title rows then drop the room they
+ *  keep for them (useWindowFullScreen). */
+export function tellFullScreen(window: BrowserWindow): void {
+  const send = (): void => {
+    if (!window.isDestroyed()) window.webContents.send("app:full-screen-changed", window.isFullScreen());
+  };
+  window.on("enter-full-screen", send);
+  window.on("leave-full-screen", send);
+}
+
 export function createWindow(desktopApp: DesktopApp): void {
+  const size = { width: 1080, height: 720, minWidth: 1080, minHeight: 720 };
   const windowTitle = process.env.ACCORDAGENTS_WINDOW_TITLE?.trim() || "AccordAgents";
   const window = new BrowserWindow({
-    width: 1080,
-    height: 720,
-    minWidth: 1080,
-    minHeight: 720,
+    ...sizeOnScreen(size),
     title: windowTitle,
     show: showOnCreate(),
     backgroundColor: desktopApp.windowBackgroundColor ?? "#f7f7f8",
@@ -202,27 +244,34 @@ export function createWindow(desktopApp: DesktopApp): void {
     }
   });
   showNewWindow(window);
+  followScreens(window, size);
   desktopApp.mainWindow = window;
   windowCrashWatch.watch(window);
   // A restart for an update waits for every window to close; these say which
   // window closed, which did not, and why a renderer could not answer.
   const windowId = window.id;
   void desktopApp.debugLogService.write("app-window.created", { windowId, windows: BrowserWindow.getAllWindows().length });
-  let fileEditsFlushedForClose = false;
+  let closeSave: "none" | "saving" | "saved" = "none";
   window.on("close", (event) => {
+    const quitting = desktopApp.quittingForUpdate || desktopApp.quitCleanupStarted;
     // Closing the window without quitting (Cmd+W): the panel saves its open
-    // file first. Never while quitting or restarting for an update: a prevented
-    // close then cancels the quit (2026-10-20), and both of those save through
-    // their own step.
+    // file first, and a second Cmd+W meanwhile waits for that save. Never
+    // while quitting or restarting for an update: a prevented close then
+    // cancels the quit (2026-10-20), and both of those save through their own step.
+    if (closeSave === "saving" && !quitting) {
+      event.preventDefault();
+      return;
+    }
     if (shouldFlushBeforeClose({
-      alreadyFlushed: fileEditsFlushedForClose,
+      alreadyFlushed: closeSave === "saved",
       quittingForUpdate: desktopApp.quittingForUpdate,
       quitCleanupStarted: desktopApp.quitCleanupStarted,
       isMainWindow: desktopApp.mainWindow === window
     })) {
       event.preventDefault();
-      fileEditsFlushedForClose = true;
+      closeSave = "saving";
       void flushRendererFileEdits(desktopApp).finally(() => {
+        closeSave = "saved";
         if (!window.isDestroyed()) window.close();
       });
       return;
@@ -238,15 +287,10 @@ export function createWindow(desktopApp: DesktopApp): void {
     desktopApp.debugLogService.writeNow("app-window.closed", { windowId, windows: BrowserWindow.getAllWindows().length });
     desktopApp.filePreviewService.releaseAll();
     desktopApp.projectTreeService.releaseAll();
+    desktopApp.browserService.windowGone();
   });
   guardFilePreviewNavigation(desktopApp, window.webContents);
-  // macOS hides the traffic lights in full screen: the title rows then drop
-  // the room they keep for them (app-shell.tsx).
-  const sendFullScreen = (): void => {
-    if (!window.isDestroyed()) window.webContents.send("app:full-screen-changed", window.isFullScreen());
-  };
-  window.on("enter-full-screen", sendFullScreen);
-  window.on("leave-full-screen", sendFullScreen);
+  tellFullScreen(window);
   window.on("unresponsive", () => {
     void desktopApp.debugLogService.write("app-window.unresponsive", { windowId });
   });
@@ -255,6 +299,11 @@ export function createWindow(desktopApp: DesktopApp): void {
   });
   window.webContents.on("will-prevent-unload", () => {
     desktopApp.debugLogService.writeNow("app-window.unload-prevented", { windowId });
+    // The close did not happen: the window is the main one again, its next
+    // close saves again, and its composers take typing again.
+    closeSave = "none";
+    if (!window.isDestroyed() && (!desktopApp.mainWindow || desktopApp.mainWindow.isDestroyed())) desktopApp.mainWindow = window;
+    desktopApp.fileEditFlusher.cancel();
     // The page keeps itself open as the quit closes the windows: the quit
     // does not happen. While its steps run nothing of the quit closes a
     // window, so a page kept then is another close's (Cmd+W), not the quit's.
@@ -268,10 +317,15 @@ export function createWindow(desktopApp: DesktopApp): void {
   window.webContents.on("render-process-gone", (_event, details) => {
     desktopApp.filePreviewService.releaseAll();
     desktopApp.projectTreeService.releaseAll();
+    desktopApp.browserService.windowGone();
     void desktopApp.debugLogService.write("app-window.renderer-gone", { windowId, reason: details.reason, exitCode: details.exitCode });
     if (desktopApp.mainWindow === window) {
       desktopApp.mainWindow = undefined;
     }
+  });
+  // Its page loaded again after a crash: the main window once more.
+  window.webContents.on("did-navigate", () => {
+    if (closeSave === "none" && (!desktopApp.mainWindow || desktopApp.mainWindow.isDestroyed())) desktopApp.mainWindow = window;
   });
   window.on("page-title-updated", (event) => {
     if (windowTitle !== "AccordAgents") {

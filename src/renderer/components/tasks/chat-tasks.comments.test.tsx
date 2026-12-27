@@ -33,7 +33,7 @@ test("the User comments under a task and answers a comment, sees whom one did no
   document.body.append(host);
   const root = createRoot(host);
   await domAct(async () => {
-    root.render(<TooltipProvider><TaskView task={record} board={board} update={async () => undefined} reload={() => { reloads += 1; }} /></TooltipProvider>);
+    root.render(<TooltipProvider><TaskView task={record} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => { reloads += 1; }} /></TooltipProvider>);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   const type = async (text: string): Promise<void> => {
@@ -99,7 +99,7 @@ test("a comment draft whose answer was lost is sent again as the same comment; a
   document.body.append(host);
   const root = createRoot(host);
   await domAct(async () => {
-    root.render(<TooltipProvider><TaskView task={record} board={board} update={async () => undefined} reload={noop} /></TooltipProvider>);
+    root.render(<TooltipProvider><TaskView task={record} board={board} update={async () => undefined} rewrite={async () => undefined} reload={noop} /></TooltipProvider>);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   const type = async (text: string): Promise<void> => {

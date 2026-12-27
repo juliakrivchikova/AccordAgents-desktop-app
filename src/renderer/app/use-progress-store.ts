@@ -1,5 +1,6 @@
 import { useMemo, useRef, useSyncExternalStore } from "react";
 
+import { compactingInTurn } from "../../shared/chatRosterStatus";
 import type { MemberRestartInProgress } from "../../shared/memberRestart";
 import type { AgentRunProgress, ReviewProgress } from "../../shared/types";
 import {
@@ -8,32 +9,36 @@ import {
   type ChatThinkingRow
 } from "../components/chat/chat-conversation-progress";
 import {
-  getLogVersion,
   getMessageLiveProgress,
   getNonMessageItemsForRuns,
   getNonMessageVersion,
-  getProgressForRuns,
-  getProgressLog,
   getRestartingMembers,
-  subscribeLog,
   subscribeMessageProgress,
   subscribeNonMessageRunProgress,
   subscribeRestartingMembers
 } from "./progress-store";
 
-const NO_PROGRESS: ReviewProgress[] = [];
 const NO_THINKING_ROWS: ChatThinkingRow[] = [];
 const EMPTY_LIVE_MAP: ReadonlyMap<string, AgentRunProgress> = new Map();
 const NOOP_UNSUBSCRIBE = (): void => undefined;
 
+/** A reply's live steps while it is asked for (its reply is running). They
+ *  stay until its saved copy comes: the end of its run reaches the store a
+ *  moment before the reply is saved done, and meanwhile it was drawn as a
+ *  bare "Working for", everything under it jumping up and back (the User,
+ *  2026-12-19). */
 export function useMessageLiveProgress(messageId: string | undefined): AgentRunProgress | undefined {
   const subscribe = useMemo(
     () => (messageId ? (listener: () => void) => subscribeMessageProgress(messageId, listener) : () => NOOP_UNSUBSCRIBE),
     [messageId]
   );
-  return useSyncExternalStore(subscribe, () => (messageId ? getMessageLiveProgress(messageId) : undefined));
+  const live = useSyncExternalStore(subscribe, () => (messageId ? getMessageLiveProgress(messageId) : undefined));
+  const held = useRef<{ id?: string; live?: AgentRunProgress }>({});
+  if (live !== undefined || held.current.id !== messageId) held.current = { id: messageId, live };
+  return held.current.live;
 }
 
+/** useMessageLiveProgress for several replies, each held the same way. */
 export function useMessagesLiveProgress(messageIds: readonly string[]): ReadonlyMap<string, AgentRunProgress> {
   const key = messageIds.join("\0");
   const idsRef = useRef(messageIds);
@@ -57,7 +62,7 @@ export function useMessagesLiveProgress(messageIds: readonly string[]): Readonly
     let count = 0;
     let same = true;
     for (const id of ids) {
-      const live = getMessageLiveProgress(id);
+      const live = getMessageLiveProgress(id) ?? prev.get(id);
       if (live !== undefined) count += 1;
       if (prev.get(id) !== live) same = false;
     }
@@ -68,12 +73,26 @@ export function useMessagesLiveProgress(messageIds: readonly string[]): Readonly
     }
     const next = new Map<string, AgentRunProgress>();
     for (const id of ids) {
-      const live = getMessageLiveProgress(id);
+      const live = getMessageLiveProgress(id) ?? prev.get(id);
       if (live !== undefined) next.set(id, live);
     }
     snapshotRef.current = next;
     return next;
   });
+}
+
+/** The members whose running reply says they compact their context now
+ *  (compactingInTurn), among the replies `messageIds`: a new set only when
+ *  that changes, not with every frame a reply streams. */
+export function useMembersCompactingInTurn(messageIds: readonly string[]): ReadonlySet<string> {
+  const key = messageIds.join("\0");
+  const subscribe = useMemo(() => (listener: () => void) => {
+    const unsubs = key ? key.split("\0").map((id) => subscribeMessageProgress(id, listener)) : [];
+    return () => { for (const unsub of unsubs) unsub(); };
+  }, [key]);
+  const compacting = useSyncExternalStore(subscribe, () => (key ? key.split("\0") : []).map(getMessageLiveProgress)
+    .flatMap((live) => live?.participantId && compactingInTurn(live.activityEvents) ? [live.participantId] : []).sort().join("\0"));
+  return useMemo(() => new Set(compacting ? compacting.split("\0") : []), [compacting]);
 }
 
 function sameThinkingRows(left: readonly ChatThinkingRow[], right: readonly ChatThinkingRow[]): boolean {
@@ -158,27 +177,4 @@ export function useLatestComposerProgress(
 
 export function useRestartingMembers(): ReadonlyMap<string, MemberRestartInProgress> {
   return useSyncExternalStore(subscribeRestartingMembers, getRestartingMembers);
-}
-
-export function useRunProgressLog(relevantRunIds: ReadonlySet<string> | undefined): ReviewProgress[] {
-  const runKey = relevantRunIds ? [...relevantRunIds].sort().join("\0") : "*";
-  const runIdsRef = useRef(relevantRunIds);
-  runIdsRef.current = relevantRunIds;
-  const cacheRef = useRef<{ version: number; runKey: string; items: ReviewProgress[] }>({
-    version: -1,
-    runKey: "",
-    items: NO_PROGRESS
-  });
-  return useSyncExternalStore(subscribeLog, () => {
-    const version = getLogVersion();
-    const cache = cacheRef.current;
-    if (cache.version === version && cache.runKey === runKey) return cache.items;
-    const ids = runIdsRef.current;
-    const log = getProgressLog();
-    const items = ids === undefined
-      ? (log.length === 0 ? NO_PROGRESS : [...log])
-      : getProgressForRuns(ids);
-    cacheRef.current = { version, runKey, items };
-    return items;
-  });
 }

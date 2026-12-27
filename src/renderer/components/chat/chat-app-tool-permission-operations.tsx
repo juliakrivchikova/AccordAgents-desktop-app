@@ -1,4 +1,5 @@
 import type { ChatParticipantRequestApprovalRequest, ChatPermissionChangeRequest, ChatToolPermissionRequest } from "../../../shared/types";
+import { browserPermissionPage } from "../../../shared/toolPermissionScope";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { chatPermissionGrantDescription, chatPermissionGrantLabel } from "./chat-conversation-data";
 import { useSessionsViewText } from "./chat-sessions-links";
@@ -57,6 +58,17 @@ export function ChatAppToolPermissionOperation({ request }: { request: ChatPermi
 }
 
 export function ChatAppToolPermissionPromptOperation({ request }: { request: ChatToolPermissionRequest }): JSX.Element {
+  const page = browserPermissionPage(request.toolName, request.toolInput);
+  if (page) {
+    return (
+      <div className="chat-app-tool-roster-list">
+        <div className="chat-app-tool-roster-item">
+          <strong>Page</strong>
+          <span className="wrap-anywhere"><code>{page}</code></span>
+        </div>
+      </div>
+    );
+  }
   const inputPreview = JSON.stringify(request.toolInput ?? {}, null, 2);
   return (
     <div className="chat-app-tool-roster-list">

@@ -8,6 +8,7 @@ import { StorageService } from "../main/services/storage";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { HubOps } from "./hubOps";
 import { HubMemory } from "./hubMemory";
+import { HubCrossChat } from "./hubCrossChat";
 import { HubTasks } from "./hubTasks";
 import { HubSemantic } from "./semantic/hubSemantic";
 import { HubAlerts, type HubAlertsOptions } from "./hubAlerts";
@@ -16,8 +17,17 @@ import { HubRetention, hubRetentionConfig } from "./hubRetention";
 import { HubChangeFeed, HubPhoneApi } from "./hubPhone";
 import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turnHomes } from "./hubPhoneState";
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
+import { isMainSessionChat } from "../shared/mainSession";
+import { isReplyNews } from "../shared/nothingNew";
 import { HubServer } from "./hubServer";
+import type { MachineKeyNotice } from "./hubServer/machineDiskKeys";
+import type { ChatAppToolApproval } from "../shared/types";
+import { machineStartNotice } from "../shared/machineStartTexts";
+import { taskBlockOf } from "../shared/taskCards";
+import { readCloudInstanceId } from "./hubInstance";
+import { MACHINE_SETTINGS_PIN_REASON } from "./hubServer/requestChecks";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
+import { readAllowedAddresses } from "./hubServer/allowedAddresses";
 
 declare const __HUB_VERSION__: string | undefined;
 const HUB_VERSION = typeof __HUB_VERSION__ === "string" ? __HUB_VERSION__ : "dev";
@@ -32,6 +42,8 @@ interface HubArgs {
   cert?: string;
   key?: string;
   acmeWebroot?: string;
+  /** The file with the only addresses the server answers (setup writes it). */
+  allowedAddresses?: string;
   /** Local runs only: serve the whole API over plain HTTP. */
   insecureHttp?: boolean;
 }
@@ -53,6 +65,7 @@ function parseArgs(argv: string[]): HubArgs {
     else if (arg === "--cert") args.cert = next();
     else if (arg === "--key") args.key = next();
     else if (arg === "--acme-webroot") args.acmeWebroot = next();
+    else if (arg === "--allowed-addresses") args.allowedAddresses = next();
     else if (arg === "--insecure-http") args.insecureHttp = true;
     else throw new Error(`Unknown argument ${arg}.`);
   }
@@ -92,6 +105,13 @@ export function hubId(dir = userDataPath()): string {
   return id;
 }
 
+/** What a phone's notification says about a machine's disk key (agreement on
+ *  disk encryption, 12; the words are settled with the mockups v16). */
+function machineKeyNotice(notice: MachineKeyNotice): Parameters<ReturnType<StorageService["hub"]>["addNotice"]>[0] {
+  const words = machineStartNotice(notice.machineName, notice.addressChanged === true, "phone");
+  return { conversationId: "", kind: "machine", title: words.title, body: words.body, createdAt: new Date().toISOString() };
+}
+
 /**
  * The hub's parts and how they hear of each other: the chats as the server
  * owns them (operations, the feed, turns, cards), and what the phone is shown
@@ -107,16 +127,17 @@ export function composeHub(options: {
   hubKey?: HubKey;
   log: (event: string, payload: Record<string, unknown>) => void;
   acmeWebroot?: string;
+  /** The only addresses answered; none given: any address. */
+  allowedAddresses?: readonly string[];
   /** Local QA and tests: where the EC2 API is reached instead of AWS. */
   ec2Endpoint?: string;
   /** Tests: the push service and AWS are stand-ins. */
   fetchImpl?: typeof fetch;
   pushDebounceMs?: number;
-  /** The server inside the app: Twilio can never reach it (alerts are
-   *  confirmed by answering the call). */
+  /** The server inside the app: alerts go out only while it runs. */
   embedded?: boolean;
   /** Tests: Telegram and Twilio stand-ins, and quicker alert timing. */
-  alerts?: Partial<Pick<HubAlertsOptions, "telegramBaseUrl" | "twilioBaseUrl" | "callPollMs" | "callRetryMs" | "minuteMs" | "telegramRetryMs" | "telegramWaitSeconds" | "publicUrlOverride" | "now">>;
+  alerts?: Partial<Pick<HubAlertsOptions, "telegramBaseUrl" | "twilioBaseUrl" | "callPollMs" | "callRetryMs" | "callLostMs" | "minuteMs" | "telegramRetryMs" | "telegramWaitSeconds" | "now">>;
 }) {
   const { storage, log } = options;
   // Which chats' copies changed, for the phones reading them here.
@@ -154,19 +175,27 @@ export function composeHub(options: {
     const home = participants.find((participant) => participant?.id === participantId)?.homeMachineId;
     return typeof home === "string" && home ? home : undefined;
   };
+  /** The app_tasks_block call whose cards rang the phone last. */
+  let rungBatch: string | undefined;
   ops.onApplied(({ entry, conversation, previous }) => {
     const effect = entry.effect;
-    // A document changed: no chat did (its note is a message of its own).
-    if (effect.kind.startsWith("artifact.")) return;
+    // A document changed: no chat did (its note is a message of its own). A
+    // rationale has no note: a phone showing the document learns of it here.
+    if (effect.kind.startsWith("artifact.") && effect.kind !== "artifact.rationale") return;
     feed.note(entry.conversationId);
     // A card raised for the User rings the phone once: raised again while
     // it waits (what it shows changed), it keeps the moment it was raised.
     // One its member's device decided itself (an addition its policy
     // allowed, shown waiting to be made) asks nothing and rings nobody; nor
-    // does one the phone does not show (mentions of an older message).
+    // does one the phone does not show (mentions of an older message). Cards
+    // that block a task and were raised together ring once, and the app's own
+    // after a failure not at all: the failed reply said it.
     const asked = (effect.kind === "card.raise" ? (effect.card.card as { approval?: { status?: unknown } }).approval?.status : undefined) ?? "pending";
     if (effect.kind === "card.raise" && conversation && effect.card.state === "pending" && effect.card.raisedAt === entry.acceptedAt && asked === "pending" &&
         effect.card.cardKind !== "mention") {
+      const block = taskBlockOf((effect.card.card as { approval?: ChatAppToolApproval }).approval);
+      if (block?.failure || (block && block.batchId === rungBatch)) return;
+      if (block) rungBatch = block.batchId;
       void notify(cardNotice(conversation, effect.card)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
       return;
     }
@@ -205,8 +234,8 @@ export function composeHub(options: {
       // changes to what the server already holds, so it must not be dropped.
       const midTurnPost = message.metadata?.appMessageSource === APP_CHAT_SEND_MESSAGE_TOOL;
       if (runId && !midTurnPost) progress.settle(runId);
-      // A member's line that is not the User's to see rings nobody.
-      if (message.metadata?.hiddenFromTimeline !== true) {
+      // A member's line that is not the User's to see, or no news to her, rings nobody.
+      if (message.metadata?.hiddenFromTimeline !== true && isReplyNews(message, isMainSessionChat(conversation.metadata))) {
         void notify(replyNotice(conversation, message)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
       }
     }
@@ -244,11 +273,11 @@ export function composeHub(options: {
   // written into the chat of each member it concerns, with the turn that
   // wakes it there (HubOps.writeServerNotice).
   tasks.useNotices(ops);
-  // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts). Local QA
-  // gives the address a tunnel reaches this server at.
-  const publicUrlOverride = options.alerts && "publicUrlOverride" in options.alerts
-    ? options.alerts.publicUrlOverride || undefined
-    : process.env.ACCORDAGENTS_HUB_PUBLIC_URL?.trim() || undefined;
+  // The cards that block tasks are the server's own (shared/taskCards.ts).
+  tasks.useCards(ops);
+  // Messages between chats, and chats a main session starts (shared/crossChat.ts).
+  const crossChat = new HubCrossChat(storage, ops, log);
+  // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts).
   // Local QA only: Telegram and Twilio stand-ins on this computer.
   const qaTelegram = process.env.ACCORDAGENTS_ALERTS_TELEGRAM_URL?.trim();
   const qaTwilio = process.env.ACCORDAGENTS_ALERTS_TWILIO_URL?.trim();
@@ -258,21 +287,28 @@ export function composeHub(options: {
     ...(qaTelegram && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(qaTelegram) ? { telegramBaseUrl: qaTelegram } : {}),
     ...(qaTwilio && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(qaTwilio) ? { twilioBaseUrl: qaTwilio } : {}),
     ...(options.embedded ? { embedded: true } : {}),
-    ...options.alerts,
-    publicUrlOverride
+    ...options.alerts
   });
   const server = new HubServer({
     hubId: options.hubId, version: options.version, storage, search, vapidPublicKey: options.keys.publicKey,
     ...(options.hubKey ? { hubKey: options.hubKey } : {}),
     ...(options.acmeWebroot ? { acmeWebroot: options.acmeWebroot } : {}), debugLog: log,
+    ...(options.allowedAddresses ? { allowedAddresses: options.allowedAddresses } : {}),
     phone: phoneApi,
     onCatalogChanged: () => phoneApi.catalogChanged(),
     onProgress: (frames) => { for (const frame of frames) progress.noteFrame(frame); },
     ops,
     memory,
     tasks,
-    alerts
+    crossChat,
+    alerts,
+    // A machine's start waits for the owner: her phones that see the whole
+    // account are rung (none of one chat).
+    onMachineKeyNotice: (notice) => {
+      void notify(machineKeyNotice(notice)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
+    }
   });
+  crossChat.useConnected(() => server.connectedDevices());
   waker.start();
   void semantic.start().catch((error: unknown) => log("hub.semantic.start-error", { message: error instanceof Error ? error.message : String(error) }));
   void alerts.start().catch((error: unknown) => log("hub.alerts.start-error", { message: error instanceof Error ? error.message : String(error) }));
@@ -324,13 +360,22 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
   // The service, not a one-off setup command, compacts its database.
   await storage.keepFileCompact();
   const keys = loadOrCreateVapidKeys(path.join(userDataPath(), "vapid.json"));
+  const allowedAddresses = readAllowedAddresses(args.allowedAddresses, log);
+  if (allowedAddresses) log("hub.allowed-addresses", { count: allowedAddresses.length });
   const hub = composeHub({
     storage, hubId: hubId(), version: HUB_VERSION, keys, hubKey: startupHubKey(log), log, acmeWebroot: args.acmeWebroot,
+    ...(allowedAddresses ? { allowedAddresses } : {}),
     // QA only: a stand-in for AWS on this computer. A signed start request
     // never goes to any other address than AWS's own.
     ec2Endpoint: loopbackEndpoint(process.env.ACCORDAGENTS_HUB_EC2_ENDPOINT)
   });
   const { server } = hub;
+  // Before it answers anyone: a server on another instance than last time
+  // was restored from a snapshot, and releases no disk key until its owner's
+  // computer checks the roster with it.
+  // A slow metadata service is asked again: a server that cannot tell its
+  // instance waits for the roster as a restored one does.
+  await server.noteInstance(await readCloudInstanceId(fetch, 3));
   const https = Boolean(args.cert && args.key && existsSync(args.cert) && existsSync(args.key));
   if (https) {
     await server.listenHttps(args.httpsPort, { cert: args.cert!, key: args.key! }, args.host);
@@ -353,6 +398,7 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
     renewPins: async () => {
       // Each on its own: a failure of one never skips the other's pins.
       await renewSessionPins(storage).catch((error: unknown) => log("hub.session-pins.error", { message: error instanceof Error ? error.message : String(error) }));
+      await renewMachineSettingsPins(storage).catch((error: unknown) => log("hub.machine-settings-pins.error", { message: error instanceof Error ? error.message : String(error) }));
       await renewPicturePins(storage);
     }
   });
@@ -423,6 +469,12 @@ async function renewPicturePins(storage: StorageService): Promise<void> {
  *  it was put up with a day's pin only. */
 async function renewSessionPins(storage: StorageService): Promise<void> {
   await storage.deviceEventBlobs().pinOnly(await storage.hub().namedSessionHandoffHashes(), "session");
+}
+
+/** The parts of the User's agent setup a machine's settings name are kept
+ *  while that machine is in the roster, looked up before every sweep. */
+async function renewMachineSettingsPins(storage: StorageService): Promise<void> {
+  await storage.deviceEventBlobs().pinOnly(await storage.hub().namedMachineSettingsHashes(), MACHINE_SETTINGS_PIN_REASON);
 }
 
 function loopbackEndpoint(value: string | undefined): string | undefined {

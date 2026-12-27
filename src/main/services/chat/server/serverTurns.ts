@@ -1,6 +1,7 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP, REQUEST_WITHDRAWN } from "../requests/requestAnswers";
-import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
+import { hubTurnOfRun, hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
+import { isRequestTo } from "../../../../shared/waitingMessages";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import type { AgentToolSurface } from "../../../../shared/agentToolSurface";
@@ -27,6 +28,10 @@ import type { ChatDependencies } from "../dependencies";
 /** How long the end of a turn run here waits for the save that writes its
  *  member's last bubble before it is sent anyway. */
 const DEFERRED_SERVER_FINISH_MS = 10_000;
+
+/** How long a turn asked of a member here waits for the ones asked before it
+ *  to take their place in the member's queue. */
+const EARLIER_TURNS_PLACED_MS = 5_000;
 
 /** Members' turns the server asks for, and their ends told to it. */
 export class ServerTurns {
@@ -59,11 +64,14 @@ export class ServerTurns {
   readonly serverTurnStates = new Map<string, HubTurn>();
   /** Turns the feed asked this device to run, while they are being started. */
   private readonly pendingServerTurns = new Map<string, AbortController>();
+  /** By member: when every turn asked of it here so far has its place in its
+   *  queue, needs none, or was waited for EARLIER_TURNS_PLACED_MS. */
+  private readonly turnsPlaced = new Map<string, Promise<void>>();
 
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "compaction" | "host" | "memberMoves" | "memberRestart" | "members" | "participantBatch"
+      | "activeRuns" | "appQuit" | "compaction" | "crossChat" | "host" | "memberMoves" | "memberRestart" | "members" | "participantBatch" | "queueEdits"
       | "runCancel" | "selfCompaction" | "selfCompactionResumes" | "serverChat" | "serverLink" | "store" | "titles" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings" | "storage">
@@ -97,6 +105,13 @@ export class ServerTurns {
     return undefined;
   }
 
+  /** How a run's turn was stopped where its member runs, or before that
+   *  device took it: with its member, or its message alone (its ×). */
+  stoppedElsewhere(localRunId: string): "member" | "message" | undefined {
+    const turn = this.serverTurnStates.get(hubTurnOfRun(localRunId));
+    return turn?.outcome === "stopped" ? (turn.memberStop ? "member" : "message") : undefined;
+  }
+
   /** The server's turn of a run of this device, once it is asked for there. */
   serverRunIdOfLocalRun(localRunId: string): string | undefined {
     return this.serverRunOfLocal.get(localRunId)?.runId;
@@ -114,6 +129,14 @@ export class ServerTurns {
         if (local && this.remoteRuns.delete(local)) this.forgetServerMapping(local);
       }
     }
+  }
+
+  /** This device's run of a server's turn. A request that waits here for its
+   *  member's turn has no turn on the server yet (it is opened as its place
+   *  comes): other devices name it by the run its item says (waitsAsRunId). */
+  private localRun(serverRunId: string): string {
+    const waiting = serverRunId.slice("turn-".length);
+    return this.localRunOfServer.get(serverRunId) ?? (this.chat.activeRuns.messageWaits(waiting) ? waiting : serverRunId);
   }
 
   private rememberServerTurn(turn: HubTurn): void {
@@ -148,7 +171,17 @@ export class ServerTurns {
     }
     if (turn.state === "claimed" && turn.sendNowRequestedAt && !turn.stopRequestedAt && turn.executorDeviceId === me) {
       const waiting = turn.sendNowWaitingRunId;
-      void this.chat.runCancel.sendNow(this.localRunOfServer.get(turn.runId) ?? turn.runId, waiting ? this.localRunOfServer.get(waiting) ?? waiting : undefined);
+      void this.chat.runCancel.sendNow(this.localRun(turn.runId), waiting ? this.localRun(waiting) : undefined);
+      return;
+    }
+    // Send now, asked on another device, of a request that waits here for a member elsewhere (RunCancel.askedOfItsDevice).
+    if (turn.state === "claimed" && turn.sendNowRequestedAt && turn.sendNowWaitingRunId && !turn.stopRequestedAt) {
+      const waiting = this.localRun(turn.sendNowWaitingRunId);
+      if (this.chat.turnQueue.waitsForPlace(waiting)) void this.chat.runCancel.sendNow(turn.runId, waiting);
+      return;
+    }
+    if (turn.state === "claimed" && turn.editRequest && !turn.stopRequestedAt && turn.executorDeviceId === me) {
+      void this.chat.queueEdits.editFromServer(turn).catch(() => undefined);
       return;
     }
     if (turn.state === "claimed" && turn.withdrawRequestedAt && !turn.stopRequestedAt && turn.executorDeviceId === me) {
@@ -172,6 +205,12 @@ export class ServerTurns {
       return;
     }
     if (turn.state === "stopped" && !turn.executorDeviceId) {
+      // A request taken back on another device while it waits here (localRun).
+      const waiting = this.localRun(turn.runId);
+      if (waiting !== turn.runId && this.chat.activeRuns.messageWaits(waiting)) {
+        this.chat.runCancel.cancelRun(waiting, turn.memberStop ? MEMBER_STOP : undefined);
+        return;
+      }
       this.chat.selfCompactionResumes.noteMemberStopped(turn.conversationId, turn.participantId, Date.parse(turn.finishedAt ?? ""));
       // Stopped before anyone took it: a start waiting here never begins, and
       // the member's own device says so in the chat, once.
@@ -211,6 +250,8 @@ export class ServerTurns {
     const participant = chatParticipants(conversation).find((item) => item.id === turn.participantId);
     const message = conversation.messages.find((item) => item.id === turn.messageId);
     if (!participant || !message || !this.chat.host.runsHere(participant)) return;
+    // Never asked of this device: a request taken back while it waited on the device that asked, which says so itself.
+    if (!turn.request && isRequestTo(message, participant.id)) return;
     if (turnShown(conversation, message, participant, turn.runId)) return;
     await this.noteTurnStoppedBeforeStart(conversation, message, participant);
   }
@@ -232,17 +273,39 @@ export class ServerTurns {
     // turn starts (startServerTurnNow).
     const releaseMemberClaim = this.chat.members.claimMemberWork(turn.conversationId, [turn.participantId]);
     let started = false;
+    // The server's order is the order they were sent: a later one never takes its place first.
+    const member = `${turn.conversationId}:${turn.participantId}`;
+    const earlier = this.turnsPlaced.get(member) ?? Promise.resolve();
+    let placed!: () => void;
+    const own = new Promise<void>((resolve) => { placed = resolve; });
+    const last = earlier.then(() => Promise.race([own, new Promise<void>((resolve) => { setTimeout(resolve, EARLIER_TURNS_PLACED_MS).unref?.(); })]));
+    this.turnsPlaced.set(member, last);
+    void last.then(() => { if (this.turnsPlaced.get(member) === last) this.turnsPlaced.delete(member); });
     try {
-      started = await this.startServerTurnNow(turn, controller);
+      started = await this.startServerTurnNow(turn, controller, { earlier, placed });
     } finally {
+      placed();
       releaseMemberClaim();
       if (!started) release();
     }
   }
 
+  /** Whether a run the server asked for is an operation on the member (a
+   *  compaction, a restart, a move): the message it stands on is not its to give. */
+  isOperationRun(runId: string): boolean {
+    const kind = this.serverTurnStates.get(runId)?.request?.kind;
+    return kind !== undefined && kind !== "turn";
+  }
+
+  /** Until every turn asked of the member here so far has its place in its
+   *  queue: what piled up while this device was off is there together. */
+  turnsOfMemberPlaced(conversationId: string, participantId: string): Promise<void> | undefined {
+    return this.turnsPlaced.get(`${conversationId}:${participantId}`);
+  }
+
   /** startServerTurn once the turn is reserved here; false when it was not
    *  started (not this device's, or this device takes nothing now). */
-  private async startServerTurnNow(turn: HubTurn, controller: AbortController): Promise<boolean> {
+  private async startServerTurnNow(turn: HubTurn, controller: AbortController, order: { earlier: Promise<void>; placed: () => void }): Promise<boolean> {
     const runId = turn.runId;
     let conversation = await this.deps.storage.getConversation(turn.conversationId);
     // A chat (or the message it answers) this device has not read yet (it is
@@ -262,7 +325,7 @@ export class ServerTurns {
     if (moving && this.chat.host.machineRuntime) return false;
     if (moving) {
       await abortableWait(moving, controller.signal);
-      return this.startServerTurnNow(turn, controller);
+      return this.startServerTurnNow(turn, controller, order);
     }
     if (isMemberSessionExportTurnRequest(turn.request) && !this.chat.host.machineRuntime) return false;
     const message = conversation.messages.find((item) => item.id === turn.messageId);
@@ -276,6 +339,10 @@ export class ServerTurns {
     if (!prepared || controller.signal.aborted) return false;
     const warnings: string[] = [];
     const chat = await this.chat.store.requireChat(turn.conversationId);
+    // A Stop acts on what runs now; every other operation keeps the server's
+    // order too: a compaction never overtakes the work asked before it.
+    if (isMemberRestartTurnRequest(turn.request) && turn.request?.stop) order.placed();
+    else await order.earlier;
     try {
       if (isMemberRestartTurnRequest(turn.request)) {
         // Before the provider check: closing a process needs no provider, and
@@ -319,6 +386,7 @@ export class ServerTurns {
         const heldEarly = heldOwn
           ?? (request.kind === "compaction" && typeof request.requestedByParticipantId === "string"
             ? this.chat.turnQueue.reserveParticipantTurn(chat.id, participant.id, "exclusive", { operation: true }) : undefined);
+        if (heldEarly) order.placed();
         // A member's own compaction not taken here this time only because
         // the server could not be reached keeps its place for when it is
         // offered again: the turn it goes on in waits behind it. Stopped
@@ -412,6 +480,7 @@ export class ServerTurns {
         : message;
       await this.chat.participantBatch.runParticipantBatch(chat, [participant], trigger, runId, controller.signal, this.deps.onReviewProgress, warnings, {
         targetRunIds: new Map([[participant.id, runId]]),
+        onTurnPlaced: order.placed,
         ...(turn.pendingMessageId ? { pendingMessageIds: new Map([[participant.id, turn.pendingMessageId]]) } : {}),
         ...(combinedTriggers.length > 0 ? { combinedTriggers } : {})
       });
@@ -457,7 +526,12 @@ export class ServerTurns {
         void this.deps.debugLogs.write("chat.server-turn.orphan-error", { runId: turn.runId, message: error instanceof Error ? error.message : String(error) });
       });
     }
-    for (const turn of requested) await this.startServerTurn(turn).catch(() => undefined);
+    // All of them, in the server's order: none waits for another member's
+    // turn to end, and one member's posts go out together (turnsOfMemberPlaced).
+    await Promise.all(requested.map((turn) => this.startServerTurn(turn).catch(() => undefined)));
+    void this.chat.crossChat.resumeQueued().catch((error) => {
+      void this.deps.debugLogs.write("chat.new-chat.resume-error", { message: error instanceof Error ? error.message : String(error) });
+    });
   }
 
   /** Takes a turn the server asked of a member here, for a run that has no

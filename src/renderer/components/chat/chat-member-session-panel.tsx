@@ -1,22 +1,25 @@
-import { memo, useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import { useMessagesLiveProgress } from "../../app/progress-store";
-import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, XIcon } from "@phosphor-icons/react";
-import { HoverCard } from "radix-ui";
+import { XIcon } from "@phosphor-icons/react";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
-import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, type SessionsWorkStatus } from "../../../shared/mainSessionView";
-import type { AppSettings, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
-import { MarkdownText } from "../content/markdown-text";
+import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, type SessionsWorkStatus } from "../../../shared/mainSessionView";
+import type { AppSettings, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
-import { IconButton } from "../primitives";
+import { IconButton, PanelBackButton } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
-import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
-import { sessionsMentionText } from "../../../shared/sessionsViewText";
+import { ChatMemberRequestCard, memberRequestOf } from "./chat-member-session-request";
+import { useSessionsViewText } from "./chat-sessions-links";
 import { ChatMessageItem } from "./chat-message-item";
+import { FilePanelOriginContext } from "../files/file-panel-context";
+import { memberSessionEntries, type MemberSessionEntry } from "../../../shared/memberSessionCards";
 import type { ChatWaitingLine } from "./chat-waiting-message";
-import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
+import type { ChatQueuedRow } from "./chat-queue";
+import { MessageChatContext } from "./listed-chats-context";
+import { ChatVirtualPanelList, type ChatVirtualPanelAnchor, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
 import { draftKey, isEmptyDraftText, memberDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
@@ -42,36 +45,33 @@ export interface ChatSessionMember {
  *  than running, in words, are in the card hovering the title shows, as a
  *  members panel row's card (the User, 2026-11-27). */
 const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: string }): JSX.Element => (
-  <HoverCard.Root openDelay={500} closeDelay={60}>
-    <HoverCard.Trigger asChild>
+  <HoverCard openDelay={500} closeDelay={60}>
+    <HoverCardTrigger asChild>
       {/* Focusable, so the keyboard opens its card too. */}
       <h2 className="chat-member-session-title" data-testid="chat-member-session-title" tabIndex={0}>
         {props.title}
         {props.detail && <span className="sr-only">, {props.detail}</span>}
       </h2>
-    </HoverCard.Trigger>
-    <HoverCard.Portal>
-      <HoverCard.Content side="bottom" align="start" sideOffset={8} collisionPadding={8} className="chat-agent-card" data-testid="chat-member-session-card">
-        <span className="chat-agent-card-title">{props.title}</span>
-        {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
-        {props.status !== "idle" && props.status !== "running" && (
-          <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
-        )}
-      </HoverCard.Content>
-    </HoverCard.Portal>
-  </HoverCard.Root>
+    </HoverCardTrigger>
+    <HoverCardContent side="bottom" align="start" sideOffset={8} collisionPadding={8} className="chat-agent-card" data-testid="chat-member-session-card">
+      <span className="chat-agent-card-title">{props.title}</span>
+      {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
+      {props.status !== "idle" && props.status !== "running" && (
+        <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
+      )}
+    </HoverCardContent>
+  </HoverCard>
 );
 
 const NO_MENTIONS: ChatParticipant[] = [];
+const NO_CARDS: readonly ChatAppToolApproval[] = [];
 const emptyRoleLabel = (): string => "";
 
-type MemberSessionRow =
-  | { kind: "load-older"; id: string }
-  | { kind: "message"; id: string; message: ChatMessage };
+type MemberSessionRow = { kind: "load-older"; id: string } | MemberSessionEntry;
 
 /**
- * One member's whole session in the sessions view's right panel: its task
- * folded to one line, its replies, its questions and the main session's
+ * One member's whole session in the sessions view's right panel: what it was
+ * asked, its replies, its questions and the main session's
  * answers, the User's messages to it, and a composer that writes to it only.
  * A member no longer in the chat is read-only: no composer, so no Stop. Opened
  * from a task or a mention, it shows the message that was about.
@@ -84,6 +84,8 @@ export function ChatMemberSessionPanel(props: {
   detail: string;
   readOnly: boolean;
   focus?: { messageId: string; nonce: number };
+  /** Where it was read when another panel took its place and Back returned to it. */
+  restoreAnchor?: ChatVirtualPanelAnchor;
   mainSessionId: string;
   status: SessionsWorkStatus;
   /** Said in place of its state's name, and under its composer: whom its
@@ -92,6 +94,12 @@ export function ChatMemberSessionPanel(props: {
   statusLabel?: string;
   runIds: readonly string[];
   messages: readonly ChatMessage[];
+  /** Its answered cards no reply here holds, drawn by `renderCard` where
+   *  they were asked (shared/memberSessionCards.ts). */
+  cards?: readonly ChatAppToolApproval[];
+  renderCard?: (approval: ChatAppToolApproval) => ReactNode;
+  /** Its cards waiting for the User, pinned above its composer. */
+  dock?: ReactNode;
   messageProps: (message: ChatMessage) => ChatMessageItemProps;
   appSettings: AppSettings;
   /** Its … actions menu in the header (Restart, Fork to new chat, Remove
@@ -113,11 +121,14 @@ export function ChatMemberSessionPanel(props: {
   /** The User's messages to it that it has not taken yet, by message id
    *  (chatWaitingLines: its own session names nobody). */
   waiting?: ReadonlyMap<string, readonly ChatWaitingLine[]>;
+  /** What it has not taken yet of her messages (queuedRowsOf). */
+  queued?: ReadonlyMap<string, ChatQueuedRow>;
   sendNow?: ChatComposerSendNow;
-  onBack: () => void;
+  onBack?: () => void;
   onClose: () => void;
 }): JSX.Element {
   const { member } = props;
+  const origin = useMemo(() => ({ memberId: member.id }), [member.id]);
   // Its unsent draft, kept across chat switches and app restarts.
   const composerKey = memberDraftKey(props.conversationId, member.id);
   const [draft, setDraft] = useStoredDraft<string>(draftKey("text", composerKey), "", isEmptyDraftText);
@@ -163,16 +174,15 @@ export function ChatMemberSessionPanel(props: {
     if (props.hasOlderMessages) {
       list.push({ kind: "load-older", id: LOAD_OLDER_ROW_ID });
     }
-    for (const message of props.messages) {
-      list.push({ kind: "message", id: message.id, message });
-    }
+    list.push(...memberSessionEntries(props.messages, props.cards ?? NO_CARDS));
     return list;
-  }, [props.hasOlderMessages, props.messages]);
+  }, [props.cards, props.hasOlderMessages, props.messages]);
 
-  const estimateRowSize = useCallback((row: MemberSessionRow): number => {
+  const estimateRowSize = (row: MemberSessionRow): number => {
     if (row.kind === "load-older") return 44;
-    return taskFor(row.message, member.id) ? 48 : 160;
-  }, [member.id]);
+    if (row.kind === "card") return 56;
+    return 160;
+  };
 
   const renderRow = (row: MemberSessionRow): JSX.Element => {
     if (row.kind === "load-older") {
@@ -184,12 +194,22 @@ export function ChatMemberSessionPanel(props: {
         />
       );
     }
-    const { message } = row;
-    const task = taskFor(message, member.id);
-    if (task) {
-      return <ChatMemberTaskFold message={message} prompt={task.prompt} fromMain={task.requester === props.mainSessionId} />;
+    if (row.kind === "card") {
+      return <div className="chat-member-session-answered-card" data-testid="chat-member-session-answered-card">{props.renderCard?.(row.approval)}</div>;
     }
+    const { message } = row;
     const itemProps = props.messageProps(message);
+    const request = memberRequestOf(message, member.id);
+    if (request) {
+      const { batch, prompt } = request;
+      const fromMain = batch.requesterParticipantId === props.mainSessionId;
+      return (
+        <MessageChatContext.Provider value={props.conversationId}>
+          <ChatMemberRequestCard message={message} prompt={prompt} fromHandle={fromMain ? undefined : batch.requesterHandle}
+            waiting={props.waiting?.get(message.id)} onStopRun={itemProps.onStopRun} onSendNow={itemProps.onSendNow} />
+        </MessageChatContext.Provider>
+      );
+    }
     // The main session's answer here is told apart by its provider's
     // logo, named by nothing (no label for it in this view).
     const mainSession = message.role === "participant" && message.participantId === props.mainSessionId
@@ -201,6 +221,7 @@ export function ChatMemberSessionPanel(props: {
         presentation="sessions"
         authorMark={mainSession ? mainSessionMark(mainSession) : undefined}
         waiting={props.waiting?.get(message.id)}
+        queued={props.queued?.get(message.id)}
         onOpenThread={undefined}
       />
     );
@@ -240,10 +261,11 @@ export function ChatMemberSessionPanel(props: {
   }
 
   return (
+    <FilePanelOriginContext.Provider value={origin}>
     <section className="chat-thread-panel chat-member-session-panel" aria-label={`${props.title} session`} data-testid="chat-member-session-panel" data-participant-id={member.id} data-read-only={props.readOnly || undefined}>
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
         <div>
-          <IconButton icon={ArrowLeftIcon} label="Back" tooltip="Back" data-testid="chat-member-session-back" onClick={props.onBack} />
+          <PanelBackButton onBack={props.onBack} />
           {member.kind && <ChatProviderMark member={{ kind: member.kind, hostLabel: member.hostLabel }} />}
           <SessionHeadTitle title={props.title} detail={props.detail} status={props.status} statusLabel={props.statusLabel} />
           {/* No "Running" or its time here (the User, 2026-11-26): that it works
@@ -267,11 +289,13 @@ export function ChatMemberSessionPanel(props: {
         rows={rows}
         estimateSize={estimateRowSize}
         renderRow={renderRow}
-        empty={props.messages.length === 0 ? <p className="chat-members-empty">Nothing in this session yet.</p> : undefined}
+        empty={props.messages.length === 0 && !props.cards?.length ? <p className="chat-members-empty">Nothing in this session yet.</p> : undefined}
         focus={props.focus}
+        restoreAnchor={props.restoreAnchor}
         followKey={followKey}
         listRef={listRef}
       />
+      {props.dock}
       {props.readOnly ? (
         <p className="chat-member-session-gone" data-testid="chat-member-session-gone">{SESSIONS_REMOVED_MEMBER_DETAIL}. Its session stays here to read.</p>
       ) : (
@@ -308,6 +332,7 @@ export function ChatMemberSessionPanel(props: {
         />
       )}
     </section>
+    </FilePanelOriginContext.Provider>
   );
 }
 
@@ -324,36 +349,3 @@ function mainSessionMark(member: Pick<ChatParticipant, "kind" | "hostLabel">): J
   }
   return mark;
 }
-
-/** The task a request message gives this member, unless the member asked it. */
-function taskFor(message: ChatMessage, participantId: string): { prompt: string; requester: string } | undefined {
-  const batch = message.metadata?.participantRequest;
-  if (!batch || batch.requesterParticipantId === participantId) return undefined;
-  const item = batch.items.find((candidate) => candidate.targetParticipantId === participantId);
-  return item ? { prompt: item.prompt, requester: batch.requesterParticipantId } : undefined;
-}
-
-/** The task the member was given, folded to one line; opens to the whole. */
-export const ChatMemberTaskFold = memo(function ChatMemberTaskFold(props: { message: ChatMessage; prompt: string; fromMain: boolean }): JSX.Element {
-  const [open, setOpen] = useState(false);
-  // The main session is named by nothing in the sessions view: its task is
-  // the task.
-  const label = props.fromMain ? "Task" : "Task from another session";
-  // The task is the main session's words: read by the view's mention rule.
-  const names = useSessionsViewNames();
-  const preview = useMemo(() => sessionsMentionText(firstTextLine(props.prompt), names), [props.prompt, names]);
-  return (
-    <div className={`chat-member-task ${open ? "is-open" : ""}`} data-message-id={props.message.id} data-testid="chat-member-task">
-      <button type="button" className="chat-member-task-toggle" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
-        {open ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
-        <span className="chat-member-task-label">{label}</span>
-        {!open && <span className="chat-member-task-preview">{preview}</span>}
-      </button>
-      {open && (
-        <div className="chat-member-task-body">
-          <MarkdownText content={props.prompt} />
-        </div>
-      )}
-    </div>
-  );
-});

@@ -1,9 +1,8 @@
 import { newChatIntro } from "../../../../shared/newChat";
 import type {
-  AgentHealth, AppSettings, ChatMessage, ChatParticipant, ChatProviderKind, Conversation, SendChatMessageRequest
+  ChatMessage, ChatParticipant, Conversation, SendChatMessageRequest
 } from "../../../../shared/types";
 import { normalizeManualChatTitle } from "../../../../shared/chatTitles";
-import { NO_READY_CLI_MESSAGE, readyProviderKinds } from "../../../../shared/cliReadiness";
 import type { ChatAppMcpActor } from "../types";
 
 interface ChatAutoTitleMetadata {
@@ -20,14 +19,6 @@ interface ChatAutoTitleEligibilityMetadata {
   targetParticipantIds: string[];
   targetRunIds: Record<string, string>;
   createdAt: string;
-}
-
-/** Why this computer starts no chat now, in the words its New chat uses;
- *  undefined when it can. */
-export function newChatBlockedReason(agents: AgentHealth[], settings: AppSettings, assistantKind: ChatProviderKind | undefined): string | undefined {
-  // A saved Assistant CLI that is not ready gives way to a ready one
-  // (resolveAssistantProviderKind): only no ready CLI at all stops a chat.
-  return readyProviderKinds(agents, settings.providers).length === 0 || !assistantKind ? NO_READY_CLI_MESSAGE : undefined;
 }
 
 export function chatIntro(participants: ChatParticipant[]): string {

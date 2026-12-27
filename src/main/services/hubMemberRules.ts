@@ -1,6 +1,6 @@
 import { normalizeChatRoleManagementPermission, normalizeOptionalChatParticipantRequestPermission } from "../../shared/agentPermissions";
 import type { HubMemberRules } from "../../shared/hubProtocol";
-import { accordFromAnySessionOn, compactWithoutAskingOn } from "../../shared/newChatDefaults";
+import { accordFromAnySessionOn, compactWithoutAskingOn, scheduleWithoutAskingOn } from "../../shared/newChatDefaults";
 import type { ChatParticipantConfig, ChatProviderKind, ChatRoleConfig } from "../../shared/types";
 import type { HubClient } from "./hubClient";
 
@@ -53,7 +53,10 @@ export function memberRulesFrom(
     ...(accordFromAnySessionOn(settings.newChatDefaults) ? { accordFromAnySession: true as const } : {}),
     // Her compaction switch, for the server's check of a machine main
     // session compacting another member.
-    compactWithoutAsking: compactWithoutAskingOn(settings.newChatDefaults)
+    compactWithoutAsking: compactWithoutAskingOn(settings.newChatDefaults),
+    // Her scheduled tasks switch, for the server's check of a machine's task
+    // waking a member that runs elsewhere.
+    ...(scheduleWithoutAskingOn(settings.newChatDefaults) ? { scheduleWithoutAsking: true as const } : {})
   };
 }
 

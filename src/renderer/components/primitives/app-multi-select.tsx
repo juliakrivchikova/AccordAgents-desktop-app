@@ -1,4 +1,4 @@
-import type * as React from "react";
+import * as React from "react";
 import { CaretDownIcon, XIcon } from "@phosphor-icons/react";
 
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -41,7 +41,16 @@ export function AppMultiSelect(props: {
   disabled?: boolean;
   testId?: string;
   onValuesChange: (values: string[]) => void;
+  onOpenChange?: (open: boolean) => void;
+  /** Asked before the list opens and takes the focus. */
+  mayOpen?: () => boolean;
 }): JSX.Element {
+  const [open, setOpen] = React.useState(false);
+  const changeOpen = (next: boolean): void => {
+    if (next && props.mayOpen?.() === false) return;
+    setOpen(next);
+    props.onOpenChange?.(next);
+  };
   const chosen = new Set(props.values);
   const active = props.values.length > 0;
   const toggle = (value: string, on: boolean): void => props.onValuesChange(multiSelectToggled(props.values, props.options, value, on));
@@ -50,7 +59,7 @@ export function AppMultiSelect(props: {
   return (
     // One wrapper in both states, so picking the first value keeps the list open.
     <span className={cn("inline-flex min-w-0 max-w-80 items-center", active && "h-[26px] rounded-full bg-ui-muted pr-1")} data-active={active ? "true" : undefined}>
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={changeOpen}>
         <DropdownMenuTrigger
           disabled={props.disabled}
           className={cn(selectTriggerVariants({ variant: "ghost" }), active && "h-[26px] rounded-full pl-2.5 pr-1 text-ui-12 text-ui-text enabled:hover:bg-transparent data-[state=open]:bg-transparent")}
@@ -62,7 +71,7 @@ export function AppMultiSelect(props: {
           {!active && <CaretDownIcon className="pointer-events-none size-3 text-ui-text-3" aria-hidden="true" />}
         </DropdownMenuTrigger>
         <DropdownMenuContent>
-          <DropdownMenuCheckboxItem checked={!active} onSelect={stayOpen} onCheckedChange={() => props.onValuesChange([])}>
+          <DropdownMenuCheckboxItem checked={!active} onSelect={stayOpen} onCheckedChange={() => { if (active) props.onValuesChange([]); }}>
             <span className="min-w-0 truncate">{props.allLabel ?? "All"}</span>
           </DropdownMenuCheckboxItem>
           {props.options.length > 0 && <DropdownMenuSeparator />}

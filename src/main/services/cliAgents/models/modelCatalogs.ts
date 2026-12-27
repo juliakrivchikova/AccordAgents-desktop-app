@@ -45,6 +45,8 @@ interface CachedModelCatalog {
 export class ModelCatalogs {
   private readonly modelCatalogs = new Map<string, CachedModelCatalog>();
   private readonly modelCatalogRequests = new Map<string, Promise<ProviderModelCatalog>>();
+  /** Counts the changes of accounts: a list asked for before one is not kept. */
+  private accountChanges = 0;
   /** Antigravity's list on an added provider's Gemini API key, per provider
    *  version (a new key or URL reads it again). */
   private readonly hostModelCatalogs = new Map<string, CachedModelCatalog>();
@@ -71,20 +73,29 @@ export class ModelCatalogs {
     return Object.keys(result).length > 0 ? result : undefined;
   }
 
+  /** The CLI is on another account, which may be offered other models. */
+  forget(kind: ChatProviderKind): void {
+    this.accountChanges += 1;
+    for (const lists of [this.modelCatalogs, this.modelCatalogRequests]) {
+      for (const key of lists.keys()) if (key === kind || key.startsWith(JSON.stringify([kind]).slice(0, -1))) lists.delete(key);
+    }
+  }
+
   async listModelCatalog(kind: ChatProviderKind, configuredModel?: string, probeCwd?: string): Promise<ProviderModelCatalog> {
     const key = kind === "claude-code" && probeCwd ? JSON.stringify([kind, probeCwd]) : kind;
     const cached = this.modelCatalogs.get(key);
     // Her CLI config changed since the list was read: what a new session
     // starts in (and its model) may have changed with it.
     const configStamp = await cliConfigStamp(kind);
+    const isWinClaude = kind === "claude-code" && process.platform === "win32";
+    const finish = (catalog: ProviderModelCatalog): ProviderModelCatalog => isWinClaude ? catalog : withConfiguredModel(catalog, configuredModel);
     if (cached && cached.expiresAt > Date.now() && cached.configStamp === configStamp) {
-      return kind === "claude-code" && process.platform === "win32"
-        ? cached.catalog
-        : withConfiguredModel(cached.catalog, configuredModel);
+      return finish(cached.catalog);
     }
 
     const fetchedAt = new Date().toISOString();
     const currentRequest = this.modelCatalogRequests.get(key);
+    const { accountChanges } = this;
     const request = currentRequest ?? (async (): Promise<ProviderModelCatalog> => {
       const catalog = kind === "codex-cli"
         ? await this.listCodexModelCatalog(fetchedAt)
@@ -98,7 +109,7 @@ export class ModelCatalogs {
         models: dedupeModels(catalog.models)
       };
       // A signed-out Claude Code list is provisional (see listClaudeModelCatalog).
-      if (!(kind === "claude-code" && !catalog.authoritative)) {
+      if (!(kind === "claude-code" && !catalog.authoritative) && accountChanges === this.accountChanges) {
         this.modelCatalogs.delete(key);
         this.modelCatalogs.set(key, {
           catalog: normalized,
@@ -117,23 +128,17 @@ export class ModelCatalogs {
     }
 
     try {
-      const normalized = await request;
-      return kind === "claude-code" && process.platform === "win32"
-        ? normalized
-        : withConfiguredModel(normalized, configuredModel);
+      return finish(await request);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await this.deps.debugLogs?.write("cli.model-catalog.error", { kind, message });
-      const failedCatalog: ProviderModelCatalog = {
+      return finish({
         kind,
-        models: kind === "claude-code" && process.platform === "win32" ? [] : fallbackModelsForKind(kind),
+        models: isWinClaude ? [] : fallbackModelsForKind(kind),
         authoritative: false,
         fetchedAt,
         error: message
-      };
-      return kind === "claude-code" && process.platform === "win32"
-        ? failedCatalog
-        : withConfiguredModel(failedCatalog, configuredModel);
+      });
     } finally {
       if (this.modelCatalogRequests.get(key) === request) {
         this.modelCatalogRequests.delete(key);

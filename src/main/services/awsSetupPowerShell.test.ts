@@ -179,7 +179,7 @@ test("on Windows the AWS setup command runs in PowerShell and prints the same re
   }
 });
 
-test("on Windows a worker already in the account gets its disk and own group tagged, and two of them stop the command", { skip }, () => {
+test("on Windows a worker already in the account gets its disk and own group tagged, and so does each of two", { skip }, () => {
   const aws = fakeAws();
   try {
     const groups = { "sg-1": "accordagents-worker-dev-sg", "sg-2": "default" };
@@ -193,9 +193,10 @@ test("on Windows a worker already in the account gets its disk and own group tag
     ]);
     writeFileSync(path.join(aws.dir, "ec2.json"), JSON.stringify({ instances: { "us-east-1": ["i-1"], "eu-west-1": ["i-2"] }, groups }));
     const two = aws.run(buildBootstrapCommand("us-east-1", "dev", {}, "win32"));
-    assert.notEqual(two.status, 0);
-    assert.match(two.stderr, /Multiple tagged AccordAgents workers exist/);
-    assert.ok(!two.stdout.includes("accord-aws-v1:"));
+    assert.equal(two.status, 0, two.stderr);
+    assert.ok(two.stdout.includes("accord-aws-v1:"));
+    assert.deepEqual(aws.log("aws.log").filter((call) => call.startsWith("ec2 create-tags")).slice(tags.length).map((call) => call.split(" ")[3]),
+      ["us-east-1", "us-east-1", "eu-west-1", "eu-west-1"]);
   } finally {
     rmSync(aws.dir, { recursive: true, force: true });
   }
@@ -238,6 +239,13 @@ test("on Windows the permission update changes only the policy and stops for a u
   }
 });
 
+test("the Windows server command opens SSH and the app's port only to the allowed addresses, and says so in its line", () => {
+  const command = buildHubSetupCommand("us-east-1", KEY, NONCE, "win32", ["203.0.113.7/32", "198.51.100.0/24"]);
+  assert.ok(command.includes("'fromPort=22,toPort=22,protocol=tcp,cidrs=[203.0.113.7/32,198.51.100.0/24]' 'fromPort=80,toPort=80,protocol=tcp' 'fromPort=443,toPort=443,protocol=tcp,cidrs=[203.0.113.7/32,198.51.100.0/24]'"));
+  assert.ok(command.includes("$Blob.allowedAddresses = [string[]]@('203.0.113.7/32', '198.51.100.0/24')"));
+  assert.ok(!buildHubSetupCommand("us-east-1", KEY, NONCE, "win32").includes("allowedAddresses"), "no list: nothing about one");
+});
+
 test("on Windows the server command runs to its line: the first time, again, stopped, and with no keys reported", { skip }, () => {
   const aws = fakeAws();
   try {
@@ -258,6 +266,10 @@ test("on Windows the server command runs to its line: the first time, again, sto
     assert.equal(parseHubServerBlob(aws.run(command).stdout).ip, "3.14.15.92");
     assert.equal(aws.log("aws.log").filter((line) => line.includes("create-instances")).length, 1, "the server is made once");
     assert.equal(aws.log("aws.log").filter((line) => line.includes("start-instance")).length, 1, "a stopped server is started");
+
+    const limited = aws.run(buildHubSetupCommand("us-east-1", KEY, NONCE, "win32", ["203.0.113.7/32"]));
+    assert.deepEqual(parseHubServerBlob(limited.stdout).allowedAddresses, ["203.0.113.7/32"]);
+    assert.ok(aws.log("aws.log").some((call) => call.includes("fromPort=443,toPort=443,protocol=tcp,cidrs=[203.0.113.7/32]")));
 
     writeFileSync(path.join(aws.dir, "nokeys"), "");
     const sshCalls = aws.log("ssh.log").length;

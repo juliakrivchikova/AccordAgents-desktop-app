@@ -9,6 +9,7 @@
 // Existing chats keep their own settings.
 
 import { chatAccessModeSet, currentChatAccessId } from "./chatAccessModes";
+import { runsOnThisComputerOnly } from "./chatParticipantHome";
 import { isChatProviderKind } from "./chatProviders";
 import { normalizeChatReasoningEffort } from "./reasoningEffort";
 import type {
@@ -112,6 +113,12 @@ export function accordFromAnySessionOn(defaults: unknown): boolean {
   return normalizeNewChatDefaults(defaults).accordFromAnySession === true;
 }
 
+/** Settings → General → New chats → "Manage scheduled tasks without asking",
+ *  as it is now. Off unless turned on. */
+export function scheduleWithoutAskingOn(defaults: unknown): boolean {
+  return normalizeNewChatDefaults(defaults).scheduleWithoutAsking === true;
+}
+
 /** Settings → General → New chats → "Save environment variables without
  *  asking", as it is now (the User, 2026-12-02): a member in a mode that runs
  *  commands without asking saves a new variable into Settings → Environment
@@ -200,7 +207,7 @@ export function newChatMainSessionStart(
   const sameOrNoModel = !cliEntry?.model || cliEntry.model === ownLegacy?.model;
   const reasoningEffort = cliEntry?.reasoningEffort ?? (sameOrNoModel ? ownLegacy?.reasoningEffort : undefined);
   const access = accessFor(provider.kind, cliEntry?.access) ?? ownLegacy?.access;
-  const homeMachineId = !provider.hostId && normalized.homeMachineId && (!machineIds || machineIds.includes(normalized.homeMachineId))
+  const homeMachineId = !runsOnThisComputerOnly(provider) && normalized.homeMachineId && (!machineIds || machineIds.includes(normalized.homeMachineId))
     ? normalized.homeMachineId
     : undefined;
   return {

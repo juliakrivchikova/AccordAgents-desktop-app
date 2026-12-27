@@ -124,6 +124,15 @@ test("an unknown start time never claims first; the same time keeps the turn fou
   assert.equal(runningMessageForParticipant(conversation, "taylor")?.id, "first");
 });
 
+test("of two pending messages of one run, the one started first is the turn in progress", () => {
+  const conversation = chat([
+    memberMessage("second", 6, { status: "pending", runId: "run-1" }),
+    memberMessage("first", 1, { status: "pending", runId: "run-1" })
+  ], { "run-1": "taylor" });
+
+  assert.equal(runningMessageForParticipant(conversation, "taylor")?.id, "first");
+});
+
 test("without the local queued mark, the turn started first is the one in progress", () => {
   // A chat read from the User's server carries no queued mark.
   const conversation = chat([

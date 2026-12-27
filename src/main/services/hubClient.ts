@@ -1,6 +1,7 @@
 import { HUB_ALERTS_PATH, type HubAlertRequest, type HubAlertResult } from "../../shared/urgentAlerts";
 import { BLOB_FRAGMENT_MAX_BYTES, isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { HUB_MEMORY_PATH, isMemoryPostAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
+import { HUB_CROSS_CHAT_PATH, type CrossChatDelivered, type CrossChatResult, type HubCrossChatRequest } from "../../shared/crossChat";
 import { HUB_TASKS_PATH, isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import {
   HUB_MEMBER_RULES_PATH, HUB_PLAN_USAGE_PATH, HUB_PLAN_USAGE_REFRESH_PATH, HUB_PROGRESS_PATH, hubBlobFragmentPath, hubWebSocketUrl, planUsageUpload,
@@ -36,6 +37,15 @@ import {
 } from "../../shared/hubOps";
 import { randomBytes } from "node:crypto";
 import { hubProofVerifies, sha256Hex, signHubRequest, type HubSigningIdentity } from "./hubAuth";
+import {
+  HUB_MACHINE_CHALLENGE_PATH, HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITE_REVOKE_PATH, HUB_MACHINE_INVITES_PATH,
+  HUB_MACHINE_JOIN_PATH, type HubMachineClaimSettlement,
+  type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineInvite, type HubMachineJoinCheckResponse
+} from "../../shared/machineJoin";
+import {
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, type MachineDiskKeyConfirmRequest, type MachineDiskKeyMoveRequest,
+  type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineStartsResponse
+} from "../../shared/machineDiskKey";
 
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -46,6 +56,11 @@ const OPS_TIMEOUT_MS = 120_000;
  *  list of notes named every file of its CLI's own memory there); a longer
  *  read goes as POST, which the server takes for any memory or task action. */
 const READ_ADDRESS_MAX_CHARS = 8 * 1024;
+/** Fragments of one body go up and down this many at a time. One at a time,
+ *  the round trips to a far server set the pace, not its bandwidth: a
+ *  machine on another continent got a 1.4 GB agent setup at about 200 KB/s
+ *  (QA, 2026-12-20). */
+const FRAGMENTS_AT_ONCE = 6;
 
 /** The little of a WebSocket the live link uses. */
 interface LiveSocket {
@@ -98,8 +113,34 @@ export class HubIdentityError extends HubTransientError {
  *  request that carries the User's data asks for a fresh proof every time. */
 const IDENTITY_TTL_MS = 60_000;
 
+/** Each fragment index once, at most FRAGMENTS_AT_ONCE at a time; after a
+ *  failure no new one starts, and the first failure is what is thrown. The
+ *  fragments sent together share the link, so each may take as much longer
+ *  as there are of them: `timeoutMs` keeps the slowest link that worked one
+ *  fragment at a time working. */
+async function eachFragment(count: number, work: (index: number, timeoutMs: number) => Promise<void>): Promise<void> {
+  const workers = Math.min(FRAGMENTS_AT_ONCE, count);
+  const timeoutMs = REQUEST_TIMEOUT_MS * workers;
+  let next = 0;
+  let failed: { error: unknown } | undefined;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < count) {
+      const index = next;
+      next += 1;
+      try {
+        await work(index, timeoutMs);
+      } catch (error) {
+        failed ??= { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: workers }, worker));
+  if (failed) throw failed.error;
+}
+
 /** A fetch that did not get an answer becomes a HubTransientError; an answer,
  *  whatever it says, is returned. */
+
 async function reach(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetchImpl(url, init);
@@ -167,10 +208,10 @@ export class HubClient {
     const health = await this.rawHealth(expected.hubKey ? challenge : undefined);
     const host = (() => { try { return new URL(this.base).host; } catch { return this.base; } })();
     if (expected.hubId && health.hubId !== expected.hubId) {
-      throw new HubIdentityError(`The server at ${host} is not your server any more (it answers as another one). Nothing was sent to it. Set your server up again in Settings → Your server.`);
+      throw new HubIdentityError(`The server at ${host} is no longer the one this computer was set up with (it answers as another one). Nothing was sent to it. Set the server up again in Settings → Server.`);
     }
     if (expected.hubKey && !hubProofVerifies(health, expected.hubId ?? health.hubId, expected.hubKey, challenge)) {
-      throw new HubIdentityError(`The server at ${host} could not prove it is your server. Nothing was sent to it. If you set it up again on purpose, set it up from this computer in Settings → Your server.`);
+      throw new HubIdentityError(`The server at ${host} could not prove it is the one this computer was set up with. Nothing was sent to it. If it was set up again on purpose, set it up from this computer in Settings → Server.`);
     }
   }
 
@@ -290,6 +331,11 @@ export class HubClient {
     return this.read<TaskResult<T>>(HUB_TASKS_PATH, request, cancel);
   }
 
+  /** A message to another chat's member, or a chat a main session starts (HubCrossChat). */
+  crossChat(request: HubCrossChatRequest): Promise<CrossChatResult<CrossChatDelivered>> {
+    return this.request<CrossChatResult<CrossChatDelivered>>("POST", HUB_CROSS_CHAT_PATH, JSON.stringify(request), "application/json", REQUEST_TIMEOUT_MS);
+  }
+
   /** A memory or task read: GET with the request in the address, or POST
    *  when the address would be too long for the server (still a read). */
   private read<T>(path: string, request: object, cancel?: AbortSignal): Promise<T> {
@@ -346,6 +392,88 @@ export class HubClient {
     return this.request("PUT", "/v1/phone-invites", JSON.stringify({ invite, signature }), "application/json");
   }
 
+  /** Registers a Server link this desktop made (owner only); an AWS
+   *  instance's invite carries the challenge it signs instead of a package. */
+  putMachineInvite(invite: HubMachineInvite, signature: string, sealed: { sealedPackage: string } | { challenge: string }): Promise<{ ok: boolean; inviteId: string }> {
+    return this.request("PUT", HUB_MACHINE_INVITES_PATH, JSON.stringify({ invite, signature, ...sealed }), "application/json");
+  }
+
+  /** What an AWS instance signs next (owner only). */
+  setMachineChallenge(inviteId: string, challenge: string): Promise<{ ok: boolean }> {
+    return this.request("PUT", HUB_MACHINE_CHALLENGE_PATH, JSON.stringify({ inviteId, challenge }), "application/json");
+  }
+
+  /** Withdraws an invite no machine claimed (owner only). */
+  revokeMachineInvite(inviteId: string): Promise<{ ok: boolean }> {
+    return this.request("POST", HUB_MACHINE_INVITE_REVOKE_PATH, JSON.stringify({ inviteId }), "application/json");
+  }
+
+  /** Accepts or refuses a machine that claimed one of this desktop's links (owner only). */
+  settleMachineClaim(settlement: HubMachineClaimSettlement): Promise<{ ok: boolean }> {
+    return this.request("PUT", HUB_MACHINE_CLAIMS_PATH, JSON.stringify(settlement), "application/json");
+  }
+
+  /** The owner's devices: virtual machines' starts that wait for a yes, and
+   *  copies that tried to start (shared/machineDiskKey.ts). */
+  machineStarts(): Promise<MachineStartsResponse> {
+    return this.request<MachineStartsResponse>("GET", MACHINE_STARTS_PATH);
+  }
+
+  /** The owner's explicit yes to one start. */
+  confirmMachineStart(requestId: string, startHash: string): Promise<{ ok: boolean }> {
+    return this.request("POST", MACHINE_STARTS_CONFIRM_PATH, JSON.stringify({ requestId, startHash }), "application/json");
+  }
+
+
+  /** An encrypted VM's own disk key record, and its next one while a
+   *  change of pass waits (the machine only). */
+  machineDiskKey(): Promise<MachineDiskKeyState> {
+    return this.request<MachineDiskKeyState>("GET", MACHINE_DISK_KEY_PATH);
+  }
+
+  putMachineDiskKeyNext(basedOn: number, next: MachineDiskKeyRecord): Promise<{ ok: boolean }> {
+    return this.request("PUT", MACHINE_DISK_KEY_PATH, JSON.stringify({ basedOn, next } satisfies MachineDiskKeyNextRequest), "application/json");
+  }
+
+  confirmMachineDiskKey(generation: number, mac: string): Promise<{ ok: boolean }> {
+    return this.request("POST", MACHINE_DISK_KEY_CONFIRM_PATH, JSON.stringify({ generation, mac } satisfies MachineDiskKeyConfirmRequest), "application/json");
+  }
+
+  /** Its owner's server moved (§11): the record the server before kept,
+   *  kept on this one as it was. */
+  moveMachineDiskKey(record: MachineDiskKeyRecord): Promise<{ ok: boolean }> {
+    return this.request("PUT", MACHINE_DISK_KEY_MOVE_PATH, JSON.stringify({ record } satisfies MachineDiskKeyMoveRequest), "application/json");
+  }
+
+  /** The server this machine moved from forgets its record. */
+  forgetMachineDiskKey(): Promise<{ ok: boolean }> {
+    return this.request("DELETE", MACHINE_DISK_KEY_PATH);
+  }
+
+  /** A machine joining by a Server link, before it is on the roster: these
+   *  two are not signed (the body proves the machine's key). The check runs
+   *  before the machine knows the server's key; the claim only once the
+   *  server proved it holds the key the link's package names. */
+  checkMachineJoin(token: string): Promise<HubMachineJoinCheckResponse> {
+    return this.postOpen(HUB_MACHINE_JOIN_PATH, { token });
+  }
+
+  enrollMachine(request: HubMachineEnrollRequest): Promise<HubMachineEnrollResponse> {
+    return this.postOpen(HUB_MACHINE_ENROLL_PATH, request);
+  }
+
+  private async postOpen<T>(path: string, body: unknown): Promise<T> {
+    await this.verified(true);
+    const response = await this.reachServer(`${this.base}${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({})) as { error?: string } & Record<string, unknown>;
+      throw new HubHttpError(response.status, detail.error || `The hub answered ${response.status}.`, detail);
+    }
+    return await response.json() as T;
+  }
+
   /** The composer's catalog the phone reads (owner only). */
   setCatalog(catalog: HubComposerCatalog): Promise<{ ok: boolean }> {
     return this.request("PUT", "/v1/catalog", JSON.stringify({ catalog }), "application/json");
@@ -388,10 +516,10 @@ export class HubClient {
    *  again harmlessly. `reference`: the bytes' name, when the caller has
    *  it already (it is not worked out again). */
   async uploadBytes(bytes: Buffer, reference: DeviceEventBlobReference = blobReferenceOf(bytes)): Promise<DeviceEventBlobReference> {
-    for (let index = 0; index < reference.fragments; index += 1) {
+    await eachFragment(reference.fragments, async (index, timeoutMs) => {
       const part = bytes.subarray(index * BLOB_FRAGMENT_MAX_BYTES, Math.min(bytes.length, (index + 1) * BLOB_FRAGMENT_MAX_BYTES));
-      await this.request("PUT", hubBlobFragmentPath(reference, index), part, "application/octet-stream");
-    }
+      await this.request("PUT", hubBlobFragmentPath(reference, index), part, "application/octet-stream", timeoutMs);
+    });
     return reference;
   }
 
@@ -400,16 +528,16 @@ export class HubClient {
     if (!isDeviceEventBlobReference(reference)) throw new Error("Not a blob reference.");
     await this.verified();
     const identity = await this.options.identity();
-    const parts: Buffer[] = [];
-    for (let index = 0; index < reference.fragments; index += 1) {
+    const parts: Buffer[] = new Array<Buffer>(reference.fragments);
+    await eachFragment(reference.fragments, async (index, timeoutMs) => {
       const pathWithQuery = hubBlobFragmentPath(reference, index);
       const response = await this.reachServer(`${this.base}${pathWithQuery}`, {
         headers: { authorization: signHubRequest(identity, { method: "GET", pathWithQuery }) },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        signal: AbortSignal.timeout(timeoutMs)
       });
       if (!response.ok) throw new HubHttpError(response.status, `The hub could not give a fragment (${response.status}).`);
-      parts.push(Buffer.from(await response.arrayBuffer()));
-    }
+      parts[index] = Buffer.from(await response.arrayBuffer());
+    });
     const bytes = Buffer.concat(parts);
     if (`sha256:${sha256Hex(bytes)}` !== reference.blobHash || bytes.length !== reference.byteLength) throw new Error("The hub's copy of that body does not match its name.");
     return bytes;

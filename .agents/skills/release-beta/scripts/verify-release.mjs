@@ -9,6 +9,7 @@ import {
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { packagedGeminiMcpProxyProblem } from "../../../../scripts/verify-packaged-gemini-mcp-proxy.mjs";
 
 const rootDir = process.cwd();
 const packageJsonPath = path.join(rootDir, "package.json");
@@ -38,20 +39,39 @@ function isInside(parentPath, childPath) {
   return relative !== "" && !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
 }
 
-function packagedRuntimeDependencies(packageJson) {
-  const dependencies = Object.keys(packageJson.dependencies || {});
-  // node-pty is loaded only by the Windows Claude model-picker path and is
-  // intentionally excluded from non-Windows packages in forge.config.ts.
-  return process.platform === "win32"
-    ? dependencies
-    : dependencies.filter((dependency) => dependency !== "node-pty");
-}
-
 // Each release platform is built on its own native machine and architecture.
 const releasePlatforms = {
   darwin: { arch: "arm64", rollupPackage: "rollup-darwin-arm64" },
   win32: { arch: "x64", rollupPackage: "rollup-win32-x64-msvc" }
 };
+
+function versionParts(version) {
+  return version.replace(/^v/, "").split(".").map((part) => Number.parseInt(part, 10) || 0);
+}
+
+function isOlderVersion(version, minimum) {
+  const actual = versionParts(version);
+  const required = versionParts(minimum);
+  for (let index = 0; index < required.length; index += 1) {
+    if ((actual[index] ?? 0) !== required[index]) return (actual[index] ?? 0) < required[index];
+  }
+  return false;
+}
+
+// Electron installs itself with @electron/get, an ES module it loads with
+// require, so npm ci on an older Node fails halfway with ERR_REQUIRE_ESM.
+// package.json engines.node names the minimum.
+function verifyNodeVersion() {
+  const range = readRootPackageJson().engines?.node ?? "";
+  const minimum = /^>=\s*(\d+\.\d+\.\d+)$/.exec(range.trim())?.[1];
+  if (!minimum) {
+    fail(`package.json engines.node must be ">=X.Y.Z"; it is ${JSON.stringify(range)}`);
+  }
+  if (isOlderVersion(process.versions.node, minimum)) {
+    fail(`Node ${process.version} is older than the ${minimum} that package.json engines.node requires; install Node ${minimum} or later`);
+  }
+  return minimum;
+}
 
 function verifyEnvironment() {
   const expected = releasePlatforms[process.platform];
@@ -61,7 +81,8 @@ function verifyEnvironment() {
   if (process.arch !== expected.arch) {
     fail(`${process.platform} releases require native ${expected.arch} Node; current architecture is ${process.arch}`);
   }
-  pass(`native ${process.platform} ${process.arch} Node ${process.version}`);
+  const minimumNode = verifyNodeVersion();
+  pass(`native ${process.platform} ${process.arch} Node ${process.version} (at least ${minimumNode})`);
 }
 
 function verifyPreflight() {
@@ -147,14 +168,7 @@ async function verifyPackagedApp(appArgument) {
   pass("app.asar holds only runtime files");
 
   const { extractFile } = await import("@electron/asar");
-  const requiredFiles = [
-    "/package.json",
-    "/dist/main/main/main.js",
-    "/dist/main/main/services/appUpdater.js"
-  ];
-  for (const dependency of packagedRuntimeDependencies(packageJson)) {
-    requiredFiles.push(`/node_modules/${dependency}/package.json`);
-  }
+  const requiredFiles = ["/package.json"];
   for (const requiredFile of requiredFiles) {
     if (!packagedFiles.has(requiredFile)) {
       fail(`Packaged app is missing ${requiredFile}`);
@@ -166,8 +180,25 @@ async function verifyPackagedApp(appArgument) {
     fail(`Packaged version ${packagedPackageJson.version} does not match checkout version ${packageJson.version}`);
   }
 
-  pass(`app.asar contains all ${requiredFiles.length} required runtime entries`);
   pass(`packaged version matches ${packageJson.version}`);
+
+  // Only the main-process bundle this checkout builds is accepted: no tsc
+  // output, nothing stale or missing, and every require it and node-pty make
+  // resolves inside the package. Then each file the app starts is run.
+  const { default: mainBundle } = await import(pathToFileURL(path.join(rootDir, "scripts", "main-bundle.cjs")).href);
+  const { runPackagedEntries } = await import(pathToFileURL(path.join(rootDir, "scripts", "verify-packaged-entries.mjs")).href);
+  try {
+    await mainBundle.verifyPackagedMainBundle(path.dirname(asarPath), { repoRoot: rootDir });
+  } catch (error) {
+    fail(error.message);
+  }
+  pass("app.asar runs this checkout's main-process bundle, and every runtime require resolves inside the package");
+  try {
+    await runPackagedEntries(appPath);
+  } catch (error) {
+    fail(error.message);
+  }
+  pass("the packaged terminal host, file filter, preload and agy MCP bridge run");
 
   // A build of the release tag must say so, or every installation of it
   // reports as a team device. The release names its tag
@@ -203,6 +234,16 @@ async function verifyPackagedApp(appArgument) {
     }
     pass("speech-to-text engine is packaged");
   }
+
+  verifyGeminiMcpProxy(appPath);
+}
+
+function verifyGeminiMcpProxy(appPath) {
+  const problem = packagedGeminiMcpProxyProblem(appPath);
+  if (problem) {
+    fail(problem);
+  }
+  pass("native Antigravity MCP proxy is packaged and answers its self-check");
 }
 
 const [command, argument] = process.argv.slice(2);

@@ -401,6 +401,21 @@ export function selectedChatAccessOption(
   return options.find((option) => option.agentMode === "default" && option.workspaceWrite === normalized.workspaceWrite);
 }
 
+/** Short display label for a member's effective access mode in its CLI's own
+ *  vocabulary (via `inCliOwnMode`, with "(Plan)" when Codex Plan mode is on). */
+export function memberAccessModeLabel(
+  kind: ChatProviderKind,
+  agentMode: ChatAgentMode | undefined,
+  permissions: ChatAgentPermissions | undefined
+): string | undefined {
+  const own = inCliOwnMode(kind, agentMode, permissions);
+  const option =
+    selectedChatAccessOption(kind, own.agentMode, own.permissions) ??
+    (own.agentMode === "default" ? chatAccessModeSet(kind).options.find((candidate) => candidate.agentMode === "default") : undefined);
+  if (!option) return undefined;
+  return codexPlanModeOn(kind, own.agentMode, own.permissions) ? `${option.label} (Plan)` : option.label;
+}
+
 /** Rights set from the classic controls (Read Files, Edit Files, Run Shell,
  *  Access Web): the classic meaning wins, so the member leaves its CLI's own
  *  mode (`cliApprovals`, and Codex's Plan mode with it) and what is off is

@@ -9,6 +9,8 @@ import {
   chatUserQuestionSet, claudeUserQuestionFromToolInput, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
   userQuestionAnswersSummary, userQuestionAnswerText, userQuestionSummary
 } from "../../../../shared/userQuestions";
+import { asRecord } from "../../../../shared/stableJson";
+import { proposalFromInput, taskBlockOf } from "../../../../shared/taskCards";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
 import { QUESTION_CLOSED_ON_ARCHIVE, chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
@@ -65,13 +67,13 @@ export class QuestionMessages {
 
   /** app_chat_ask_user: raises the card and returns at once. */
   async askUserFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    if (!hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
-      return { ok: false, status: "rejected", error: "Your CLI asks User with its own question tool here; use it instead." };
+    const proposes = asRecord(rawRequest)?.proposal !== undefined;
+    if (!proposes && !hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
+      return { ok: false, status: "rejected", error: "Your CLI asks User with its own question tool here; use it instead. This tool takes a proposal with buttons from you (proposal)." };
     }
     let set: ChatUserQuestionSet;
     try {
-      set = claudeUserQuestionFromToolInput(rawRequest);
-      if (set.questions.length > 4) throw new Error("Ask at most four questions at once.");
+      set = askedSet(rawRequest);
     } catch (error) {
       return { ok: false, status: "invalid_request", error: error instanceof Error ? error.message : String(error) };
     }
@@ -84,7 +86,9 @@ export class QuestionMessages {
       ok: true,
       status: "asked",
       approvalId: approval.id,
-      next: "User has your questions on a card. End your turn now: her answers come as your next message."
+      next: proposes
+        ? "User has your proposal on a card. End your turn now: her answer comes as your next message, and if she writes to you instead, the card closes: do not propose the same again."
+        : "User has your questions on a card. End your turn now: her answers come as your next message."
     };
   }
 
@@ -389,7 +393,8 @@ export class QuestionMessages {
     await this.chat.store.saveChatChange(conversation, () => {
       const now = new Date().toISOString();
       for (const approval of chatAppToolApprovals(conversation)) {
-        if (approval.status !== "pending" || !questionAnsweredAsMessage(approval) ||
+        // One that blocks a task the server closes itself (hub/taskChats).
+        if (approval.status !== "pending" || !questionAnsweredAsMessage(approval) || taskBlockOf(approval) ||
           (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId)) continue;
         upsertAppToolApproval(conversation, { ...approval, status: "cancelled", error: QUESTION_CLOSED_ON_ARCHIVE, updatedAt: now });
       }
@@ -406,14 +411,15 @@ export class QuestionMessages {
    * the CLI's Esc declines it, and her message goes to it. A question the
    * member's turn waits on is declined through the User's server, where the
    * first answer counts (hers on the phone, say); a question answered as the
-   * next message is closed, her message being that message.
+   * next message is closed, her message being that message. One that blocks
+   * a task stays until it is answered (the User, 2026-12-26): it folds.
    */
   async declineForMessage(conversationId: string, participant: ChatParticipant, messageId: string, runId: string): Promise<number> {
     if (!this.chat.host.runsHere(participant)) return 0;
     const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
     if (!conversation) return 0;
     const cards = chatAppToolApprovals(conversation).filter((approval) => approval.status === "pending" && !approval.machineDecisionPending &&
-      approval.requesterParticipantId === participant.id && approval.resumeContext?.runId !== runId && chatUserQuestionSet(approval.request) !== undefined &&
+      approval.requesterParticipantId === participant.id && approval.resumeContext?.runId !== runId && chatUserQuestionSet(approval.request) !== undefined && !taskBlockOf(approval) &&
       (approval.toolName === APP_TOOL_PERMISSION_TOOL || approval.toolName === CODEX_APPROVAL_TOOL_NAME || approval.toolName === APP_CHAT_ASK_USER_TOOL) &&
       (!approval.homeMachineId || approval.homeMachineId === this.chat.host.hostMachineId));
     let declined = 0;
@@ -450,6 +456,16 @@ export class QuestionMessages {
   }
 }
 
+/** What an app_chat_ask_user call asks: a proposal with buttons, or one to
+ *  four questions. Throws with what is wrong with it. */
+function askedSet(raw: unknown): ChatUserQuestionSet {
+  const proposal = asRecord(raw)?.proposal;
+  if (proposal !== undefined) return proposalFromInput(asRecord(proposal) ?? {}, "The proposal", false);
+  const set = claudeUserQuestionFromToolInput(raw);
+  if (set.questions.length > 4) throw new Error("Ask at most four questions at once.");
+  return set;
+}
+
 /** Now, or just after `stamp` when the clock is behind it. */
 function laterThan(stamp: string): string {
   const before = Date.parse(stamp);
@@ -481,7 +497,7 @@ export function userQuestionAnswerMessage(set: ChatUserQuestionSet, answers: Cha
   // A secret answer is never kept in the chat, so it is not passed on.
   const hidden = Object.values(answers).some((answer) => answer.hidden);
   return [
-    `${who} your questions:`,
+    `${who} your ${set.proposal ? "proposal" : "questions"}:`,
     ...lines,
     ...(unanswered.length > 0 ? ["Not answered:", ...unanswered] : []),
     ...(hidden ? ["A secret answer was given but is not passed on in a message: if you need it, ask User for it again with your own question tool."] : [])

@@ -5,13 +5,16 @@ import { machineWakeRequest, webCryptoMachineWake, type MachineWakeSubtleCrypto 
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation, ReviewProgress } from "../shared/types";
 import type { HubNotice } from "../main/services/hubStorage";
 import type { StorageService } from "../main/services/storage";
-import { mobileInterimPosts, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
+import { handledMembersOf, mobileInterimPosts, phoneCombinedRequests, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
+import { answeredThroughGoOnLines, mainSessionParticipantId } from "../shared/mainSession";
 import { timelinePlacedAt } from "../shared/timelineBottom";
 import { chatInterimPostsOf } from "../shared/interimPosts";
 import { phoneLiveOrder } from "../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../shared/replyCards";
 import { chatMessageVisualThreadRootId } from "../shared/chatParticipantRequestThreads";
+import { compactingInTurn } from "../shared/chatRosterStatus";
 import { isClaudeMember, phoneSessionsActivity } from "../shared/sessionsActivity";
+import { runningReplyText } from "../shared/runningReply";
 
 /**
  * What the hub works out for the phone, so that the phone needs no other
@@ -102,6 +105,36 @@ export function withSettledApprovals(conversation: Conversation, settled: readon
   return { ...conversation, metadata: { ...conversation.metadata, pendingAppToolApprovals: [...own, ...added] } };
 }
 
+/** The chat with the message each of its main session's replies answers
+ *  (`answersMessageId`), where the line the reply went on from is not among
+ *  these messages (a page starts after it, one message is read, the newest
+ *  ones only): the line is read by id. Nothing can say it to the phone later,
+ *  which is not sent those lines. A copy; the chat itself is not changed. */
+export async function withAnsweredMessages(conversation: Conversation, readMessages: (ids: string[]) => Promise<ChatMessage[]>): Promise<Conversation> {
+  const mainId = mainSessionParticipantId(conversation.metadata);
+  if (!mainId) return conversation;
+  const byId = new Map(conversation.messages.map((message) => [message.id, message]));
+  const followed = new Set<string>();
+  const lines: ChatMessage[] = [];
+  let from = conversation.messages.filter((message) => message.role === "participant" && message.participantId === mainId);
+  while (from.length > 0) {
+    // A line can go on from another one: each is followed once.
+    const sources = [...new Set(from.map((message) => message.metadata?.sourceMessageId))]
+      .filter((id): id is string => typeof id === "string" && Boolean(id) && !followed.has(id));
+    for (const id of sources) followed.add(id);
+    const missing = sources.filter((id) => !byId.has(id));
+    const read = (missing.length > 0 ? await readMessages(missing) : []).filter((message) => message.role === "system");
+    lines.push(...read);
+    from = [...read, ...sources.flatMap((id) => byId.get(id) ?? []).filter((message) => message.role === "system")];
+  }
+  if (lines.length === 0) return conversation;
+  const all = [...lines, ...conversation.messages];
+  return { ...conversation, messages: conversation.messages.map((message) => {
+    const answersMessageId = message.participantId === mainId ? answeredThroughGoOnLines(all, message) : undefined;
+    return answersMessageId ? { ...message, metadata: { ...message.metadata, answersMessageId } as ChatMessage["metadata"] } : message;
+  }) };
+}
+
 /** The pending row a live run shows on the phone, built from the hub's copy
  *  and the progress the desktop and the machines report. */
 export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgress[]): Array<Record<string, unknown>> {
@@ -119,9 +152,10 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
     const sent = partial ? partial.slice(-LIVE_TEXT_TAIL_CHARS).trimStart() : "";
     const content = sent ||
       agent?.remoteRunStatus?.label?.trim() || agent?.activity?.trim() ||
-      (message.participantLabel ? `${message.participantLabel} is running...` : "Running...");
+      runningReplyText(message.participantLabel);
     const mobileEventId = typeof message.metadata?.mobileEventId === "string" ? message.metadata.mobileEventId : undefined;
     const sourceMessageId = typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId ? message.metadata.sourceMessageId : undefined;
+    const answersMessageId = answeredThroughGoOnLines(conversation.messages, message);
     // What the member posted so far in this turn is part of the running
     // reply (shared/interimPosts.ts), with the pictures they carry: a live
     // copy without them took them off the phone's row until the next page.
@@ -147,6 +181,9 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       // With the run id, what a Stop names the turn on the server by.
       ...(message.participantId ? { participantId: message.participantId } : {}),
       ...(sourceMessageId ? { sourceMessageId } : {}),
+      ...phoneCombinedRequests(message),
+      ...(answersMessageId ? { answersMessageId } : {}),
+      ...handledMembersOf(message),
       content,
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(interimPosts.length > 0 ? { interimPosts } : {}),
@@ -156,6 +193,8 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       // progress), not words of the reply: the sessions view shows it as a
       // step, not as the reply's text.
       ...(!partial ? { liveStatus: true } : {}),
+      // Its member compacts its context inside this turn: "Compacting", as on the desktop.
+      ...(compactingInTurn(steps) ? { compacting: true } : {}),
       // Queued behind the member's turn before it, or when its own run began.
       ...phoneTurnTiming(message, agent?.remoteRunStatus ?? message.metadata?.remoteRunStatus),
       ...(timelinePlacedAt(message) !== message.createdAt ? { placedAt: timelinePlacedAt(message) } : {}),
@@ -222,9 +261,8 @@ export function cardNotice(conversation: Conversation, card: HubCard): Omit<HubN
 
 /** Members a phone's message is for, as the phone resolved them, by home. */
 export function phoneMessageHomes(conversation: Conversation, message: ChatMessage): string[] {
-  const targets = message.metadata && Array.isArray((message.metadata as { deliveryTargets?: unknown }).deliveryTargets)
-    ? (message.metadata as { deliveryTargets: unknown[] }).deliveryTargets.filter((id): id is string => typeof id === "string")
-    : [];
+  const listed = (message.metadata as { deliveryTargets?: unknown } | undefined)?.deliveryTargets;
+  const targets = Array.isArray(listed) ? listed.filter((id): id is string => typeof id === "string") : [];
   const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
   return [...new Set(targets.flatMap((id) => {
     const home = participants.find((participant) => participant?.id === id)?.homeMachineId;

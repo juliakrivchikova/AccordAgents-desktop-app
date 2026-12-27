@@ -31,7 +31,10 @@ export const CHAT_APP_TOOL_CAPABILITIES: ChatAppToolCapability[] = [
   // Signing in to an MCP server from the chat (app_connector_sign_in): only
   // where the member's CLI can sign its live process in, Claude Code and
   // Codex (src/shared/connectorSignIn.ts; the User, 2026-12-06).
-  "connectors.sign-in"
+  "connectors.sign-in",
+  // The chat's browser (app_browser_*): members that run on this computer,
+  // while the User lets members use it.
+  "browser.use"
 ];
 
 export function normalizeChatAppToolCapabilities(value: unknown): ChatAppToolCapability[] {

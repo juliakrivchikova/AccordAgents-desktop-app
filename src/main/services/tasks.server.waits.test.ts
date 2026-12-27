@@ -16,7 +16,7 @@ import { CHAT_A, CHAT_B, PROJECT, chat, drew, main, notices, ok, save, setup, ta
 const CHAT_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 test("a task whose assignee waits for an answer goes to Blocked and back once it works again, waking nobody; a Stop meanwhile puts it in Paused", async (t) => {
-  const { tool, desktopLink, desktopChat, page } = await setup(t);
+  const { tool, oldTool, desktopLink, desktopChat, page } = await setup(t);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Fix the stop path", type: "Bug", column: "In progress", assignee: "self" }));
   ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: main.id }, columns: ["Blocked", "In progress"] }));
   const read = async (): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id }));
@@ -52,7 +52,7 @@ test("a task whose assignee waits for an answer goes to Blocked and back once it
   assert.deepEqual([ended.labels.columnKind, ended.columnNote, ended.history.at(-1)?.text], ["working", undefined, "No longer waits: moved to In progress"]);
 
   // A task its member moved to Blocked itself stays there when it works again.
-  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Needs the API key" }));
+  ok(await oldTool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Needs the API key" }));
   await sync({ state: "idle", since });
   await sync({ state: "running", since });
   assert.equal((await read()).labels.columnKind, "blocked");

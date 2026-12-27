@@ -260,3 +260,69 @@
   background: transparent;
   font-size: inherit;
 }
+
+/* Her queue, as Claude desktop's (the User, 2026-12-18): a message no member
+   has taken yet is faded, its controls (copy, the pencil, ×) beside it on
+   hover, Send N now under the last one. */
+.chat-message.is-queued:not(.is-editing) .message-body > :not(.message-actions) {
+  opacity: 0.55;
+}
+
+.chat-view.is-sessions-view .chat-message.user.is-queued .message-actions {
+  top: 50%;
+  right: calc(100% + 6px);
+  left: auto;
+  padding: 0;
+  transform: translateY(-50%);
+}
+
+.chat-queue-send-all {
+  grid-column: -2 / -1;
+  justify-self: end;
+  margin-top: 6px;
+}
+
+/* Edited where it stands, as Claude's edit box. */
+.chat-message.is-sessions.user.is-editing .message-body {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  background: transparent;
+}
+
+.chat-queued-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-queued-editor-text {
+  width: 100%;
+  min-height: 3lh;
+  padding: 10px 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: var(--app-surface);
+  color: inherit;
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+  outline: none;
+}
+
+.chat-queued-editor-text:focus {
+  border-color: var(--app-border-strong);
+}
+
+.chat-queued-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.chat-queued-editor-reason {
+  margin-right: auto;
+  color: var(--app-danger);
+  font-size: 12px;
+}

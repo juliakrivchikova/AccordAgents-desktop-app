@@ -60,6 +60,9 @@ export interface ChatParticipantRequestItem {
    *  turn, or its running turn is cut and it goes on with it in the same
    *  session). */
   deliver?: "now";
+  /** While it waits for its target's turn on the device that asked: the run
+   *  it waits as. Every device offers Send now and × by it (waitingRequests). */
+  waitsAsRunId?: string;
   replyMessageId?: string;
   /** What it wrote before, when it compacted its context in between and went
    *  on (replyMessageId is the last of them). */
@@ -133,10 +136,12 @@ export interface ChatParticipantRequestBatch {
 export interface ChatRequestAnswer {
   requestMessageId: string;
   /** `interim`: its turn ended while requests it made answering this one
-   *  (`waitingOn`) will resume it; `final`: its answer; `ended`: its turn
+   *  (`waitingOn`), or answers to the cards that block its task
+   *  (`onTaskCards`), will resume it; `final`: its answer; `ended`: its turn
    *  ended without one; `follow-up`: written on its own after it answered. */
   state: "interim" | "final" | "ended" | "follow-up";
   waitingOn?: string[];
+  onTaskCards?: true;
   /** ended: a Stop, a failure, or cut short (a quit, a restart) with no
    *  turn to go on in after its own compaction. */
   reason?: "stopped" | "failed" | "interrupted";

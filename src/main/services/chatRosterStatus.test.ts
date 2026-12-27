@@ -326,6 +326,17 @@ test("chat roster status trims pending run ids before preserving compacting", ()
   assert.equal(statuses.get(participant.id), "compacting");
 });
 
+test("a member whose running reply's saved steps say it compacts reads compacting where no live progress is given (the activity tool, the phone)", () => {
+  const step = (status: "started" | "completed") => ({ id: "s", sequence: 1, kind: "status" as const, label: "Compacting conversation", createdAt: NOW, status, itemId: "turn-compaction:1" });
+  const chat = (status: "started" | "completed") => conversation({ activeRunIds: ["run-1"] }, [
+    participantMessage("reply", { status: "pending", metadata: { runId: "run-1", activityEvents: [step(status)] } })
+  ]);
+  assert.equal(buildChatParticipantStatusMap(chat("started")).get(participant.id), "compacting");
+  assert.equal(buildChatParticipantStatusMap(chat("completed")).get(participant.id), "running");
+  // The live progress, where given, says it instead.
+  assert.equal(buildChatParticipantStatusMap(chat("started"), undefined, new Set()).get(participant.id), "running");
+});
+
 test("chat roster status ignores stale attribution without a live run id", () => {
   const statuses = buildChatParticipantStatusMap(conversation({
     activeRunParticipantIdsByRunId: {

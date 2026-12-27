@@ -92,17 +92,23 @@ export function sharedFieldsOf(conversation: Conversation): HubConversationField
 
 /** The message as the server keeps it: a device's own bookkeeping removed,
  *  the server's set, reactions only as the reactions operation left them. */
-export function storedMessage(message: ChatMessage, server: { serverSeq: number; serverWriter: string; reactions?: ChatMessageReactions }): ChatMessage {
+export function storedMessage(message: ChatMessage, server: { serverSeq: number; serverWriter: string; reactions?: ChatMessageReactions; queueEdit?: unknown }): ChatMessage {
   const metadata: Record<string, unknown> = { ...(message.metadata ?? {}) };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete metadata[key];
   delete metadata.reactions;
-  // An urgent alert's card and a task's notice (a comment, a move) are the
-  // server's alone: a device cannot make one, nor put words in the User's
-  // mouth as a comment she wrote.
+  // An urgent alert's card, a task's notice (a comment, a move) and a message
+  // from another chat are the server's alone: a device cannot make one, nor
+  // put words in the User's or another chat's member's mouth.
   if (server.serverWriter !== HUB_SERVER_WRITER) {
     delete metadata.urgentAlert;
     delete metadata.taskNotice;
+    delete metadata.crossChat;
   }
+  // How the members' devices answered her edit of a queued message: only
+  // her server writes it, from their answers (turn.edit); a device's copy
+  // keeps what it holds.
+  delete metadata.queueEdit;
+  if (server.queueEdit) metadata.queueEdit = server.queueEdit;
   if (server.reactions && Object.keys(server.reactions).length) metadata.reactions = server.reactions;
   metadata.serverSeq = server.serverSeq;
   metadata.serverWriter = server.serverWriter;
@@ -137,7 +143,11 @@ export function applyReactions(
 export function homeDeviceId(conversation: Conversation, participantId: string, devices: HubDevice[]): string | undefined {
   const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as Array<{ id?: unknown; homeMachineId?: unknown }> : [];
   const participant = participants.find((item) => item?.id === participantId);
-  if (!participant) return undefined;
+  return participant ? homeDeviceOf(participant, devices) : undefined;
+}
+
+/** The device this member runs on. */
+export function homeDeviceOf(participant: { homeMachineId?: unknown }, devices: HubDevice[]): string | undefined {
   if (typeof participant.homeMachineId === "string" && participant.homeMachineId) {
     return devices.find((device) => device.role === "machine" && device.machineId === participant.homeMachineId)?.deviceId;
   }
@@ -148,9 +158,8 @@ export function homeDeviceId(conversation: Conversation, participantId: string, 
  *  one per member in the chat, with the id every device can name. */
 export function requestedTurnsFor(conversation: Conversation, message: ChatMessage, devices: HubDevice[], by: { by: string; at: string }): HubTurn[] {
   if (message.role !== "user") return [];
-  const targets = Array.isArray((message.metadata as { deliveryTargets?: unknown } | undefined)?.deliveryTargets)
-    ? ((message.metadata as { deliveryTargets: unknown[] }).deliveryTargets).filter((id): id is string => typeof id === "string" && id.length > 0)
-    : [];
+  const listed = (message.metadata as { deliveryTargets?: unknown } | undefined)?.deliveryTargets;
+  const targets = Array.isArray(listed) ? listed.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
   return [...new Set(targets)].filter((participantId) => homeDeviceId(conversation, participantId, devices)).map((participantId) => ({
     runId: hubTurnRunId(message.id, participantId),
     conversationId: conversation.id,

@@ -17,7 +17,7 @@ name: Release
 # Secrets (repository → Settings → Secrets and variables → Actions):
 #   MACOS_CERTIFICATE_P12_BASE64, MACOS_CERTIFICATE_PASSWORD  Developer ID Application identity
 #   APPLE_CODESIGN_IDENTITY, APPLE_TEAM_ID, MACOS_BUNDLE_ID,
-#   APPLE_NOTARIZE_APPLE_ID, APPLE_NOTARIZE_PASSWORD          same values as the local .env.local
+#   APPLE_NOTARIZE_APPLE_ID, APPLE_NOTARIZE_PASSWORD          same values as in AccordAgents Settings → Environment
 #   RELEASE_REPOS_TOKEN  fine-grained token with Contents read/write on the two release repos
 #   CLOUDFLARE_API_TOKEN Cloudflare token that can deploy the phone app's Pages project
 #   CLOUDFLARE_ACCOUNT_ID the Cloudflare account that holds that Pages project
@@ -105,8 +105,32 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # Since Electron 42 npm no longer downloads the development Electron at
+      # install. The release's packaged checks run under it
+      # (verify-packaged-native-process.mjs, verify-packaged-entries.mjs), so
+      # it is downloaded here, before any version is used, not after
+      # notarization.
+      - name: Download the development Electron
+        run: node node_modules/electron/install.js
+
       - name: Check the dependency tree
         run: node .agents/skills/release-beta/scripts/verify-release.mjs preflight
+
+      # Antigravity's native MCP proxy (scripts/build-gemini-mcp-proxy.mjs) is
+      # compiled with rustc, and a release build fails without it. The runner
+      # image ships rustup; a missing toolchain is installed with it.
+      - name: Check the Rust compiler
+        run: |
+          set -euo pipefail
+          if ! rustc -vV > /dev/null 2>&1; then
+            if ! command -v rustup > /dev/null; then
+              echo "::error::Neither rustc nor rustup is on this runner, so the native Antigravity MCP proxy cannot be built."
+              exit 1
+            fi
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          rustc -vV
 
       - name: Find the release repo
         if: inputs.target != 'build-only'
@@ -279,6 +303,23 @@ jobs:
             security delete-keychain "$SIGNING_KEYCHAIN" || true
           fi
 
+      # The main process's source map, for reading its crash stacks: kept with
+      # the run, never in the release, since it holds the app's full source.
+      # Kept too when the release step fails after the build.
+      - name: Name the main-process source map
+        id: sourcemap
+        if: success() || hashFiles('out/*-main.js.map') != ''
+        run: echo "name=main-process-sourcemap-$(node -p 'require("./package.json").version')-darwin-arm64-$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the main-process source map
+        if: success() || hashFiles('out/*-main.js.map') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sourcemap.outputs.name }}
+          path: out/*-main.js.map
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Check the published download
         id: published
         if: inputs.target != 'build-only'
@@ -368,7 +409,7 @@ jobs:
     name: Phone app
     needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -380,7 +421,8 @@ jobs:
       SITE: ${{ inputs.target == 'build-only' && 'https://release-trial.accordagents-mobile-control-staging.pages.dev' || 'https://mobile.accordagents.com' }}
     steps:
       # A release deploys the phone app from the exact commit it released. The
-      # stable check below needs every branch's history.
+      # stable check below needs every branch's history, and the tests build
+      # the old phone app and the servers of earlier releases from it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target == 'build-only' && github.sha || format('refs/tags/v{0}', needs.release.outputs.version) }}
@@ -391,13 +433,22 @@ jobs:
         with:
           node-version: 24
 
-      # The phone app needs only esbuild and wrangler, both shipped as
-      # prebuilt binaries; no install script has to run.
+      # What builds and deploys the phone app (Vite, Tailwind, esbuild,
+      # wrangler) comes as prebuilt binaries; no install script has to run.
       - name: Install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Build the phone app
-        run: npm run build:mobile
+      # The engine of an iPhone, and the Chromium in which the tests rehearse
+      # the update and run the app against the servers of earlier releases.
+      # Both in the version package-lock.json names.
+      - name: Install Playwright's WebKit and Chromium
+        run: npx playwright install --with-deps webkit chromium
+
+      # Leaves in dist/mobile the build it tested; that one is deployed.
+      - name: Build and test the phone app
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: npm run test:phone
 
       # Right before the deploy, so a hand deploy meanwhile is seen. Writes
       # deploy=true only when deploying cannot take a newer phone app off the
@@ -419,17 +470,28 @@ jobs:
           npx wrangler pages deploy dist/mobile --project-name "$PAGES_PROJECT" --branch "$PAGES_BRANCH" \
             --commit-hash "$sha" --commit-message "Release workflow ${GITHUB_RUN_ID} at ${sha}"
 
-      # Ask the address the phone uses, not the deploy output.
+      # Ask the address the phone uses, not the deploy output. The page is not
+      # compared byte for byte, the CDN may add to it: it has to name this
+      # build's script and styles. Those and the worker, which names every other
+      # file and a hash of them all, are compared by what is in them: the site
+      # answers a file it does not have with a page, not with an error.
       - name: Check the site serves this build
         if: steps.stable.outcome == 'skipped' || steps.stable.outputs.deploy == 'true'
         run: |
           set -euo pipefail
-          expected_worker="$(shasum -a 256 dist/mobile/service-worker.js | cut -d' ' -f1)"
-          expected_app="$(shasum -a 256 dist/mobile/mobile-app.js | cut -d' ' -f1)"
+          named="$(grep -oE 'assets/[^"]+\.(js|css)' dist/mobile/index.html)"
+          served() { curl -fsS -H 'Cache-Control: no-cache' "$SITE/$1?check=$GITHUB_RUN_ID-$attempt"; }
+          hash() { shasum -a 256 | cut -d' ' -f1; }
+          serves_this_build() {
+            local page file
+            page="$(served "")" || return 1
+            for file in $named; do [[ "$page" == *"$file"* ]] || return 1; done
+            for file in service-worker.js $named; do
+              [ "$(served "$file" | hash)" = "$(hash < "dist/mobile/$file")" ] || return 1
+            done
+          }
           for attempt in $(seq 1 20); do
-            worker="$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/service-worker.js?check=$GITHUB_RUN_ID-$attempt" | shasum -a 256 | cut -d' ' -f1 || true)"
-            app="$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/mobile-app.js?check=$GITHUB_RUN_ID-$attempt" | shasum -a 256 | cut -d' ' -f1 || true)"
-            if [ "$worker" = "$expected_worker" ] && [ "$app" = "$expected_app" ]; then
+            if serves_this_build; then
               echo "$SITE serves this build ($(grep -o 'ASSET_VERSION = "[^"]*"' dist/mobile/service-worker.js))."
               exit 0
             fi

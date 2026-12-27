@@ -244,7 +244,7 @@ export class TelegramAlerts {
       const telegram = current.telegram;
       if (telegram?.token !== token || sentAt < this.telegramOutcomeAt) return false;
       this.telegramOutcomeAt = sentAt;
-      const bot = telegram.botUsername ? `@${telegram.botUsername}` : "your bot";
+      const bot = telegram.botUsername ? `@${telegram.botUsername}` : "the bot";
       const wanted = refused
         ? `Telegram refused the last message (${(failure as AlertChannelError).message.replace(/^Telegram: /, "")}). Open ${bot} in Telegram and press Start, or connect Telegram again.`
         : undefined;

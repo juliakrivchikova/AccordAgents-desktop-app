@@ -1,6 +1,6 @@
 import type { AwsWorkerHandleInfo } from "../../../../shared/types";
 import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
-import type { AwsWorkerHandle, AwsWorkerInstanceInfo, AwsWorkerKeyMaterial, Ec2Client } from "../../awsWorkerLifecycle";
+import type { AwsWorkerHandle, AwsWorkerInstanceInfo, Ec2Client } from "../../awsWorkerLifecycle";
 import { isAwsAuthorizationError } from "../../awsEc2Client";
 import { safeAwsErrorLogFields } from "./handles";
 import { knownInstanceCapacity } from "../setup/workerSpec";
@@ -13,7 +13,7 @@ const AWS_AUTHORIZATION_RETRY_DELAYS_MS = [250, 1_000, 2_500] as const;
 export class Ec2Access {
   constructor(
     private readonly aws: Pick<AwsModules, "awsLog">,
-    private readonly deps: Pick<AwsDependencies, "createEc2Client" | "generateKeyMaterial" | "privateKeyPathForKeyName" | "wait">
+    private readonly deps: Pick<AwsDependencies, "createEc2Client" | "privateKeyPathForKeyName" | "wait">
   ) {}
 
   async discoverWorkers(credentials: AwsWorkerCredentials, forceAll: boolean): Promise<AwsWorkerInstanceInfo[]> {
@@ -79,6 +79,7 @@ export class Ec2Access {
   }
 
   toHandle(info: AwsWorkerHandleInfo): AwsWorkerHandle {
+    if (info.joined) return { instanceId: info.instanceId, securityGroupId: info.securityGroupId, keyName: "", privateKeyPath: "", region: info.region, joined: true };
     return {
       instanceId: info.instanceId,
       securityGroupId: info.securityGroupId,
@@ -88,13 +89,20 @@ export class Ec2Access {
     };
   }
 
-  async keyForHandle(handle: AwsWorkerHandleInfo): Promise<AwsWorkerKeyMaterial> {
-    const key = await this.deps.generateKeyMaterial();
-    if ((handle.accessKeyName ?? handle.keyName) === key.keyName) return key;
-    return key;
+  /** The instance as its deletion sees it: one that moved off SSH (2.9)
+   *  takes this computer's key pair, local key and its group along, as it
+   *  did before its move. */
+  toDeletionHandle(info: AwsWorkerHandleInfo): AwsWorkerHandle {
+    const legacy = info.joined ? info.legacySsh : undefined;
+    if (!legacy) return this.toHandle(info);
+    return {
+      instanceId: info.instanceId, securityGroupId: info.securityGroupId, keyName: legacy.accessKeyName,
+      privateKeyPath: this.deps.privateKeyPathForKeyName(legacy.accessKeyName), region: info.region
+    };
   }
 
   privateKeyPath(info: AwsWorkerHandleInfo): string {
+    if (info.joined) return "";
     return this.deps.privateKeyPathForKeyName(info.accessKeyName ?? info.keyName);
   }
 }

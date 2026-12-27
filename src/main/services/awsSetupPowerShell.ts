@@ -85,9 +85,8 @@ export function powerShellBootstrapCommand(plan: BootstrapPlan): string {
   return powerShellCommand(setup, [
     "$Found = @()",
     `foreach ($R in (Get-Words (& aws ec2 describe-regions --query 'Regions[].RegionName' --output text))) { foreach ($I in (Get-Words (& aws ec2 describe-instances --region $R --filters ${powerShellQuote(`Name=tag:${plan.tagKey},Values=${plan.tagValue}`)} 'Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down' --query 'Reservations[].Instances[].InstanceId' --output text))) { $Found += ,@($R, $I) } }`,
-    "if ($Found.Count -gt 1) { throw 'Multiple tagged AccordAgents workers exist; resolve them before setup.' }",
-    "if ($Found.Count -eq 1) {",
-    "  $WorkerRegion = $Found[0][0]; $WorkerId = $Found[0][1]",
+    "foreach ($Worker in $Found) {",
+    "  $WorkerRegion = $Worker[0]; $WorkerId = $Worker[1]",
     "  $RootDevice = Invoke-Aws ec2 describe-instances --region $WorkerRegion --instance-ids $WorkerId --query 'Reservations[0].Instances[0].RootDeviceName' --output text",
     "  $RootVolume = Invoke-Aws ec2 describe-instances --region $WorkerRegion --instance-ids $WorkerId --query \"Reservations[0].Instances[0].BlockDeviceMappings[?DeviceName=='$RootDevice'].Ebs.VolumeId | [0]\" --output text",
     `  if ($RootVolume -and $RootVolume -ne 'None') { Invoke-Aws ec2 create-tags --region $WorkerRegion --resources $RootVolume --tags ${tag} | Out-Null }`,
@@ -170,6 +169,10 @@ export interface HubSetupPlan {
   publicKey: string;
   /** The first-boot script, line by line. */
   launchScript: string[];
+  /** The server's open ports, as `--port-infos` takes them. */
+  portInfos: string[];
+  /** The only addresses let in, for the line printed; none: any. */
+  allowedAddresses: string[];
 }
 
 /** The hub server command (see `buildHubSetupCommand`) in PowerShell. */
@@ -209,7 +212,7 @@ export function powerShellHubSetupCommand(plan: HubSetupPlan): string {
     "if ((L get-static-ip --static-ip-name $IpName --query staticIp.attachedTo --output text) -ne $Name) { L attach-static-ip --static-ip-name $IpName --instance-name $Name | Out-Null }",
     "$Ip = L get-static-ip --static-ip-name $IpName --query staticIp.ipAddress --output text",
     // SSH for setup and updates, 80 for the certificate check, 443 for the app.
-    "L put-instance-public-ports --instance-name $Name --port-infos 'fromPort=22,toPort=22,protocol=tcp' 'fromPort=80,toPort=80,protocol=tcp' 'fromPort=443,toPort=443,protocol=tcp' | Out-Null",
+    `L put-instance-public-ports --instance-name $Name --port-infos ${plan.portInfos.map(powerShellQuote).join(" ")} | Out-Null`,
     // Each request issues a new key and certificate and reports the server's
     // host keys, which a server just made reports a while after it starts.
     "$Tries = if ($New) { 120 } else { 24 }",
@@ -234,7 +237,9 @@ export function powerShellHubSetupCommand(plan: HubSetupPlan): string {
     `  try { & ssh -n -i key -o CertificateFile=key-cert.pub -o IdentitiesOnly=yes -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=yes -o LogLevel=ERROR -o ConnectTimeout=20 "${plan.user}@$Ip" "mkdir -p ~/.ssh && chmod 700 ~/.ssh && (grep -qxF '$Key' ~/.ssh/authorized_keys 2>/dev/null || echo '$Key' >> ~/.ssh/authorized_keys) && chmod 600 ~/.ssh/authorized_keys" } finally { Pop-Location }`,
     "  if ($LASTEXITCODE -ne 0) { throw 'This computer could not be let in to the server. Run the command again.' }",
     "}",
-    `$Blob = [ordered]@{ version = 1; region = $Region; instanceName = $Name; ip = $Ip; user = ${powerShellQuote(plan.user)}; nonce = $Nonce; hostKeys = [string[]]$HostKeys } | ConvertTo-Json -Compress`,
+    `$Blob = [ordered]@{ version = 1; region = $Region; instanceName = $Name; ip = $Ip; user = ${powerShellQuote(plan.user)}; nonce = $Nonce; hostKeys = [string[]]$HostKeys }`,
+    ...(plan.allowedAddresses.length ? [`$Blob.allowedAddresses = [string[]]@(${plan.allowedAddresses.map(powerShellQuote).join(", ")})`] : []),
+    "$Blob = $Blob | ConvertTo-Json -Compress",
     "Write-Note ''",
     "Write-Note 'Done. Paste this line into AccordAgents:'",
     `Write-Output (${powerShellQuote(HUB_SETUP_BLOB_PREFIX)} + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Blob)))`

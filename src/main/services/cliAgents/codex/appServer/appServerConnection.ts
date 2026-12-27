@@ -1,29 +1,29 @@
 import { codexAppServerMessageKind } from "../appServerErrors";
-import { handleCodexAppServerCompactNotification } from "../appServerEvents";
+import { handleCodexAppServerCompactNotification, isCodexAppServerCompactCompleteEvent } from "../appServerEvents";
+import { handleCodexAppServerNotice, handleCodexProcessNotice } from "../appServerNotices";
 import { MAX_CLI_ERROR_CHARS } from "../../constants";
 import { truncateText } from "../../runs/outputText";
-import { asRecord, stringField } from "../../runs/records";
-import type { CodexAppServerPendingRequest } from "../../types";
+import { asRecord, findStringField, lineSplitter, parseJsonRecord, stringField } from "../../runs/records";
+import { RpcRequests, type RpcAnswer } from "../../runs/rpcRequests";
 import type { AppServerModules } from "./modules";
 import type { AppServerLaunch } from "./launch";
 import { runsOnOwnSignIn } from "../../../cliPlanUsage";
 
 /** The app-server process's own lines: requests sent to it, its answers, and its end. */
 export class AppServerConnection {
-  private stdoutBuffer = "";
-  private stderrBuffer = "";
+  private readonly lines = { stdout: lineSplitter((line) => this.handleLine(line)), stderr: lineSplitter((line) => this.handleLine(line)) };
   private stderr = "";
   closed = false;
   accountEpoch: number;
   private readonly profileEpoch: number;
   private confirmingAccount = false;
   private checkingAccountUpdate = false;
-  private nextRequestId = 1;
-  private readonly pendingRequests = new Map<number, CodexAppServerPendingRequest>();
+  private readonly requests = new RpcRequests((message) => this.writeServerMessage(message),
+    (error, method) => new Error(stringField(error, "message") ?? `${method} failed`));
 
   constructor(
-    private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "mcpSignIn" | "tools" | "turns">,
-    private readonly launch: Pick<AppServerLaunch, "child" | "cli" | "options" | "participant">
+    private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "mcpSignIn" | "thread" | "tools" | "turns">,
+    private readonly launch: Pick<AppServerLaunch, "child" | "cli" | "options" | "participant" | "scopeKey">
   ) {
     this.accountEpoch = launch.cli.planUsage.codexEpoch;
     this.profileEpoch = launch.cli.planUsage.codexProfileEpoch;
@@ -52,65 +52,8 @@ export class AppServerConnection {
 
   /** `onAnswer`: told as Codex's answer is read, before the notifications
    *  that follow it in the same output are (a steer hands its turn over there). */
-  sendRequest(method: string, params: unknown, timeoutMs?: number, onAnswer?: (answer: { ok: true; result: unknown } | { ok: false; error: Error }) => void): Promise<unknown> {
-    if (this.closed || this.launch.child.exitCode !== null || this.launch.child.killed) {
-      return Promise.reject(new Error("codex app-server process is not running"));
-    }
-    const id = this.nextRequestId;
-    this.nextRequestId += 1;
-    return new Promise<unknown>((resolve, reject) => {
-      let settled = false;
-      let timer: NodeJS.Timeout | undefined;
-      const settle = (callback: () => void): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        if (timer) {
-          clearTimeout(timer);
-        }
-        this.pendingRequests.delete(id);
-        callback();
-      };
-      const resolveRequest = (result: unknown): void => settle(() => {
-        onAnswer?.({ ok: true, result });
-        resolve(result);
-      });
-      const rejectRequest = (error: Error): void => settle(() => {
-        onAnswer?.({ ok: false, error });
-        reject(error);
-      });
-      this.pendingRequests.set(id, { method, resolve: resolveRequest, reject: rejectRequest });
-      if (timeoutMs && timeoutMs > 0) {
-        timer = setTimeout(() => {
-          rejectRequest(new Error(`${method} timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
-        timer.unref();
-      }
-      this.launch.child.stdin.write(`${JSON.stringify({ method, id, params })}\n`, (error) => {
-        if (error) {
-          rejectRequest(error);
-        }
-      });
-    });
-  }
-
-  private handleResponse(record: Record<string, unknown>): void {
-    const id = typeof record.id === "number" ? record.id : undefined;
-    if (id === undefined) {
-      return;
-    }
-    const pending = this.pendingRequests.get(id);
-    if (!pending) {
-      return;
-    }
-    this.pendingRequests.delete(id);
-    const error = asRecord(record.error);
-    if (error) {
-      pending.reject(new Error(stringField(error, "message") ?? `${pending.method} failed`));
-      return;
-    }
-    pending.resolve(record.result);
+  sendRequest(method: string, params: unknown, timeoutMs?: number, onAnswer?: (answer: RpcAnswer) => void): Promise<unknown> {
+    return this.requests.send(method, params, { timeoutMs, onAnswer });
   }
 
   writeServerMessage(message: Record<string, unknown>): Promise<void> {
@@ -123,23 +66,15 @@ export class AppServerConnection {
   }
 
   private handleLine(line: string): void {
-    let event: unknown;
-    try {
-      event = JSON.parse(line) as unknown;
-    } catch {
-      return;
-    }
-    const record = asRecord(event);
-    if (!record) {
-      return;
-    }
+    const record = parseJsonRecord(line);
+    if (!record) return;
     const messageKind = codexAppServerMessageKind(record);
     if (messageKind === "server-request") {
       this.server.approvals.handleServerRequest(record);
       return;
     }
     if (messageKind === "response") {
-      this.handleResponse(record);
+      this.requests.answer(record);
       return;
     }
     if (this.server.approvals.handleServerRequestResolved(record)) {
@@ -153,16 +88,39 @@ export class AppServerConnection {
         this.checkAccountAfterChange();
       } else if (record.method === "account/updated") {
         // An account/read in flight answers for itself.
-        if (![...this.pendingRequests.values()].some((item) => item.method === "account/read")) this.checkAccountUpdate(record.params);
+        if (!this.requests.waitsFor("account/read")) this.checkAccountUpdate(record.params);
       } else if (record.method === "account/rateLimits/updated") {
         this.launch.cli.planUsage.noteCodexRateLimitsUpdated(record.params);
       }
     }
     this.server.tools.handleNotification(record);
     this.server.mcpSignIn.handleNotification(record);
+    // What Codex says outside any one turn (its MCP servers starting, its plan limits), and before a turn opens: to the
+    // running turn's message, else to the one whose thread is opening.
+    const turns = this.server.turns, method = stringField(record, "method"), params = asRecord(record.params) ?? {};
+    const threadId = stringField(params, "threadId");
+    if (method && (!threadId || !this.server.thread.threadId || threadId === this.server.thread.threadId)) {
+      handleCodexProcessNotice(method, params, turns.processNotices, turns.pendingTurn?.onOutput ?? turns.startOutput);
+      if (!turns.pendingTurn && turns.startOutput && handleCodexAppServerNotice(method, params, { onOutput: turns.startOutput })) return;
+    }
     this.server.approvals.handleFileChangePatchUpdated(record);
     this.server.approvals.handleItemCompletedApprovalRetirement(record);
-    if (handleCodexAppServerCompactNotification(record, this.launch.participant, this.server.turns.pendingCompact, () => this.server.turns.cleanupPendingCompact(), (error) => this.server.turns.rejectPendingCompact(error))) {
+    const noteCompaction = (): void => {
+      this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+    };
+    const compact = this.server.turns.pendingCompact;
+    const recordedBefore = compact?.compactionRecorded === true;
+    if (handleCodexAppServerCompactNotification(record, this.launch.participant, compact, () => this.server.turns.cleanupPendingCompact(), (error) => this.server.turns.rejectPendingCompact(error))) {
+      // Codex's record of the /compact: told at once (memberCompactionReported, for a restart).
+      if (compact?.compactionRecorded && !recordedBefore) noteCompaction();
+      return;
+    }
+    if (isCodexAppServerCompactCompleteEvent(record)) {
+      const eventThreadId = findStringField(record, ["threadId", "thread_id"]);
+      const expectedThreadId = this.server.turns.pendingTurn?.threadId ?? this.server.thread.threadId;
+      if (!eventThreadId || (Boolean(expectedThreadId) && eventThreadId === expectedThreadId)) {
+        noteCompaction();
+      }
       return;
     }
     this.server.guardian.handleGuardianReviewCompleted(record);
@@ -172,72 +130,37 @@ export class AppServerConnection {
       this.server.turns.pendingTurn,
       () => this.server.turns.cleanupPendingTurn(),
       (error) => this.server.turns.rejectPendingTurn(error),
-      (error) => this.server.guardian.rejectPendingGuardianApprovals(error)
+      (error) => this.server.guardian.rejectPendingGuardianApprovals(error),
+      noteCompaction
     );
   }
 
   private handleData(chunk: string, stream: "stdout" | "stderr"): void {
-    if (stream === "stderr") {
-      this.stderr = truncateText(`${this.stderr}${chunk}`, MAX_CLI_ERROR_CHARS);
-      this.stderrBuffer += chunk;
-    } else {
-      this.stdoutBuffer += chunk;
-    }
-    let buffer = stream === "stderr" ? this.stderrBuffer : this.stdoutBuffer;
-    let newline = buffer.indexOf("\n");
-    while (newline >= 0) {
-      const line = buffer.slice(0, newline).trim();
-      buffer = buffer.slice(newline + 1);
-      if (line) {
-        this.handleLine(line);
-      }
-      newline = buffer.indexOf("\n");
-    }
-    if (stream === "stderr") {
-      this.stderrBuffer = buffer;
-    } else {
-      this.stdoutBuffer = buffer;
-    }
+    if (stream === "stderr") this.stderr = truncateText(`${this.stderr}${chunk}`, MAX_CLI_ERROR_CHARS);
+    this.lines[stream](chunk);
   }
 
   listen(): void {
   this.launch.child.stdout.on("data", (chunk: string) => this.handleData(chunk, "stdout"));
   this.launch.child.stderr.on("data", (chunk: string) => this.handleData(chunk, "stderr"));
-  this.launch.child.stdin.on("error", (error) => {
-    this.closed = true;
-    this.server.turns.rejectPendingTurn(error);
-    this.server.turns.rejectPendingCompact(error);
-    this.server.guardian.rejectPendingGuardianApprovals(error);
-    for (const pending of this.pendingRequests.values()) {
-      pending.reject(error);
-    }
-    this.pendingRequests.clear();
-  });
-  this.launch.child.on("error", (error) => {
-    this.closed = true;
-    this.server.turns.rejectPendingTurn(error);
-    this.server.turns.rejectPendingCompact(error);
-    this.server.guardian.rejectPendingGuardianApprovals(error);
-    for (const pending of this.pendingRequests.values()) {
-      pending.reject(error);
-    }
-    this.pendingRequests.clear();
-  });
+  this.launch.child.stdin.on("error", (error) => this.closeWith(error));
+  this.launch.child.on("error", (error) => this.closeWith(error));
   this.launch.child.on("close", (exitCode, signal) => {
-    this.closed = true;
     const exitDetail = signal
       ? ` after signal ${signal}`
       : exitCode === null
         ? ""
         : ` with code ${exitCode}`;
-    const error = new Error(`codex app-server process exited${exitDetail}${!signal && this.stderr ? `: ${this.stderr}` : ""}`);
+    this.closeWith(new Error(`codex app-server process exited${exitDetail}${!signal && this.stderr ? `: ${this.stderr}` : ""}`));
+  });
+  }
+
+  /** The process can no longer answer: everything waiting on it fails with `error`. */
+  private closeWith(error: Error): void {
+    this.closed = true;
     this.server.turns.rejectPendingTurn(error);
     this.server.turns.rejectPendingCompact(error);
     this.server.guardian.rejectPendingGuardianApprovals(error);
-    for (const pending of this.pendingRequests.values()) {
-      pending.reject(error);
-    }
-    this.pendingRequests.clear();
-  });
+    this.requests.failAll(error);
   }
 }

@@ -190,7 +190,7 @@ test("a member whose turn starts while another is still running reads that membe
   const internals = service as any;
   const prepared = await chatParts(internals).promptContext.preparePromptContextForRun(current, current, reader, ask, { type: "timeline" }, false);
   assert.match(prepared.block, /Found the cause: the token expires early\./, "the post is in its context");
-  assert.match(prepared.block, new RegExp(`\\[[0-9a-f]{8} @${participant.handle}\\]\\nFound the cause`), "under the poster's handle");
+  assert.match(prepared.block, new RegExp(`\\[[0-9a-f]{8} @${participant.handle}, [^\\]]+\\]\\nFound the cause`), "under the poster's handle");
   assert.equal(prepared.pointerAdvance?.entry.messageId, "ask-reader", "the running reply is not passed by its posts");
 });
 

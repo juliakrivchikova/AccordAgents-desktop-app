@@ -15,6 +15,7 @@ import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
 import { GrokAcpProcess } from "./cliAgents/grok/grokAcpProcess";
 import { acpErrorText } from "./cliAgents/acp/acpProtocol";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
+import { afterStart, startRow } from "./cliAgents/test/cliParts";
 import type { ParticipantRunResult } from "./providers";
 
 const participant: ParticipantConfig = { id: "grok-1", label: "Grok", kind: "grok-cli", enabled: true } as ParticipantConfig;
@@ -260,8 +261,7 @@ test("Grok's error keeps what it carries, as its terminal shows it", () => {
   assert.equal(acpErrorText({ code: -32002, message: "Session not found: s" }), "Session not found: s");
 });
 
-// A small ACP agent in place of `grok agent stdio`: it answers initialize,
-// session/new and session/resume, streams a reply, asks once for a write,
+// A small ACP agent in place of `grok agent stdio`: it answers initialize, session/new and session/resume, streams a reply, asks once for a write,
 // and honours session/cancel. What it was sent goes to a log file.
 const FAKE_AGENT = String.raw`
 const fs = require("node:fs");
@@ -306,13 +306,21 @@ process.stdin.on("data", (chunk) => {
         pending.cardRace = text.includes("CARDRACE"); pending.silent = text.includes("NOANSWER");
         // Grok names the prompt it runs for the app (its own id).
         send({ method: "_x.ai/queue/changed", params: { sessionId: sid, entries: [], runningPromptId: "app-" + message.id, runningKind: "prompt" } });
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
+        if (!text.includes("QUIET")) update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
         continue;
       }
       if (text.includes("/compact nofigure")) { send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
+      if (text.includes("/compact recordedfail")) {
+        send({ method: "_x.ai/session_notification", params: { sessionId: sid, update: { sessionUpdate: "auto_compact_completed" } } });
+        send({ id: message.id, error: { code: -32603, message: "internal error" } }); pending = null; continue;
+      }
       if (text.includes("/compact")) {
         send({ method: "_x.ai/session_notification", params: { sessionId: sid, update: { sessionUpdate: "auto_compact_completed", tokens_before: 90000, tokens_after: 12000 } } });
         send({ id: message.id, result: { stopReason: "end_turn", _meta: { totalTokens: 0 } } }); pending = null; continue;
+      }
+      if (text.includes("AUTOCOMPACT")) {
+        send({ method: "_x.ai/session_notification", params: { sessionId: sid, update: { sessionUpdate: "auto_compact_completed", tokens_after: 12000 } } });
+        send({ method: "_x.ai/session_notification", params: { sessionId: "other-session", update: { sessionUpdate: "auto_compact_completed", tokens_after: 12000 } } });
       }
       update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } }, { totalTokens: 40100 });
       if (text.includes("APPTOOL")) {
@@ -347,8 +355,7 @@ process.stdin.on("data", (chunk) => {
       if (process.env.FAKE_IGNORE_CANCEL) continue;
       send({ id: pending.id, result: { stopReason: "cancelled" } }); pending = null;
     }
-    // Send now (grok 1.0.98): queued into the running turn, read at its next
-    // tool call; with no turn running (it ended just before), Grok runs the
+    // Send now (grok 1.0.98): queued into the running turn, read at its next tool call; with no turn running (it ended just before), Grok runs the
     // message as a prompt of its own.
     else if (message.id === 903 && pending) {
       // The card raised as the message went in was answered: the turn goes on.
@@ -380,8 +387,7 @@ process.stdin.on("data", (chunk) => {
         continue;
       }
       if (pending && pending.raceLate) {
-        // The turn's end and the interject's answer, then the app prompt's
-        // own prompt_complete, late, before Grok's prompt for the message.
+        // The turn's end and the interject's answer, then the app prompt's own prompt_complete, late, before Grok's prompt for the message.
         const appPrompt = "app-" + pending.id;
         send({ id: pending.id, result: { stopReason: "end_turn" } });
         send({ id: message.id, result: { result: { status: "queued" } } });
@@ -427,17 +433,17 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-async function withFakeGrok<T>(work: (start: (options: CliAgentRunOptions, env?: NodeJS.ProcessEnv, member?: ParticipantConfig) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
+async function withFakeGrok<T>(work: (start: (options: CliAgentRunOptions, env?: NodeJS.ProcessEnv, member?: ParticipantConfig, onCompact?: (scopeKey: string) => void) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "grok-acp-test-"));
   const script = path.join(dir, "agent.js");
   await writeFile(script, FAKE_AGENT, "utf8");
   const entries: WarmAgentEntry[] = [];
   try {
-    return await work((options, env, member = participant) => {
+    return await work((options, env, member = participant, onCompact) => {
       const logFile = path.join(dir, `log-${entries.length}.jsonl`);
       const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
       const entry = new GrokAcpProcess({
-        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never },
+        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never, warmAgents: { noteMemberCompaction: onCompact ?? (() => undefined) } },
         debugLogs: undefined,
         child,
         key: "k",
@@ -466,7 +472,7 @@ test("a Grok turn streams its text, asks for a write through the approval callba
     let asked: { method: string; options: unknown } | undefined;
     const result = await entry.run("please WRITE", undefined, (event) => {
       if (event.kind === "text") texts.push(event.text);
-      else tools.push(`${event.activityStatus}:${event.text.trim()}`);
+      else if (!startRow(event)) tools.push(`${event.activityStatus}:${event.text.trim()}`);
     }, (id) => sessions.push(id), undefined, undefined, async (request) => {
       asked = { method: request.method, options: (request.params as { options: unknown }).options };
       const delivered = await Promise.race([request.responseDelivered.then(() => "early"), Promise.resolve("not yet")]);
@@ -658,14 +664,15 @@ test("a new session whose first message Grok never took is dropped: the next one
 test("an approved plan takes the member out of Plan, as Grok's dialog does", async () => {
   await withFakeGrok(async (start) => {
     const modes: string[] = [];
-    const { entry, log } = start({ ...access("plan"), warm: { conversationId: "c", participantId: "p", onCliPermissionMode: (mode: string) => { modes.push(mode); } } as unknown as CliAgentRunOptions["warm"] });
-    let asked: string | undefined;
+    let asked: string | undefined, taken = false, takenAtCard = false;
+    const { entry, log } = start({ ...access("plan"), onPromptTaken: () => { taken = true; }, warm: { conversationId: "c", participantId: "p", onCliPermissionMode: (mode: string) => { modes.push(mode); } } as unknown as CliAgentRunOptions["warm"] });
     const result = await entry.run("PLAN", undefined, undefined, undefined, undefined, undefined, async (request) => {
-      asked = request.method;
+      asked = request.method; takenAtCard = taken;
       return { outcome: "approved" };
     });
     assert.equal(result.ok, true);
-    assert.equal(asked, "grok/exit_plan_mode");
+    // Its plan card, the first thing it sent: it took the message.
+    assert.deepEqual([asked, takenAtCard], ["grok/exit_plan_mode", true]);
     assert.deepEqual(modes, ["default"]);
     assert.deepEqual((await log()).find((message) => message.id === 902)?.result, { outcome: "approved" });
   });
@@ -701,6 +708,15 @@ test("a compaction Grok gives no figure for reports none", async () => {
   });
 });
 
+test("a Grok /compact that fails after Grok recorded its compaction says the context was compacted", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const failed = await entry.compact!("recordedfail", undefined, undefined).then(() => undefined, (error: unknown) => error);
+    assert.match(String(failed), /internal error/);
+    assert.equal((failed as { contextCompacted?: boolean }).contextCompacted, true);
+  });
+});
+
 test("Grok compaction runs its /compact and reports the context after it", async () => {
   await withFakeGrok(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
@@ -728,7 +744,7 @@ const steerGrok = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, 
 async function grokWorking(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal): Promise<{ reply: Promise<ParticipantRunResult> }> {
   let began!: () => void;
   const begun = new Promise<void>((resolve) => { began = resolve; });
-  const reply = entry.run(prompt, signal, () => began(), undefined, undefined, undefined, undefined, undefined, undefined);
+  const reply = entry.run(prompt, signal, afterStart(began), undefined, undefined, undefined, undefined, undefined, undefined);
   reply.catch(() => undefined);
   await Promise.race([begun, reply.then(() => undefined, () => undefined)]);
   return { reply };
@@ -752,6 +768,12 @@ test("a message sent now joins Grok's running turn through its interject: the re
     assert.deepEqual(sent.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text), ["SLOW"], "no prompt of its own");
     assert.equal(sent.some((message) => message.method === "session/cancel"), false);
     assert.equal((await entry.run("again", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined)).content, "Hello there", "the session goes on as usual");
+    // One sent before Grok showed anything of the message it works on is taken after that message.
+    const order: string[] = []; let wrote!: () => void; const written = new Promise<void>((resolve) => { wrote = resolve; });
+    const quiet = start({ ...access("default"), sessionId: "known-session", onPromptSent: () => wrote(), onPromptTaken: () => order.push("running") }).entry;
+    const quietRun = quiet.run("SLOW QUIET", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined); await written;
+    await Promise.all([quietRun, joined(quiet.steer!("Take this now", undefined, undefined, undefined, undefined, undefined, undefined, () => order.push("sent now")))]);
+    assert.deepEqual(order, ["running", "sent now"]);
   });
 });
 
@@ -796,7 +818,7 @@ test("a card Grok raises as the message goes in is answered by the turn that ask
     let shown!: () => void;
     const cardShown = new Promise<void>((resolve) => { shown = resolve; });
     let answer!: (value: unknown) => void;
-    const first = entry.run("SLOW CARDRACE", undefined, () => began(), undefined, undefined, undefined,
+    const first = entry.run("SLOW CARDRACE", undefined, afterStart(began), undefined, undefined, undefined,
       () => { shown(); return new Promise((resolve) => { answer = resolve; }) as never; }, undefined, undefined);
     await begun;
     const taken = joined(steerGrok(entry, "Take this now"));
@@ -834,7 +856,7 @@ test("a Stop of a turn whose card waited as Grok took the message ends that mess
     let shown!: () => void;
     const cardShown = new Promise<void>((resolve) => { shown = resolve; });
     const stop = new AbortController();
-    const first = entry.run("SLOW CARDRACE", stop.signal, () => began(), undefined, undefined, undefined,
+    const first = entry.run("SLOW CARDRACE", stop.signal, afterStart(began), undefined, undefined, undefined,
       () => { shown(); return new Promise(() => undefined) as never; }, undefined, undefined);
     first.catch(() => undefined);
     await begun;
@@ -879,5 +901,16 @@ test("Grok refusing the interject leaves the message to run after the turn; a ca
     assert.equal(await steerGrok(entry, "Take this now"), "after-turn");
     answer({ outcome: { outcome: "selected", optionId: "allow-once" } });
     assert.equal((await writing).ok, true);
+  });
+});
+
+test("Grok records native auto_compact_completed for its own session only, during manual /compact at once (for a restart); its own shows one line in the turn", async () => {
+  await withFakeGrok(async (start) => {
+    const noted: string[] = [];
+    const { entry } = start({ ...access("default"), sessionId: "known-session" }, undefined, participant, (k) => noted.push(k));
+    assert.deepEqual([(await entry.compact!(undefined, undefined, undefined)).ok, noted.splice(0)], [true, ["s"]]);
+    const rows: string[] = [];
+    const onOutput = (event: { kind: string; text: string }) => { if (event.kind === "tool" && event.text.trim()) rows.push(event.text.trim()); };
+    assert.deepEqual([(await entry.run("AUTOCOMPACT", undefined, onOutput, undefined, undefined, undefined, undefined, undefined, undefined)).ok, noted, rows], [true, ["s"], ["Context compacted"]]);
   });
 });

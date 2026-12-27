@@ -13,6 +13,8 @@ import type { ChatMessage, ChatParticipant, Conversation } from "../../../../sha
 import { HubOps } from "../../../../hub/hubOps";
 import { HubServer } from "../../../../hub/hubServer";
 import { ChatService } from "../../chat";
+import { messagesOfOwnTurns } from "../turns/promptContextRecords";
+import { readingOrder } from "../turns/sentTogether";
 import { chatParts } from "./chatParts";
 import { DeviceIdentityService } from "../../deviceIdentity";
 import { ChatSearchService } from "../../chatSearch";
@@ -46,7 +48,9 @@ export function trace(device: string, event: string, payload: Record<string, unk
   if (process.env.ACCORD_TEST_TRACE) process.stderr.write(`${Date.now() - started}ms ${device} ${event} ${JSON.stringify(payload).slice(0, 300)}\n`);
 }
 
-export interface Turn { device: "desktop" | "machine"; participantId: string; triggerId: string; runId: string; signal?: AbortSignal; settingsAtStart?: number }
+export interface Turn { device: "desktop" | "machine"; participantId: string; triggerId: string; runId: string; signal?: AbortSignal; settingsAtStart?: number;
+  /** Its messages as the member reads them, and what the member's other turns give it. */
+  given: string[]; ownTurns: ReadonlySet<string> }
 
 export function chatService(storage: StorageService, turns: Turn[], device: Turn["device"], control: { hold: boolean; releases: Array<() => void>; settingsApplied?: () => number; closed?: string[];
   reply?: (pending: ChatMessage) => void }): ChatService {
@@ -59,9 +63,11 @@ export function chatService(storage: StorageService, turns: Turn[], device: Turn
     async closeConversationSessions(conversationId: string) { control.closed?.push(conversationId); } };
   const chat = new ChatService(storage as never, settings as never, cliRunner as never, { async write(event: string, payload: Record<string, unknown>) { trace(device, event, payload); } } as never);
   (chatParts(chat).chatHistory as unknown as { ensureHistoryFiles: () => Promise<string> }).ensureHistoryFiles = async () => tmpdir();
-  (chatParts(chat).participantTurn as unknown as { runParticipantTurn: (...args: unknown[]) => Promise<ChatMessage[]> }).runParticipantTurn = async (_conversation, participant, trigger, runId, signal, _progress, options) => {
+  (chatParts(chat).participantTurn as unknown as { runParticipantTurn: (...args: unknown[]) => Promise<ChatMessage[]> }).runParticipantTurn = async (conversation, participant, trigger, runId, signal, _progress, options) => {
+    const combined = (options as { combinedTriggers?: ChatMessage[] }).combinedTriggers ?? [];
     const turn: Turn = { device, participantId: (participant as ChatParticipant).id, triggerId: (trigger as ChatMessage).id, runId: runId as string,
-      signal: signal as AbortSignal, settingsAtStart: control.settingsApplied?.() };
+      signal: signal as AbortSignal, settingsAtStart: control.settingsApplied?.(), given: readingOrder(trigger as ChatMessage, combined, (participant as ChatParticipant).id).map((message) => message.content),
+      ownTurns: messagesOfOwnTurns((conversation as Conversation).messages, (participant as ChatParticipant).id) };
     turns.push(turn);
     if (control.hold) {
       await new Promise<void>((resolve) => {
@@ -73,6 +79,7 @@ export function chatService(storage: StorageService, turns: Turn[], device: Turn
     const pending = (options as { existingPendingMessage?: ChatMessage }).existingPendingMessage as ChatMessage;
     pending.content = `${device} reply to ${(trigger as ChatMessage).content}`;
     pending.status = "done";
+    if (combined.length > 0) pending.metadata = { ...pending.metadata, combinedRequestMessageIds: combined.map((message) => message.id) };
     control.reply?.(pending);
     return [pending];
   };
@@ -139,6 +146,7 @@ export async function setup(t: test.TestContext) {
   const settingsLink = new MachineLinkService({
     async listMachines() { return [machineRecord]; },
     async saveMachine() { return undefined; },
+    async updateMachine() { return true; },
     async removeMachine() { return undefined; },
     async getMachinePairing() { return pairing as never; },
     async exportMachineSettingsSnapshot() { return snapshot; }
@@ -156,7 +164,7 @@ export async function setup(t: test.TestContext) {
     },
     apply: async (document) => {
       applied.push(document);
-      machineChat.setMachineProjects(document.projects);
+      machineChat.setMachineDocument(document);
     },
     log: () => undefined
   });

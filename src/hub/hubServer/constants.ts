@@ -1,8 +1,5 @@
 export const BLOB_PATH = /^\/v1\/blobs\/(sha256:[0-9a-f]{64})$/;
 
-/** A key Twilio posts: a few dozen form fields. */
-export const TWILIO_MAX_BODY_BYTES = 16 * 1024;
-
 /** A pairing request is a key, a signature and a token. */
 export const ENROLL_MAX_BODY_BYTES = 16 * 1024;
 

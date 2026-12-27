@@ -52,7 +52,7 @@ export function ChatEnvironmentApprovalCard(props: {
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
           <strong>{queuedDecision.approve ? "Approval saved" : "Refusal saved"}</strong>
-          <p>Waiting for machine {queuedDecision.machineName} to confirm the decision.</p>
+          <p>Waiting for {queuedDecision.machineName} to confirm the decision.</p>
         </div>
       </section>
     );

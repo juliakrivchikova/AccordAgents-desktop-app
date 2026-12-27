@@ -14,18 +14,23 @@
  */
 
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
+import type { MachineMaintenanceOp, MachineMaintenanceOperation, MachineReport } from "../../shared/machineMaintenance";
+import type { MachineOperationCall } from "./machineLink/machineOperations";
+import type { ProjectCopyLink } from "./projectCopy/copier";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
-import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
+import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
+import type { MachineBrowserAsk, MachineBrowserNews } from "../../shared/machineBrowser";
 import type { MachineLinkStatus, MachineRecord, MachineScriptsOperation } from "../../shared/machineLink";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import type { ChatProviderKind, Conversation, ReviewProgress } from "../../shared/types";
-import type { MachineRecoveryLinkState } from "./machineRecovery";
+import type { BrowserMachine } from "./browser/machineTabs";
 import type { MachineActivity } from "./machineLink/activityState";
 import { SCRIPTS_REQUEST_TIMEOUT_MS } from "./machineLink/constants";
 import type { MachineMemberBackgroundEvent, MachinePromptSuggestionEvent, MachineScriptHost } from "./machineLink/types";
 import type { DebugLogService } from "./debugLogs";
+import type { ViewRoom, ViewRoomOptions } from "./viewRoom";
 import type { MachineLinkDependencies } from "./machineLink/dependencies";
 import type { MachineLinkOptions } from "./machineLink/types";
 import { createMachineLinkModules, type MachineLinkModules } from "./machineLink/modules";
@@ -89,8 +94,8 @@ export class MachineLinkService {
   }
 
   /** Closes a machine's connection. It stays enrolled until `forgetMachine`. */
-  disconnectMachine(machineId: string): Promise<void> {
-    return this.modules.machineConnections.disconnectMachine(machineId);
+  disconnectMachine(machineId: string, reason?: string): Promise<void> {
+    return this.modules.machineConnections.disconnectMachine(machineId, reason);
   }
 
   /** The machine is no longer enrolled: removed from the app. */
@@ -139,8 +144,8 @@ export class MachineLinkService {
    *  session in another chat (Fork to new chat), by the last hello it sent
    *  this desktop, connected or not: its program changes only through this
    *  desktop. */
-  forkToNewChatSupport(machineId: string): ForkToNewChatMachineSupport {
-    return this.modules.machineSupport.forkToNewChatSupport(machineId);
+  forkToNewChatSupport(machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature): ForkToNewChatMachineSupport {
+    return this.modules.machineSupport.forkToNewChatSupport(machineId, kind, feature);
   }
 
   /** Whether a machine runs Codex's Full Access and Plan mode as the menus
@@ -189,6 +194,24 @@ export class MachineLinkService {
     return this.modules.machineScripts.scriptsRequest(machineId, operation, timeoutMs);
   }
 
+  /** The machines as the browser's panel sees them; undefined until they were read. */
+  browserMachines(): BrowserMachine[] | undefined {
+    return this.modules.machineBrowsers.machines();
+  }
+
+  /** What the browser of a machine's members says. */
+  onBrowserNews(listener: (machineId: string, news: MachineBrowserNews) => void): () => void {
+    return this.modules.machineBrowsers.onNews(listener);
+  }
+
+  askBrowser(machineId: string, requestId: string, ask: MachineBrowserAsk): Promise<void> {
+    return this.modules.machineBrowsers.ask(machineId, requestId, ask);
+  }
+
+  openViewRoom(machineId: string, handlers: Pick<ViewRoomOptions, "onMessage" | "onPeer">): Promise<ViewRoom> {
+    return this.modules.machineBrowsers.openViewRoom(machineId, handlers);
+  }
+
   /** Every machine whose scripts this desktop manages, with whether it is
    *  connected now and runs a runtime that hosts scripts. */
   scriptHosts(): MachineScriptHost[] {
@@ -197,6 +220,42 @@ export class MachineLinkService {
 
   onScriptsChanged(listener: (machineId: string) => void): () => void {
     return this.modules.machineScripts.onScriptsChanged(listener);
+  }
+
+  /** One maintenance operation the machine does itself (machineLink/machineOperations.ts). */
+  operateMachine(machineId: string, operation: MachineMaintenanceOperation, call?: MachineOperationCall): Promise<unknown> {
+    return this.modules.machineOperations.operate(machineId, operation, call);
+  }
+
+  /** The machine's program does this operation itself (its last hello says so). */
+  machineSupports(machineId: string, op: MachineMaintenanceOp): boolean {
+    return this.modules.machineOperations.supports(machineId, op);
+  }
+
+  /** The machine's program updates itself and its watchdog looks after it
+   *  (its last hello says so): a machine set up over SSH has moved (2.9). */
+  machineUpdatesItself(machineId: string): boolean {
+    return this.modules.machineOperations.updatesItself(machineId);
+  }
+
+  /** What a project copy through the server uses (projectCopy/copier.ts). */
+  projectCopyLink(): ProjectCopyLink {
+    const operations = this.modules.machineOperations;
+    return {
+      supports: (machineId, op) => operations.supports(machineId, op),
+      operate: (machineId, operation, call) => operations.operate(machineId, operation, call),
+      sendCopyPiece: (machineId, piece) => operations.sendCopyPiece(machineId, piece),
+      onCopyAck: (machineId, copyId, listener) => operations.onCopyAck(machineId, copyId, listener),
+      copyBacklog: (machineId) => operations.copyBacklog(machineId)
+    };
+  }
+
+  machineOperationInput(machineId: string, requestId: string, value: string): Promise<void> {
+    return this.modules.machineOperations.input(machineId, requestId, value);
+  }
+
+  onMachineReport(listener: (machineId: string, report: MachineReport) => void): () => void {
+    return this.modules.machineOperations.onReport(listener);
   }
 
   status(): MachineLinkStatus[] {
@@ -227,19 +286,6 @@ export class MachineLinkService {
     return this.modules.machineConnections.adoptMachineIdentity(machineId, identity);
   }
 
-  /** True while any connected machine says it is working. The AWS idle stop
-   *  asks this before stopping a box. */
-  hasActiveMachineWork(): boolean {
-    return this.modules.machineConnections.hasActiveMachineWork();
-  }
-
-  /** True while scheduled scripts need a machine awake. Asked about one AWS
-   *  instance, only the machines on it count, by what they last said even when
-   *  the link is down at that moment; otherwise any connected one. */
-  machineKeepsAwake(awsInstanceId?: string): boolean {
-    return this.modules.machineConnections.machineKeepsAwake(awsInstanceId);
-  }
-
   /** Every hello a machine sends: a (re)connect, a restart, a status change,
    *  or an answer to `machine.hello.request`. */
   onHello(listener: (event: { machineId: string; appVersion?: string; deviceId?: string }) => void): () => void {
@@ -262,22 +308,10 @@ export class MachineLinkService {
     return this.modules.machineConnections.isMachineConnected(machineId);
   }
 
-  /** This desktop's own way into the machine's room on the User's server is
-   *  open, so a machine missing there is missing, not hidden by an outage on
-   *  this side. */
-  reachesRoom(machineId: string): boolean {
-    return this.modules.machineConnections.reachesRoom(machineId);
-  }
-
   /** This desktop has its own way into the machine's room and it is down
    *  (MachineConnections.roomLinkDown). */
   roomLinkDown(machineId: string): boolean {
     return this.modules.machineConnections.roomLinkDown(machineId);
-  }
-
-  /** Whether the machine's program is in touch, as its room says. */
-  presenceState(machineId: string): MachineRecoveryLinkState {
-    return this.modules.machineConnections.presenceState(machineId);
   }
 
   /** The enrollment package for a machine, as the installer writes it to the

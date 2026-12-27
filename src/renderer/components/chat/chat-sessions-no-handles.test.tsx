@@ -23,7 +23,7 @@ import { ChatSessionsLinksContext, ChatSessionsNamesContext, sessionsViewNamesFr
 import { chatDisplayContent } from "./chat-display-content";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 import { ChatSearchResults } from "../search/chat-search-results";
-import { ChatMemberTaskFold } from "./chat-member-session-panel";
+import { ChatMemberRequestCard } from "./chat-member-session-request";
 import { defaultChatAgentPermissions } from "../../../shared/agentPermissions";
 import { memberRestartLine } from "../../../shared/memberRestart";
 import { ChatAccessMenu } from "./chat-access-controls";
@@ -73,7 +73,7 @@ function visibleText(node: ReactTestInstance | string): string {
   return typeof node === "string" ? node : node.children.map(visibleText).join("");
 }
 
-function render(sessions: boolean, element: ReactElement): { text: string; visible: string; unmount: () => void } {
+function render(sessions: boolean, element: ReactElement): { text: string; visible: string; chips: number; unmount: () => void } {
   let renderer: ReturnType<typeof create> | undefined;
   act(() => {
     renderer = create(
@@ -86,7 +86,8 @@ function render(sessions: boolean, element: ReactElement): { text: string; visib
       </TooltipProvider>
     );
   });
-  return { text: shownText(renderer!.root), visible: visibleText(renderer!.root), unmount: () => act(() => renderer!.unmount()) };
+  const chips = renderer!.root.findAll((node) => typeof node.type === "string" && node.props["data-testid"] === "chat-member-addition").length;
+  return { text: shownText(renderer!.root), visible: visibleText(renderer!.root), chips, unmount: () => act(() => renderer!.unmount()) };
 }
 
 function approval(requester: typeof MAIN, patch: Partial<ChatAppToolApproval>): ChatAppToolApproval {
@@ -286,7 +287,19 @@ test("search results and add-member cards of a sessions-view chat name nobody an
     request: { operations: [{ type: "add_new_participant_to_chat", participant: { handle: "reviewer", roleConfigId: "generic-participant", kind: "codex-cli" } }] } as never });
   const sessionsCard = render(true, cardElement(addition));
   assert.doesNotMatch(sessionsCard.text, /Member handle|Change avatar|@reviewer|reviewer/, "no handle field, no avatar picker");
+  // The composer's chips only (the User, 2026-12-22): no role, no form, no preset.
+  assert.match(sessionsCard.text, /Asks to add a member/);
+  assert.doesNotMatch(sessionsCard.text, /Role|Generic|Provider \/ CLI|Reasoning|Save as member preset|Settings|Proposes changes/);
+  assert.equal(sessionsCard.chips, 1, "the new member's chips, as under the composer");
   sessionsCard.unmount();
+  // Raised by an older version on a machine: its own place sentence named a handle; the card says it from its Runs on choice.
+  const older = approval(MAIN, { toolName: "app_participants_request_change", summary: "Add @reviewer on the machine \"Lena Mac\"", request: { reason: "Runs on the machine \"Lena Mac\", not where @main runs. Needs the GPU.",
+    delegation: { title: "Review", task: "Review it." },
+    operations: [{ type: "add_new_participant_to_chat", participant: { handle: "reviewer", roleConfigId: "generic-participant", kind: "codex-cli", homeMachineId: "m-lena" } }] } as never });
+  const olderCard = render(true, cardElement(older));
+  assert.match(olderCard.text, /Runs on another machine, not where the main session runs\. Needs the GPU\./);
+  assert.doesNotMatch(olderCard.text, /@main|Lena Mac/);
+  olderCard.unmount();
   const classicCard = render(false, cardElement(addition));
   assert.match(classicCard.text, /Member handle/, "classic: the handle field as before");
   classicCard.unmount();
@@ -294,23 +307,21 @@ test("search results and add-member cards of a sessions-view chat name nobody an
   const cancelled = { ...addition, id: "a-cancelled", status: "denied" as const };
   const usedLine = render(true, cardElement(cancelled));
   assert.match(usedLine.text, /Add a member/);
-  assert.doesNotMatch(usedLine.text, /@reviewer|reviewer/);
+  assert.match(usedLine.text, /No member was added/);
+  assert.doesNotMatch(usedLine.text, /@reviewer|reviewer|role/i);
   usedLine.unmount();
   const classicLine = render(false, cardElement(cancelled));
   assert.match(classicLine.text, /Add @reviewer/, "classic: as before");
   classicLine.unmount();
 });
 
-test("a member's session: its task from the main session is \"Task\" and its first line reads the main session as a plain word, no handle or label", () => {
-  const task = chatMessage("t", "participant", 1, { participantId: MAIN.id });
-  const fold = render(true, <ChatMemberTaskFold message={task} prompt="First, ask @main which colour to use, then tell @drew." fromMain />);
-  assert.match(fold.text, /^Task/);
-  assert.match(fold.text, /First, ask main which colour to use, then tell Fix the logout\./);
-  assert.doesNotMatch(fold.text, /@main|@drew|main session/i);
-  fold.unmount();
-  const classic = render(false, <ChatMemberTaskFold message={task} prompt="First, ask @main which colour to use." fromMain />);
-  assert.match(classic.text, /@main/, "outside the sessions view the words stay as written");
-  classic.unmount();
+test("a member's session: what the main session asks of it reads the main session as a plain word, no handle", () => {
+  const request = chatMessage("t", "participant", 1, { participantId: MAIN.id });
+  const card = render(true, <ChatMemberRequestCard message={request} prompt="First, ask @main which colour to use, then tell @drew." />);
+  assert.match(card.text, /^Message from the main session/);
+  assert.match(card.text, /First, ask main which colour to use, then tell Fix the logout\./);
+  assert.doesNotMatch(card.text, /@main|@drew/i);
+  card.unmount();
 });
 
 test("the controls under its composers and in its menus name nobody: a member's … menu, the chat title's menu, a held mode, the chips, Restart's lines", async () => {

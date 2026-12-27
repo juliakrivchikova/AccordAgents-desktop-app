@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 
 /** How a git marketplace was added on this computer beyond its address:
@@ -12,9 +13,8 @@ export interface MarketplaceGitOptions {
 /** Claude Code lists a marketplace's ref but not its sparse folders, which
  *  it keeps in `plugins/known_marketplaces.json` of its folder. */
 export async function claudeMarketplaceSparsePaths(env: NodeJS.ProcessEnv): Promise<Map<string, string[]>> {
-  const folder = env.CLAUDE_CONFIG_DIR || (env.HOME ? path.join(env.HOME, ".claude") : undefined);
+  const folder = env.CLAUDE_CONFIG_DIR || path.join(env.HOME || homedir(), ".claude");
   const found = new Map<string, string[]>();
-  if (!folder) return found;
   const content = await readFile(path.join(folder, "plugins", "known_marketplaces.json"), "utf8").catch(() => undefined);
   if (!content) return found;
   try {
@@ -32,9 +32,8 @@ export async function claudeMarketplaceSparsePaths(env: NodeJS.ProcessEnv): Prom
 /** Codex lists neither: both are in `[marketplaces.<name>]` of its
  *  config.toml (`ref`, `sparse_paths`), one line each as Codex writes them. */
 export async function codexMarketplaceGitOptions(env: NodeJS.ProcessEnv): Promise<Map<string, MarketplaceGitOptions>> {
-  const folder = env.CODEX_HOME || (env.HOME ? path.join(env.HOME, ".codex") : undefined);
+  const folder = env.CODEX_HOME || path.join(env.HOME || homedir(), ".codex");
   const found = new Map<string, MarketplaceGitOptions>();
-  if (!folder) return found;
   const content = await readFile(path.join(folder, "config.toml"), "utf8").catch(() => undefined);
   if (!content) return found;
   let current: string | undefined;

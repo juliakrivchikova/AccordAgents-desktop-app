@@ -46,9 +46,9 @@ export class RequestSettling {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      "activeRuns" | "appQuit" | "chatHistory" | "choiceExpiry" | "host" | "participantRequests" | "pendingReplies" | "questionMessages" | "runCancel" | "serverLink" | "store" | "turnQueue"
+      "activeRuns" | "appQuit" | "chatHistory" | "choiceExpiry" | "host" | "participantRequests" | "pendingReplies" | "questionMessages" | "requestRecovery" | "runCancel" | "serverLink" | "store" | "turnQueue"
     >,
-    private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "onReviewProgress">
+    private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "onReviewProgress" | "storage">
   ) {}
 
   private writtenHere(conversation: Conversation): (message: ChatMessage) => boolean {
@@ -79,6 +79,14 @@ export class RequestSettling {
   /** A chat deleted (here or on another device): nothing of it waits. */
   forgetChat(conversationId: string): void {
     this.waitingCounts.delete(conversationId);
+  }
+
+  /** After a start: reads the chats whose tasks waited when the program
+   *  ended, so that what waits is counted, and what ended meanwhile ends. */
+  async lookAtWaitingTasks(): Promise<void> {
+    for (const id of await this.deps.storage.conversationIdsWithRunningRequests()) {
+      await this.chat.store.requireChat(id).then((conversation) => this.chatSaved(conversation)).catch((error) => this.deps.debugLogs.write("chat.request-settling.look.error", { conversationId: id, message: error instanceof Error ? error.message : String(error) }));
+    }
   }
 
   waitingTaskCount(): number {
@@ -122,7 +130,7 @@ export class RequestSettling {
         wakes = followUpsNotWoken(conversation, writtenHere).filter((followUp) => !this.wakingFollowUps.has(followUp.replyMessageId));
         for (const followUp of wakes) this.wakingFollowUps.add(followUp.replyMessageId);
         if (!outcome.changed && closed.length === 0) return;
-        ended = outcome.ended;
+        ended = outcome.ended.filter((id) => !this.chat.requestRecovery.endedTooLongAgo(conversation, id));
         followUps = outcome.followUps;
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
@@ -354,12 +362,18 @@ export class RequestSettling {
     const trigger = await this.chat.store.withChatMutation(conversation, async () => {
       const written = conversation.messages.find((message) => message.role === "system" && message.metadata?.followUpWake?.replyMessageId === followUp.replyMessageId);
       if (written) return written;
-      const added = `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"} added to its answer to your request.`;
-      const line = createChatMessage("system", [added, "Its follow-up is in the transcript above. Continue from it if it changes anything."].join("\n"), undefined, {
+      const who = `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"}`;
+      // It went on after a restart of the app and ended without an answer.
+      const { state, reason } = conversation.messages.find((message) => message.id === followUp.replyMessageId)?.metadata?.requestAnswer ?? {};
+      const said = state === "ended"
+        ? [`${who} went on with your request after the app's restart, and its turn ${reason === "stopped" ? "was stopped by User" : "failed"}: no answer to it comes.`, "What it wrote is in the transcript above."]
+        : [`${who} added to its answer to your request.`, "Its follow-up is in the transcript above. Continue from it if it changes anything."];
+      const line = createChatMessage("system", said.join("\n"), undefined, {
         threadId: request.metadata?.threadId ?? request.id,
         parentMessageId: request.id,
         chatThreadRootId: participantRequestVisibleRootId(conversation.messages, request),
         sourceMessageId: request.id,
+        fromMemberIds: [followUp.participantId],
         followUpWake: { requestMessageId: followUp.requestMessageId, replyMessageId: followUp.replyMessageId }
       });
       conversation.messages.push(line);

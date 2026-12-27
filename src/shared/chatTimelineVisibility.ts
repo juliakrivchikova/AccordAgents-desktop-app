@@ -1,6 +1,7 @@
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
 import { turnFinishedNoteOf } from "./turnFinishedNoteSource";
 import { accordClosedLaunchId } from "./accordProgress";
+import { crossChatOfMessage } from "./crossChat";
 import { taskNoticeOfMessage } from "./tasks";
 import type { ChatMessage } from "./types";
 
@@ -39,17 +40,17 @@ export function isChatMessageHiddenFromTimeline(
     return false;
   }
   // And the line the main session's Stop of a member leaves (it stopped or
-  // killed it): the User sees what was done to her member.
-  if (message.metadata?.memberStop) {
+  // killed it), and a provider switch's: the User sees what was done to her member.
+  if (message.metadata?.memberStop || message.metadata?.providerSwitch) {
     return false;
   }
   // And the line a closed Accord leaves where the User closed it.
   if (accordClosedLaunchId(message)) {
     return false;
   }
-  // And a task's notice the User's server wrote for a member (a comment
-  // under the task, its move): a card in that member's session.
-  if (taskNoticeOfMessage(message)) {
+  // And a notice the User's server wrote for a member (a comment under a
+  // task, its move, a message from another chat): a card in its session.
+  if (taskNoticeOfMessage(message) || crossChatOfMessage(message)) {
     return false;
   }
   return options.showSystemMessages !== true;

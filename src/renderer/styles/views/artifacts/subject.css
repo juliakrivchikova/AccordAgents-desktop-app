@@ -1,0 +1,78 @@
+/* What the document answers or is about, and who signs it, under its
+   header (artifact-subject.tsx): a band as the chat's document notes. */
+.artifact-subject {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 23px 12px;
+  border-bottom: 1px solid var(--app-border);
+  background: var(--chat-artifact-note-bg);
+}
+
+.artifact-subject-head {
+  display: flex;
+  min-height: 22px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.artifact-subject-label {
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+
+.artifact-subject-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  color: var(--app-text-strong);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.artifact-subject-text.is-expanded {
+  display: block;
+}
+
+.artifact-subject-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-link);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.artifact-subject-more:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+
+.artifact-subject-row {
+  display: flex;
+  margin-top: 10px;
+}
+
+.artifact-subject-row.is-only-signers {
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 0;
+}
+
+.artifact-subject-signers {
+  min-width: 0;
+  flex: 1;
+}
+
+.artifact-subject.is-complete .member-chip-check {
+  color: var(--app-success);
+}

@@ -24,8 +24,13 @@ const CHAT_SELF_COMPACTION_COOLDOWN_MS = 5 * 60_000;
 
 /** The line a compaction that did not happen leaves, local or on a machine,
  *  whatever punctuation the reason ends with. */
-export function compactionFailureLine(handle: string, error: string | undefined): string {
-  return `Could not compact @${handle} context: ${(error ?? "").replace(/[.\s]+$/, "") || "unknown error"}.`;
+export function compactionFailureLine(handle: string, error: string | undefined, compacted = false): string {
+  const reason = (error ?? "").replace(/[.\s]+$/, "") || "unknown error";
+  // Its CLI compacted the context before the command failed (it said so):
+  // the context is not as it was.
+  return compacted
+    ? `@${handle} context was compacted, but the compaction then failed: ${reason}.`
+    : `Could not compact @${handle} context: ${reason}.`;
 }
 
 /** The same line for a compaction a machine ran (or never got to run): a
@@ -173,7 +178,9 @@ export function selfCompactionResumeText(participant: ChatParticipant, end: Self
       ? `Your context was compacted. ${goOn}`
       : end.kind === "declined"
         ? `User chose not to compact your context now: it is as it was. ${goOn}`
-        : `Your context could not be compacted${end.reason ? ` (${firstTextLine(end.reason, 200)})` : ""}: it is as it was. ${goOn}`,
+        : end.compacted
+          ? `Your context was compacted, but the compaction then failed${end.reason ? ` (${firstTextLine(end.reason, 200)})` : ""}. ${goOn}`
+          : `Your context could not be compacted${end.reason ? ` (${firstTextLine(end.reason, 200)})` : ""}: it is as it was. ${goOn}`,
     ...(keep ? [`What you asked the summary to keep: ${keep}`] : [])
   ].join("\n");
 }

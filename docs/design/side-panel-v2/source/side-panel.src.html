@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AccordAgents | Right side panel v2</title>
+<style>
+@font-face { font-family: Inter; font-weight: 100 900; src: url(%%FONT_LATIN%%) format("woff2"); }
+@font-face { font-family: Inter; font-weight: 100 900; src: url(%%FONT_CYR%%) format("woff2"); unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+%%THEME%%
+%%STYLE%%
+</style>
+</head>
+<body>
+<nav id="controls" aria-label="Preview controls"></nav>
+<div class="window">
+  <aside id="sidebar"></aside>
+  <div class="workspace">
+    <main>
+      <header id="top"></header>
+      <article id="timeline"></article>
+      <footer id="composer"></footer>
+    </main>
+    <aside id="panel" aria-label="Side panel">
+      <header id="panelHead"></header>
+      <div id="sections"></div>
+      <div id="detail" hidden></div>
+    </aside>
+  </div>
+</div>
+<div id="popup" hidden></div>
+<script>
+"use strict";
+const icons = %%ICONS%%;
+const marks = %%MARKS%%;
+%%PANEL%%
+%%PREVIEW%%
+</script>
+</body>
+</html>

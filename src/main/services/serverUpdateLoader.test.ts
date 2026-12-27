@@ -9,7 +9,7 @@ function harness(overrides: { confirmedAfter?: number; install?: () => Promise<{
   let installs = 0;
   const options = {
     ownerConfirmed: () => overrides.confirmedAfter !== undefined && polls >= overrides.confirmedAfter,
-    install: () => { installs += 1; return (overrides.install ?? (async () => ({ status: "ready", message: "Your hub is ready." })))(); },
+    install: () => { installs += 1; return (overrides.install ?? (async () => ({ status: "ready", message: "The server is ready." })))(); },
     loader: { status: (text: string, tone?: "info" | "error") => { said.push({ text, tone }); } },
     log: (event: string, payload: Record<string, unknown>) => { log.push({ event, payload }); },
     from: "1.11.3-beta.8",
@@ -27,7 +27,7 @@ test("the server is updated before the app opens once it confirms this desktop i
   const h = harness({ confirmedAfter: 3 });
   assert.equal(await updateServerBeforeOpening(h.options), "updated");
   assert.equal(h.installs(), 1);
-  assert.deepEqual(h.said.map((item) => item.text), ["Connecting to your server…", "Updating the program on your server…"]);
+  assert.deepEqual(h.said.map((item) => item.text), ["Connecting to the server…", "Updating the program on the server…"]);
   assert.deepEqual(h.log.map((item) => item.event), ["hub.program-update.start", "hub.program-update.finished"]);
 });
 
@@ -35,13 +35,13 @@ test("a server that does not answer is not updated, and the loader says it will 
   const h = harness();
   assert.equal(await updateServerBeforeOpening(h.options), "unconfirmed");
   assert.equal(h.installs(), 0, "only a server that confirmed its owner is replaced");
-  assert.deepEqual(h.said.at(-1), { text: "Your server did not answer. It will be updated later.", tone: "error" });
+  assert.deepEqual(h.said.at(-1), { text: "The server did not answer. It will be updated later.", tone: "error" });
 });
 
 test("a failed update opens the app with the reason, and a thrown one counts as failed", async () => {
   const refused = harness({ confirmedAfter: 0, install: async () => ({ status: "failed", message: "SSH said no" }) });
   assert.equal(await updateServerBeforeOpening(refused.options), "failed");
-  assert.equal(refused.said.at(-1)?.text, "Your server could not be updated: SSH said no. AccordAgents will try again later.");
+  assert.equal(refused.said.at(-1)?.text, "The server could not be updated: SSH said no. AccordAgents will try again later.");
   const thrown = harness({ confirmedAfter: 0, install: async () => { throw new Error("No server is set up yet."); } });
   assert.equal(await updateServerBeforeOpening(thrown.options), "failed");
   assert.equal(thrown.said.at(-1)?.tone, "error");
@@ -50,13 +50,13 @@ test("a failed update opens the app with the reason, and a thrown one counts as 
 test("an update that takes too long goes on behind the opened app", async () => {
   const h = harness({ confirmedAfter: 0, install: () => new Promise(() => undefined) });
   assert.equal(await updateServerBeforeOpening(h.options), "timed-out");
-  assert.equal(h.said.at(-1)?.text, "Your server is taking long to update. It finishes while AccordAgents is open.");
+  assert.equal(h.said.at(-1)?.text, "The server is taking long to update. It finishes while AccordAgents is open.");
 });
 
 test("the loader page allows nothing but its own picture and style", () => {
   const html = serverUpdateLoaderHtml("data:image/png;base64,AAAA");
   assert.match(html, /default-src 'none'; img-src data:; style-src 'unsafe-inline'/);
-  assert.match(html, /Updating your server/);
+  assert.match(html, /Updating the server/);
   assert.doesNotMatch(html, /<script/);
   assert.doesNotMatch(serverUpdateLoaderHtml(undefined), /<img/);
 });

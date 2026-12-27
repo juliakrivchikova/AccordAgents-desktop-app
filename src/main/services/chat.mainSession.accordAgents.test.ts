@@ -107,3 +107,28 @@ test("a model chosen for an agent the Accord does not add, or an effort its CLI 
     assert.equal(storage.current.messages.length, before, "no launch");
   }
 });
+
+test("+ on an Agents-list CLI's row adds a member on it that waits for the User, as many as she adds; a CLI taken out of the list adds none", async () => {
+  const { service, storage, runs } = testService({ conversation: chatWithAgents() });
+  await service.addParticipant({ conversationId: "conversation-1", agent: "codex-cli" });
+  await service.addParticipant({ conversationId: "conversation-1", agent: "codex-cli" });
+
+  const added = participantsOf(storage.current).filter((participant) => participant.id !== "main-id");
+  assert.equal(added.length, 2, "each + adds one, a CLI with a member already included");
+  for (const codex of added) {
+    assert.equal(codex.kind, "codex-cli");
+    assert.equal(codex.model, "gpt-6.2-astra", "the row's model");
+    assert.equal(codex.reasoningEffort, "high", "and its effort");
+    assert.equal(codex.delegatedByParticipantId, "main-id", "held to the main session, as its members are");
+    assert.ok(storage.current.messages.some((message: ChatMessage) => message.role === "system" && message.content === `Added @${codex.handle} to the chat.`));
+  }
+  assert.notEqual(added[0].handle, added[1].handle);
+  assert.equal(storage.current.messages.some((message: ChatMessage) => message.metadata?.participantRequest), false, "nothing was asked of them");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(runs.length, 0, "nothing runs until she writes to one");
+
+  const takenOut = mainSessionChat([mainSession("claude-code")], { subagentProviders: { entries: [{ kind: "codex-cli", removed: true }] } });
+  const other = testService({ conversation: { ...takenOut, repoPath: REPO } });
+  await assert.rejects(other.service.addParticipant({ conversationId: "conversation-1", agent: "codex-cli" }));
+  assert.equal(participantsOf(other.storage.current).length, 1, "nobody added");
+});

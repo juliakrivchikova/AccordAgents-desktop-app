@@ -55,6 +55,7 @@ export function readFilters(request: PageRequest & {
   messagesBefore?: number;
   messagesAfter?: number;
   detail: ChatMessageToolDetail;
+  before?: string;
 }): Record<string, unknown> {
   return {
     ...(request.conversationId ? { conversationId: request.conversationId } : {}),
@@ -65,6 +66,7 @@ export function readFilters(request: PageRequest & {
     beforeSequence: request.beforeSequence,
     afterSequence: request.afterSequence,
     limit: request.limit,
-    detail: request.detail
+    detail: request.detail,
+    ...(request.before ? { before: request.before } : {})
   };
 }

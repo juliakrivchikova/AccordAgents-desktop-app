@@ -10,6 +10,7 @@ import { ChatSessionsRightPanel, type ChatPanelMessageContext } from "./chat-ses
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { ChatThreadPanel } from "./chat-thread-panel";
 import type { ChatVirtualPanelAnchor, ChatVirtualPanelFocus } from "./chat-virtual-panel-list";
+import type { SidePullRequestsState } from "../side-panel/use-side-pull-requests";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSideFilesState } from "./use-chat-side-files";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
@@ -41,6 +42,7 @@ export function ChatViewRightPanels(props: {
   sessions?: {
     view: ChatSessionsView;
     rightPanel: ChatRightPanelState;
+    onBack?: () => void;
     runIdsByParticipantId: ReadonlyMap<string, readonly string[]>;
     hasOlderMessages: boolean;
     olderMessagesLoading: boolean;
@@ -63,6 +65,9 @@ export function ChatViewRightPanels(props: {
       onCreateArtifact: () => void;
     };
     files?: ChatSideFilesState;
+    latestChangesMessage?: ChatMessage;
+    pullRequests?: SidePullRequestsState;
+    onFocusMainMessage?: (messageId: string) => void;
     onCloseSidePanel?: () => void;
   };
 }): JSX.Element {
@@ -122,6 +127,7 @@ export function ChatViewRightPanels(props: {
       {sessions && (
         <ChatSessionsRightPanel
           rightPanel={sessions.rightPanel}
+          onBack={sessions.onBack}
           sessions={sessions.view}
           conversation={props.conversation}
           participants={context.participants}
@@ -142,6 +148,9 @@ export function ChatViewRightPanels(props: {
           renderMemberChip={sessions.renderMemberChip}
           artifacts={sessions.artifacts}
           files={sessions.files}
+          latestChangesMessage={sessions.latestChangesMessage}
+          pullRequests={sessions.pullRequests}
+          onFocusMainMessage={sessions.onFocusMainMessage}
           onCloseSidePanel={sessions.onCloseSidePanel}
         />
       )}

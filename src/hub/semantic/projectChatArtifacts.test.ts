@@ -92,3 +92,13 @@ test("a long document is given up to the limit and says it was cut", async (t) =
   assert.ok(!read.result.version.content.includes("\uFFFD"));
   assert.deepEqual(read.result.truncated, { bytes: Buffer.byteLength(long), kept: CHAT_ARTIFACT_TEXT_MAX });
 });
+
+test("a long rationale is cut after the text, within the same limit", async (t) => {
+  const { storage, rules } = await setup(t);
+  const created = await rules.create("gera", { conversationId: "there", name: "Why", content: "Yes." });
+  assert.ok(created.ok && (await rules.setRationale("gera", { conversationId: "there", artifactId: created.value.summary.id, rationale: "д".repeat(200_000) })).ok);
+  const read = valueOf(await readProjectChatArtifacts({ storage }, { conversationId: "here", projectPath: "/work/a" }, { chatId: "there", op: "read", name: "Why" }));
+  assert.equal(read.result.version.content, "Yes.");
+  assert.equal(Buffer.byteLength(read.result.version.content) + Buffer.byteLength(read.result.rationale), CHAT_ARTIFACT_TEXT_MAX);
+  assert.deepEqual(read.result.truncated, { bytes: 4 + 400_000, kept: CHAT_ARTIFACT_TEXT_MAX });
+});

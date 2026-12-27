@@ -10,7 +10,7 @@ function machine(id: string, patch: Partial<MachineRecord> = {}): MachineRecord 
   return { id, name: `Machine ${id}`, deviceId: `device-${id}`, pairingKey: `room-${id}`, createdAt: new Date(NOW - 60 * DAY).toISOString(), ...patch };
 }
 
-function harness(options: { machines: MachineRecord[]; connected?: string[]; acks?: Record<string, string>; answers?: Record<string, "keep" | "remove" | "active">; lastCheckAt?: string }) {
+function harness(options: { machines: MachineRecord[]; connected?: string[]; acks?: Record<string, string>; answers?: Record<string, "keep" | "remove" | "active">; lastCheckAt?: string; waitingStart?: string[] }) {
   const state = {
     now: NOW,
     lastCheckAt: options.lastCheckAt,
@@ -22,6 +22,7 @@ function harness(options: { machines: MachineRecord[]; connected?: string[]; ack
     listMachines: async () => state.machines,
     isConnected: (id) => (options.connected ?? []).includes(id),
     lastActiveAt: async (record) => options.acks?.[record.id],
+    startWaiting: (id) => (options.waitingStart ?? []).includes(id),
     lastCheckAt: async () => state.lastCheckAt,
     saveLastCheckAt: async (at) => { state.lastCheckAt = at; },
     ask: async (record) => {
@@ -54,6 +55,15 @@ test("only machines inactive for 10 days or more are asked about, and Remove rem
   assert.equal(state.asked[0].inactiveDays, 12);
   assert.deepEqual(state.removed, ["off"]);
   assert.equal(state.lastCheckAt, new Date(NOW).toISOString());
+});
+
+test("an encrypted VM is asked about as one, its report saying so or its start waiting before any report", async () => {
+  const { check, state } = harness({
+    machines: [machine("reported", { lastReport: { diskEncrypted: true } as MachineRecord["lastReport"] }), machine("first-start"), machine("plain")],
+    waitingStart: ["first-start"]
+  });
+  await check.runIfDue();
+  assert.deepEqual(state.asked.map((item) => [item.id, item.encrypted === true]), [["reported", true], ["first-start", true], ["plain", false]]);
 });
 
 test("the check runs once every 10 days whatever restarts happen, and a kept machine is asked again", async () => {

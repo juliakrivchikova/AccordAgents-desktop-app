@@ -259,6 +259,22 @@ export class RequestRecovery {
     return changed;
   }
 
+  /** A request that ended only now by an answer given long ago
+   *  (settleWaitingItems: a task left waiting for days) does not wake its
+   *  requester, as a restart would not (delegationGroupRecoveryVerdict),
+   *  unless another task of its turn ended lately. */
+  endedTooLongAgo(conversation: Conversation, requestMessageId: string): boolean {
+    const message = conversation.messages.find((candidate) => candidate.id === requestMessageId);
+    const batch = message?.metadata?.participantRequest;
+    if (!message || !batch) return false;
+    const group = delegationTurnGroup(conversation, message, batch);
+    if (group.some((entry) => participantRequestHasUnfinishedItems(entry.batch))) return false;
+    const endedAt = Math.max(...group.flatMap((entry) => entry.batch.items.map((item) => Date.parse(item.updatedAt))).filter(Number.isFinite));
+    if (!(Date.now() - endedAt > DELEGATION_GROUP_RECOVERY_MAX_AGE_MS)) return false;
+    resumeNotMade(conversation, group.map((entry) => entry.message));
+    return true;
+  }
+
   /**
    * Whether a restart may still resume the requester with the tasks of one
    * of the main session's turns, or with one request made with

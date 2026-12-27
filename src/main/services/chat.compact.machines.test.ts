@@ -54,7 +54,7 @@ test("/compact on a member hosted on a machine is asked of its machine on the se
   assert.equal(storage.current.metadata.agentContextUsageByParticipant?.[participant.id]?.usedTokens, 300);
   assert.deepEqual(readParticipantCompactions(storage.current.metadata), {});
   assert.equal(storage.current.metadata.activeRunIds, undefined);
-  assert.deepEqual(lines, ["Compacting @admin.", "Compacting @admin. Waiting for machine Box", "Compacting @admin.", "Compacted @admin."]);
+  assert.deepEqual(lines, ["Compacting @admin.", "Compacting @admin. Waiting for Box", "Compacting @admin.", "Compacted @admin."]);
   assert.deepEqual(debugEvents.filter(({ event }) => event.startsWith("chat.compaction.")).map(({ event, payload }) => [event, payload.outcome]), [
     ["chat.compaction.requested", undefined],
     ["chat.compaction.finished", "completed"]
@@ -76,7 +76,7 @@ test("Stop on a machine member's compaction is asked on the server and shown as 
   await service.applyServerEntries([fromServer("machine-device", { kind: "turn.claim", turn })]);
   stop.abort();
   await waitFor(() => link.ops.some((op) => op.kind === "turn.stop"));
-  await waitFor(() => lines.at(-1) === "Compacting @admin. Stop requested — waiting for machine Box");
+  await waitFor(() => lines.at(-1) === "Compacting @admin. Stop requested — waiting for Box");
   // The machine stops it and says how its compaction ended.
   await service.applyServerEntries([fromServer("machine-device", { kind: "message.create",
     message: compactionLine("turn-waiting-run", participant.id, "failed", "Could not compact @admin context: Compaction was cancelled.") })]);
@@ -84,9 +84,9 @@ test("Stop on a machine member's compaction is asked on the server and shown as 
   await running;
   assert.deepEqual(lines, [
     "Compacting @admin.",
-    "Compacting @admin. Waiting for machine Box",
+    "Compacting @admin. Waiting for Box",
     "Compacting @admin.",
-    "Compacting @admin. Stop requested — waiting for machine Box",
+    "Compacting @admin. Stop requested — waiting for Box",
     "Could not compact @admin."
   ]);
   assert.equal(storage.current.messages.at(-1)?.content, "Could not compact @admin context: Compaction was cancelled.");

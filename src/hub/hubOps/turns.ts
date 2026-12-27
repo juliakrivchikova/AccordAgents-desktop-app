@@ -1,11 +1,12 @@
 import { isMemberRestartTurnRequest } from "../../shared/memberRestart";
 import { isMemberSessionExportTurnRequest } from "../../shared/memberSessionMove";
 import { claimOutcomeFor } from "../../main/services/hubOpsStore";
-import { askNeedsApproval, launchesFacilitator, machineMayAsk, machineMayCompact, machineMayStop, runsOnMachine } from "../hubMachineScope";
+import { askNeedsApproval, launchesFacilitator, machineMayAsk, machineMayCompact, machineMayStop, machineTaskMayWake, runsOnMachine } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
 import { chatViewFor } from "../../shared/mainSession";
-import type { HubFeedEntry, HubOp, HubOpEffect, HubOpResult, HubTurn } from "../../shared/hubOps";
-import type { Conversation } from "../../shared/types";
+import { nativeGoalOfEdit } from "../../shared/nativeGoalCommand";
+import { QUEUE_EDIT_TOO_LATE, type HubFeedEntry, type HubOp, type HubOpEffect, type HubOpResult, type HubQueueEditAsk, type HubTurn } from "../../shared/hubOps";
+import type { ChatParticipant, Conversation } from "../../shared/types";
 import { contentHash, homeDeviceId, reject } from "./chatRecords";
 import type { Outcome } from "./types";
 import type { HubOpsModules } from "./modules";
@@ -20,7 +21,7 @@ export class Turns {
 
   async applyTurn(
     device: HubDevice,
-    op: Extract<HubOp, { kind: "turn.request" | "turn.claim" | "turn.stop" | "turn.withdraw" | "turn.sendNow" | "turn.finish" }>,
+    op: Extract<HubOp, { kind: "turn.request" | "turn.claim" | "turn.stop" | "turn.withdraw" | "turn.sendNow" | "turn.edit" | "turn.finish" }>,
     devices: HubDevice[],
     place: { opId: string; seq: number; acceptedAt: string }
   ): Promise<Outcome> {
@@ -37,7 +38,9 @@ export class Turns {
     // `sendNowRequestedAt`, never a stop, which every device's program
     // reads (a machine not upgraded yet too).
     const sendNow = op.kind === "turn.sendNow" || (op.kind === "turn.stop" && op.sendNow === true);
-    const kind = op.kind === "turn.sendNow" ? "turn.stop" : op.kind;
+    // An edit asked of the turn's device goes into the feed as a Send now
+    // does: a turn.stop that is no stop, which a program before it ignores.
+    const kind = op.kind === "turn.sendNow" || op.kind === "turn.edit" ? "turn.stop" : op.kind;
     const place_ = async (turn: HubTurn, claim?: ReturnType<typeof claimOutcomeFor>, alsoSql = ""): Promise<Outcome> => {
       const effect: HubOpEffect = { kind, turn } as HubOpEffect;
       const result: HubOpResult = { opId, status: "accepted", seq, ...(claim ? { claim } : {}), turn };
@@ -65,6 +68,16 @@ export class Turns {
       if (!current || current.state !== "claimed" || current.stopRequestedAt) return unchanged();
       const waitingRunId = op.kind === "turn.sendNow" || op.kind === "turn.stop" ? op.waitingRunId : undefined;
       return place_({ ...current, sendNowRequestedAt: acceptedAt, ...(waitingRunId ? { sendNowWaitingRunId: waitingRunId } : {}) });
+    }
+    if (op.kind === "turn.edit") {
+      const asks = op.action === "hold" || op.action === "save" || op.action === "cancel";
+      if (asks && device.role === "machine") return reject(opId, "Only the User's own devices edit her messages.");
+      if (asks) {
+        if (!current || current.state !== "claimed" || current.stopRequestedAt) return reject(opId, QUEUE_EDIT_TOO_LATE);
+        return place_({ ...current, editRequest: { editId: op.editId, action: op.action as HubQueueEditAsk, requestedAt: acceptedAt, ...(op.content !== undefined ? { content: op.content } : {}) } });
+      }
+      if (!current || current.executorDeviceId !== device.deviceId) return reject(opId, "Only the device that took this turn answers its edit.");
+      return this.answerEdit(device, op, conversation, place);
     }
     if (op.kind === "turn.stop") {
       const memberStop = op.memberStop === true ? { memberStop: true } : {};
@@ -152,7 +165,15 @@ export class Turns {
         if (stopsForMain && !machineMayStop(conversation, device.machineId, op.participantId, op.request)) {
           return reject(opId, "Only the chat's main session on this machine stops other members.");
         }
-        if (elsewhere && !namesMain && !stopsForMain) {
+        const post = trigger.role === "script" && op.request?.kind !== "compaction" && !isMemberRestartTurnRequest(op.request);
+        if (elsewhere && post) {
+          const homeId = trigger.metadata?.scriptOwner?.conversationId;
+          const home = typeof homeId === "string" && homeId !== op.conversationId ? await this.ops.chatCache.load(homeId) : conversation;
+          if (!home || !machineTaskMayWake(home, device, trigger, op.participantId, await store.userApprovals(home.id, device.deviceId),
+            await this.ops.memberRules.memberRules(), devices)) {
+            return reject(opId, "A scheduled task on a cloud machine wakes a member that runs elsewhere only when the member that created it may ask other members, or you approved it.");
+          }
+        } else if (elsewhere && !namesMain && !stopsForMain) {
           const message = conversation.messages.find((item) => item.id === op.messageId);
           const ownMembers = message?.role === "participant" && runsOnMachine(member(message.participantId), device.machineId);
           if (!ownMembers || op.request?.kind === "compaction" || isMemberRestartTurnRequest(op.request)) {
@@ -191,6 +212,32 @@ export class Turns {
     if (settled) return unchanged(settled);
     return place_({ ...(current ?? { runId: op.runId, conversationId: op.conversationId, messageId: op.messageId, participantId: op.participantId }),
       state: "claimed", executorDeviceId: device.deviceId, claimedAt: acceptedAt }, "claimed");
+  }
+
+  /** The answer of the device that took the turn to her edit (turn.edit): on
+   *  her message, for the device she edits on, with the text it saved (and the
+   *  goal it asks for), which only her server writes into a message another
+   *  device wrote. */
+  private async answerEdit(
+    device: HubDevice,
+    op: Extract<HubOp, { kind: "turn.edit" }>,
+    loaded: Conversation,
+    place: { opId: string; seq: number; acceptedAt: string }
+  ): Promise<Outcome> {
+    const index = loaded.messages.findIndex((message) => message.id === op.messageId && message.role === "user");
+    if (index < 0) return reject(place.opId, "There is no such message.");
+    const message = loaded.messages[index]!;
+    const states = message.metadata?.queueEdit?.editId === op.editId ? message.metadata.queueEdit.states : {};
+    const members = Array.isArray(loaded.metadata?.participants) ? loaded.metadata.participants as ChatParticipant[] : [];
+    const saved = op.action === "saved" && op.content?.trim() && op.content !== message.content ? op.content : undefined;
+    const next = { ...message, ...(saved ? { content: saved } : {}), metadata: { ...message.metadata, ...(saved ? { editedAt: place.acceptedAt, nativeCommand: nativeGoalOfEdit(saved, message, members).nativeCommand } : {}),
+      queueEdit: { editId: op.editId, states: { ...states, [op.participantId]: op.action as "refused" | "saved" }, ...(op.reason ? { reason: op.reason } : {}) } } };
+    const conversation: Conversation = { ...loaded, messages: loaded.messages.map((item, at) => at === index ? next : item), updatedAt: place.acceptedAt };
+    const effect: HubOpEffect = { kind: "message.update", message: next };
+    const done = { result: { opId: place.opId, status: "accepted" as const, seq: place.seq },
+      entry: { seq: place.seq, opId: place.opId, deviceId: device.deviceId, conversationId: op.conversationId, acceptedAt: place.acceptedAt, effect } };
+    await this.ops.chatCache.save(conversation, done);
+    return { result: done.result, applied: { deviceId: device.deviceId, entry: done.entry, conversation, previous: message } };
   }
 
   /** Turns asked of this device's members that nobody took yet: what a

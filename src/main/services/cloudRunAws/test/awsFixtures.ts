@@ -62,7 +62,7 @@ export class FakeSettings {
 
   async getPublicSettings(): Promise<AppSettings> {
     return {
-      betaUpdates: false,
+      betaUpdates: false, agentsAfterRestart: "ask",
       cloudRuns: {
         enabled: true,
         mode: this.mode,
@@ -111,8 +111,25 @@ export class FakeSettings {
     return this.volumeExpansion;
   }
 
+  invites: Array<{ inviteId: string; state: string; aws?: { launchToken?: string } }> = [];
+
+  async listMachineInvites(): Promise<typeof this.invites> {
+    return this.invites;
+  }
+
   async saveAwsWorkerProvisioningToken(token: string | undefined): Promise<void> {
     this.provisioningToken = token;
+    if (!token) this.besides = undefined;
+  }
+
+  besides: string[] | undefined;
+
+  async saveAwsWorkerBesides(instanceIds: string[]): Promise<void> {
+    this.besides = instanceIds;
+  }
+
+  async getAwsWorkerBesides(): Promise<string[] | undefined> {
+    return this.besides;
   }
 
   async getAwsWorkerProvisioningToken(): Promise<string | undefined> {
@@ -171,14 +188,16 @@ export class FakeSettings {
 }
 
 export class FakeEc2Client implements Ec2Client {
-  importedKeyPairs: string[] = [];
   terminatedInstances: string[] = [];
   deletedKeyPairs: string[] = [];
   deletedSecurityGroups: string[] = [];
   securityGroupNames: string[] = [];
+  /** SSH ingress let in for a legacy instance until its one-time move. */
   authorizedCidrs: string[] = [];
   revokedSecurityGroups: string[] = [];
-  importError: Error | undefined;
+  /** Instances let read their own tags (a moved instance takes a second environment). */
+  tagsReadable: string[] = [];
+  tagsReadableError: Error | undefined;
   describeError: Error | undefined;
   describeTypeError: Error | undefined;
   terminateError: Error | undefined;
@@ -186,10 +205,10 @@ export class FakeEc2Client implements Ec2Client {
   findErrors: Error[] = [];
   listRegionErrors: Error[] = [];
   discovered: AwsWorkerInstanceInfo[] = [];
-  runCount = 0;
+  /** Instances launched to join the server by themselves. */
+  launches: Array<{ instanceType: string; rootVolumeSizeGb: number; clientToken?: string }> = [];
   describeCalls = 0;
   stopCount = 0;
-  runTokens: Array<string | undefined> = [];
   modifiedSizes: number[] = [];
   enabledRegions = ["us-east-1"];
   findCalls = 0;
@@ -219,18 +238,11 @@ export class FakeEc2Client implements Ec2Client {
     if (this.describeTypeError) {
       throw this.describeTypeError;
     }
-    return instanceType === "t3.medium" ? { vCpu: 2, memoryMiB: 4096 } : { vCpu: 2, memoryMiB: 2048 };
+    return { vCpu: 2, memoryMiB: { "t3.medium": 4096, "t3.large": 8192 }[instanceType] ?? 2048 };
   }
 
   async keyPairExists(): Promise<boolean> {
     return false;
-  }
-
-  async importKeyPair(name: string): Promise<void> {
-    this.importedKeyPairs.push(name);
-    if (this.importError) {
-      throw this.importError;
-    }
   }
 
   async deleteKeyPair(name: string): Promise<void> {
@@ -246,28 +258,25 @@ export class FakeEc2Client implements Ec2Client {
     this.deletedSecurityGroups.push(securityGroupId);
   }
 
-  async authorizeSshIngress(_securityGroupId: string, cidr: string): Promise<void> {
+  async replaceDeviceSshIngress(_securityGroupId: string, cidr: string): Promise<void> {
     this.authorizedCidrs.push(cidr);
   }
 
-  async revokeAllSshIngress(securityGroupId: string): Promise<void> {
+  async revokeDeviceSshIngress(securityGroupId: string): Promise<void> {
     this.revokedSecurityGroups.push(securityGroupId);
   }
 
-  async runInstance(spec: Parameters<Ec2Client["runInstance"]>[0]): Promise<string> {
-    this.runCount += 1;
-    this.runTokens.push(spec.clientToken);
+  async allowInstanceTagsInMetadata(instanceId: string): Promise<void> {
+    if (this.tagsReadableError) throw this.tagsReadableError;
+    this.tagsReadable.push(instanceId);
+  }
+
+  /** The desktop's launch of an instance that joins the server: it has no key pair. */
+  async launchJoined(spec: { instanceType: string; rootVolumeSizeGb: number; clientToken?: string }): Promise<{ instanceId: string }> {
+    this.launches.push(spec);
     const info = this.state ?? { instanceId: "i-new", state: "pending" as const };
-    this.discovered = [{
-      ...info,
-      instanceId: "i-new",
-      region: "us-east-1",
-      securityGroupId: "sg-new",
-      keyName: "accordagents-worker-new",
-      instanceType: "t3.small",
-      rootVolumeSizeGb: 8
-    }];
-    return "i-new";
+    this.discovered = [{ ...info, instanceId: "i-new", region: "us-east-1", securityGroupId: "sg-machines", instanceType: spec.instanceType, rootVolumeSizeGb: spec.rootVolumeSizeGb }];
+    return { instanceId: "i-new" };
   }
 
   async describeInstance(): Promise<AwsWorkerInstanceInfo | undefined> {
@@ -311,25 +320,21 @@ export function serviceWith(
   clients: Map<string, FakeEc2Client>,
   overrides: Partial<CloudRunAwsServiceOptions> = {}
 ): CloudRunAwsService {
+  const clientFor = (credentials: AwsWorkerCredentials): FakeEc2Client => {
+    const client = clients.get(`${credentials.accessKeyId}:${credentials.region}`) ?? clients.get(credentials.accessKeyId);
+    if (!client) {
+      throw new Error(`missing fake client for ${credentials.accessKeyId}`);
+    }
+    return client;
+  };
   return new CloudRunAwsService(settings as unknown as SettingsService, {
     // The command's text is read below as the bash one macOS gets.
     platform: "darwin",
-    createEc2Client: (credentials) => {
-      const client = clients.get(`${credentials.accessKeyId}:${credentials.region}`) ?? clients.get(credentials.accessKeyId);
-      if (!client) {
-        throw new Error(`missing fake client for ${credentials.accessKeyId}`);
-      }
-      return client;
-    },
-    generateKeyMaterial: async () => ({
-      keyName: "accordagents-worker-new",
-      publicKeyOpenSsh: "ssh-ed25519 AAAA",
-      privateKeyPath: "/keys/accordagents-worker-new.pem"
-    }),
+    createEc2Client: clientFor,
+    joinedLaunch: async (credentials, spec) => clientFor(credentials).launchJoined(spec),
     deleteKeyMaterial: async () => undefined,
     currentPublicIp: async () => "203.0.113.9",
     privateKeyPathForKeyName: (keyName) => `/keys/${keyName}.pem`,
-    workerAccess: { ensureAccess: async () => undefined } as any,
     wait: async () => undefined,
     ...overrides
   });
@@ -407,15 +412,15 @@ export class InstancesEc2Client extends FakeEc2Client {
     return instanceId ? this.instances.get(instanceId) : undefined;
   }
 
-  override async runInstance(spec: Parameters<Ec2Client["runInstance"]>[0]): Promise<string> {
-    this.runCount += 1;
-    const instanceId = `i-new${this.runCount}`;
-    const info: AwsWorkerInstanceInfo = { instanceId, state: "running", publicIp: "198.51.100.20", region: "us-east-1",
-      securityGroupId: "sg-new", keyName: "accordagents-worker-new", instanceType: spec.instanceType, rootVolumeSizeGb: 8 };
+  override async launchJoined(spec: { instanceType: string; rootVolumeSizeGb: number; clientToken?: string }): Promise<{ instanceId: string }> {
+    this.launches.push(spec);
+    const instanceId = `i-new${this.launches.length}`;
+    const info: AwsWorkerInstanceInfo = { instanceId, state: "running", region: "us-east-1", securityGroupId: "sg-machines",
+      instanceType: spec.instanceType, rootVolumeSizeGb: spec.rootVolumeSizeGb };
     this.instances.set(instanceId, info);
-    this.discovered = [info];
+    this.discovered = [...this.discovered, info];
     this.events.push(`launch:${instanceId}`);
-    return instanceId;
+    return { instanceId };
   }
 
   override async terminateInstance(instanceId: string): Promise<void> {

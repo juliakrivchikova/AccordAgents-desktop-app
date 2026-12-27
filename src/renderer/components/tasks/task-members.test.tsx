@@ -6,7 +6,11 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { memberLiveKey } from "../../../shared/taskLive";
 import { defaultTaskBoard, type TaskChatTarget, type TaskLive, type TaskMember, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
+import type { ConversationSummary } from "../../../shared/types";
 import { BoardColumns } from "./board/board-columns";
+import { boardLanes } from "./board/board-lanes";
+import { joinProjectLists } from "./board/board-projects";
+import { DEFAULT_VIEW } from "./board/board-view";
 import { ChatTasksSection, type ChatTasksSectionProps } from "./chat-tasks-section";
 import { TaskView } from "./task-view";
 import { useChatTaskLives, type ChatTaskLiveInputs } from "./use-chat-task-lives";
@@ -59,7 +63,7 @@ test("the task's Members block: a row each with its status and plan count, the r
   const record: TaskRecord = { ...splitTask(), notes: "What and why.", history: [] };
   const opened: string[] = [];
   const lives = new Map([[taylor.participantId, running]]);
-  const view = mount(<TaskView task={record} board={board} live={{ state: "running", since }} update={async () => undefined} reload={() => undefined}
+  const view = mount(<TaskView task={record} board={board} live={{ state: "running", since }} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined}
     members={{ liveOf: (id) => lives.get(id), kindOf: (id) => id === "p-taylor" ? "claude-code" : "codex-cli", onOpenMember: (id) => opened.push(id) }} />);
   const block = view.host.querySelector("[data-testid=task-members]");
   assert.match(block?.textContent ?? "", /^Members2/);
@@ -92,7 +96,7 @@ test("the task's Members block: a row each with its status and plan count, the r
   view.done();
 
   // Where its chat is not open here (the board, another device): no way to open a session.
-  const elsewhere = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined}
+  const elsewhere = mount(<TaskView task={record} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined}
     members={{ liveOf: () => undefined, kindOf: () => undefined }} />);
   assert.equal(elsewhere.host.querySelector("[data-testid=task-member-open]"), null);
   assert.equal(elsewhere.host.querySelector("[data-testid=task-member-handle]"), null);
@@ -100,29 +104,37 @@ test("the task's Members block: a row each with its status and plan count, the r
   elsewhere.done();
 
   // Its main session leads it: no assignee picker, even where the chat's members could be picked (the User, 2026-12-03).
-  const picked = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined}
+  const picked = mount(<TaskView task={record} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined}
     assignees={[{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }]}
     members={{ liveOf: () => undefined, kindOf: () => "claude-code" }} />);
   assert.equal(picked.host.querySelector("[data-testid=task-assignee] [role=combobox]"), null);
   assert.equal(picked.host.querySelector("[data-testid=task-assignee]")?.textContent, "Assigneemain");
   picked.done();
-  const plain = mount(<TaskView task={{ ...record, members: undefined }} board={board} update={async () => undefined} reload={() => undefined}
+  const plain = mount(<TaskView task={{ ...record, members: undefined }} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined}
     assignees={[{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }]} />);
   assert.ok(plain.host.querySelector("[data-testid=task-assignee] [role=combobox]"), "a task of one keeps its picker");
   plain.done();
 });
 
 test("the board card of a split task says how many members and not a plan count; a task of one keeps its count; no card counts comments", () => {
-  const view = mount(<BoardColumns board={board} tasks={[splitTask({ commentCount: 3 }), splitTask({ id: "task-one", members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" }, commentCount: 1 })]}
-    doneTotals={{}} live={() => running} chatTitle={() => "Chat"} onOpenTask={() => undefined} onShowMore={() => undefined} />);
-  const [split, one] = [...view.host.querySelectorAll("[data-testid=tasks-board-card]")];
-  assert.equal(split!.querySelector("[data-testid=tasks-board-card-members]")?.textContent, "2 members");
-  assert.doesNotMatch(split!.querySelector(".tasks-board-card-foot")?.textContent ?? "", /1\/3/);
-  assert.equal(split!.querySelector(".chat-task-status")?.textContent, "Running");
+  const tasks = [splitTask({ commentCount: 3, live: running }),
+    splitTask({ id: "task-one", members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" }, commentCount: 1, live: running })];
+  const joined = joinProjectLists([{ project: board.project, value: { board, tasks, doneTotals: {} } }]);
+  const summaries = new Map([["chat-1", { id: "chat-1", title: "Chat", running: true } as ConversationSummary]]);
+  // The chat's name is shown once the View menu asks for it.
+  const shown = { ...DEFAULT_VIEW, show: { ...DEFAULT_VIEW.show, chat: true } };
+  const view = mount(<BoardColumns lanes={boardLanes({ joined, tasks, columns: board.columns, summaries, view: shown, doneLimit: 9, now: Date.now() })} view={shown}
+    onOpenTask={() => undefined} onShowMore={() => undefined} moveTo={() => ({})} onMove={() => undefined} />);
+  const [split, one] = ["task-s", "task-one"].map((id) => view.host.querySelector(`[data-testid=tasks-board-card][data-task-id=${id}]`));
+  const members = split!.querySelector("[data-testid=tasks-board-card-members]");
+  assert.deepEqual([members?.textContent, members?.getAttribute("aria-label")], ["2", "2 members: @taylor, @drew"]);
+  assert.equal(split!.querySelector("[aria-label^=Plan]"), null);
+  assert.doesNotMatch(split!.textContent ?? "", /1\/3/);
+  assert.match(split!.querySelector("[data-tone=run]")?.textContent ?? "", /^Running/);
   assert.equal(one!.querySelector("[data-testid=tasks-board-card-members]"), null);
-  assert.match(one!.querySelector(".tasks-board-card-foot")?.textContent ?? "", /1\/3/);
-  // Comments are counted only in the task, so the chat's name keeps the footer (the User, 2026-12-03).
-  for (const card of [split!, one!]) assert.doesNotMatch(card.textContent ?? "", /comment/);
+  assert.equal(one!.querySelector("[aria-label='Plan: 1 of 3 steps done']")?.textContent, "1/3");
+  // Comments are counted only in the task (the User, 2026-12-03): neither in words nor in a mark's label.
+  for (const card of [split!, one!]) assert.doesNotMatch(card.outerHTML, /comment/i);
   assert.equal(split!.querySelector(".tasks-board-card-chat")?.textContent, "Chat");
   view.done();
 });
@@ -145,7 +157,10 @@ test("the side panel lists a split task's members under its row; a click opens t
   assert.doesNotMatch(row?.querySelector(".chat-task-meta")?.textContent ?? "", /1\/3|comment/);
   const members = [...view.host.querySelectorAll("[data-testid=chat-task-member]")];
   assert.deepEqual(members.map((item) => item.querySelector(".chat-task-member-handle")?.textContent), ["taylor", "drew"]);
-  assert.equal(members[0]!.querySelector(".chat-task-meta")?.textContent, "In progress·Running·2/4·Writing hubTasks");
+  assert.deepEqual(
+    [...members[0]!.querySelectorAll(".chat-task-meta > *")].map((node) => node.textContent),
+    ["In progress", "Running", "2/4", "Writing hubTasks"]
+  );
   assert.equal(members[0]!.querySelector(".chat-agent-dot")?.className, "chat-agent-dot is-running");
   assert.equal(members[1]!.querySelector(".chat-task-meta")?.textContent, "Backlog");
   click(members[1]);
@@ -158,7 +173,7 @@ test("the side panel lists a split task's members under its row; a click opens t
   click(view.host.querySelector("[data-testid=chat-tasks-fold]"));
   assert.equal(view.host.querySelector("[data-testid=chat-task-row]"), null);
   assert.equal(view.host.querySelector("[data-testid=chat-tasks-fold]")?.getAttribute("aria-expanded"), "false");
-  assert.equal(view.host.querySelector("[data-testid=chat-tasks-fold] .chat-tasks-fold-count")?.textContent, "1");
+  assert.equal(view.host.querySelector("[data-testid=chat-tasks-fold] .chat-side-fold-count")?.textContent, "1");
   click(view.host.querySelector("[data-testid=chat-tasks-fold]"));
   assert.ok(view.host.querySelector("[data-testid=chat-task-row]"));
 
@@ -200,7 +215,7 @@ test("in the open chat a split task's members are read each on its own, and the 
 test("the assignee's session opens from its handle or the grey arrow, as a member's; the task view has no blue links", () => {
   const record: TaskRecord = { ...splitTask({ members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" } }), notes: "What and why.", history: [] };
   let opened = 0;
-  const view = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined} onOpenSession={() => { opened += 1; }} />);
+  const view = mount(<TaskView task={record} board={board} update={async () => undefined} rewrite={async () => undefined} reload={() => undefined} onOpenSession={() => { opened += 1; }} />);
   try {
     assert.equal(view.host.querySelector(".message-link"), null);
     const arrow = view.host.querySelector("[data-testid=task-open-session]");

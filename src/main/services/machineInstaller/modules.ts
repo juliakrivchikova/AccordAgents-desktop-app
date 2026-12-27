@@ -5,7 +5,6 @@ import { InstallRecovery } from "./installRecovery";
 import { InstallRun } from "./installRun";
 import { Installs } from "./installs";
 import { MachineProbe } from "./machineProbe";
-import { ProjectMirrors } from "./projectMirrors";
 import { RuntimePayload } from "./runtimePayload";
 
 /** The installer's parts. Each names the ones it uses in its constructor. */
@@ -16,7 +15,6 @@ export interface MachineInstallerModules {
   readonly machineProbe: MachineProbe;
   readonly environmentOwner: EnvironmentOwner;
   readonly installRecovery: InstallRecovery;
-  readonly projectMirrors: ProjectMirrors;
   readonly installRecords: InstallRecords;
 }
 
@@ -29,7 +27,6 @@ export function createMachineInstallerModules(deps: MachineInstallerDependencies
   modules.machineProbe = new MachineProbe(deps);
   modules.environmentOwner = new EnvironmentOwner(modules, deps);
   modules.installRecovery = new InstallRecovery(deps);
-  modules.projectMirrors = new ProjectMirrors(modules, deps);
   modules.installRecords = new InstallRecords(deps);
   return modules;
 }

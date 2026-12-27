@@ -1,15 +1,14 @@
 import { restartingMembers, type MemberRestartInProgress } from "../../shared/memberRestart";
 import type { AgentRunProgress, ReviewProgress } from "../../shared/types";
 import { liveMessageProgressById } from "../components/chat/chat-conversation-progress";
-import { PROGRESS_LOG_LIMIT, appendProgress } from "./progress-log";
+import { appendProgress } from "./progress-log";
 
 export {
   useChatThinkingRows,
   useLatestComposerProgress,
   useMessageLiveProgress,
   useMessagesLiveProgress,
-  useRestartingMembers,
-  useRunProgressLog
+  useRestartingMembers
 } from "./use-progress-store";
 
 const RUN_ENDS: ReadonlySet<ReviewProgress["phase"]> = new Set(["done", "cancelled", "error"]);
@@ -20,7 +19,6 @@ const NOOP_UNSUBSCRIBE = (): void => undefined;
 type Listener = () => void;
 
 const log: ReviewProgress[] = [];
-let logVersion = 0;
 let liveByMessageId = new Map<string, AgentRunProgress>();
 let runIdByMessageId = new Map<string, string>();
 let nonMessageByRun = new Map<string, ReviewProgress[]>();
@@ -31,13 +29,11 @@ const messageListeners = new Map<string, Set<Listener>>();
 const runListeners = new Map<string, Set<Listener>>();
 const nonMessageRunListeners = new Map<string, Set<Listener>>();
 const restartingListeners = new Set<Listener>();
-const logListeners = new Set<Listener>();
 
 const dirtyMessages = new Set<string>();
 const dirtyRuns = new Set<string>();
 const dirtyNonMessageRuns = new Set<string>();
 let restartingDirty = false;
-let logDirty = false;
 
 let frameId: number | undefined;
 let timeoutId: number | undefined;
@@ -101,8 +97,6 @@ function rebuildIndexesFromLog(): void {
     restartingDirty = true;
   }
   nonMessageVersion += 1;
-  logVersion += 1;
-  logDirty = true;
 }
 
 function clearScheduledFlush(): void {
@@ -123,12 +117,10 @@ export function flushProgressStoreNow(): void {
   const runs = dirtyRuns.size > 0 ? [...dirtyRuns] : undefined;
   const nonMsgRuns = dirtyNonMessageRuns.size > 0 ? [...dirtyNonMessageRuns] : undefined;
   const notifyRestarting = restartingDirty;
-  const notifyLog = logDirty;
   dirtyMessages.clear();
   dirtyRuns.clear();
   dirtyNonMessageRuns.clear();
   restartingDirty = false;
-  logDirty = false;
 
   if (messages) {
     for (const messageId of messages) {
@@ -156,9 +148,6 @@ export function flushProgressStoreNow(): void {
   }
   if (notifyRestarting) {
     for (const listener of [...restartingListeners]) listener();
-  }
-  if (notifyLog) {
-    for (const listener of [...logListeners]) listener();
   }
 }
 
@@ -192,11 +181,10 @@ function syncNonMessageRunFromLog(runId: string): void {
 /** Appends a progress event preserving appendProgress semantics (500-item cap,
  *  body eviction, carried plan) and schedules scoped notifications. */
 export function recordProgress(item: ReviewProgress): void {
-  const evicted = log.length >= PROGRESS_LOG_LIMIT ? log[0] : undefined;
-  appendProgress(log, item);
+  const dropped = appendProgress(log, item);
   const pushed = log[log.length - 1]!;
 
-  if (evicted && log[0] !== evicted) {
+  for (const evicted of dropped) {
     const evictedMsgId = evicted.agentProgress?.messageId;
     if (evictedMsgId) {
       if (liveByMessageId.get(evictedMsgId) === evicted.agentProgress) {
@@ -210,8 +198,6 @@ export function recordProgress(item: ReviewProgress): void {
   }
 
   dirtyRuns.add(pushed.runId);
-  logVersion += 1;
-  logDirty = true;
 
   if (RUN_ENDS.has(pushed.phase)) {
     for (const [messageId, runId] of [...runIdByMessageId]) {
@@ -271,10 +257,6 @@ export function replaceProgressStore(next: readonly ReviewProgress[]): void {
 
 export function getProgressLog(): ReviewProgress[] {
   return log;
-}
-
-export function getLogVersion(): number {
-  return logVersion;
 }
 
 export function getNonMessageVersion(): number {
@@ -337,9 +319,4 @@ export function subscribeNonMessageRunProgress(runIds: ReadonlySet<string>, list
 export function subscribeRestartingMembers(listener: Listener): () => void {
   restartingListeners.add(listener);
   return () => { restartingListeners.delete(listener); };
-}
-
-export function subscribeLog(listener: Listener): () => void {
-  logListeners.add(listener);
-  return () => { logListeners.delete(listener); };
 }

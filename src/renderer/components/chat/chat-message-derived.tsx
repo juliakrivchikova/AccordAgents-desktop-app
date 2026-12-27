@@ -110,7 +110,8 @@ export function deriveChatMessage(
   const processingTranscriptView = !isStreaming && processingTranscript ? chatProcessingTranscriptView(processingTranscript.content, displayContent, {
     retainedStart: processingTranscript.retainedStart,
     truncated: processingTranscript.truncated,
-    omittedActivityEventCount: processingTranscript.omittedActivityEventCount
+    omittedActivityEventCount: processingTranscript.omittedActivityEventCount,
+    rawFinalContent: message.content
   }) : undefined;
   // Queued here (queuedBehind) or, for a member on a machine, by its own word (turnQueued), as on the phone.
   const queuedBehind = isStreaming ? message.metadata?.queuedBehind ?? (message.metadata?.turnQueued ? { handle: participant?.handle ?? "" } : undefined) : undefined;
@@ -147,12 +148,14 @@ export function deriveChatMessage(
   const sessionsTurn = props.presentation === "sessions" && !isStreaming && sessionsReplyHasActivity(placedActivityEvents, sessionsFoldView)
     ? <ChatSessionsFinishedTurn view={sessionsFoldView} activityEvents={placedActivityEvents} foldSteps={foldSteps} />
     : undefined;
-  // A part of a turn the User's next message joined (turnContinues): no
-  // "Worked for" of its own, its steps folded into "N steps ›" (the User,
-  // 2026-11-27), and a part with nothing in it is not drawn at all.
+  // A part of a turn the next message joined (turnContinues): its steps are
+  // folded into "N steps ›" (the User, 2026-11-27), and a part with nothing
+  // in it is not drawn at all.
   const continued = message.role === "participant" && message.status === "done" && message.metadata?.turnContinues === true;
   const delivery = messageDelivery(message);
   const sessions = props.presentation === "sessions";
+  // An answer to a member is a "Replied" row, which says to whom itself.
+  const handledMemberIds = sessions && !repliedRows ? message.metadata?.handledMemberIds : undefined;
   return {
     accordLaunch, processingTranscriptOpen, author, isStreaming, heldForUser, mainSessionHandle,
     rawDisplayContent, displayContent, streamedRemoteRunStatus, streamedContent, replied, repliedRows, liveSplit,
@@ -162,7 +165,7 @@ export function deriveChatMessage(
     processingTranscript, activityEvents, placedActivityEvents, liveActivityEvents, placedStreamedActivityEvents, processingTranscriptView, queuedBehind, stopPending, workedMs,
     showWorkedRow, showThreadActions, avatar, replyCount, replyPreviewAvatars, canCopy,
     canReact, compactContext, reactionEntries, hasProcessingTranscript, sessionsFoldView, foldSteps,
-    sessionsTurn, continued, delivery, sessions
+    sessionsTurn, continued, delivery, sessions, handledMemberIds
   };
 }
 

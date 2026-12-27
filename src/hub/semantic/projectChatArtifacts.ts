@@ -79,7 +79,7 @@ export async function readProjectChatArtifacts(
   if (request.op === "diff") {
     const diff = await rules.diff(PROJECT_READER, { ...ref, fromVersion: Number(request.fromVersion), toVersion: Number(request.toVersion) });
     return asResult(diff.ok && Buffer.byteLength(diff.value.diff) > CHAT_ARTIFACT_TEXT_MAX
-      ? { ok: true as const, value: { ...diff.value, diff: cutToBytes(diff.value.diff), truncated: { bytes: Buffer.byteLength(diff.value.diff), kept: CHAT_ARTIFACT_TEXT_MAX } } }
+      ? { ok: true as const, value: { ...diff.value, diff: cutToBytes(diff.value.diff, CHAT_ARTIFACT_TEXT_MAX), truncated: { bytes: Buffer.byteLength(diff.value.diff), kept: CHAT_ARTIFACT_TEXT_MAX } } }
       : diff);
   }
   const read = await rules.read(PROJECT_READER, {
@@ -88,17 +88,24 @@ export async function readProjectChatArtifacts(
   return asResult(read.ok ? { ok: true as const, value: boundedText(read.value) } : read);
 }
 
-/** A version's text cut to what one answer holds (in bytes, as a read of messages is), saying so. */
+/** A version's text, then its rationale, cut to what one answer holds (in
+ *  bytes, as a read of messages is), saying so. */
 function boundedText(read: ArtifactReadResult): ArtifactReadResult {
-  if (read.lifecycle !== "published" || Buffer.byteLength(read.version.content) <= CHAT_ARTIFACT_TEXT_MAX) return read;
+  if (read.lifecycle !== "published") return read;
+  const bytes = Buffer.byteLength(read.version.content) + Buffer.byteLength(read.rationale ?? "");
+  if (bytes <= CHAT_ARTIFACT_TEXT_MAX) return read;
+  const { rationale, ...rest } = read;
+  const content = cutToBytes(read.version.content, CHAT_ARTIFACT_TEXT_MAX);
+  const keptRationale = rationale ? cutToBytes(rationale, CHAT_ARTIFACT_TEXT_MAX - Buffer.byteLength(content)) : "";
   return {
-    ...read,
-    version: { ...read.version, content: cutToBytes(read.version.content) },
-    truncated: { bytes: Buffer.byteLength(read.version.content), kept: CHAT_ARTIFACT_TEXT_MAX }
+    ...rest,
+    version: { ...read.version, content },
+    ...(keptRationale ? { rationale: keptRationale } : {}),
+    truncated: { bytes, kept: CHAT_ARTIFACT_TEXT_MAX }
   } as ArtifactReadResult;
 }
 
-/** The start of a text within CHAT_ARTIFACT_TEXT_MAX bytes, never ending in half a character. */
-function cutToBytes(text: string): string {
-  return Buffer.from(text).subarray(0, CHAT_ARTIFACT_TEXT_MAX).toString("utf8").replace(/\uFFFD$/, "");
+/** The start of a text within `max` bytes, never ending in half a character. */
+function cutToBytes(text: string, max: number): string {
+  return Buffer.from(text).subarray(0, max).toString("utf8").replace(/\uFFFD$/, "");
 }

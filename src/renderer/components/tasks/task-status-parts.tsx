@@ -1,8 +1,8 @@
 import type { TaskStatusView } from "../../../shared/taskView";
 
-/** Parts of a line joined by grey dots. */
-export function joined(parts: readonly JSX.Element[]): Array<JSX.Element | JSX.Element[]> {
-  return parts.map((part, index) => index === 0 ? part : [<span key={`sep-${index}`} className="chat-task-sep" aria-hidden="true">·</span>, part]);
+/** Side-panel task detail without middle-dot separators (keeping board/mobile `taskView.ts` intact). */
+export function sidePanelTaskDetail(detail: string): string {
+  return detail.replace(/ · /g, ", ");
 }
 
 /** A status as the parts of its line: the status word in its colour, or in

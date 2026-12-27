@@ -6,12 +6,15 @@ import type { SpeechToTextService } from "../services/speechToText";
 import type { CloudRunPreparationService } from "../services/cloudRunPreparation";
 import type { BrowserWindow, Tray } from "electron";
 import type { TerminalService } from "../terminal/terminalService";
+import type { BrowserService } from "../services/browser/browserService";
 import type { ArtifactClient } from "../services/artifactClient";
 import type { ArtifactStore } from "../services/artifactStore";
 import type { ScriptService } from "../services/scripts";
 import type { ScriptHub } from "../services/scriptHub";
+import type { ScriptMoves } from "../services/scriptMoves";
 import type { HubClient } from "../services/hubClient";
 import type { PlanUsageLink } from "../services/planUsageLink";
+import type { MachineStartsWatch } from "../services/machineStartsWatch";
 import type { ServerChatLink } from "../services/serverChatLink";
 import type { MemoryMirror } from "../services/memoryMirror";
 import type { DesktopTasks } from "../services/desktopTasks";
@@ -28,24 +31,28 @@ import type { MachineInactivityQuestions } from "../services/machineInactivityQu
 import type { ChatCardAppliers } from "../services/chatCards";
 import type { MachineInstallRecord } from "../../shared/machineInstall";
 import type { CliAgentRunner } from "../services/cliAgents";
-import type { ConsensusService } from "../services/consensus";
 import type { AppMcpService } from "../services/appMcp";
 import type { AppSkillsService } from "../services/appSkills";
 import type { AvatarStudioService } from "../services/avatarStudio";
 import type { AgentEnvironmentService } from "../services/agentEnvironment";
 import type { UsageMilestones } from "../services/usageMilestones";
-import type { MachineRecoveryService } from "../services/machineRecovery";
-import type { CloudRunDoctorService } from "../services/cloudRunDoctor";
+import type { MachineAccountSignIns } from "../services/machineAccountSignIns";
+import type { MachineSignIns } from "../services/machineSignIns";
+import type { RemoteVmSetup } from "../services/remoteVmSetup";
+import type { HostedMachines } from "../services/hostedMachines/hostedMachines";
+import type { HostedPreparation } from "../services/hostedMachines/hostedPrepare";
 import type { CloudRunSetupSession } from "../services/cloudRunSetupSession";
 import type { LocalCliSignInService } from "../services/localCliSignIn";
 import type { CloudRunAwsService } from "../services/cloudRunAws";
 import type { AwsWorkerSetupService } from "../services/awsWorkerSetup";
 import type { DebugLogService } from "../services/debugLogs";
 import type { GitService } from "../services/git";
+import type { PullRequestsService } from "../services/github/pullRequests";
 import type { ProviderRunner } from "../services/providers";
-import type { DefaultRemoteAgentSetupSync } from "../services/remoteAgentSetup";
+import type { MachineAgentSetupPublisher } from "../services/machineAgentSetup/publisher";
 import type { LocalFileOpenerService } from "../services/localFileOpener";
 import type { FilePreviewService } from "../services/filePreview";
+import type { ComposerDraftStore } from "../services/composerDrafts";
 import type { ProjectTreeService } from "../services/projectTree";
 import type { createFileEditFlusher } from "../services/filePanelWindow";
 import type { WorkspaceFileResolver } from "../services/workspaceFiles";
@@ -87,6 +94,7 @@ export interface DesktopApp {
   teamDevice: boolean;
   crashReportingStart: CrashReportingStartResult | { active: false; error?: string };
   gitService: GitService;
+  pullRequestsService: PullRequestsService;
   settingsService: SettingsService;
   agentEnvironmentService: AgentEnvironmentService;
   sqliteExecutable: string;
@@ -95,10 +103,13 @@ export interface DesktopApp {
   chatSearchService: ChatSearchService;
   cliImportService: CliImportService;
   terminalService: TerminalService;
+  /** The browser in the chats' right panel and the projects' dev servers. */
+  browserService: BrowserService;
   quitConfirmation: QuitConfirmation;
   workspaceFileResolver: WorkspaceFileResolver;
   localFileOpenerService: LocalFileOpenerService;
   filePreviewService: FilePreviewService;
+  composerDraftStore: ComposerDraftStore;
   projectTreeService: ProjectTreeService;
   fileEditFlusher: ReturnType<typeof createFileEditFlusher>;
   allowFilePreviewOutsideOpen: () => boolean;
@@ -113,17 +124,26 @@ export interface DesktopApp {
   appMcpService: AppMcpService;
   deviceIdentityService: DeviceIdentityService;
   mobilePairingService: MobilePairingService;
-  consensusService: ConsensusService;
   machineLinkService: MachineLinkService | undefined;
   machineLinkStartedAt: number | undefined;
   usageMilestones: UsageMilestones | undefined;
   chatService: ChatService;
   chatWindowUpdates: ChatWindowUpdates;
-  cloudRunDoctorService: CloudRunDoctorService;
+  /** Sign-ins on machines that joined the server by themselves, through it. */
+  machineSignIns: MachineSignIns;
+  /** The accounts of the CLIs on a machine, switched from its page. */
+  machineAccountSignIns: MachineAccountSignIns;
+  /** Finish setup of the remote VMs, through the server. */
+  remoteVmSetup: RemoteVmSetup;
+  /** Virtual machines on this Mac (Hosted) and preparing the Mac for them. */
+  hostedPreparation: HostedPreparation;
+  hostedMachines: HostedMachines;
   cloudRunSetupSession: CloudRunSetupSession;
   hubClient: HubClient | undefined;
   /** The plan usage rings: this computer's CLI accounts and the machines' through the server. */
   planUsageLink: PlanUsageLink;
+  /** Virtual machines' starts waiting for confirmation, and their copies' events. */
+  machineStartsWatch: MachineStartsWatch;
   hubRosterPublish: Promise<void> | undefined;
   hubRosterAgain: boolean;
   hubRosterRetry: ReturnType<typeof setTimeout> | undefined;
@@ -156,20 +176,20 @@ export interface DesktopApp {
   cloudRunAwsService: CloudRunAwsService;
   awsWorkerSetupService: AwsWorkerSetupService;
   machineInactivityQuestions: MachineInactivityQuestions;
-  machineProfileSync: DefaultRemoteAgentSetupSync;
-  prepareMachineProfile: (record: MachineInstallRecord) => Promise<void>;
+  /** The agent setup for machines that take it through the server. */
+  machineAgentSetup: MachineAgentSetupPublisher;
   machineInstallerService: MachineInstallerService;
   evaluateMachineUpdates: (() => void) | undefined;
   /** The desktop's own update: the sidebar's Update button and the Beta
    *  updates switch reach it here; undefined until the updater starts. */
   appUpdates: DesktopAppUpdates | undefined;
   retryMachineUpdate: ((machineId: string) => Promise<void>) | undefined;
-  machineRecovery: MachineRecoveryService | undefined;
   cloudRunPreparation: CloudRunPreparationService;
   machinePowerHandoffService: MachinePowerHandoffService;
   scriptsUpdatedTimer: ReturnType<typeof setTimeout> | undefined;
   scriptService: ScriptService;
   scriptHub: ScriptHub;
+  scriptMoves: ScriptMoves;
   scriptsRefresh: Set<string> | undefined;
   scriptsBroadcastSeq: number;
   avatarStudioService: AvatarStudioService;
@@ -182,6 +202,9 @@ export interface DesktopApp {
   quitCancelTimer: NodeJS.Timeout | undefined;
   quitCleanupRun: Promise<void> | undefined;
   mainWindowLetGoByQuit: BrowserWindow | undefined;
+  /** When the composer drafts' last write before a close, quit or update
+   *  stops being waited for (flushRendererFileEdits). */
+  composerDraftsDeadline: number | undefined;
   /** The app's data was deleted while it ran: it quits (vanishedDatabase.ts). */
   dataVanished: "profile" | "file" | undefined;
 }

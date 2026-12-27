@@ -1,84 +1,29 @@
 /* visual normalization styles. Keep token-driven; migrate rules into components as views are extracted. */
 
-@keyframes progress-rail {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes progress-sweep {
-  0% {
-    transform: translateX(-100%);
-  }
-  60%,
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes typing-pulse {
-  0%,
-  80%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.35;
-  }
-  40% {
-    transform: translateY(-2px);
-    opacity: 1;
-  }
-}
-
 .compose-layout,
-.slack-thread-panel,
-.chat-thread-panel,
-.slack-action-bar {
+.chat-thread-panel {
   border-color: var(--app-border-subtle);
   background: var(--app-surface);
 }
 
 .message-meta,
-.view-heading span,
-.point-message small,
-.thread-panel-head span,
-.thread-empty-state,
-.empty-state,
-.plan-source-support-head,
-.plan-source-support-row span,
-.plan-source-details summary {
+.thread-panel-head span {
   color: var(--app-muted);
 }
 
-.decision-compose textarea,
-.participant-pill,
-.typing-bubble {
+.participant-pill {
   border-color: var(--app-border);
   background: var(--app-surface);
   color: var(--app-text-strong);
 }
 
-.decision-compose textarea:focus {
-  border-color: var(--app-info);
-  box-shadow: var(--focus-ring);
-}
-
-.participant-pill.selected,
-.decision-option.selected {
+.participant-pill.selected {
   border-color: var(--app-info);
   background: var(--app-info-soft);
 }
 
-.repo-status.ok,
-.decision-option-body small {
+.repo-status.ok {
   color: var(--app-success);
-}
-
-.decision-option-body small {
-  background: var(--app-success-soft);
 }
 
 .thread-resizer {
@@ -87,8 +32,6 @@
 
 .thread-resizer::before,
 .message-body,
-.plan-source-support,
-.plan-source-detail-card,
 .markdown-table-wrap,
 .markdown-code {
   border-color: var(--app-border-subtle);
@@ -104,41 +47,32 @@
 }
 
 .message-body,
-.plan-source-support,
 .markdown-table-wrap {
   background: var(--app-surface);
 }
 
 .message-meta strong,
-.plan-source-support-head strong,
-.thread-empty-state h2,
-.empty-state h2,
 .message-body,
 .markdown-text {
   color: var(--app-text-strong);
 }
 
 .message-avatar,
-.thread-avatar,
 .message-avatar.avatar-arbiter,
-.thread-avatar.avatar-arbiter,
 .message.summary .message-avatar.avatar-arbiter,
-.message.system .message-avatar.avatar-arbiter,
-.typing-avatar {
+.message.system .message-avatar.avatar-arbiter {
   background: var(--app-info);
   color: var(--app-surface);
 }
 
 .message.user .message-avatar,
-.message-avatar.avatar-user,
-.thread-avatar.avatar-user {
+.message-avatar.avatar-user {
   background: var(--app-primary);
   color: var(--ui-primary-fg);
 }
 
 .message.summary .message-avatar,
-.message.system .message-avatar,
-.thread-avatar {
+.message.system .message-avatar {
   background: var(--app-muted-subtle);
 }
 
@@ -180,33 +114,9 @@
   color: var(--ui-link);
 }
 
-.thread-avatar.typing-avatar,
-.thread-avatar.avatar-generic,
 .message-avatar.avatar-generic {
   background: var(--app-info);
   color: var(--app-surface);
-}
-
-.progress-active .message-body,
-.point-message.selected .message-body,
-.point-message:hover .message-body {
-  border-color: var(--app-info);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-info) 14%, transparent);
-}
-
-.progress-active .message-body::before,
-.typing-dots i {
-  background: var(--app-info);
-}
-
-.progress-active .message-body::after {
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--app-info) 8%, transparent), transparent);
-}
-
-.point-message .message-body,
-.decision-option,
-.decision-message .message-body {
-  border-color: var(--app-border-subtle);
 }
 
 .markdown-text code {
@@ -214,8 +124,7 @@
 }
 
 .markdown-code,
-.markdown-table th,
-.plan-source-detail-card {
+.markdown-table th {
   background: var(--app-surface-subtle);
 }
 
@@ -228,42 +137,10 @@
   border-color: var(--app-border-subtle);
 }
 
-.thread-replies,
-.plan-source-details {
-  border-color: var(--app-border-subtle);
-}
-
 .compose-layout,
 .conversation-panel,
 .settings-view {
   background: var(--app-bg);
-}
-
-.decision-compose textarea,
-.plan-correction-composer textarea {
-  border-color: var(--app-border-strong);
-  background: var(--app-surface);
-  color: var(--app-text);
-  font-size: 13px;
-}
-
-.decision-compose textarea,
-.plan-correction-composer textarea {
-  padding: 9px 10px;
-  line-height: 1.42;
-}
-
-.decision-compose textarea:focus,
-.plan-correction-composer textarea:focus {
-  border-color: var(--app-focus-border);
-  box-shadow: none;
-}
-
-.decision-compose textarea:disabled,
-.plan-correction-composer textarea:disabled {
-  background: var(--app-surface-subtle);
-  color: var(--app-muted-subtle);
-  cursor: not-allowed;
 }
 
 .chat-composer textarea:disabled {

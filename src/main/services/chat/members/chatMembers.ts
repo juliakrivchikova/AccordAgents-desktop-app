@@ -5,6 +5,7 @@ import type {
   AddChatParticipantRequest, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantSession, ChatProviderKind,
   Conversation, UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest
 } from "../../../../shared/types";
+import { taskBlockOf } from "../../../../shared/taskCards";
 import { applySubagentProviderChange, chatSubagentProvidersOf } from "../../../../shared/subagentProviders";
 import { isChatProviderKind } from "../../../../shared/chatProviders";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
@@ -52,8 +53,8 @@ export class ChatMembers {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appMcpGrants" | "agentEnvironment" | "autoWatch" | "choiceExpiry" | "codexApprovals" | "creation" | "host"
-      | "memberMoves" | "participantRequests" | "promptSuggestions" | "runOwners" | "store" | "toolPermissions"
+      | "activeRuns" | "appMcpGrants" | "agentEnvironment" | "autoWatch" | "choiceExpiry" | "codexApprovals" | "creation" | "delegation" | "host"
+      | "memberMoves" | "participantRequests" | "promptSuggestions" | "runOwners" | "scheduledTasks" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "settings" | "storage">
   ) {}
@@ -79,6 +80,10 @@ export class ChatMembers {
   }
 
   async addParticipant(request: AddChatParticipantRequest): Promise<Conversation | undefined> {
+    if ("agent" in request) {
+      if (!isChatProviderKind(request.agent)) throw new Error("Invalid agent.");
+      return this.chat.delegation.addAgentMemberByUser(request.conversationId, request.agent);
+    }
     const read = (await this.chat.store.readStoredChatStateForRefresh(request.conversationId)).stored;
     if (!read || read.kind !== "chat") {
       return read;
@@ -232,6 +237,7 @@ export class ChatMembers {
       }
       conversation.updatedAt = new Date().toISOString();
       await this.chat.store.saveConversation(conversation);
+      this.chat.scheduledTasks.noteMemberPlace(conversation.id, target, updated);
       if (autoWatchChanged && request.autoWatch === true) {
         this.chat.autoWatch.scheduleAutoWatchEvaluation(conversation.id, "toggle-on");
       }
@@ -624,7 +630,8 @@ export class ChatMembers {
   private cleanupRemovedParticipantState(conversation: Conversation, participant: ChatParticipant, now: string): void {
     const removalError = "Member was removed from this chat.";
     const approvals = chatAppToolApprovals(conversation).map((approval) => {
-      if (approval.status !== "pending" || !appToolApprovalReferencesParticipant(conversation, approval, participant)) {
+      // A card that blocks a task closes on the server, with its task (hub/taskChats).
+      if (approval.status !== "pending" || taskBlockOf(approval) || !appToolApprovalReferencesParticipant(conversation, approval, participant)) {
         return approval;
       }
       if (approval.toolName === APP_CONNECTOR_SIGN_IN_TOOL) {

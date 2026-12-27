@@ -115,6 +115,13 @@ export function openChecklistLabel(open: number): string {
   return open === 1 ? "1 checklist item is open" : `${open} checklist items are open`;
 }
 
+/** Why a task cannot move between columns of these kinds now, if it cannot:
+ *  its open items hold it out of a done one. */
+export function checklistHold(progress: TaskChecklistProgress | undefined, fromKind: string | undefined, toKind: string | undefined): string | undefined {
+  const open = openChecklistCount(progress);
+  return open > 0 && movesIntoDone(fromKind, toKind) ? openChecklistLabel(open) : undefined;
+}
+
 /** Text as an item keeps it: one line. */
 export function checklistText(value: string): string {
   return value.replace(/\s+/g, " ").trim();

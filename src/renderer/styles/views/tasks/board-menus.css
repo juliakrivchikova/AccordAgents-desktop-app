@@ -1,0 +1,126 @@
+/* The board's Filter and View menus (components/tasks/board/board-menu-parts.tsx). */
+
+.tasks-board-menu-title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.tasks-board-menu-title h2 {
+  margin: 0;
+  font-size: var(--ui-fs-13);
+  font-weight: 600;
+  line-height: var(--ui-lh-13);
+}
+
+/* What does not fit the window scrolls under the title. */
+.tasks-board-menu-parts {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.tasks-board-menu-note {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--ui-text-3);
+}
+
+.tasks-board-check {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--ui-control-sm);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--ui-radius-8);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.tasks-board-check:hover {
+  background: var(--ui-row-hover);
+}
+
+.tasks-board-view-layout {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.tasks-board-view-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--ui-control-sm);
+}
+
+.tasks-board-view-row > label[for] {
+  flex: 1;
+  cursor: pointer;
+}
+
+.tasks-board-view-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding: var(--space-2);
+  border: 0;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+/* A floated legend is laid out as any other child of the grid. */
+.tasks-board-view-checks > legend {
+  float: left;
+  grid-column: 1 / -1;
+  padding: var(--space-1) var(--space-2);
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+  font-weight: 500;
+}
+
+.tasks-board-filter {
+  min-height: 0;
+  max-height: 360px;
+}
+
+.tasks-board-filter-nav {
+  flex: none;
+  width: 160px;
+  min-height: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border-right: 1px solid var(--ui-border-subtle);
+}
+
+.tasks-board-filter-count {
+  margin-left: auto;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.tasks-board-filter-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-2);
+}
+
+.tasks-board-filter-pane[data-state="inactive"] {
+  display: none;
+}
+
+.tasks-board-filter-values {
+  display: grid;
+  min-height: 0;
+  overflow: auto;
+}

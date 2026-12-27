@@ -1,0 +1,9 @@
+{
+  "port": 18436,
+  "cwd": "/tmp/provider-switch-step0/claude-code/work/norm",
+  "args": ["--effort", "low", "--permission-mode", "default"],
+  "turns": [
+    {"text": "Step 1: in ONE response call two tools in parallel: Read on /private/tmp/provider-switch-step0/claude-code/work/norm/note.txt, and Bash with exactly this command, unchanged: cd /private/tmp/provider-switch-step0/claude-code/work/norm && echo N-BASH-1\nStep 2: call Edit on /private/tmp/provider-switch-step0/claude-code/work/norm/note.txt replacing N-EDIT-1 with N-EDIT-2.\nStep 3: reply with one short sentence that includes the marker N-ASSIST-1. Marker N-USER-1"},
+    {"text": "Reply with one short sentence that includes the marker N-ASSIST-2. Marker N-USER-2"}
+  ]
+}

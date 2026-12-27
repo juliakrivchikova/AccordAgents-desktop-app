@@ -11,7 +11,6 @@ import type {
   ConversationSummary,
   GitRepoInfo,
   RepoFileMention,
-  PlanDecisionReply,
   ReviewProgress
 } from "../../shared/types";
 import type { SettingsSection } from "../components/settings/settings-view";
@@ -61,10 +60,6 @@ export interface AppState {
   setSidebarCollapsed: StateSetter<boolean>;
   sidebarWidth: number;
   setSidebarWidth: (width: number) => void;
-  selectedThreadId: string | undefined;
-  setSelectedThreadId: StateSetter<string | undefined>;
-  focusedThreadId: string | undefined;
-  setFocusedThreadId: StateSetter<string | undefined>;
   kind: ConversationKind;
   setKind: StateSetter<ConversationKind>;
   question: string;
@@ -100,18 +95,6 @@ export interface AppState {
   setCurrentRunId: StateSetter<string | undefined>;
   progressLog: ReviewProgress[];
   setProgressLog: StateSetter<ReviewProgress[]>;
-  decisionAnswers: Record<string, string>;
-  setDecisionAnswers: StateSetter<Record<string, string>>;
-  resolvedDecisionThreads: Record<string, boolean>;
-  setResolvedDecisionThreads: StateSetter<Record<string, boolean>>;
-  clarificationDrafts: Record<string, string>;
-  setClarificationDrafts: StateSetter<Record<string, string>>;
-  pendingClarifications: Record<string, PlanDecisionReply>;
-  setPendingClarifications: StateSetter<Record<string, PlanDecisionReply>>;
-  planItemReviewDrafts: Record<string, string>;
-  setPlanItemReviewDrafts: StateSetter<Record<string, string>>;
-  planCorrectionDraft: string;
-  setPlanCorrectionDraft: StateSetter<string>;
   selectedChatParticipantConfigIds: Set<string>;
   setSelectedChatParticipantConfigIds: StateSetter<Set<string>>;
   selectedChatParticipantRuntimeOverrides: Record<string, ChatParticipantRuntimeOverride>;
@@ -206,8 +189,6 @@ export function useAppState(): AppState {
   const [initialSidebarWidths] = useState(readInitialAppSidebarWidths);
   const [chatSidebarWidth, setChatSidebarWidth] = useState(initialSidebarWidths.chats);
   const [settingsSidebarWidth, setSettingsSidebarWidth] = useState(initialSidebarWidths.settings);
-  const [selectedThreadId, setSelectedThreadId] = useState<string | undefined>();
-  const [focusedThreadId, setFocusedThreadId] = useState<string | undefined>();
   const [kind, setKind] = useState<ConversationKind>("chat");
   // The New chat screen's unsent draft, kept as a chat's is (composer-draft-store.ts).
   const [question, setQuestion] = useStoredDraft<string>(draftKey("text", NEW_CHAT_DRAFT_KEY), NO_DRAFT_TEXT, isEmptyDraftText);
@@ -245,12 +226,6 @@ export function useAppState(): AppState {
     replaceProgressStore(resolved);
     progressLogRef.current = getProgressLog();
   }, []);
-  const [decisionAnswers, setDecisionAnswers] = useState<Record<string, string>>({});
-  const [resolvedDecisionThreads, setResolvedDecisionThreads] = useState<Record<string, boolean>>({});
-  const [clarificationDrafts, setClarificationDrafts] = useState<Record<string, string>>({});
-  const [pendingClarifications, setPendingClarifications] = useState<Record<string, PlanDecisionReply>>({});
-  const [planItemReviewDrafts, setPlanItemReviewDrafts] = useState<Record<string, string>>({});
-  const [planCorrectionDraft, setPlanCorrectionDraft] = useState("");
   const [selectedChatParticipantConfigIds, setSelectedChatParticipantConfigIds] = useState<Set<string>>(new Set());
   const [selectedChatParticipantRuntimeOverrides, setSelectedChatParticipantRuntimeOverrides] = useStoredDraft(draftKey("overrides", NEW_CHAT_DRAFT_KEY), NO_OVERRIDES, isEmptyRecord);
   const [newChatMainSessionProvider, setNewChatMainSessionProvider] = useStoredDraft<MainSessionProviderChoice | undefined>(draftKey("provider", NEW_CHAT_DRAFT_KEY), undefined, isUnset);
@@ -309,17 +284,14 @@ export function useAppState(): AppState {
     settings, setSettings, agents, setAgents, summaries, setSummaries, conversation, setConversation,
     messagePage, setMessagePage, olderMessagesLoading, setOlderMessagesLoading, railView, setRailView,
     activeSettingsSection, setActiveSettingsSection, sidebarCollapsed, setSidebarCollapsed, sidebarWidth,
-    setSidebarWidth, selectedThreadId, setSelectedThreadId, focusedThreadId, setFocusedThreadId, kind, setKind, question, setQuestion,
+    setSidebarWidth, kind, setKind, question, setQuestion,
     newChatPendingImages, setNewChatPendingImages, newChatRepoFileMentions, setNewChatRepoFileMentions,
     newChatSkillMentions, setNewChatSkillMentions, newChatPluginMentions, setNewChatPluginMentions, newChatFolder,
     setNewChatFolder, repoPath, setRepoPath, repoInfo, setRepoInfo, warnings, setWarnings, dismissedWarningKeysByScope,
     setDismissedWarningKeysByScope, initializing, setInitializing, historyLoading, setHistoryLoading,
     openingConversationId, setOpeningConversationId, busy, setBusy, currentRunId, setCurrentRunId,
     get progressLog() { return getProgressLog(); },
-    setProgressLog, decisionAnswers, setDecisionAnswers, resolvedDecisionThreads,
-    setResolvedDecisionThreads, clarificationDrafts, setClarificationDrafts, pendingClarifications,
-    setPendingClarifications, planItemReviewDrafts, setPlanItemReviewDrafts, planCorrectionDraft,
-    setPlanCorrectionDraft, selectedChatParticipantConfigIds, setSelectedChatParticipantConfigIds,
+    setProgressLog, selectedChatParticipantConfigIds, setSelectedChatParticipantConfigIds,
     selectedChatParticipantRuntimeOverrides, setSelectedChatParticipantRuntimeOverrides,
     newChatMainSessionProvider, setNewChatMainSessionProvider,
     newChatMainSessionOverrideFor, setNewChatMainSessionOverrideFor,

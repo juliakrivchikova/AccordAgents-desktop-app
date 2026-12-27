@@ -45,9 +45,9 @@ test("no machine enrollment without the User's server, and no phone pairing here
   const { storage, cleanup } = await testStorage();
   try {
     const service = new MobilePairingService(new DeviceIdentityService(storage, fixedClock()), fixedClock());
-    await assert.rejects(service.createPairing({ purpose: "machine-host" }), /Set up your server first/);
+    await assert.rejects(service.createPairing({ purpose: "machine-host" }), /Set up the server first/);
     await assert.rejects(service.createPairing({ purpose: "machine-host", hubUrl: "http://hub.example.test" }), /HTTPS/);
-    await assert.rejects(service.createPairing({ purpose: "phone-control" as never, hubUrl: "https://hub.example.test" }), /pairs with your server/);
+    await assert.rejects(service.createPairing({ purpose: "phone-control" as never, hubUrl: "https://hub.example.test" }), /pairs with the server/);
     // A test server on this computer is reached over plain HTTP.
     const local = await service.createPairing({ purpose: "machine-host", hubUrl: "http://127.0.0.1:18731" });
     assert.equal(local.package.hubUrl, "http://127.0.0.1:18731/");

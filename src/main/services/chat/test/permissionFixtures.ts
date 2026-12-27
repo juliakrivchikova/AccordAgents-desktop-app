@@ -37,7 +37,7 @@ export const ROLE: ChatRoleConfig = {
 };
 
 /** The main session's built-in role (settings.ts), as every install has it. */
-const MAIN_SESSION_ROLE: ChatRoleConfig = {
+export const MAIN_SESSION_ROLE: ChatRoleConfig = {
   id: MAIN_SESSION_ROLE_ID,
   label: "Main session",
   instructions: "Work on User's requests and delegate when it helps.",
@@ -288,6 +288,7 @@ export function testService(options: {
     assistantProviderKind?: ChatProviderKind;
     lastSuccessfulChatProviderKind?: ChatProviderKind;
     newChatDefaults?: AppSettings["newChatDefaults"];
+    cliProviderHosts?: AppSettings["cliProviderHosts"];
     /** A field a settings file from before may still hold (ignored). */
     legacyDefaultChatView?: string;
   };
@@ -368,7 +369,7 @@ export function testService(options: {
   const publicSettings = (): AppSettings => ({
     chatCustomAvatars: [],
     roundLimitDefault: 1,
-    betaUpdates: false,
+    betaUpdates: false, agentsAfterRestart: "ask",
     crashReports: true,
     crashReportsNotice: false,
     claudeSilentTurnReminderEveryMinute: true,
@@ -401,7 +402,7 @@ export function testService(options: {
     chatSavedPrompts: [],
     chatParticipantConfigs: clone(settingsState.chatParticipantConfigs),
     chatParticipantSeedState: {},
-    cliProviderHosts: [],
+    cliProviderHosts: options.settings?.cliProviderHosts ?? [],
     assistantProviderKind,
     lastSuccessfulChatProviderKind: options.settings?.lastSuccessfulChatProviderKind,
     ...(options.settings?.newChatDefaults ? { newChatDefaults: options.settings.newChatDefaults } : {}),

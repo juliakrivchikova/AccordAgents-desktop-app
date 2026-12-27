@@ -131,46 +131,11 @@
   -webkit-line-clamp: 2;
 }
 
-.settings-view .behavior-rule-avatar-row,
 .settings-view .behavior-rule-no-participants {
   display: flex;
   align-items: center;
   min-height: 26px;
   gap: 9px;
-}
-
-.settings-view .behavior-rule-avatar-stack {
-  display: flex;
-  align-items: center;
-}
-
-.settings-view .behavior-rule-avatar-stack-item {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  overflow: hidden;
-  border: 2px solid var(--app-surface);
-  border-radius: 8px;
-  background: var(--app-surface-subtle);
-}
-
-.settings-view .behavior-rule-avatar-stack-item + .behavior-rule-avatar-stack-item {
-  margin-left: -7px;
-}
-
-.settings-view .rules-mini-avatar {
-  width: 100%;
-  height: 100%;
-  border-radius: 6px;
-}
-
-.settings-view .behavior-rule-avatar-more {
-  color: var(--app-muted);
-  font-family: var(--font-code);
-  font-size: 11px;
-  font-weight: 500;
 }
 
 .settings-view .behavior-rule-no-participants {

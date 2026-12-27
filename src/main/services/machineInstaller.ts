@@ -1,12 +1,10 @@
 /**
- * Installs, upgrades and supervises the headless machine runtime on a Linux
- * computer, and bootstraps a project mirror there once.
- *
- * This is the only place in the app that opens an SSH connection to a machine
- * for setup, and it is setup only: Rule 1 of the signed cutover accord keeps
- * every message, turn, approval and Stop on the relay. Nothing here is reached
- * from a chat turn; `scripts/machine-install-transport-guard.test.mjs` fails
- * the build if a messaging module ever imports it.
+ * The last update over SSH of a machine set up over SSH: the one-time move
+ * (agreement «единый механизм…», 2.9) installs its program with the watchdog,
+ * and from then on it updates itself through the User's server. This is the
+ * only place in the app that opens an SSH connection to a machine
+ * (`scripts/no-ssh-to-machines.test.mjs`); nothing here is reached from a
+ * chat turn (`scripts/machine-install-transport-guard.test.mjs`).
  *
  * The order of an upgrade is deliberate:
  *   stage the new release → drain and PROVE the old runtime and its provider
@@ -20,16 +18,13 @@
 
 import { compareVersions } from "../../shared/machineInstall";
 import type {
-  MachineInstallRecord, MachineInstallRequest, MachineInstallResult, MachineInstallSnapshot, MachineMirrorBootstrapRequest,
-  MachineMirrorBootstrapResult, MachineMirrorInspection, MachineRuntimePayloadInfo, MachineSshTarget, MachineUpgradeRequest
+  MachineInstallRecord, MachineInstallResult, MachineInstallSnapshot, MachineRuntimePayloadInfo, MachineSshTarget, MachineUpgradeRequest
 } from "../../shared/machineInstall";
-import type { MachineInstallLayout, ParsedMachineProbe } from "./machineInstallScripts";
-import { defaultRemoteMirrorSync } from "./remoteMirrorSync";
 import { defaultBundleUpload, defaultMachineSshExec } from "./machineInstaller/sshTransport";
 import type { MachineInstallerOptions } from "./machineInstaller/types";
 import { createMachineInstallerModules, type MachineInstallerModules } from "./machineInstaller/modules";
 
-export type { MachineSshExecRequest, MachineSshExec, MachineBundleUpload, MachineInstallStore, MachineDoctor, MachineRuntimePayloadLocation, MachineBundle, MachineInstallerOptions } from "./machineInstaller/types";
+export type { MachineSshExecRequest, MachineSshExec, MachineBundleUpload, MachineInstallStore, MachineRuntimePayloadLocation, MachineBundle, MachineInstallerOptions } from "./machineInstaller/types";
 export { machinePowerNeedsDelivery, releaseName, versionFence } from "./machineInstaller/installChecks";
 export { type MachineBundleSource, type ReadMachineBundleOptions, readMachineBundle } from "./machineInstaller/machineBundle";
 export { redactKeyLikeText, MACHINE_DISK_FULL_MESSAGE } from "./machineInstaller/failureText";
@@ -44,7 +39,6 @@ export class MachineInstallerService {
       options,
       sshExec: options.sshExec ?? defaultMachineSshExec,
       uploadBundle: options.uploadBundle ?? defaultBundleUpload,
-      mirrorSync: options.mirrorSync ?? defaultRemoteMirrorSync,
       now: options.now ?? (() => new Date())
     });
   }
@@ -52,8 +46,9 @@ export class MachineInstallerService {
   /** An install interrupted by the desktop closing left the machine in a known
    *  state (staged, drained, or started) but nobody watching it. The record is
    *  marked so the UI offers a retry instead of showing a step that will never
-   *  finish, and `interrupted` so the automatic update or the program's
-   *  recovery finishes it. Nothing is resumed from where it stopped: the next
+   *  finish, and `interrupted` so the automatic update finishes it: over SSH,
+   *  once the machine says its program is not running, if the program was
+   *  stopped before the desktop closed. Nothing is resumed from where it stopped: the next
    *  setup re-proves a half-finished drain instead of assuming it. */
   recoverInterruptedOperation(): Promise<void> {
     return this.modules.installs.recoverInterruptedOperation();
@@ -65,27 +60,21 @@ export class MachineInstallerService {
     return this.modules.runtimePayload.readPayload();
   }
 
-  probe(target: MachineSshTarget, layout?: Partial<MachineInstallLayout>): Promise<ParsedMachineProbe> {
-    return this.modules.machineProbe.probe(target, layout);
-  }
-
-  ensureEnvironmentOwner(record: Pick<MachineInstallRecord, "machineId" | "target" | "installRoot">, readOnly = false, signal?: AbortSignal): Promise<void> {
-    return this.modules.environmentOwner.ensureEnvironmentOwner(record, readOnly, signal);
-  }
-
-  /** Settings Start/Check/Set up also use this desktop's native profile.
-   * A failed first probe may have persisted only a tilde path and the intent
-   * to isolate; resolve that intent instead of falling back to the SSH home. */
-  providerEnvironment(target: MachineSshTarget, defaultInstallRoot: string, readOnly = false): Promise<{ workerRoot: string; profileHome?: string }> {
-    return this.modules.environmentOwner.providerEnvironment(target, defaultInstallRoot, readOnly);
-  }
-
-  install(request: MachineInstallRequest, onProgress?: (snapshot: MachineInstallSnapshot) => void): Promise<MachineInstallResult> {
-    return this.modules.installs.install(request, onProgress);
-  }
-
   upgrade(request: MachineUpgradeRequest, onProgress?: (snapshot: MachineInstallSnapshot) => void): Promise<MachineInstallResult> {
     return this.modules.installs.upgrade(request, onProgress);
+  }
+
+  /** Asked over SSH, of a machine whose one-time move was cut short (2.9):
+   *  its service, program, supervisor and agents are all gone, so moving it
+   *  again stops nothing. A program still there is waited for instead. */
+  async programDown(target: MachineSshTarget, record: MachineInstallRecord): Promise<boolean> {
+    const probe = await this.modules.machineProbe.probe(target, {
+      installRoot: record.installRoot || undefined,
+      userDataDir: record.userDataDir || undefined,
+      serviceName: record.serviceName || undefined
+    });
+    const serviceGone = !probe.serviceState || ["inactive", "failed", "absent", "unknown"].includes(probe.serviceState);
+    return serviceGone && !probe.runtimePids.length && !probe.supervisorPids.length && !probe.providerPids.length;
   }
 
   /** A setup or update running on any machine right now. The desktop must
@@ -99,24 +88,5 @@ export class MachineInstallerService {
    *  collide with. */
   activeOperation(machineId: string): Promise<MachineInstallResult> | undefined {
     return this.modules.installs.activeOperation(machineId);
-  }
-
-  // ---- project mirror -----------------------------------------------------
-
-  /** Reads the mirror without changing it. */
-  inspectProjectMirror(machineId: string, localPath: string, signal?: AbortSignal): Promise<MachineMirrorInspection> {
-    return this.modules.projectMirrors.inspectProjectMirror(machineId, localPath, signal);
-  }
-
-  /**
-   * Puts a project on the machine once. After that the mirror is the machine's
-   * own working copy: the participant pulls, commits and opens pull requests
-   * from it, exactly as `docs/cloud-runs-workspace-parity.md` requires.
-   *
-   * An existing mirror is never replaced — not a clean one, and certainly not a
-   * dirty one. There is no automatic resync and no write-back to this desktop.
-   */
-  bootstrapProjectMirror(request: MachineMirrorBootstrapRequest, signal?: AbortSignal, progress?: (message: string) => void): Promise<MachineMirrorBootstrapResult> {
-    return this.modules.projectMirrors.bootstrapProjectMirror(request, signal, progress);
   }
 }

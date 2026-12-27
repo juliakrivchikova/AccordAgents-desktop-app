@@ -18,6 +18,14 @@ import {
 import { normalizeBehaviorRuleIds } from "./storedRules";
 import type { SettingsModules } from "../modules";
 
+/** A role's label and instructions, as every save of a role checks them. */
+function assertRoleText(label: string, instructions: string): void {
+  if (!label) throw new Error("Role label is required.");
+  if (label.length > CHAT_ROLE_LABEL_MAX_CHARS) throw new Error(`Role label must be ${CHAT_ROLE_LABEL_MAX_CHARS} characters or less.`);
+  if (!instructions) throw new Error("Role instructions are required.");
+  if (instructions.length > CHAT_ROLE_INSTRUCTIONS_MAX_CHARS) throw new Error(`Role instructions must be ${CHAT_ROLE_INSTRUCTIONS_MAX_CHARS} characters or less.`);
+}
+
 /** Roles: saved, archived, and saved together with their members. */
 export class RoleConfigs {
   constructor(private readonly settings: Pick<SettingsModules, "memberUsage" | "publicSettings" | "settingsStore">) {}
@@ -26,18 +34,7 @@ export class RoleConfigs {
     const stored = await this.settings.settingsStore.readStored();
     const label = update.label.trim();
     const instructions = update.instructions.trim();
-    if (!label) {
-      throw new Error("Role label is required.");
-    }
-    if (label.length > CHAT_ROLE_LABEL_MAX_CHARS) {
-      throw new Error(`Role label must be ${CHAT_ROLE_LABEL_MAX_CHARS} characters or less.`);
-    }
-    if (!instructions) {
-      throw new Error("Role instructions are required.");
-    }
-    if (instructions.length > CHAT_ROLE_INSTRUCTIONS_MAX_CHARS) {
-      throw new Error(`Role instructions must be ${CHAT_ROLE_INSTRUCTIONS_MAX_CHARS} characters or less.`);
-    }
+    assertRoleText(label, instructions);
 
     const roles = stored.chatRoleConfigs ?? DEFAULT_CHAT_ROLES;
     const now = new Date().toISOString();
@@ -153,18 +150,7 @@ export class RoleConfigs {
       const instructions = operation.role.instructions.trim();
       const participantDefaultsProvided = Object.prototype.hasOwnProperty.call(operation.role, "participantDefaults");
       const participantDefaults = normalizeRoleParticipantDefaults(operation.role.participantDefaults);
-      if (!label) {
-        throw new Error("Role label is required.");
-      }
-      if (label.length > CHAT_ROLE_LABEL_MAX_CHARS) {
-        throw new Error(`Role label must be ${CHAT_ROLE_LABEL_MAX_CHARS} characters or less.`);
-      }
-      if (!instructions) {
-        throw new Error("Role instructions are required.");
-      }
-      if (instructions.length > CHAT_ROLE_INSTRUCTIONS_MAX_CHARS) {
-        throw new Error(`Role instructions must be ${CHAT_ROLE_INSTRUCTIONS_MAX_CHARS} characters or less.`);
-      }
+      assertRoleText(label, instructions);
 
       if (operation.type === "edit_role") {
         const existing = roles.find((role) => role.id === operation.role.roleConfigId);

@@ -499,6 +499,9 @@ test("the main session on a machine adds the member it gives a task to without a
   const add = (member: Record<string, unknown>) =>
     members(scopeMachineConversationUpdate(mainSessionChatWith([deskR, mainOnMachine]), { metadata: { participants: [deskR, mainOnMachine, member] } }, "machine-1", { rules: mainRules })).has(member.id as string);
   assert.equal(add(delegated), true, "as the app adds it");
+  // Another place than the machine's own is the User's card (the User, 2026-12-20).
+  assert.equal(add({ ...delegated, homeMachineId: undefined }), false, "on the User's computer");
+  assert.equal(add({ ...delegated, homeMachineId: "machine-2" }), false, "on another machine");
   assert.equal(add({ ...delegated, permissions: { ...delegated.permissions, webAccess: true } }), false, "web the main session does not have");
   assert.equal(add({ ...delegated, agentMode: "auto" }), false, "a mode above the main session's");
   assert.equal(add({ ...delegated, kind: "codex-cli", agentMode: "full-access" }), false, "Codex's Full Access above the main session's mode");
@@ -617,19 +620,22 @@ test("a machine cannot raise its own main session's rights or mode, then add a m
   assert.equal(members(together).get("p-main")?.agentMode, "default");
 });
 
-test("a cloud main session adds a member on the User's Mac or another machine within its rights, without a card", () => {
+test("a cloud main session adds a member within its rights without a card only on its own machine", () => {
   const chat = mainSessionChatWith([deskR, mainOnMachine]);
   const onMac = {
     id: "p-mac", handle: "mac", label: "Mac", roleConfigId: "r", kind: "claude-code", agentMode: "default",
     permissions: { repoRead: true, workspaceWrite: true, webAccess: false, requestParticipants: "allow", requestCompaction: "ask", manageRolesParticipants: "deny",
       shell: { enabled: true, rules: [{ action: "allow", match: "prefix", pattern: "git diff" }, { action: "deny", match: "prefix", pattern: "git push" }] } }
   };
-  const scoped = scopeMachineConversationUpdate(chat, { metadata: { participants: [deskR, mainOnMachine, onMac, { ...onMac, id: "p-other", handle: "other", homeMachineId: "machine-2" }] } }, "machine-1", { rules: mainRules });
-  assert.equal(members(scoped).has("p-mac"), true, "runs on her Mac");
-  assert.equal(members(scoped).has("p-other"), true, "runs on another machine");
+  const here = { ...onMac, id: "p-here", handle: "here", homeMachineId: "machine-1" };
+  const scoped = scopeMachineConversationUpdate(chat, { metadata: { participants: [deskR, mainOnMachine, onMac, { ...onMac, id: "p-other", handle: "other", homeMachineId: "machine-2" }, here] } }, "machine-1", { rules: mainRules });
+  // Another place is the User's card (the User, 2026-12-20).
+  assert.equal(members(scoped).has("p-mac"), false, "runs on her Mac");
+  assert.equal(members(scoped).has("p-other"), false, "runs on another machine");
+  assert.equal(members(scoped).has("p-here"), true, "runs on its own machine");
   // It says the main session added it, so every device holds it to the main
   // session's rights at each turn.
-  assert.equal(members(scoped).get("p-mac")?.delegatedByParticipantId, "p-main");
+  assert.equal(members(scoped).get("p-here")?.delegatedByParticipantId, "p-main");
 });
 
 // "Don't ask again in this chat" on a member's compaction card (the User,
@@ -805,6 +811,12 @@ test("an addition the User approved on a card is not marked as added by a member
   assert.equal(members(scoped).has("p-new"), true, "added: she approved it");
   assert.equal(members(scoped).get("p-new")?.delegatedByParticipantId, undefined, "hers, not held to a member's rights");
   assert.ok(scoped.refused.includes("participants.p-new.delegatedBy"));
+  // The main session on the machine places a member on her computer: only as she approved it.
+  const placed = { operations: [{ type: "add_new_participant_to_chat", participant: { handle: "helper", roleConfigId: "r", kind: "codex-cli" } }] };
+  const place = (approvals: ReturnType<typeof approved>[]) => members(scopeMachineConversationUpdate(mainSessionChatWith([deskR, mainOnMachine]),
+    { metadata: { participants: [deskR, mainOnMachine, added] } }, "machine-1", { rules: mainRules, approvals })).has("p-new");
+  assert.equal(place([]), false, "not without her card");
+  assert.equal(place([approved("p-main", "app_participants_request_change", placed)]), true, "on her card, on her computer");
 });
 
 test("a member added without a card keeps every command its adder may not run forbidden", () => {

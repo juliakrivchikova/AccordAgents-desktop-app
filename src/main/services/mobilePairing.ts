@@ -23,10 +23,10 @@ export class MobilePairingService {
    *  machine's first hello; everything after uses keys of the device pair. */
   async createPairing(request: CreateMobilePairingRequest): Promise<CreateMobilePairingResult> {
     const purpose = request.purpose ?? "machine-host";
-    if (purpose !== "machine-host") throw new Error("A phone pairs with your server from Settings → Device pairing.");
+    if (purpose !== "machine-host") throw new Error("A phone pairs with the server from Settings → Device pairing.");
     // A local test hub runs on plain http; the User's real one is https.
     const hubUrl = normalizedOptionalUrl(request.hubUrl, ["https:", "http:"], "hubUrl");
-    if (!hubUrl) throw new Error("Set up your server first (Settings → Your server): machines connect through it.");
+    if (!hubUrl) throw new Error("Set up the server first (Settings → Server): machines connect through it.");
     if (!isAcceptableHubUrl(hubUrl)) throw new Error("A hub is reached over HTTPS (plain HTTP only on this computer).");
     const identity = await this.deviceIdentity.getOrCreateDeviceIdentity();
     const createdAtDate = this.now();

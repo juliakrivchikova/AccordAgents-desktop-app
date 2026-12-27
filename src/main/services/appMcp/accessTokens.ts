@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import http from "node:http";
 import { actorFromGrant } from "./protocol";
-import type { AppMcpActor, AppMcpConnection, AppMcpTokenGrant, ScriptApiContext } from "./types";
+import type { AppMcpActor, AppMcpConnection, AppMcpTokenGrant, McpCaller, ScriptApiContext } from "./types";
 import type { AppMcpModules } from "./modules";
 
 /** The tokens members and scripts call the app with. */
@@ -73,14 +73,12 @@ export class AccessTokens {
     return this.scriptTokens.get(match[1].trim());
   }
 
-  actorFromRequest(request: http.IncomingMessage): AppMcpActor | undefined {
+  callerOf(request: http.IncomingMessage): McpCaller | undefined {
     const authorization = Array.isArray(request.headers.authorization)
       ? request.headers.authorization[0]
       : request.headers.authorization;
-    const match = authorization?.match(/^Bearer\s+(.+)$/i);
-    if (!match) {
-      return undefined;
-    }
-    return this.tokens.get(match[1].trim());
+    const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+    const actor = token ? this.tokens.get(token) : undefined;
+    return token && actor ? { actor, token } : undefined;
   }
 }

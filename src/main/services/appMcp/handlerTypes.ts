@@ -1,3 +1,4 @@
+import type { AppBrowserToolName } from "../../../shared/appMcpToolContracts";
 import type { AppMcpActor, ScriptApiContext } from "./types";
 
 export type AppRosterChangeHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
@@ -66,7 +67,26 @@ export type AppEnvironmentToolHandler = (actor: AppMcpActor, request: unknown) =
 
 export type AppMemoryToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
 
+/** Messages to other chats' members, and new chats (shared/crossChat.ts). */
+export type AppCrossChatToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
+
 export type AppTaskToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
+
+/** One piece of a browser tool's answer. */
+export type AppToolPart = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+/** `failed`: it was not all done, and the parts say what was. */
+export interface AppToolAnswer {
+  parts: AppToolPart[];
+  failed: boolean;
+}
+
+/** The chat's browser, given to members where one is (the desktop app). */
+export interface AppBrowserTools {
+  /** The User lets members use it (Settings → General). */
+  offered(): boolean;
+  call(actor: AppMcpActor, toolName: AppBrowserToolName, request: unknown, signal?: AbortSignal): Promise<AppToolAnswer>;
+}
 
 export type AppUrgentAlertToolHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
 

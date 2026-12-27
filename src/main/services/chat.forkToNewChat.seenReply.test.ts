@@ -14,9 +14,10 @@ import {
   waitFor
 } from "./chat/test/forkFixtures";
 
-test("a fork to a new chat is refused, with its reason, for Antigravity, a member that never ran, one waiting for a machine, an outdated or unseen machine, and a CLI not ready here", async () => {
+test("a fork to a new chat is refused, with its reason, for Grok, Antigravity on a Gemini API key, a member that never ran, one waiting for a machine, an outdated or unseen machine, and a CLI not ready here", async () => {
   const cases: Array<[string, ChatParticipant, Record<string, unknown>, RegExp, { agents?: AgentHealth[]; support?: "supported" | "outdated" | "unknown" }?]> = [
-    ["Antigravity", { ...REVIEWER, kind: "gemini-cli" }, {}, /Antigravity has no session fork/],
+    ["Grok", { ...REVIEWER, kind: "grok-cli" }, {}, /Grok sessions cannot be forked/],
+    ["Antigravity on Gemini API key", { ...REVIEWER, kind: "gemini-cli", hostId: "gemini-key" }, {}, /Gemini API key cannot be forked/],
     ["never ran", REVIEWER, { participantSessions: [] }, /has not run yet/],
     ["fork not made yet", REVIEWER, { participantSessions: [{ ...sessionRecord(REVIEWER, ""), forkFrom: { participantId: "x", sessionId: "s", kind: "claude-code" } }] }, /has not run yet/],
     ["waiting for a machine", { ...REVIEWER, cloudRun: { instanceId: "i-1" } as never }, {}, /no machine to run on yet/],
@@ -57,6 +58,8 @@ test("a member ran when it has a finished reply (an error too), never by a reply
   assert.equal(forkToNewChatSupportFromHello(undefined), "unknown");
   assert.equal(forkToNewChatSupportFromHello({}), "outdated");
   assert.equal(forkToNewChatSupportFromHello({ forkToNewChatSupported: true }), "supported");
+  assert.equal(forkToNewChatSupportFromHello({ forkToNewChatSupported: true }, "gemini-cli"), "outdated");
+  assert.equal(forkToNewChatSupportFromHello({ forkToNewChatSupported: true, antigravityForkSupported: true }, "gemini-cli"), "supported");
 });
 
 test("the copy ends with the reply the User saw when she tapped Fork: what the member did after, and a turn still running, are not in it", async () => {
@@ -114,6 +117,7 @@ test("the reply the User saw: a finished reply that ended a turn, its point or i
   assert.equal(isMemberTurnEnd(reply({ status: "error", metadata: { workedMs: 5 } }), REVIEWER.id), true, "a turn that failed ended too");
   assert.equal(isMemberTurnEnd(reply({ metadata: { sessionCut: { sessionId: "s", at: "a" } } }), REVIEWER.id), true);
   assert.equal(isMemberTurnEnd(reply({}), REVIEWER.id), false, "a post, a request or an Accord launch written during a turn");
+  assert.equal(isMemberTurnEnd(reply({ metadata: { sessionCut: { sessionId: "s", at: "a" }, turnContinues: true } }), REVIEWER.id), false, "a part of a turn that went on in the next reply");
   assert.equal(isMemberTurnEnd(reply({ status: "pending", metadata: { workedMs: 5 } }), REVIEWER.id), false);
   assert.equal(isMemberTurnEnd(reply({ metadata: { workedMs: 5, serverPlaceholder: true } }), REVIEWER.id), false);
   assert.equal(isMemberTurnEnd(reply({ metadata: { workedMs: 5 } }), ASSISTANT.id), false);

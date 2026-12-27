@@ -265,13 +265,9 @@ export function buildChatParticipantActivitySnapshot(
 
 function chatParticipants(conversation: Conversation): ChatParticipant[] {
   const raw = conversation.metadata.participants;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  if (!Array.isArray(raw)) return [];
   return raw.filter((item): item is ChatParticipant => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      return false;
-    }
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
     const participant = item as Partial<ChatParticipant>;
     return (
       typeof participant.id === "string" &&
@@ -542,20 +538,16 @@ function isTerminalParticipantRequestStatus(
 
 function earliestTimestamp(values: Array<string | undefined>, fallback: string): string {
   const valid = values.filter((value): value is string => isTimestamp(value));
-  return valid.sort((left, right) => timeValue(left) - timeValue(right))[0] ?? fallback;
+  return valid.sort((left, right) => Date.parse(left) - Date.parse(right))[0] ?? fallback;
 }
 
 function latestTimestamp(values: Array<string | undefined>, fallback: string): string {
   const valid = values.filter((value): value is string => isTimestamp(value));
-  return valid.sort((left, right) => timeValue(right) - timeValue(left))[0] ?? fallback;
+  return valid.sort((left, right) => Date.parse(right) - Date.parse(left))[0] ?? fallback;
 }
 
 function isTimestamp(value: string | undefined): value is string {
   return Boolean(value && Number.isFinite(Date.parse(value)));
-}
-
-function timeValue(value: string): number {
-  return Date.parse(value);
 }
 
 function cleanString(value: unknown): string {

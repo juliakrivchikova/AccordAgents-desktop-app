@@ -4,7 +4,8 @@ import type {
   AddChatParticipantRequest, CompactChatParticipantRequest, RestartChatParticipantRequest, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, RenameChatConversationRequest, SetChatArchivedRequest,
   SetChatPinnedRequest, ChatPinState, ChatTitleState, SendChatMessageRequest, StartChatAccordRequest,
-  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest
+  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest,
+  CheckChatProviderSwitchRequest, SwitchChatParticipantProviderRequest
 } from "../../../shared/types";
 import {
   isUnknownMemoryAction,
@@ -52,6 +53,10 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     }
   });
 
+  ipcMain.handle("chat:cut-members", () => desktopApp.chatService.cutMembers.offered());
+
+  ipcMain.handle("chat:answer-cut-members", (_event, restart: unknown) => desktopApp.chatService.cutMembers.answer(restart === true));
+
   ipcMain.handle("chat:rename", async (_event, request: RenameChatConversationRequest): Promise<ChatTitleState | undefined> => {
     const saved = await desktopApp.chatService.renameConversation(request);
     return saved ? { conversationId: saved.id, title: saved.title } : undefined;
@@ -96,7 +101,7 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("chat:add-participant", async (_event, request: AddChatParticipantRequest) => {
     const updated = await desktopApp.chatService.addParticipant(request);
-    if (updated && Array.isArray(updated.metadata?.participants)) {
+    if (updated && "participant" in request && Array.isArray(updated.metadata?.participants)) {
       observeAddedMember(desktopApp, request.participant, updated.metadata.participants as Array<{ handle?: string; roleConfigId?: string }>);
     }
     return updated;
@@ -104,6 +109,14 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("chat:update-participant-runtime", async (_event, request: UpdateChatParticipantRuntimeRequest) => {
     return desktopApp.chatService.updateParticipantRuntime(request);
+  });
+
+  ipcMain.handle("chat:check-provider-switch", async (_event, request: CheckChatProviderSwitchRequest) => {
+    return desktopApp.chatService.providerSwitches.check(request);
+  });
+
+  ipcMain.handle("chat:switch-participant-provider", async (_event, request: SwitchChatParticipantProviderRequest) => {
+    return desktopApp.chatService.providerSwitches.switchProvider(request);
   });
 
   ipcMain.handle("chat:update-subagent-providers", async (_event, request: UpdateChatSubagentProvidersRequest) => {
@@ -250,5 +263,25 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     // is lost.
     await desktopApp.memoryMirror.forget(noteId);
     return desktopApp.serverChatLink.memory<{ deleted: boolean }>({ action: "delete", noteId });
+  });
+
+  ipcMain.handle("conversations:cancel-review", (_event, runId: string, options?: unknown) => {
+    // Stop is unconditional and idempotent. A member running on another
+    // device is stopped through the User's server (its turn there).
+    if (typeof runId !== "string") return;
+    const controller = desktopApp.activeReviews.get(runId);
+    if (controller) {
+      controller.abort();
+      return;
+    }
+    const memberStop = Boolean(options && typeof options === "object" && (options as { memberStop?: unknown }).memberStop === true);
+    desktopApp.chatService.cancelRun(runId, memberStop ? { memberStop: true } : undefined);
+  });
+
+  ipcMain.handle("chat:send-now", async (_event, runId: string, waitingRunId?: string) => {
+    // Send now is not a Stop (RunCancel.sendNow): it leaves a run held in
+    // activeReviews alone, which only Stop ends.
+    if (typeof runId !== "string" || desktopApp.activeReviews.has(runId)) return;
+    await desktopApp.chatService.sendNow(runId, typeof waitingRunId === "string" ? waitingRunId : undefined);
   });
 }

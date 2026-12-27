@@ -38,7 +38,7 @@ export async function startEmbeddedHub(options: {
   port?: number;
 }): Promise<EmbeddedHub> {
   mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
-  const storage = new StorageService({ dbPath: path.join(options.dataDir, "accordagents-hub.sqlite3"), sqliteExecutable: options.sqliteExecutable ?? "sqlite3" });
+  const storage = new StorageService({ dbPath: path.join(options.dataDir, "accordagents-hub.sqlite3"), sqliteExecutable: options.sqliteExecutable });
   await storage.init();
   const owner = (await storage.hub().devices()).find((device) => device.role === "owner");
   if (owner && owner.deviceId !== options.owner.deviceId) throw new Error("The embedded server belongs to another identity of this computer.");

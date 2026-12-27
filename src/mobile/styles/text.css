@@ -1,0 +1,133 @@
+/* Words with Markdown (components/content/markdown.tsx), in the size of the
+   text around them. */
+.markdown-text {
+  overflow-wrap: anywhere;
+}
+
+.markdown-text > * + *,
+.markdown-quote > * + * {
+  margin-top: 0.75em;
+}
+
+.markdown-heading {
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.markdown-heading-1 {
+  font-size: 1.25em;
+}
+
+.markdown-text > * + .markdown-heading {
+  margin-top: 1.25em;
+}
+
+.markdown-list {
+  padding-inline-start: 1.5em;
+}
+
+ol.markdown-list {
+  list-style: decimal;
+}
+
+ul.markdown-list {
+  list-style: disc;
+}
+
+.markdown-text > .markdown-list[data-indent] {
+  margin-inline-start: 1.25em;
+  margin-top: 0.375em;
+}
+
+.markdown-list > li + li {
+  margin-top: 0.375em;
+}
+
+.markdown-list > li::marker {
+  color: var(--ui-text-2);
+}
+
+.markdown-quote {
+  border-inline-start: 3px solid var(--ui-border-strong);
+  padding-inline-start: 0.75em;
+  color: var(--ui-text-2);
+}
+
+:where(p, li, h4, th, td, a, span) > code {
+  border-radius: var(--ui-radius-4);
+  background: var(--ui-code-bg);
+  padding: 0.125em 0.25em;
+  font: 0.875em var(--font-code);
+}
+
+/* Not collapsed: WebKit loses the borders of such a table beside a column that stays. */
+.markdown-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.markdown-table :is(th, td) {
+  min-width: 7em;
+  padding: 0.5em;
+  overflow-wrap: normal;
+  text-align: start;
+  vertical-align: top;
+}
+
+.markdown-table th {
+  background: var(--ui-bg-subtle);
+  font-weight: 600;
+}
+
+.markdown-table td {
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+[data-held] .markdown-table :is(th, td):first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  border-inline-end: 1px solid var(--ui-border);
+}
+
+[data-held] .markdown-table td:first-child {
+  background: var(--ui-bg);
+}
+
+/* A way to a chat, a document or a member's session: whole where it fits a line. */
+.phone-way {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ui-link);
+  font-weight: 500;
+  text-align: start;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.phone-way:active {
+  opacity: 0.6;
+}
+
+.phone-way > :is(svg, [role="img"]) {
+  display: inline-block;
+  margin-inline-end: 0.25em;
+  vertical-align: -0.1875em;
+}
+
+/* A long title leaves room for a second column on a screen of 375 px. */
+.markdown-table .phone-way {
+  max-width: 13em;
+}
+
+/* With the marks beside it: a full stop never starts the next line. */
+.chat-chip-line:has(.phone-way) {
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.chat-chip-line > .phone-way {
+  min-width: 0;
+}

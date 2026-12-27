@@ -37,7 +37,8 @@ test("Artifacts button remembers last document on close/reopen, tracks loading s
     const localOpen = useChatLocalFileOpen({
       conversationId: props.conversationId,
       repoFileOpenAction: "panel",
-      openInPanel: (ref) => artifacts.openFile({ path: ref.absolutePath ?? ref.path })
+      openInPanel: (ref) => artifacts.openFile({ path: ref.absolutePath ?? ref.path }),
+      pictures: { openAttachment: () => undefined, openFile: () => undefined }
     });
     latestArtifacts = artifacts;
     if (props.conversationId === "A") {
@@ -157,14 +158,6 @@ test("pagination lookup preserves saved thread on chat switch or IPC error, clea
       setError: (err: string | undefined) => { lastError = err; },
       setWarnings: () => undefined,
       setKind: () => undefined,
-      setSelectedThreadId: () => undefined,
-      setFocusedThreadId: () => undefined,
-      setDecisionAnswers: () => undefined,
-      setResolvedDecisionThreads: () => undefined,
-      setClarificationDrafts: () => undefined,
-      setPendingClarifications: () => undefined,
-      setPlanItemReviewDrafts: () => undefined,
-      setPlanCorrectionDraft: () => undefined,
       setLastViewedAtByConversation: () => undefined,
       setUnreadConversationIds: () => undefined
     } as unknown as AppState;

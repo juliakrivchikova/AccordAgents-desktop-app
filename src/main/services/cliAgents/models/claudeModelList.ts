@@ -3,6 +3,7 @@ import type { ProviderModel } from "../../../../shared/types";
 import { spawnCommand } from "../../command";
 import { terminateProcess } from "../../processTermination";
 import { MAX_CLI_ERROR_CHARS } from "../constants";
+import { lineSplitter } from "../runs/records";
 import { claudeModelProbeEnv, dedupeProviderModels } from "./claudeModelProbe";
 import { textField, withCliStartModel } from "./startDefaults";
 
@@ -133,7 +134,6 @@ export function runClaudeModelListProbe({
     );
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
-    let pending = "";
     let stderr = "";
     let capturedBytes = 0;
     let finished = false;
@@ -219,6 +219,7 @@ export function runClaudeModelListProbe({
       settingsTimer.unref?.();
       child.stdin?.write(`${JSON.stringify({ type: "control_request", request_id: settingsRequestId, request: usage ? { subtype: "get_usage", skip_behaviors: true, detached: true } : { subtype: "get_settings" } })}\n`);
     };
+    const lines = lineSplitter((line) => { if (!finished) readLine(line); });
     const timeout = setTimeout(() => finish(new ClaudeModelListTimeoutError(stderrDetail())), timeoutMs);
     timeout.unref();
     child.stdout?.on("data", (chunk: string | Buffer) => {
@@ -228,16 +229,7 @@ export function runClaudeModelListProbe({
         finish(new Error(`Claude Code's model list exceeded ${maxOutputBytes} bytes of output.`));
         return;
       }
-      pending += value;
-      let newline = pending.indexOf("\n");
-      while (newline >= 0 && !finished) {
-        const line = pending.slice(0, newline).trim();
-        pending = pending.slice(newline + 1);
-        if (line) {
-          readLine(line);
-        }
-        newline = pending.indexOf("\n");
-      }
+      lines(value);
     });
     child.stderr?.on("data", (chunk: string | Buffer) => {
       if (stderr.length < MAX_CLI_ERROR_CHARS * 4) {
@@ -248,10 +240,7 @@ export function runClaudeModelListProbe({
     child.once("error", (error) => finish(error));
     // "close", not "exit": the answer may still be in the stdout pipe at exit.
     child.once("close", (code) => {
-      if (pending.trim()) {
-        readLine(pending.trim());
-        pending = "";
-      }
+      lines();
       if (initialized && purpose === "models") {
         finish(undefined, initialized);
         return;

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { HubHttpError } from "./hubClient";
 import { HUB_OP_TAKEN_BACK, HubOpsClient } from "./hubOpsClient";
 import { StorageService } from "./storage";
 import type { HubOp } from "../../shared/hubOps";
@@ -343,4 +344,52 @@ test("replies left running: created on the server as running (or still to be) an
   // Small slices: the reading goes on past the first one.
   assert.deepEqual((await store.repliesLeftRunning(2)).map((row) => row.messageId).sort(),
     ["createQueued", "endRefused", "open", "stillRunning"]);
+});
+
+test("a machine swapped back to an older copy of its state reads the feed again from that place, and resyncs when the server forgot it", async (t) => {
+  // Agreement «единый механизм…», 2.12: the release on trial read further
+  // into the feed than the copy the watchdog put back.
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-ops-client-restored-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const storage = new StorageService({ dbPath: path.join(dir, "device.sqlite3") });
+  const run = async (restored: string, forgottenBefore: number) => {
+    const reads: number[] = [];
+    const fakeClient = { feed: async (after: number, waitMs: number, signal?: AbortSignal) => {
+      reads.push(after);
+      if (after < forgottenBefore) throw new HubHttpError(410, "forgotten");
+      const entries = [3, 4, 5, 8].filter((seq) => seq > after).map((seq) => ({ seq }));
+      if (!entries.length) {
+        await new Promise<void>((resolve) => { const timer = setTimeout(resolve, waitMs); signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }); });
+      }
+      return { entries, head: 8, more: false };
+    } };
+    let cursor = restored;
+    const applied: number[] = [];
+    const logged: string[] = [];
+    let resyncs = 0;
+    const client = new HubOpsClient({
+      store: storage.hubClientOps(),
+      cursor: { get: async () => cursor, set: async (value) => { cursor = value; } },
+      client: () => fakeClient as never,
+      apply: async (entries) => { applied.push(...entries.map((entry) => entry.seq)); },
+      resync: async () => { resyncs += 1; return 7; },
+      log: (event) => logged.push(event)
+    });
+    client.start();
+    for (let i = 0; i < 300 && cursor !== "8"; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    await client.stop();
+    return { reads, applied, resyncs, logged, cursor };
+  };
+
+  const again = await run("2", 0);
+  assert.deepEqual(again.applied, [3, 4, 5, 8], "what the swapped-back release read is read again");
+  assert.equal(again.resyncs, 0);
+  assert.equal(again.cursor, "8");
+
+  const forgotten = await run("2", 6);
+  assert.equal(forgotten.reads[0], 2);
+  assert.ok(forgotten.logged.includes("hub.feed.gone"));
+  assert.equal(forgotten.resyncs, 1, "the chats are read whole once");
+  assert.deepEqual(forgotten.applied, [8], "then the feed goes on from the head it resynced to");
+  assert.equal(forgotten.cursor, "8");
 });

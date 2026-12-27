@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { awsDependencies } from "./cloudRunAws/test/awsParts";
 import { resolveCurrentWorkerAddress } from "./cloudRunWorkers";
 import {
   FakeEc2Client, FakeSettings, instanceWithMachines, notAuthorized, OLD_CREDS, OLD_HANDLE, serviceWith
@@ -38,86 +37,6 @@ test("stopWorker retains configured state and reports an authorization failure",
   assert.equal(status.state, "running");
   assert.match(status.message ?? "", /not stopped.*settings were retained/i);
   assert.deepEqual(settings.handle, OLD_HANDLE);
-});
-
-test("ensureWorkerForRun uses the current device SSH identity", async () => {
-  const settings = new FakeSettings();
-  settings.credentials = OLD_CREDS;
-  settings.handle = OLD_HANDLE;
-  settings.mode = "aws";
-  const oldClient = new FakeEc2Client({ instanceId: "i-old", state: "running", publicIp: "198.51.100.10" });
-  const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, oldClient]]));
-
-  const worker = await service.ensureWorkerForRun();
-  assert.equal(worker.host, "198.51.100.10");
-  assert.equal(worker.identityFile, "/keys/accordagents-worker-new.pem");
-  assert.equal(worker.workerRoot, "~/.accordagents/remote-runs/devices/device-a");
-  assert.equal(worker.hostKeyAlias, "accordagents-i-old");
-  assert.deepEqual(oldClient.revokedSecurityGroups, []);
-  assert.deepEqual(oldClient.authorizedCidrs, ["203.0.113.9/32"]);
-});
-
-test("ensureWorkerForRun uses an existing running worker when instance-type metadata is unauthorized", async () => {
-  const settings = new FakeSettings();
-  settings.credentials = OLD_CREDS;
-  settings.handle = { ...OLD_HANDLE, rootVolumeSizeGb: 8, vCpu: 2, memoryMiB: 2048 };
-  settings.mode = "aws";
-  const client = new FakeEc2Client({
-    instanceId: "i-old",
-    state: "running",
-    publicIp: "198.51.100.10",
-    instanceType: "t3.small"
-  });
-  client.describeTypeError = Object.assign(
-    new Error("not authorized to perform ec2:DescribeInstanceTypes"),
-    { name: "UnauthorizedOperation" }
-  );
-  const logs: string[] = [];
-  const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]), {
-    logger: (event) => logs.push(event)
-  });
-
-  const worker = await service.ensureWorkerForRun();
-
-  assert.equal(worker.host, "198.51.100.10");
-  assert.equal(worker.hostKeyAlias, "accordagents-i-old");
-  assert.deepEqual(client.authorizedCidrs, ["203.0.113.9/32"]);
-  assert.deepEqual(client.runTokens, []);
-  assert.equal(logs.includes("aws-worker.capacity.authorization-fallback"), true);
-});
-
-test("AWS run references are acquired and released exactly once per run id", async () => {
-  const settings = new FakeSettings();
-  settings.credentials = OLD_CREDS;
-  settings.handle = OLD_HANDLE;
-  settings.mode = "aws";
-  const client = new FakeEc2Client({ instanceId: "i-old", state: "running", publicIp: "198.51.100.10" });
-  const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]));
-
-  service.noteRunStarted("run-1");
-  service.noteRunStarted("run-1");
-  assert.equal(awsDependencies(service).lifecycle.activeRuns, 1);
-  await service.noteRunEnded("run-1");
-  await service.noteRunEnded("run-1");
-  assert.equal(awsDependencies(service).lifecycle.activeRuns, 0);
-});
-
-test("two device IDs isolate identical local project paths under distinct worker roots", async () => {
-  const roots: string[] = [];
-  for (const deviceId of ["laptop-a", "laptop-b"]) {
-    const settings = new FakeSettings();
-    settings.deviceId = deviceId;
-    settings.credentials = OLD_CREDS;
-    settings.handle = OLD_HANDLE;
-    settings.mode = "aws";
-    const client = new FakeEc2Client({ instanceId: "i-old", state: "running", publicIp: "198.51.100.10" });
-    const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]));
-    roots.push((await service.ensureWorkerForRun()).workerRoot ?? "");
-  }
-  assert.deepEqual(roots, [
-    "~/.accordagents/remote-runs/devices/laptop-a",
-    "~/.accordagents/remote-runs/devices/laptop-b"
-  ]);
 });
 
 // Reproduces what the running app did on 2026-08-20: the instance was at

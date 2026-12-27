@@ -1,6 +1,7 @@
 import { describeScriptSchedule } from "../../../../shared/scriptSchedule";
-import type { ScheduledScriptSummary, ScriptHealth, ScriptRevisionContent, ScriptRunRow } from "../../../../shared/scripts";
-import { scriptContentHash, type ScriptRecord, type ScriptRevision } from "../../scriptStore";
+import { scriptRuntimeRunsOn, type ScheduledScriptSummary, type ScriptHealth, type ScriptRevisionContent, type ScriptRunRow, type ScriptRuntime } from "../../../../shared/scripts";
+import { isScriptId, scriptContentHash, type ScriptRecord, type ScriptRevision } from "../../scriptStore";
+import { environmentKeyId } from "../../settings/environment/environmentKeys";
 import { SECRET_MAX_CHARS, STOP_WAIT_MS } from "../constants";
 import { belongsToChat, firstDueAt } from "./scriptRules";
 import { iso } from "../scriptText";
@@ -20,11 +21,19 @@ export class ScriptRecords {
     return record;
   }
 
+  /** A new version, and a task switched on: refused before it fails at every run. */
+  requireRunsHere(runtime: ScriptRuntime): void {
+    if (!scriptRuntimeRunsOn(runtime, this.deps.options.platform ?? process.platform)) {
+      throw new Error("This task would run on Windows, which has no bash: it has to be written for Node.js (runtime node).");
+    }
+  }
+
   // ------------------------------------------------------- direct controls
 
   async setEnabled(id: string, enabled: boolean): Promise<void> {
-    const record = await this.requireRecord(id);
+    const record = await this.requireSettled(id);
     if (!record.approvedHash) throw new Error("Approve the task first.");
+    if (enabled) this.requireRunsHere(record.runtime);
     await this.deps.options.store.withScript(id, async () => {
       const current = (await this.deps.options.store.readRecord(id))!;
       const runtime = await this.deps.options.store.readRuntime(id);
@@ -40,7 +49,12 @@ export class ScriptRecords {
   }
 
   async deleteScript(id: string): Promise<void> {
-    await this.requireRecord(id);
+    await this.requireSettled(id);
+    await this.removeScript(id);
+  }
+
+  /** The task with everything it has here, whatever it is doing. */
+  async removeScript(id: string): Promise<void> {
     this.scripts.scheduler.noteScheduled(id, undefined);
     const run = this.scripts.scriptRuns.running.get(id);
     this.scripts.scriptRuns.stopRun(id);
@@ -51,7 +65,7 @@ export class ScriptRecords {
   }
 
   async setSecret(id: string, name: string, value: string): Promise<void> {
-    const record = await this.requireRecord(id);
+    const record = await this.requireSettled(id);
     const names = new Set(record.secretNames);
     if (record.pendingRevisionId) {
       const revision = await this.deps.options.store.readRevision(id, record.pendingRevisionId);
@@ -66,7 +80,7 @@ export class ScriptRecords {
   }
 
   async deleteSecret(id: string, name: string): Promise<void> {
-    await this.requireRecord(id);
+    await this.requireSettled(id);
     await this.deps.options.secrets.delete(id, name);
     this.scripts.scriptHost.changed();
   }
@@ -84,9 +98,17 @@ export class ScriptRecords {
     return record;
   }
 
+  /** The task when it is not moving to another computer: a change to it
+   *  meanwhile would be lost on the way, or make it run twice. */
+  async requireSettled(id: string): Promise<ScriptRecord> {
+    const record = await this.requireRecord(id);
+    if (record.moving) throw new Error(`"${record.name}" is moving to another computer; try again in a moment.`);
+    return record;
+  }
+
   async list(): Promise<ScheduledScriptSummary[]> {
     const savedByScript = await this.deps.options.secrets.savedNamesByScript();
-    const environment = await this.environmentNames();
+    const environment = await this.environmentIds();
     const summaries: ScheduledScriptSummary[] = [];
     for (const id of await this.deps.options.store.listIds()) {
       const summary = await this.summary(id, savedByScript[id] ?? [], environment).catch(() => undefined);
@@ -95,16 +117,17 @@ export class ScriptRecords {
     return summaries.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Settings → Environment's names on this host; none when it cannot be read. */
-  private async environmentNames(): Promise<string[]> {
-    return await this.deps.options.environment?.names().catch(() => []) ?? [];
+  /** Settings → Environment's names on this host, as they are compared; none when it cannot be read. */
+  private async environmentIds(): Promise<Set<string>> {
+    const names = await this.deps.options.environment?.names().catch(() => []) ?? [];
+    return new Set(names.map(environmentKeyId));
   }
 
-  async summary(id: string, savedNames?: string[], environment?: string[]): Promise<ScheduledScriptSummary> {
+  async summary(id: string, savedNames?: string[], environment?: Set<string>): Promise<ScheduledScriptSummary> {
     const record = await this.requireRecord(id);
     const runtime = await this.deps.options.store.readRuntime(id);
     const saved = savedNames ?? await this.deps.options.secrets.savedNames(id);
-    const present = environment ?? await this.environmentNames();
+    const present = environment ?? await this.environmentIds();
     const held = await this.deps.options.store.readHeld(id);
     let pending: ScriptRevision | undefined;
     if (record.pendingRevisionId) pending = await this.deps.options.store.readRevision(id, record.pendingRevisionId);
@@ -112,8 +135,8 @@ export class ScriptRecords {
     const neededSecrets = new Set([...record.secretNames, ...(pending?.secretNames ?? [])]);
     const missing = [...neededSecrets].filter((name) => !saved.includes(name));
     const environmentNames = [...new Set([...(record.environmentNames ?? []), ...(pending?.environmentNames ?? [])])].sort();
-    const missingEnvironment = environmentNames.filter((name) => !present.includes(name));
-    const recordMissesEnvironment = (record.environmentNames ?? []).some((name) => !present.includes(name));
+    const missingEnvironment = environmentNames.filter((name) => !present.has(environmentKeyId(name)));
+    const recordMissesEnvironment = (record.environmentNames ?? []).some((name) => missingEnvironment.includes(name));
     let health: ScriptHealth;
     if (!record.approvedHash) health = "needs-approval";
     else if (record.secretNames.some((name) => !saved.includes(name)) || recordMissesEnvironment) health = "waiting-for-keys";
@@ -129,7 +152,8 @@ export class ScriptRecords {
     ].join(" ");
     const lastError = runtime.blockedReason
       ?? runtime.lastError
-      ?? (waiting && record.approvedHash ? waiting : undefined);
+      ?? (waiting && record.approvedHash ? waiting : undefined)
+      ?? (held.length > 0 && runtime.heldError ? `Its waiting messages could not be posted: ${runtime.heldError}` : undefined);
     return {
       id: record.id,
       name: shown.name,
@@ -159,7 +183,8 @@ export class ScriptRecords {
       ...(runtime.lastRunAt ? { lastRunAt: runtime.lastRunAt } : {}),
       ...(runtime.lastRunStatus ? { lastRunStatus: runtime.lastRunStatus } : {}),
       ...(record.enabled && record.approvedHash && runtime.nextDueAt ? { nextRunAt: runtime.nextDueAt } : {}),
-      running: this.scripts.scriptRuns.running.has(id) || this.scripts.scriptRuns.starting.has(id),
+      running: this.scripts.scriptRuns.isBusy(id),
+      ...(record.moving ? { moving: record.moving.way } : {}),
       heldMessageCount: held.length,
       ...(lastError ? { lastError } : {})
     };
@@ -185,34 +210,7 @@ export class ScriptRecords {
     return { scriptId: id, runtime: record.runtime, entry: record.entry, files, contentHash: scriptContentHash(record.runtime, record.entry, files) };
   }
 
-  /** Read-only view for agents in one chat: that chat's scripts only, no
-   *  file contents, no key values. */
-  async listForAgent(conversationId: string): Promise<Array<Record<string, unknown>>> {
-    const visible: ScheduledScriptSummary[] = [];
-    for (const item of await this.list()) {
-      if (item.createdInChatId === conversationId || item.permissions.chatIds.includes(conversationId)) visible.push(item);
-    }
-    return visible.map((item) => ({
-      scriptId: item.id,
-      name: item.name,
-      description: item.description,
-      host: item.hostLabel,
-      schedule: item.scheduleText,
-      status: item.health,
-      enabled: item.enabled,
-      approved: item.approved,
-      lastRunAt: item.lastRunAt,
-      lastRunStatus: item.lastRunStatus,
-      nextRunAt: item.nextRunAt,
-      lastError: item.lastError,
-      keys: [
-        ...item.secretNames.map((name) => ({ name, saved: item.savedSecretNames.includes(name) })),
-        ...(item.environmentNames ?? []).map((name) => ({ name, fromEnvironment: true, saved: !(item.missingEnvironmentNames ?? []).includes(name) }))
-      ],
-      chats: item.permissions.chatIds.map((chatId) => ({ chatId, title: item.chatLabels[chatId] })),
-      members: item.permissions.participantIds.map((pid) => item.participantLabels[pid] ?? pid),
-      maxWakeupsPerHour: item.permissions.maxWakeupsPerHour,
-      heldMessages: item.heldMessageCount
-    }));
+  async has(id: string): Promise<boolean> {
+    return isScriptId(id) && await this.deps.options.store.readRecord(id) !== undefined;
   }
 }

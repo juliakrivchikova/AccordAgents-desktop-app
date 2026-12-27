@@ -4,8 +4,8 @@ import {
 } from "../../../codexApprovals";
 import type { CodexAppServerPendingTurn } from "../types";
 import { MAX_CLI_ERROR_CHARS } from "../../constants";
-import { emitLiveOutput, errorText, truncateText } from "../../runs/outputText";
-import { asRecord, stringField } from "../../runs/records";
+import { emitLiveOutput, emitStatusRow, errorText, truncateText } from "../../runs/outputText";
+import { asRecord, deferredPromise, stringField } from "../../runs/records";
 import type { AppServerModules } from "./modules";
 
 interface CodexAppServerPendingInboundRequest {
@@ -139,11 +139,7 @@ export class AppServerApprovals {
       const message = method === "account/chatgptAuthTokens/refresh"
         ? "This app-server was launched with Codex CLI-managed authentication, but Codex requested a client-managed token refresh. AccordAgents did not supply external ChatGPT tokens; re-authenticate the Codex CLI and retry."
         : `AccordAgents does not support the Codex client request ${method}.`;
-      emitLiveOutput(this.server.turns.pendingTurn?.onOutput, "tool", `${message}\n`, undefined, {
-        activityKind: "status",
-        activityStatus: "failed",
-        activityDetail: message
-      });
+      emitStatusRow(this.server.turns.pendingTurn?.onOutput, message, "failed", undefined, message);
       void this.server.connection.writeServerMessage({ id, error: { code: method === "account/chatgptAuthTokens/refresh" ? -32001 : -32601, message } })
         .catch((error) => this.server.turns.rejectPendingTurn(error instanceof Error ? error : new Error(String(error))));
       return;
@@ -191,13 +187,7 @@ export class AppServerApprovals {
     this.pendingInboundRequests.set(key, request);
     turn.outstandingServerRequestIds.add(key);
     this.server.turns.pausePendingTurnTimer(turn);
-    let resolveDelivery!: (delivery: CodexServerRequestDelivery) => void;
-    let rejectDelivery!: (error: Error) => void;
-    const responseDelivered = new Promise<CodexServerRequestDelivery>((resolve, reject) => {
-      resolveDelivery = resolve;
-      rejectDelivery = reject;
-    });
-    void responseDelivered.catch(() => undefined);
+    const { promise: responseDelivered, resolve: resolveDelivery, reject: rejectDelivery } = deferredPromise<CodexServerRequestDelivery>();
     const correlatedParams = method === "item/fileChange/requestApproval" && correlation.turnId
       ? {
           ...(asRecord(record.params) ?? {}),

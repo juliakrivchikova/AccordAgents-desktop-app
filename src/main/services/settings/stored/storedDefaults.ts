@@ -9,6 +9,7 @@ import {
 import { normalizeChatAutoWatchWakeLimit } from "../../../../shared/chatAutoWatch";
 import { normalizeChatPromptContextSettings } from "../../../../shared/chatPromptContext";
 import { normalizeCliAgentRunTimeoutMs } from "../../../../shared/cliAgentRunSettings";
+import { normalizeAgentsAfterRestart } from "../../../../shared/cutMembers";
 import { normalizeCustomAvatars } from "../avatars/avatarFiles";
 import { normalizeAwsWorkerGoneNotice, normalizeLeavingMachines } from "../aws/leavingMachines";
 import {
@@ -18,8 +19,9 @@ import {
 import { normalizeRemovedAutomaticKeys } from "../environment/environmentKeys";
 import { normalizeAgentEnvironmentVariables } from "../environment/storedEnvironment";
 import { hubSettingField, isStoredHubPhoneInvite } from "../machines/hubSetting";
+import { isStoredMachineInvite } from "../machines/machineInvites";
 import { isRelayRemovalFailure, isRelayRemovalPending, isRelayRemovalRecord } from "../machines/relayRemovalRecords";
-import { normalizeMachineInstalls, normalizeMachines } from "../machines/storedMachines";
+import { normalizeMachineInstalls, normalizeMachineProjects, normalizeMachineSharing, normalizeMachines } from "../machines/storedMachines";
 import { normalizeParticipantConfigs, normalizeSeedState } from "../members/storedMembers";
 import { mergeRepoFileOpenSettings, normalizeBetaUpdates } from "../preferences/storedPreferences";
 import { canonicalProviderLabel, DEFAULT_PROVIDER_KINDS, DEFAULT_PROVIDERS } from "../providers/defaultProviders";
@@ -44,6 +46,7 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     settingsVersion: 1,
     roundLimitDefault: defaultRoundLimit(settings),
     betaUpdates: normalizeBetaUpdates(settings.betaUpdates),
+    ...(settings.agentsAfterRestart ? { agentsAfterRestart: normalizeAgentsAfterRestart(settings.agentsAfterRestart) } : {}),
     ...(typeof settings.claudeSilentTurnReminderEveryMinute === "boolean"
       ? { claudeSilentTurnReminderEveryMinute: settings.claudeSilentTurnReminderEveryMinute } : {}),
     cliAgentRunTimeoutMs: normalizeCliAgentRunTimeoutMs(settings.cliAgentRunTimeoutMs),
@@ -63,6 +66,7 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     awsWorkerProvisioningToken: typeof settings.awsWorkerProvisioningToken === "string" && settings.awsWorkerProvisioningToken.trim()
       ? settings.awsWorkerProvisioningToken.trim().slice(0, 64)
       : undefined,
+    awsWorkerBesides: Array.isArray(settings.awsWorkerBesides) ? settings.awsWorkerBesides.filter((id) => typeof id === "string") : undefined,
     awsWorkerSpecAcceptance: normalizeAwsWorkerSpecAcceptance(settings.awsWorkerSpecAcceptance),
     awsWorkerVolumeExpansion: normalizeAwsWorkerVolumeExpansion(settings.awsWorkerVolumeExpansion),
     awsWorkerGoneNotice: normalizeAwsWorkerGoneNotice(settings.awsWorkerGoneNotice),
@@ -98,6 +102,8 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     chatParticipantSeedState: normalizeSeedState(settings.chatParticipantSeedState),
     machines: normalizeMachines(settings.machines),
     machineInstalls: normalizeMachineInstalls(settings.machineInstalls),
+    machineProjects: normalizeMachineProjects(settings.machineProjects),
+    machineSharing: normalizeMachineSharing(settings.machineSharing),
     encryptedMachinePower: typeof settings.encryptedMachinePower === "string" && settings.encryptedMachinePower.trim()
       ? settings.encryptedMachinePower : undefined,
     encryptedMachinePowerPrevious: typeof settings.encryptedMachinePowerPrevious === "string" && settings.encryptedMachinePowerPrevious.trim()
@@ -120,6 +126,9 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     trustedDevices: (settings.trustedDevices ?? []).filter(isTrustedDeviceRecord).map(record => ({ ...record })),
     hubPhoneInvites: Array.isArray(settings.hubPhoneInvites)
       ? settings.hubPhoneInvites.filter(isStoredHubPhoneInvite).map((invite) => ({ ...invite }))
+      : undefined,
+    machineInvites: Array.isArray(settings.machineInvites)
+      ? settings.machineInvites.filter(isStoredMachineInvite).map((invite) => ({ ...invite }))
       : undefined,
     machineDeviceRevocations: settings.machineDeviceRevocations && typeof settings.machineDeviceRevocations === "object"
       ? { ...settings.machineDeviceRevocations } : undefined,

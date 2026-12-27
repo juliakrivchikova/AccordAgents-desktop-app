@@ -1,17 +1,19 @@
 import { memo, useMemo, type ReactNode } from "react";
+import { HardDrivesIcon } from "@phosphor-icons/react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces, finishedTurnBlocks } from "../../../shared/liveReplyOrder";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
-import type { ChatProcessingTranscriptView } from "../../../shared/processingTranscript";
+import { chatSegmentHasVisibleText, type ChatProcessingTranscriptView } from "../../../shared/processingTranscript";
 import type { TaskPlanStep } from "../../../shared/tasks";
 import type { ChatAgentActivityEvent, ChatImageAttachment, ChatInterimPost } from "../../../shared/types";
 import { ChatSessionsActivityRows, ChatSessionsRunFold } from "./chat-activity-rows";
+import { ChatHandledFrom } from "./chat-handled-from";
 import { ChatInterimPostBlock } from "./chat-interim-posts";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import { ChatPlanCard } from "./chat-plan-card";
-import { useStreamingElapsedSeconds } from "./chat-streaming";
-import { formatWorkedDuration } from "./chat-worked-row";
+import { formatWorkedDuration } from "../../../shared/timeWords";
+import { useStreamingElapsedSeconds } from "./chat-worked-row";
 
 /**
  * A reply's work in the sessions view, as T3 Code shows a turn in progress
@@ -96,7 +98,9 @@ export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(p
 
 /** Whether a finished reply has steps or earlier words for its fold. */
 export function sessionsReplyHasActivity(activityEvents: readonly ChatAgentActivityEvent[], view: ChatProcessingTranscriptView | undefined): boolean {
-  return activityEvents.length > 0 || Boolean(view && view.leadingSegments.some((segment) => segment.content.trim()));
+  return activityEvents.length > 0 || Boolean(
+    view && view.leadingSegments.some((segment) => chatSegmentHasVisibleText(segment, segment.key === "full" ? view.fullFinalSpan : undefined))
+  );
 }
 
 /**
@@ -107,13 +111,22 @@ export function sessionsReplyHasActivity(activityEvents: readonly ChatAgentActiv
  * notices about the run and its posts where they came; then the turn's tasks
  * (the member rows). A reply still queued has no header: it has not started.
  */
+/** A run's status shown as its live line: not the "Thinking"/"Running" its header already says. */
+export function statusShownAsLine(status: string | undefined): boolean {
+  return Boolean(status?.trim()) && !/^(thinking|running)\b/i.test(status?.trim() ?? "");
+}
+
 export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(props: {
   since?: string;
+  /** The members whose message this turn handles. */
+  handledMemberIds?: readonly string[];
   content?: string;
   activityEvents?: ChatAgentActivityEvent[];
   /** Where a run on a machine stands ("Preparing the workspace"), shown as
    *  the live line until the first step of its own. */
   statusLabel?: string;
+  /** Its machine has not taken its turn yet (machineWaitOf): the live line. */
+  machineWait?: string;
   posts: ChatInterimPost[];
   attachments: ChatImageAttachment[];
   conversationId: string;
@@ -126,19 +139,22 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   const content = props.content ?? "";
   const events = props.activityEvents ?? NO_EVENTS;
   const status = props.statusLabel?.trim();
-  const showStatus = Boolean(status) && events.length === 0 && !content.trim() && !/^(thinking|running)\b/i.test(status ?? "");
+  const showStatus = events.length === 0 && !content.trim() && statusShownAsLine(status);
   const pieces = useMemo(() => chatLiveReplyPieces(content, events, props.posts), [content, events, props.posts]);
   return (
     <div className="chat-sessions-running" data-testid="chat-sessions-running" aria-live="polite">
       {props.since && <ChatSessionsWorkingHeader since={props.since} waitingForUser={props.waitingForUser} />}
+      {props.since && props.handledMemberIds && <ChatHandledFrom memberIds={props.handledMemberIds} isRunning />}
       {props.plan && props.plan.length > 0 && <ChatPlanCard plan={props.plan} live />}
       <div className="chat-sessions-activity">
-        {showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status} />}
+        {props.machineWait
+          ? <ChatLiveSteps events={NO_EVENTS} fallback={props.machineWait} fallbackIcon={HardDrivesIcon} />
+          : showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status} />}
         <ChatLiveReplyPieces
           pieces={pieces}
           foldSteps={props.foldSteps}
           words={(text) => <div className="chat-sessions-activity-words"><MarkdownText content={text} /></div>}
-          notice={(event) => <ChatSessionsActivityRows events={[event]} />}
+          notice={(event) => <ChatSessionsActivityRows events={[event]} live={event.status === "started"} />}
           post={(post) => <ChatInterimPostBlock conversationId={props.conversationId} post={post} attachments={props.attachments} />}
         />
         {props.tasks}

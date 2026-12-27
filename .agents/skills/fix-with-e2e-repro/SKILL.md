@@ -55,7 +55,7 @@ and is often the more valuable half of the task.
 
 Check for an existing harness before writing a new one:
 
-- `scripts/mobile-e2e-phone-turn.test.mjs` — built PWA sends through its composer to a real hub. The harness plays the member’s home.
+- `scripts/phone-live-turn.test.mjs` — built PWA sends through its composer to a real hub. The harness plays the member’s home.
 - `npm run test:permissions` — chat permissions, cancellation, repo file
   mentions, rename, role archive, participant requests, CLI permissions,
   warnings.

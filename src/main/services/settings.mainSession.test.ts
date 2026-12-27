@@ -186,3 +186,14 @@ test("a saved member is never given the main session's role", async () => {
     assert.deepEqual((await make().getPublicSettings()).chatParticipantConfigs, []);
   });
 });
+
+test("agents a restart cut are asked about until the User picks what to do with them, and the pick is kept", async () => {
+  await withSettings(async (make, file) => {
+    assert.equal((await make().getPublicSettings()).agentsAfterRestart, "ask");
+    assert.equal((await make().setAgentsAfterRestart("always")).agentsAfterRestart, "always");
+    assert.equal((await make().getPublicSettings()).agentsAfterRestart, "always");
+    const stored = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+    await writeFile(file, JSON.stringify({ ...stored, agentsAfterRestart: "sometimes" }));
+    assert.equal((await make().getPublicSettings()).agentsAfterRestart, "ask");
+  });
+});

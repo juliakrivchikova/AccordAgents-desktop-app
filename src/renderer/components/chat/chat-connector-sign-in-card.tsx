@@ -4,9 +4,9 @@ import { PlugChargingIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type {
-  ChatAppToolApproval, ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatConnectorSignInRequest, ChatParticipant,
-  ChatUserQuestionAnswers
+  ChatAppToolApproval, ChatConnectorSignInRequest, ChatParticipant
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { connectorSignInHost, signInReturnAddress, signInReturnTarget } from "../../../shared/connectorSignIn";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
@@ -54,16 +54,7 @@ export function ChatConnectorSignInCard(props: {
   embedded?: boolean;
   /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
   footerAction?: ReactNode;
-  onRespond: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
   const { approval, request } = props;
   const requester = props.participants.find((participant) => participant.id === approval.requesterParticipantId);
@@ -115,7 +106,7 @@ export function ChatConnectorSignInCard(props: {
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
           <strong>{queuedDecision.approve ? (request.action === "sign-in" ? "Done" : "Reconnect") : "Not now"}</strong>
-          <p>Waiting for machine {queuedDecision.machineName} to confirm.</p>
+          <p>Waiting for {queuedDecision.machineName} to confirm.</p>
         </div>
       </section>
     );

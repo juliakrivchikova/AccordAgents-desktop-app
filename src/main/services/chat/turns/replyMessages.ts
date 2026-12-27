@@ -3,6 +3,7 @@ import type {
   ReviewProgress
 } from "../../../../shared/types";
 import type { CliAgentOutputEvent, CliAgentReplyStart } from "../../cliAgents";
+import { isWaitingReply } from "../../../../shared/waitingMessages";
 import { sanitizeWarningText } from "../../../../shared/warnings";
 import { markStopUnconfirmed, markStoppedByUser } from "../../machineTurnOutcome";
 import { capChatActivityEvents, withinActivityDetailsBudget } from "../store/mergeStoredChat";
@@ -22,17 +23,26 @@ export function abortReasonError(signal: AbortSignal, fallback: string): Error {
     : new Error(typeof signal.reason === "string" && signal.reason.trim() ? signal.reason : fallback);
 }
 
+/** When a reply's own time began, and the turn it joined, if it did. */
+export type CliStartedReply = Required<Pick<ChatMessageMetadata, "turnStartedAt">> & Pick<ChatMessageMetadata, "turnBeganAt">;
+
 /**
- * A Claude Code member's CLI started a reply's message (see
- * ParticipantTurnReservation.behindMemberTurn): when its turn starts. One
- * that was queued starts now; one handed to the step that was running
- * continues that step's work, so, like the CLI's one spinner, its "Working
- * for …" (and its "Worked for …") count from that step's start, not from the
- * User's message: one turn, one clock. Undefined when nothing changes.
+ * A member's CLI started a reply's message (see
+ * ParticipantTurnReservation.behindMemberTurn): its "Working for …" counts
+ * from now, whether it was queued or handed to the step that was running. In
+ * the CLI that turn keeps one clock; here each part of it has its own (the
+ * User, 2026-12-26: «нижний «Working» начнёт считать с нуля, с момента,
+ * когда участник взял запрос», docs/parity-requirements.md): the part before
+ * keeps the time it worked (endReplyPart), and the member's row counts the
+ * whole turn (turnBeganAt). Undefined when nothing changes.
  */
-export function cliStartedReplyStart(conversation: Conversation, reply: ChatMessage, start: CliAgentReplyStart | undefined): { turnStartedAt?: string } | undefined {
+export function cliStartedReplyStart(conversation: Conversation, reply: ChatMessage, start: CliAgentReplyStart | undefined): CliStartedReply | undefined {
   const joinedId = start?.joinedReply?.messageId;
-  const joined = joinedId ? conversation.messages.find((message) => message.id === joinedId) : undefined;
+  // Only Claude Code says which reply it joined: for the other CLIs it is
+  // the turn it was delivered into, while that runs or if it went on here.
+  const joined = conversation.messages.find((message) => joinedId ? message.id === joinedId
+    : !start && message.participantId === reply.participantId && reply.metadata?.continuesRunIds?.includes(message.metadata?.runId ?? "") &&
+      (message.metadata?.turnContinues || (message.status === "pending" && !isWaitingReply(message))));
   // The joined reply's own start when this copy of the chat has it; its
   // sending time when it started at once (never queued); else when its CLI
   // says the step began (that reply's start may be on another copy still).
@@ -40,19 +50,30 @@ export function cliStartedReplyStart(conversation: Conversation, reply: ChatMess
   const cliStepStart = start?.joinedStepStartedAt !== undefined && Number.isFinite(start.joinedStepStartedAt)
     ? new Date(start.joinedStepStartedAt).toISOString()
     : undefined;
-  const stepStartedAt = joined?.metadata?.turnStartedAt ?? (joined && !joinedQueued ? joined.createdAt : undefined) ?? cliStepStart;
+  const turnBeganAt = joined?.metadata?.turnBeganAt ?? joined?.metadata?.turnStartedAt ?? (joined && !joinedQueued ? joined.createdAt : undefined) ?? cliStepStart;
   const wasQueued = Boolean(reply.metadata?.queuedBehind || reply.metadata?.turnQueued);
-  if (stepStartedAt) return { turnStartedAt: stepStartedAt };
-  return wasQueued ? { turnStartedAt: new Date().toISOString() } : undefined;
+  return turnBeganAt || wasQueued ? { turnStartedAt: new Date().toISOString(), ...(turnBeganAt ? { turnBeganAt } : {}) } : undefined;
 }
 
-export function withCliStartedReplyStart(metadata: ChatMessageMetadata | undefined, started: { turnStartedAt?: string }): ChatMessageMetadata {
-  const next: ChatMessageMetadata = { ...metadata };
+/** How long a reply worked until `endedAt`, from its own start: a reply that
+ *  waited in the queue does not count the wait (turnStartedAt). */
+export function withWorkedTime(metadata: ChatMessageMetadata | undefined, createdAt: string, endedAt: string): ChatMessageMetadata | undefined {
+  const workedMs = Date.parse(endedAt) - Date.parse(metadata?.turnStartedAt ?? createdAt);
+  return Number.isFinite(workedMs) && workedMs >= 0 ? { ...metadata, workedMs } : metadata;
+}
+
+/** A reply that ended where its member took the next message: its turn goes
+ *  on in that message's reply, which counts its own time. */
+export function endReplyPart(reply: ChatMessage, endedAt: string): void {
+  reply.metadata = { ...withWorkedTime(reply.metadata, reply.createdAt, endedAt), turnContinues: true };
+}
+
+export function withCliStartedReplyStart(metadata: ChatMessageMetadata | undefined, started: CliStartedReply): ChatMessageMetadata {
+  const next: ChatMessageMetadata = { ...metadata, ...started };
   // It waited in the queue: it is taken now, and stands here in the timeline.
   if ((next.queuedBehind || next.turnQueued) && !next.takenAt) next.takenAt = new Date().toISOString();
   delete next.queuedBehind;
   delete next.turnQueued;
-  if (started.turnStartedAt) next.turnStartedAt = started.turnStartedAt;
   return next;
 }
 
@@ -77,8 +98,7 @@ export function markParticipantMessageStoppedByUser(
  *  was not stopped: no "stopped by user". */
 export function markParticipantMessageSentNow(message: ChatMessage): void {
   message.status = "done";
-  const { workedMs: _workedMs, ...metadata } = message.metadata ?? {};
-  message.metadata = { ...metadata, turnContinues: true };
+  endReplyPart(message, new Date().toISOString());
 }
 
 /** Rule 2 (docs/parity-requirements.md): a Stop the member's machine never
@@ -98,6 +118,11 @@ export function appendChatActivity(
   options: { createdAt?: string; afterContentLength?: number } = {}
 ): ChatActivityAccumulator {
   const fullLabel = event.text.trim().replace(/\s+/g, " ");
+  if (event.activityRemove) {
+    const events = event.activityItemId ? current.events.filter((activityEvent) => activityEvent.itemId !== event.activityItemId) : current.events;
+    // The live line names what is left (a removed "Starting Grok" or "Thinking" is over).
+    return events.length === current.events.length ? current : { ...current, events, label: events.at(-1)?.label };
+  }
   if (!fullLabel) {
     return current;
   }
@@ -148,7 +173,7 @@ export function appendChatActivity(
     events: capped.events,
     sequence,
     label,
-    omittedCount: Math.max(current.omittedCount + capped.dropped, sequence - capped.events.length)
+    omittedCount: current.omittedCount + capped.dropped // a row taken back (activityRemove) was never left out
   };
 }
 

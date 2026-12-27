@@ -1,9 +1,9 @@
 import type {
-  AppArtifactToolHandler, AppChatAttachmentExportHandler, AppChatAttachmentListHandler, AppChatAttachmentReadHandler,
+  AppArtifactToolHandler, AppBrowserTools, AppChatAttachmentExportHandler, AppChatAttachmentListHandler, AppChatAttachmentReadHandler,
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
-  AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
+  AppCrossChatToolHandler, AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
   AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./handlerTypes";
@@ -45,7 +45,9 @@ export class ToolHandlers {
   environmentToolHandler?: AppEnvironmentToolHandler;
   memoryToolHandler?: AppMemoryToolHandler;
   taskToolHandler?: AppTaskToolHandler;
+  crossChatToolHandler?: AppCrossChatToolHandler;
   urgentAlertToolHandler?: AppUrgentAlertToolHandler;
+  browserTools?: AppBrowserTools;
   scriptApiHandler?: ScriptApiHandler;
 
   setRosterChangeHandler(handler: AppRosterChangeHandler): void {
@@ -181,12 +183,20 @@ export class ToolHandlers {
     this.taskToolHandler = handler;
   }
 
+  setCrossChatToolHandler(handler: AppCrossChatToolHandler): void {
+    this.crossChatToolHandler = handler;
+  }
+
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {
     this.scriptToolHandler = handler;
   }
 
   setEnvironmentToolHandler(handler: AppEnvironmentToolHandler | undefined): void {
     this.environmentToolHandler = handler;
+  }
+
+  setBrowserTools(tools: AppBrowserTools): void {
+    this.browserTools = tools;
   }
 
   setScriptApiHandler(handler: ScriptApiHandler | undefined): void {

@@ -13,6 +13,8 @@ export interface ChatSearchRequest {
   /** The server's own use: only the chats of this project folder (null:
    *  chats with no project). */
   repoPath?: string | null;
+  /** The server's own use: only messages created strictly before this UTC ISO moment. */
+  before?: string;
 }
 
 export interface ChatSearchHighlightRange {

@@ -15,11 +15,11 @@
  */
 
 import type {
-  ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
-  ChatUserQuestionAnswers, Conversation
+  ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantChangeRequest, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
+  ChatTaskBlock, ChatUserQuestionAnswers, Conversation
 } from "./types";
 import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
-import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
+import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
 import {
   COMPACTION_CARD_CHAT_SCOPE,
   COMPACTION_CARD_COMPACT,
@@ -42,7 +42,8 @@ import type { HubCard } from "./hubOps";
 import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalAnswer, memberApprovalChoices } from "./memberApprovalChoices";
 import { approvalInstallsScriptCode, isChatScriptChangeRequest, scriptChangeTakesKeys } from "./scripts";
 import { choiceOutcome, usedChoiceView, type UsedCardView } from "./usedCards";
-import { approvalHoldsTurn } from "./mainSessionView";
+import { approvalHoldsTurn, type SessionsWaitingApproval } from "./mainSessionView";
+import { taskBlockOf } from "./taskCards";
 
 export type MobileControlCardKind = "permission" | "choice";
 
@@ -56,6 +57,9 @@ export interface MobileControlCard {
   /** What the desktop card shows under it, one line each: a CLI's command,
    *  its plan, the access it asks for, the files it changes. */
   details?: string;
+  /** The command a CLI asks to run, as its request keeps it: the summary or
+   *  the details hold it too, among other words. */
+  command?: string;
   requesterLabel?: string;
   /** The member that asked, by id (a permission it asked). */
   requesterParticipantId?: string;
@@ -116,12 +120,20 @@ export interface MobileControlCard {
   /** A member's CLI asking with its own question tool: its questions,
    *  answered together as the answer's questionAnswers, or cancelled. */
   questions?: ChatUserQuestion[];
+  /** Its only question is a proposal (proposalParts): answered by a button
+   *  per option, the first one recommended, or in her own words. */
+  proposal?: true;
+  /** The task it blocks: it goes on waiting when she writes in the chat. */
+  blocksTask?: MobileCardTaskBlock;
   /** A used card, opened: what it asked and the answer given, as the
    *  desktop's opened line shows it (src/shared/usedCards.ts). */
   used?: UsedCardView;
   /** A used approval's line icon, as the desktop's. */
   usedIcon?: "question" | "plan" | "terminal" | "card";
 }
+
+/** What the phone is told of the task a card blocks (ChatTaskBlock). */
+export type MobileCardTaskBlock = Pick<ChatTaskBlock, "taskId" | "title" | "participantId" | "handle" | "failure">;
 
 /** What one of a CLI's choices answers its card with: the CLI's own
  *  decision, by its id. */
@@ -196,7 +208,20 @@ export function controlCardFromApproval(conversationId: string, approval: ChatAp
   return {
     ...card,
     ...(typeof approval.requesterParticipantId === "string" && approval.requesterParticipantId ? { requesterParticipantId: approval.requesterParticipantId } : {}),
-    ...(approvalHoldsTurn(approval) ? { holdsTurn: true as const } : {})
+    // On a card that blocks its task a member waits between its turns.
+    ...(!card.blocksTask && approvalHoldsTurn(approval) ? { holdsTurn: true as const } : {})
+  };
+}
+
+/** The phone's card as the rule of who waits for the User reads it
+ *  (sessionsMembersWaitingSince). */
+export function waitingApprovalOfCard({ requesterParticipantId, holdsTurn, blocksTask, createdAt }: MobileControlCard): SessionsWaitingApproval {
+  return {
+    status: "pending",
+    createdAt,
+    ...(requesterParticipantId ? { requesterParticipantId } : {}),
+    ...(holdsTurn ? { holdsTurn } : {}),
+    ...(blocksTask ? { request: { kind: "userQuestion", blocksTask } } : {})
   };
 }
 
@@ -331,7 +356,9 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
   const question = chatUserQuestionSet(approval.request);
   if (question) {
     // A member's CLI asking with its own question tool: the desktop's
-    // question card (src/shared/userQuestions.ts).
+    // question card (src/shared/userQuestions.ts). Neither a card that
+    // blocks a task nor a proposal has a Cancel (the User, 2026-12-26).
+    const block = taskBlockOf(approval);
     return {
       id: approval.id,
       kind: "permission",
@@ -343,10 +370,12 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       machineName: (approval as { machineName?: string }).machineName,
       options: [],
       allowsCustomAnswer: false,
-      allowsCancel: true,
+      allowsCancel: !block && !question.proposal,
       status: "pending",
       createdAt: approval.createdAt,
-      questions: question.questions
+      questions: question.questions,
+      ...(question.proposal ? { proposal: true as const } : {}),
+      ...(block ? { blocksTask: { taskId: block.taskId, title: block.title, participantId: block.participantId, handle: block.handle, ...(block.failure ? { failure: true as const } : {}) } } : {})
     };
   }
   if (isClaudePlanApprovalRequest(approval.request)) {
@@ -391,6 +420,7 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
         : `${requester} needs approval before ${acpApprovalCli(request.method) ?? "Codex"} can continue`,
       summary: approval.summary || "",
       ...detailsOf(request, approval.summary || ""),
+      ...(request.command ? { command: request.command } : {}),
       requesterLabel: approval.requesterHandle ? `@${approval.requesterHandle}` : undefined,
       machineName: (approval as { machineName?: string }).machineName,
       options: cliChoices.map((choice) => ({ id: choice.id, label: choice.label, ...(choice.detail ? { description: choice.detail } : {}) })),
@@ -423,8 +453,16 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
     allowsCancel: false,
     status: "pending",
     createdAt: approval.createdAt,
+    ...newChatDetails(approval),
     ...(approval.request ? { draftOverride: approval.request } : {})
   };
+}
+
+/** The first message of the chat a main session asks to start: what she
+ *  approves, as the desktop's card shows it. */
+function newChatDetails(approval: ChatAppToolApproval): { details?: string } {
+  const text = (approval.request as Partial<ChatParticipantChangeRequest> | undefined)?.newChat?.text;
+  return text ? { details: text } : {};
 }
 
 /** Answers as a card may say them: a secret question's words hidden. */
@@ -559,7 +597,7 @@ export function controlCardFromHubCard(
       : selfCompactionRequestOf(raised.approval)
         ? compactionCardEnding({ status: approve ? "approved" : "denied", approvalScope: card.answer?.scope === "chat" ? "chat" : "once" }).ended
         : chosen && chosen.label !== ALLOW.label && chosen.label !== DENY.label ? chosen.label : approve ? "Allowed" : "Denied";
-    const { optionAnswers: _answers, details: _details, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan,
+    const { optionAnswers: _answers, details: _details, command: _command, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan,
       questions: _questions, ...shown } = base;
     // Answered by the chat's main session (app_chat_answer_approval), not her.
     const by = (card.answer as { answeredBy?: unknown } | undefined)?.answeredBy;

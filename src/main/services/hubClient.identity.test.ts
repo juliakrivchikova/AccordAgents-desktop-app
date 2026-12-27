@@ -58,7 +58,7 @@ test("the computer sends nothing to a server that cannot prove it holds the key 
   // anything signed leaves this computer.
   const theirs = recording();
   const fooled = new HubClient({ url: impostor.base, identity: async () => owner, expect, fetchImpl: theirs.fetchImpl });
-  await assert.rejects(() => fooled.writeOps([]), (error: unknown) => error instanceof HubIdentityError && /could not prove it is your server/.test((error as Error).message));
+  await assert.rejects(() => fooled.writeOps([]), (error: unknown) => error instanceof HubIdentityError && /could not prove it is the one this computer was set up with/.test((error as Error).message));
   await assert.rejects(() => fooled.health(), HubIdentityError);
   await assert.rejects(() => fooled.uploadBytes(Buffer.from("picture")), HubIdentityError);
   assert.deepEqual(theirs.seen.filter((request) => request.signed), [], "nothing signed was sent to it");

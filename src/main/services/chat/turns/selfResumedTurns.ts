@@ -7,14 +7,14 @@ import { cliFailureNoticeText } from "../../../../shared/warnings";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
 import { updateParticipantToolSurface } from "../members/toolSurfaces";
-import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { chatParticipants, chatSessions } from "../members/identity";
 import { recordReplySessionCut } from "../sessions/forkNotes";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { createChatMessage } from "../store/messages";
+import { noteNothingNew, resultWithoutNothingNew } from "./nothingNewTurns";
 import {
-  emitProgress, failedPrecreatedPendingMessageContent, markParticipantMessageSentNow, markParticipantMessageStoppedByUser,
-  processingTranscriptWithTerminalMessage
+  emitProgress, endReplyPart, failedPrecreatedPendingMessageContent, markParticipantMessageSentNow, markParticipantMessageStoppedByUser,
+  processingTranscriptWithTerminalMessage, withWorkedTime
 } from "./replyMessages";
 import type { ChatAppMcpTokenGrant } from "../types";
 import type { ChatModules } from "../modules";
@@ -148,7 +148,7 @@ export class SelfResumedTurns {
       // else the reply is stopped.
       if (await this.chat.claudeModes.alignSelfStartedClaudeReply(conversation, participant)) controller.abort();
       progressSink.beginAttempt();
-      const result = await turn.attach({
+      const result = resultWithoutNothingNew(participant, await turn.attach({
         signal: controller.signal,
         onOutput: progressSink.emit,
         onSessionId: (sessionId) => {
@@ -156,7 +156,7 @@ export class SelfResumedTurns {
             this.chat.memberSessions.persistParticipantSessionId(conversation, session, sessionId);
           }
         }
-      });
+      }));
       const now = new Date().toISOString();
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
       updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
@@ -166,7 +166,7 @@ export class SelfResumedTurns {
       if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
         // on the chat as saved now (the card was saved on another copy).
-        await this.retireApprovalsCutBySendNow(conversation, participant, runId);
+        await this.chat.approvalDecisions.retireApprovalsCutBySendNow(conversation, participant, runId);
         // What it had written stays, never the CLI's cancellation notice.
         if (!(result.ok && result.content.trim())) {
           pendingMessage.content = writtenBeforeEnd.trim() ? writtenBeforeEnd : progressSink.processingTranscript(now)?.content ?? "";
@@ -190,16 +190,12 @@ export class SelfResumedTurns {
         this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, pendingMessage.content, true);
       }
       if ((result.ok && result.turnContinues && !controller.signal.aborted) || sentNow) {
-        // The User's next message joined this step the CLI started itself:
-        // as on the main path, no "Worked for" of its own.
-        const { workedMs: _workedMs, ...metadata } = pendingMessage.metadata ?? {};
-        pendingMessage.metadata = { ...metadata, turnContinues: true };
+        // The User's next message joined this step the CLI started itself.
+        endReplyPart(pendingMessage, now);
       } else {
-        const workedMs = Date.parse(now) - Date.parse(pendingMessage.createdAt);
-        if (Number.isFinite(workedMs) && workedMs >= 0) {
-          pendingMessage.metadata = { ...pendingMessage.metadata, workedMs };
-        }
+        pendingMessage.metadata = withWorkedTime(pendingMessage.metadata, pendingMessage.createdAt, now);
       }
+      noteNothingNew(participant, pendingMessage);
       recordReplySessionCut(pendingMessage, result);
       const pendingChoice = !controller.signal.aborted && result.ok && result.content.trim()
         ? pendingChoiceFromAgentReply(result.content)
@@ -209,7 +205,7 @@ export class SelfResumedTurns {
       }
     } catch (error) {
       if (controller.signal.aborted && this.chat.activeRuns.sentNowRunIds.has(runId)) {
-        await this.retireApprovalsCutBySendNow(conversation, participant, runId);
+        await this.chat.approvalDecisions.retireApprovalsCutBySendNow(conversation, participant, runId);
         // What it had streamed stays as its words.
         if (!pendingMessage.content.trim()) pendingMessage.content = progressSink.processingTranscript(new Date().toISOString())?.content ?? "";
         markParticipantMessageSentNow(pendingMessage);
@@ -236,10 +232,9 @@ export class SelfResumedTurns {
       }
       if (session) {
         session.updatedAt = capturedAt;
-        // A compaction in this reply: the member's next turn says its access again.
-        if (this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant) && session.instructionsAccessHash) {
-          session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
-        }
+        // A compaction in this reply: the member's next turn says again what
+        // the summary may have lost (TurnPrompt).
+        this.chat.turnPrompt.finishSelfResumedCompactionState(conversation.id, participant, session);
       }
       this.chat.executorLeases.releaseParticipantExecutorLease(conversation, executionLease);
       // Written on its own after it answered a request (a background command
@@ -302,15 +297,5 @@ export class SelfResumedTurns {
       this.chat.appMcpGrants.appMcpConnections.set(key, updated);
       this.chat.appMcpGrants.lastAppMcpGrants.set(key, grant);
     }
-  }
-
-  /** The cards a step cut short by Send now was waiting on: not answered any
-   *  more, on the chat as it is saved now (they were saved on another copy). */
-  private async retireApprovalsCutBySendNow(conversation: Conversation, participant: ChatParticipant, runId: string): Promise<void> {
-    await this.chat.store.withChatMutation(conversation, async () => {
-      this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId,
-        `@${participant.handle} moved on to the message sent now before this was answered.`);
-      this.chat.store.queueSnapshot(conversation);
-    });
   }
 }

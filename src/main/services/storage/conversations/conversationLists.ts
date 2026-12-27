@@ -71,6 +71,9 @@ export class ConversationLists {
              and json_extract(m.payload_json, '$.role') = 'participant'
              and json_extract(m.payload_json, '$.metadata.pendingChoice.status') = 'pending'
              and coalesce(json_extract(m.payload_json, '$.metadata.serverCard.state'), '') <> 'answered'
+         ) or exists (
+           select 1 from json_each(coalesce(nullif(body_json, ''), payload_json), '$.metadata.pendingAppToolApprovals') as approval
+           where json_extract(approval.value, '$.status') = 'pending'
          ) as waitingChoice,
          json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.participants') as chatParticipantsJson,
          json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.mainSessionParticipantId') as mainSessionParticipantId
@@ -307,13 +310,14 @@ export class ConversationLists {
   }
 
   /** Chats holding an approved roster change that had not been applied yet
-   *  (ChatAppToolApproval.memberRemovalQueuedAt or memberAdditionQueuedAt);
+   *  (ChatAppToolApproval.memberRemovalQueuedAt, memberAdditionQueuedAt or newChatQueued);
    *  read once at startup. */
   async conversationIdsWithQueuedRosterChanges(): Promise<string[]> {
     await this.storage.schema.init();
     return this.queryConversationIds(
       `coalesce(nullif(body_json, ''), payload_json) like '%"memberRemovalQueuedAt":%'` +
-      ` or coalesce(nullif(body_json, ''), payload_json) like '%"memberAdditionQueuedAt":%'`
+      ` or coalesce(nullif(body_json, ''), payload_json) like '%"memberAdditionQueuedAt":%'` +
+      ` or coalesce(nullif(body_json, ''), payload_json) like '%"newChatQueued":%'`
     );
   }
 
@@ -384,6 +388,18 @@ export class ConversationLists {
     return rows.flatMap((row) => typeof row.id === "string" && row.id.trim() ? [row.id] : []);
   }
 
+  /** The chats holding a member request that has not ended
+   *  (RequestSettling.lookAtWaitingTasks): read at a start. */
+  async conversationIdsWithRunningRequests(): Promise<string[]> {
+    await this.storage.schema.init();
+    const rows = await this.storage.sqlite.queryJson<{ id: string }>(`
+      select distinct m.conversation_id as id from conversation_messages m
+        where m.payload_json like '%"participantRequest":%'
+          and json_valid(m.payload_json)
+          and json_extract(m.payload_json, '$.metadata.participantRequest.status') in ('running', 'pending_approval');`);
+    return rows.map((row) => row.id);
+  }
+
   async queryConversationIds(whereSql: string): Promise<string[]> {
     const rows = await this.storage.sqlite.queryJson<{ id: string }>(`select id from conversations where ${whereSql};`);
     return rows.flatMap((row) => typeof row.id === "string" && row.id.trim() ? [row.id] : []);
@@ -417,6 +433,7 @@ function lastMessageAtSql(conversationIdColumn: string): string {
            where m.conversation_id = ${conversationIdColumn}
              and json_valid(m.payload_json)
              and not ${isTrue("$.metadata.hiddenFromTimeline")}
+             and not ${isTrue("$.metadata.nothingNew")}
              and (json_extract(m.payload_json, '$.role') = 'user'
                or (json_extract(m.payload_json, '$.role') = 'participant'
                  and coalesce(json_extract(m.payload_json, '$.status'), '') <> 'pending'

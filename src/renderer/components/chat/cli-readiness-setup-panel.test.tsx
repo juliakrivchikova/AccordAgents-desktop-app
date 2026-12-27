@@ -17,7 +17,7 @@ function Panel(props: Parameters<typeof CliReadinessSetupPanel>[0]): JSX.Element
 const SETTINGS: AppSettings = {
   roundLimitDefault: 2,
 chatCustomAvatars: [],
-  betaUpdates: false,
+  betaUpdates: false, agentsAfterRestart: "ask",
   crashReports: true,
   crashReportsNotice: false,
   claudeSilentTurnReminderEveryMinute: true,
@@ -71,6 +71,17 @@ test("zero-ready onboarding lists a row per CLI in order, each with its next ste
   assert.deepEqual(rows.map((row) => row.props["data-provider-kind"]), ["gemini-cli", "claude-code", "codex-cli", "grok-cli"]);
   assert.deepEqual(rows.map((row) => Boolean(findButton(row, "Open Terminal"))), [true, true, true, true]);
   assert.equal(textOf(renderer.root).toLowerCase().includes("recommend"), false);
+  renderer.unmount();
+});
+
+test("someone with an API key and no CLI account gets to Settings, where the key is added", () => {
+  installWindowBridge();
+  let opened = 0;
+  const renderer = create(
+    <Panel agents={MISSING} settings={SETTINGS} checking={false} onRefresh={async () => MISSING} onOpenSettings={() => { opened += 1; }} />
+  );
+  act(() => { findButton(renderer.root, "Add provider in Settings").props.onClick(); });
+  assert.equal(opened, 1);
   renderer.unmount();
 });
 

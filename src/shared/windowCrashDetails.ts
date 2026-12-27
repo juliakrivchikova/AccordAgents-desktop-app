@@ -16,7 +16,7 @@ export const WINDOW_STATE_STOP_CHANNEL = "app:window-state-stop";
 export const WINDOW_SCREEN_SETTINGS_SECTIONS = [
   "general",
   "appearance",
-  "aws",
+  "machines",
   "environment",
   "scripts",
   "alerts",
@@ -41,7 +41,7 @@ export type WindowScreenTerminal = "terminal";
 /** What a chat shows beside its timeline: a thread, the members (sessions
  *  view), the Accord, a task, the documents, a file, an attachment, a
  *  reply's changed files or the project's files. */
-export const WINDOW_SCREEN_CHAT_PANELS = ["thread", "members", "member", "accord", "task", "documents", "file", "attachment", "changes", "project"] as const;
+export const WINDOW_SCREEN_CHAT_PANELS = ["thread", "members", "member", "accord", "task", "documents", "file", "attachment", "changes", "project", "browser"] as const;
 export type WindowScreenChatPanel = typeof WINDOW_SCREEN_CHAT_PANELS[number];
 export type WindowScreenPanel = WindowScreenTerminal | WindowScreenChatPanel;
 export const WINDOW_SCREEN_PANELS: readonly WindowScreenPanel[] = ["terminal", ...WINDOW_SCREEN_CHAT_PANELS];
@@ -51,7 +51,7 @@ const WINDOW_SCREEN_PANEL_SET: ReadonlySet<string> = new Set<string>(WINDOW_SCRE
 /** A window that never said which screen it shows. */
 export const WINDOW_SCREEN_UNKNOWN = "unknown";
 
-/** "chat", "chat+terminal+file", "settings/aws". */
+/** "chat", "chat+terminal+file", "settings/machines". */
 export function windowScreenName(view: WindowScreenView, panels: readonly WindowScreenPanel[]): string {
   return [view, ...panels].join("+");
 }

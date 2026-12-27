@@ -159,6 +159,7 @@ function withGrokDetail(model: ProviderModel, detail: GrokModelDetail | undefine
     ...(detail.name ? { label: detail.name } : {}),
     ...(detail.description ? { description: detail.description } : {}),
     ...(efforts ? { supportedReasoningEfforts: efforts } : {}),
+    ...(detail.efforts ? { reasoningEffortsFromCli: true as const } : {}),
     ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {})
   };
 }

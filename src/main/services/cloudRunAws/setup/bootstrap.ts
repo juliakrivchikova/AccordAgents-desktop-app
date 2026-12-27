@@ -7,7 +7,7 @@ import type { AwsDependencies } from "../dependencies";
 /** The AWS keys the User sets up with. */
 export class Bootstrap {
   constructor(
-    private readonly aws: Pick<AwsModules, "autoStop" | "ec2Access" | "installedPrograms" | "workerStatus">,
+    private readonly aws: Pick<AwsModules, "autoStop" | "ec2Access" | "installedPrograms" | "sshCleanup" | "workerStatus">,
     private readonly deps: Pick<AwsDependencies, "platform" | "settings">
   ) {}
 
@@ -73,5 +73,7 @@ export class Bootstrap {
       throw new Error(`These credentials cannot see the existing instance ${handle.instanceId} in ${handle.region}. The saved credentials were kept.`);
     }
     await this.deps.settings.saveAwsWorkerCredentials(credentials);
+    // A moved instance waiting for keys that may let it read its tags.
+    void this.aws.sshCleanup.cleanUp(true);
   }
 }

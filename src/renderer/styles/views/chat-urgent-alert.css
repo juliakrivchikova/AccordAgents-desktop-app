@@ -244,6 +244,22 @@ button.chat-card-row:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* Its end (how long it waits) stays whole; what stands before it is cut. */
+.chat-card-row-outcome {
+  display: flex;
+}
+
+.chat-card-row-outcome > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-card-row-outcome-end {
+  flex: none;
+  white-space: pre;
+}
+
 .chat-urgent-alert-folded.is-unresolved .chat-urgent-alert-folded-outcome {
   color: var(--ui-danger);
 }

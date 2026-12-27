@@ -1,5 +1,5 @@
 import { FailedChatSaves } from "./failedChatSaves";
-import { buildConversationSnapshot, cloneConversationBody, snapshotRowsBytes, type SnapshotMessageRow } from "../../chatSnapshotDelta";
+import { buildConversationSnapshot, cloneConversationBody, retainedSnapshotRow, snapshotRowsBytes, type SnapshotMessageRow } from "../../chatSnapshotDelta";
 import { chatChangeBaseline, diffChatChanges, type ChatChangeBaseline } from "../../chatChanges";
 import { chatChangesToOps, chatImportOps } from "../../chatServerOps";
 import type { HubOp } from "../../../../shared/hubOps";
@@ -13,6 +13,7 @@ import { mergeStoredChatMetadata } from "./mergeStoredMetadata";
 import { addConversationWarning, cloneJsonValue } from "./messages";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
+import { deferredPromise } from "../../cliAgents/runs/records";
 
 const CHAT_CHANGE_BASELINE_LIMIT = 256;
 
@@ -39,7 +40,8 @@ export class ChatStore {
   // Serialized message rows of the last snapshot emitted per conversation. The
   // next snapshot reuses the rows of unchanged messages instead of re-parsing
   // every one, tells the renderer which messages changed, and hands storage
-  // pre-hashed rows. Bounded to the most recently active chats.
+  // pre-hashed rows. The rows keep each message's hash and size, not its JSON
+  // (retainedSnapshotRow). Bounded to the most recently active chats.
   readonly snapshotRowStates = new Map<string, SnapshotMessageRow[]>();
   private readonly snapshotBytes = new Map<string, number>();
   private retainedSnapshotBytes = 0;
@@ -358,7 +360,7 @@ export class ChatStore {
     }
     this.chat.serverPlaceholders.withoutGoneServerPlaceholders(conversation);
     const grants = this.chat.requestGrants.pendingRequestPermissionGrants(conversation);
-    const { snapshot, rows } = this.buildAndEmitSnapshot(conversation);
+    const { snapshot, rows, retainedRows } = this.buildAndEmitSnapshot(conversation);
     const previous = this.saveQueues.get(conversation.id) ?? Promise.resolve();
     let expectedToken: string | undefined;
     const save = async (options?: SaveOptions): Promise<void> => {
@@ -385,8 +387,10 @@ export class ChatStore {
       });
     // Callers that must know whether the rows actually reached SQLite (the
     // machines transport acknowledges results only then) read this outcome.
+    // Retried only while this snapshot is still the chat's latest: its kept
+    // rows, the array rememberSnapshotRows stored, are still there.
     this.trackSaveOutcome(conversation.id, outcome, () => {
-      if (expectedToken !== undefined && this.snapshotRowStates.get(conversation.id) === rows) {
+      if (expectedToken !== undefined && this.snapshotRowStates.get(conversation.id) === retainedRows) {
         this.readRetries.set(conversation.id, () => save({ expectedToken }));
       }
     });
@@ -404,23 +408,29 @@ export class ChatStore {
     return buildConversationSnapshot(conversation, this.snapshotRowStates.get(conversation.id));
   }
 
-  private buildAndEmitSnapshot(conversation: Conversation): { snapshot: Conversation; rows: SnapshotMessageRow[] } {
+  private buildAndEmitSnapshot(
+    conversation: Conversation
+  ): { snapshot: Conversation; rows: SnapshotMessageRow[]; retainedRows: SnapshotMessageRow[] } {
     const built = this.buildSnapshot(conversation);
-    this.rememberSnapshotRows(conversation.id, built.rows);
+    const retainedRows = this.rememberSnapshotRows(conversation.id, built.rows);
     this.deps.onConversationSnapshot?.(built.snapshot, built.update);
-    return { snapshot: built.snapshot, rows: built.rows };
+    return { snapshot: built.snapshot, rows: built.rows, retainedRows };
   }
 
-  private rememberSnapshotRows(conversationId: string, rows: SnapshotMessageRow[]): void {
+  /** Keeps a snapshot's rows, without their JSON, for the next snapshot of
+   *  the chat, and returns the array kept. `rows` itself, with the JSON of the
+   *  messages that changed, goes to storage. */
+  private rememberSnapshotRows(conversationId: string, rows: SnapshotMessageRow[]): SnapshotMessageRow[] {
+    const retained = rows.map(retainedSnapshotRow);
     this.snapshotRowStates.delete(conversationId);
-    this.snapshotRowStates.set(conversationId, rows);
+    this.snapshotRowStates.set(conversationId, retained);
     // In addition to UTF-8 JSON, the cache owns parsed objects, UTF-16
     // strings, hashes and lookup rows. Use a conservative retained-size estimate.
-    const bytes = 3 * snapshotRowsBytes(rows) + 128 * rows.length;
+    const bytes = 3 * snapshotRowsBytes(retained) + 128 * retained.length;
     if (bytes > SNAPSHOT_STATE_BYTES_LIMIT) {
       this.forgetSnapshotRows(conversationId);
       this.lastSavedSnapshots.delete(conversationId);
-      return;
+      return retained;
     }
     this.retainedSnapshotBytes += bytes - (this.snapshotBytes.get(conversationId) ?? 0);
     this.snapshotBytes.set(conversationId, bytes);
@@ -443,6 +453,7 @@ export class ChatStore {
         this.lastSavedSnapshots.delete(staleId);
       }
     }
+    return retained;
   }
 
   forgetSnapshotRows(id: string): void {
@@ -475,10 +486,7 @@ export class ChatStore {
   ): Promise<T> {
     const conversationId = conversation.id;
     const previous = this.chatMutationQueues.get(conversationId) ?? Promise.resolve();
-    let resolveStep!: () => void;
-    const step = new Promise<void>((resolve) => {
-      resolveStep = resolve;
-    });
+    const { promise: step, resolve: resolveStep } = deferredPromise<void>();
     const chained = previous.catch(() => undefined).then(() => step);
     this.chatMutationQueues.set(conversationId, chained);
     await previous.catch(() => undefined);

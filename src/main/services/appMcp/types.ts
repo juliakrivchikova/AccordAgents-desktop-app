@@ -30,6 +30,12 @@ export interface AppMcpActor {
   runPermissions?: ChatAgentPermissions;
 }
 
+/** Who a request comes from. A grant's update changes the member's record; the token stays. */
+export interface McpCaller {
+  actor: AppMcpActor;
+  token: string;
+}
+
 export interface AppMcpConnection {
   url: string;
   token: string;

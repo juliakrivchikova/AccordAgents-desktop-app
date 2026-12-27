@@ -14,6 +14,7 @@ export const APP_ARTIFACT_RENAME_TOOL = "app_artifact_rename";
 export const APP_ARTIFACT_REVISE_TOOL = "app_artifact_revise";
 export const APP_ARTIFACT_SET_ACCESS_TOOL = "app_artifact_set_access";
 export const APP_ARTIFACT_SET_ARCHIVED_TOOL = "app_artifact_set_archived";
+export const APP_ARTIFACT_SET_RATIONALE_TOOL = "app_artifact_set_rationale";
 export const APP_ARTIFACT_SIGN_TOOL = "app_artifact_sign";
 export const APP_CHAT_ANSWER_APPROVAL_TOOL = "app_chat_answer_approval";
 export const APP_CHAT_ASK_USER_TOOL = "app_chat_ask_user";
@@ -65,6 +66,8 @@ export const APP_TASKS_COMMENT_TOOL = "app_tasks_comment";
 export const APP_TASKS_SUBSCRIBE_TOOL = "app_tasks_subscribe";
 /** A member's own plan of steps on its task or part (hub/taskPlans.ts). */
 export const APP_TASKS_PLAN_TOOL = "app_tasks_plan";
+/** A task blocked with the cards that say what it waits for (shared/taskCards.ts). */
+export const APP_TASKS_BLOCK_TOOL = "app_tasks_block";
 export const APP_MEMORY_SEARCH_TOOL = "app_memory_search";
 export const APP_MEMORY_READ_TOOL = "app_memory_read";
 export const APP_MEMORY_WRITE_TOOL = "app_memory_write";
@@ -73,6 +76,45 @@ export const APP_MEMORY_TAGS_TOOL = "app_memory_tags";
 /** Messages of the chats of a member's project (through the User's server,
  *  beside memory: HubMemory "chat-search"). */
 export const APP_CHAT_SEARCH_TOOL = "app_chat_search";
+
+/** Messages to members of other chats of the project, and new chats
+ *  (shared/crossChat.ts). */
+export const APP_CHAT_MESSAGE_MEMBER_TOOL = "app_chat_message_member";
+export const APP_CHAT_CREATE_TOOL = "app_chat_create";
+export const APP_CROSS_CHAT_TOOL_NAMES = [APP_CHAT_MESSAGE_MEMBER_TOOL, APP_CHAT_CREATE_TOOL] as const;
+
+/** The chat's browser on this computer (shared/browser.ts). */
+export const APP_BROWSER_SERVERS_TOOL = "app_browser_servers";
+export const APP_BROWSER_TABS_TOOL = "app_browser_tabs";
+export const APP_BROWSER_NAVIGATE_TOOL = "app_browser_navigate";
+export const APP_BROWSER_READ_TOOL = "app_browser_read";
+export const APP_BROWSER_COMPUTER_TOOL = "app_browser_computer";
+export const APP_BROWSER_FILL_TOOL = "app_browser_fill";
+export const APP_BROWSER_SCRIPT_TOOL = "app_browser_script";
+export const APP_BROWSER_LOGS_TOOL = "app_browser_logs";
+export const APP_BROWSER_RESIZE_TOOL = "app_browser_resize";
+export const APP_BROWSER_UPLOAD_TOOL = "app_browser_upload";
+export const APP_BROWSER_BATCH_TOOL = "app_browser_batch";
+
+export const APP_BROWSER_TOOL_NAMES = [
+  APP_BROWSER_SERVERS_TOOL,
+  APP_BROWSER_TABS_TOOL,
+  APP_BROWSER_NAVIGATE_TOOL,
+  APP_BROWSER_READ_TOOL,
+  APP_BROWSER_COMPUTER_TOOL,
+  APP_BROWSER_FILL_TOOL,
+  APP_BROWSER_SCRIPT_TOOL,
+  APP_BROWSER_LOGS_TOOL,
+  APP_BROWSER_RESIZE_TOOL,
+  APP_BROWSER_UPLOAD_TOOL,
+  APP_BROWSER_BATCH_TOOL
+] as const;
+
+export type AppBrowserToolName = (typeof APP_BROWSER_TOOL_NAMES)[number];
+
+export function isAppBrowserTool(name: unknown): name is AppBrowserToolName {
+  return (APP_BROWSER_TOOL_NAMES as readonly unknown[]).includes(name);
+}
 
 /** Reaching the User outside the app when something urgent happens
  *  (shared/urgentAlerts.ts). */
@@ -96,7 +138,8 @@ export const APP_TASK_TOOL_NAMES = [
   APP_TASKS_BOARD_TOOL,
   APP_TASKS_COMMENT_TOOL,
   APP_TASKS_SUBSCRIBE_TOOL,
-  APP_TASKS_PLAN_TOOL
+  APP_TASKS_PLAN_TOOL,
+  APP_TASKS_BLOCK_TOOL
 ] as const;
 
 export const APP_SCRIPT_TOOL_NAMES = [
@@ -115,6 +158,7 @@ export const APP_ARTIFACT_TOOL_NAMES = [
   APP_ARTIFACT_SIGN_TOOL,
   APP_ARTIFACT_SET_ACCESS_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
+  APP_ARTIFACT_SET_RATIONALE_TOOL,
   APP_ARTIFACT_DRAFT_LIST_TOOL,
   APP_ARTIFACT_DRAFT_READ_TOOL,
   APP_ARTIFACT_DRAFT_SAVE_TOOL,

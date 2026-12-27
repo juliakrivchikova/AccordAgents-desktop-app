@@ -87,9 +87,9 @@ and `npm run build` produces it, so every packaging path — `npm run package`,
 `npm run make`, and the signed release through `signed:mac-arm64` — includes it
 by construction rather than by remembering.
 
-Windows has no `rsync`. From there the payload (and a project mirror, and the
-portable skills bundle) travels as one tar stream over `ssh`
-(`machineDirectoryUpload.ts`): into an empty folder it is unpacked directly,
+Windows has no `rsync`. From there the payload travels as one tar stream over
+`ssh` (`machineInstaller/sshTransport.ts`); a project copy and the agent setup
+go through the User's server, never over SSH. Into an empty folder it is unpacked directly,
 otherwise into a private folder that the machine's own `rsync` applies with
 the same options, so deletions and protected paths follow the same rules.
 Windows keeps no POSIX modes: a file is executable when git records it so or
@@ -255,7 +255,7 @@ Automatic updates hand a new key over in the same idle-gated update that
 replaces the runtime, so a member's turn is never cut off for it. Pasting a new
 setup result re-checks machines right away.
 
-Settings → AWS shows automatic stop as one switch. Turning it on without a stop
+Settings → Machines → AWS instance shows automatic stop as one switch. Turning it on without a stop
 key opens a dialog with the setup command for the instance's region, ready to
 copy, and the box for its result; the switch reads on once that result is
 applied (`cloud-runs:aws-auto-stop` saves the key, sets

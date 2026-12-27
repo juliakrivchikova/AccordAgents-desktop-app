@@ -1,4 +1,4 @@
-import { errorText } from "../components/review/review-conversation-data";
+import { errorText } from "./conversation-helpers";
 import type { AppState } from "./app-state";
 
 export function createRepoActions(state: AppState) {

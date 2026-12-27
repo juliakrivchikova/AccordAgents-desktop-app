@@ -156,7 +156,7 @@ button.task-member-handle:hover {
   gap: 6px;
   width: 100%;
   min-width: 0;
-  height: 26px;
+  height: 28px;
   padding: 0 10px 0 4px;
   border: 0;
   border-radius: var(--ui-radius-8);
@@ -185,7 +185,7 @@ button.chat-task-member:hover .chat-agent-dot {
 
 .chat-task-member-handle {
   flex: none;
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   font-weight: 500;
 }
 
@@ -204,12 +204,6 @@ button.chat-task-member:hover .chat-agent-dot {
 button.chat-task-member:hover .chat-task-member-open,
 button.chat-task-member:focus-visible .chat-task-member-open {
   opacity: 1;
-}
-
-/* The Tasks heading folds like the panel's other sections. */
-.chat-tasks-head > .chat-tasks-fold {
-  flex: 0 1 auto;
-  width: auto;
 }
 
 .chat-tasks-board {

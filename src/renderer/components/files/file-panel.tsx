@@ -1,20 +1,19 @@
-import type { CSSProperties, ReactNode } from "react";
-import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
+import type { CSSProperties, KeyboardEventHandler, ReactNode } from "react";
+import { XIcon } from "@phosphor-icons/react";
 
 import { fileBasename } from "../../../shared/filePreview";
 import type { LocalFileOpenAction } from "../../../shared/types";
-import type { PanelAttachmentTarget, PanelFileTarget } from "../artifacts/use-artifacts";
+import type { PanelFileTarget } from "../artifacts/use-artifacts";
 import { useArtifactsPanelResize } from "../artifacts/use-artifacts-panel-resize";
-import { CopyButton, IconButton, type SharedSidePanelResize } from "../primitives";
+import { CopyButton, IconButton, PanelBackButton, type SharedSidePanelResize } from "../primitives";
 import { FileOpenMenu } from "./file-open-menu";
 import { FilePanelBody } from "./file-panel-body";
 import { FilePanelToolbar, type FileChangeStep } from "./file-panel-toolbar";
-import { ImageViewer } from "./image-viewer";
 import { useFileDocument, type FileDocument } from "./use-file-document";
 import { useFilePanelMode } from "./use-file-panel-mode";
 
+/** The way back to what the side panel showed before (useChatPanelBack). */
 export interface PanelBackAction {
-  label: string;
   onClick: () => void;
 }
 
@@ -29,9 +28,13 @@ export function PanelFrame(props: {
   closeLabel?: string;
   status?: string;
   actions?: JSX.Element;
+  /** In place of the title (the browser's tabs). */
+  header?: ReactNode;
   back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
   onClose: () => void;
+  /** Keys pressed anywhere in the panel, its title row included. */
+  onKeyDown?: KeyboardEventHandler;
   children: JSX.Element;
 }): JSX.Element {
   const ownResize = useArtifactsPanelResize();
@@ -48,6 +51,7 @@ export function PanelFrame(props: {
       data-resizing={resizing ? "true" : undefined}
       data-testid="file-panel"
       style={{ width: `${panelWidth}px` } as CSSProperties}
+      onKeyDown={props.onKeyDown}
     >
       <div
         className="artifacts-panel-resizer"
@@ -64,14 +68,14 @@ export function PanelFrame(props: {
         onDoubleClick={resetWidth}
       />
       <div data-titlebar className="artifacts-panel-header file-panel-header">
-        {props.back && (
-          <IconButton label={props.back.label} tooltip={props.back.label} icon={ArrowLeftIcon} onClick={props.back.onClick} />
+        <PanelBackButton onBack={props.back?.onClick} />
+        {props.header ?? (
+          <div className="artifacts-panel-title-block file-panel-title-block">
+            <h3 className="artifacts-panel-title" title={props.subtitle ?? props.title}>
+              <span>{props.title}</span>
+            </h3>
+          </div>
         )}
-        <div className="artifacts-panel-title-block file-panel-title-block">
-          <h3 className="artifacts-panel-title" title={props.subtitle ?? props.title}>
-            <span>{props.title}</span>
-          </h3>
-        </div>
         {props.status && <span className="file-panel-status">{props.status}</span>}
         {props.actions}
         <IconButton label={props.closeLabel ?? "Close file"} icon={XIcon} onClick={props.onClose} />
@@ -198,36 +202,6 @@ export function FilePanel(props: {
           original={view.original}
         />
       </div>
-    </PanelFrame>
-  );
-}
-
-/** An image attached to a message, in the side panel. */
-export function AttachmentPanel(props: {
-  target: PanelAttachmentTarget;
-  onOpenOutside?: (action: LocalFileOpenAction) => void;
-  onClose: () => void;
-  back?: PanelBackAction;
-  sharedResize?: SharedSidePanelResize;
-}): JSX.Element {
-  return (
-    <PanelFrame
-      title={props.target.filename}
-      subtitle={props.target.description}
-      back={props.back}
-      sharedResize={props.sharedResize}
-      onClose={props.onClose}
-      actions={props.onOpenOutside ? (
-        <FileOpenMenu
-          label={`Open ${props.target.filename} in…`}
-          testId="attachment-panel-open-in"
-          onSelect={(action) => {
-            if (action !== "panel") props.onOpenOutside?.(action);
-          }}
-        />
-      ) : undefined}
-    >
-      <ImageViewer src={props.target.dataUrl} alt={props.target.filename} />
     </PanelFrame>
   );
 }

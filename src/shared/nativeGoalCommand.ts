@@ -1,3 +1,7 @@
+import { chatMessageAddressees } from "./mainSession";
+import { splitPickedElements } from "./pickedElements";
+import type { ChatMessage, ChatMessageMetadata } from "./types";
+
 export type NativeGoalCommandParseResult =
   | { kind: "none" }
   | { kind: "valid"; contentWithoutCommand: string }
@@ -6,7 +10,9 @@ export type NativeGoalCommandParseResult =
 const GOAL_COMMAND = "/goal";
 const TARGET_MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/g;
 
-export function parseNativeGoalCommand(content: string): NativeGoalCommandParseResult {
+/** The command is looked for in her own words; the page elements she picked stay after them. */
+export function parseNativeGoalCommand(message: string): NativeGoalCommandParseResult {
+  const content = splitPickedElements(message).text;
   const tokens = nativeGoalTokenOffsets(content);
   if (tokens.length === 0) {
     return { kind: "none" };
@@ -29,13 +35,30 @@ export function parseNativeGoalCommand(content: string): NativeGoalCommandParseR
   if (!contentWithoutCommand.replace(TARGET_MENTION_RE, "").trim()) {
     return { kind: "invalid", error: "Add a goal after /goal or before a trailing /goal." };
   }
-  return { kind: "valid", contentWithoutCommand };
+  return { kind: "valid", contentWithoutCommand: `${contentWithoutCommand}${message.slice(content.length)}` };
+}
+
+/** The goal a message of the User's asks for, by its text and the members it goes to, or why it cannot go so; neither
+ *  for an ordinary message. */
+export function nativeGoalOf(content: string, targetHandles: readonly string[]): { nativeCommand?: ChatMessageMetadata["nativeCommand"]; refusal?: string } {
+  const goal = parseNativeGoalCommand(content);
+  if (goal.kind === "none") return {};
+  if (goal.kind === "invalid") return { refusal: goal.error };
+  if (targetHandles.length !== 1) return { refusal: "/goal requires exactly one resolved chat member." };
+  return { nativeCommand: { name: "goal", objective: nativeGoalObjective(goal.contentWithoutCommand, targetHandles[0]!) } };
+}
+
+/** The same for the text she saves in a queued message: it goes to the members it was sent to. */
+export function nativeGoalOfEdit(content: string, message: Pick<ChatMessage, "metadata">, participants: ReadonlyArray<{ id: string; handle: string }>): ReturnType<typeof nativeGoalOf> {
+  const asked = chatMessageAddressees(message);
+  return nativeGoalOf(content, participants.filter((participant) => asked.includes(participant.id)).map((participant) => participant.handle));
 }
 
 export function nativeGoalObjective(contentWithoutCommand: string, targetHandle: string): string {
   const escapedHandle = targetHandle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const targetMention = new RegExp(`(^|\\s)@${escapedHandle}(?=\\s|$)`, "i");
-  return contentWithoutCommand
+  // A goal is her words: what a page says goes with the message only.
+  return splitPickedElements(contentWithoutCommand).text
     .replace(targetMention, "$1")
     .replace(/[ \t]+(?=\n|$)/g, "")
     .replace(/[ \t]{2,}/g, " ")

@@ -1,5 +1,6 @@
 import { registerAppIpc } from "./appIpc";
 import { registerTerminalIpc } from "./terminalIpc";
+import { registerBrowserIpc } from "./browserIpc";
 import { registerSettingsIpc } from "./settingsIpc";
 import { registerFilesIpc } from "./filesIpc";
 import { registerProjectTreeIpc } from "./projectTreeIpc";
@@ -9,23 +10,25 @@ import { registerAgentsIpc } from "./agentsIpc";
 import { registerGitIpc } from "./gitIpc";
 import { registerSkillsIpc } from "./skillsIpc";
 import { registerConversationsIpc } from "./conversationsIpc";
-import { registerReviewsIpc } from "./reviewsIpc";
 import { registerChatIpc } from "./chatIpc";
 import { registerScriptsIpc } from "./scriptsIpc";
 import { registerChatCardsIpc } from "./chatCardsIpc";
 import { registerMachinesIpc } from "./machinesIpc";
+import { registerMachineFilesIpc } from "./machineFilesIpc";
 import { registerHubIpc } from "./hubIpc";
 import { registerSpeechIpc } from "./speechIpc";
 import { registerArtifactsIpc } from "./artifactsIpc";
 import { registerCliImportIpc } from "./cliImportIpc";
 import { registerPlanUsageIpc } from "./planUsageIpc";
 import { registerTasksIpc } from "./tasksIpc";
+import { registerComposerDraftsIpc } from "./composerDraftsIpc";
 import type { DesktopApp } from "../desktopApp";
 
 /** Answers everything the window asks of the main process. */
 export function registerIpc(desktopApp: DesktopApp): void {
   registerAppIpc(desktopApp);
   registerTerminalIpc(desktopApp);
+  registerBrowserIpc(desktopApp);
   registerSettingsIpc(desktopApp);
   registerFilesIpc(desktopApp);
   registerProjectTreeIpc(desktopApp);
@@ -35,15 +38,16 @@ export function registerIpc(desktopApp: DesktopApp): void {
   registerGitIpc(desktopApp);
   registerSkillsIpc(desktopApp);
   registerConversationsIpc(desktopApp);
-  registerReviewsIpc(desktopApp);
   registerChatIpc(desktopApp);
   registerScriptsIpc(desktopApp);
   registerChatCardsIpc(desktopApp);
   registerMachinesIpc(desktopApp);
+  registerMachineFilesIpc(desktopApp);
   registerHubIpc(desktopApp);
   registerSpeechIpc(desktopApp);
   registerArtifactsIpc(desktopApp);
   registerCliImportIpc(desktopApp);
   registerPlanUsageIpc(desktopApp);
   registerTasksIpc(desktopApp);
+  registerComposerDraftsIpc(desktopApp);
 }

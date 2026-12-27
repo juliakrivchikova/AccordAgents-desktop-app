@@ -4,6 +4,146 @@ import {
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
 
+/** A member to add, as both roster tools take it. */
+const CHAT_PARTICIPANT_INPUT_SCHEMA = {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "handle": {
+      "type": "string"
+    },
+    "roleConfigId": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "codex-cli",
+        "claude-code",
+        "gemini-cli",
+        "grok-cli"
+      ]
+    },
+    "model": {
+      "type": "string"
+    },
+    "reasoningEffort": {
+      "type": "string",
+      "enum": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    "avatarId": {
+      "type": "string"
+    },
+    "agentMode": {
+      "type": "string",
+      "enum": [
+        "default",
+        "plan",
+        "auto"
+      ]
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repoRead": {
+          "type": "boolean"
+        },
+        "workspaceWrite": {
+          "type": "boolean"
+        },
+        "webAccess": {
+          "type": "boolean"
+        },
+        "requestParticipants": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "allow",
+            "deny"
+          ]
+        },
+        "requestCompaction": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "allow",
+            "deny"
+          ]
+        },
+        "manageRolesParticipants": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "allow",
+            "deny"
+          ],
+          "description": "Member-specific role/member management behavior. Omit to inherit the selected role default."
+        },
+        "shell": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "pattern": {
+                    "type": "string"
+                  },
+                  "match": {
+                    "type": "string",
+                    "enum": [
+                      "exact",
+                      "prefix"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "pattern",
+                  "match"
+                ]
+              }
+            }
+          }
+        },
+        "providerNative": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  },
+  "required": [
+    "handle",
+    "roleConfigId",
+    "kind"
+  ]
+};
+
 /** Roles and members. */
 export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
   {
@@ -213,144 +353,7 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
                   "type": "string",
                   "description": "For remove_participant_from_chat: the current chat member's @handle. Give this or participantId."
                 },
-                "participant": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "handle": {
-                      "type": "string"
-                    },
-                    "roleConfigId": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "codex-cli",
-                        "claude-code",
-                        "gemini-cli",
-                        "grok-cli"
-                      ]
-                    },
-                    "model": {
-                      "type": "string"
-                    },
-                    "reasoningEffort": {
-                      "type": "string",
-                      "enum": [
-                        "none",
-                        "minimal",
-                        "low",
-                        "medium",
-                        "high",
-                        "xhigh",
-                        "max",
-                        "ultra"
-                      ]
-                    },
-                    "avatarId": {
-                      "type": "string"
-                    },
-                    "agentMode": {
-                      "type": "string",
-                      "enum": [
-                        "default",
-                        "plan",
-                        "auto"
-                      ]
-                    },
-                    "permissions": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "repoRead": {
-                          "type": "boolean"
-                        },
-                        "workspaceWrite": {
-                          "type": "boolean"
-                        },
-                        "webAccess": {
-                          "type": "boolean"
-                        },
-                        "requestParticipants": {
-                          "type": "string",
-                          "enum": [
-                            "ask",
-                            "allow",
-                            "deny"
-                          ]
-                        },
-                        "requestCompaction": {
-                          "type": "string",
-                          "enum": [
-                            "ask",
-                            "allow",
-                            "deny"
-                          ]
-                        },
-                        "manageRolesParticipants": {
-                          "type": "string",
-                          "enum": [
-                            "ask",
-                            "allow",
-                            "deny"
-                          ],
-                          "description": "Member-specific role/member management behavior. Omit to inherit the selected role default."
-                        },
-                        "shell": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "properties": {
-                            "enabled": {
-                              "type": "boolean"
-                            },
-                            "rules": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "additionalProperties": false,
-                                "properties": {
-                                  "action": {
-                                    "type": "string",
-                                    "enum": [
-                                      "allow",
-                                      "ask",
-                                      "deny"
-                                    ]
-                                  },
-                                  "pattern": {
-                                    "type": "string"
-                                  },
-                                  "match": {
-                                    "type": "string",
-                                    "enum": [
-                                      "exact",
-                                      "prefix"
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "action",
-                                  "pattern",
-                                  "match"
-                                ]
-                              }
-                            }
-                          }
-                        },
-                        "providerNative": {
-                          "type": "object",
-                          "additionalProperties": true
-                        }
-                      }
-                    }
-                  },
-                  "required": [
-                    "handle",
-                    "roleConfigId",
-                    "kind"
-                  ]
-                }
+                "participant": CHAT_PARTICIPANT_INPUT_SCHEMA
               },
               "required": [
                 "type"
@@ -471,144 +474,7 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
                     "add"
                   ]
                 },
-                "participant": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "handle": {
-                      "type": "string"
-                    },
-                    "roleConfigId": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "codex-cli",
-                        "claude-code",
-                        "gemini-cli",
-                        "grok-cli"
-                      ]
-                    },
-                    "model": {
-                      "type": "string"
-                    },
-                    "reasoningEffort": {
-                      "type": "string",
-                      "enum": [
-                        "none",
-                        "minimal",
-                        "low",
-                        "medium",
-                        "high",
-                        "xhigh",
-                        "max",
-                        "ultra"
-                      ]
-                    },
-                    "avatarId": {
-                      "type": "string"
-                    },
-                    "agentMode": {
-                      "type": "string",
-                      "enum": [
-                        "default",
-                        "plan",
-                        "auto"
-                      ]
-                    },
-                    "permissions": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "repoRead": {
-                          "type": "boolean"
-                        },
-                        "workspaceWrite": {
-                          "type": "boolean"
-                        },
-                        "webAccess": {
-                          "type": "boolean"
-                        },
-                        "requestParticipants": {
-                          "type": "string",
-                          "enum": [
-                            "ask",
-                            "allow",
-                            "deny"
-                          ]
-                        },
-                        "requestCompaction": {
-                          "type": "string",
-                          "enum": [
-                            "ask",
-                            "allow",
-                            "deny"
-                          ]
-                        },
-                        "manageRolesParticipants": {
-                          "type": "string",
-                          "enum": [
-                            "ask",
-                            "allow",
-                            "deny"
-                          ],
-                          "description": "Member-specific role/member management behavior. Omit to inherit the selected role default."
-                        },
-                        "shell": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "properties": {
-                            "enabled": {
-                              "type": "boolean"
-                            },
-                            "rules": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "additionalProperties": false,
-                                "properties": {
-                                  "action": {
-                                    "type": "string",
-                                    "enum": [
-                                      "allow",
-                                      "ask",
-                                      "deny"
-                                    ]
-                                  },
-                                  "pattern": {
-                                    "type": "string"
-                                  },
-                                  "match": {
-                                    "type": "string",
-                                    "enum": [
-                                      "exact",
-                                      "prefix"
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "action",
-                                  "pattern",
-                                  "match"
-                                ]
-                              }
-                            }
-                          }
-                        },
-                        "providerNative": {
-                          "type": "object",
-                          "additionalProperties": true
-                        }
-                      }
-                    }
-                  },
-                  "required": [
-                    "handle",
-                    "roleConfigId",
-                    "kind"
-                  ]
-                }
+                "participant": CHAT_PARTICIPANT_INPUT_SCHEMA
               },
               "required": [
                 "type",

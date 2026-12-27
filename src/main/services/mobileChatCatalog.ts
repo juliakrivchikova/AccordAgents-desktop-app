@@ -3,20 +3,22 @@ import { chatViewFor, mainSessionParticipantId } from "../../shared/mainSession"
 import { chatMessageHiddenFromTimeline } from "../../shared/chatParticipantRequestThreads";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
-import { taskNoticeOfMessage, taskNoticeUserText } from "../../shared/tasks";
-import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
-import type { MobileControlCard } from "../../shared/mobileControlCards";
-import { chatActivityIso, chatLastMessageAt } from "../../shared/chatLastMessage";
+import { serverNoticeUserText } from "../../shared/serverNotices";
+import { MOBILE_CHAT_LIST_LIMIT, mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
+import { waitingApprovalOfCard, type MobileControlCard } from "../../shared/mobileControlCards";
+import { chatActivityIso, chatLastMessageAt, chatNewsAtOf } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
+import { memberAsItRunsNow } from "../../shared/forkToNewChat";
+import { memberRuntimeLine } from "../../shared/memberEffectiveRuntime";
+import type { NewChatProviderOffer } from "../../shared/newChat";
+import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import { phoneActivityEvents, timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelinePage } from "./mobileTimeline";
 
-export { mobileChatGroupLabel, mobileSnippet };
+export { MOBILE_CHAT_LIST_LIMIT, mobileChatGroupLabel, mobileSnippet };
 
 /** The phone's chat list and a chat's page, built from the server's copy of
  *  the chats, so the phone shows the same thing the desktop does. */
 
-/** Chats the phone lists, newest first. */
-export const MOBILE_CHAT_LIST_LIMIT = 100;
 /** The newest messages read per listed chat for its last line. */
 export const MOBILE_CHAT_LIST_SNIPPET_WINDOW = 10;
 /** Messages per page of a chat. */
@@ -33,6 +35,12 @@ export interface MobileChatListOptions {
   roleLabels: Map<string, string>;
   /** Machine names by machine id. */
   machineNames: Map<string, string>;
+  /** The CLIs the computer offers its New chat, which name each CLI's
+   *  models and efforts: what a member's line names its model and effort by. */
+  providers?: readonly NewChatProviderOffer[];
+  /** What each machine's CLIs start on with that machine's own config (its
+   *  last hello): a member there runs these defaults, not the computer's. */
+  machineStart?: Record<string, CliStartDefaultsByKind>;
   /** Every card still waiting for the User in a chat, as the server holds
    *  them (its cards, Д9). The phone drops a pending card that a listed set
    *  leaves out, so it is the whole set or nothing (undefined: the phone
@@ -86,8 +94,10 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
     // member's own words the desktop merely tidies away (a waiting status)
     // may stand in; a system trigger or a control message never does.
     const newest = conversation?.messages.slice().reverse().filter((message) => message.content.trim()) ?? [];
-    // A closed Accord's line is her own view of the chat, not its news.
-    const lastMessage = newest.find((message) => !chatMessageHiddenFromTimeline(conversation as Conversation, message) && !accordClosedLaunchId(message)) ??
+    // A closed Accord's line is her own view of the chat, not its news; a
+    // provider switch's line is the desktop's (mobileTimeline.ts).
+    const lastMessage = newest.find((message) => !chatMessageHiddenFromTimeline(conversation as Conversation, message) && !accordClosedLaunchId(message)
+      && !message.metadata?.providerSwitch) ??
       newest.find((message) => message.role === "participant" && message.metadata?.hiddenFromTimeline !== true);
     const members = mobileChatMembers(conversation);
     const pendingCards = options.pendingCardsFor?.(summary.id, conversation);
@@ -103,7 +113,7 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
       group: mobileChatGroupLabel(summary.repoPath),
       // A task's notice reads as its card does, without what the app tells
       // the member in it.
-      snippet: mobileSnippet(lastMessage && taskNoticeOfMessage(lastMessage) ? taskNoticeUserText(taskNoticeOfMessage(lastMessage)!) : lastMessage?.content),
+      snippet: mobileSnippet(lastMessage && (serverNoticeUserText(lastMessage) ?? lastMessage.content)),
       who: mobileWhoLabel(lastMessage),
       updatedAt: summary.updatedAt,
       // The time the list shows (the User, 2026-12-13): the last message,
@@ -112,6 +122,11 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
         lastMessageAt: summary.lastMessageAt ?? (conversation ? chatLastMessageAt(conversation.messages) : undefined),
         createdAt: summary.createdAt
       }),
+      // What turns it unread, where not every message does.
+      ...(mainId && conversation ? {
+        newsAt: chatNewsAtOf(conversation.metadata, conversation.messages, (message) => message) ?? summary.createdAt,
+        endedSilently: conversation.messages.filter((message) => message.metadata?.nothingNew).map((message) => message.id)
+      } : {}),
       running,
       participants: (summary.chatParticipants ?? [])
         .map((participant) => participant.handle.startsWith("@") ? participant.handle : `@${participant.handle}`)
@@ -142,6 +157,8 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
         ...(typeof participant.taskTitle === "string" && participant.taskTitle.trim() ? { taskTitle: participant.taskTitle } : {}),
 
         kind: participant.kind,
+        runtime: memberRuntimeLine(memberAsItRunsNow(participant, members.find((item) => item.id === mainId)), options.providers,
+          participant.homeMachineId ? options.machineStart?.[participant.homeMachineId]?.[participant.kind] : undefined),
         ...(participant.avatarId ? { avatarId: participant.avatarId } : {}),
         ...(mobileParticipantIsAssistant(participant) ? { isAssistant: true } : {}),
         // A member that lives on a machine travels with what that machine
@@ -169,12 +186,7 @@ function workHeldByCards(runState: Conversation | undefined, pendingCards: reado
   if (!runState) return false;
   return chatWorkWaitsForUser(runState, pendingCards
     .filter((card) => card.status === "pending")
-    .map((card) => ({
-      status: "pending" as const,
-      ...(card.requesterParticipantId ? { requesterParticipantId: card.requesterParticipantId } : {}),
-      ...(card.holdsTurn ? { holdsTurn: true } : {}),
-      createdAt: card.createdAt
-    })));
+    .map(waitingApprovalOfCard));
 }
 
 /** workHeldByCards, with the members waiting in their call read only when

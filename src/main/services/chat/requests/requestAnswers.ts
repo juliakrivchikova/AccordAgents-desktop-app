@@ -6,8 +6,12 @@ import {
   PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
 } from "../constants";
 import { chatParticipants } from "../members/identity";
+import { INTERRUPTED_REPLY_TEXT } from "../runs/interruptions";
+import { repliesOfRun } from "../compaction/compactionText";
 import { runIdBase, selfCompactionResumeRunId } from "../compaction/selfCompactionMarks";
 import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { continuesTurn, turnContinuationOf } from "./joinedTurns";
+import { goesOnWithTaskCards, startOfTaskCard, taskCardAnswerTo } from "./taskCardRequests";
 import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 
 /**
@@ -16,7 +20,8 @@ import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, r
  *
  * - The member's device marks each reply that answers a request
  *   (`requestAnswer`): interim while requests it made answering that one
- *   will resume it, final, ended without an answer, or a follow-up it wrote
+ *   will resume it, or cards that block its task wait for answers that will
+ *   (taskCardRequests), final, ended without an answer, or a follow-up it wrote
  *   on its own afterwards. A request it makes notes the request it serves.
  * - The device that wrote the request alone ends its item, by those marks
  *   (settleWaitingItems), and wakes the requester.
@@ -76,6 +81,8 @@ export interface RequestView {
   answers: ReadonlyMap<string, readonly ChatMessage[]>;
   /** The lines that woke a requester with a follow-up. */
   wakeLines: readonly ChatMessage[];
+  /** The lines that had members go on after a restart of the app (CutMembers). */
+  restartLines: readonly ChatMessage[];
   /** A message by its id. */
   message(id: string | undefined): ChatMessage | undefined;
 }
@@ -85,6 +92,7 @@ export function requestView(conversation: Conversation): RequestView {
   const requests: ChatMessage[] = [];
   const answers = new Map<string, ChatMessage[]>();
   const wakeLines: ChatMessage[] = [];
+  const restartLines: ChatMessage[] = [];
   // What the looks ask for by id: requests and the replies that answer them.
   const known = new Map<string, ChatMessage>();
   for (const message of messages) {
@@ -103,6 +111,7 @@ export function requestView(conversation: Conversation): RequestView {
       }
     }
     if (metadata.followUpWake && message.role === "system") wakeLines.push(message);
+    if (metadata.goesOnAfterRestart) restartLines.push(message);
   }
   // Any other message only if asked for (an item's reply without its mark).
   let all: Map<string, ChatMessage> | undefined;
@@ -110,6 +119,7 @@ export function requestView(conversation: Conversation): RequestView {
     requests,
     answers,
     wakeLines,
+    restartLines,
     message: (id) => {
       if (id === undefined) return undefined;
       const found = known.get(id);
@@ -125,13 +135,15 @@ export function requestView(conversation: Conversation): RequestView {
  *  None through a line that woke the member with a follow-up to a request it
  *  made (followUpWake): its own task was answered already, and what it does
  *  with the follow-up answers nothing (it does not climb to its requester,
- *  and on to every requester above it). */
-function requestBehind(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined): ChatMessage | undefined {
+ *  and on to every requester above it). An answer to a card that blocks a
+ *  task leads to what the card holds (startOfTaskCard). */
+function requestBehind(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): ChatMessage | undefined {
   let message = trigger;
   for (let hops = 0; message && hops < 8; hops += 1) {
     if (message.metadata?.participantRequest) return message;
     if (message.role !== "system" || message.metadata?.followUpWake) return undefined;
-    message = messageById(conversation, message.metadata?.sourceMessageId);
+    const card = taskCardAnswerTo(message, participantId);
+    message = card ? startOfTaskCard(conversation, card) : messageById(conversation, message.metadata?.sourceMessageId);
   }
   return undefined;
 }
@@ -139,11 +151,18 @@ function requestBehind(conversation: Pick<Conversation, "messages">, trigger: Ch
 /** The request a member's turn answers: the one asked of it, or the one it
  *  was answering when it made the request whose answers resume it. */
 export function servedRequestId(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
-  const request = requestBehind(conversation, trigger);
+  const request = requestBehind(conversation, trigger, participantId);
   const batch = request?.metadata?.participantRequest;
   if (!request || !batch) return undefined;
   if (batch.items.some((item) => item.targetParticipantId === participantId)) return request.id;
   return batch.requesterParticipantId === participantId ? batch.servesRequestId : undefined;
+}
+
+/** Whether a member's reply to a request ended the work it went on with
+ *  after a restart of the app (CutMembers), in however many turns. */
+function goneOnAfterRestart(conversation: Conversation, view: RequestView, requestMessageId: string, reply: ChatMessage): boolean {
+  return view.restartLines.some((line) => line.metadata?.goesOnAfterRestart?.participantId === reply.participantId && line.createdAt <= reply.createdAt &&
+    servedRequestId(conversation, line, reply.participantId!) === requestMessageId);
 }
 
 /** The request a turn that answers none adds to (the User, 2026-12-01: a
@@ -154,8 +173,11 @@ export function servedRequestId(conversation: Pick<Conversation, "messages">, tr
  *  (ScriptRecord.createdForRequestMessageId), or to the member's own reply
  *  to it, whose background work its CLI went on with. None through a line
  *  that woke a requester with a follow-up, a request asked of the member
- *  (servedRequestId reads those), another member's reply or task. */
-function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
+ *  (servedRequestId reads those), another member's reply or task. Of posts
+ *  that reached the member together (TurnQueue otherPosts), the first that
+ *  has such a request, the turn's own first; `reply`: the turn's, when the
+ *  chat may not have it yet. */
+function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string, reply?: ChatMessage): string | undefined {
   // Each round of asking and being resumed adds two lines to the walk.
   const seen = new Set<string>();
   let message = trigger;
@@ -163,7 +185,8 @@ function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: C
     seen.add(message.id);
     const metadata = message.metadata;
     if (message.role === "script") {
-      return metadata?.scriptFollowUpOf?.participantId === participantId ? metadata.scriptFollowUpOf.requestMessageId : undefined;
+      return [message, ...postsTakenAlong(conversation, message, participantId, reply)].map((post) => post.metadata?.scriptFollowUpOf)
+        .find((link) => link?.participantId === participantId)?.requestMessageId;
     }
     if (metadata?.participantRequest) {
       // A request it made: on to the start of the turn that made it.
@@ -177,6 +200,14 @@ function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: C
     message = messageById(conversation, metadata?.sourceMessageId);
   }
   return undefined;
+}
+
+/** The posts a member took in one turn with `post`, as that turn's reply names them. */
+function postsTakenAlong(conversation: Pick<Conversation, "messages">, post: ChatMessage, participantId: string, reply?: ChatMessage): ChatMessage[] {
+  const turn = [...(reply ? [reply] : []), ...conversation.messages].find((message) =>
+    message.role === "participant" && message.participantId === participantId && message.metadata?.sourceMessageId === post.id && message.metadata.combinedRequestMessageIds?.length);
+  const taken = new Set(turn?.metadata?.combinedRequestMessageIds);
+  return taken.size > 0 ? conversation.messages.filter((message) => taken.has(message.id)) : [];
 }
 
 /** How far back requestAddedTo looks: some thirty rounds of asking. */
@@ -227,7 +258,7 @@ function resumesItsRequester(batch: ChatParticipantRequestBatch): boolean {
  *  others of its turn that ended with it (they resume the member together,
  *  delegationTurnGroup); one of that turn still open is still waited on. */
 export function openOwnQuestions(conversation: Pick<Conversation, "messages">, participantId: string, servedId: string, trigger: ChatMessage | undefined): string[] {
-  const resumed = requestBehind(conversation, trigger);
+  const resumed = requestBehind(conversation, trigger, participantId);
   const resumedBatch = resumed?.metadata?.participantRequest?.requesterParticipantId === participantId ? resumed.metadata.participantRequest : undefined;
   const resumedTurn = resumedBatch?.delegation?.turnId;
   const resumedWith = (batch: ChatParticipantRequestBatch): boolean => batch.id === resumedBatch?.id ||
@@ -237,6 +268,12 @@ export function openOwnQuestions(conversation: Pick<Conversation, "messages">, p
     return Boolean(batch) && !resumedWith(batch!) &&
       batch!.requesterParticipantId === participantId && batch!.servesRequestId === servedId && resumesItsRequester(batch!);
   }).map((message) => message.id);
+}
+
+/** Whether the member's work on this request goes on with an answer to a
+ *  card that blocks its task (goesOnWithTaskCards). */
+function waitsOnTaskCards(conversation: Conversation, participantId: string, requestMessageId: string, since: string, ending?: ChatMessage): boolean {
+  return goesOnWithTaskCards(conversation, participantId, (card) => servedRequestId(conversation, startOfTaskCard(conversation, card), participantId) === requestMessageId, since, ending);
 }
 
 /** The mark a member's device writes on its reply as its turn ends. None for
@@ -255,7 +292,9 @@ export function requestAnswerFor(conversation: Conversation, participantId: stri
   // record without the field waits, as the timeline and the phone read it.
   if (messageById(conversation, requestMessageId)?.metadata?.participantRequest?.resumeRequester === false) return { requestMessageId, state: "final" };
   const waitingOn = openOwnQuestions(conversation, participantId, requestMessageId, trigger);
-  return waitingOn.length > 0 ? { requestMessageId, state: "interim", waitingOn } : { requestMessageId, state: "final" };
+  if (waitingOn.length > 0) return { requestMessageId, state: "interim", waitingOn };
+  return waitsOnTaskCards(conversation, participantId, requestMessageId, reply.createdAt, reply)
+    ? { requestMessageId, state: "interim", onTaskCards: true } : { requestMessageId, state: "final" };
 }
 
 /** What a request's item ends with when its member failed to go on after a
@@ -296,7 +335,7 @@ export function requestAnswerNotContinued(conversation: Conversation, reply: Cha
  *  to resume it (the turn that resumes is marked). `conversation` is the
  *  chat as saved now. */
 export function addedAnswerFor(conversation: Pick<Conversation, "messages">, participantId: string, trigger: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
-  const requestMessageId = requestAddedTo(conversation, trigger, participantId);
+  const requestMessageId = requestAddedTo(conversation, trigger, participantId, reply);
   const metadata = reply.metadata;
   if (!requestMessageId || reply.status !== "done" || metadata?.turnContinues || metadata?.terminalReason) return undefined;
   if (metadata?.selfCompaction && metadata.selfCompaction.state !== "ended") return undefined;
@@ -347,11 +386,63 @@ function answeredAfter(conversation: Pick<Conversation, "messages">, interim: Ch
 }
 
 /** Whether a request's item waits, its member's turn over, for requests the
- *  member made answering it. */
+ *  member made answering it, or for answers to cards that block its task. */
 export function itemWaitsOnOwnQuestions(conversation: Conversation, item: ChatParticipantRequestItem, view?: Pick<RequestView, "message">): boolean {
   if (item.status !== "running" || !item.replyMessageId) return false;
   const reply = view ? view.message(item.replyMessageId) : messageById(conversation, item.replyMessageId);
   return reply?.metadata?.requestAnswer?.state === "interim";
+}
+
+/** When a member's reply ended (it may have waited in its member's queue);
+ *  now for one that ended with its compaction, which may come days later. */
+function replyEndedAt(reply: ChatMessage): number {
+  if (reply.metadata?.selfCompaction) return Date.now();
+  const ended = Date.parse(reply.metadata?.turnStartedAt ?? reply.createdAt) + (reply.metadata?.workedMs ?? 0);
+  return Math.min(Date.now(), Number.isFinite(ended) ? ended : Date.now());
+}
+
+/**
+ * How a request whose member's interim reply (`waiting`) holds it ended with
+ * no reply marked for it. Its turn went on in the reply of a message the
+ * member took meanwhile (the User's, a request delivered now), which is
+ * marked for that message: read here, as a request still held by its runner
+ * does (answerThroughJoinedTurn, answerThroughSelfCompactions). Or the
+ * interim reply is itself another request's, which the turn that took this
+ * one went on in: that one waits, and this one is answered with the reply so
+ * far (settleJoinedTurnItem).
+ * Undefined while its turn goes on (in a reply still written, after its own
+ * compaction, or in the turn its other questions are to resume) and when no
+ * turn for it since `waiting` went on elsewhere.
+ */
+function unmarkedAnswer(conversation: Conversation, participantId: string, requestMessageId: string, waiting: ChatMessage): { reply: ChatMessage; parts: ChatMessage[]; answer: ChatRequestAnswer } | undefined {
+  if (waiting.metadata?.requestAnswer?.requestMessageId !== requestMessageId) return { reply: waiting, parts: [], answer: { requestMessageId, state: "final" } };
+  const triggerOf = (message: ChatMessage) => messageById(conversation, message.metadata?.sourceMessageId);
+  const part = conversation.messages.slice(conversation.messages.indexOf(waiting) + 1).filter((message) => message.participantId === participantId && continuesTurn(message) &&
+    !message.metadata?.requestAnswer && servedRequestId(conversation, triggerOf(message), participantId) === requestMessageId).at(-1);
+  if (!part || openOwnQuestions(conversation, participantId, requestMessageId, triggerOf(part)).length > 0 ||
+    waitsOnTaskCards(conversation, participantId, requestMessageId, part.createdAt)) return undefined;
+  const ended = (reason: ChatRequestAnswer["reason"]) => ({ reply, parts, answer: { requestMessageId, state: "ended" as const, reason } });
+  const parts: ChatMessage[] = [];
+  let reply = part;
+  for (;;) {
+    const { runId, selfCompaction: compaction, terminalReason, endedByQuit, staleRunRecovery, requestAnswer: own } = reply.metadata ?? {};
+    const joined = continuesTurn(reply);
+    if (!joined) {
+      if (own?.state === "ended") return ended(own.reason);
+      // A quit's or a crash's end is an interruption, no Stop and no failure.
+      if (endedByQuit || (reply.status === "error" && (staleRunRecovery || reply.content === INTERRUPTED_REPLY_TEXT))) return ended("interrupted");
+      if (terminalReason === "user-stopped") return ended("stopped");
+      if (reply.status === "error") return ended("failed");
+      // Its compaction's end says why nobody went on from it, if nobody did.
+      const why = compaction?.reason;
+      if (why === "stopped" || why === "failed" || why === "interrupted") return ended(why);
+      if (!compaction || compaction.state === "ended" || why) return { reply, parts, answer: { requestMessageId, state: "final" } };
+    }
+    const next = !runId ? undefined : joined ? turnContinuationOf(conversation, participantId, runId) : repliesOfRun(conversation, participantId, selfCompactionResumeRunId(runId)).at(-1);
+    if (!next || next === reply || parts.includes(next) || next.status === "pending" || next.metadata?.serverPlaceholder) return undefined;
+    parts.push(reply);
+    reply = next;
+  }
 }
 
 export interface FollowUp { requestMessageId: string; participantId: string; replyMessageId: string }
@@ -385,21 +476,34 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
   const now = new Date().toISOString();
   for (const requestMessage of view.requests) {
     const batch = requestMessage.metadata?.participantRequest;
-    const replies = answers.get(requestMessage.id);
-    if (!batch || !replies || !writtenHere(requestMessage)) continue;
+    const replies = answers.get(requestMessage.id) ?? [];
+    if (!batch || (replies.length === 0 && !isOpenParticipantRequestStatus(batch.status)) || !writtenHere(requestMessage)) continue;
     let ended = false;
     let touched = false;
     const items = batch.items.map((item): ChatParticipantRequestItem => {
       const own = replies.filter((reply) => reply.participantId === item.targetParticipantId);
-      if (own.length === 0) return item;
-      if (item.status === "answered" || item.status === "completed") {
+      if (own.length === 0 && !itemWaitsOnOwnQuestions(conversation, item, view)) return item;
+      // It failed or was stopped, and an answer to a card of its task (or
+      // Continue on the one its failure left), or the app's restart, started
+      // it again.
+      const cut = item.status === "failed" || item.status === "interrupted";
+      const afterRestart = (reply: ChatMessage): boolean => cut && goneOnAfterRestart(conversation, view, requestMessage.id, reply);
+      // Its requester waits for what the restart had it go on with
+      // (CutMembers.notesFor), so it is told of an end without an answer too.
+      const toldAfterRestart = (reply: ChatMessage): boolean => {
+        const { state, reason } = reply.metadata!.requestAnswer!;
+        return (state === "final" || (state === "ended" && reason !== "interrupted")) && afterRestart(reply);
+      };
+      const goneOn = cut && own.some((reply) => toldAfterRestart(reply) ||
+        (reply.metadata!.requestAnswer!.state === "final" && taskCardAnswerTo(view.message(reply.metadata!.sourceMessageId), item.targetParticipantId)));
+      if (item.status === "answered" || item.status === "completed" || goneOn) {
         // Its follow-ups, and an answer it gave after the one the item holds
         // (to a request answered inside its call, or resumed once more).
         const known = new Set([item.replyMessageId, ...(item.followUpReplyMessageIds ?? []), ...(item.earlierReplyMessageIds ?? [])]);
         const unseen = own.filter((reply) => !known.has(reply.id));
         if (unseen.length === 0) return item;
         const answeredAt = position(item.replyMessageId);
-        const fresh = unseen.filter((reply) => reply.metadata!.requestAnswer!.state === "follow-up" ||
+        const fresh = unseen.filter((reply) => reply.metadata!.requestAnswer!.state === "follow-up" || toldAfterRestart(reply) ||
           (reply.metadata!.requestAnswer!.state === "final" && answeredAt >= 0 && position(reply.id) > answeredAt));
         if (fresh.length === 0) return item;
         touched = true;
@@ -408,10 +512,12 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
       }
       if (!itemWaitsOnOwnQuestions(conversation, item, view)) return item;
       const answering = own.filter((reply) => reply.metadata!.requestAnswer!.state !== "follow-up");
-      const latest = answering.at(-1) ?? view.message(item.replyMessageId)!;
-      const answer = latest.metadata!.requestAnswer!;
-      const earlier = [...new Set([...(item.earlierReplyMessageIds ?? []), ...answering.filter((reply) => reply.id !== latest.id).map((reply) => reply.id)])];
-      const withReply = { ...item, replyMessageId: latest.id, ...(earlier.length > 0 ? { earlierReplyMessageIds: earlier } : {}), updatedAt: now };
+      const marked = answering.at(-1) ?? view.message(item.replyMessageId)!;
+      const joined = marked.metadata!.requestAnswer!.state === "interim" ? unmarkedAnswer(conversation, item.targetParticipantId, requestMessage.id, marked) : undefined;
+      const latest = joined?.reply ?? marked;
+      const answer = joined?.answer ?? marked.metadata!.requestAnswer!;
+      const earlier = [...new Set([...(item.earlierReplyMessageIds ?? []), ...[...answering, ...(joined?.parts ?? [])].filter((reply) => reply.id !== latest.id).map((reply) => reply.id)])];
+      const withReply = { ...item, replyMessageId: latest.id, ...(earlier.length > 0 ? { earlierReplyMessageIds: earlier } : {}), updatedAt: joined ? new Date(replyEndedAt(latest)).toISOString() : now };
       const end = (status: "answered" | "failed" | "interrupted", error?: string): ChatParticipantRequestItem => {
         ended = true;
         touched = true;
@@ -426,6 +532,9 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
       }
       if (conversation.metadata.archived === true) return end("interrupted", CHAT_ARCHIVED_INTERRUPTION);
       if (!members.has(item.targetParticipantId)) return end("failed", "Target member is no longer in this chat.");
+      // Its cards closed without an answer (the User moved the task): nothing
+      // starts it again, so what it wrote so far is its answer.
+      if (answer.onTaskCards && !waitsOnTaskCards(conversation, item.targetParticipantId, requestMessage.id, latest.createdAt)) return end("answered");
       const waits = (answer.waitingOn ?? []).map((id) => view.message(id)?.metadata?.participantRequest);
       const resumes = waits.filter((wait): wait is ChatParticipantRequestBatch => Boolean(wait)).map((wait) => wait.requesterResumeEnded);
       if (resumes.length > 0 && resumes.every(Boolean)) {
@@ -585,9 +694,11 @@ export function stopWaitingItem(conversation: Conversation, requestMessageId: st
   return true;
 }
 
-/** The items of this chat that wait on their members' own requests. */
+/** The items of this chat that wait on their members' own requests (not
+ *  those whose members wait for answers to a task's cards: nothing of theirs
+ *  runs, and a Stop leaves the cards). */
 export function waitingItems(conversation: Conversation, view: RequestView = requestView(conversation)): Array<{ requestMessageId: string; participantId: string }> {
   return view.requests.flatMap((message) => message.metadata!.participantRequest!.items
-    .filter((item) => itemWaitsOnOwnQuestions(conversation, item, view))
+    .filter((item) => itemWaitsOnOwnQuestions(conversation, item, view) && !view.message(item.replyMessageId)?.metadata?.requestAnswer?.onTaskCards)
     .map((item) => ({ requestMessageId: message.id, participantId: item.targetParticipantId })));
 }

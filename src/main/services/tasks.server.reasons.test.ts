@@ -11,17 +11,19 @@ import { CHAT_A, CHAT_B, PROJECT, chat, drew, main, notices, ok, refused, save, 
  * A task in Blocked says why (the User, 2026-12-03, on a card in Blocked
  * "with no hint why": "of course there must be a reason"). A member moving a
  * task, or its own part, to a blocked column gives a reason, which its card
- * shows until the next move; the User moving a card needs none. The same
- * real server, computer and cloud machine as tasks.server.test.ts.
+ * shows until the next move; the User moving a card needs none. So a program
+ * from before cards still does it (a machine not updated yet); one since
+ * then blocks with cards (tasks.server.cards.test.ts). The same real server,
+ * computer and cloud machine as tasks.server.test.ts.
  */
 
 const CHAT_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 test("a member moving its task to Blocked says why: refused without, shown until the next move, kept while it works, said again replaces it", async (t) => {
-  const { tool, desktopLink } = await setup(t);
+  const { tool, oldTool, desktopLink } = await setup(t);
   const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Deploy the hub", type: "Feature", column: "In progress", assignee: "self" }));
-  const update = (member: ChatParticipant, change: Record<string, unknown>) => tool(member === drew ? "machine" : "desktop", CHAT_A, member, APP_TASKS_UPDATE_TOOL, { taskId: task.id, ...change });
+  const update = (member: ChatParticipant, change: Record<string, unknown>) => oldTool(member === drew ? "machine" : "desktop", CHAT_A, member, APP_TASKS_UPDATE_TOOL, { taskId: task.id, ...change });
 
   const missing = refused(await update(taylor, { column: "Blocked" }), "invalid_request");
   assert.match(missing.message, /Say why it is blocked: give reason/);
@@ -57,8 +59,8 @@ test("a member moving its task to Blocked says why: refused without, shown until
   ok(await desktopLink.tasks({ action: "update", taskId: task.id, requestId: "u-2", column: "Blocked" }));
   assert.deepEqual([(await read(task.id)).labels.column, (await read(task.id)).columnNote], ["Blocked", undefined]);
   // Made in Blocked by a member: the same.
-  refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Blocked from the start", type: "Bug", column: "Blocked" }), "invalid_request");
-  const made = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Blocked from the start", type: "Bug", column: "Blocked", reason: "Needs a repro" }));
+  refused(await oldTool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Blocked from the start", type: "Bug", column: "Blocked" }), "invalid_request");
+  const made = ok<{ id: string }>(await oldTool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Blocked from the start", type: "Bug", column: "Blocked", reason: "Needs a repro" }));
   const madeRecord = await read(made.id);
   assert.deepEqual([madeRecord.columnNote, madeRecord.history[0]?.text], ["Needs a repro", "Created in Blocked: Needs a repro"]);
 });
@@ -102,7 +104,7 @@ test("a change sent before reasons and members hashes as it did then, so its ret
 
 test("a reason given on a task, or a part, the app holds in Blocked for an answer makes it the member's: it stays when its member works again", async (t) => {
   const context = await setup(t);
-  const { tool, desktopLink, machineLink } = context;
+  const { tool, oldTool, desktopLink, machineLink } = context;
   const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Waits, then blocked", type: "Bug", column: "In progress", assignee: "self" }));
   const since = "2026-12-03T09:00:00.000Z";
@@ -112,7 +114,7 @@ test("a reason given on a task, or a part, the app holds in Blocked for an answe
   assert.equal((await read(task.id)).columnNote, "Waits for answer");
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.deepEqual(await told(), [], "the app's wait wakes nobody");
-  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Needs the AWS key" }));
+  ok(await oldTool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Needs the AWS key" }));
   // Blocked for its own reason now: told as a move there.
   const blockedNotice = await until(told, (found) => found.length === 1);
   assert.deepEqual([blockedNotice[0].metadata?.taskNotice?.column, blockedNotice[0].metadata?.taskNotice?.by], ["Blocked", "@taylor"]);
@@ -139,7 +141,7 @@ test("a reason given on a task, or a part, the app holds in Blocked for an answe
 
 test("a task its assignee blocked with a reason, split by the main session: the reason goes with that assignee's part", async (t) => {
   const context = await setup(t);
-  const { tool, desktopLink } = context;
+  const { tool, oldTool, desktopLink } = context;
   const led = chat(CHAT_E, PROJECT, [{ ...main, roleConfigId: "main-session" }, taylor, drew], "Led chat");
   led.metadata.mainSessionParticipantId = main.id;
   await save(context.desktopChat, led);
@@ -148,7 +150,7 @@ test("a task its assignee blocked with a reason, split by the main session: the 
   const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
   const made = ok<TaskRecord>(await desktopLink.tasks({ action: "create", ...asMain, requestId: "d-1", title: "Blocked, then split", type: "Feature",
     notes: "Work.", column: "In progress", assignee: { participantId: taylor.id, handle: taylor.handle } }));
-  ok(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "Blocked", reason: "Needs the AWS key" }));
+  ok(await oldTool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "Blocked", reason: "Needs the AWS key" }));
   ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-2", taskId: made.id, addMember: { participantId: drew.id, handle: drew.handle } }));
   const split = await read(made.id);
   const part = split.members?.find((member) => member.handle === "taylor");

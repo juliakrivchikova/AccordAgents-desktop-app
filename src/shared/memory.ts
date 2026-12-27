@@ -11,6 +11,7 @@
  */
 
 import type { CliMemoryEntry } from "./cliMemory";
+import type { SearchKeyCopy } from "./serverMove";
 
 /** Every kind a stored note may have. `status` is no longer written (the
  *  User, 2026-12-03: where work stands lives on its task on the board):
@@ -188,6 +189,11 @@ export interface MemorySearchQuery {
   /** Archived notes instead (old task statuses among them): only when the
    *  User asks to look in the archive; by words, tags, kind or scope. */
   archived?: boolean;
+  /** Only notes last changed strictly before this moment (ISO 8601). */
+  before?: string;
+  /** That project's notes and the global ones (its folder name or path; ""
+   *  for no project), instead of the asking chat's places. */
+  project?: string;
 }
 
 export interface MemoryWriteRequest {
@@ -271,7 +277,7 @@ export type HubMemoryRequest =
   // Notes that fit a message, by meaning (only with the User's OpenAI key).
   | ({ action: "pick"; text: string; shown?: MemoryShownNote[]; ownCliMemory?: string[]; skills?: boolean } & MemoryMemberRef)
   // Messages of the chats of this chat's project.
-  | ({ action: "chat-search"; query: string; limit?: number } & MemoryMemberRef)
+  | ({ action: "chat-search"; query: string; limit?: number; before?: string; project?: string } & MemoryMemberRef)
   // Another chat of this chat's project, read as the chat's own
   // app_chat_read_messages reads it (the User, 2026-12-13: no ban on reading
   // the project's chats).
@@ -281,6 +287,10 @@ export type HubMemoryRequest =
   // The owner only: the OpenAI key for search by meaning (Settings → General).
   | { action: "semantic-settings" }
   | { action: "semantic-key"; key?: string; remove?: boolean }
+  /** The computer's copy of the key, and that copy put on a server it moves
+   *  to, where no key is set (shared/serverMove.ts). */
+  | { action: "semantic-key-copy" }
+  | { action: "semantic-key-carry"; copy: SearchKeyCopy }
   // The owner only (Settings → Memory).
   | ({ action: "list" } & MemoryOwnerListQuery)
   | { action: "owner-read"; noteId: string }
@@ -403,6 +413,10 @@ export interface MemorySearchValue {
   /** These are archived notes (`archived` asked of a server that has the
    *  archive search); absent from an older one, which searched live notes. */
   archived?: boolean;
+  /** The moment `before` bounded the notes by, as UTC ISO, and the project
+   *  path searched ("" for none); absent from an older server, which ignores them. */
+  before?: string;
+  project?: string;
 }
 
 /** A note a member was already given in its session (not given again
@@ -473,12 +487,19 @@ export interface ChatSearchValue {
   ranking: "meaning" | "any-word";
   /** Old messages are still being printed: some are found by words only. */
   catchingUp?: boolean;
+  /** As MemorySearchValue's, for messages. */
+  before?: string;
+  /** Said with `before` by a server that gives each message as it stood
+   *  then (services/messageAtMoment.ts); one that says only `before` gave
+   *  them as they are now, and an app gives nothing of its answer. */
+  beforeSettled?: true;
+  project?: string;
 }
 
 /** What a member asks of another chat of its project (app_chat_read_messages
  *  with `conversationId`): the same filters as for its own chat. */
 export interface ChatReadRequest {
-  /** The chat to read: one of this chat's project. */
+  /** The chat to read: any of the User's (the User, 2026-12-20). */
   chatId: string;
   messageId?: string;
   /** With `messageId`: how many messages before and after it to give too. */
@@ -489,6 +510,8 @@ export interface ChatReadRequest {
   afterSequence?: number;
   limit?: number;
   detail?: "text" | "turn" | "full";
+  /** Only messages created strictly before this moment (ISO 8601). */
+  before?: string;
 }
 
 /** At most this many messages around one, each side. */
@@ -502,7 +525,7 @@ export const CHAT_READ_BYTES_MAX = 300_000;
 export interface ChatReadValue {
   conversationId: string;
   chatTitle: string;
-  filters: Record<string, unknown>;
+  filters: Record<string, unknown> & { before?: string; beforeSettled?: true };
   messages: Record<string, unknown>[];
   page: {
     oldestSequence?: number;
@@ -700,7 +723,7 @@ export function isMemoryChangeAction(action: string): boolean {
 /** Sent as POST though they change no note: a message's whole text (too
  *  long for an address), and the OpenAI key (never in an address, which
  *  logs may keep). */
-export const MEMORY_POST_ONLY_ACTIONS = ["pick", "semantic-key"] as const;
+export const MEMORY_POST_ONLY_ACTIONS = ["pick", "semantic-key", "semantic-key-copy", "semantic-key-carry"] as const;
 
 /** A server older than this app does not know the action asked. */
 export function isUnknownMemoryAction(result: MemoryResult<unknown>): boolean {

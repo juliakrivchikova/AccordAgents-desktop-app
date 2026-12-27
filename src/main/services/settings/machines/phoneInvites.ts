@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
-import { isTrustedDeviceRecord, trustedDeviceIdMatchesKey, type TrustedDeviceRecord } from "../../../../shared/machineTrust";
+import { isTrustedDeviceRecord, type TrustedDeviceRecord } from "../../../../shared/machineTrust";
 import { HUB_PHONE_INVITE_MAX_LIFETIME_MS } from "../../../../shared/hubProtocol";
 import { keptPhoneInvites, type StoredHubPhoneInvite } from "./hubSetting";
 import { removeDeviceTrust } from "./storedMachines";
+import { trustedDeviceIdMatchesKey } from "./trustedDevices";
 import type { SettingsModules } from "../modules";
 
 /** Invites that let a phone in. */
@@ -32,7 +32,7 @@ export class PhoneInvites {
    */
   admitInvitedPhone(record: TrustedDeviceRecord & { inviteId: string }): Promise<boolean> {
     return this.settings.trustedDevices.serializeDeviceTrust(async () => {
-      if (!isTrustedDeviceRecord(record) || !trustedDeviceIdMatchesKey(record, bytes => createHash("sha256").update(bytes).digest("hex"))) {
+      if (!isTrustedDeviceRecord(record) || !trustedDeviceIdMatchesKey(record)) {
         throw new Error("The phone's identity does not match its signing key.");
       }
       const stored = await this.settings.settingsStore.readStored();

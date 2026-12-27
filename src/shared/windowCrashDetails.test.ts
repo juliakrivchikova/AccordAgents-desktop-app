@@ -20,7 +20,7 @@ import {
 test("only screen names the app makes are kept; free text never passes as a screen", () => {
   assert.equal(windowScreenName("chat", ["terminal", "file"]), "chat+terminal+file");
   assert.ok(isWindowScreenName("chat+terminal+file"));
-  assert.ok(isWindowScreenName("settings/aws"));
+  assert.ok(isWindowScreenName("settings/machines"));
   assert.ok(isWindowScreenName("new-chat"));
   assert.equal(isWindowScreenName("Promotion plan for AccordAgents"), false);
   assert.equal(isWindowScreenName("settings/my secret section"), false);
@@ -32,7 +32,7 @@ test("only screen names the app makes are kept; free text never passes as a scre
 test("a chat's side panel is part of the screen only while that chat is the view", () => {
   assert.equal(windowScreenFor("chat", true, "documents"), "chat+terminal+documents");
   assert.equal(windowScreenFor("chat", false, "thread"), "chat+thread");
-  assert.equal(windowScreenFor("settings/aws", false, "documents"), "settings/aws");
+  assert.equal(windowScreenFor("settings/machines", false, "documents"), "settings/machines");
   assert.equal(windowScreenFor("new-chat", true, "file"), "new-chat+terminal");
   for (const screen of [windowScreenFor("chat", true, "accord"), windowScreenFor("chat", false, "member")]) {
     assert.ok(isWindowScreenName(screen), screen);

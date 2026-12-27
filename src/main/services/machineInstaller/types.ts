@@ -1,8 +1,6 @@
 import type { MachineMaintenanceTarget } from "../machineMaintenanceCommand";
-import type { CloudCliKind, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress } from "../../../shared/types";
 import type { AwsMachinePowerConfig } from "../../../shared/machinePower";
 import type { MachineInstallRecord, MachineRuntimePayloadSource, MachineSshTarget } from "../../../shared/machineInstall";
-import type { RemoteMirrorSyncRunner } from "../remoteMirrorSync";
 
 export interface MachineSshExecRequest {
   target: MachineSshTarget;
@@ -33,19 +31,6 @@ export interface MachineInstallStore {
   listMachineInstalls(): Promise<MachineInstallRecord[]>;
 }
 
-/** The doctor already knows how to bring a Linux box to a state where the
- *  provider CLIs run and are signed in ON that box. Reused as-is so a machine
- *  and a worker cannot drift apart, and so provider credentials are never
- *  copied from this desktop: `setup` performs a native device-auth login. */
-export interface MachineDoctor {
-  diagnose(settings: CloudRunWorkerSettings, options?: { requiredProviderKinds?: CloudCliKind[]; signedInByKey?: CloudCliKind[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }): Promise<CloudRunWorkerDoctorReport>;
-  setup(
-    settings: CloudRunWorkerSettings,
-    onProgress?: (progress: CloudRunWorkerSetupProgress) => void,
-    options?: { requiredProviderKinds?: CloudCliKind[]; signedInByKey?: CloudCliKind[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }
-  ): Promise<CloudRunWorkerDoctorReport>;
-}
-
 export interface MachineRuntimePayloadLocation {
   dir: string;
   source: MachineRuntimePayloadSource;
@@ -64,7 +49,6 @@ export interface MachineBundle {
 
 export interface MachineInstallerOptions {
   store: MachineInstallStore;
-  doctor: MachineDoctor;
   /** Enrollment package for a machine, as Settings > Machines mints it. */
   getEnrollmentJson: (machineId: string) => Promise<string>;
   restoreEnrollment?: (machineId: string, requestedJson: string, installedJson: string, installedMachineId?: string) => Promise<string | void>;
@@ -82,7 +66,6 @@ export interface MachineInstallerOptions {
    *  resources while a checkout points at `dist/machine`. */
   payload: MachineRuntimePayloadLocation | (() => MachineRuntimePayloadLocation);
   machineName?: (machineId: string) => Promise<string | undefined>;
-  prepareProfile?: (record: MachineInstallRecord) => Promise<void>;
   /** Asked right before the drain, minutes after the preflight: a reason not
    *  to stop the runtime now (a member started work on the machine while the
    *  new release was being staged). The upgrade then ends with
@@ -103,7 +86,9 @@ export interface MachineInstallerOptions {
   /** Whether this desktop knows the machine's identity already (an update of
    *  a machine set up before then reads nothing). */
   identityKnown?: (machineId: string) => Promise<boolean>;
-  mirrorSync?: RemoteMirrorSyncRunner;
+  /** The machine's last hello says its program updates itself (its watchdog
+   *  is in place): the one-time move over SSH is done (2.9). */
+  updatesItself?: (machineId: string) => boolean;
   now?: () => Date;
   logger?: (event: string, payload: Record<string, unknown>) => void;
 }

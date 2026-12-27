@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { act } from "react-test-renderer";
-import type { Conversation } from "../../shared/types";
+import type { ChatMessage, Conversation, CreateChatConversationRequest } from "../../shared/types";
+import type { PendingChatImage } from "../components/chat/use-chat-composer-images";
 import { toast } from "sonner";
 import { takeComposerFocusRequest } from "./composer-focus-request";
+import { chatDraftKey, draftKey, storedDraft } from "./composer-draft-store";
 import { upsertConversationSummary } from "./conversation-summaries";
 import { conversation, harness } from "./chat-creation.test-helpers";
 
@@ -215,4 +217,61 @@ test("a fork refused after she went elsewhere says so by a notice, not in the ch
   assert.match(String(g.h.state().error), /cannot be forked to a new chat/);
   assert.deepEqual(g.notices(), []);
   await act(async () => { g.h.renderer.unmount(); });
+});
+
+test("the sidebar's Fork of a chat not on screen forks that chat's member: made, it opens; refused, a notice says so, not the open chat's error", async () => {
+  for (const outcome of ["made", "refused"] as const) {
+    const f = await forkHarness();
+    const asked: unknown[] = [];
+    const create = window.consensus.createChatConversation;
+    Object.assign(window.consensus, { createChatConversation: (request: CreateChatConversationRequest) => { asked.push(request.forkOf); return create(request); } });
+    let pending!: Promise<boolean>;
+    await act(async () => { pending = f.h.actions().forkChatToNewChat("other", "main-1", { openChat: (id) => f.h.appNavigation().openChat(id) }); });
+    await act(async () => {
+      if (outcome === "made") f.h.creation.resolve({ conversation: f.fork, warnings: [] });
+      else f.h.creation.reject(new Error("@main cannot be forked to a new chat: Grok sessions cannot be forked from the app yet."));
+      await pending.catch(() => undefined);
+    });
+    assert.equal(await pending, outcome === "made");
+    assert.deepEqual(asked, [{ conversationId: "other", participantId: "main-1" }]);
+    assert.equal(f.h.state().conversation?.id, outcome === "made" ? "fork" : "source", outcome);
+    assert.equal(f.h.state().error, undefined, outcome);
+    assert.deepEqual(f.notices(), outcome === "made" ? [] : [{ type: "error", title: "@main cannot be forked to a new chat: Grok sessions cannot be forked from the app yet.", action: undefined }]);
+    clearNotices();
+    await act(async () => { f.h.renderer.unmount(); });
+  }
+});
+
+test("Fork from here under her message forks at it and leaves it, unsent, in the new chat's composer as she wrote it", async () => {
+  const f = await forkHarness();
+  const asked: unknown[] = [];
+  const create = window.consensus.createChatConversation;
+  Object.assign(window.consensus, {
+    createChatConversation: (request: CreateChatConversationRequest) => { asked.push(request.forkOf); return create(request); },
+    readChatAttachment: async ({ conversationId, attachmentId }: { conversationId: string; attachmentId: string }) => {
+      if (conversationId !== "source" || attachmentId === "gone") throw new Error("not found");
+      return { attachment: {}, dataBase64: `${attachmentId}-bytes` };
+    }
+  });
+  const attachment = (id: string, mimeType: string) => ({ id, filename: `${id}.bin`, mimeType, sizeBytes: 3, storageKey: id, createdAt: "t" });
+  const skill = { skillId: "s-1", displayName: "Review", frontmatterName: "review", contentHash: "h", capabilityState: "ready", variants: [] };
+  const draft = { id: "u-2", role: "user", content: "Now refactor it.", createdAt: "t", status: "done", metadata: {
+    imageAttachments: [{ ...attachment("pic", "image/png"), width: 1, height: 1 }], fileAttachments: [attachment("doc", "text/plain"), attachment("gone", "text/plain")],
+    skillMentions: [skill], repoFileMentions: [{ path: "src/a.ts" }]
+  } } as unknown as ChatMessage;
+  let pending!: Promise<boolean>;
+  await act(async () => { pending = f.h.actions().forkChatToNewChat("source", "member", { messageId: "u-2", draft }); });
+  await act(async () => { f.h.creation.resolve({ conversation: f.fork, warnings: [] }); await pending; });
+  assert.deepEqual(asked, [{ conversationId: "source", participantId: "member", messageId: "u-2" }]);
+  const composer = chatDraftKey("fork");
+  assert.equal(storedDraft(draftKey("text", composer), ""), "Now refactor it.");
+  assert.deepEqual([storedDraft<{ skillId: string }[]>(draftKey("skills", composer), []).map((item) => item.skillId), storedDraft(draftKey("files", composer), [])], [["s-1"], [{ path: "src/a.ts" }]]);
+  await f.settle();
+  assert.deepEqual(storedDraft<PendingChatImage[]>(draftKey("images", composer), []).map(({ kind, filename, status, dataBase64, error }) => [kind, filename, status, dataBase64 ?? error]), [
+    ["image", "pic.bin", "ready", "pic-bytes"], ["file", "doc.bin", "ready", "doc-bytes"],
+    ["file", "gone.bin", "error", "Could not copy this file from the message you forked from."]
+  ], "its pictures and files, read from the chat forked from; one that could not be read says so");
+  assert.deepEqual(takeComposerFocusRequest("fork"), { caret: "Now refactor it.".length }, "the caret after it");
+  assert.equal(f.h.state().conversation?.id, "fork", "opened, the text waiting where she types");
+  await act(async () => { f.h.renderer.unmount(); });
 });

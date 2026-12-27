@@ -29,11 +29,14 @@ import { Compaction } from "./compaction/compaction";
 import { MemberCompaction } from "./compaction/memberCompaction";
 import { ConnectorSignIns } from "./approvals/connectorSignIns";
 import { ContextMeter } from "./compaction/contextMeter";
+import { CrossChat } from "./requests/crossChat";
+import { CutMembers } from "./runs/cutMembers";
 import { Delegation } from "./requests/delegation";
 import { ExecutorLeases } from "./sessions/executorLeases";
 import { InferredRequests } from "./requests/inferredRequests";
 import { MachineSupport } from "./host/machineSupport";
 import { MemberMoves } from "./members/memberMoves";
+import { ProviderSwitches } from "./members/providerSwitch";
 import { MemberRestart } from "./members/memberRestart";
 import { MemberStop } from "./members/memberStop";
 import { MainApprovals } from "./approvals/mainApprovals";
@@ -77,6 +80,8 @@ import { ServerTurns } from "./server/serverTurns";
 import { ToolPermissions } from "./approvals/toolPermissions";
 import { TurnPrompt } from "./turns/turnPrompt";
 import { TurnQueue } from "./turns/turnQueue";
+import { QueueEdits } from "./turns/queueEdits";
+import { WorkingMembers } from "./runs/workingMembers";
 
 /** The chat service's parts. Each names the ones it uses in its constructor. */
 export interface ChatModules {
@@ -100,6 +105,7 @@ export interface ChatModules {
   readonly memberRestart: MemberRestart;
   readonly memberStop: MemberStop;
   readonly memberMoves: MemberMoves;
+  readonly providerSwitches: ProviderSwitches;
   readonly rosterTools: RosterTools;
   readonly rosterChanges: RosterChanges;
   readonly queuedRosterChanges: QueuedRosterChanges;
@@ -117,6 +123,7 @@ export interface ChatModules {
   readonly requestSettling: RequestSettling;
   readonly requestChanges: RequestChanges;
   readonly delegation: Delegation;
+  readonly crossChat: CrossChat;
   readonly tasks: ChatTasks;
   readonly inferredRequests: InferredRequests;
   readonly accord: ChatAccord;
@@ -134,6 +141,7 @@ export interface ChatModules {
   readonly participantBatch: ParticipantBatch;
   readonly participantTurn: ParticipantTurn;
   readonly turnQueue: TurnQueue;
+  readonly queueEdits: QueueEdits;
   readonly pendingReplies: PendingReplies;
   readonly selfResumedTurns: SelfResumedTurns;
   readonly backgroundTasks: BackgroundTasks;
@@ -150,6 +158,8 @@ export interface ChatModules {
   readonly runOwners: RunOwners;
   readonly runCancel: RunCancel;
   readonly appQuit: AppQuit;
+  readonly workingMembers: WorkingMembers;
+  readonly cutMembers: CutMembers;
   readonly serverChat: ServerChat;
   readonly serverLink: ServerLink;
   readonly serverTurns: ServerTurns;
@@ -183,6 +193,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.memberRestart = new MemberRestart(modules, deps);
   modules.memberStop = new MemberStop(modules, deps);
   modules.memberMoves = new MemberMoves(modules, deps);
+  modules.providerSwitches = new ProviderSwitches(modules, deps);
   modules.rosterTools = new RosterTools(modules, deps);
   modules.rosterChanges = new RosterChanges(modules, deps);
   modules.queuedRosterChanges = new QueuedRosterChanges(modules, deps);
@@ -200,6 +211,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.requestSettling = new RequestSettling(modules, deps);
   modules.requestChanges = new RequestChanges(modules, deps);
   modules.delegation = new Delegation(modules, deps);
+  modules.crossChat = new CrossChat(modules, deps);
   modules.tasks = new ChatTasks(modules, deps);
   modules.inferredRequests = new InferredRequests(modules, deps);
   modules.accord = new ChatAccord(modules, deps);
@@ -217,9 +229,10 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.participantBatch = new ParticipantBatch(modules);
   modules.participantTurn = new ParticipantTurn(modules, deps);
   modules.turnQueue = new TurnQueue(modules);
+  modules.queueEdits = new QueueEdits(modules);
   modules.pendingReplies = new PendingReplies(modules, deps);
   modules.selfResumedTurns = new SelfResumedTurns(modules, deps);
-  modules.backgroundTasks = new BackgroundTasks(deps);
+  modules.backgroundTasks = new BackgroundTasks(modules, deps);
   modules.promptSuggestions = new PromptSuggestions(modules);
   modules.turnPrompt = new TurnPrompt(modules, deps);
   modules.promptContext = new PromptContext(modules, deps);
@@ -233,6 +246,8 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.runOwners = new RunOwners(modules, deps);
   modules.runCancel = new RunCancel(modules, deps);
   modules.appQuit = new AppQuit(modules, deps);
+  modules.workingMembers = new WorkingMembers(modules, deps);
+  modules.cutMembers = new CutMembers(modules, deps);
   modules.serverChat = new ServerChat(modules, deps);
   modules.serverLink = new ServerLink(modules);
   modules.serverTurns = new ServerTurns(modules, deps);
@@ -241,5 +256,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.remoteTurns = new RemoteTurns(modules, deps);
   modules.serverCards = new ServerCards(modules, deps);
   modules.serverCardMirrors = new ServerCardMirrors(modules, deps);
+  // A compaction a member's CLI reports is saved on its session at once.
+  deps.cliRunner.onMemberCompaction?.((conversationId, participantId) => void modules.turnPrompt.memberCompactionReported(conversationId, participantId));
   return modules;
 }

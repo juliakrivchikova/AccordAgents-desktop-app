@@ -171,6 +171,10 @@
   text-decoration: none;
 }
 
+.artifact-link.is-inert {
+  cursor: default;
+}
+
 .artifact-link-unknown {
   color: var(--app-muted);
 }

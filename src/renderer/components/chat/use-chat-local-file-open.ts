@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { FILE_EDITOR_LABELS } from "../../../shared/fileEditors";
-import { filePreviewKindForPath } from "../../../shared/filePreview";
+import { fileBasename, filePreviewKindForPath } from "../../../shared/filePreview";
 import type {
   LocalFileOpenAction,
   OpenLocalFileResult,
@@ -10,7 +10,8 @@ import type {
 } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import type { FileLinkRef } from "../content/local-file-link";
-import type { ChatAttachmentOpenItem } from "../files/file-panel-context";
+import type { ChatAttachmentOpenItem, ViewerPicture } from "../files/file-panel-context";
+import type { PictureViewerState } from "../files/use-picture-viewer";
 
 export function useChatLocalFileOpen(props: {
   conversationId: string;
@@ -26,15 +27,8 @@ export function useChatLocalFileOpen(props: {
     conversationId?: string;
     requestToken?: number;
   }) => void;
-  openImageAttachmentInPanel?: (target: {
-    attachmentId: string;
-    filename: string;
-    dataUrl: string;
-    description?: string;
-    returnThreadRootId?: string;
-    conversationId?: string;
-    requestToken?: number;
-  }) => void;
+  /** Shows a picture over the window: an attached one, or a file of this computer. */
+  pictures: Pick<PictureViewerState, "openAttachment" | "openFile">;
 }): {
   chooserFileRef: FileLinkRef | null;
   chooserOpen: boolean;
@@ -46,6 +40,8 @@ export function useChatLocalFileOpen(props: {
   };
   requestOpenAttachment: (item: ChatAttachmentOpenItem, explicitAction?: RepoFileOpenAction) => Promise<void>;
   openFileOutside: (ref: FileLinkRef, action: LocalFileOpenAction) => Promise<OpenLocalFileResult | undefined>;
+  /** The viewer's Open in… menu, which offers no side panel. */
+  openPictureIn: (picture: ViewerPicture, action: RepoFileOpenAction) => void;
   resetLocalFileChooser: () => void;
 } {
   const [chooserOpen, setChooserOpen] = useState(false);
@@ -109,7 +105,12 @@ export function useChatLocalFileOpen(props: {
         insideWorkspace: inspection.insideWorkspace
       };
       const preference = props.repoFileOpenAction;
-      const panelCannotShow = filePreviewKindForPath(inspection.absolutePath) === "unsupported";
+      const previewKind = filePreviewKindForPath(inspection.absolutePath);
+      if (previewKind === "image" && (!preference || preference === "panel")) {
+        props.pictures.openFile(inspection.absolutePath, fileBasename(inspection.absolutePath));
+        return;
+      }
+      const panelCannotShow = previewKind === "unsupported";
       if (preference === "panel") {
         // Opening a file in the panel changes nothing on disk (edits are the
         // User's own, typed there), so a supported file anywhere opens there
@@ -136,7 +137,7 @@ export function useChatLocalFileOpen(props: {
       }
       toast.error((error instanceof Error && cleanIpcError(error)) || "Could not inspect the file.");
     });
-  }, [openLocalFileReference, props.conversationId, props.openInPanel, props.repoFileOpenAction]);
+  }, [openLocalFileReference, props.conversationId, props.openInPanel, props.pictures.openFile, props.repoFileOpenAction]);
 
   const requestOpenAttachment = useCallback(async (
     item: ChatAttachmentOpenItem,
@@ -144,6 +145,10 @@ export function useChatLocalFileOpen(props: {
   ): Promise<void> => {
     const startedConversationId = props.conversationId;
     const action = explicitAction ?? props.repoFileOpenAction ?? null;
+    if (item.kind === "image" && (!action || action === "panel")) {
+      props.pictures.openAttachment(item);
+      return;
+    }
     const panelCannotShow = item.kind === "file" && filePreviewKindForPath(item.filename) === "unsupported";
 
     if (!action || (action === "panel" && panelCannotShow)) {
@@ -161,27 +166,6 @@ export function useChatLocalFileOpen(props: {
     if (action === "panel") {
       const requestToken = props.beginFileAttachmentOpen?.();
       try {
-        if (item.kind === "image" && props.openImageAttachmentInPanel) {
-          let dataUrl = item.dataUrl;
-          if (!dataUrl) {
-            const result = await window.consensus.readChatAttachment({
-              conversationId: startedConversationId,
-              attachmentId: item.attachmentId
-            });
-            if (!mountedRef.current || conversationIdRef.current !== startedConversationId) return;
-            dataUrl = `data:${result.attachment.mimeType};base64,${result.dataBase64}`;
-          }
-          props.openImageAttachmentInPanel({
-            attachmentId: item.attachmentId,
-            filename: item.filename,
-            dataUrl,
-            description: item.description,
-            returnThreadRootId: item.returnThreadRootId,
-            conversationId: startedConversationId,
-            requestToken
-          });
-          return;
-        }
         const resolved = await window.consensus.resolveChatAttachmentPath({
           conversationId: startedConversationId,
           attachmentId: item.attachmentId
@@ -217,9 +201,14 @@ export function useChatLocalFileOpen(props: {
     props.beginFileAttachmentOpen,
     props.conversationId,
     props.openFileAttachmentInPanel,
-    props.openImageAttachmentInPanel,
+    props.pictures.openAttachment,
     props.repoFileOpenAction
   ]);
+
+  const openPictureIn = useCallback((picture: ViewerPicture, action: RepoFileOpenAction): void => {
+    if (!picture.path) void requestOpenAttachment({ attachmentId: picture.id, kind: "image", filename: picture.filename }, action);
+    else if (action !== "panel") void openLocalFileReference({ path: picture.path }, action);
+  }, [openLocalFileReference, requestOpenAttachment]);
 
   const chooseLocalFileOpenAction = useCallback(async (action: RepoFileOpenAction): Promise<void> => {
     const ref = chooserFileRef;
@@ -260,6 +249,7 @@ export function useChatLocalFileOpen(props: {
     localFileLinkContext,
     requestOpenAttachment,
     openFileOutside,
+    openPictureIn,
     resetLocalFileChooser
   };
 }

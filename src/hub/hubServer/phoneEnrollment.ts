@@ -5,6 +5,7 @@ import {
 } from "../../shared/hubProtocol";
 import { deviceIdForPublicKey, sha256Hex, verifyHubText } from "../../main/services/hubAuth";
 import { CONTROL_CHARACTER, ENROLL_ATTEMPTS_ALL, ENROLL_ATTEMPTS_PER_ADDRESS } from "./constants";
+import { MinuteLimit } from "./rateLimit";
 import { HubRequestError } from "./httpAnswers";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
@@ -13,7 +14,10 @@ import type { HubServerDependencies } from "./dependencies";
 export class PhoneEnrollment {
   /** Enrollment attempts per address in the last minute, and all together:
    *  nobody can make the hub check tokens without end. */
-  private readonly enrollAttempts = new Map<string, number[]>();
+  // Per address against guessing (a code is 256 bits: nobody guesses it);
+  // all together only against load, high enough that strangers cannot
+  // keep the User's own phone from pairing.
+  private readonly enrollAttempts = new MinuteLimit(ENROLL_ATTEMPTS_PER_ADDRESS, "Too many pairing attempts; try again in a minute.", ENROLL_ATTEMPTS_ALL);
   private enrollQueue: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -22,18 +26,7 @@ export class PhoneEnrollment {
   ) {}
 
   limitEnrollments(address: string): void {
-    const now = this.deps.now();
-    const recent = (this.enrollAttempts.get(address) ?? []).filter((at) => now - at < 60_000);
-    const all = [...this.enrollAttempts.values()].reduce((count, list) => count + list.filter((at) => now - at < 60_000).length, 0);
-    // Per address against guessing (a code is 256 bits: nobody guesses it);
-    // all together only against load, high enough that strangers cannot
-    // keep the User's own phone from pairing.
-    if (recent.length >= ENROLL_ATTEMPTS_PER_ADDRESS || all >= ENROLL_ATTEMPTS_ALL) throw new HubRequestError(429, "Too many pairing attempts; try again in a minute.");
-    recent.push(now);
-    this.enrollAttempts.set(address, recent);
-    if (this.enrollAttempts.size > 1_000) {
-      for (const [key, list] of this.enrollAttempts) if (!list.some((at) => now - at < 60_000)) this.enrollAttempts.delete(key);
-    }
+    this.enrollAttempts.hit(address, this.deps.now());
   }
 
   validInvite(value: unknown, owner: HubDevice): HubPhoneInvite {

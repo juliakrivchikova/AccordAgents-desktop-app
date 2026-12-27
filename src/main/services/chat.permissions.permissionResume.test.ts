@@ -8,6 +8,7 @@ import {
   chatConversation, chatParticipant, completeParticipantRequest, inferredRequestMessages, NOW, participantReplyMessage,
   participantRequestActor, permissionApproval, testService, waitFor
 } from "./chat/test/permissionFixtures";
+import { withoutSentTimes } from "./chat/test/sentTimes";
 
 test("one-time permission overlay is consumed after one run projection", () => {
   const service = testService().service as any;
@@ -120,7 +121,7 @@ test("permission resume attaches resumed participant-request reply to the origin
   const { service, storage, tempRoot } = testService({
     conversation,
     run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options) => {
-      runs.push({ participant: runParticipant, prompt, options });
+      runs.push({ participant: runParticipant, prompt: withoutSentTimes(prompt), options });
       return {
         participant: runParticipant,
         ok: true,

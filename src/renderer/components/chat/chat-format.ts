@@ -15,6 +15,13 @@ export function formatChatTime(value: string): string {
   return chatTimeFormat.format.format(date);
 }
 
+/** The time, with the day in front of it when that is not today. */
+export function formatChatMoment(value: string): string {
+  const date = new Date(value);
+  const today = date.toDateString() === new Date().toDateString();
+  return today ? formatChatTime(value) : `${date.toLocaleDateString([], { day: "numeric", month: "short" })}, ${formatChatTime(value)}`;
+}
+
 export function defaultImageFilename(mimeType: string): string {
   if (mimeType === "image/jpeg") {
     return "image.jpg";

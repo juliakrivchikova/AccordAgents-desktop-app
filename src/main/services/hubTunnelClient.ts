@@ -44,12 +44,16 @@ export interface TunnelClient {
   close(): void;
   sendCiphertext(request: { logicalMessageId: string; ciphertext: string; cursor?: string; to?: string }): Promise<unknown>;
   deviceId(): string;
+  /** Bytes sent but still waiting in the socket (a project copy keeps it
+   *  low, so what is sent next is not queued behind its pieces). */
+  bufferedBytes?(): number;
 }
 
 type Events = TunnelEvents;
 
 interface MinimalWebSocket {
   readyState: number;
+  bufferedAmount?: number;
   send(data: string): void;
   close(code?: number, reason?: string): void;
   terminate(): void;
@@ -146,6 +150,10 @@ export class HubTunnelClient implements TunnelClient {
     this.setState("closed");
   }
 
+  bufferedBytes(): number {
+    return this.socket?.bufferedAmount ?? 0;
+  }
+
   async sendCiphertext(request: { logicalMessageId: string; ciphertext: string; cursor?: string; to?: string }): Promise<[]> {
     const socket = this.socket;
     if (!socket || socket.readyState !== OPEN) throw new Error("The hub room is not connected.");
@@ -165,6 +173,8 @@ export class HubTunnelClient implements TunnelClient {
       return;
     }
     const identity = await this.options.identity();
+    // Closed meanwhile: a socket opened now would keep its seat for good.
+    if (this.closed) return;
     this.ownId = identity.originId;
     const pathWithQuery = `/v1/room?rid=${encodeURIComponent(this.options.rendezvousId)}&role=${this.options.role}`;
     const auth = signHubRequest(identity, { method: "GET", pathWithQuery });

@@ -1,0 +1,1 @@
+{"port": 18433, "cwd": "/tmp/provider-switch-step0/claude-code/work/import-a2f", "args": ["--effort", "medium", "--permission-mode", "default", "--resume", "df6b8383-7df0-4e8a-8f70-8c0e341887aa"], "turns": [{"text": "Without calling any tools, reply with one short sentence that includes the marker M-CONT-A2F."}]}

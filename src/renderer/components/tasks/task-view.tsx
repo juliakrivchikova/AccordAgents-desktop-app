@@ -13,8 +13,10 @@ import { AppSelect, IconButton } from "../primitives";
 import { TaskChecklist } from "./task-checklist";
 import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
 import { TaskComments, TaskSubscribers } from "./task-comments";
+import { TaskAnsweredCards } from "./task-answered-cards";
 import { TaskMembers, type TaskMembersProps } from "./task-members";
 import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
+import { textChangedMeanwhile, type TaskRecordState } from "./use-tasks";
 
 export interface TaskViewProps {
   task: TaskRecord;
@@ -22,6 +24,7 @@ export interface TaskViewProps {
   /** How its assignee is doing now. */
   live?: TaskLive;
   update: TaskUpdate;
+  rewrite: TaskRecordState["rewrite"];
   /** The assignee's cards waiting for the User's answer, answerable here. */
   cards?: ReactNode;
   /** Members the task can be given to (its chat's), when the chat is open. */
@@ -31,18 +34,12 @@ export interface TaskViewProps {
   /** A task split among members: how each is doing, its provider, and
    *  opening its session. */
   members?: Pick<TaskMembersProps, "liveOf" | "kindOf" | "onOpenMember">;
-  /** What starts a task nobody works on yet (the board's Start), under its notes. */
-  start?: ReactNode;
   /** Reads the task again (after a comment or a subscriber changed). */
   reload: () => void;
-  /** The board's own fields with no value are left out (the chat's side
-   *  panel, mockup v5, 02), Priority stays; the board's drawer shows them
-   *  all, to fill. */
-  hideEmptyFields?: boolean;
 }
 
-/** One task, as the chat's side panel and the board's drawer show it
- *  (mockup v5): its title, type and column, priority and the board's
+/** One task, as the chat's side panel shows it (mockup v5; the board has
+ *  its own panel, board/board-panel.tsx): its title, type and column, priority and the board's
  *  fields, the cards it waits on, its assignee, its members when its work
  *  is split, its assignee's plan, its description, links, who follows it and its
  *  comments, and its history. Every field is changed here or by asking an
@@ -74,7 +71,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
   return (
     <div className="task-view" data-testid="task-view" data-task-id={task.id}>
       {editing
-        ? <TaskTextForm task={task} update={props.update} onDone={() => setEditing(false)} />
+        ? <TaskTextForm task={task} rewrite={props.rewrite} onDone={() => setEditing(false)} />
         : (
           <div className="task-title-row">
             <h2 className="task-title">{task.title}</h2>
@@ -83,7 +80,8 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         )}
       <TaskPickers task={task} board={board} update={update} />
       {error && <p className="task-error" role="alert" data-testid="task-error">{error}</p>}
-      <TaskFieldGrid task={task} board={props.hideEmptyFields ? { ...board, fields: board.fields.filter((field) => hasValue(task.fields[field.id])) } : board} update={update} />
+      {/* The fields with no value are left out (mockup v5, 02). */}
+      <TaskFieldGrid task={task} board={{ ...board, fields: board.fields.filter((field) => hasValue(task.fields[field.id])) }} update={update} />
       {/* Her answer it waits for, in one amber box with how long (mockup v5, 02). */}
       {props.cards && (
         <section className="task-waitbox" data-testid="task-waiting">
@@ -94,6 +92,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
           {props.cards}
         </section>
       )}
+      <TaskAnsweredCards cards={task.cards} />
       {/* Its background work stopped without finishing: what it was, as its CLI described it. */}
       {status.tone === "stopped" && (
         <section className="task-stoppedbox" data-testid="task-background-stopped">
@@ -105,7 +104,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       )}
       {!notStarted && assignee}
       {!notStarted && checklist}
-      {split && <TaskMembers members={task.members!} liveOf={props.members?.liveOf ?? noLive} kindOf={props.members?.kindOf ?? noKind} onOpenMember={props.members?.onOpenMember} />}
+      {split && <TaskMembers members={task.members!} cards={task.cards} liveOf={props.members?.liveOf ?? noLive} kindOf={props.members?.kindOf ?? noKind} onOpenMember={props.members?.onOpenMember} />}
       {!split && task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its description says what it is, under no
           heading (mockup v5, 06). Stored as its notes; the User renamed them
@@ -118,8 +117,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
             {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">No description yet.</p>}
           </section>
         ))}
-      {props.start}
-      {/* Nobody on it yet: who will be, under its Start (mockup v5, 06). */}
+      {/* Nobody on it yet: who will be, under what it is (mockup v5, 06). */}
       {notStarted && assignee}
       {notStarted && checklist}
       <TaskLinks
@@ -221,31 +219,37 @@ const TaskAssignee = (props: {
   );
 };
 
-/** The title and description (its notes), changed together; a change made elsewhere in the
- *  meantime is not overwritten (the server refuses it and says so). */
-const TaskTextForm = (props: { task: TaskRecord; update: TaskUpdate; onDone: () => void }): JSX.Element => {
-  const [title, setTitle] = useState(props.task.title);
-  const [notes, setNotes] = useState(props.task.notes);
+/** The title and description (its notes), changed together. Another change of
+ *  the task does not stop them; one of the same text is not written over
+ *  before the User is told. */
+const TaskTextForm = ({ task, rewrite, onDone }: { task: TaskRecord; rewrite: TaskRecordState["rewrite"]; onDone: () => void }): JSX.Element => {
+  /** What is written over, as the User saw it. */
+  const [seen, setSeen] = useState({ title: task.title, notes: task.notes });
+  const [title, setTitle] = useState(seen.title);
+  const [notes, setNotes] = useState(seen.notes);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const save = async (): Promise<void> => {
-    if (!title.trim()) return;
+    if (!title.trim() || saving) return;
     setSaving(true);
-    const refused = await props.update({ title: title.trim(), notes, baseVersion: props.task.version });
-    setSaving(false);
-    if (refused) {
-      setError(refused);
-      return;
+    let refusal: string | undefined;
+    for (const [field, text, label] of [["title", title.trim(), "Title"], ["notes", notes, "Description"]] as const) {
+      if (refusal || text === seen[field]) continue;
+      const refused = await rewrite(field, seen[field], text);
+      if (!refused || "now" in refused) setSeen((last) => ({ ...last, [field]: refused?.now ?? text }));
+      if (refused) refusal = "now" in refused ? textChangedMeanwhile(label) : refused.why;
     }
-    props.onDone();
+    setSaving(false);
+    setError(refusal);
+    if (!refusal) onDone();
   };
   return (
     <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="task-text-form">
-      <Input autoFocus aria-label="Title" value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
-      <Textarea aria-label="Description" value={notes} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder="Description" onChange={(event) => setNotes(event.target.value)} />
+      <Input autoFocus aria-label="Title" value={title} readOnly={saving} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
+      <Textarea aria-label="Description" value={notes} readOnly={saving} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder="Description" onChange={(event) => setNotes(event.target.value)} />
       {error && <p className="task-error" role="alert">{error}</p>}
       <div className="task-form-actions">
-        <Button type="button" size="sm" variant="ghost" onClick={props.onDone}>Cancel</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDone}>Cancel</Button>
         <Button type="submit" size="sm" disabled={!title.trim() || saving}>Save</Button>
       </div>
     </form>

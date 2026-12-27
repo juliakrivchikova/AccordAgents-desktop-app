@@ -71,11 +71,10 @@ test("the Accord window keeps what she typed and chose over the chat's updates; 
     assert.equal(checked("Claude Code"), false, "unchecked by default");
     assert.equal(checked("Antigravity"), true);
     assert.equal(checked("@drew"), true);
-    // As delegation gives it: the main session's own model and effort for its CLI's agent.
-    assert.equal(agentRow("claude-code").querySelector("[data-testid=chat-accord-new-agent-pickers-model]")?.textContent, "Opus 5.5");
-    assert.equal(agentRow("claude-code").querySelector("[data-testid=chat-accord-new-agent-pickers-effort]")?.textContent, "Extra High");
-    // Antigravity's effort is in its model's name: no effort control.
-    assert.equal(agentRow("gemini-cli").querySelector("[data-testid=chat-accord-new-agent-pickers-effort]"), null);
+    // As delegation gives it: the main session's own model and effort in one chip.
+    assert.equal(agentRow("claude-code").querySelector("[data-testid=chat-accord-new-agent-pickers-model]")?.textContent, "Opus 5.5Extra High");
+    assert.equal(agentRow("claude-code").querySelector("[data-testid=chat-accord-new-agent-pickers-effort]"), null);
+    assert.equal(agentRow("gemini-cli").querySelector("[data-testid=chat-accord-new-agent-pickers-model]")?.textContent, "Gemini 4 NeonExtra High");
 
     // She types a subject and unchecks a member and an agent.
     const subject = q<HTMLTextAreaElement>("[data-testid=chat-accord-subject]")!;
@@ -93,25 +92,26 @@ test("the Accord window keeps what she typed and chose over the chat's updates; 
     assert.equal(checked("Antigravity"), false, "the agent she unchecked stays unchecked");
 
     // Fable chosen for Claude Code checks it; the effort shown stays.
-    const dialog = q("[role=dialog]")!;
-    await act(async () => { agentRow("claude-code").querySelector<HTMLButtonElement>("[data-testid=chat-accord-new-agent-pickers-model]")!.click(); });
-    await settle();
+    const openModelMenu = async (): Promise<void> => {
+      const trigger = agentRow("claude-code").querySelector<HTMLButtonElement>("[data-testid=chat-accord-new-agent-pickers-model]")!;
+      await act(async () => { trigger.focus(); trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      await settle();
+    };
+    await openModelMenu();
     const menu = q("[data-testid=chat-accord-new-agent-pickers-model-menu]");
-    assert.ok(menu && dialog.contains(menu), "the menu is laid over the modal window, inside it");
+    assert.ok(menu, "the menu opens over the modal window");
     // Escape in the menu closes the menu, not the window.
-    await act(async () => { menu!.querySelector<HTMLElement>("[role=menuitemradio]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await act(async () => { menu!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     await settle();
     assert.equal(q("[data-testid=chat-accord-new-agent-pickers-model-menu]"), null, "the menu closed");
     assert.ok(q("[role=dialog]"), "the window stays");
     assert.deepEqual(opens, [], "the window was not asked to close");
-    await act(async () => { agentRow("claude-code").querySelector<HTMLButtonElement>("[data-testid=chat-accord-new-agent-pickers-model]")!.click(); });
-    await settle();
+    await openModelMenu();
     const fable = all("[data-testid=chat-model-option]").find((item) => item.dataset.value === "claude-fable-5-2")!;
     await act(async () => { fable.click(); });
     await settle();
     assert.equal(checked("Claude Code"), true, "choosing its model checks it");
-    assert.equal(agentRow("claude-code").querySelector("[data-testid=chat-accord-new-agent-pickers-model]")?.textContent, "Fable 5.2");
-    assert.equal(agentRow("claude-code").querySelector("[data-testid=chat-accord-new-agent-pickers-effort]")?.textContent, "Extra High");
+    assert.equal(agentRow("claude-code").querySelector("[data-testid=chat-accord-new-agent-pickers-model]")?.textContent, "Fable 5.2Extra High");
 
     await act(async () => { q<HTMLButtonElement>("[data-testid=chat-accord-start]")!.click(); });
     await settle();

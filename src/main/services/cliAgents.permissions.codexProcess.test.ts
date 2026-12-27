@@ -42,20 +42,12 @@ rl.on("line", (line) => {
   const runner = new CliAgentRunner(undefined, undefined, codexPath) as any;
   const overrides = ['model_provider="accordagents_host"', 'model_providers.accordagents_host.env_key="CODEX_PROVIDER_HOST_API_KEY"'];
   try {
-    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "participant-fixture", kind: "codex-cli", label: "Codex", codexConfigOverrides: overrides },
-      "Report your launch.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-fixture", kind: "codex-cli", label: "Codex", codexConfigOverrides: overrides }, prompt: "Report your launch.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "default",
         agentEnv: { CODEX_PROVIDER_HOST_API_KEY: "zai-secret" },
         agentEnvKey: "host:h1",
         warm: { conversationId: "conversation-fixture", participantId: "participant-fixture", contextKey: "context-fixture", idleTimeoutMs: 60_000 }
-      }
-    );
+      } });
     assert.equal(result.ok, true, JSON.stringify(result));
     const report = JSON.parse(result.content) as { argv: string[]; keyPresent: boolean };
     const listenIndex = report.argv.indexOf("--listen");
@@ -122,14 +114,7 @@ rl.on("line", (line) => {
   const runner = new CliAgentRunner(undefined, undefined, codexPath) as any;
   let delivered = false;
   try {
-    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "participant-fixture", kind: "codex-cli", label: "Codex" },
-      "Run the protected command.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-fixture", kind: "codex-cli", label: "Codex" }, prompt: "Run the protected command.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "auto",
         warm: {
           conversationId: "conversation-fixture",
@@ -142,8 +127,7 @@ rl.on("line", (line) => {
           void request.responseDelivered.then(() => { delivered = true; });
           return { decision: "accept" };
         }
-      }
-    );
+      } });
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.match(result.content, /Approval delivered/);
@@ -226,14 +210,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const runner = new CliAgentRunner(undefined, undefined, codexPath) as any;
   const seen: string[] = [];
   try {
-    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "participant-methods", kind: "codex-cli", label: "Codex" },
-      "Exercise direct approvals.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-methods", kind: "codex-cli", label: "Codex" }, prompt: "Exercise direct approvals.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "auto",
         warm: {
           conversationId: "conversation-methods",
@@ -256,8 +233,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
           if (request.method === "execCommandApproval") return { decision: "approved_for_session" };
           return { decision: "approved" };
         }
-      }
-    );
+      } });
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.deepEqual(seen, [
       "item/commandExecution/requestApproval",
@@ -326,14 +302,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   });
   void delivery.catch(() => undefined);
   try {
-    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "participant-guardian", kind: "codex-cli", label: "Codex" },
-      "Retry the protected command.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-guardian", kind: "codex-cli", label: "Codex" }, prompt: "Retry the protected command.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "auto",
         warm: {
           conversationId: "conversation-guardian",
@@ -353,8 +322,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
           });
         }
-      }
-    );
+      } });
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.match(result.content, /Guardian denial recorded/);
     assert.equal(guardianSignal?.aborted, false);
@@ -425,14 +393,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   });
   void delivery.catch(() => undefined);
   try {
-    const resultPromise: Promise<ParticipantRunResult> = cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "participant-guardian-live", kind: "codex-cli", label: "Codex" },
-      "Push the scratch branch.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const resultPromise: Promise<ParticipantRunResult> = cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-guardian-live", kind: "codex-cli", label: "Codex" }, prompt: "Push the scratch branch.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "auto",
         warm: {
           conversationId: "conversation-guardian-live",
@@ -449,8 +410,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
           });
         }
-      }
-    );
+      } });
     await Promise.race([
       requested,
       new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("Guardian denial was not offered")), 1_500))
@@ -524,14 +484,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   });
   void delivery.catch(() => undefined);
   try {
-    const resultPromise: Promise<ParticipantRunResult> = cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "participant-guardian-coalesced", kind: "codex-cli", label: "Codex" },
-      "Push the scratch branch.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const resultPromise: Promise<ParticipantRunResult> = cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-guardian-coalesced", kind: "codex-cli", label: "Codex" }, prompt: "Push the scratch branch.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "auto",
         warm: {
           conversationId: "conversation-guardian-coalesced",
@@ -548,8 +501,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
           });
         }
-      }
-    );
+      } });
     await Promise.race([
       requested,
       new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("Guardian denial was not offered")), 1_500))
@@ -618,14 +570,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   let approvalAborted = false;
   let guardianSignal: AbortSignal | undefined;
   try {
-    const first = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      participant,
-      "Attempt the protected command.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const first = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant, prompt: "Attempt the protected command.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "auto",
         warm,
         onCodexServerRequest: (request: { signal: AbortSignal; responseDelivered: Promise<void> }) => {
@@ -638,21 +583,12 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             }, { once: true });
           });
         }
-      }
-    );
+      } });
     assert.equal(first.ok, true, JSON.stringify(first));
     assert.match(first.content, /First turn completed/);
     assert.equal(guardianSignal?.aborted, false);
 
-    const second = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      participant,
-      "Start a fresh turn.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      { agentMode: "auto", warm }
-    );
+    const second = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant, prompt: "Start a fresh turn.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: { agentMode: "auto", warm } });
     assert.equal(second.ok, true, JSON.stringify(second));
     assert.match(second.content, /Second turn completed/);
     assert.equal(approvalAborted, true);
@@ -699,14 +635,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   let helperPid: number | undefined;
   const seen = new Promise<void>((resolve) => { requestSeen = resolve; });
   try {
-    const run = cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "participant-dead-pipe", kind: "codex-cli", label: "Codex" },
-      "Apply the protected change.",
-      fixtureDir,
-      undefined,
-      "chat",
-      controller.signal,
-      {
+    const run = cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-dead-pipe", kind: "codex-cli", label: "Codex" }, prompt: "Apply the protected change.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: controller.signal, options: {
         agentMode: "auto",
         warm: {
           conversationId: "conversation-dead-pipe",
@@ -723,8 +652,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             }, { once: true });
           });
         }
-      }
-    );
+      } });
     await seen;
     controller.abort(new Error("Stopped by user."));
     const result = await Promise.race([
@@ -785,9 +713,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const seen = new Promise<void>((resolve) => { ready = resolve; });
   let helperPid: number | undefined;
   try {
-    const run = cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "codex-detached", kind: "codex-cli", label: "Codex" }, "Wait.", fixtureDir,
-      undefined, "chat", controller.signal, {
+    const run = cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "codex-detached", kind: "codex-cli", label: "Codex" }, prompt: "Wait.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: controller.signal, options: {
         agentMode: "auto",
         warm: { conversationId: "detached", participantId: "codex-detached", contextKey: "detached" },
         onCodexServerRequest: (request: { signal: AbortSignal }) => {
@@ -796,8 +722,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
           });
         }
-      }
-    );
+      } });
     await seen;
     helperPid = Number((await readFile(helperPidFile, "utf8")).trim());
     assert.equal(testProcessExists(helperPid), true);
@@ -844,14 +769,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   let aborted = false;
   const output: string[] = [];
   try {
-    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "participant-retire", kind: "codex-cli", label: "Codex" },
-      "Run the protected command.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-retire", kind: "codex-cli", label: "Codex" }, prompt: "Run the protected command.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "auto",
         warm: {
           conversationId: "conversation-retire",
@@ -866,8 +784,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             reject(request.signal.reason);
           }, { once: true });
         })
-      }
-    );
+      } });
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(aborted, true);
     assert.match(output.join(""), /Ignored serverRequest\/resolved for thread thread-other/);
@@ -897,22 +814,14 @@ test("codex app-server never replays a prompt after the provider accepted the tu
     return { ok: true, content: "REPLAYED" };
   };
 
-  const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-    { id: "participant-1", kind: "codex-cli", label: "Codex" },
-    "ONE_SHOT_PROMPT",
-    "/tmp/repo",
-    undefined,
-    "chat",
-    undefined,
-    {
+  const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-1", kind: "codex-cli", label: "Codex" }, prompt: "ONE_SHOT_PROMPT", repoPath: "/tmp/repo", diffMode: undefined, kind: "chat", signal: undefined, options: {
       warm: {
         conversationId: "conversation-1",
         participantId: "participant-1",
         contextKey: "context-1",
         idleTimeoutMs: 60_000
       }
-    }
-  );
+    } });
 
   assert.equal(result.ok, false);
   assert.match(result.error, /app-server disconnected/);
@@ -939,22 +848,14 @@ test("codex app-server initialization failure never replays a command through on
     return { ok: true, content: "FALLBACK" };
   };
 
-  const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-    { id: "participant-1", kind: "codex-cli", label: "Codex" },
-    "PROMPT",
-    "/tmp/repo",
-    undefined,
-    "chat",
-    undefined,
-    {
+  const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-1", kind: "codex-cli", label: "Codex" }, prompt: "PROMPT", repoPath: "/tmp/repo", diffMode: undefined, kind: "chat", signal: undefined, options: {
       warm: {
         conversationId: "conversation-1",
         participantId: "participant-1",
         contextKey: "context-1",
         idleTimeoutMs: 60_000
       }
-    }
-  );
+    } });
 
   assert.equal(result.ok, false);
   assert.match(result.error, /initialize failed/);

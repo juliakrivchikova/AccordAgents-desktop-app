@@ -25,6 +25,12 @@ interface PayloadManifest {
   files: Array<{ path: string; bytes: number; sha256: string }>;
 }
 
+/** A release's folder on a machine, the same whoever installs it: the
+ *  desktop over SSH or the loader a fresh machine runs. */
+export function releaseName(bundle: Pick<MachineBundle, "version" | "digest">): string {
+  return `${bundle.version}-${bundle.digest.slice(0, 12)}`;
+}
+
 /**
  * Reads and verifies the runtime payload this desktop would install.
  *
@@ -81,7 +87,7 @@ export function readMachineBundle(bundleDir: string, options: ReadMachineBundleO
 
 function rebuildHint(source: MachineBundleSource, dir: string): string {
   if (source === "packaged") {
-    return "This copy of AccordAgents is incomplete; reinstall it from the release you downloaded.";
+    return "This copy of AccordAgents is incomplete; reinstall it from the downloaded release.";
   }
   if (source === "override") {
     return `ACCORDAGENTS_MACHINE_BUNDLE_DIR points at ${dir}; build a bundle there with \`npm run build:machine\`.`;

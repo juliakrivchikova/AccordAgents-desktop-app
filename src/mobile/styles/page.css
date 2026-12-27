@@ -1,0 +1,142 @@
+/* The page and what holds for everything on it. What each line answers on a
+   real iPhone is measured in docs/design/mobile-redesign/lists/iphone.md. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  /* The band under the clock takes this color: the header's. */
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: 400 var(--text-body) / 1.5 var(--font-body);
+  font-synthesis: style;
+  overflow-wrap: anywhere;
+}
+
+@layer components {
+  .phone {
+    position: relative;
+    height: 100%;
+    /* Not `hidden`: that box a script or a focused field can still scroll. */
+    overflow: clip;
+    background: var(--ui-bg);
+    /* How much of the app the keyboard covers (app/usable-height.ts). iOS counts
+       the strip of the home indicator into it, so the larger one, not the sum. */
+    --keyboard: 0px;
+    --foot: max(var(--keyboard), var(--safe-bottom));
+  }
+
+  /* A box of its own for each screen and for what lies over it. Nothing around
+     the scrim may be one: it would keep the scrim off the clock. */
+  .phone-usable {
+    position: absolute;
+    inset: var(--safe-top) var(--safe-right) var(--foot) var(--safe-left);
+    container: usable / size;
+  }
+
+  .phone-screen {
+    position: absolute;
+    inset: 0;
+    /* What it lifts over its own parts stays below a sheet. */
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    background: var(--ui-bg);
+  }
+
+  /* Behind another screen a spinner would keep the phone drawing for nobody. Not
+     `paused`: the spinner sets its own start time, and that sets it going again. */
+  .phone-screen[data-covered] .aa-spinner :is(svg, line) {
+    animation: none;
+  }
+
+  /* With the keyboard up only this may move under a finger. What stands in it is
+     a pixel taller than it, so that it takes the drag even when there is nothing
+     to scroll. */
+  .phone-scroll {
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    overflow-anchor: none;
+    touch-action: pan-y;
+    scrollbar-width: none;
+  }
+
+  .phone-scrolled {
+    position: relative;
+    min-height: calc(100% + 1px);
+    margin-bottom: -1px;
+    transition: translate var(--ui-duration-base) var(--ui-ease-out);
+  }
+
+  /* What a pull uncovers above the content: pale until letting go would refresh. */
+  .phone-pull {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 100%;
+    display: grid;
+    height: 56px;
+    place-items: center;
+  }
+
+  .phone-scrolled:not([data-armed]) > .phone-pull {
+    opacity: 0.55;
+  }
+
+  .phone-pull :is(svg, line) {
+    animation: none;
+  }
+
+  .phone button {
+    -webkit-touch-callout: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+
+  .phone time {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Outside the layers: the desktop's button takes its outline off with a class. */
+.phone :is(button, a, input, textarea):focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+
+/* The ring is the violet of the button itself: a white one inside it. */
+.phone [data-variant="default"]:focus-visible {
+  outline-color: var(--ui-primary-fg);
+  outline-offset: -4px;
+}
+
+/* In the page until the app draws itself (index.html): seen when that takes long. */
+.phone-loading {
+  padding: calc(env(safe-area-inset-top) + 24px) 24px;
+  visibility: hidden;
+  animation: phone-loading 1ms 10s forwards;
+}
+
+.phone-loading a {
+  text-decoration: underline;
+}
+
+@keyframes phone-loading {
+  to { visibility: visible; }
+}
+
+/* Loops stop, everything else is there at once. An animation still ends, which is how a sheet learns that it may go. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

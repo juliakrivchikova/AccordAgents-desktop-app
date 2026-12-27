@@ -1,8 +1,10 @@
-import { chatParticipantRequestPermissionExceeds, normalizeChatParticipantRequestPermission } from "../../shared/agentPermissions";
-import { APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL } from "../../shared/appMcpToolContracts";
+import {
+  chatParticipantRequestPermissionExceeds, managesScheduledTasksItself, normalizeChatAgentMode, normalizeChatAgentPermissions, normalizeChatParticipantRequestPermission
+} from "../../shared/agentPermissions";
+import { APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "../../shared/appMcpToolContracts";
 import { accordLaunchCardForMessage } from "../../shared/accordLaunchCard";
 import type { HubUserApproval } from "../../shared/hubOps";
-import type { HubMemberRules } from "../../shared/hubProtocol";
+import type { HubDevice, HubMemberRules } from "../../shared/hubProtocol";
 import { mainSessionParticipantId } from "../../shared/mainSession";
 import { compactsByHerAnswer } from "../../shared/forkToNewChat";
 import { compactionRightNow } from "../../shared/newChatDefaults";
@@ -64,6 +66,35 @@ export function machineMayAsk(conversation: Conversation, machineId: string | un
       Array.isArray(item.request.requests) && (item.request.requests as Array<{ target?: unknown }>).some((entry) => handleKey(entry?.target) === handle));
   });
   return answer ? { grant: askGrantKey(answer.answerOpId!, target.id) } : false;
+}
+
+/**
+ * Whether the post of a scheduled task on a machine may wake a member that
+ * runs elsewhere, as a task on the computer wakes any member of its chats:
+ * the post must be this machine's own and its task one of a member that runs
+ * there, and that member must be one the app lets do it — with its leave to
+ * ask other members, with the User's approval of the task's card naming the
+ * member it wakes, or creating tasks without a card under her switch. A task
+ * that came with its member from the computer goes on waking the members it
+ * woke there: the computer's own line about the move names them. `home` is the
+ * chat the task was created in, where all of this is: a task may post into
+ * others, where leave to ask the members of its own chat says nothing.
+ */
+export function machineTaskMayWake(home: Conversation, device: Pick<HubDevice, "deviceId" | "machineId">, message: ChatMessage, targetId: string,
+  approvals: HubUserApproval[] | undefined, rules: Pick<HubMemberRules, "scheduleWithoutAsking"> | undefined, devices: ReadonlyArray<Pick<HubDevice, "deviceId" | "role">>): boolean {
+  const { scriptId, scriptOwner, serverWriter } = message.metadata ?? {};
+  if (message.role !== "script" || serverWriter !== device.deviceId || !scriptId) return false;
+  const owner = participantsOf(home.metadata?.participants).find((member) => member.id === scriptOwner?.participantId);
+  if (!owner || !runsOnMachine(owner, device.machineId)) return false;
+  if (participantsOf(home.metadata?.participants).some((member) => member.id === targetId) && askRight(home, owner) === "allow") return true;
+  if (rules?.scheduleWithoutAsking === true &&
+    managesScheduledTasksItself(normalizeChatAgentMode(owner.agentMode), normalizeChatAgentPermissions(owner.permissions))) return true;
+  const names = (ids: unknown): boolean => Array.isArray(ids) && ids.includes(targetId);
+  if (approvedRequests(approvals).some((item) => item.card.participantId === owner.id && item.approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL &&
+    item.request.scriptId === scriptId && names((item.request.permissions as { participantIds?: unknown } | undefined)?.participantIds))) return true;
+  const computers = new Set(devices.filter((item) => item.role === "owner" || item.role === "desktop").map((item) => item.deviceId));
+  return home.messages.some((line) => line.role === "system" && line.metadata?.scriptMoved?.scriptId === scriptId &&
+    names(line.metadata.scriptMoved.participantIds) && computers.has(line.metadata.serverWriter ?? ""));
 }
 
 /** How a launch's one run of its facilitator is noted on the server. */
@@ -168,8 +199,11 @@ export function machineMayStop(conversation: Conversation, machineId: string | u
  *  member added without a card in a chat with a main session has no more
  *  than the main session has now (chat.ts delegatedMemberCeiling). */
 function askRight(conversation: Conversation, member: ChatParticipant): ChatParticipantRequestPermission {
+  return memberAskRight(member, participantsOf(conversation.metadata?.participants), mainSessionParticipantId(conversation.metadata));
+}
+
+export function memberAskRight(member: ChatParticipant, members: ChatParticipant[], mainSessionId: string | undefined): ChatParticipantRequestPermission {
   const own = requestRight(member);
-  const mainId = member.delegatedByParticipantId ? mainSessionParticipantId(conversation.metadata) : undefined;
-  const main = mainId && mainId !== member.id ? participantsOf(conversation.metadata?.participants).find((item) => item.id === mainId) : undefined;
+  const main = member.delegatedByParticipantId && mainSessionId !== member.id ? members.find((item) => item.id === mainSessionId) : undefined;
   return main ? lowerRight(own, requestRight(main)) : own;
 }
