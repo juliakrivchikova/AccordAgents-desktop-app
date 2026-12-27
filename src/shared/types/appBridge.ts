@@ -1,4 +1,5 @@
 import type { WindowAppearanceSync } from "../appearance";
+import type { AgentsAfterRestart, CutMember } from "../cutMembers";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
 import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserStill } from "../browser";
 import type { MachinePageAsk, MachinePageEvent } from "../pageView";
@@ -134,6 +135,14 @@ export interface AppBridge {
   /** The close, quit or update the window saved for (onFlushFileEdits) did not happen. */
   onFileEditsFlushCancelled(callback: (requestId: string) => void): () => void;
   setBetaUpdates(enabled: boolean): Promise<AppSettings>;
+  setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<AppSettings>;
+  /** The members whose work the app's last end cut and the User has not
+   *  decided on: once the app runs (CutMembers). */
+  cutMembers(): Promise<CutMember[]>;
+  /** Her answer for all of them; returns those that could not go on. */
+  answerCutMembers(restart: boolean): Promise<CutMember[]>;
+  /** There may be more of them: a quit that did not happen cut their work. */
+  onCutMembersChanged(callback: () => void): () => void;
   /** Off takes effect at once; on applies from the next launch. */
   setCrashReports(enabled: boolean): Promise<AppSettings>;
   /** Settings → General → Claude reports progress every minute

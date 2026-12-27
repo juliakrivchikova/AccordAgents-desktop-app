@@ -233,14 +233,15 @@ export class TaskCards {
     if (!participantId || !this.chats) return;
     const tasks = new RequestIndex(conversation.messages).ofReply(reply);
     const sources = new Set(turnSourceIds(reply));
-    const byUser = !tasks.length && conversation.messages.find((message) => message.id === reply.metadata?.sourceMessageId)?.role === "user";
+    const source = conversation.messages.find((message) => message.id === reply.metadata?.sourceMessageId);
+    const byUser = !tasks.length && (source?.role === "user" || Boolean(source?.metadata?.goesOnAfterRestart));
     for (const found of await this.rowsOf(conversation.id)) {
       const cards = rowCards(found);
       const mine = cards.filter((card) => card.toId === participantId);
       if (!mine.length) continue;
       const held = heldOf(found, mine[0]!);
       const onTask = tasks.includes(found.id) || mine.some((card) => card.runId && card.runId === reply.metadata?.runId);
-      // The User wrote to it after a failure: it goes on with what it was at, unless it is at another task now.
+      // The User wrote to it after a failure, or has it go on after a restart of the app: it goes on with what it was at, unless it is at another task now.
       const goesOn = byUser && mine.every((card) => card.kind === "failure" || card.state === "answered") && !await this.atWorkElsewhere(found, participantId);
       if (!onTask && !goesOn) continue;
       const failures = mine.filter((card) => card.kind === "failure" && card.state === "open");

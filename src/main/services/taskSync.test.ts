@@ -463,7 +463,7 @@ test("after a start, background work the server still has for a task is stopped 
 
 test("a member's background tasks end lost when their process went away or their machine no longer has them; a CLI's own end is not lost", () => {
   const events: ChatBackgroundTasksEvent[] = [];
-  const tasks = new BackgroundTasks({ debugLogs: { write: async () => undefined } } as never);
+  const tasks = new BackgroundTasks({ workingMembers: { changed: () => undefined } } as never, { debugLogs: { write: async () => undefined } } as never);
   tasks.onBackgroundTasksChanged((event) => events.push(event));
   tasks.handleBackgroundTasksChanged("chat-1", "nora-id", [{ id: "t1", label: "npm run soak", startedAt: "2026-12-02T09:00:00.000Z", origin: { runId: "r", messageId: "reply-1" } }]);
   assert.deepEqual(events.at(-1)?.tasks, [{ label: "npm run soak", startedAt: "2026-12-02T09:00:00.000Z", messageId: "reply-1" }], "the reply that started it goes with it");

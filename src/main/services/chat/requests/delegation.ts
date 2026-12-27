@@ -20,7 +20,7 @@ import { preservedRemoteExecution, runsOnThisComputerOnly } from "../../../../sh
 import { cliProviderHostForParticipant } from "../../../../shared/cliProviderHosts";
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import { chatAppToolApprovals, newAppToolApproval, raisePendingCard, upsertAppToolApproval } from "../approvals/approvalRecords";
-import { runMainSessionWake } from "../turns/mainSessionWakes";
+import { runMemberWake } from "../turns/memberWakes";
 import { CHAT_ADMINISTRATOR_ROLE_ID, GENERIC_PARTICIPANT_ROLE_ID } from "../constants";
 import { assertParticipantProvidersReady, chatParticipants, chatSessions, participantForRun, uniqueHandle, upsertSession } from "../members/identity";
 import { chatSubagentList, readySubagentKinds } from "../members/subagentList";
@@ -352,7 +352,7 @@ export class Delegation {
       settle?.(conversation);
       conversation.messages.push(line);
     });
-    if (this.chat.host.runsHere(main)) await runMainSessionWake(this.chat, this.deps, conversation, main, line);
+    if (this.chat.host.runsHere(main)) await runMemberWake(this.chat, this.deps, conversation, main, line);
   }
 
   /** Where a new member may run, with the CLIs ready there: on the computer

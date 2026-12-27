@@ -165,7 +165,7 @@ export function testService(options: {
   const publicSettings = (): AppSettings => ({
     chatCustomAvatars: [],
     roundLimitDefault: 1,
-    betaUpdates: false,
+    betaUpdates: false, agentsAfterRestart: "ask",
     crashReports: true,
     crashReportsNotice: false,
     cliAgentRunTimeoutMs: 24 * 60 * 60_000,

@@ -11,7 +11,7 @@ import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../s
 import { chatAppToolApprovals } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
-import { runMainSessionWake } from "../turns/mainSessionWakes";
+import { runMemberWake } from "../turns/memberWakes";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -279,7 +279,7 @@ export class MainApprovals {
     });
     if (!trigger) return;
     void this.deps.debugLogs.write("chat.main-approval.wake", { conversationId, approvalId, participantId: main.id });
-    await runMainSessionWake(this.chat, this.deps, conversation, main, trigger);
+    await runMemberWake(this.chat, this.deps, conversation, main, trigger);
   }
 }
 

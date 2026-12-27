@@ -96,6 +96,8 @@ export function listenToQuit(desktopApp: DesktopApp): void {
     if (desktopApp.quitCancelTimer) clearTimeout(desktopApp.quitCancelTimer);
     desktopApp.quitCancelTimer = undefined;
     if (waitForClosingDrafts(desktopApp, event)) return;
+    // Once more, for what started while the restart was held up.
+    if (desktopApp.quittingForUpdate) endMembersForUpdate(desktopApp);
     stopWhatEndsWithTheApp(desktopApp);
   });
 
@@ -269,6 +271,33 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
     await desktopApp.appMcpService.start().catch(failed("app tools"));
     if (desktopApp.quitCleanupStarted) return;
     void desktopApp.scriptService.start().then(() => desktopApp.scriptMoves.start()).catch(failed("scripts"));
-    void desktopApp.serverChatLink.start().catch(failed("server link"));
+    await desktopApp.serverChatLink.start().catch(failed("server link"));
+    if (!desktopApp.quitCleanupStarted) membersGoOnAfterEnd(desktopApp);
+  });
+}
+
+/** A restart for an update ends the members' turns, as a quit does. The
+ *  updater cannot await the quit's own steps: the CLIs' process trees are
+ *  killed synchronously, so detached background work cannot outlive the app
+ *  and keep mutating the repository during installation. */
+export function endMembersForUpdate(desktopApp: DesktopApp): void {
+  desktopApp.chatService.beginQuit();
+  desktopApp.cliAgentRunner.terminateWarmAgentsImmediately("update installation");
+}
+
+/** A restart for an update that did not happen, or not yet: turns start and
+ *  the members it cut go on. Should the app end after all, its next start
+ *  finds what they were at, as after a crash. */
+export function chatRunsAfterEnd(desktopApp: DesktopApp): void {
+  desktopApp.chatService.endQuit(true);
+  membersGoOnAfterEnd(desktopApp);
+}
+
+/** The app goes on after an end that cut its members' work and did not
+ *  happen: they go on as after a restart (CutMembers). */
+function membersGoOnAfterEnd(desktopApp: DesktopApp): void {
+  void desktopApp.chatService.cutMembers.appRuns().then(() => {
+    const window = desktopApp.mainWindow;
+    if (window && !window.isDestroyed()) window.webContents.send("chat:cut-members-changed");
   });
 }

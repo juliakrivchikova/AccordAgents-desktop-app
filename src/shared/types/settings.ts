@@ -22,6 +22,8 @@ export interface ChatPromptContextSettings {
 export interface AppSettings {
   roundLimitDefault: number;
   betaUpdates: boolean;
+  /** Settings → General → Agents after a restart. */
+  agentsAfterRestart: import("../cutMembers").AgentsAfterRestart;
   /** Error, crash and usage reports to the app's Sentry project; on unless
    *  the User turned them off. */
   crashReports: boolean;

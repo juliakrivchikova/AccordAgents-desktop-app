@@ -12,6 +12,7 @@ import type {
   RepoFileOpenAction,
   SaveAgentEnvironmentVariableRequest
 } from "../../shared/types";
+import type { AgentsAfterRestart } from "../../shared/cutMembers";
 import { errorText } from "./conversation-helpers";
 import type { AppState } from "./app-state";
 
@@ -22,6 +23,7 @@ export interface SettingsActions {
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
   setBetaUpdates: (enabled: boolean) => Promise<void>;
+  setAgentsAfterRestart: (choice: AgentsAfterRestart) => Promise<void>;
   setCrashReports: (enabled: boolean) => Promise<void>;
   dismissCrashReportsNotice: () => Promise<void>;
   setCliAgentRunTimeoutMs: (timeoutMs: number) => Promise<void>;
@@ -85,6 +87,10 @@ export function useSettingsActions(state: AppState): SettingsActions {
 
   async function setBetaUpdates(enabled: boolean): Promise<void> {
     await updateSettings(() => window.consensus.setBetaUpdates(enabled));
+  }
+
+  async function setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<void> {
+    await updateSettings(() => window.consensus.setAgentsAfterRestart(choice));
   }
 
   async function setCrashReports(enabled: boolean): Promise<void> {
@@ -206,6 +212,7 @@ export function useSettingsActions(state: AppState): SettingsActions {
     setSubagentDefault,
     setRepoFileOpenPreference,
     setBetaUpdates,
+    setAgentsAfterRestart,
     setCrashReports,
     dismissCrashReportsNotice,
     setCliAgentRunTimeoutMs,

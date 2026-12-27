@@ -67,7 +67,7 @@ export class ChatService {
   readonly crossChat: ChatModules["crossChat"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
   /** Members' scheduled tasks. */ readonly scheduledTasks: ChatModules["scheduledTasks"];
-  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"]; /** Members the app's last end cut. */ readonly cutMembers: ChatModules["cutMembers"];
 
   constructor(
     storage: StorageService,
@@ -84,7 +84,7 @@ export class ChatService {
     this.requestSettling = this.modules.requestSettling;
     this.crossChat = this.modules.crossChat;
     this.environmentSaves = this.modules.environmentSaves; this.scheduledTasks = this.modules.scheduledTasks;
-    this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches;
+    this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches; this.cutMembers = this.modules.cutMembers;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -879,8 +879,8 @@ export class ChatService {
 
   /** The quit did not happen after all (main.ts quitWasCancelled): turns
    *  start and requesters resume again. */
-  endQuit(): void {
-    this.modules.appQuit.endQuit();
+  endQuit(forUpdate?: boolean): void {
+    this.modules.appQuit.endQuit(forUpdate);
   }
 
   /** Resolves once no member's turn runs here (each saved how it ended, so

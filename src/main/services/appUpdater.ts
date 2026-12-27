@@ -907,6 +907,8 @@ export interface UpdateRestartOptions {
   windows: () => UpdateWindowState[];
   appHidden?: () => boolean | undefined;
   log: (event: string, payload: Record<string, unknown>) => void;
+  /** The app still runs a while after it was asked to restart: told once. */
+  onStalled?: () => void;
   stallAfterMs?: number[];
 }
 
@@ -931,9 +933,10 @@ export function createUpdateRestart(options: UpdateRestartOptions): () => void {
       options.log("app-update-quit-and-install-error", { message: error instanceof Error ? error.message : String(error) });
     }
     options.log("app-update-quit-and-install-returned", { windows: options.windows() });
-    for (const afterMs of options.stallAfterMs ?? UPDATE_RESTART_STALL_MS) {
+    for (const [index, afterMs] of (options.stallAfterMs ?? UPDATE_RESTART_STALL_MS).entries()) {
       const timer = setTimeout(() => {
         options.log("app-update-restart-stalled", { afterMs, windows: options.windows(), appHidden: options.appHidden?.() });
+        if (index === 0) options.onStalled?.();
       }, afterMs);
       timer.unref?.();
       timers.push(timer);

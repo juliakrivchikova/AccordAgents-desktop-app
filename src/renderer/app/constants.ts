@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   chatCustomAvatars: [],
   roundLimitDefault: 2,
   betaUpdates: false,
+  agentsAfterRestart: "ask",
   crashReports: true,
   crashReportsNotice: false,
   claudeSilentTurnReminderEveryMinute: true,

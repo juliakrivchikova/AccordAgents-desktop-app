@@ -37,7 +37,7 @@ export class RequesterResumes {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "chatHistory" | "delegation" | "host" | "participantRequests" | "pendingReplies" | "store" | "tasks"
+      | "activeRuns" | "appQuit" | "chatHistory" | "cutMembers" | "delegation" | "host" | "participantRequests" | "pendingReplies" | "store" | "tasks"
       | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
@@ -88,6 +88,7 @@ export class RequesterResumes {
       let tasksToRead: { ids: string[]; requesterId: string } | undefined;
       let waitsForEnding = false;
       let waitedForEnding = false;
+      const cutNote = await this.chat.cutMembers.notesFor(conversationId);
       const look = () => this.chat.activeRuns.withChatRunLock(conversationId, async () => {
         // Read as saved: a task of the same turn that ended a moment ago
         // must be seen ended.
@@ -238,12 +239,13 @@ export class RequesterResumes {
         const participantRequestRootId = participantRequestVisibleRootId(conversation.messages, first);
         // The line of a task's move is in this resume (taskMoveNote): no wake of its own.
         this.chat.tasks.resumeCarried(group.flatMap((entry) => entry.batch.items.flatMap((item) => item.taskId ? [item.taskId] : [])));
+        const cut = cutNote(conversation, group);
         const trigger = createChatMessage(
           "system",
           // The main session's tasks always come back as a list of each task
           // and how it ended (stopped, failed, answered), one task too; so
           // does a board task given to a member already in the chat.
-          group.length > 1 || batch.delegation || batch.items.some((item) => item.taskId)
+          [group.length > 1 || batch.delegation || batch.items.some((item) => item.taskId)
             ? delegationGroupResumeText(conversation, requester, group, stillInWork ?? new Map(), (item) => this.chat.tasks.backgroundWorkOn(conversationId, item))
             : [
                 `Auto-resumed @${requester.handle} after member request.`,
@@ -252,7 +254,7 @@ export class RequesterResumes {
                 // hold no words at all: why it ended is said here.
                 ...batch.items.filter((item) => (item.status === "interrupted" && item.error) || item.status === "denied")
                   .map((item) => `@${item.targetHandle}: ${item.error ?? "The User denied this request."}`)
-              ].join("\n"),
+              ].join("\n"), ...(cut ? [cut] : [])].join("\n"),
           undefined,
           {
             threadId: first.metadata?.threadId ?? first.id,

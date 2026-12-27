@@ -362,8 +362,13 @@ export class RequestSettling {
     const trigger = await this.chat.store.withChatMutation(conversation, async () => {
       const written = conversation.messages.find((message) => message.role === "system" && message.metadata?.followUpWake?.replyMessageId === followUp.replyMessageId);
       if (written) return written;
-      const added = `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"} added to its answer to your request.`;
-      const line = createChatMessage("system", [added, "Its follow-up is in the transcript above. Continue from it if it changes anything."].join("\n"), undefined, {
+      const who = `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"}`;
+      // It went on after a restart of the app and ended without an answer.
+      const { state, reason } = conversation.messages.find((message) => message.id === followUp.replyMessageId)?.metadata?.requestAnswer ?? {};
+      const said = state === "ended"
+        ? [`${who} went on with your request after the app's restart, and its turn ${reason === "stopped" ? "was stopped by User" : "failed"}: no answer to it comes.`, "What it wrote is in the transcript above."]
+        : [`${who} added to its answer to your request.`, "Its follow-up is in the transcript above. Continue from it if it changes anything."];
+      const line = createChatMessage("system", said.join("\n"), undefined, {
         threadId: request.metadata?.threadId ?? request.id,
         parentMessageId: request.id,
         chatThreadRootId: participantRequestVisibleRootId(conversation.messages, request),

@@ -18,7 +18,7 @@ import { useFileEditLifecycle } from "./app/use-file-edit-lifecycle";
 import { IconButton } from "./components/primitives";
 import { ChatAccordLauncherDialog } from "./components/chat/chat-accord-launcher-dialog";
 import { ChatSearchModal } from "./components/search/chat-search-modal";
-import { CliImportDialog } from "./components/cli-import/cli-import-dialog";
+import { AppDialogs } from "./app/app-dialogs";
 import { ChatTopBarTitle } from "./components/chat/chat-top-bar-title";
 import { ChatClassicOnly, ChatViewHeaderControls } from "./components/chat/chat-view-switch";
 import { mainSessionProviderOptions } from "../shared/mainSessionProviders";
@@ -310,7 +310,7 @@ function App(): JSX.Element {
         setDismissedWarningKeysByScope={state.setDismissedWarningKeysByScope}
       />
 
-      <CliImportDialog onOpenConversation={navigation.openChat} />
+      <AppDialogs onOpenConversation={navigation.openChat} rememberAgentsAfterRestart={settingsActions.setAgentsAfterRestart} />
       <ChatSearchModal
         open={searchOpen}
         query={chatSearch.query}

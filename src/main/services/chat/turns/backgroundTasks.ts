@@ -1,6 +1,7 @@
 import type { ChatBackgroundTask, ChatBackgroundTasksEvent } from "../../../../shared/types";
 import type { CliAgentBackgroundTask } from "../../cliAgents";
 import type { ChatDependencies } from "../dependencies";
+import type { ChatModules } from "../modules";
 
 /** Background work members left running, by chat. */
 export class BackgroundTasks {
@@ -11,7 +12,7 @@ export class BackgroundTasks {
   readonly memberBackgroundTasks = new Map<string, Map<string, MemberBackgroundTasks>>();
   private readonly backgroundTaskListeners = new Set<(event: ChatBackgroundTasksEvent) => void>();
 
-  constructor(private readonly deps: Pick<ChatDependencies, "debugLogs">) {}
+  constructor(private readonly chat: Pick<ChatModules, "workingMembers">, private readonly deps: Pick<ChatDependencies, "debugLogs">) {}
 
   /** Called with every change of a member's live background tasks. */
   onBackgroundTasksChanged(listener: (event: ChatBackgroundTasksEvent) => void): () => void {
@@ -105,6 +106,7 @@ export class BackgroundTasks {
     } else {
       this.memberBackgroundTasks.delete(conversationId);
     }
+    if (source === "local") this.chat.workingMembers.changed();
     const event = { ...backgroundEvent(conversationId, participantId, tasks, pending), ...(lost && tasks.length === 0 ? { lost: true } : {}) };
     for (const listener of this.backgroundTaskListeners) {
       try {

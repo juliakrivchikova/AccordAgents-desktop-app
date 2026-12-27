@@ -85,7 +85,7 @@ function settingsServiceWith(
   settingsParts(service).publicSettings.getPublicSettings = async (): Promise<AppSettings> => ({
     chatCustomAvatars: [],
     roundLimitDefault: stored.roundLimitDefault,
-    betaUpdates: normalizeBetaUpdates(stored.betaUpdates),
+    betaUpdates: normalizeBetaUpdates(stored.betaUpdates), agentsAfterRestart: "ask",
     crashReports: true,
     crashReportsNotice: false,
     claudeSilentTurnReminderEveryMinute: true,

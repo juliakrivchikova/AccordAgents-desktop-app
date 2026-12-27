@@ -17,7 +17,7 @@ function Panel(props: Parameters<typeof CliReadinessSetupPanel>[0]): JSX.Element
 const SETTINGS: AppSettings = {
   roundLimitDefault: 2,
 chatCustomAvatars: [],
-  betaUpdates: false,
+  betaUpdates: false, agentsAfterRestart: "ask",
   crashReports: true,
   crashReportsNotice: false,
   claudeSilentTurnReminderEveryMinute: true,

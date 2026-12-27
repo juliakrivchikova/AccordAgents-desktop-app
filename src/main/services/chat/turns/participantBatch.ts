@@ -24,7 +24,7 @@ export class ParticipantBatch {
       ChatModules,
       | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "members" | "messageSending"
       | "participantRequests" | "pendingReplies" | "promptContext" | "queueEdits" | "remoteTurns" | "serverLink" | "serverPlaceholders"
-      | "serverTurns" | "store" | "titles" | "turnQueue"
+      | "serverTurns" | "store" | "titles" | "turnQueue" | "workingMembers"
     >
   ) {}
 
@@ -47,6 +47,8 @@ export class ParticipantBatch {
       /** Requests that go out with the trigger, put together by the device
        *  that asked for this turn (TurnQueue takeCombinableTurns). */
       combinedTriggers?: ChatMessage[];
+      /** The message's own turn on the server ended: this is one more. */
+      ownServerTurn?: boolean;
     } = {}
   ): Promise<void> {
     if (conversation.metadata.archived === true) throw new Error("Unarchive the chat before starting a member.");
@@ -135,7 +137,7 @@ export class ParticipantBatch {
         let serverTurn: ServerTurnOpen = { kind: "none" };
         if (this.chat.serverLink.current) {
           try {
-            serverTurn = await this.chat.serverTurns.openServerTurn(conversation, participant, triggerMessage, targetRunId, targetController.signal);
+            serverTurn = await this.chat.serverTurns.openServerTurn(conversation, participant, triggerMessage, targetRunId, targetController.signal, options.ownServerTurn);
           } catch (error) {
             serverTurn = { kind: "skip", serverRunId: "", reason: error instanceof Error ? error.message : String(error) };
             if (!targetController.signal.aborted) warnings.push(`@${participant.handle} could not start: ${serverTurn.reason}`);
@@ -375,6 +377,7 @@ export class ParticipantBatch {
         participantId: participant.id,
         participantHandle: participant.handle
       });
+      this.chat.workingMembers.changed();
       return {
         signal: parentSignal,
         cleanup: () => {

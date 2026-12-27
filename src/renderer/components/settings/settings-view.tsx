@@ -17,6 +17,7 @@ import type {
   RepoFileOpenAction,
   SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
+import type { AgentsAfterRestart } from "../../../shared/cutMembers";
 import { IconButton } from "../primitives";
 import { TopBarPlanUsage } from "../chat/plan-usage/top-bar-plan-usage";
 import { TitleRowControls } from "../shell/title-row-controls";
@@ -46,6 +47,7 @@ export function SettingsView(props: {
   deleteCliProviderHost: (id: string) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
   setBetaUpdates: (enabled: boolean) => Promise<void>;
+  setAgentsAfterRestart: (choice: AgentsAfterRestart) => Promise<void>;
   setCrashReports: (enabled: boolean) => Promise<void>;
   setCliAgentRunTimeoutMs: (timeoutMs: number) => Promise<void>;
   setChatParticipantRequestMaxDepth: (maxDepth: number) => Promise<void>;
@@ -149,6 +151,7 @@ export function SettingsView(props: {
             subagentDefaults={props.settings.subagentDefaults}
             repoFileOpenAction={props.settings.repoFileOpenAction}
             betaUpdates={props.settings.betaUpdates}
+            agentsAfterRestart={props.settings.agentsAfterRestart}
             crashReports={props.settings.crashReports}
             cliAgentRunTimeoutMs={props.settings.cliAgentRunTimeoutMs}
             chatParticipantRequestMaxDepth={props.settings.chatParticipantRequestMaxDepth}
@@ -162,6 +165,7 @@ export function SettingsView(props: {
             setSubagentDefault={props.setSubagentDefault}
             setRepoFileOpenPreference={props.setRepoFileOpenPreference}
             setBetaUpdates={props.setBetaUpdates}
+            setAgentsAfterRestart={props.setAgentsAfterRestart}
             setCrashReports={props.setCrashReports}
             setCliAgentRunTimeoutMs={props.setCliAgentRunTimeoutMs}
             setChatParticipantRequestMaxDepth={props.setChatParticipantRequestMaxDepth}

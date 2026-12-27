@@ -16,6 +16,8 @@ import type {
   ProviderSettings,
   RepoFileOpenAction
 } from "../../../shared/types";
+import type { AgentsAfterRestart } from "../../../shared/cutMembers";
+import { AgentsAfterRestartRow } from "./agents-after-restart-row";
 import { BetaUpdatesRow } from "./beta-updates-row";
 import { SpeechToTextRow } from "./speech-to-text-row";
 import { SemanticSearchRow } from "./semantic-search-row";
@@ -63,6 +65,7 @@ export function GeneralSettingsSection(props: {
   subagentDefaults?: SubagentProviderEntry[];
   repoFileOpenAction?: RepoFileOpenAction;
   betaUpdates: boolean;
+  agentsAfterRestart: AgentsAfterRestart;
   crashReports: boolean;
   cliAgentRunTimeoutMs: number;
   chatParticipantRequestMaxDepth: number;
@@ -76,6 +79,7 @@ export function GeneralSettingsSection(props: {
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
   setBetaUpdates: (enabled: boolean) => Promise<void>;
+  setAgentsAfterRestart: (choice: AgentsAfterRestart) => Promise<void>;
   setCrashReports: (enabled: boolean) => Promise<void>;
   setCliAgentRunTimeoutMs: (timeoutMs: number) => Promise<void>;
   setChatParticipantRequestMaxDepth: (maxDepth: number) => Promise<void>;
@@ -184,6 +188,7 @@ export function GeneralSettingsSection(props: {
         </div>
         <SpeechToTextRow />
         <SemanticSearchRow />
+        <AgentsAfterRestartRow choice={props.agentsAfterRestart} onChange={props.setAgentsAfterRestart} />
         <BetaUpdatesRow enabled={props.betaUpdates} onChange={props.setBetaUpdates} />
         <div className="gen-card-divider" />
         <div className="gen-row">

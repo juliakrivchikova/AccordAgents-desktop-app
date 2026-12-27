@@ -36,6 +36,7 @@ import { registerIpc } from "./ipc/registerIpc";
 import { machineListResult } from "./machineRequests";
 import { removeRelayEra } from "./machines";
 import { forgetRuntimeOnServer, putRuntimeOnce, shippedRuntime } from "./machineInvites";
+import { chatRunsAfterEnd } from "./quit";
 import { linkMachineBrowsers, machineBrowserSettings } from "./browser";
 import { broadcastScripts, machineChatScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
@@ -157,7 +158,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           },
           windows: currentUpdateWindows,
           appHidden: appHiddenForUpdate,
-          log: (event, payload) => { desktopApp.debugLogService.writeNow(event, payload); }
+          log: (event, payload) => { desktopApp.debugLogService.writeNow(event, payload); },
+          onStalled: () => { if (desktopApp.quittingForUpdate) chatRunsAfterEnd(desktopApp); }
         });
         // A restart for an update skips the normal quit cleanup, so the file
         // panel saves here, before the windows close.
@@ -580,6 +582,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         message: error instanceof Error ? error.message : String(error)
       });
     });
+    void desktopApp.chatService.cutMembers.appRuns();
     createWindow(desktopApp);
     desktopApp.appWindowOpened = true;
     desktopApp.serverUpdateLoaderOpen = false;

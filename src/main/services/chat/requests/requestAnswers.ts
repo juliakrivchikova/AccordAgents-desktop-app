@@ -81,6 +81,8 @@ export interface RequestView {
   answers: ReadonlyMap<string, readonly ChatMessage[]>;
   /** The lines that woke a requester with a follow-up. */
   wakeLines: readonly ChatMessage[];
+  /** The lines that had members go on after a restart of the app (CutMembers). */
+  restartLines: readonly ChatMessage[];
   /** A message by its id. */
   message(id: string | undefined): ChatMessage | undefined;
 }
@@ -90,6 +92,7 @@ export function requestView(conversation: Conversation): RequestView {
   const requests: ChatMessage[] = [];
   const answers = new Map<string, ChatMessage[]>();
   const wakeLines: ChatMessage[] = [];
+  const restartLines: ChatMessage[] = [];
   // What the looks ask for by id: requests and the replies that answer them.
   const known = new Map<string, ChatMessage>();
   for (const message of messages) {
@@ -108,6 +111,7 @@ export function requestView(conversation: Conversation): RequestView {
       }
     }
     if (metadata.followUpWake && message.role === "system") wakeLines.push(message);
+    if (metadata.goesOnAfterRestart) restartLines.push(message);
   }
   // Any other message only if asked for (an item's reply without its mark).
   let all: Map<string, ChatMessage> | undefined;
@@ -115,6 +119,7 @@ export function requestView(conversation: Conversation): RequestView {
     requests,
     answers,
     wakeLines,
+    restartLines,
     message: (id) => {
       if (id === undefined) return undefined;
       const found = known.get(id);
@@ -151,6 +156,13 @@ export function servedRequestId(conversation: Pick<Conversation, "messages">, tr
   if (!request || !batch) return undefined;
   if (batch.items.some((item) => item.targetParticipantId === participantId)) return request.id;
   return batch.requesterParticipantId === participantId ? batch.servesRequestId : undefined;
+}
+
+/** Whether a member's reply to a request ended the work it went on with
+ *  after a restart of the app (CutMembers), in however many turns. */
+function goneOnAfterRestart(conversation: Conversation, view: RequestView, requestMessageId: string, reply: ChatMessage): boolean {
+  return view.restartLines.some((line) => line.metadata?.goesOnAfterRestart?.participantId === reply.participantId && line.createdAt <= reply.createdAt &&
+    servedRequestId(conversation, line, reply.participantId!) === requestMessageId);
 }
 
 /** The request a turn that answers none adds to (the User, 2026-12-01: a
@@ -472,9 +484,18 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
       const own = replies.filter((reply) => reply.participantId === item.targetParticipantId);
       if (own.length === 0 && !itemWaitsOnOwnQuestions(conversation, item, view)) return item;
       // It failed or was stopped, and an answer to a card of its task (or
-      // Continue on the one its failure left) started it again.
-      const goneOn = (item.status === "failed" || item.status === "interrupted") &&
-        own.some((reply) => reply.metadata!.requestAnswer!.state === "final" && taskCardAnswerTo(view.message(reply.metadata!.sourceMessageId), item.targetParticipantId));
+      // Continue on the one its failure left), or the app's restart, started
+      // it again.
+      const cut = item.status === "failed" || item.status === "interrupted";
+      const afterRestart = (reply: ChatMessage): boolean => cut && goneOnAfterRestart(conversation, view, requestMessage.id, reply);
+      // Its requester waits for what the restart had it go on with
+      // (CutMembers.notesFor), so it is told of an end without an answer too.
+      const toldAfterRestart = (reply: ChatMessage): boolean => {
+        const { state, reason } = reply.metadata!.requestAnswer!;
+        return (state === "final" || (state === "ended" && reason !== "interrupted")) && afterRestart(reply);
+      };
+      const goneOn = cut && own.some((reply) => toldAfterRestart(reply) ||
+        (reply.metadata!.requestAnswer!.state === "final" && taskCardAnswerTo(view.message(reply.metadata!.sourceMessageId), item.targetParticipantId)));
       if (item.status === "answered" || item.status === "completed" || goneOn) {
         // Its follow-ups, and an answer it gave after the one the item holds
         // (to a request answered inside its call, or resumed once more).
@@ -482,7 +503,7 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
         const unseen = own.filter((reply) => !known.has(reply.id));
         if (unseen.length === 0) return item;
         const answeredAt = position(item.replyMessageId);
-        const fresh = unseen.filter((reply) => reply.metadata!.requestAnswer!.state === "follow-up" ||
+        const fresh = unseen.filter((reply) => reply.metadata!.requestAnswer!.state === "follow-up" || toldAfterRestart(reply) ||
           (reply.metadata!.requestAnswer!.state === "final" && answeredAt >= 0 && position(reply.id) > answeredAt));
         if (fresh.length === 0) return item;
         touched = true;

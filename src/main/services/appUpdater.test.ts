@@ -183,6 +183,7 @@ function makeRestart(options: { throws?: Error; stallAfterMs?: number[] } = {}) 
   const log: Array<{ event: string; payload: Record<string, unknown> }> = [];
   let windows: UpdateWindowState[] = [{ id: 1, destroyed: false, visible: true, closable: true }];
   let calls = 0;
+  let stalled = 0;
   const restart = createUpdateRestart({
     quitAndInstall: () => {
       calls += 1;
@@ -190,11 +191,13 @@ function makeRestart(options: { throws?: Error; stallAfterMs?: number[] } = {}) 
     },
     windows: () => windows,
     log: (event, payload) => { log.push({ event, payload }); },
+    onStalled: () => { stalled += 1; },
     stallAfterMs: options.stallAfterMs ?? [10, 30]
   });
   return {
     restart, log,
     calls: () => calls,
+    stalled: () => stalled,
     setWindows: (next: UpdateWindowState[]) => { windows = next; },
     events: () => log.map((entry) => entry.event)
   };
@@ -222,6 +225,7 @@ test("an app still running after the restart was asked for says so, with what st
     { afterMs: 10, windows: [{ id: 1, destroyed: false, visible: false, closable: true }], appHidden: undefined },
     { afterMs: 30, windows: [{ id: 1, destroyed: false, visible: false, closable: true }], appHidden: undefined }
   ]);
+  assert.equal(harness.stalled(), 1, "the app goes on once");
 });
 
 // Electron 31 reports a failed install as an 'error' event, not a throw; the
