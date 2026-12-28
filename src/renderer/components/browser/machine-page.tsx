@@ -26,7 +26,7 @@ const PageSignIn = ({ site, onAnswer }: PageSignInProps): JSX.Element => {
         <form className="contents" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>Sign in</DialogTitle>
-            <DialogDescription className="break-words">{site} asks for a name and a password.</DialogDescription>
+            <DialogDescription>{site} asks for a name and a password.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
             <Input name="name" aria-label="Name" placeholder="Name" autoComplete="off" spellCheck={false} />

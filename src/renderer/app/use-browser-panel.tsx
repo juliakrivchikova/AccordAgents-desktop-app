@@ -28,7 +28,7 @@ const LinkQuestion = ({ url, onAnswer, onClose }: { url: string; onAnswer: (targ
     <DialogContent className="sm:max-w-md" data-testid="browser-link-question">
       <DialogHeader>
         <DialogTitle>Where should links open?</DialogTitle>
-        <DialogDescription className="break-words">
+        <DialogDescription>
           {url}
           <br />
           Your answer is kept for every link in a chat. {isMacPlatform() ? "⌘" : "Ctrl"}-click always opens the default browser.
