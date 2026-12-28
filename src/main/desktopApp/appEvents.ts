@@ -38,7 +38,6 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
     }
     const again = desktopApp.quittingForUpdate;
     desktopApp.quittingForUpdate = true;
-    desktopApp.updateRestartStalled = false;
     desktopApp.debugLogService.writeNow("app-update-before-quit", { again, windows: currentUpdateWindows() });
     endMembersForUpdate(desktopApp);
   });

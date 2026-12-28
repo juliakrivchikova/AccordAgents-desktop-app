@@ -1,5 +1,8 @@
 import { closeSync, constants, existsSync, mkdirSync, openSync, readlinkSync } from "node:fs";
 import path from "node:path";
+import { app } from "electron";
+import { desktopUserDataDirOverride } from "./platform";
+import { backgroundTestCopy } from "./services/backgroundTestCopy";
 
 /** How a launch that found the app running was started. It tells the running
  *  copy (requestSingleInstanceLock), which opens the app the same way when it
@@ -7,12 +10,20 @@ import path from "node:path";
 export interface SecondLaunch {
   execPath: string;
   args: string[];
+  /** The data folder its environment named, in full. */
+  userDataDir: string | undefined;
+  background: boolean;
 }
 
-export function describeThisLaunch(appPath: string): SecondLaunch {
+export function describeThisLaunch(): SecondLaunch {
   const args = process.argv.slice(1);
   // `electron .`: the folder is relative to where that launch was made.
-  return { execPath: process.execPath, args: process.defaultApp ? [appPath, ...args.filter((arg) => arg.startsWith("-"))] : args };
+  return {
+    execPath: process.execPath,
+    args: process.defaultApp ? [app.getAppPath(), ...args.filter((arg) => arg.startsWith("-"))] : args,
+    userDataDir: desktopUserDataDirOverride(),
+    background: backgroundTestCopy()
+  };
 }
 
 /** Whether a running process holds a data folder's lock on macOS: Chromium's
@@ -50,9 +61,24 @@ export function oneLaunchAtATime<T>(userData: string, ask: () => T): T {
   }
 }
 
-/** What app.relaunch gets for it: nothing (this copy opens again) when that
+/** Opens the app the way `launch` did once this copy has ended. When that
  *  launch's program is gone meanwhile, as one run from a disk image that was
- *  ejected or from the temporary folder macOS runs a downloaded app in. */
-export function relaunchOptions(launch: SecondLaunch): SecondLaunch | undefined {
-  return existsSync(launch.execPath) ? launch : undefined;
+ *  ejected or from the temporary folder macOS runs a downloaded app in, this
+ *  copy opens again. */
+export function openAsLaunched(launch: SecondLaunch): void {
+  // The app starts with this copy's environment. A development copy's page
+  // server is not for it, and ends with that copy.
+  delete process.env.VITE_DEV_SERVER_URL;
+  if (!existsSync(launch.execPath)) {
+    app.relaunch();
+    return;
+  }
+  setOrDelete("ACCORDAGENTS_USER_DATA_DIR", launch.userDataDir);
+  setOrDelete("ACCORDAGENTS_QA_BACKGROUND", launch.background ? "1" : undefined);
+  app.relaunch({ execPath: launch.execPath, args: launch.args });
+}
+
+function setOrDelete(name: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
 }

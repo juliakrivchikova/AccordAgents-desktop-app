@@ -1,5 +1,5 @@
 import { app, BrowserWindow } from "electron";
-import { relaunchOptions, type SecondLaunch } from "../secondLaunch";
+import { openAsLaunched, type SecondLaunch } from "../secondLaunch";
 import { discardCrashReportData } from "../services/crashReportPreferences";
 import { showMainWindow } from "./appEvents";
 import { flushRendererFileEdits } from "./coreServices";
@@ -113,11 +113,7 @@ export function listenToQuit(desktopApp: DesktopApp): void {
     // so the app opens once this one has ended.
     const launch = desktopApp.launchDuringQuit;
     desktopApp.debugLogService.writeNow("app-quit.quit", { exitCode, forUpdate: desktopApp.quittingForUpdate, opensAgain: launch !== undefined });
-    if (!launch) return;
-    // It starts with this copy's environment: a development copy's page
-    // server is not for it, and ends with that copy.
-    delete process.env.VITE_DEV_SERVER_URL;
-    app.relaunch(relaunchOptions(launch));
+    if (launch) openAsLaunched(launch);
   });
 }
 
@@ -275,6 +271,7 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
   }
   desktopApp.quitCleanupStarted = false;
   desktopApp.quitCleanupFinished = false;
+  desktopApp.quitStuck = false;
   // The window's close ran before its page kept itself open, and let go of
   // it as the main window: it is that again, so it gets the chat's updates.
   if ((!desktopApp.mainWindow || desktopApp.mainWindow.isDestroyed()) && desktopApp.mainWindowLetGoByQuit && !desktopApp.mainWindowLetGoByQuit.isDestroyed()) {

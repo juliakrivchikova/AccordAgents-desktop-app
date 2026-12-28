@@ -45,7 +45,7 @@ function holdsSingleInstanceLock(): boolean {
     app.setPath("userData", userDataDirOverride);
   }
   const folder = app.getPath("userData");
-  const ask = () => app.requestSingleInstanceLock({ ...describeThisLaunch(app.getAppPath()) });
+  const ask = () => app.requestSingleInstanceLock({ ...describeThisLaunch() });
   if (process.platform !== "darwin") return ask() || leaveItToTheRunningCopy(folder);
   const { running, locked, refusedByNobody } = oneLaunchAtATime(folder, () => {
     const running = lockHeld(folder);
@@ -55,8 +55,10 @@ function holdsSingleInstanceLock(): boolean {
   if (running && locked) {
     // The copy that held it ended while it was asked, or hung and was ended
     // for it. On macOS an app that has asked another one never gets ready
-    // (Electron 45): it would run with no window, so it starts anew.
-    app.relaunch();
+    // (Electron 45): it would run with no window, so it starts anew. Not in
+    // development, where the page server ends with this process.
+    if (process.env.VITE_DEV_SERVER_URL) process.stderr.write("AccordAgents took over from a copy that had stopped answering: start it once more.\n");
+    else app.relaunch();
     return false;
   }
   // Refused with no copy running: the lock cannot be made here (a full disk,

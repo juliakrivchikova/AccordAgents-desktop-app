@@ -151,6 +151,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         const restart = createUpdateRestart({
           quitAndInstall: () => {
             desktopApp.updateRestartRequested = true;
+            desktopApp.updateRestartStalled = false;
             // Asked already (Restart asks about the terminal's commands): the
             // update's own quit, which on Windows does not mark itself as one,
             // must not ask again.
@@ -609,7 +610,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     app.on("activate", () => {
       // A window made now would open in an app that is going.
       if (desktopApp.quitCleanupStarted) {
-        if (desktopApp.quitStuck) openAfterQuit(desktopApp, describeThisLaunch(app.getAppPath()));
+        openAfterQuit(desktopApp, describeThisLaunch());
         return;
       }
       // The task board open alone: the Dock icon still brings the app's window back.
