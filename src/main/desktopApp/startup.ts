@@ -36,7 +36,8 @@ import { registerIpc } from "./ipc/registerIpc";
 import { machineListResult } from "./machineRequests";
 import { removeRelayEra } from "./machines";
 import { forgetRuntimeOnServer, putRuntimeOnce, shippedRuntime } from "./machineInvites";
-import { chatRunsAfterEnd } from "./quit";
+import { describeThisLaunch } from "../secondLaunch";
+import { chatRunsAfterEnd, openAfterQuit } from "./quit";
 import { linkMachineBrowsers, machineBrowserSettings } from "./browser";
 import { broadcastScripts, machineChatScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
@@ -150,6 +151,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         const restart = createUpdateRestart({
           quitAndInstall: () => {
             desktopApp.updateRestartRequested = true;
+            desktopApp.updateRestartStalled = false;
             // Asked already (Restart asks about the terminal's commands): the
             // update's own quit, which on Windows does not mark itself as one,
             // must not ask again.
@@ -159,7 +161,10 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           windows: currentUpdateWindows,
           appHidden: appHiddenForUpdate,
           log: (event, payload) => { desktopApp.debugLogService.writeNow(event, payload); },
-          onStalled: () => { if (desktopApp.quittingForUpdate) chatRunsAfterEnd(desktopApp); }
+          onStalled: () => {
+            desktopApp.updateRestartStalled = true;
+            if (desktopApp.quittingForUpdate) chatRunsAfterEnd(desktopApp);
+          }
         });
         // A restart for an update skips the normal quit cleanup, so the file
         // panel saves here, before the windows close.
@@ -603,6 +608,11 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     });
 
     app.on("activate", () => {
+      // A window made now would open in an app that is going.
+      if (desktopApp.quitCleanupStarted) {
+        openAfterQuit(desktopApp, describeThisLaunch());
+        return;
+      }
       // The task board open alone: the Dock icon still brings the app's window back.
       if (!BrowserWindow.getAllWindows().some((window) => window !== desktopApp.boardWindow)) {
         createWindow(desktopApp);
