@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import Module from "node:module";
-import test from "node:test";
+import test, { mock } from "node:test";
 import type { BackgroundFailureArea } from "./backgroundFailures";
-import { WINDOWS_SESSION_END_HOLD_MS } from "./windowsSessionEnd";
+import { WINDOWS_SESSION_END_DOUBT_MS, WINDOWS_SESSION_END_HOLD_MS } from "./windowsSessionEnd";
 
 type Capture = { message?: string; exception?: { values: Array<{ value: string }> }; tags?: Record<string, unknown> };
 type InitOptions = {
@@ -15,9 +16,13 @@ const app = Object.assign(new EventEmitter(), { isPackaged: true, getVersion: ()
 const sent: string[] = [];
 let options: InitOptions | undefined;
 
+function send(report: Capture): void {
+  sent.push(report.message ?? report.exception?.values[0].value ?? "");
+}
+
 function capture(event: Capture, originalException?: unknown): void {
   const kept = options?.beforeSend(event, { originalException });
-  if (kept) sent.push(kept.message ?? kept.exception?.values[0].value ?? "");
+  if (kept) send(kept);
 }
 
 /** The part of the Electron SDK crashReporting.ts uses; helper exits are
@@ -32,6 +37,7 @@ const sdk = {
     });
     return { name: "ChildProcess" };
   },
+  getClient: () => ({ sendEvent: send }),
   captureMessage: (message: string, extra: object) => capture({ message, ...extra }),
   captureException: (error: Error, extra: object) => capture({ exception: { values: [{ value: error.message }] }, ...extra }, error)
 };
@@ -48,6 +54,13 @@ startCrashReporting("install", { teamDevice: false });
 
 let now = 1_000_000;
 performance.now = () => now;
+mock.timers.enable({ apis: ["setTimeout"] });
+
+/** Lets the reports that wait for a sign of the session's end go or be dropped. */
+function doubtPasses(): void {
+  now += WINDOWS_SESSION_END_DOUBT_MS;
+  mock.timers.tick(WINDOWS_SESSION_END_DOUBT_MS);
+}
 
 /** Starts a test past what the one before left. */
 function later(): void {
@@ -57,6 +70,8 @@ function later(): void {
 
 const helperGone = (type: string, reason: string, exitCode: number) => app.emit("child-process-gone", {}, { type, reason, exitCode });
 const windowGone = (reason: string, exitCode: number) => app.emit("render-process-gone", {}, { id: 1 }, { reason, exitCode });
+/** A process the app starts itself (sqlite3, a CLI), and how it ended. */
+const ownProcessGone = (exitCode: number) => new ChildProcess().emit("exit", exitCode, null);
 /** Each area reports at most once an hour, so a test that expects a report takes its own. */
 function serverFails(area: BackgroundFailureArea): void {
   for (let attempt = 0; attempt < 3; attempt += 1) backgroundFailures.failed(area, new Error("The hub could not answer."));
@@ -87,12 +102,52 @@ test("a helper that could not start as the session ends is a sign by itself", ()
   assert.deepEqual(sent, []);
 });
 
+const databaseFails = () => sdk.captureException(new Error("SQLite operation failed (3221225794)"), {});
+
+test("the app's own processes, ended before any helper, are a sign: a database operation that fails then sends nothing", () => {
+  later();
+  ownProcessGone(ENDED_WITH_SESSION);
+  ownProcessGone(NOT_STARTED >>> 0);
+  databaseFails();
+  serverFails("server-ops-send");
+  doubtPasses();
+  assert.deepEqual(sent, []);
+});
+
+test("a process that could not start is reported only once no sign of the session's end followed", () => {
+  later();
+  ownProcessGone(NOT_STARTED >>> 0);
+  databaseFails();
+  assert.deepEqual(sent, [], "waits");
+  ownProcessGone(ENDED_WITH_SESSION);
+  doubtPasses();
+  assert.deepEqual(sent, [], "the session ended");
+  later();
+  ownProcessGone(NOT_STARTED >>> 0);
+  databaseFails();
+  doubtPasses();
+  assert.deepEqual(sent, ["SQLite operation failed (3221225794)"], "a broken program");
+  databaseFails();
+  assert.equal(sent.length, 2, "a later failure does not wait");
+});
+
+test("a report that waits goes at once when the app quits by itself, and once only", () => {
+  later();
+  ownProcessGone(NOT_STARTED >>> 0);
+  databaseFails();
+  app.emit("before-quit");
+  assert.equal(sent.length, 1);
+  doubtPasses();
+  assert.equal(sent.length, 1);
+});
+
 test("a real crash is reported, a program that could not start included", () => {
   later();
   helperGone("GPU", "crashed", ACCESS_VIOLATION);
   helperGone("Utility", "crashed", NOT_STARTED);
   windowGone("crashed", ACCESS_VIOLATION);
   serverFails("server-ops-prepare");
+  doubtPasses();
   assert.deepEqual(sent, [
     "'GPU' process exited with 'crashed'",
     "'Utility' process exited with 'crashed'",
