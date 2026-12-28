@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HubServerSection } from "./hub-server-section";
+import { requestServerSetup } from "../../app/server-setup-request";
 import type { HubInstallRequest, HubSetupState } from "../../../shared/hubSetup";
 
 assert.ok(
@@ -107,6 +108,45 @@ test("a server this computer is not reaching is said so, and a new one is offere
   assert.equal((document.querySelector("[aria-label='AWS region']") as HTMLInputElement).value, "eu-west-2");
   assert.deepEqual(fresh.regions, ["eu-west-2"]);
   await fresh.unmount();
+});
+
+test("a network the server does not let in is named, and the sidebar's button opens the setup with it added to the list", async () => {
+  const server = { version: 1 as const, region: "eu-west-2", instanceName: "accordagents-hub", ip: "203.0.113.10", user: "ubuntu", installedVersion: "0.9.0", allowedAddresses: ["198.51.100.0/24"] };
+  const refused: HubSetupState = { status: "ready", url: "https://203.0.113.10", server, reachable: false, refusedAddress: "203.0.113.42", bundledVersion: "1.0.0" };
+  requestServerSetup();
+  const asked = await mount(refused, async () => refused);
+  assert.match(document.querySelector("[data-testid=hub-server-refused]")?.textContent ?? "", /203\.0\.113\.42, is not among the allowed ones/);
+  assert.equal(document.querySelector("[data-testid=hub-server-unreachable]"), null, "one reason, not two");
+  assert.equal((document.querySelector("[data-testid=hub-server-addresses]") as HTMLInputElement).value, "198.51.100.0/24, 203.0.113.42/32");
+  assert.deepEqual(asked.regions, ["eu-west-2"]);
+  await asked.unmount();
+  // Opened from Settings itself: nothing opens on its own, and a setup that
+  // stopped is still said, with the address's own reason.
+  const stopped = await mount({ ...refused, status: "failed", phase: "connecting", message: "ssh: timed out" }, async () => refused);
+  assert.equal(document.querySelector("[data-testid=hub-server-addresses]"), null);
+  assert.match(document.querySelector("[data-testid=hub-server]")?.textContent ?? "", /Setup stopped: ssh: timed out.*203\.0\.113\.42, is not among/);
+  assert.equal(button("hub-server-setup")?.textContent, "Allow this address…");
+  await stopped.unmount();
+});
+
+test("asked for while an update runs, the setup starts from the server's list once it ends, and keeps what was typed after", async () => {
+  const server = { version: 1 as const, region: "eu-west-2", instanceName: "accordagents-hub", ip: "203.0.113.10", user: "ubuntu", installedVersion: "0.9.0", allowedAddresses: ["198.51.100.0/24"] };
+  const base = { url: "https://203.0.113.10", refusedAddress: "203.0.113.42", bundledVersion: "1.0.0" };
+  const addresses = (): string => (document.querySelector("[data-testid=hub-server-addresses]") as HTMLInputElement).value;
+  requestServerSetup();
+  const view = await mount({ status: "installing", phase: "connecting", ...base }, async () => ({ status: "failed", bundledVersion: "1.0.0" }));
+  assert.equal(addresses(), "");
+  await view.emit({ status: "failed", phase: "connecting", message: "ssh: timed out", server, ...base });
+  assert.equal(addresses(), "198.51.100.0/24, 203.0.113.42/32");
+  await act(async () => {
+    const field = document.querySelector("[data-testid=hub-server-addresses]") as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "192.0.2.0/24");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await view.emit({ status: "installing", phase: "connecting", ...base });
+  await view.emit({ status: "failed", phase: "connecting", message: "ssh: timed out", server, ...base });
+  assert.equal(addresses(), "192.0.2.0/24");
+  await view.unmount();
 });
 
 test("an update that fails says so without the dialog open", async () => {

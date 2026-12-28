@@ -123,12 +123,13 @@ export function insertsTotal(counts: Partial<Record<SessionInsertKind, number>>)
 }
 
 /** The order the dialog, the chat's line and the first turn's note list the inserts in. */
-export const INSERT_KIND_ORDER: readonly SessionInsertKind[] = ["queued-message", "skill", "file", "loaded-tool", "note", "web-search", "agent-message"];
+export const INSERT_KIND_ORDER: readonly SessionInsertKind[] = ["queued-message", "skill", "file", "loaded-tool", "note", "web-search", "agent-message", "attachment"];
 
 /** The inserts as the switch dialog names them (mockups/inserts-choice.html). */
 const INSERT_KIND_LABELS: Record<SessionInsertKind, [string, string]> = {
   "queued-message": ["message sent while it worked", "messages sent while it worked"], skill: ["skill", "skills"], file: ["file", "files"],
-  "loaded-tool": ["tool", "tools"], note: ["note", "notes"], "web-search": ["web search", "web searches"], "agent-message": ["subagent message", "subagent messages"]
+  "loaded-tool": ["tool", "tools"], note: ["note", "notes"], "web-search": ["web search", "web searches"], "agent-message": ["subagent message", "subagent messages"],
+  attachment: ["attachment", "attachments"]
 };
 
 /** "2 messages sent while it worked · 1 skill · 5 notes" */
@@ -139,11 +140,20 @@ export function insertsPartsLine(counts: Partial<Record<SessionInsertKind, numbe
   }).join(" · ");
 }
 
+/** Kinds of which the record keeps only a part: what goes without the rest. */
+const PARTIAL_INSERT_PHRASES: Partial<Record<SessionInsertKind, [string, string]>> = {
+  "web-search": ["the search without its results", "searches without their results"],
+  "agent-message": ["the subagent message without its encrypted part", "subagent messages without their encrypted parts"],
+  attachment: ["the attachment without its content", "attachments without their contents"]
+};
+
 /** What goes not word for word when the inserts move as text (decisions-for-review.md item 26), or undefined when all go in their words. */
 export function insertsApproximateText(inserts: Pick<SessionInsertsSummary, "counts" | "approximate">, from: string): string | undefined {
-  const phrases = INSERT_KIND_ORDER.filter((kind) => inserts.approximate.includes(kind)).map((kind) => (inserts.counts[kind] ?? 0) === 1
-    ? (kind === "web-search" ? "the search without its results" : kind === "agent-message" ? "the subagent message without its encrypted part" : `the ${INSERT_KIND_LABELS[kind][0]} as ${from}'s record keeps it`)
-    : (kind === "web-search" ? "searches without their results" : kind === "agent-message" ? "subagent messages without their encrypted parts" : `${INSERT_KIND_LABELS[kind][1]} as ${from}'s record keeps them`));
+  const phrases = INSERT_KIND_ORDER.filter((kind) => inserts.approximate.includes(kind)).map((kind) => {
+    const one = (inserts.counts[kind] ?? 0) === 1;
+    const [label, labels] = INSERT_KIND_LABELS[kind];
+    return PARTIAL_INSERT_PHRASES[kind]?.[one ? 0 : 1] ?? (one ? `the ${label} as ${from}'s record keeps it` : `${labels} as ${from}'s record keeps them`);
+  });
   return phrases.length > 0 ? `Not word for word: ${phrases.join(", ")}.` : undefined;
 }
 

@@ -415,7 +415,7 @@ test("a turn uses the member's settings as they are when it starts", async () =>
   const participant = { ...chatParticipant("claude-code"), id: "member", handle: "member", model: "old-model" };
   const conversation = chatConversation([participant]);
   const models: Array<string | undefined> = [];
-  const { service, tempRoot } = testService({
+  const { service, tempRoot, storage } = testService({
     conversation,
     run: async (runParticipant: ParticipantConfig) => {
       models.push(runParticipant.model);
@@ -423,9 +423,10 @@ test("a turn uses the member's settings as they are when it starts", async () =>
     }
   });
   chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
-  const live = { ...conversation, metadata: { ...conversation.metadata, participants: [{ ...participant, model: "newer-model" }] } };
+  // Saved while the turn waited: its own copy of the chat still has the old model.
+  storage.current.metadata.participants = [{ ...participant, model: "newer-model" }];
 
-  await chatParts(service).turnQueue.runParticipantTurnSerialized(live, participant, live.messages[0], "continuation-run", undefined, undefined, { warnings: [], continuation: true });
+  await chatParts(service).turnQueue.runParticipantTurnSerialized(conversation, participant, conversation.messages[0], "continuation-run", undefined, undefined, { warnings: [], continuation: true });
 
   assert.deepEqual(models, ["newer-model"]);
 });

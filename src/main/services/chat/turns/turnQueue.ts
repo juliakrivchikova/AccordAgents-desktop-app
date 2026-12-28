@@ -299,7 +299,11 @@ export class TurnQueue {
       // turn was asked for: a continuation waits for other members' turns,
       // and the User may change the member's model or permissions meanwhile,
       // which the dedicated CLI applies to its next turn.
+      // The turn may have waited for a switch of its provider: this copy of
+      // the chat would run it on the old one, over the session just moved. Read
+      // again in the chat's own queue, so a change being made now is not lost.
       // A member removed while its turn waited does not run at all.
+      await this.chat.store.withChatMutation(conversation, () => undefined);
       const current = chatParticipants(conversation).find((item) => item.id === participant.id);
       if (!current) {
         throw new Error(`@${participant.handle} was removed from this chat.`);

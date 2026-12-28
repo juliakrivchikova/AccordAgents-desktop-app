@@ -13,7 +13,10 @@ import {
   scrubUsageLog,
   type CrashReportEvent
 } from "./crashReportPrivacy";
-import { usageDailyActiveAttributes, usageFirstTurnOutcomeAttributes, usageFirstTurnWaitingAttributes, type UsageSignalContext } from "./usageSignals";
+import {
+  usageDailyActiveAttributes, usageFirstTurnOutcomeAttributes, usageFirstTurnWaitingAttributes, usageUnknownSessionRecord,
+  usageUnknownSessionRecordAttributes, type UsageSignalContext
+} from "./usageSignals";
 
 const HOME = "/Users/julia";
 
@@ -417,6 +420,21 @@ test("a first turn still running leaves with its mark, state and the kind of car
   const notStarted = usageFirstTurnOutcomeAttributes(USAGE_CONTEXT, { turn_outcome: "not_started", failure_kind: "refused", attempt: 2, provider_family: "claude-code" });
   assert.equal(notStarted.failure_kind, "refused");
   assert.deepEqual(scrubUsageLog({ level: "info", message: "first_turn_outcome", attributes: notStarted })?.attributes, notStarted);
+});
+
+test("an unknown session record leaves with its CLI, that one's version and the kind's name only", () => {
+  const met = (kind: string, cliVersion?: string) => usageUnknownSessionRecord("claude-code", { kind, ...(cliVersion ? { cliVersion } : {}) })!;
+  const record = usageUnknownSessionRecordAttributes(USAGE_CONTEXT, met("attachment.auto_mode_rules", "2.1.355"));
+  assert.deepEqual([record.provider_family, record.record_kind, record.record_cli_version], ["claude-code", "attachment.auto_mode_rules", "2.1.355"]);
+  const leaves = (attributes: Record<string, unknown>, name = "unknown_session_record") => scrubUsageLog({ level: "info", message: name, attributes: { milestone: name, ...attributes } })?.attributes;
+  assert.deepEqual(leaves(record), record);
+  const notNames = ["block./Users/someone/a.ts", "item.write to someone@example.com", "part.Привет", `item.${"x".repeat(60)}`, "", "item.0199c1a2-7b3c-7def-8123-456789abcdef", "item.call_0a1b2c3d4e5f60718"];
+  for (const kind of notNames) {
+    assert.equal(met(kind).record_kind, "other", kind);
+    assert.deepEqual(leaves({ record_kind: kind, record_cli_version: `2.1.355 (${kind})`, record: "words", session_id: "s" }), { milestone: "unknown_session_record" });
+  }
+  assert.deepEqual(leaves({ record_kind: "attachment.new", record_cli_version: "2.1.355" }, "first_chat"), { milestone: "first_chat" });
+  assert.equal(usageUnknownSessionRecord("another-cli", { kind: "x" }), undefined);
 });
 
 test("the daily and first-turn fields leave only on their own signal", () => {

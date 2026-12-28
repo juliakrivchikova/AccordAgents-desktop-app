@@ -204,13 +204,13 @@ export class WireWriter {
 }
 
 /** gemini_coder.Step (third_party/gemini_coder/proto/trajectory.proto). */
-export const STEP = { type: 1, status: 4, metadata: 5, userInput: 19, plannerResponse: 20, checkpoint: 30, error: 31, systemMessage: 114, generic: 140 } as const;
+export const STEP = { type: 1, status: 4, metadata: 5, userInput: 19, plannerResponse: 20, errorMessage: 24, checkpoint: 30, error: 31, systemMessage: 114, generic: 140 } as const;
 
 /** exa.cortex_pb.CortexStepType values the switch reads or writes. */
 export const STEP_TYPE = { errorMessage: 17, userInput: 14, plannerResponse: 15, checkpoint: 23, systemMessage: 101, generic: 132 } as const;
 
 /** exa.cortex_pb.CortexStepStatus. */
-export const STEP_STATUS = { done: 3, error: 7 } as const;
+export const STEP_STATUS = { done: 3, cancelled: 6, error: 7 } as const;
 
 /** exa.cortex_pb.CortexStepSource. */
 export const STEP_SOURCE = { model: 2, userExplicit: 4 } as const;
@@ -220,6 +220,10 @@ export const STEP_METADATA = { createdAt: 1, source: 3, toolCall: 4, executionId
 
 /** exa.cortex_pb.SourceTrajectoryStepInfo. */
 export const STEP_INFO = { trajectoryId: 1, stepIndex: 2, cascadeId: 4 } as const;
+
+/** exa.cortex_pb.CortexStepErrorMessage and CortexStepSystemMessage: agy gives its model the short error and the message, in a frame of its own. */
+export const ERROR_MESSAGE = { details: 3 } as const;
+export const SYSTEM_MESSAGE = { message: 1 } as const;
 
 /** exa.cortex_pb.CortexErrorDetails. */
 export const ERROR_DETAILS = { shortError: 2, fullError: 3 } as const;

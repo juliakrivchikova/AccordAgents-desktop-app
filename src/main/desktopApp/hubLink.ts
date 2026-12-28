@@ -107,6 +107,7 @@ export async function startHubLink(desktopApp: DesktopApp): Promise<void> {
   scheduleEnrolledPhones(desktopApp, 0);
   void desktopApp.debugLogService.write("hub.link.started", { url: config.url });
   scheduleHubProgramUpdate(desktopApp);
+  desktopApp.serverAddressCheck.start();
 }
 
 export function scheduleHubProgramUpdate(desktopApp: DesktopApp, delayMs = HUB_PROGRAM_UPDATE_DELAY_MS, options: { replace?: boolean } = {}): void {

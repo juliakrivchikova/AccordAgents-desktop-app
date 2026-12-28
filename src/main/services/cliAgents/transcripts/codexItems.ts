@@ -4,13 +4,15 @@ import type {
   SessionSnapshotItem,
   SessionSnapshotPart,
   SessionSnapshotReasoning,
-  SessionTransferBlock
+  SessionTransferBlock,
+  SessionUnknownKind
 } from "../../../../shared/types";
 import { asRecord } from "../runs/records";
-import { codexBlock, type CodexHistoryEntry, type JsonRecord } from "./codexRollout";
+import { CODEX_AGENT_MESSAGE_RECORD, CODEX_VOICE_RECORD, type CodexHistoryEntry, type JsonRecord } from "./codexRollout";
 import { codexHoldsResultCut, type CodexTruncationPolicy } from "./codexTruncation";
 import { codexInsertOf, isCodexInsert } from "./codexInserts";
-import { SessionInsertTally } from "./inserts";
+import { blocked, exportBlock } from "./types";
+import { recordWords, UncarriedParts } from "./uncarried";
 
 /**
  * Codex's Responses items and the neutral snapshot, both ways
@@ -19,8 +21,6 @@ import { SessionInsertTally } from "./inserts";
  * its preamble (instructions, permissions, tool list, AGENTS.md and the
  * environment) in every new thread, and no other CLI reads it.
  */
-type Mapped<T> = { ok: true; value: T } | { ok: false; block: SessionTransferBlock };
-
 type MessageItem = Extract<SessionSnapshotItem, { type: "message" }>;
 type ImagePart = Extract<SessionSnapshotPart, { type: "image" }>;
 
@@ -30,124 +30,129 @@ interface InjectedCall {
   answered: boolean;
 }
 
-const SKIPPED: Mapped<undefined> = { ok: true, value: undefined };
 const PREAMBLE_USER_TEXT = /^\s*(?:# AGENTS\.md instructions|<user_instructions>|<environment_context>)/;
 const HARNESS_ITEM_TYPES = new Set(["additional_tools", "configuration_update", "compaction_trigger"]);
 const COMPACTION_ITEM_TYPES = new Set(["compaction", "compaction_summary", "context_compaction"]);
-const UNCARRIED_ITEMS = new Map([
-  ["image_generation_call", "The Codex session holds a Codex image generation."]
-]);
+/** Parts that hold a file, not words. */
+const FILE_PARTS = new Set(["input_audio", "input_file", "input_image"]);
 const LOCAL_SHELL_TOOL_NAME = "local_shell";
 const DATA_URL_PREFIX = "data:";
 const BASE64_MARKER = ";base64,";
+/** How each kind of picture the image tool makes begins in base64: the item does not name its type. */
+const GENERATED_PICTURE_TYPES = [["iVBORw0KGgo", "image/png"], ["/9j/", "image/jpeg"], ["UklGR", "image/webp"]] as const;
 
-/** What the model holds, as snapshot items; blocks on what cannot move whole.
- *  Codex's own inserts (codexInserts.ts) stop it unless the User chose to
- *  carry them as text or leave them out. */
-export function codexSnapshotItems(
-  entries: CodexHistoryEntry[],
-  policy: CodexTruncationPolicy,
-  mode?: SessionInsertsMode
-): { ok: true; items: SessionSnapshotItem[]; inserts?: SessionInsertsSummary } | { ok: false; block: SessionTransferBlock } {
-  const items: SessionSnapshotItem[] = [];
-  const tally = new SessionInsertTally();
-  for (const [index, entry] of entries.entries()) {
-    const type = String(entry.item.type);
-    if (isCodexInsert(type)) {
-      const insert = codexInsertOf(entry.item, index);
-      if (!insert) return codexBlock("unreadable", `A Codex ${type.replace(/_/g, " ")} could not be read.`);
-      if (insert.counted) tally.add(insert.kind, `${index}:${type}`, insert.names, insert.exact);
-      if (mode === "drop") continue;
-      if (mode !== "text") return codexBlock("unsupported-item", `The Codex session holds a Codex ${type.replace(/_/g, " ")}.`);
-      items.push(...insert.items);
-      continue;
-    }
-    const mapped = snapshotItem(entry, policy);
-    if (!mapped.ok) {
-      return mapped;
-    }
-    if (mapped.value) {
-      items.push(mapped.value);
-    }
+export type CodexItemsReading =
+  | { ok: true; items: SessionSnapshotItem[]; inserts?: SessionInsertsSummary; unknownKinds?: SessionUnknownKind[] }
+  | { ok: false; block: SessionTransferBlock };
+
+/** What the model holds, as snapshot items. Codex's own inserts
+ *  (codexInserts.ts) and what has no form of its own here (uncarried.ts) go as
+ *  text or are left out, as the User chose; without a choice they stop it. */
+export function codexSnapshotItems(entries: CodexHistoryEntry[], policy: CodexTruncationPolicy, mode?: SessionInsertsMode, cliVersion?: string): CodexItemsReading {
+  try {
+    const uncarried = new UncarriedParts("Codex", mode, cliVersion);
+    const items = uncarried.settled(entries.flatMap((entry, index) => entryItems(entry, index, policy, uncarried)));
+    return { ok: true, items, ...uncarried.found() };
+  } catch (error) {
+    return exportBlock(error);
   }
-  const unpaired = unpairedCallReason(items);
-  if (unpaired) return codexBlock("unsupported-item", unpaired);
-  const inserts = tally.summary();
-  return { ok: true, items, ...(inserts ? { inserts } : {}) };
 }
 
-function snapshotItem(entry: CodexHistoryEntry, policy: CodexTruncationPolicy): Mapped<SessionSnapshotItem | undefined> {
-  const { item } = entry;
+function entryItems(entry: CodexHistoryEntry, index: number, policy: CodexTruncationPolicy, uncarried: UncarriedParts): SessionSnapshotItem[] {
+  const { item, record } = entry;
   const type = String(item.type);
-  if (HARNESS_ITEM_TYPES.has(type)) {
-    return SKIPPED;
-  }
+  const id = `${index}:${record ?? type}`;
+  if (record === CODEX_AGENT_MESSAGE_RECORD) return uncarried.note(id, "A message from another Codex agent", recordWords(item));
+  if (record === CODEX_VOICE_RECORD) return uncarried.note(id, "What was said in a voice conversation", recordWords({ ...item, reason: undefined }));
+  if (record !== undefined) return uncarried.unknownItem("record", record, id, item);
+  if (isCodexInsert(type)) return insertItems(item, index, uncarried);
+  if (HARNESS_ITEM_TYPES.has(type)) return [];
   if (COMPACTION_ITEM_TYPES.has(type)) {
-    return nonEmptyString(item.encrypted_content)
-      ? codexBlock("compaction-encrypted", "Codex keeps what it compacted encrypted.")
-      : codexBlock("unsupported-item", "The Codex session holds a compaction of a kind this switch does not know.");
-  }
-  const uncarried = UNCARRIED_ITEMS.get(type);
-  if (uncarried) {
-    return codexBlock("unsupported-item", uncarried);
-  }
-  if (type !== "reasoning" && (nonEmptyString(item.encrypted_content) || Array.isArray(item.encrypted_function_args))) {
-    return codexBlock("unsupported-item", "The Codex session holds an encrypted item.");
+    if (nonEmptyString(item.encrypted_content)) blocked("compaction-encrypted", "Codex keeps what it compacted encrypted.");
+    blocked("unsupported-item", "The Codex session holds a compaction of a kind this switch does not know.");
   }
   switch (type) {
     case "message":
-      return messageItem(item);
+      return messageItems(item, id, uncarried);
     case "reasoning":
-      return { ok: true, value: { type: "reasoning", provider: "codex-cli", native: item } };
+      return [{ type: "reasoning", provider: "codex-cli", native: item }];
     case "function_call":
     case "custom_tool_call":
     case "local_shell_call":
-      return toolCallItem(item);
+      return toolCallItems(item, id, uncarried);
     case "function_call_output":
     case "custom_tool_call_output":
-      return toolResultItem(entry, policy);
+      return toolResultItems(entry, id, policy, uncarried);
+    case "image_generation_call":
+      return generatedPicture(item, id, uncarried);
     default:
-      return codexBlock("unsupported-item", "The Codex session holds an item of a kind this switch does not know.");
+      return uncarried.unknownItem("item", type, id, item);
   }
+}
+
+function insertItems(item: JsonRecord, index: number, uncarried: UncarriedParts): SessionSnapshotItem[] {
+  const type = String(item.type);
+  const insert = codexInsertOf(item, index);
+  if (!insert) return uncarried.unknownItem("item", type, `${index}:${type}`, item);
+  if (insert.counted) uncarried.tally.add(insert.kind, `${index}:${type}`, insert.names, insert.exact);
+  if (uncarried.mode === "drop") return [];
+  if (!uncarried.mode) blocked("unsupported-item", `The Codex session holds a Codex ${type.replace(/_/g, " ")}.`);
+  return uncarried.place(insert.items);
 }
 
 /** An empty text is no part, and a message of none is no message: it holds no
  *  words, and Grok would not send it to its model, so a copy there would not
- *  read back as written. */
-function messageItem(item: JsonRecord): Mapped<SessionSnapshotItem | undefined> {
+ *  read back as written. Newer versions write an encrypted copy of a message
+ *  or a call beside its words (0.179): the words are what moves. */
+function messageItems(item: JsonRecord, id: string, uncarried: UncarriedParts): SessionSnapshotItem[] {
   const role = item.role;
   if (role === "developer" || role === "system") {
-    return SKIPPED;
+    return [];
   }
   if (role !== "user" && role !== "assistant") {
-    return codexBlock("unsupported-item", "The Codex session holds a message of a role this switch does not know.");
+    return uncarried.unknownItem("role", role, id, item.content);
   }
   if (!Array.isArray(item.content)) {
-    return codexBlock("unreadable", "A Codex message could not be read.");
+    return uncarried.unknownItem("message", typeof item.content, id, item);
   }
-  const parts: SessionSnapshotPart[] = [];
-  for (const value of item.content) {
-    const part = messagePart(value);
-    if (!part) {
-      return codexBlock("unsupported-item", "The Codex session holds a message part this switch cannot carry.");
-    }
-    if (part.type !== "text" || part.text !== "") parts.push(part);
-  }
+  const parts = item.content.flatMap((value, position) => contentParts(value, `${id}#${position}`, uncarried));
   if (parts.length === 0) {
-    return SKIPPED;
+    return nonEmptyString(item.encrypted_content) && item.content.length === 0 ? uncarried.note(id, `${role === "user" ? "A message" : "A reply"} Codex keeps encrypted`) : [];
   }
   if (role === "user" && parts.every((part) => part.type === "text" && PREAMBLE_USER_TEXT.test(part.text))) {
-    return SKIPPED;
+    return [];
   }
-  return { ok: true, value: { type: "message", role, parts } };
+  return [{ type: "message", role, parts }];
 }
 
-function messagePart(value: unknown): SessionSnapshotPart | undefined {
+/** A picture Codex's own tool made: the item keeps its bytes, as its model gets them. */
+function generatedPicture(item: JsonRecord, id: string, uncarried: UncarriedParts): SessionSnapshotItem[] {
+  const what = "A picture Codex made";
+  const words = recordWords({ prompt: item.revised_prompt });
+  const bytes = nonEmptyString(item.result) ? item.result : "";
+  const mimeType = GENERATED_PICTURE_TYPES.find(([start]) => bytes.startsWith(start))?.[1];
+  return mimeType
+    ? uncarried.message(uncarried.part("note", id, what, words), [{ type: "image", mimeType, dataBase64: bytes }])
+    : uncarried.message(uncarried.attachment(id, what, words));
+}
+
+/** A part of a message or a result. Empty text is no part: Codex drops empty
+ *  parts from its history, and an empty text result carries nothing. */
+function contentParts(value: unknown, id: string, uncarried: UncarriedParts): SessionSnapshotPart[] {
   const part = asRecord(value);
   if ((part?.type === "input_text" || part?.type === "output_text") && typeof part.text === "string") {
-    return { type: "text", text: part.text };
+    return part.text ? [{ type: "text", text: part.text }] : [];
   }
-  return part?.type === "input_image" ? imagePart(part.image_url) : undefined;
+  const image = part?.type === "input_image" ? imagePart(part.image_url) : undefined;
+  if (image) return [image];
+  if (typeof part?.type === "string" && FILE_PARTS.has(part.type)) {
+    return uncarried.attachment(id, `An attachment (${part.type})`, recordWords(isDataUrl(part.image_url ?? part.audio_url ?? part.file_data) ? { filename: part.filename } : part));
+  }
+  return uncarried.unknownPart("part", part?.type, id, value);
+}
+
+function isDataUrl(url: unknown): boolean {
+  return typeof url === "string" && url.startsWith(DATA_URL_PREFIX);
 }
 
 /** Codex holds a picture as a data URL; a file id or a remote URL is not the picture. */
@@ -165,81 +170,34 @@ function imagePart(url: unknown): ImagePart | undefined {
 
 /** A function call's arguments are the JSON text the model wrote, a freeform
  *  call's its input text; a namespaced tool is named `namespace.name` (step 0). */
-function toolCallItem(item: JsonRecord): Mapped<SessionSnapshotItem> {
-  const id = item.call_id;
-  if (!nonEmptyString(id)) {
-    return codexBlock("unreadable", "A Codex tool call has no id.");
-  }
-  if (item.type === "local_shell_call") {
-    const action = asRecord(item.action);
-    return action
-      ? { ok: true, value: { type: "tool_call", id, name: LOCAL_SHELL_TOOL_NAME, arguments: JSON.stringify(action) } }
-      : codexBlock("unreadable", "A Codex tool call could not be read.");
-  }
-  const name = item.name;
-  const written = item.type === "function_call" ? item.arguments : item.input;
-  if (typeof name !== "string" || typeof written !== "string") {
-    return codexBlock("unreadable", "A Codex tool call could not be read.");
+function toolCallItems(item: JsonRecord, id: string, uncarried: UncarriedParts): SessionSnapshotItem[] {
+  const callId = item.call_id;
+  const shell = item.type === "local_shell_call" ? asRecord(item.action) : undefined;
+  const name = shell ? LOCAL_SHELL_TOOL_NAME : item.name;
+  const written = shell ? JSON.stringify(shell) : item.type === "function_call" ? item.arguments : item.input;
+  if (!nonEmptyString(callId) || typeof name !== "string" || typeof written !== "string") {
+    return uncarried.unknownItem("call", item.type, id, item);
   }
   const namespace = nonEmptyString(item.namespace) ? item.namespace : undefined;
-  return { ok: true, value: { type: "tool_call", id, name: namespace ? `${namespace}.${name}` : name, arguments: written } };
+  return [
+    { type: "tool_call", id: callId, name: namespace ? `${namespace}.${name}` : name, arguments: written },
+    ...(Array.isArray(item.encrypted_function_args) ? uncarried.note(id, `Some of what Codex passed to its tool ${name} is encrypted and not here`) : [])
+  ];
 }
 
 /** Codex keeps no error flag on a result: a failure is only its text. */
-function toolResultItem(entry: CodexHistoryEntry, policy: CodexTruncationPolicy): Mapped<SessionSnapshotItem> {
-  const callId = entry.item.call_id;
+function toolResultItems(entry: CodexHistoryEntry, id: string, policy: CodexTruncationPolicy, uncarried: UncarriedParts): SessionSnapshotItem[] {
+  const { call_id: callId, output } = entry.item;
   if (!nonEmptyString(callId)) {
-    return codexBlock("unreadable", "A Codex tool result has no call id.");
+    return uncarried.note(id, "A tool result that names no call", recordWords({ name: entry.item.name, output }));
   }
   if (codexHoldsResultCut(entry, policy)) {
-    return codexBlock("truncated-result", "Codex holds a long tool result cut short.");
+    blocked("truncated-result", "Codex holds a long tool result cut short.");
   }
-  const content = resultContent(entry.item.output);
-  return content
-    ? { ok: true, value: { type: "tool_result", callId, content } }
-    : codexBlock("unsupported-item", "The Codex session holds a tool result part this switch cannot carry.");
-}
-
-/** Empty text is no part: Codex drops empty parts from its history, and an
- *  empty text result carries nothing. */
-function resultContent(output: unknown): SessionSnapshotPart[] | undefined {
-  if (typeof output === "string") {
-    return output ? [{ type: "text", text: output }] : [];
-  }
-  if (!Array.isArray(output)) {
-    return undefined;
-  }
-  const parts: SessionSnapshotPart[] = [];
-  for (const value of output) {
-    const part = asRecord(value);
-    if (part?.type === "input_text" && typeof part.text === "string") {
-      if (part.text) {
-        parts.push({ type: "text", text: part.text });
-      }
-      continue;
-    }
-    const image = part?.type === "input_image" ? imagePart(part.image_url) : undefined;
-    if (!image) {
-      return undefined;
-    }
-    parts.push(image);
-  }
-  return parts;
-}
-
-/** Codex answers a call left without a result with "aborted" and drops a
- *  result without its call when it sends the history: neither is what the
- *  record says, so neither moves. */
-function unpairedCallReason(items: SessionSnapshotItem[]): string | undefined {
-  const open = new Set<string>();
-  for (const item of items) {
-    if (item.type === "tool_call") {
-      open.add(item.id);
-    } else if (item.type === "tool_result" && !open.delete(item.callId)) {
-      return "The Codex session holds a tool result without its call.";
-    }
-  }
-  return open.size > 0 ? "The Codex session holds a tool call without its result." : undefined;
+  const content = typeof output === "string" ? (output ? [{ type: "text" as const, text: output }] : [])
+    : Array.isArray(output) ? output.flatMap((value, position) => contentParts(value, `${id}#${position}`, uncarried))
+      : uncarried.unknownPart("result", typeof output, id, output);
+  return [{ type: "tool_result", callId, content }];
 }
 
 /**

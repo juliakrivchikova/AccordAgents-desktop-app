@@ -7,7 +7,8 @@ import { compareSnapshots, measureSnapshot, snapshotForTarget } from "../../../.
 import type {
   ChatAgentPermissions, ChatParticipant, ChatParticipantProviderSpan, ChatParticipantSession, ChatProviderKind, ChatProviderSwitchCheck,
   ChatProviderSwitchRestore, CheckChatProviderSwitchRequest, CliProviderHost, Conversation, ProviderSwitchTarget, ProviderSwitchTargetVerdict,
-  ProviderSwitchVerdict, SessionInsertsMode, SessionInsertsSummary, SessionSnapshot, SessionTransferBlock, SwitchChatParticipantProviderRequest
+  ProviderSwitchVerdict, SessionInsertsMode, SessionInsertsSummary, SessionSnapshot, SessionTransferBlock, SessionUnknownKind,
+  SwitchChatParticipantProviderRequest
 } from "../../../../shared/types";
 import type { CliAgentRunner } from "../../cliAgents";
 import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../command";
@@ -77,11 +78,13 @@ export class ProviderSwitches {
   private readonly formatChecks = new Map<string, { until: number; changed: Promise<boolean> }>();
   /** Each CLI's reader and writer of its own session record; tests put their own. */
   adapterFor: (kind: ChatProviderKind) => TranscriptAdapter = transcriptAdapterFor;
+  /** Told the kinds of records a CLI's session held that the app does not know; nothing waits for it. */
+  onUnknownRecords?: (cli: ChatProviderKind, kinds: readonly SessionUnknownKind[]) => void;
 
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      "agentEnvironment" | "backgroundTasks" | "host" | "memberMoves" | "memberRestart" | "memberSessions" | "members" | "store" | "turnQueue"
+      "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "host" | "memberMoves" | "memberRestart" | "memberSessions" | "members" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "settings">
   ) {}
@@ -189,6 +192,8 @@ export class ProviderSwitches {
       committed = true;
       // A process of its old binding would answer from the old session.
       await this.chat.agentEnvironment.closeWarmAgentsForParticipant(conversation.id, current.id);
+      // Its app tool connection goes with it: a new process started on that one reads as having no app tools, and its session is dropped.
+      this.chat.appMcpGrants.forget(conversation.id, current.id);
       this.chat.memberSessions.clearReplacedSessionState(conversation.id, current.id);
       // The copy the last switch made is no one's now: its session from before that switch moved or came back.
       if (copy) await this.adapterFor(current.kind).discardSession(copy).catch(() => undefined);
@@ -309,6 +314,7 @@ export class ProviderSwitches {
       ...(inserts ? { inserts } : {})
     }).catch((error: unknown) => ({ ok: false as const, block: { code: "unreadable" as const, detail: error instanceof Error ? error.message : String(error) } }));
     if (!exported.ok) return exported;
+    if (exported.unknownKinds) this.tellUnknownRecords(sessionMember.kind, exported.unknownKinds);
     // Reasoning is bound to the backend that wrote it: through an added
     // provider, that one (Z.ai's GLM), not the CLI's own.
     const items = exported.snapshot.items.map((item) => item.type === "reasoning" && member.hostId ? { ...item, hostId: member.hostId } : item);
@@ -317,6 +323,17 @@ export class ProviderSwitches {
       snapshot: { ...exported.snapshot, source: { ...exported.snapshot.source, ...(member.hostId ? { hostId: member.hostId } : {}) }, items },
       ...(exported.inserts ? { inserts: exported.inserts } : {})
     };
+  }
+
+  /** After the reading that met them: telling neither holds up nor fails the menu or the switch. */
+  private tellUnknownRecords(cli: ChatProviderKind, kinds: readonly SessionUnknownKind[]): void {
+    setImmediate(() => {
+      try {
+        this.onUnknownRecords?.(cli, kinds);
+      } catch {
+        // A usage signal is not the switch's concern.
+      }
+    });
   }
 
   private async verdictFor(member: ChatParticipant, snapshot: SessionSnapshot | undefined, target: ProviderSwitchTarget, fresh = false): Promise<ProviderSwitchVerdict> {

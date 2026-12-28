@@ -170,6 +170,7 @@ export interface DesktopApp {
   hubProgramUpdateTries: Map<string, number>;
   hubProgramUpdatingBeforeOpening: boolean;
   hubInstaller: HubInstaller;
+  serverAddressCheck: import("../services/serverAddressCheck").ServerAddressCheck;
   speechToTextService: SpeechToTextService;
   markMachineLinkReady: () => void;
   machineLinkReady: Promise<void>;

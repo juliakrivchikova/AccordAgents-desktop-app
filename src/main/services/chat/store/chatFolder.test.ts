@@ -51,10 +51,11 @@ test("only chatFolder.ts builds a path into a chat folder, so every app file the
   const root = sourceRoot();
   const offenders: string[] = [];
   // What a path into a chat folder looks like in code: `"chats"` as a path
-  // segment, a `chats/${id}` template, a file joined onto chatFolderPath, or a
-  // history file joined onto any folder (the chat folder ensureHistoryFiles returns).
+  // segment (an argument, not a field's value), a `chats/${id}` template, a
+  // file joined onto chatFolderPath, or a history file joined onto any folder
+  // (the chat folder ensureHistoryFiles returns).
   const patterns = [
-    /["'`]chats["'`]\s*[,)]/,
+    /[(,]\s*["'`]chats["'`]\s*[,)]/,
     /chats\/\$\{/,
     /path\.join\(\s*chatFolderPath\(/,
     /path\.join\([^)]*["'`]history\.(md|json)["'`]/

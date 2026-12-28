@@ -8,6 +8,7 @@ import {
 import {
   blocked, exportBlock, RecordBlock, type TranscriptAdapter, type TranscriptExportInput, type TranscriptImportInput, type TranscriptImportResult, type TranscriptLocation
 } from "./types";
+import { UncarriedParts } from "./uncarried";
 
 /**
  * Antigravity (`agy`, both its ACP mode and its print mode on a Gemini API
@@ -45,6 +46,7 @@ async function exportAgySession(sqlite: string, input: TranscriptExportInput): P
     const database = conversationDatabase(input.env, input.sessionId);
     if (!await isFile(database)) blocked("session-missing", "Antigravity keeps no record of this conversation on this computer.");
     const { steps, generation } = await readConversation(sqlite, database);
+    const uncarried = new UncarriedParts("Antigravity", input.inserts, input.cliVersion);
     const snapshot: SessionSnapshot = {
       format: SESSION_SNAPSHOT_FORMAT,
       source: {
@@ -53,9 +55,9 @@ async function exportAgySession(sqlite: string, input: TranscriptExportInput): P
         ...(generation?.model ? { model: generation.model } : {}),
         ...(input.cliVersion ? { cliVersion: input.cliVersion } : {})
       },
-      items: await snapshotItems(steps, generation)
+      items: await snapshotItems(steps, generation, uncarried)
     };
-    return { ok: true, snapshot };
+    return { ok: true, snapshot, ...uncarried.found() };
   } catch (error) {
     return exportBlock(error);
   }
