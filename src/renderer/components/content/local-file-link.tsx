@@ -153,7 +153,7 @@ export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
                 : " You can change the default in Settings."}
           </DialogDescription>
         </DialogHeader>
-        <div className="repo-file-open-actions">
+        <div className="flex flex-wrap gap-2">
           {!props.fileRef?.panelCannotShow && panelButton}
           {isOutsideWorkspace ? revealButton : openButton}
           {isOutsideWorkspace ? openButton : revealButton}
@@ -164,7 +164,7 @@ export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
             </Button>
           ))}
         </div>
-        <p className="repo-file-open-hint">
+        <p className="text-ui-12 text-ui-text-3">
           To change the default app for this file type, reveal it in your file manager and update the system Open with setting.
         </p>
       </DialogContent>
