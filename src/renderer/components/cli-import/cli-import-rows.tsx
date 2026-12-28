@@ -60,6 +60,7 @@ interface ThreadRowProps {
  *  session sits one step in, under the thread it was started from. */
 export const CliImportThreadRow = ({ thread, nested, checked, now, onToggle, onOpen }: ThreadRowProps): JSX.Element => {
   const imported = thread.conversationId;
+  const age = formatCompactRelativeTime(thread.updatedAt);
   return (
     <div className={cn(ROW, nested && "pl-6", checked && ACTIVE)} data-testid="cli-import-thread" data-thread-key={threadKey(thread)}>
       <Checkbox
@@ -78,10 +79,10 @@ export const CliImportThreadRow = ({ thread, nested, checked, now, onToggle, onO
       ) : isRecentlyUpdated(thread, now) ? (
         <span className="flex shrink-0 items-center gap-1.5 text-ui-12 text-ui-warning">
           <span className="size-1.5 rounded-full bg-ui-warning-dot" aria-hidden />
-          Updated {formatCompactRelativeTime(thread.updatedAt)} ago
+          Updated {age === "now" ? "just now" : `${age} ago`}
         </span>
       ) : null}
-      <span className="w-8 shrink-0 text-right text-ui-12 tabular-nums text-ui-text-3">{formatCompactRelativeTime(thread.updatedAt)}</span>
+      <span className="w-8 shrink-0 text-right text-ui-12 tabular-nums text-ui-text-3">{age}</span>
     </div>
   );
 };

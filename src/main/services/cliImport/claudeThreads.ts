@@ -7,17 +7,27 @@ import { claudeAppSessionFolders, claudeAppSessions, type ClaudeAppSession } fro
 import { afterLeadingBlocks, fileLines, isoTime, leadingBlockName, oneLine, tailLines } from "./text";
 import type { CliImportHistory, CliImportHistoryEntry, CliThreadFound, CliThreadReader } from "./types";
 
-// The list is only the sessions the Claude desktop app shows in its sidebar
-// (the owner's decision, 2026-11-26; 157 of 808 sessions on disk here). Claude
-// Code 2.1.329 keeps each as `<projects>/<folder>/<id>.jsonl`. A record with no
-// title is named as /resume names a session: her title for it (the last
-// `custom-title` line, else `<id>/custom-title.json`), the title it made
-// (`ai-title`), the prompt she sent last (`last-prompt`), her first prompt.
+// The list is the sessions the Claude desktop app shows in its sidebar and the
+// ones run in a terminal or in Claude Code's VS Code extension, which the app
+// has no record of (2026-12-28: without them, who works in the terminal saw
+// no threads at all). Sessions an SDK ran (`sdk-cli`, ours and `claude -p`
+// among them) are left out. Claude Code 2.1.329 keeps each session as
+// `<projects>/<folder>/<id>.jsonl`. One the app gives no title is named as
+// /resume names a session: her title for it (the last `custom-title` line, else
+// `<id>/custom-title.json`), the title it made (`ai-title`), the prompt she
+// sent last (`last-prompt`), her first prompt.
 
 const TAIL_BYTES = 64 * 1024;
 /** Transcripts read at once (the Claude app keeps 163 sessions here,
  *  2026-11-26). */
 const FILES_AT_ONCE = 32;
+/** What a transcript's lines say ran a session she typed into herself. */
+const TERMINAL_ENTRYPOINTS: ReadonlySet<unknown> = new Set(["cli", "claude-vscode"]);
+/** A worktree Claude Code made (`claude --worktree`), in its repository. */
+const CLAUDE_WORKTREE = /^(.+?)[\\/]\.claude[\\/]worktrees[\\/]/;
+/** The name the app gives a member's session (`claudeMemberSessionName`): an
+ *  imported thread has it once its chat went on, and it is not her title. */
+const MEMBER_SESSION_NAME = /^\S+-[0-9a-f]{8}$/;
 const SESSION_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i;
 
 export class ClaudeThreads implements CliThreadReader {
@@ -31,12 +41,18 @@ export class ClaudeThreads implements CliThreadReader {
   constructor(private readonly env: () => NodeJS.ProcessEnv, private readonly appDataDir: string, private readonly localAppDataDir?: string) {}
 
   async list(): Promise<CliThreadFound[]> {
-    const sessions = await claudeAppSessions(await claudeAppSessionFolders(this.appDataDir, this.localAppDataDir));
-    const wanted = new Set(sessions.map((session) => session.cliSessionId));
+    // The terminal's threads are listed even when the app's cannot be read.
+    let appFailure: unknown;
+    const kept = await claudeAppSessions(await claudeAppSessionFolders(this.appDataDir, this.localAppDataDir))
+      .catch((error: unknown): ClaudeAppSession[] => { appFailure = error; return []; });
+    const sessions = kept.filter((session) => !session.archived);
+    const appSessionIds = new Set(kept.map((session) => session.cliSessionId));
     const transcripts = new Map<string, string[]>();
+    const others: string[] = [];
     for (const file of await sessionFiles(claudeProjectsDir(this.env()))) {
       const sessionId = path.basename(file, ".jsonl");
-      if (wanted.has(sessionId)) transcripts.set(sessionId, [...(transcripts.get(sessionId) ?? []), file]);
+      if (appSessionIds.has(sessionId)) transcripts.set(sessionId, [...(transcripts.get(sessionId) ?? []), file]);
+      else others.push(file);
     }
     const listed: Array<{ session: ClaudeAppSession; thread: CliThreadFound }> = [];
     for (let start = 0; start < sessions.length; start += FILES_AT_ONCE) {
@@ -55,7 +71,13 @@ export class ClaudeThreads implements CliThreadReader {
       const known = threads.get(thread.sessionId);
       if (!known || known.updatedAt < linked.updatedAt) threads.set(thread.sessionId, linked);
     }
+    this.appPlaces.clear();
     for (const thread of threads.values()) this.appPlaces.set(thread.sessionId, { folder: thread.folder, title: thread.title });
+    for (const thread of await terminalThreads(others)) {
+      const known = threads.get(thread.sessionId);
+      if (!known || known.updatedAt < thread.updatedAt) threads.set(thread.sessionId, thread);
+    }
+    if (threads.size === 0) throw appFailure ?? new Error("Claude Code has no threads to import on this computer");
     return [...threads.values()];
   }
 
@@ -128,6 +150,45 @@ async function sessionFiles(projectsDir: string): Promise<string[]> {
   return files;
 }
 
+/** The sessions among `files` she ran in a terminal or in the VS Code
+ *  extension, as /resume names them; one in a worktree Claude Code made is
+ *  filed under its repository, as the app files its own. */
+async function terminalThreads(files: readonly string[]): Promise<CliThreadFound[]> {
+  const threads: CliThreadFound[] = [];
+  for (let start = 0; start < files.length; start += FILES_AT_ONCE) {
+    const found = await Promise.all(files.slice(start, start + FILES_AT_ONCE).map(async (file) =>
+      (await isTerminalThread(file).catch(() => false)) ? claudeThreadOf(file).catch(() => undefined) : undefined));
+    for (const thread of found) {
+      if (!thread) continue;
+      const project = CLAUDE_WORKTREE.exec(thread.folder)?.[1];
+      threads.push(project ? { ...thread, project } : thread);
+    }
+  }
+  return threads;
+}
+
+/** Whether a session was run in a terminal or in the VS Code extension and
+ *  Claude answered in it (one opened only to `/login`, or that got only the
+ *  CLI's own `<synthetic>` error, has nothing to go on with). Its first line
+ *  that names its folder says what ran it. */
+async function isTerminalThread(file: string): Promise<boolean> {
+  let started = false;
+  for await (const line of fileLines(file)) {
+    if (!started && line.includes("\"cwd\":\"")) {
+      const entry = parseJsonRecord(line);
+      if (typeof entry?.cwd !== "string") continue;
+      if (!TERMINAL_ENTRYPOINTS.has(entry.entrypoint)) return false;
+      started = true;
+    }
+    if (started && line.includes("\"type\":\"assistant\"")) {
+      const entry = parseJsonRecord(line);
+      const model = entry?.message && typeof entry.message === "object" ? (entry.message as Record<string, unknown>).model : undefined;
+      if (entry?.type === "assistant" && entry.isSidechain !== true && model !== "<synthetic>") return true;
+    }
+  }
+  return false;
+}
+
 /** A session the Claude app lists, in the folder its transcript records. A
  *  session the app moved to another folder is there twice (a hard link):
  *  the newest is the one resume and readHistory find. */
@@ -156,7 +217,7 @@ async function claudeThreadOf(file: string): Promise<CliThreadFound | undefined>
   const info = await stat(file);
   const tail = await tailLines(file, info.size, TAIL_BYTES);
   const named = [
-    lastField(tail, "customTitle", "custom-title") ?? await sidecarTitle(file, sessionId),
+    [lastField(tail, "customTitle", "custom-title", isHerTitle), await sidecarTitle(file, sessionId)].find((title) => title && isHerTitle(title)),
     lastField(tail, "aiTitle", "ai-title"),
     lastField(tail, "lastPrompt", "last-prompt")
   ].map((title) => oneLine(title)).find(Boolean);
@@ -172,15 +233,19 @@ async function claudeThreadOf(file: string): Promise<CliThreadFound | undefined>
   };
 }
 
+function isHerTitle(title: string): boolean {
+  return !MEMBER_SESSION_NAME.test(title);
+}
+
 /** A string field of the last line that has it (of that `type`, when one is
- *  named). */
-function lastField(lines: readonly string[], field: string, type?: string): string | undefined {
+ *  named) with a value that is accepted. */
+function lastField(lines: readonly string[], field: string, type?: string, accepts?: (value: string) => boolean): string | undefined {
   const marker = type ? `"type":"${type}"` : `"${field}":"`;
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index]!;
     if (!line.includes(marker)) continue;
     const value = parseJsonRecord(line)?.[field];
-    if (typeof value === "string") return value;
+    if (typeof value === "string" && (!accepts || accepts(value))) return value;
   }
   return undefined;
 }
