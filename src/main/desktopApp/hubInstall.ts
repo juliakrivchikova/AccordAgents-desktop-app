@@ -1,5 +1,6 @@
 import path from "node:path";
 import { HubInstaller, removeStaleHubTemp } from "../services/hubInstaller";
+import { addressSeenBy, ServerAddressCheck } from "../services/serverAddressCheck";
 import { app } from "electron";
 import { startHubLink } from "./hubLink";
 import { hubLinkNotices } from "./hubRoster";
@@ -29,6 +30,7 @@ export function createHubInstaller(desktopApp: DesktopApp): void {
     },
     currentLink: () => desktopApp.settingsService.getHubConfig().catch(() => undefined),
     reachable: () => desktopApp.serverChatLink.reachable(),
+    refusedAddress: () => desktopApp.serverAddressCheck.refusedAddress(),
     notices: () => hubLinkNotices(desktopApp),
     defaultRegion: async () => (await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsRegion,
     log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
@@ -36,6 +38,16 @@ export function createHubInstaller(desktopApp: DesktopApp): void {
 
   desktopApp.hubInstaller.onProgress((state) => {
     sendToMainWindow(desktopApp, "hub:setup-progress", state);
+  });
+
+  desktopApp.serverAddressCheck = new ServerAddressCheck({
+    server: async () => {
+      const config = await desktopApp.settingsService.getHubConfig();
+      return config && { url: config.url, allowedAddresses: config.server?.allowedAddresses };
+    },
+    addressSeenBy,
+    onChanged: () => void desktopApp.hubInstaller.announce().catch(() => undefined),
+    log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });
 
   void removeStaleHubTemp().then((removed) => {

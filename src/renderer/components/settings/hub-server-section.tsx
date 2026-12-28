@@ -5,6 +5,7 @@ import { AwsCommandBox, AwsDialog } from "./aws-dialog";
 import { ADMIN_COMMAND_TEXT, AwsPasteField, cleanError } from "./aws-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
+import { takeServerSetupRequest } from "../../app/server-setup-request";
 
 const STEP_LABELS: Record<HubSetupStep, string> = {
   connecting: "Connect",
@@ -88,20 +89,39 @@ export function HubServerSection(): JSX.Element {
     apply();
   };
   const installing = state?.status === "installing";
+  /** The sidebar asked for the setup: it opens once the server is known, so
+   *  its fields start from the list the server has. */
+  const [asked, setAsked] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => { if (takeServerSetupRequest()) setAsked(true); }, []);
+  useEffect(() => {
+    if (!asked || !state) return;
+    setAsked(false);
+    section.current?.scrollIntoView({ block: "center" });
+    setOpen(true);
+  }, [asked, state]);
   useEffect(() => {
     if (!open || installing || askedFor.current === `${region}\n${addresses}`) return;
     const timer = window.setTimeout(() => void loadCommand(region, addresses), COMMAND_PAUSE_MS);
     return () => window.clearTimeout(timer);
   }, [region, addresses]);
+  /** The fields start once per opening: from what the server has when no
+   *  install runs, so an update under way is waited for, and a line that
+   *  failed leaves what was typed. */
+  const filled = useRef(false);
   useEffect(() => {
-    if (!open || installing) return;
+    if (!open) filled.current = false;
+    if (!open || installing || filled.current) return;
+    filled.current = true;
     const known = state?.server?.region ?? state?.defaultRegion;
     if (known) setRegion(known);
-    // Set up again: the list the server has now, so it is not lost.
-    const allowed = state?.server?.allowedAddresses?.join(", ") ?? addresses;
+    // Set up again: the list the server has now, so it is not lost, with
+    // this network's address when the server does not let it in.
+    const listed = state?.server?.allowedAddresses;
+    const allowed = listed ? [...listed, ...(state.refusedAddress ? [`${state.refusedAddress}/32`] : [])].join(", ") : addresses;
     setAddresses(allowed);
     void loadCommand(known ?? region, allowed);
-  }, [open]);
+  }, [open, installing]);
 
   const run = async (request: { blob?: string; startOver?: boolean }): Promise<void> => {
     setError(undefined);
@@ -130,11 +150,12 @@ export function HubServerSection(): JSX.Element {
   const description = installing
     ? state?.message ?? "Setting up…"
     : running ?? "Keep the text of the chats and their search on a small server in an AWS account, about $12 a month.";
-  const unreachable = ready && !installing && state?.reachable === false;
+  const refused = installing ? undefined : state?.refusedAddress;
+  const unreachable = ready && !refused && state?.reachable === false;
   const destination = pastedDestination(blob);
-  const actionLabel = installing ? "Show progress…" : updateAvailable ? "Update…" : ready ? "Set up again…" : failed ? "Try again…" : "Set up…";
+  const actionLabel = installing ? "Show progress…" : refused ? "Allow this address…" : updateAvailable ? "Update…" : ready ? "Set up again…" : failed ? "Try again…" : "Set up…";
   return (
-    <section className="gen-section" data-testid="hub-server">
+    <section ref={section} className="gen-section" data-testid="hub-server">
       <div className="gen-section-head">
         <h2 className="gen-section-title">Server</h2>
       </div>
@@ -144,13 +165,14 @@ export function HubServerSection(): JSX.Element {
             <div className="gen-row-title">Lightsail server</div>
             <div className="gen-row-desc" data-testid="hub-server-status">{description}</div>
             {!open && (error || failed) ? <div className="gen-row-error" role="alert">{error ?? `Setup stopped: ${failed}`}</div> : null}
+            {refused ? <div className="gen-row-error" data-testid="hub-server-refused">The server does not let this computer in: this network's address, {refused}, is not among the allowed ones.</div> : null}
             {unreachable ? <div className="gen-row-error" data-testid="hub-server-unreachable">This computer is not reaching the server right now; it keeps trying.</div> : null}
             {ready && !installing ? (state?.notices ?? []).map((notice) => (
               <div key={notice} className="gen-row-desc" data-testid="hub-server-notice">{notice}</div>
             )) : null}
           </div>
           <Button type="button" variant="outline" size="sm" data-testid="hub-server-setup"
-            onClick={() => (updateAvailable ? void run({}) : setOpen(true))}>
+            onClick={() => (updateAvailable && !refused ? void run({}) : setOpen(true))}>
             {installing ? <Delayed><Spinner size={14} /></Delayed> : null}
             {actionLabel}
           </Button>

@@ -21,7 +21,7 @@ function bashSyntax(script: string): void {
 const NONCE = "abcdefghijklmnop1234";
 const HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKyJTbX3aaUocYR9jPJLPfFbIvaO2HThgfCZ0q4I8mIC";
 
-function blobFor(ip: string, extra: { nonce?: string; hostKeys?: string[] } = {}): string {
+function blobFor(ip: string, extra: { nonce?: string; hostKeys?: string[]; allowedAddresses?: string[] } = {}): string {
   return `${HUB_SETUP_BLOB_PREFIX}${Buffer.from(JSON.stringify({ version: 1, region: "us-east-1", instanceName: "accordagents-hub", ip, user: "ubuntu", hostKeys: [HOST_KEY], ...extra })).toString("base64")}`;
 }
 
@@ -77,7 +77,7 @@ test("every script the installer runs on the server is valid bash", () => {
   assert.doesNotMatch(hubPrepareScript(), /setup_22\.x \| bash/, "no script piped to a root shell");
 });
 
-async function fixture(t: test.TestContext, behaviour: { owner: string[]; healthFailures?: number; failOn?: RegExp; linked?: HubLinkConfig; reachable?: boolean; defaultRegion?: string; keyDirName?: string;
+async function fixture(t: test.TestContext, behaviour: { owner: string[]; healthFailures?: number; failOn?: RegExp; linked?: HubLinkConfig; reachable?: boolean; refusedAddress?: string; defaultRegion?: string; keyDirName?: string;
   /** The key the server at the address proves itself with. */
   answersWith?: { publicKeyDerBase64: string; privateKeyDerBase64: string } }) {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-setup-"));
@@ -128,6 +128,7 @@ async function fixture(t: test.TestContext, behaviour: { owner: string[]; health
     link: async (request) => { links.push(request); },
     currentLink: async () => behaviour.linked,
     reachable: () => behaviour.reachable,
+    refusedAddress: () => behaviour.refusedAddress,
     defaultRegion: async () => behaviour.defaultRegion,
     run,
     fetchImpl,
@@ -338,6 +339,17 @@ test("a failing step is reported at that step, in the server's own words", async
   assert.equal(state.phase, "preparing");
   assert.match(state.message ?? "", /Unable to locate package sqlite3/);
   assert.equal(f.links.length, 0, "nothing is linked");
+});
+
+test("a network the server's list leaves out is not waited for, one just added to it is", async (t) => {
+  const f = await fixture(t, { owner: [], failOn: /cloud-init/, refusedAddress: "203.0.113.42" });
+  const tries = () => f.calls.filter((call) => call.includes("cloud-init")).length;
+  const left = await f.installer.install({ blob: blobFor("3.14.15.92", { nonce: f.nonce, allowedAddresses: ["198.51.100.0/24"] }) });
+  assert.equal(left.phase, "connecting");
+  assert.match(left.message ?? "", /lets in only 198\.51\.100\.0\/24/);
+  assert.equal(tries(), 1);
+  await f.installer.install({ blob: blobFor("3.14.15.92", { nonce: f.nonce, allowedAddresses: ["198.51.100.0/24", "203.0.113.42/32"] }) });
+  assert.ok(tries() > 10, "the firewall may take a moment to let it in");
 });
 
 test("without a line, the server this desktop uses is updated (its host key kept)", async (t) => {

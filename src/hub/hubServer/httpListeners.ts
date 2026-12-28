@@ -3,7 +3,8 @@ import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { HEARTBEAT_MS } from "./constants";
 import { certStamp } from "./httpsCertificate";
-import { addressAllowed, isCertificateCheck } from "./allowedAddresses";
+import { addressAllowed } from "../../shared/hubSetup";
+import { isCertificateCheck } from "./allowedAddresses";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
 

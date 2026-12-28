@@ -20,11 +20,11 @@ import { reloadSidebarSections } from "./sidebar-sections";
 import { chatsWithBackgroundWork } from "../../app/use-chats-with-background-work";
 
 // The folds outlive a sidebar and are saved, so each case starts as a first launch;
-// the mark next to Settings reads machines that never answer, so it stays away.
+// the marks at Settings read machines and a server that never answer, so they stay away.
 beforeEach(() => {
   window.localStorage.removeItem(SIDEBAR_SECTIONS_STORAGE_KEY);
   reloadSidebarSections();
-  const calls = ["getMachineStarts", "onMachineStartsChanged", "listMachines", "onMachinesUpdated", "getAwsWorkerStatus", "getHostedMachines", "onHostedMachinesUpdated", "onRemoteVmSetupProgress", "onMachineAccountSignInProgress"];
+  const calls = ["getMachineStarts", "onMachineStartsChanged", "listMachines", "onMachinesUpdated", "getAwsWorkerStatus", "getHostedMachines", "onHostedMachinesUpdated", "onRemoteVmSetupProgress", "onMachineAccountSignInProgress", "getHubSetupState", "onHubSetupProgress"];
   Object.assign(window, { consensus: Object.fromEntries(calls.map((name) => [name, name.startsWith("on") ? () => () => undefined : () => new Promise(() => undefined)])) });
 });
 
