@@ -1,3 +1,5 @@
+import type { ChildProcess } from "node:child_process";
+import { subscribe } from "node:diagnostics_channel";
 import os from "node:os";
 import { app, powerMonitor } from "electron";
 import type * as SentryMain from "@sentry/electron/main";
@@ -86,6 +88,12 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
     if (!windowCrashListening) {
       windowCrashListening = true;
       app.on("child-process-gone", (_event, details) => windowsSessionEnd.processExited(details.exitCode));
+      // The processes the app starts itself (sqlite3, the CLIs) are not among
+      // Electron's, and Windows may end them first: Node names each here.
+      subscribe("child_process", (started) => {
+        (started as { process: ChildProcess }).process.once("exit", (code) => windowsSessionEnd.processExited(code ?? 0));
+      });
+      app.on("before-quit", () => windowsSessionEnd.settle());
       app.on("render-process-gone", (_event, contents, details) => {
         windowsSessionEnd.processExited(details.exitCode);
         if (!active || !Sentry) return;
@@ -157,9 +165,11 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
       // while Windows ends the session (windowsSessionEnd.ts).
       // A failed database operation's report also says what its process had
       // done (numbers only; sqliteSession.ts).
-      beforeSend: (event, hint) => isSdkWindowExitReport(event) || anyDatabaseVanished() || windowsSessionEnd.underway()
-        ? null
-        : scrubCrashReportEvent(withSqliteOperationFacts(event, hint.originalException), homeDir),
+      beforeSend: (event, hint) => {
+        if (isSdkWindowExitReport(event) || anyDatabaseVanished()) return null;
+        const report = scrubCrashReportEvent(withSqliteOperationFacts(event, hint.originalException), homeDir);
+        return windowsSessionEnd.reportsNow(() => sdk.getClient()?.sendEvent(report)) ? report : null;
+      },
       // Usage signals are logs, so they never show among the errors; no
       // other log leaves the computer.
       enableLogs: true,
