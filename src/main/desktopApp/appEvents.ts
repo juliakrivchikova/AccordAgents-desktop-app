@@ -2,7 +2,7 @@ import { app, autoUpdater, dialog } from "electron";
 import type { SecondLaunch } from "../secondLaunch";
 import { currentUpdateWindows } from "../services/appUpdater";
 import { bringWindowForward, showWindow } from "../services/backgroundTestCopy";
-import { chatRunsAfterEnd, endMembersForUpdate } from "./quit";
+import { chatRunsAfterEnd, endMembersForUpdate, openAfterQuit } from "./quit";
 import { createWindow, openAppWindow } from "./windows";
 import type { DesktopApp } from "./desktopApp";
 
@@ -21,9 +21,11 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
     const mac = process.platform === "darwin";
     desktopApp.debugLogService.writeNow("app-second-launch", { quitting: desktopApp.quitCleanupStarted, forUpdate: desktopApp.quittingForUpdate });
     if (mac && desktopApp.quitCleanupStarted) {
-      desktopApp.launchDuringQuit = launch as SecondLaunch;
+      openAfterQuit(desktopApp, launch as SecondLaunch);
       return;
     }
+    // The installer opens the app; a window made now could hold it up.
+    if (mac && desktopApp.quittingForUpdate && !desktopApp.updateRestartStalled) return;
     showMainWindow(desktopApp, { stealFocus: mac });
   });
 
@@ -36,6 +38,7 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
     }
     const again = desktopApp.quittingForUpdate;
     desktopApp.quittingForUpdate = true;
+    desktopApp.updateRestartStalled = false;
     desktopApp.debugLogService.writeNow("app-update-before-quit", { again, windows: currentUpdateWindows() });
     endMembersForUpdate(desktopApp);
   });

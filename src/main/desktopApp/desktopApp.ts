@@ -85,7 +85,11 @@ export interface DesktopApp {
   pendingTaskChat?: import("../../shared/tasks").TaskChatTarget;
   quitCleanupStarted: boolean;
   quitCleanupFinished: boolean;
+  /** A quit that closed every window has not ended the app seconds later. */
+  quitStuck: boolean;
   quittingForUpdate: boolean;
+  /** The restart for an update has not ended the app half a minute later. */
+  updateRestartStalled: boolean;
   updateRestartRequested: boolean;
   serverUpdateLoaderOpen: boolean;
   backgroundTray: Tray | undefined;

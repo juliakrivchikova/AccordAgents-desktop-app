@@ -36,7 +36,8 @@ import { registerIpc } from "./ipc/registerIpc";
 import { machineListResult } from "./machineRequests";
 import { removeRelayEra } from "./machines";
 import { forgetRuntimeOnServer, putRuntimeOnce, shippedRuntime } from "./machineInvites";
-import { chatRunsAfterEnd } from "./quit";
+import { describeThisLaunch } from "../secondLaunch";
+import { chatRunsAfterEnd, openAfterQuit } from "./quit";
 import { linkMachineBrowsers, machineBrowserSettings } from "./browser";
 import { broadcastScripts, machineChatScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
@@ -159,7 +160,10 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           windows: currentUpdateWindows,
           appHidden: appHiddenForUpdate,
           log: (event, payload) => { desktopApp.debugLogService.writeNow(event, payload); },
-          onStalled: () => { if (desktopApp.quittingForUpdate) chatRunsAfterEnd(desktopApp); }
+          onStalled: () => {
+            desktopApp.updateRestartStalled = true;
+            if (desktopApp.quittingForUpdate) chatRunsAfterEnd(desktopApp);
+          }
         });
         // A restart for an update skips the normal quit cleanup, so the file
         // panel saves here, before the windows close.
@@ -604,7 +608,10 @@ export function startWhenReady(desktopApp: DesktopApp): void {
 
     app.on("activate", () => {
       // A window made now would open in an app that is going.
-      if (desktopApp.quitCleanupStarted) return;
+      if (desktopApp.quitCleanupStarted) {
+        if (desktopApp.quitStuck) openAfterQuit(desktopApp, describeThisLaunch(app.getAppPath()));
+        return;
+      }
       // The task board open alone: the Dock icon still brings the app's window back.
       if (!BrowserWindow.getAllWindows().some((window) => window !== desktopApp.boardWindow)) {
         createWindow(desktopApp);

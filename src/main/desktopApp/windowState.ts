@@ -4,7 +4,9 @@ import type { DesktopApp } from "./desktopApp";
 export function startWindowState(desktopApp: DesktopApp): void {
   desktopApp.quitCleanupStarted = false;
   desktopApp.quitCleanupFinished = false;
+  desktopApp.quitStuck = false;
   desktopApp.quittingForUpdate = false;
+  desktopApp.updateRestartStalled = false;
 
   // The restart for an update this app asked for (the update prompt's
   // Restart). Electron keeps watching the windows after a restart that failed

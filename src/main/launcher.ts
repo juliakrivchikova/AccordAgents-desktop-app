@@ -1,6 +1,6 @@
 import { app } from "electron";
 import { desktopUserDataDirOverride } from "./platform";
-import { describeThisLaunch } from "./secondLaunch";
+import { describeThisLaunch, lockHeld, oneLaunchAtATime } from "./secondLaunch";
 import { backgroundTestCopy } from "./services/backgroundTestCopy";
 
 if (require("electron-squirrel-startup")) {
@@ -22,7 +22,6 @@ if (require("electron-squirrel-startup")) {
   app.dock?.hide();
   require("./services/geminiMcpProxy").runGeminiMcpProxy();
 } else if ((process.platform === "win32" || process.platform === "darwin") && !holdsSingleInstanceLock()) {
-  process.stderr.write(`AccordAgents is already running with ${app.getPath("userData")}: this launch leaves it to that copy. ACCORDAGENTS_USER_DATA_DIR starts another profile.\n`);
   app.quit();
 } else {
   // The bundle starts without a Dock icon (LSUIElement in forge.config.ts) so
@@ -45,5 +44,28 @@ function holdsSingleInstanceLock(): boolean {
   if (userDataDirOverride) {
     app.setPath("userData", userDataDirOverride);
   }
-  return app.requestSingleInstanceLock({ ...describeThisLaunch(app.getAppPath()) });
+  const folder = app.getPath("userData");
+  const ask = () => app.requestSingleInstanceLock({ ...describeThisLaunch(app.getAppPath()) });
+  if (process.platform !== "darwin") return ask() || leaveItToTheRunningCopy(folder);
+  const { running, locked, refusedByNobody } = oneLaunchAtATime(folder, () => {
+    const running = lockHeld(folder);
+    const locked = ask();
+    return { running, locked, refusedByNobody: !running && !locked && !lockHeld(folder) };
+  });
+  if (running && locked) {
+    // The copy that held it ended while it was asked, or hung and was ended
+    // for it. On macOS an app that has asked another one never gets ready
+    // (Electron 45): it would run with no window, so it starts anew.
+    app.relaunch();
+    return false;
+  }
+  // Refused with no copy running: the lock cannot be made here (a full disk,
+  // a folder that takes no links). The app opens without it, as before the
+  // lock, instead of leaving with no word to the User.
+  return locked || refusedByNobody || leaveItToTheRunningCopy(folder);
+}
+
+function leaveItToTheRunningCopy(folder: string): false {
+  process.stderr.write(`AccordAgents is already running with ${folder}: this launch leaves it to that copy. ACCORDAGENTS_USER_DATA_DIR starts another profile.\n`);
+  return false;
 }

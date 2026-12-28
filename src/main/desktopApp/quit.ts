@@ -1,5 +1,5 @@
 import { app, BrowserWindow } from "electron";
-import { relaunchOptions } from "../secondLaunch";
+import { relaunchOptions, type SecondLaunch } from "../secondLaunch";
 import { discardCrashReportData } from "../services/crashReportPreferences";
 import { showMainWindow } from "./appEvents";
 import { flushRendererFileEdits } from "./coreServices";
@@ -85,8 +85,13 @@ export function listenToQuit(desktopApp: DesktopApp): void {
           // Only with a window still open: one whose windows are gone is still
           // quitting, however slowly, and must not start anything again.
           const open = BrowserWindow.getAllWindows().some((window) => !window.isDestroyed());
-          if (open) quitWasCancelled(desktopApp, "no will-quit");
-          else desktopApp.debugLogService.writeNow("app-quit.slow", { afterMs: QUIT_CANCEL_DETECT_MS });
+          if (open) {
+            quitWasCancelled(desktopApp, "no will-quit");
+            return;
+          }
+          desktopApp.debugLogService.writeNow("app-quit.slow", { afterMs: QUIT_CANCEL_DETECT_MS });
+          desktopApp.quitStuck = true;
+          if (desktopApp.launchDuringQuit) endStuckQuit(desktopApp);
         }, QUIT_CANCEL_DETECT_MS);
         desktopApp.quitCancelTimer.unref?.();
       });
@@ -108,8 +113,26 @@ export function listenToQuit(desktopApp: DesktopApp): void {
     // so the app opens once this one has ended.
     const launch = desktopApp.launchDuringQuit;
     desktopApp.debugLogService.writeNow("app-quit.quit", { exitCode, forUpdate: desktopApp.quittingForUpdate, opensAgain: launch !== undefined });
-    if (launch) app.relaunch(relaunchOptions(launch));
+    if (!launch) return;
+    // It starts with this copy's environment: a development copy's page
+    // server is not for it, and ends with that copy.
+    delete process.env.VITE_DEV_SERVER_URL;
+    app.relaunch(relaunchOptions(launch));
   });
+}
+
+/** The app was opened again while it quits (macOS): it opens once this copy
+ *  has ended. A quit that closed every window and then stopped is ended here:
+ *  nothing else would bring the User a window. */
+export function openAfterQuit(desktopApp: DesktopApp, launch: SecondLaunch): void {
+  desktopApp.launchDuringQuit = launch;
+  // Once that launch has its answer: without one it opens the app as well.
+  if (desktopApp.quitStuck) setImmediate(() => endStuckQuit(desktopApp));
+}
+
+function endStuckQuit(desktopApp: DesktopApp): void {
+  stopWhatEndsWithTheApp(desktopApp);
+  app.exit(0);
 }
 
 let closingDraftsAwaited = false;
