@@ -1,4 +1,5 @@
 import { app, autoUpdater, dialog } from "electron";
+import type { SecondLaunch } from "../secondLaunch";
 import { currentUpdateWindows } from "../services/appUpdater";
 import { bringWindowForward, showWindow } from "../services/backgroundTestCopy";
 import { chatRunsAfterEnd, endMembersForUpdate } from "./quit";
@@ -16,7 +17,15 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
     }
   });
 
-  app.on("second-instance", () => showMainWindow(desktopApp));
+  app.on("second-instance", (_event, _argv, _directory, launch) => {
+    const mac = process.platform === "darwin";
+    desktopApp.debugLogService.writeNow("app-second-launch", { quitting: desktopApp.quitCleanupStarted, forUpdate: desktopApp.quittingForUpdate });
+    if (mac && desktopApp.quitCleanupStarted) {
+      desktopApp.launchDuringQuit = launch as SecondLaunch;
+      return;
+    }
+    showMainWindow(desktopApp, { stealFocus: mac });
+  });
 
   autoUpdater.on("before-quit-for-update", () => {
     if (!desktopApp.updateRestartRequested) {
@@ -68,18 +77,21 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
   });
 }
 
-/** A second launch on Windows (see launcher.ts) and the tray icon open the
- *  window; before the first one has opened, it is on its way anyway. */
-export function showMainWindow(desktopApp: DesktopApp): void {
+/** A second launch (see launcher.ts) and the tray icon on Windows open the
+ *  window; before the first one has opened, it is on its way anyway.
+ *  stealFocus brings it over other apps on macOS, where the app that made the
+ *  second launch is the active one. */
+export function showMainWindow(desktopApp: DesktopApp, options: { stealFocus?: boolean } = {}): void {
   if (!desktopApp.appWindowOpened) return;
   // The app's own window, also one whose page crashed: that one is reloaded,
   // not joined by a second window.
   const window = openAppWindow(desktopApp);
   if (!window) {
     createWindow(desktopApp);
+    if (options.stealFocus && desktopApp.mainWindow) bringWindowForward(desktopApp.mainWindow, options);
     return;
   }
   if (window.webContents.isCrashed()) window.webContents.reload();
   if (window.isMinimized()) window.restore();
-  bringWindowForward(window);
+  bringWindowForward(window, options);
 }

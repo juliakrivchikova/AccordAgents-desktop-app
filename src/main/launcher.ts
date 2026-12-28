@@ -1,5 +1,6 @@
 import { app } from "electron";
 import { desktopUserDataDirOverride } from "./platform";
+import { describeThisLaunch } from "./secondLaunch";
 import { backgroundTestCopy } from "./services/backgroundTestCopy";
 
 if (require("electron-squirrel-startup")) {
@@ -20,8 +21,8 @@ if (require("electron-squirrel-startup")) {
 } else if (process.argv.includes("--accordagents-gemini-mcp-proxy")) {
   app.dock?.hide();
   require("./services/geminiMcpProxy").runGeminiMcpProxy();
-} else if (process.platform === "win32" && !holdsSingleInstanceLock()) {
-  process.stderr.write(`AccordAgents is already running with ${app.getPath("userData")}; its window was brought forward. ACCORDAGENTS_USER_DATA_DIR starts another profile.\n`);
+} else if ((process.platform === "win32" || process.platform === "darwin") && !holdsSingleInstanceLock()) {
+  process.stderr.write(`AccordAgents is already running with ${app.getPath("userData")}: this launch leaves it to that copy. ACCORDAGENTS_USER_DATA_DIR starts another profile.\n`);
   app.quit();
 } else {
   // The bundle starts without a Dock icon (LSUIElement in forge.config.ts) so
@@ -33,7 +34,10 @@ if (require("electron-squirrel-startup")) {
 }
 
 /** Windows starts a new process for every launch, also while the app keeps
- *  running in the notification area: the running one opens its window
+ *  running in the notification area. macOS does for a copy of the app in
+ *  another folder (one opened from the disk image, then the one in
+ *  Applications) and for its program run directly: two copies on one profile
+ *  took each other's turns (2026-12-28). The running one opens its window
  *  (`second-instance`), and this one leaves before it touches the profile.
  *  The lock lives in the profile, so separate profiles run side by side. */
 function holdsSingleInstanceLock(): boolean {
@@ -41,5 +45,5 @@ function holdsSingleInstanceLock(): boolean {
   if (userDataDirOverride) {
     app.setPath("userData", userDataDirOverride);
   }
-  return app.requestSingleInstanceLock();
+  return app.requestSingleInstanceLock({ ...describeThisLaunch(app.getAppPath()) });
 }

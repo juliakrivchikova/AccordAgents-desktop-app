@@ -1,5 +1,7 @@
 import { app, BrowserWindow } from "electron";
+import { relaunchOptions } from "../secondLaunch";
 import { discardCrashReportData } from "../services/crashReportPreferences";
+import { showMainWindow } from "./appEvents";
 import { flushRendererFileEdits } from "./coreServices";
 import type { DesktopApp } from "./desktopApp";
 
@@ -102,7 +104,11 @@ export function listenToQuit(desktopApp: DesktopApp): void {
   });
 
   app.on("quit", (_event, exitCode) => {
-    desktopApp.debugLogService.writeNow("app-quit.quit", { exitCode, forUpdate: desktopApp.quittingForUpdate });
+    // The app was opened again while it quit: that launch left to this copy,
+    // so the app opens once this one has ended.
+    const launch = desktopApp.launchDuringQuit;
+    desktopApp.debugLogService.writeNow("app-quit.quit", { exitCode, forUpdate: desktopApp.quittingForUpdate, opensAgain: launch !== undefined });
+    if (launch) app.relaunch(relaunchOptions(launch));
   });
 }
 
@@ -252,6 +258,11 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
     desktopApp.mainWindow = desktopApp.mainWindowLetGoByQuit;
   }
   desktopApp.mainWindowLetGoByQuit = undefined;
+  // The app was opened again meanwhile, and goes on: its window is shown.
+  if (desktopApp.launchDuringQuit) {
+    desktopApp.launchDuringQuit = undefined;
+    showMainWindow(desktopApp, { stealFocus: true });
+  }
   // Its composers take typing again.
   desktopApp.fileEditFlusher.cancel();
   // The next quit asks about the terminal's commands again.
