@@ -143,7 +143,7 @@ function App(): JSX.Element {
   sidebarHandlersRef.current = sidebarHandlers;
   React.useEffect(() => window.consensus?.onMachinesNoticeOpened?.(() => sidebarHandlersRef.current.openSettingsSection("machines")), []);
   const handleSidebarOpenSearch = React.useCallback(() => setSearchOpen(true), []);
-  const handleSidebarOpenSettings = React.useCallback((section?: "machines") => {
+  const handleSidebarOpenSettings = React.useCallback((section?: "machines" | "general") => {
     if (section) sidebarHandlersRef.current.openSettingsSection(section);
     else sidebarHandlersRef.current.showView("settings");
     sidebarHandlersRef.current.focusAfterSwitch("settings-back-to-chats");

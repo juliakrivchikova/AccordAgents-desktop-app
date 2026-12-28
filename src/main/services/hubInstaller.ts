@@ -13,6 +13,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  addressAllowed,
   isAllowedAddressList,
   isHubServerAddress,
   parseAllowedAddresses,
@@ -113,6 +114,8 @@ export interface HubInstallerOptions {
   currentLink: () => Promise<HubLinkConfig | undefined>;
   /** Whether the desktop reaches the hub now (undefined: not linked). */
   reachable?: () => boolean | undefined;
+  /** This network's address while the server does not let it in (ServerAddressCheck). */
+  refusedAddress?: () => string | undefined;
   /** Plain lines for Settings about this desktop's link to the server (what
    *  waits to be sent, and why the last attempt failed). */
   notices?: () => Promise<string[]>;
@@ -194,11 +197,18 @@ export class HubInstaller {
   }
 
   private withVersion(state: Omit<HubSetupState, "bundledVersion">): HubSetupState {
-    return { ...state, bundledVersion: this.options.bundledVersion };
+    const refusedAddress = this.options.refusedAddress?.();
+    return { ...state, ...(refusedAddress ? { refusedAddress } : {}), bundledVersion: this.options.bundledVersion };
   }
 
-  private emit(): void {
-    const state = this.withVersion(this.snapshot);
+  /** Tells the listeners how the server stands, for a change no setup made. */
+  async announce(): Promise<void> {
+    const state = await this.state();
+    // A setup that began meanwhile tells its own, newer state.
+    this.emit(this.current ? undefined : state);
+  }
+
+  private emit(state = this.withVersion(this.snapshot)): void {
     for (const listener of this.listeners) {
       try { listener(state); } catch { /* a listener never breaks setup */ }
     }
@@ -395,7 +405,12 @@ export class HubInstaller {
       }
       const message = setupFailure(error);
       this.options.log?.("hub.setup.error", { message });
-      this.progress("error", message, error instanceof HubSetupQuestion ? { reason: error.reason } : {});
+      // The server this computer already uses, if any: "set up again" starts from its list.
+      const linked = await this.options.currentLink().catch(() => undefined);
+      this.progress("error", message, {
+        ...(linked?.url ? { url: linked.url, ...(linked.server ? { server: linked.server } : {}) } : {}),
+        ...(error instanceof HubSetupQuestion ? { reason: error.reason } : {})
+      });
       return this.withVersion(this.snapshot);
     }
   }
@@ -410,6 +425,9 @@ export class HubInstaller {
         return;
       } catch (error) {
         last = error;
+        // A network its list leaves out does not get in by waiting.
+        const refused = this.options.refusedAddress?.();
+        if (refused && server.allowedAddresses?.length && !addressAllowed(server.allowedAddresses, refused)) break;
         await (this.options.sleep ?? delay)(CONNECT_RETRY_MS);
       }
     }

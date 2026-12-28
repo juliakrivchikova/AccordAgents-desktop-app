@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { StorageService } from "../main/services/storage";
-import { addressAllowed, readAllowedAddresses } from "./hubServer/allowedAddresses";
+import { addressAllowed } from "../shared/hubSetup";
+import { readAllowedAddresses } from "./hubServer/allowedAddresses";
 import { composeHub } from "./main";
 
 function vapid() {

@@ -64,6 +64,9 @@ export interface HubSetupState {
   reason?: "another-owner";
   /** Whether this desktop's writes reach the server right now. */
   reachable?: boolean;
+  /** This network's address, while the server does not let this desktop in
+   *  because it is not among the allowed ones. */
+  refusedAddress?: string;
   /** Plain lines about this desktop's link to the server: what it wrote and
    *  has not got there yet, and why the last attempt failed. */
   notices?: string[];
@@ -111,6 +114,27 @@ export function parseAllowedAddresses(text: string): string[] {
 export function isAllowedAddressList(value: unknown): value is string[] {
   return Array.isArray(value) && value.length > 0 && value.length <= HUB_MAX_ALLOWED_ADDRESSES &&
     value.every((range) => typeof range === "string" && ALLOWED_RANGE.test(range));
+}
+
+/** Whether an address is in the list (IPv4 ranges). An IPv6
+ *  address never is, but for an IPv4 one written the IPv6 way. */
+export function addressAllowed(allowed: readonly string[], remote: string | undefined): boolean {
+  const address = ipv4Number((remote ?? "").replace(/^::ffff:/i, ""));
+  if (address === undefined) return false;
+  return allowed.some((range) => {
+    const [base, bits] = range.split("/");
+    const start = ipv4Number(base);
+    const size = Number(bits);
+    if (start === undefined) return false;
+    const mask = size === 0 ? 0 : (~0 << (32 - size)) >>> 0;
+    return ((address & mask) >>> 0) === ((start & mask) >>> 0);
+  });
+}
+
+function ipv4Number(text: string): number | undefined {
+  const parts = text.split(".");
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return undefined;
+  return parts.reduce((total, part) => total * 256 + Number(part), 0);
 }
 
 const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/;

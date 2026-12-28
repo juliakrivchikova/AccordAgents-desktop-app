@@ -22,6 +22,7 @@ import { openCliImport } from "../cli-import/cli-import-store";
 import { SidebarTasksItem } from "../tasks/sidebar-tasks-item";
 import { SidebarNavItem } from "./sidebar-nav-item";
 import { MachinesMark } from "./machines-mark";
+import { ServerRefusal } from "./server-refusal";
 import { updateSidebarSections, useSidebarSections, withKeyToggled } from "./sidebar-sections";
 import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-search-shortcut";
 import { formatCompactRelativeTime } from "../../../shared/timeWords";
@@ -57,8 +58,8 @@ export interface SidebarProps {
   backgroundWorkIds?: ReadonlySet<string>;
   macShortcuts?: boolean;
   onOpenSearch: () => void;
-  /** Settings, or one of its sections (the machines' mark opens Machines). */
-  onOpenSettings: (section?: "machines") => void;
+  /** Settings, or one of its sections (the machines' mark opens Machines, the server's refusal General). */
+  onOpenSettings: (section?: "machines" | "general") => void;
   onSelect: (id: string) => void;
   onNewSession: () => void;
   onNewProjectSession: (repoPath?: string) => void;
@@ -293,6 +294,8 @@ export const Sidebar = memo(function Sidebar({
           )}
         </SidebarSessionContextMenu>
       </ScrollArea>
+
+      <ServerRefusal onOpen={() => onOpenSettings("general")} />
 
       <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-ui-border-subtle px-2">
         <div className="min-w-0 flex-1">
