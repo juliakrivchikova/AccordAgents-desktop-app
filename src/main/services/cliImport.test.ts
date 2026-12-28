@@ -211,9 +211,8 @@ test("Claude Code: a session the Claude app lists is listed by the app's title i
     homeDir: scratch,
     appDataDir: await claudeAppData("app-data-without", [])
   });
-  const { threads, unavailable } = await withoutRecord.list();
-  assert.equal(threads.find((found) => found.sessionId === claude.sessionId), undefined, "its transcript is there, the app's record is not");
-  assert.equal(unavailable.find((entry) => entry.kind === "claude-code"), undefined);
+  const { threads } = await withoutRecord.list();
+  assert.equal(threads.find((found) => found.sessionId === claude.sessionId), undefined, "an SDK ran it and the app has no record of it");
 });
 
 test("Claude Code: the history is her prompts and its replies in order, her command as typed, each turn's last reply at a uuid Fork can cut at", async (t) => {

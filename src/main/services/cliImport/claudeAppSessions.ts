@@ -30,6 +30,8 @@ export interface ClaudeAppSession {
   lastActivityAt?: number;
   /** The app's id of the session it was started from (a side session). */
   spawnedFrom?: string;
+  /** Archived in the app: its sidebar no longer lists it. */
+  archived?: true;
 }
 
 /** Where Electron's `app.getPath("appData")` is on this platform. */
@@ -56,8 +58,8 @@ export async function claudeAppSessionFolders(appDataDir: string, localAppDataDi
   return [...folders, ...packages.filter((entry) => entry.isDirectory()).map((entry) => path.join(store, entry.name, "claude-code-sessions"))];
 }
 
-/** The sessions the Claude app lists for every account signed in here,
- *  archived ones left out. */
+/** The sessions the Claude app keeps for every account signed in here,
+ *  archived ones marked; none where the app never ran a session. */
 export async function claudeAppSessions(roots: string[]): Promise<ClaudeAppSession[]> {
   const files: string[] = [];
   let found = false;
@@ -82,20 +84,24 @@ export async function claudeAppSessions(roots: string[]): Promise<ClaudeAppSessi
       }
     }
   }
-  if (!found) throw new Error(unreadable ? "The Claude app's threads could not be read" : "The Claude app keeps no threads on this computer");
+  if (!found && unreadable) throw new Error("The Claude app's threads could not be read");
   const sessions = new Map<string, ClaudeAppSession>();
   for (let start = 0; start < files.length; start += RECORDS_AT_ONCE) {
     const read = await Promise.all(files.slice(start, start + RECORDS_AT_ONCE).map(async (file) => {
       const record = parseJsonRecord(await readFile(file, "utf8").catch(() => ""));
       return record ? sessionOf(record, path.basename(file, ".json")) : undefined;
     }));
-    for (const session of read) if (session && !sessions.has(session.localId)) sessions.set(session.localId, session);
+    for (const session of read) {
+      const known = session && sessions.get(session.localId);
+      // A copy still live in one account or install wins over an archived one.
+      if (session && (!known || (known.archived && !session.archived))) sessions.set(session.localId, session);
+    }
   }
   return [...sessions.values()];
 }
 
 function sessionOf(record: Record<string, unknown>, fileId: string): ClaudeAppSession | undefined {
-  if (record.isArchived === true || typeof record.cliSessionId !== "string" || !record.cliSessionId) return undefined;
+  if (typeof record.cliSessionId !== "string" || !record.cliSessionId) return undefined;
   const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
   const parent = record.spawnedFrom && typeof record.spawnedFrom === "object" ? text((record.spawnedFrom as Record<string, unknown>).sessionId) : undefined;
   const cwd = text(record.cwd);
@@ -107,6 +113,7 @@ function sessionOf(record: Record<string, unknown>, fileId: string): ClaudeAppSe
     ...(cwd ? { cwd } : {}),
     ...(originCwd ? { originCwd } : {}),
     ...(typeof record.lastActivityAt === "number" ? { lastActivityAt: record.lastActivityAt } : {}),
-    ...(parent ? { spawnedFrom: parent } : {})
+    ...(parent ? { spawnedFrom: parent } : {}),
+    ...(record.isArchived === true ? { archived: true } : {})
   };
 }
