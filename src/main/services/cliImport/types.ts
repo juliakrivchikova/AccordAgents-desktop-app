@@ -34,7 +34,8 @@ export type CliThreadFound = Omit<CliImportThread, "folderExists" | "conversatio
  *  (a store that is not there, one that could not be read). */
 export interface CliThreadReader {
   readonly kind: ChatProviderKind;
-  /** The threads its vendor's own app lists. */
+  /** The threads its vendor's own app lists; Claude Code's terminal ones
+   *  too. */
   list(): Promise<CliThreadFound[]>;
   readHistory(sessionId: string): Promise<CliImportHistory>;
 }
