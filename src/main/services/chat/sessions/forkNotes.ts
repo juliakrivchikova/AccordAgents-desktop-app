@@ -233,5 +233,6 @@ const INSERT_KIND_WORDS: Record<SessionInsertKind, [string, string]> = {
   "loaded-tool": ["loaded tool", "loaded tools"],
   note: ["note", "notes"],
   "web-search": ["web search", "web searches"],
-  "agent-message": ["message exchanged with a {cli} subagent", "messages exchanged with a {cli} subagent"]
+  "agent-message": ["message exchanged with a {cli} subagent", "messages exchanged with a {cli} subagent"],
+  attachment: ["attachment", "attachments"]
 };

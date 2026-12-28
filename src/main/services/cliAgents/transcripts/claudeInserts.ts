@@ -7,17 +7,23 @@ import type { SessionInsertKind, SessionSnapshotPart } from "../../../../shared/
  * as text only when its record of the requests holds that text word for word
  * (claudeExport.ts checks): the wording depends on the CLI's version, its
  * flags and the turn, which the attachment record alone does not say.
- * docs/design/provider-switch/decisions-for-review.md item 22.
+ * docs/design/provider-switch/decisions-for-review.md item 22. Newer versions
+ * keep with most attachments what they rendered for the model (`rendered`):
+ * that is a text to look for too, and all there is for a kind not known here.
  */
 type Attachment = Record<string, unknown>;
 
 export interface ClaudeInsert {
   kind: SessionInsertKind;
+  /** The app knows this kind of attachment; one it does not is still carried by what the CLI rendered for it. */
+  known: boolean;
   /** What it counts by (skills, files): none = it counts once. */
   names?: string[];
   /** The texts the CLI may have given its model for it, likeliest first;
    *  none when its words are not known. */
   candidates: SessionSnapshotPart[][];
+  /** The text the CLI's next request gives it, for one not sent yet. */
+  next?: SessionSnapshotPart[];
   /** What its record keeps of it, marked as not word for word: as text when
    *  no candidate was sent (the User, 2026-12-19, item 26). */
   fallback: SessionSnapshotPart[];
@@ -47,6 +53,9 @@ const QUEUED_EXTRAS = [
 const UNKNOWN_TEXT_NOTES = new Set(["hook_additional_context", "hook_blocking_error", "read_truncation_notice"]);
 const NOT_WORD_FOR_WORD = "[Moved from Claude Code, not word for word as Claude Code gave it to its model]";
 const DIAGNOSTIC_MARKS: Record<string, string> = { Error: "✘", Warning: "⚠", Information: "ℹ", Info: "ℹ", Hint: "★" };
+
+/** One reminder around the whole text, with none inside. */
+const REMINDER_FRAME = /^<system-reminder>\n((?:(?!<\/?system-reminder)[\s\S])*)\n<\/system-reminder>\n?$/;
 
 function reminder(text: string): string {
   return `<system-reminder>\n${text}\n</system-reminder>`;
@@ -211,15 +220,52 @@ function editedFile(attachment: Attachment): FoundInsert {
   return insert;
 }
 
-/** The insert an attachment record is, or undefined for a record of a kind not known (it stops the export). */
-export function claudeInsertOf(attachment: Attachment): ClaudeInsert | undefined {
-  const found = knownInsert(attachment);
-  if (!found) return undefined;
-  const likeliest = found.candidates[0];
-  return { ...found, fallback: likeliest ? [text(NOT_WORD_FOR_WORD), ...likeliest] : [text(`${NOT_WORD_FOR_WORD}\n${insertWords(attachment, found)}`)] };
+/** The insert an attachment record is; undefined for a kind not known whose text the CLI did not keep with it. */
+export function claudeInsertOf(attachment: Attachment, row: Record<string, unknown>): ClaudeInsert | undefined {
+  const rendered = renderedTexts(row);
+  const known = knownInsert(attachment);
+  if (!known && rendered.length === 0) return undefined;
+  const found: FoundInsert = known ?? { kind: "note", candidates: [] };
+  const candidates = [...found.candidates, ...rendered];
+  const likeliest = candidates[0];
+  const next = found.candidates.find((candidate) => rendered.some((said) => sameWords(candidate, said))) ?? rendered[0] ?? likeliest;
+  return {
+    ...found,
+    known: known !== undefined,
+    candidates,
+    ...(next ? { next } : {}),
+    fallback: likeliest ? [text(NOT_WORD_FOR_WORD), ...likeliest] : [text(`${NOT_WORD_FOR_WORD}\n${insertWords(attachment, found)}`)]
+  };
 }
 
-type FoundInsert = Omit<ClaudeInsert, "fallback">;
+type FoundInsert = Omit<ClaudeInsert, "known" | "next" | "fallback">;
+
+/** Equal but for blank space at a text's end, which what the CLI rendered may lack. */
+function sameWords(left: SessionSnapshotPart[], right: SessionSnapshotPart[]): boolean {
+  const words = (parts: SessionSnapshotPart[]) => JSON.stringify(parts.map((part) => (part.type === "text" ? text(part.text.trimEnd()) : part)));
+  return words(left) === words(right);
+}
+
+/** What the CLI rendered for the attachment and kept beside it: a user
+ *  message goes to the model as it is, a system one without the reminder
+ *  frame around it (checked on every such record of the User's sessions). */
+function renderedTexts(row: Record<string, unknown>): SessionSnapshotPart[][] {
+  if (!Array.isArray(row.rendered) || row.rendered.length === 0) return [];
+  const parts: SessionSnapshotPart[] = [];
+  for (const message of row.rendered as Attachment[]) {
+    const content = typeof message?.content === "string" ? [message.content] : message?.content;
+    if (!Array.isArray(content)) return [];
+    for (const block of content) {
+      const said = promptParts([typeof block === "string" ? { type: "text", text: block } : block]);
+      if (!said) return [];
+      parts.push(...(said.words ? [text(said.words)] : []), ...said.pictures);
+    }
+  }
+  if (parts.length === 0) return [];
+  if (row.renderedRole === "user") return [parts];
+  const bare = parts.map((part) => (part.type === "text" ? text(REMINDER_FRAME.exec(part.text)?.[1] ?? part.text) : part));
+  return [bare, parts];
+}
 
 function knownInsert(attachment: Attachment): FoundInsert | undefined {
   switch (attachment.type) {

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from "node:path";
 import { refuseWhenDataGoneSync } from "./databaseFileGuard";
 import { deriveAgentReadiness } from "../../shared/cliReadiness";
-import type { AgentHealth, ChatMessage, Conversation, ReviewProgress } from "../../shared/types";
+import type { AgentHealth, ChatMessage, ChatProviderKind, Conversation, ReviewProgress, SessionUnknownKind } from "../../shared/types";
 import { chatViewFor, isChatViewMode } from "../../shared/mainSession";
 import {
   USAGE_EXISTING_INSTALL,
@@ -12,12 +12,15 @@ import {
   USAGE_BUILTIN_ROLE_IDS,
   USAGE_ISO_WEEK_PATTERN,
   USAGE_PROVIDER_FIRST_USED,
+  USAGE_UNKNOWN_SESSION_RECORD,
   USAGE_WEEKLY_SNAPSHOT,
   usageIsoWeek,
   usageMemberFamilies,
   usageMultiRoleChat,
   usageRoleChosen,
   usageSignalAttributes,
+  usageUnknownSessionRecord,
+  usageUnknownSessionRecordAttributes,
   usageWeeklySnapshotAttributes,
   type UsageInstallCohort,
   type UsageMilestone,
@@ -73,7 +76,12 @@ interface UsageMilestonesState extends UsageDailyRecord {
   featuresFrom?: string;
   /** The ISO week the last weekly snapshot was sent for. */
   snapshotWeek?: string;
+  /** The unknown session records told: "<CLI> <its version> <kind>" each. */
+  unknownRecords?: string[];
 }
+
+/** More unknown kinds than this are no kinds of a CLI's: no more are told. */
+const UNKNOWN_RECORDS_TOLD = 500;
 
 /** Which features an installation had already used before it could report
  *  them, read from what it keeps. */
@@ -538,6 +546,22 @@ export class UsageMilestones {
     }
   }
 
+  /** A CLI's session record holds kinds of records the app does not know:
+   *  each is told once per CLI and version. */
+  noteUnknownRecords(cli: ChatProviderKind, kinds: readonly SessionUnknownKind[]): void {
+    for (const met of kinds) {
+      const record = usageUnknownSessionRecord(cli, met);
+      // Not told while the history is read: the next reading of the session tells it.
+      if (!record || !this.state || this.pending) return;
+      const told = this.state.unknownRecords ?? [];
+      const key = `${record.provider_family} ${record.record_cli_version} ${record.record_kind}`;
+      if (told.includes(key)) continue;
+      if (told.length >= UNKNOWN_RECORDS_TOLD || !this.options.send(USAGE_UNKNOWN_SESSION_RECORD, usageUnknownSessionRecordAttributes(this.context(), record))) return;
+      this.state.unknownRecords = [...told, key];
+      this.writeState();
+    }
+  }
+
   /** A chat changed on this computer (made here, on the phone or on a
    *  machine): its members and the messages the change carries. */
   observeConversation(conversation: Pick<Conversation, "kind" | "metadata" | "createdAt"> & { id?: string; messages?: ReadonlyArray<ChatMessage> }, messages: ReadonlyArray<ChatMessage> | undefined): void {
@@ -763,6 +787,7 @@ export class UsageMilestones {
         ...(pausedAt ? { pausedAt } : {}),
         ...(countFrom ? { countFrom } : {}),
         ...(typeof parsed.snapshotWeek === "string" && USAGE_ISO_WEEK_PATTERN.test(parsed.snapshotWeek) ? { snapshotWeek: parsed.snapshotWeek } : {}),
+        ...(Array.isArray(parsed.unknownRecords) ? { unknownRecords: parsed.unknownRecords.filter((key) => typeof key === "string").slice(0, UNKNOWN_RECORDS_TOLD) } : {}),
         ...readUsageDailyRecord(parsed)
       };
     } catch (error) {

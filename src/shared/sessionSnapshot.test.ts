@@ -107,4 +107,7 @@ test("only the differences a target is known to make are allowed, each only when
     { type: "text", text: "a" }, { type: "image", mimeType: "image/png", dataBase64: "AAAA" }, { type: "text", text: "b" }] }];
   const pictureLost: SessionSnapshotItem[] = [{ type: "message", role: "user", parts: [{ type: "text", text: "ab" }] }];
   assert.ok(compareSnapshots(snapshot(pictureBetween), snapshot(pictureLost), { joinedTextParts: true }), "text is joined only where it was adjacent");
+  const result = (texts: string[]): SessionSnapshotItem[] => [SESSION[2], { type: "tool_result", callId: "x", content: texts.map((text) => ({ type: "text", text })) }];
+  assert.ok(compareSnapshots(snapshot(result([])), snapshot(result([""]))));
+  assert.equal(compareSnapshots(snapshot(result([])), snapshot(result([""])), { joinedTextParts: true }), undefined, "one text per result: none is an empty one");
 });

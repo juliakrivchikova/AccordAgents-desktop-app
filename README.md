@@ -258,9 +258,15 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   each provider family it first uses (`claude-code`, `codex`, `antigravity`,
   `grok`, `glm`, `kimi`, `minimax`, `deepseek`, `anthropic-api`, `openai-api`,
   `gemini-api`, or `custom` for any endpoint of your own), with the system, the system
-  language (`zh-CN`) and the app version. These are Sentry logs with fixed
-  names and values only, never messages, code, file names, model names,
-  handles or keys, and nothing done while reports are off is sent later.
+  language (`zh-CN`) and the app version. When you open the menu that moves a
+  member to another provider, or move it, and its CLI's session holds a kind
+  of record the app does not know, that is told once per CLI, version and
+  kind: which CLI, the version its session names and the kind's own name as
+  the CLI calls it (`attachment.auto_mode_rules`; `other` when it is not a
+  plain name), never what the record holds. These are Sentry logs with fixed
+  names and values only (that kind's name and version aside), never messages,
+  code, file names, model names, handles or keys, and nothing done while
+  reports are off is sent later.
   An error report holds the error (its text and where in the app's code it
   happened), what the app did just before (its window events, the method and
   status of its requests, names of the programs it started), the app's name

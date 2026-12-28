@@ -46,7 +46,7 @@ export function ChatMessageMeta(props: {
     <div className="message-meta">
       <strong>{props.author}</strong>
       {participant && message.role === "participant" && (
-        <span className="message-provider">{providerLabelAt(participant, message.createdAt)}</span>
+        <span className="message-provider">{providerLabelAt(participant, message.metadata?.turnStartedAt ?? message.createdAt)}</span>
       )}
       {message.role === "participant" && (
         props.queued ? (
@@ -73,7 +73,7 @@ export function ChatMessageMeta(props: {
   );
 }
 
-/** The provider that wrote a member's message: its provider then, before any later switch. */
+/** The provider that wrote a member's message: its provider when that turn began (the message may have waited for a switch), before any later one. */
 function providerLabelAt(participant: ChatParticipant, at: string): string {
   const provider = memberProviderAt(participant, at);
   return participantProviderLabel(provider.kind, provider.hostLabel);

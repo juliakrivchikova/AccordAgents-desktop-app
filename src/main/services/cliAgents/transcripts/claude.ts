@@ -57,7 +57,8 @@ export const claudeTranscriptAdapter: TranscriptAdapter = {
         },
         items: reading.items
       },
-      ...(reading.inserts ? { inserts: reading.inserts } : {})
+      ...(reading.inserts ? { inserts: reading.inserts } : {}),
+      ...(reading.unknownKinds ? { unknownKinds: reading.unknownKinds } : {})
     };
   },
 

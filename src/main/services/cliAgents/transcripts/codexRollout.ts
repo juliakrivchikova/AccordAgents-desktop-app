@@ -10,10 +10,12 @@ import { asRecord, findFileByNameMatch, stringField } from "../runs/records";
  * 0.177.4 replays it (docs/design/provider-switch/step0-codex.md, "Экспорт";
  * probes/codex/export-rollout.mjs): the `replacement_history` of the newest
  * `compacted` record, then every `response_item` after it in file order. Step 0
- * proved this byte for byte against the `input` Codex sent next. Records that
- * make Codex's replay differ from that rule (a rollback, an inter-agent message,
- * a realtime voice input, an older compaction without its history, a record
- * type Codex did not have then) block instead of being guessed.
+ * proved this byte for byte against the `input` Codex sent next. A rollback
+ * and an older compaction without its history make Codex's replay differ from
+ * that rule and leave no telling what the model holds: they block. A message
+ * from another agent, a voice conversation's input and a record type Codex did
+ * not have then stand among the entries as records of their own, for
+ * codexItems.ts to carry as such.
  */
 export type JsonRecord = Record<string, unknown>;
 
@@ -22,11 +24,18 @@ export interface CodexHistoryEntry {
   item: JsonRecord;
   /** The harness metadata stored with it (a result's own history limit). */
   metadata?: JsonRecord;
+  /** Not a Responses item but a rollout record of this type: `item` is its payload. */
+  record?: string;
 }
 
 export type CodexHistory =
-  | { ok: true; entries: CodexHistoryEntry[]; model?: string }
+  | { ok: true; entries: CodexHistoryEntry[]; model?: string; cliVersion?: string }
   | { ok: false; block: SessionTransferBlock };
+
+/** A message from another agent, as a record of its own beside the items. */
+export const CODEX_AGENT_MESSAGE_RECORD = "inter_agent_communication";
+/** What was said in a voice conversation, kept as it ended. */
+export const CODEX_VOICE_RECORD = "realtime_item";
 
 /** Rollout record types of Codex 0.177.4 (codex-rs/history `RolloutItem`). */
 const KNOWN_LINE_TYPES = new Set([
@@ -37,9 +46,9 @@ const KNOWN_LINE_TYPES = new Set([
   "world_state",
   "token_usage_record",
   "compacted",
-  "inter_agent_communication",
+  CODEX_AGENT_MESSAGE_RECORD,
   "inter_agent_communication_metadata",
-  "realtime_item",
+  CODEX_VOICE_RECORD,
   "retained_context",
   "security_risk_score",
   "dynamic_tools_updated"
@@ -108,15 +117,15 @@ export function codexModelHistory(lines: JsonRecord[]): CodexHistory {
   let baseIndex = -1;
   let base: CodexHistoryEntry[] = [];
   let model: string | undefined;
+  let cliVersion: string | undefined;
   for (const [index, line] of lines.entries()) {
-    const type = typeof line.type === "string" ? line.type : "";
-    if (!KNOWN_LINE_TYPES.has(type)) {
-      return codexBlock("unsupported-item", "The Codex session has a record of a kind this switch does not know.");
-    }
-    if (type === "turn_context") {
+    if (line.type === "turn_context") {
       model = stringField(asRecord(line.payload) ?? {}, "model") ?? model;
     }
-    if (type !== "compacted") {
+    if (line.type === "session_meta") {
+      cliVersion = stringField(asRecord(line.payload) ?? {}, "cli_version") ?? cliVersion;
+    }
+    if (line.type !== "compacted") {
       continue;
     }
     const replacement = asRecord(line.payload)?.replacement_history;
@@ -145,18 +154,22 @@ export function codexModelHistory(lines: JsonRecord[]): CodexHistory {
           return codexBlock("unsupported-item", "The Codex session was rolled back.");
         }
         break;
-      case "inter_agent_communication":
-        return codexBlock("unsupported-item", "The Codex session holds a message from another agent.");
-      case "realtime_item":
+      case CODEX_AGENT_MESSAGE_RECORD:
+        entries.push({ item: payload ?? {}, record: CODEX_AGENT_MESSAGE_RECORD });
+        break;
+      case CODEX_VOICE_RECORD:
         if (payload?.type === "session_input_saved" && payload.reason === "session_end") {
-          return codexBlock("unsupported-item", "The Codex session holds a voice conversation's input.");
+          entries.push({ item: payload, record: CODEX_VOICE_RECORD });
         }
         break;
       default:
+        if (typeof line.type !== "string" || !KNOWN_LINE_TYPES.has(line.type)) {
+          entries.push({ item: payload ?? line, record: typeof line.type === "string" ? line.type : "" });
+        }
         break;
     }
   }
-  return { ok: true, entries, model };
+  return { ok: true, entries, model, cliVersion };
 }
 
 /** A `replacement_history` entry is an item or an `{ item, metadata }` envelope. */
