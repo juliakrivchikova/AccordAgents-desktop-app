@@ -94,6 +94,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
     log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });
   desktopApp.chatService.setConnectorSignedInObserver(() => desktopApp.usageMilestones?.reach("connector_signed_in"));
+  desktopApp.chatService.providerSwitches.onUnknownRecords = (cli, kinds) => desktopApp.usageMilestones?.noteUnknownRecords(cli, kinds);
   desktopApp.chatService.setCardAppliers(() => localCardAppliers(desktopApp));
   desktopApp.activeReviews = new Map<string, AbortController>();
   desktopApp.activeChatCreations = new Set<AbortController>();

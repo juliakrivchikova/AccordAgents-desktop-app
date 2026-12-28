@@ -66,6 +66,6 @@ test("a reply keeps the provider that wrote it after the member switches, and ev
 test("the switch dialog names the inserts and what of them goes not word for word", () => {
   assert.equal(insertsPartsLine({ note: 5, "queued-message": 2, skill: 1, "loaded-tool": 3 }), "2 messages sent while it worked · 1 skill · 3 tools · 5 notes");
   assert.equal(insertsApproximateText({ counts: { note: 5, file: 2 }, approximate: [] }, "Claude Code"), undefined, "all in their words: nothing to say");
-  assert.equal(insertsApproximateText({ counts: { note: 1, "web-search": 3 }, approximate: ["web-search", "note"] }, "Claude Code"),
-    "Not word for word: the note as Claude Code's record keeps it, searches without their results.");
+  assert.equal(insertsApproximateText({ counts: { note: 1, "web-search": 3, attachment: 1 }, approximate: ["attachment", "web-search", "note"] }, "Claude Code"),
+    "Not word for word: the note as Claude Code's record keeps it, searches without their results, the attachment without its content.");
 });

@@ -1,6 +1,7 @@
 import type { SessionInsertKind, SessionSnapshotItem, SessionSnapshotPart } from "../../../../shared/types";
 import { asRecord } from "../runs/records";
 import type { JsonRecord } from "./codexRollout";
+import { movedMark } from "./uncarried";
 
 /**
  * Codex's own inserts (decisions-for-review.md items 22 and 26): items only
@@ -20,7 +21,7 @@ export interface CodexInsert {
   items: SessionSnapshotItem[];
 }
 
-const NOT_WORD_FOR_WORD = "[Moved from Codex, not word for word]";
+const NOT_WORD_FOR_WORD = movedMark("Codex");
 const WEB_SEARCH_TOOL = "web_search";
 const TOOL_SEARCH_TOOL = "tool_search";
 const INSERT_TYPES = new Set(["agent_message", "tool_search_call", "tool_search_output", "web_search_call"]);
@@ -29,7 +30,7 @@ export function isCodexInsert(type: string): boolean {
   return INSERT_TYPES.has(type);
 }
 
-/** The insert an item is, with its text; undefined when its record cannot be read. */
+/** The insert an item is, with its text; undefined when its record is not in the form known here. */
 export function codexInsertOf(item: JsonRecord, index: number): CodexInsert | undefined {
   switch (item.type) {
     case "web_search_call":

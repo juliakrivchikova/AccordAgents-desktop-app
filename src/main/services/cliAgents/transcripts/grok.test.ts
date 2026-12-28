@@ -154,7 +154,43 @@ test("after Grok's /compact the export is what the rewritten history holds, its 
   });
 });
 
-test("a Grok record the switch does not know blocks the export instead of being skipped", async () => {
+test("a kind the app does not know never stops the User's switch: it goes as text or is left out, counted, and named for its makers", async () => {
+  await inTempGrokHome(async (place) => {
+    const sessionId = "00000000-0000-4000-8000-0000000000aa";
+    const folder = await writeSession(place, sessionId, []);
+    await writeFile(path.join(folder, "chat_history.jsonl"), [
+      { type: "user", content: [{ type: "text", text: "hello" }, { type: "audio", words: "la la" }], prompt_index: 0 },
+      { type: "branch_marker", id: "b1", text: "From an entry." },
+      { type: "user", content: [{ type: "text", text: "Be brief." }, { type: "image", url: `data:image/png;base64,${"A".repeat(300)}` }], synthetic_reason: "something_new" },
+      { type: "assistant", content: "", tool_calls: [{ id: "c1", name: "ls", arguments: "{}" }], model_id: "m" },
+      { type: "user", content: [{ type: "text", text: "Go on" }], prompt_index: 1, prior_turn_interrupt: true }
+    ].map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+    const base = { sessionId, cwd: place.cwd, env: place.env, cliVersion: "1.2.3" };
+    const asText = await grokTranscriptAdapter.exportSession({ ...base, inserts: "text" });
+    const dropped = await grokTranscriptAdapter.exportSession({ ...base, inserts: "drop" });
+    const mark = "[Moved from Grok, not word for word]";
+    const what = (kind: string) => `${mark} Grok keeps something here of a kind this app does not know (${kind})`;
+    const message = (...texts: string[]): SessionSnapshotItem => ({ type: "message", role: "user", parts: texts.map((text) => ({ type: "text", text })) });
+    const call: SessionSnapshotItem = { type: "tool_call", id: "c1", name: "ls", arguments: "{}" };
+    assert.deepEqual(exported(asText).items, [
+      message("hello", `${what("part audio")}:\n{"words":"la la"}`),
+      message(`${what("entry branch_marker")}:\nFrom an entry.`),
+      message(`${what("reason something_new")}:\n["Be brief.",{"url":"[322 characters of data]"}]`),
+      call,
+      { type: "tool_result", callId: "c1", content: [{ type: "text", text: `${mark} This call has no result in Grok's record: it was stopped, or its result was not kept.` }] },
+      message(`${mark} The turn before this message was stopped before it finished.`),
+      message("Go on")
+    ]);
+    assert.deepEqual(exported(dropped).items, [message("hello"), call, { type: "tool_result", callId: "c1", content: [] }, message("Go on")]);
+    for (const result of [asText, dropped]) {
+      assert.ok(result.ok);
+      assert.deepEqual([result.inserts?.counts, result.inserts?.approximate], [{ note: 5 }, ["note"]]);
+      assert.deepEqual(result.unknownKinds, ["part.audio", "entry.branch_marker", "reason.something_new"].map((kind) => ({ kind, cliVersion: "1.2.3" })));
+    }
+  });
+});
+
+test("a Grok record the switch does not know stops an export nobody chose for, and a broken one stops any", async () => {
   await inTempGrokHome(async (place) => {
     const prompt = { type: "user", content: [{ type: "text", text: "hello" }], prompt_index: 0 };
     const cases: Array<[string, unknown[], string, Record<string, unknown>?]> = [

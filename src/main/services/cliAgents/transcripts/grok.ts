@@ -11,9 +11,10 @@ import {
   type SessionSnapshotPart,
   type SessionSnapshotReasoning
 } from "../../../../shared/types";
-import { parseJsonRecord } from "../runs/records";
+import { asRecord, parseJsonRecord } from "../runs/records";
 import { newestFiles } from "./ownRecords";
 import { blocked, exportBlock, type TranscriptAdapter, type TranscriptExportInput, type TranscriptImportInput, type TranscriptImportResult, type TranscriptLocation } from "./types";
+import { recordWords, UncarriedParts } from "./uncarried";
 
 /**
  * Grok Build keeps a session in `<GROK_HOME>/sessions/<cwd, percent-encoded>/<id>/`
@@ -55,6 +56,8 @@ const COMPACTION_REASON = "compaction_meta";
 const USER_INFO_TAG = "<user_info>";
 /** Grok's own user entries, all sent to the model as user messages (step 0). */
 const KNOWN_SYNTHETIC_REASONS = new Set(["system_reminder", "interjection", COMPACTION_REASON]);
+/** Said before the message that followed a turn stopped midway (`prior_turn_interrupt`). */
+const STOPPED_TURN = "The turn before this message was stopped before it finished";
 const DATA_URL = /^data:([^;,]+);base64,(.*)$/s;
 
 type GrokUserPart = { type: "text"; text: string } | { type: "image"; url: string };
@@ -119,7 +122,8 @@ async function exportGrokSession(input: TranscriptExportInput): Promise<SessionE
   try {
     const { folder, history } = await readSessionHistory(input);
     const summary = await readSessionSummary(folder);
-    const items = historyItems(history);
+    const uncarried = new UncarriedParts("Grok", input.inserts, input.cliVersion);
+    const items = uncarried.settled(historyItems(history, uncarried));
     if (overRequestCap(Buffer.byteLength(history)) && items.some(hasPicture)) {
       blocked("truncated-result", "Grok sends this session without some of its pictures: it is over Grok's 50 MiB request cap.");
     }
@@ -134,7 +138,7 @@ async function exportGrokSession(input: TranscriptExportInput): Promise<SessionE
       },
       items
     };
-    return { ok: true, snapshot };
+    return { ok: true, snapshot, ...uncarried.found() };
   } catch (error) {
     return exportBlock(error);
   }
@@ -174,57 +178,56 @@ async function readSessionSummary(folder: string): Promise<Record<string, unknow
  *  out: on `session/resume` Grok writes its own again (step 0, variant A),
  *  without the member's rules. Its `<user_info>` and reminders stay: they are
  *  user messages the model holds, and a resume does not make `<user_info>`
- *  again (Grok adds it only on a fresh session's first turn). */
-function historyItems(history: string): SessionSnapshotItem[] {
+ *  again (Grok adds it only on a fresh session's first turn). What is of a
+ *  kind not known here goes as `uncarried` says (uncarried.ts). */
+function historyItems(history: string, uncarried: UncarriedParts): SessionSnapshotItem[] {
   const items: SessionSnapshotItem[] = [];
-  for (const line of history.split("\n")) {
+  for (const [index, line] of history.split("\n").entries()) {
     if (!line.trim()) continue;
     const entry = parseJsonRecord(line);
     if (!entry) blocked("unreadable", "A line of Grok's session record is not a record.");
-    items.push(...entryItems(entry));
+    items.push(...entryItems(entry, `entry:${index}`, uncarried));
   }
   return items;
 }
 
-function entryItems(entry: Record<string, unknown>): SessionSnapshotItem[] {
+function entryItems(entry: Record<string, unknown>, id: string, uncarried: UncarriedParts): SessionSnapshotItem[] {
   switch (entry.type) {
     case "system":
       return [];
     case "user":
-      return [userMessage(entry)];
+      return userMessages(entry, id, uncarried);
     case "reasoning":
       return [{ type: "reasoning", provider: "grok-cli", native: entry }];
     case "assistant":
-      return assistantItems(entry);
+      return assistantItems(entry, id, uncarried);
     case "tool_result":
-      return [toolResult(entry)];
+      return [toolResult(entry, id, uncarried)];
     default:
-      return blocked("unsupported-item", "Grok's session record has an entry of a kind the switch does not know.");
+      return uncarried.unknownItem("entry", entry.type, id, entry);
   }
 }
 
-function userMessage(entry: Record<string, unknown>): SessionSnapshotItem {
+function userMessages(entry: Record<string, unknown>, id: string, uncarried: UncarriedParts): SessionSnapshotItem[] {
+  if (!Array.isArray(entry.content)) blocked("unreadable", "A user entry of Grok's session record has no parts.");
   const reason = entry.synthetic_reason ?? undefined;
   if (reason !== undefined && !(typeof reason === "string" && KNOWN_SYNTHETIC_REASONS.has(reason))) {
-    blocked("unsupported-item", "Grok's session record has a user entry of a kind the switch does not know.");
+    return uncarried.unknownItem("reason", reason, id, entry.content);
   }
-  const interrupt = entry.prior_turn_interrupt;
-  if (interrupt !== undefined && interrupt !== null && interrupt !== false) {
-    blocked("unsupported-item", "Grok's session record has a turn after an interrupted one; what Grok sends for it was not checked.");
-  }
-  if (!Array.isArray(entry.content)) blocked("unreadable", "A user entry of Grok's session record has no parts.");
-  const parts = entry.content.map(userPart);
-  if (reason === COMPACTION_REASON && !isUserInfo(parts)) return { type: "message", role: "user", parts, compactionSummary: true };
-  return { type: "message", role: "user", parts };
+  const parts = entry.content.flatMap((value, index) => userParts(value, `${id}#${index}`, uncarried));
+  // What Grok says to its model of a turn stopped midway is not in its record.
+  const stopped = entry.prior_turn_interrupt ? uncarried.message(uncarried.part("note", `${id}:stopped`, STOPPED_TURN)) : [];
+  if (parts.length === 0) return stopped;
+  if (reason === COMPACTION_REASON && !isUserInfo(parts)) return [...stopped, { type: "message", role: "user", parts, compactionSummary: true }];
+  return [...stopped, { type: "message", role: "user", parts }];
 }
 
-function userPart(value: unknown): SessionSnapshotPart {
-  const part = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
-  if (part?.type === "text" && typeof part.text === "string") return { type: "text", text: part.text };
-  if (part?.type !== "image") return blocked("unsupported-item", "Grok's session record has a message part of a kind the switch does not know.");
+function userParts(value: unknown, id: string, uncarried: UncarriedParts): SessionSnapshotPart[] {
+  const part = asRecord(value);
+  if (part?.type === "text" && typeof part.text === "string") return [{ type: "text", text: part.text }];
+  if (part?.type !== "image") return uncarried.unknownPart("part", part?.type, id, value);
   const picture = typeof part.url === "string" ? DATA_URL.exec(part.url) : null;
-  if (!picture) return blocked("unsupported-item", "Grok's session record has a picture kept outside the record.");
-  return { type: "image", mimeType: picture[1], dataBase64: picture[2] };
+  return picture ? [{ type: "image", mimeType: picture[1], dataBase64: picture[2] }] : uncarried.attachment(id, "An attachment (image)", recordWords(part));
 }
 
 /** Grok's environment message (its folder, system, date, the user's rules
@@ -235,11 +238,11 @@ function isUserInfo(parts: SessionSnapshotPart[]): boolean {
   return first?.type === "text" && first.text.trimStart().startsWith(USER_INFO_TAG);
 }
 
-function assistantItems(entry: Record<string, unknown>): SessionSnapshotItem[] {
+function assistantItems(entry: Record<string, unknown>, id: string, uncarried: UncarriedParts): SessionSnapshotItem[] {
   const items: SessionSnapshotItem[] = [];
   const content = entry.content ?? "";
-  if (typeof content !== "string") blocked("unsupported-item", "Grok's session record has an assistant message of a form the switch does not know.");
-  if (content !== "") items.push({ type: "message", role: "assistant", parts: [{ type: "text", text: content }] });
+  if (typeof content !== "string") items.push(...uncarried.unknownItem("reply", typeof content, id, content));
+  else if (content !== "") items.push({ type: "message", role: "assistant", parts: [{ type: "text", text: content }] });
   const calls = entry.tool_calls ?? [];
   if (!Array.isArray(calls)) blocked("unreadable", "An assistant entry of Grok's session record has unreadable tool calls.");
   for (const value of calls) {
@@ -258,11 +261,10 @@ function parseToolCall(value: unknown): GrokToolCall {
   return { id, name, arguments: text };
 }
 
-function toolResult(entry: Record<string, unknown>): SessionSnapshotItem {
+function toolResult(entry: Record<string, unknown>, id: string, uncarried: UncarriedParts): SessionSnapshotItem {
   const { tool_call_id: callId, content } = entry;
   if (typeof callId !== "string") blocked("unreadable", "A tool result in Grok's session record names no call.");
-  if (typeof content !== "string") blocked("unsupported-item", "Grok's session record has a tool result of a form the switch does not know.");
-  return { type: "tool_result", callId, content: [{ type: "text", text: content }] };
+  return { type: "tool_result", callId, content: typeof content === "string" ? [{ type: "text", text: content }] : uncarried.unknownPart("result", typeof content, id, content) };
 }
 
 function hasPicture(item: SessionSnapshotItem): boolean {

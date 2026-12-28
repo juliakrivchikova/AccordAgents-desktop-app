@@ -21,11 +21,15 @@ import {
   USAGE_LOCALE_PATTERN,
   USAGE_SIGNAL_ATTRIBUTE_KEYS,
   USAGE_SIGNAL_NAMES,
+  USAGE_UNKNOWN_SESSION_RECORD,
+  USAGE_UNKNOWN_SESSION_RECORD_KEYS,
   isUsageFailurePairs,
   isUsageInstallCohort,
   isUsageOs,
   isUsageProviderFamily,
-  isUsageReadyAttribute
+  isUsageReadyAttribute,
+  isUsageRecordCliVersion,
+  isUsageRecordKind
 } from "./usageSignals";
 import {
   USAGE_FAILURE_KINDS,
@@ -296,8 +300,8 @@ const USAGE_LOG_SEQUENCE_ATTRIBUTE = "sentry.timestamp.sequence";
 const APP_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
 
 /** The attributes that belong to some signals only (the weekly snapshot's,
- *  the daily signal's, a first turn's outcome and a first turn still
- *  running): on any other signal they are dropped. */
+ *  the daily signal's, a first turn's outcome, a first turn still running
+ *  and an unknown session record): on any other signal they are dropped. */
 const USAGE_SIGNAL_ONLY_KEYS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
   const owners = new Map<string, Set<string>>();
   const own = (keys: readonly string[], signal: string) => {
@@ -307,6 +311,7 @@ const USAGE_SIGNAL_ONLY_KEYS: ReadonlyMap<string, ReadonlySet<string>> = (() => 
   own(USAGE_DAILY_ACTIVE_KEYS, USAGE_DAILY_ACTIVE);
   own(USAGE_FIRST_TURN_KEYS, USAGE_FIRST_TURN_OUTCOME);
   own(USAGE_FIRST_TURN_WAITING_KEYS, USAGE_FIRST_TURN_WAITING);
+  own(USAGE_UNKNOWN_SESSION_RECORD_KEYS, USAGE_UNKNOWN_SESSION_RECORD);
   return owners;
 })();
 
@@ -361,6 +366,9 @@ function usageLogAttributeAllowed(key: string, value: unknown, signal?: unknown)
     case "output_seen":
     case "window_in_front":
       return typeof value === "boolean";
+    // A CLI's own name for a kind of record, and its version: names in form, never text.
+    case "record_kind": return isUsageRecordKind(value);
+    case "record_cli_version": return isUsageRecordCliVersion(value);
     case "distinct_roles_in_use":
     case "custom_roles_count":
       return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100_000;

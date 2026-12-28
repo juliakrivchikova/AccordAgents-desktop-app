@@ -1,4 +1,4 @@
-import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -15,7 +15,9 @@ import type { ChatParticipantSession } from "../../shared/types";
  * folder the CLI ran in with every character that is not a letter or a digit
  * written as "-". `--resume <sessionId>` looks for it in the folder of the
  * directory it runs in, so a session taken on another computer is put under
- * the folder the member runs in there.
+ * the folder the member runs in there. The CLI names that directory without
+ * symlinks, so a project opened through one has its sessions under the folder
+ * the link leads to.
  */
 
 /** Longer folder names are shortened by the CLI with a hash of its own. */
@@ -65,7 +67,8 @@ export async function findClaudeTranscript(projectsDir: string, sessionId: strin
  *  link, so a large session takes its space once and stays one session. */
 export async function placeClaudeTranscript(projectsDir: string, cwd: string | readonly string[], sessionId: string, transcript: Buffer): Promise<string> {
   if (!isSafeSessionId(sessionId)) throw new Error("the session's id is not one Claude Code writes");
-  const [first, ...others] = typeof cwd === "string" ? [cwd] : [...new Set(cwd)];
+  const folders = await Promise.all((typeof cwd === "string" ? [cwd] : cwd).map((folder) => realpath(folder).catch(() => folder)));
+  const [first, ...others] = new Set(folders);
   if (!first) throw new Error("there is no folder it runs in");
   const file = await transcriptPathFor(projectsDir, first, sessionId);
   await mkdir(path.dirname(file), { recursive: true });

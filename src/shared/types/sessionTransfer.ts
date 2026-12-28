@@ -86,7 +86,9 @@ export type SessionTransferBlockCode =
    *  long tool results in memory; Grok leaves pictures out of a request over
    *  its 50 MiB cap): exactly what the model holds cannot be read. */
   | "truncated-result"
-  /** The source's record has a part the adapter does not know how to carry over whole. */
+  /** The conversation itself cannot be told from the record (a rollback, a
+   *  compaction of an older form). A record or item of a kind the app does not
+   *  know is no such thing: it is an insert (decisions-for-review.md item 37). */
   | "unsupported-item"
   /** The source CLI's record could not be read as its format is known. */
   | "unreadable"
@@ -108,7 +110,8 @@ export interface SessionTransferBlock {
  * loaded tools, Codex's web searches). The User decided (2026-12-18): a
  * session that cannot move strictly only because of them moves when the User
  * chooses to carry them as text or to leave them out (decisions-for-review.md
- * item 22).
+ * item 22). A part of a kind the app does not know goes the same way, as a
+ * note (item 37).
  */
 export type SessionInsertKind =
   /** Messages that reached the member while it was working (the User's, or another session's). */
@@ -119,12 +122,14 @@ export type SessionInsertKind =
   | "file"
   /** Tools it loaded on demand (a tool search's result). */
   | "loaded-tool"
-  /** Notes the CLI added: a file changed on disk, a background task ended, a file read before a compaction. */
+  /** Notes the CLI added: a file changed on disk, a background task ended, a file read before a compaction, anything of a kind the app does not know. */
   | "note"
   /** Web searches it ran (Codex). */
   | "web-search"
   /** Messages exchanged with a subagent of its CLI (Codex). */
-  | "agent-message";
+  | "agent-message"
+  /** What no other CLI can open: a PDF, a sound, a picture its record does not hold. As text only what the record says about it. */
+  | "attachment";
 
 /** What the export does with the inserts: carry them as text (the words the
  *  source CLI's model got where its record proves them, else what its record
@@ -146,8 +151,16 @@ export interface SessionInsertsSummary {
   fingerprint: string;
 }
 
+/** A kind of record or item in a CLI's session the app does not know: where it
+ *  stands and its name ("attachment.new_kind"), never what it holds. */
+export interface SessionUnknownKind {
+  kind: string;
+  /** The CLI's version as the session's record names it; the installed one's where the record names none. */
+  cliVersion?: string;
+}
+
 export type SessionExportResult =
-  | { ok: true; snapshot: SessionSnapshot; inserts?: SessionInsertsSummary }
+  | { ok: true; snapshot: SessionSnapshot; inserts?: SessionInsertsSummary; unknownKinds?: SessionUnknownKind[] }
   | { ok: false; block: SessionTransferBlock };
 
 /** Size of a snapshot as the target will be sent it, for the menu. */

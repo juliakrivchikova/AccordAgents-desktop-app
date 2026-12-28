@@ -235,7 +235,7 @@ test("export: a result Codex holds cut short blocks, by the model's budget or th
   assert.equal(await blockOf(codex), "truncated-result", "a stricter configured limit counts");
 });
 
-test("export: what this switch does not know or Codex would change blocks", async (t) => {
+test("export: what this switch does not know stops an export nobody chose for", async (t) => {
   const codex = await codexHomeWith(t);
   const user = { type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }] };
   const cases: Array<[string, Json[], string]> = [
@@ -249,6 +249,53 @@ test("export: what this switch does not know or Codex would change blocks", asyn
   for (const [name, lines, code] of cases) {
     await writeRollout(codex, lines);
     assert.equal(await blockOf(codex), code, name);
+  }
+});
+
+test("export: a kind the app does not know never stops the User's switch: it goes as text or is left out, counted, and named for its makers", async (t) => {
+  const codex = await codexHomeWith(t);
+  await writeRollout(codex, [
+    ...sessionStart(),
+    ...responseLines([
+      { type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }, { type: "input_sound", sound_id: "s1", words: "la la" }, { type: "input_image", image_url: "https://example.com/a.png" }] },
+      { type: "brand_new_item", id: "b1", text: "From an item.", encrypted_content: "x".repeat(300) },
+      { type: "function_call", name: "Read", arguments: "{}", call_id: "call_open" },
+      { type: "function_call", name: "Read", arguments: "{}", call_id: "call_1" },
+      { type: "function_call_output", call_id: "call_1", output: "one" },
+      { type: "function_call", name: "Read", arguments: "{}", call_id: "call_2" },
+      { type: "function_call_output", call_id: "call_2", output: "two" },
+      { type: "image_generation_call", id: "ig_1", status: "completed", revised_prompt: "a cat", result: "iVBORw0KGgo=" }
+    ]),
+    line("brand_new_record", { message: "From a line." }),
+    ...responseLines([{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Done." }] }])
+  ]);
+  const base = { sessionId: THREAD_ID, cwd: "/work", env: codex.env, cliVersion: "9.9.9" };
+  const mark = "[Moved from Codex, not word for word]";
+  const what = (kind: string) => `${mark} Codex keeps something here of a kind this app does not know (${kind})`;
+  const message = (...texts: string[]): SessionSnapshotItem => ({ type: "message", role: "user", parts: texts.map((text) => ({ type: "text", text })) });
+  const call = (id: string): SessionSnapshotItem => ({ type: "tool_call", id, name: "Read", arguments: "{}" });
+  const result = (callId: string, ...texts: string[]): SessionSnapshotItem => ({ type: "tool_result", callId, content: texts.map((text) => ({ type: "text", text })) });
+  const reply: SessionSnapshotItem = { type: "message", role: "assistant", parts: [{ type: "text", text: "Done." }] };
+  const asText = await codexTranscriptAdapter.exportSession({ ...base, inserts: "text" });
+  const dropped = await codexTranscriptAdapter.exportSession({ ...base, inserts: "drop" });
+  if (!asText.ok || !dropped.ok) assert.fail("blocked");
+  assert.deepEqual(asText.snapshot.items, [
+    message("Hi", `${what("part input_sound")}:\n{"words":"la la"}`, `${mark} An attachment (input_image) was here; it could not move:\n{"image_url":"https://example.com/a.png"}`),
+    message(`${what("item brand_new_item")}:\n{"text":"From an item.","encrypted_content":"[300 characters of data]"}`),
+    call("call_open"), call("call_1"), result("call_1", "one"),
+    result("call_open", `${mark} This call has no result in Codex's record: it was stopped, or its result was not kept.`),
+    call("call_2"), result("call_2", "two"),
+    { type: "message", role: "user", parts: [{ type: "text", text: `${mark} A picture Codex made:\na cat` }, { type: "image", mimeType: "image/png", dataBase64: "iVBORw0KGgo=" }] },
+    message(`${what("record brand_new_record")}:\nFrom a line.`),
+    reply
+  ]);
+  assert.deepEqual(dropped.snapshot.items, [
+    message("Hi"), call("call_open"), call("call_1"), result("call_1", "one"), result("call_open"), call("call_2"), result("call_2", "two"), reply
+  ]);
+  for (const result of [asText, dropped]) {
+    assert.deepEqual([result.inserts?.counts, result.inserts?.approximate], [{ note: 5, attachment: 1 }, ["attachment", "note"]]);
+    const kinds = ["part.input_sound", "item.brand_new_item", "record.brand_new_record"];
+    assert.deepEqual(result.unknownKinds, kinds.map((kind) => ({ kind, cliVersion: "0.177.4" })));
   }
 });
 

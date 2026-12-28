@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -88,8 +88,9 @@ function replyRow(uuid: string, parent: string | null, messageId: string, index:
   return row("assistant", uuid, parent, { apiBlockIndex: index, message: { id: messageId, type: "message", role: "assistant", model: "claude-opus-5-5", content: [block] }, ...fields });
 }
 
-function attachmentRow(uuid: string, parent: string | null, attachment: Row): Row {
-  return row("attachment", uuid, parent, { attachment, rendered: [{ content: "rendered by the CLI" }], renderedRole: "system" });
+/** `rendered` is what the CLI made of it for its model, kept beside it by newer versions. */
+function attachmentRow(uuid: string, parent: string | null, attachment: Row, rendered?: string): Row {
+  return row("attachment", uuid, parent, { attachment, ...(rendered ? { rendered: [{ content: rendered }], renderedRole: "system" } : {}) });
 }
 
 async function writeNative(configDir: string, rows: Row[]): Promise<void> {
@@ -310,7 +311,7 @@ test("a compacted session exports its summary, the part it kept and what came af
   }
 });
 
-test("what the model sees and the snapshot cannot carry blocks the export", async () => {
+test("what the model sees and the snapshot cannot carry stops an export nobody chose for; a broken record stops any", async () => {
   const cases: Array<{ name: string; rows: Row[]; code: string }> = [
     { name: "a server tool block", rows: [userRow("u", null, "Search."), replyRow("r", "u", "msg_1", 0, { type: "server_tool_use", id: "srv_1", name: "web_search", input: {} })], code: "unsupported-item" },
     {
@@ -324,7 +325,7 @@ test("what the model sees and the snapshot cannot carry blocks the export", asyn
     },
     { name: "a message that joined a running step", rows: [userRow("u", null, "Work."), attachmentRow("q", "u", { type: "queued_command", prompt: "also this", commandMode: "prompt" })], code: "unsupported-item" },
     { name: "an attachment of an unknown kind", rows: [userRow("u", null, "Hi."), attachmentRow("x", "u", { type: "brand_new_context" })], code: "unsupported-item" },
-    { name: "a system record of an unknown kind", rows: [userRow("u", null, "Hi."), row("system", "s", "u", { subtype: "microcompact_boundary" })], code: "unsupported-item" },
+    { name: "a system record of an unknown kind", rows: [userRow("u", null, "Hi."), row("system", "s", "u", { subtype: "brand_new_note", content: "also this" })], code: "unsupported-item" },
     { name: "a document", rows: [userRow("u", null, [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" } }])], code: "unsupported-item" },
     { name: "a branch with a gap", rows: [userRow("u", "missing-parent", "Hi.")], code: "unreadable" }
   ];
@@ -348,6 +349,53 @@ test("what the model sees and the snapshot cannot carry blocks the export", asyn
   });
 });
 
+test("a kind the app does not know never stops the User's switch: it goes as text or is left out, counted, and named for its makers", async () => {
+  await withConfigDir(async (env, configDir) => {
+    const said = "<system-reminder>\nThe new rules.\n</system-reminder>";
+    await writeNative(configDir, [
+      userRow("u", null, [{ type: "text", text: "Start." }, { type: "brand_new_part", part_id: "p1", note: "a pin", data: "A".repeat(300) }]),
+      attachmentRow("a1", "u", { type: "brand_new_context", text: "Rule one." }),
+      attachmentRow("a2", "a1", { type: "brand_new_rules", text: "raw" }, said),
+      attachmentRow("a3", "a2", { type: "auto_mode_rules", text: "What the mode allows." }, said),
+      replyRow("r1", "a3", "msg_1", 0, { type: "brand_new_block", text: "From a block." }),
+      replyRow("r2", "r1", "msg_1", 1, { type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "ls" } }),
+      row("system", "s1", "r2", { subtype: "brand_new_state", durationMs: 5 }),
+      row("system", "s2", "s1", { subtype: "brand_new_note", content: "Said by voice." }),
+      replyRow("r3", "s2", "msg_2", 0, { type: "text", text: "Done." }),
+      sentRow(["The new rules."]),
+      { type: "api-request", id: "req_1", keep: 0, tail: [] }
+    ]);
+    const mark = "[Moved from Claude Code, not word for word]";
+    const what = (kind: string) => `${mark} Claude Code keeps something here of a kind this app does not know (${kind})`;
+    const message = (...texts: string[]): SessionSnapshotItem => ({ type: "message", role: "user", parts: texts.map((text) => ({ type: "text", text })) });
+    const base = { sessionId: NATIVE_SESSION, cwd: "/work/native", env };
+    const asText = await claudeTranscriptAdapter.exportSession({ ...base, inserts: "text" });
+    const call: SessionSnapshotItem = { type: "tool_call", id: "toolu_1", name: "Bash", arguments: "{\"command\":\"ls\"}" };
+    const noResult = `${mark} This call has no result in Claude Code's record: it was stopped, or its result was not kept.`;
+    assert.deepEqual(exported(asText).items, [
+      message("Start.", `${what("block brand_new_part")}:\n{"note":"a pin","data":"[300 characters of data]"}`),
+      message(`${what("attachment brand_new_context")}:\nRule one.`),
+      message("The new rules."),
+      message(`${what("block brand_new_block")}:\nFrom a block.`),
+      call,
+      { type: "tool_result", callId: "toolu_1", content: [{ type: "text", text: noResult }] },
+      message(`${what("system brand_new_note")}:\nSaid by voice.`),
+      { type: "message", role: "assistant", parts: [{ type: "text", text: "Done." }] }
+    ]);
+    const dropped = await claudeTranscriptAdapter.exportSession({ ...base, inserts: "drop" });
+    assert.deepEqual(exported(dropped).items, [
+      message("Start."), call, { type: "tool_result", callId: "toolu_1", content: [] }, { type: "message", role: "assistant", parts: [{ type: "text", text: "Done." }] }
+    ]);
+    for (const result of [asText, dropped]) {
+      assert.ok(result.ok);
+      assert.deepEqual([result.inserts?.counts, result.inserts?.approximate], [{ note: 6 }, ["note"]]);
+      const kinds = ["block.brand_new_part", "attachment.brand_new_context", "attachment.brand_new_rules", "block.brand_new_block", "system.brand_new_state", "system.brand_new_note"];
+      assert.deepEqual(result.unknownKinds, kinds.map((kind) => ({ kind, cliVersion: "2.1.337" })));
+    }
+    assert.equal(asText.ok && asText.inserts?.fingerprint, dropped.ok && dropped.inserts?.fingerprint);
+  });
+});
+
 test("what the model never sees does not block: sidechains, lines off the branch, the CLI's own notes", async () => {
   await withConfigDir(async (env, configDir) => {
     await writeNative(configDir, [
@@ -357,12 +405,15 @@ test("what the model never sees does not block: sidechains, lines off the branch
       replyRow("r", "u", "msg_1", 0, { type: "text", text: "Hello." }),
       attachmentRow("strip", "r", { type: "thinking_stripped", scope: "all" }),
       attachmentRow("drop", "strip", { type: "thinking_drop" }),
+      row("progress", "shown", "drop", { data: { type: "bash_progress", output: "half a line" } }),
+      userRow("next", "shown", "Go on."),
       { type: "api-request", id: "req_1", keep: 0, tail: [] }
     ]);
     const snapshot = exported(await exportNative(env));
     assert.deepEqual(snapshot.items, [
       { type: "message", role: "user", parts: [{ type: "text", text: "Hi." }] },
-      { type: "message", role: "assistant", parts: [{ type: "text", text: "Hello." }] }
+      { type: "message", role: "assistant", parts: [{ type: "text", text: "Hello." }] },
+      { type: "message", role: "user", parts: [{ type: "text", text: "Go on." }] }
     ]);
   });
 });
@@ -479,6 +530,8 @@ test("an insert written after the CLI's last request goes as this version sends 
     const unrecorded = await claudeTranscriptAdapter.exportSession({ ...base, inserts: "drop" });
     assert.ok(unrecorded.ok);
     assert.deepEqual(unrecorded.inserts?.approximate, ["note"], "a CLI that recorded no request proves no words");
+    await writeNative(configDir, [...rows.slice(0, 3), attachmentRow("f", "r", rows[3].attachment as Row, "<system-reminder>\nReworded.\n</system-reminder>")]);
+    assert.deepEqual(exported(await claudeTranscriptAdapter.exportSession({ ...base, inserts: "text" })).items.at(-1), { type: "message", role: "user", parts: [{ type: "text", text: "Reworded." }] }, "a newer version's own words");
   });
 });
 
@@ -645,5 +698,16 @@ test("Claude Code's format is the fields the app writes, on its own records of t
     const { sessionId } = await claudeTranscriptAdapter.importSession({ snapshot: snapshotOf(items.slice(0, 1)), cwd: "/w", env, cliVersion: "2.1.352" });
     await appendFile(transcriptPath(configDir, "/w", sessionId), `${JSON.stringify(row("assistant", "b", null, { version: "2.1.352", message: reply, parentUuid: undefined }))}\n`);
     assert.match(await claudeTranscriptAdapter.formatChanged!(env, "2.1.353") ?? "", /Claude Code 2\.1\.352 writes its user records without parentUuid/, "the app's own imports say nothing");
+  });
+});
+
+test("a project opened through a symlink gets the moved session under the folder the link leads to, where Claude Code looks", async () => {
+  await withConfigDir(async (env, configDir) => {
+    const real = path.join(await realpath(configDir), "real");
+    const link = path.join(configDir, "link");
+    await mkdir(real);
+    await symlink(real, link);
+    const { sessionId } = await claudeTranscriptAdapter.importSession({ snapshot: snapshotOf([{ type: "message", role: "user", parts: [{ type: "text", text: "hi" }] }]), cwd: link, env });
+    assert.ok((await readRows(transcriptPath(configDir, real, sessionId))).length > 0);
   });
 });

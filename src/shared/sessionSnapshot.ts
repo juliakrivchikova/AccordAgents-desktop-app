@@ -116,7 +116,7 @@ export interface SnapshotImportDifferences {
   resultErrorFlag?: boolean;
   /** Antigravity puts parallel results in the order of their calls. */
   parallelResultOrder?: boolean;
-  /** Grok holds one text per message and result: adjacent text parts are joined. */
+  /** Grok and Antigravity hold one text per message and result: adjacent text parts are joined, and no text is an empty one. */
   joinedTextParts?: boolean;
   /** Codex and Antigravity keep no mark on a compaction summary another CLI wrote: they hold it as the message it is. */
   compactionSummaryFlag?: boolean;
@@ -183,6 +183,7 @@ function withJoinedText(item: CanonicalItem): CanonicalItem {
 function joinedText(parts: string[]): string[] {
   const joined: string[] = [];
   for (const part of parts) {
+    if (part === "text:") continue;
     const last = joined.at(-1);
     if (part.startsWith("text:") && last?.startsWith("text:")) joined[joined.length - 1] = last + part.slice("text:".length);
     else joined.push(part);

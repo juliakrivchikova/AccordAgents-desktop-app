@@ -1,7 +1,9 @@
-import type { SessionInsertsMode, SessionInsertsSummary, SessionSnapshotItem, SessionSnapshotPart, SessionTransferBlock } from "../../../../shared/types";
+import type {
+  SessionInsertsMode, SessionInsertsSummary, SessionSnapshotItem, SessionSnapshotPart, SessionTransferBlock, SessionUnknownKind
+} from "../../../../shared/types";
 import { claudeInsertOf, claudeToolReferenceName } from "./claudeInserts";
-import { SessionInsertTally } from "./inserts";
 import { blocked as stop, exportBlock } from "./types";
+import { recordWords, UncarriedParts } from "./uncarried";
 
 /**
  * What Claude Code's model holds now, read from the CLI's record of the
@@ -19,14 +21,16 @@ import { blocked as stop, exportBlock } from "./types";
  *   copy the CLI normalized for itself;
  * - Claude Code's own framing (its CLAUDE.md, environment, skills, tool
  *   lists), the lines the model never sees and subagents' records are left
- *   out. Anything else the model sees that the snapshot cannot carry whole
- *   stops the export (the switch is blocked, nothing is dropped);
- * - the CLI's own inserts (claudeInserts.ts) stop it too, unless the User
- *   chose to carry them as text or to leave them out (item 22). An insert
- *   goes as text only when the CLI's record of the requests it sent
- *   (`api-request-blob` lines) holds that text word for word, or, written
- *   after its last request (a compaction's re-reads before the next turn),
- *   as this CLI version sends it then.
+ *   out;
+ * - the CLI's own inserts (claudeInserts.ts) go as text or are left out, as
+ *   the User chose (item 22). An insert goes as text word for word when the
+ *   CLI's record of the requests it sent (`api-request-blob` lines) holds
+ *   that text, or, written after its last request (a compaction's re-reads
+ *   before the next turn), as this CLI version sends it then; else as its
+ *   record keeps it, marked (item 26);
+ * - anything else, of a kind the app does not know or no other CLI can open,
+ *   goes the same way (uncarried.ts, item 37): the CLI adds such kinds in
+ *   most of its versions, and none of them may close the switch.
  */
 
 type ClaudeRow = Record<string, unknown>;
@@ -38,7 +42,7 @@ interface Draft {
 }
 
 export type ClaudeSessionReading =
-  | { ok: true; items: SessionSnapshotItem[]; model?: string; inserts?: SessionInsertsSummary }
+  | { ok: true; items: SessionSnapshotItem[]; model?: string; inserts?: SessionInsertsSummary; unknownKinds?: SessionUnknownKind[] }
   | { ok: false; block: SessionTransferBlock };
 
 /** The session's records, and the texts of what the CLI sent its model (every
@@ -50,10 +54,9 @@ interface ClaudeRecord {
   unsent: Set<ClaudeRow>;
 }
 
-/** One walk of the session: the mode the User chose, what it met, and the texts it can check against. */
+/** One walk of the session: what it met that has no form of its own, as the User chose, and the texts it can check against. */
 interface ReadState {
-  mode?: SessionInsertsMode;
-  tally: SessionInsertTally;
+  uncarried: UncarriedParts;
   sentTexts: string[];
   unsent: Set<ClaudeRow>;
   sent?: string;
@@ -66,34 +69,81 @@ const CHAIN_TYPES = new Set(["user", "assistant", "attachment", "system"]);
 const FRAMING_ATTACHMENTS = new Set([
   "agent_listing_delta",
   "auto_mode",
+  "auto_mode_exit",
+  "auto_mode_rules",
+  "batching_reminder",
+  "budget_usd",
   "critical_system_reminder",
   "date",
+  "date_change",
   "deferred_tools_delta",
+  "elapsed_time_reminder",
   "environment",
   "instructions",
+  "language",
+  "mcp_dropped_tools_delta",
   "mcp_instructions_delta",
   "model",
   "nested_memory",
+  "output_limit_note",
+  "output_style",
+  "output_style_instructions",
+  "output_token_usage",
   "plan_mode",
   "plan_mode_exit",
+  "plan_mode_reentry",
   "remote_session_change",
+  "sandbox_instructions",
+  "secondary_reminder",
   "session_context",
   "silent_turn_reminder",
   "skill_listing",
   "task_reminder",
-  "total_tokens_reminder"
+  "todo_reminder",
+  "token_usage",
+  "total_tokens_reminder",
+  "ultra_effort_enter",
+  "ultra_effort_exit",
+  "ultrathink_effort",
+  "workflow_keyword_request",
+  "workflow_size_guideline_change"
 ]);
 
-/** The CLI's own state, kept beside the conversation and never sent. */
+/** The CLI's own state, kept beside the conversation and never sent (its renderer gives them no text). */
 const UNSENT_ATTACHMENTS = new Set([
+  "already_read_file",
+  "async_hook_response_batch",
+  "attachment_answer",
+  "batching_reminder_sent",
   "command_permissions",
   "credential_org",
   "deferred_tools_record",
+  "edited_image_file",
+  "goal_status",
+  "goals",
   "hook_cancelled",
+  "hook_deferred_tool",
+  "hook_error_during_execution",
+  "hook_non_blocking_error",
+  "hook_permission_decision",
   "hook_success",
   "hook_system_message",
+  "max_turns_reached",
+  "message_pdf_reads",
+  "progress_reminder_sent",
+  "project_doc_reads",
+  "projects_thread_ask",
+  "prompt_as_file",
+  "prompt_render_point",
   "prompt_snapshot",
-  "thinking_drop"
+  "secondary_reminder_sent",
+  "session_cron_carry",
+  "structured_output",
+  "teammate_shutdown_batch",
+  "thinking_drop",
+  "tool_host_result_lines",
+  "tool_offer_record",
+  "withheld_memory"
 ]);
 
 /** The API refused a thinking block and the CLI resent without thinking:
@@ -103,7 +153,15 @@ const THINKING_STRIPPED_ATTACHMENT = "thinking_stripped";
 /** System records the CLI writes for the User and never sends (step 0). */
 const UNSENT_SYSTEM_SUBTYPES = new Set(["api_error", "informational", "local_command", "model_refusal_fallback", "stop_hook_summary", "turn_duration"]);
 
+/** What the CLI writes on every record, beside what the record says. */
+const ROW_FIELDS = new Set(["cwd", "entrypoint", "gitBranch", "isMeta", "isSidechain", "level", "slug", "subtype", "userType", "version"]);
+
+/** Blocks that hold a file, not words. */
+const FILE_BLOCKS = new Set(["audio", "container_upload", "document", "file", "image", "video"]);
+
 const COMPACT_BOUNDARY_SUBTYPE = "compact_boundary";
+/** What a running tool, hook or subagent showed on screen, never sent; older versions wrote it on the session's branch. */
+const PROGRESS_RECORD = "progress";
 const SYNTHETIC_MODEL = "<synthetic>";
 const REQUEST_BLOB_TYPE = "api-request-blob";
 const REQUEST_TYPE = "api-request";
@@ -112,8 +170,9 @@ const SENT_TEXTS_SEPARATOR = "\u0000";
 /** Reads a session record (the JSONL text) into the snapshot's items. */
 export interface ClaudeReadOptions {
   /** Claude Code's own inserts (messages sent mid-turn, files read again,
-   *  skills restated after a compaction, notes, a tool search's result): as
-   *  the text its model got, or left out; without it they stop the export. */
+   *  skills restated after a compaction, notes, a tool search's result) and
+   *  what has no form of its own here: as text, or left out; without it they
+   *  stop the export. */
   inserts?: SessionInsertsMode;
 }
 
@@ -122,10 +181,9 @@ export function readClaudeSession(text: string, options: ClaudeReadOptions = {})
     const record = parseRows(text);
     const chain = activeChain(record.rows);
     const model = modelOf(chain);
-    const state: ReadState = { ...(options.inserts ? { mode: options.inserts } : {}), tally: new SessionInsertTally(), sentTexts: record.sentTexts, unsent: record.unsent };
-    const items = itemsOf(chain, state);
-    const inserts = state.tally.summary();
-    return { ok: true, items, ...(model ? { model } : {}), ...(inserts ? { inserts } : {}) };
+    const uncarried = new UncarriedParts("Claude Code", options.inserts);
+    const items = uncarried.settled(itemsOf(chain, { uncarried, sentTexts: record.sentTexts, unsent: record.unsent }));
+    return { ok: true, items, ...(model ? { model } : {}), ...uncarried.found() };
   } catch (error) {
     return exportBlock(error);
   }
@@ -331,13 +389,15 @@ function itemsOf(chain: ClaudeRow[], state: ReadState): SessionSnapshotItem[] {
   let openId: string | undefined;
   for (const row of chain) {
     const kind = row.type;
+    if (kind === PROGRESS_RECORD) continue;
     const messageId = kind === "assistant" ? messageIdOf(row) : undefined;
     const resultOnly = kind === "user" && isResultOnly(row);
     if (!(kind === "assistant" && messageId !== undefined && messageId === openId) && !resultOnly) drafts.push(...held.splice(0));
     openId = kind === "assistant" ? messageId : resultOnly ? openId : undefined;
     if (row.isSidechain === true) continue;
+    state.uncarried.cliVersion = stringField(row, "version");
     if (kind === "system") {
-      checkSystemRow(row);
+      drafts.push(...systemItems(row, state).map((item) => ({ item })));
     } else if (kind === "attachment") {
       const attachment = objectField(row, "attachment") ?? {};
       if (attachmentStripsThinking(attachment)) drafts = drafts.filter((draft) => draft.item.type !== "reasoning");
@@ -345,9 +405,9 @@ function itemsOf(chain: ClaudeRow[], state: ReadState): SessionSnapshotItem[] {
     } else if (kind === "user") {
       userItems(row, resultOnly ? held : drafts, drafts, state);
     } else if (kind === "assistant") {
-      assistantItems(row, messageId, drafts);
+      assistantItems(row, messageId, drafts, state);
     } else {
-      stop("unsupported-item", `Claude Code's session has a record of type ${label(kind)} on its branch.`);
+      drafts.push(...state.uncarried.unknownItem("record", kind, rowId(row), rowWords(row)).map((item) => ({ item })));
     }
   }
   drafts.push(...held);
@@ -356,12 +416,19 @@ function itemsOf(chain: ClaudeRow[], state: ReadState): SessionSnapshotItem[] {
 
 /** One of the CLI's own inserts: stops the export, goes as its text, or is left out, as the User chose. */
 function insertItem(row: ClaudeRow, attachment: ClaudeRow, drafts: Draft[], state: ReadState): void {
-  const insert = claudeInsertOf(attachment) ?? stop("unsupported-item", `Claude Code's session holds a ${label(attachment.type)} attachment this app cannot carry over whole.`);
-  const sent = state.unsent.has(row) ? insert.candidates[0] : insert.candidates.find((candidate) => wasSent(candidate, state));
-  state.tally.add(insert.kind, uuidOf(row) ?? "unnamed", insert.names, sent !== undefined);
-  if (state.mode === "drop") return;
-  if (!state.mode) stop("unsupported-item", `Claude Code's session holds its own ${label(attachment.type)} insert.`);
-  placeInsert(drafts, { item: { type: "message", role: "user", parts: sent ?? insert.fallback } }, attachment.type === "file");
+  const { uncarried } = state;
+  const insert = claudeInsertOf(attachment, row);
+  if (!insert) {
+    drafts.push(...uncarried.unknownItem("attachment", attachment.type, rowId(row), attachment).map((item) => ({ item })));
+    return;
+  }
+  if (!insert.known) uncarried.meet("attachment", attachment.type);
+  const sent = state.unsent.has(row) ? insert.next : insert.candidates.find((candidate) => wasSent(candidate, state));
+  uncarried.tally.add(insert.kind, rowId(row), insert.names, sent !== undefined);
+  if (uncarried.mode === "drop") return;
+  if (!uncarried.mode) stop("unsupported-item", `Claude Code's session holds its own ${label(attachment.type)} insert.`);
+  const [item] = uncarried.place([{ type: "message", role: "user", parts: sent ?? insert.fallback }]);
+  placeInsert(drafts, { item }, attachment.type === "file");
 }
 
 /** Claude Code sends a file it read for the words that named it (@) before
@@ -372,10 +439,14 @@ function placeInsert(drafts: Draft[], insert: Draft, beforePrompt: boolean): voi
   else drafts.push(insert);
 }
 
-function checkSystemRow(row: ClaudeRow): void {
+/** The CLI sends no system record as it is: one of a kind not known says
+ *  something only when it has words (those of a voice call, 2.1.358). */
+function systemItems(row: ClaudeRow, state: ReadState): SessionSnapshotItem[] {
   const subtype = row.subtype;
-  if (subtype === COMPACT_BOUNDARY_SUBTYPE || (typeof subtype === "string" && UNSENT_SYSTEM_SUBTYPES.has(subtype))) return;
-  stop("unsupported-item", `Claude Code's session has a system record ${label(subtype)} this app cannot carry over.`);
+  if (subtype === COMPACT_BOUNDARY_SUBTYPE || (typeof subtype === "string" && UNSENT_SYSTEM_SUBTYPES.has(subtype))) return [];
+  if (typeof row.content === "string" && row.content.trim()) return state.uncarried.unknownItem("system", subtype, rowId(row), row.content);
+  state.uncarried.meet("system", subtype);
+  return [];
 }
 
 function attachmentStripsThinking(attachment: ClaudeRow): boolean {
@@ -393,29 +464,22 @@ function userItems(row: ClaudeRow, results: Draft[], drafts: Draft[], state: Rea
   for (const block of blocks) {
     if (block.type === "tool_result") results.push({ item: toolResultItem(block, state) });
   }
-  const rest = blocks.filter((block) => block.type !== "tool_result");
-  if (rest.length === 0) return;
-  drafts.push({
-    item: {
-      type: "message",
-      role: "user",
-      parts: rest.map((block) => snapshotPart(block, "a user message")),
-      ...(row.isCompactSummary === true ? { compactionSummary: true as const } : {})
-    }
-  });
+  const parts = blocks.filter((block) => block.type !== "tool_result").flatMap((block, index) => snapshotParts(block, `${rowId(row)}#${index}`, state));
+  if (parts.length === 0) return;
+  drafts.push({ item: { type: "message", role: "user", parts, ...(row.isCompactSummary === true ? { compactionSummary: true as const } : {}) } });
 }
 
-function assistantItems(row: ClaudeRow, messageId: string | undefined, drafts: Draft[]): void {
+function assistantItems(row: ClaudeRow, messageId: string | undefined, drafts: Draft[], state: ReadState): void {
   if (row.isApiErrorMessage === true) return;
   const wireInputs = objectField(row, "wireToolInputs");
   let text: SessionSnapshotPart[] | undefined;
   const endText = (): void => {
-    if (text) drafts.push({ item: { type: "message", role: "assistant", parts: text }, messageId });
+    if (text?.length) drafts.push({ item: { type: "message", role: "assistant", parts: text }, messageId });
     text = undefined;
   };
-  for (const block of contentBlocks(row)) {
+  for (const [index, block] of contentBlocks(row).entries()) {
     if (block.type === "text") {
-      (text ??= []).push(snapshotPart(block, "a reply"));
+      (text ??= []).push(...snapshotParts(block, `${rowId(row)}#${index}`, state));
       continue;
     }
     endText();
@@ -424,7 +488,7 @@ function assistantItems(row: ClaudeRow, messageId: string | undefined, drafts: D
     } else if (block.type === "tool_use") {
       drafts.push({ item: toolCallItem(block, wireInputs), messageId });
     } else {
-      stop("unsupported-item", `Claude Code's session holds a ${label(block.type)} block in a reply that this app cannot carry over.`);
+      drafts.push(...state.uncarried.unknownItem("block", block.type, `${rowId(row)}#${index}`, block).map((item) => ({ item })));
     }
   }
   endText();
@@ -448,11 +512,11 @@ function toolResultItem(block: ClaudeRow, state: ReadState): SessionSnapshotItem
   else if (Array.isArray(content)) {
     parts = content.flatMap((value, index) => {
       const part = asBlock(value);
-      return part.type === "tool_reference" ? loadedToolParts(part, `${callId}#${index}`, state) : [snapshotPart(part, "a tool result")];
+      return part.type === "tool_reference" ? loadedToolParts(part, `${callId}#${index}`, state) : snapshotParts(part, `${callId}#${index}`, state);
     });
   }
   else if (content === undefined || content === null) parts = [];
-  else stop("unreadable", "A tool result in Claude Code's session has content of an unknown shape.");
+  else parts = state.uncarried.unknownPart("result", typeof content, callId, content);
   return { type: "tool_result", callId, ...(block.is_error === true ? { isError: true as const } : {}), content: parts };
 }
 
@@ -461,25 +525,22 @@ function toolResultItem(block: ClaudeRow, state: ReadState): SessionSnapshotItem
  *  empty: its call needs it). */
 function loadedToolParts(block: ClaudeRow, id: string, state: ReadState): SessionSnapshotPart[] {
   const name = claudeToolReferenceName(block) ?? stop("unreadable", "A tool a tool search loaded in Claude Code's session has no name.");
-  state.tally.add("loaded-tool", id, [name], true);
-  if (!state.mode) stop("unsupported-item", "Claude Code's session holds tools a tool search loaded.");
-  return state.mode === "text" ? [{ type: "text", text: name }] : [];
+  state.uncarried.tally.add("loaded-tool", id, [name], true);
+  if (!state.uncarried.mode) stop("unsupported-item", "Claude Code's session holds tools a tool search loaded.");
+  return state.uncarried.mode === "text" ? [{ type: "text", text: name }] : [];
 }
 
-function snapshotPart(block: ClaudeRow, where: string): SessionSnapshotPart {
-  if (block.type === "text") {
-    const text = block.text;
-    if (typeof text !== "string") stop("unreadable", `A text in ${where} in Claude Code's session is not text.`);
-    return { type: "text", text };
-  }
+/** A text or an inline picture as it is; a file, or a block of a kind not known, as the User chose for what no other CLI has. */
+function snapshotParts(block: ClaudeRow, id: string, state: ReadState): SessionSnapshotPart[] {
+  if (block.type === "text" && typeof block.text === "string") return [{ type: "text", text: block.text }];
   if (block.type === "image") {
     const source = objectField(block, "source");
     const mimeType = source ? stringField(source, "media_type") : undefined;
     const data = source ? stringField(source, "data") : undefined;
-    if (source?.type === "base64" && mimeType && data !== undefined) return { type: "image", mimeType, dataBase64: data };
-    stop("unsupported-item", `Claude Code's session holds an image in ${where} that is not inline data.`);
+    if (source?.type === "base64" && mimeType && data !== undefined) return [{ type: "image", mimeType, dataBase64: data }];
   }
-  return stop("unsupported-item", `Claude Code's session holds a ${label(block.type)} block in ${where} that this app cannot carry over.`);
+  if (typeof block.type === "string" && FILE_BLOCKS.has(block.type)) return state.uncarried.attachment(id, `An attachment (${block.type})`, recordWords(block));
+  return state.uncarried.unknownPart("block", block.type, id, block);
 }
 
 /** A reply that ended with reasoning only (no text, no call) is not sent
@@ -532,6 +593,16 @@ function asBlock(value: unknown): ClaudeRow {
 function messageIdOf(row: ClaudeRow): string | undefined {
   const id = objectField(row, "message")?.id;
   return typeof id === "string" && id ? id : undefined;
+}
+
+/** A record's id in the tally: never its content. */
+function rowId(row: ClaudeRow): string {
+  return uuidOf(row) ?? "unnamed";
+}
+
+/** What a record of a kind not known says, without what the CLI writes on every record. */
+function rowWords(row: ClaudeRow): ClaudeRow {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !ROW_FIELDS.has(key)));
 }
 
 function uuidOf(row: ClaudeRow): string | undefined {

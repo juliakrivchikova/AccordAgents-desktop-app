@@ -10,13 +10,15 @@ import {
   type ChatRoleConfig,
   type Conversation,
   type SessionInsertsSummary,
+  type SessionUnknownKind,
   type SessionSnapshot,
   type SessionSnapshotItem
 } from "../../shared/types";
 import { isChatMessageHiddenFromTimeline } from "../../shared/chatTimelineVisibility";
+import { memberProviderAt } from "../../shared/providerSwitch";
 import { sessionsViewNames, sessionsViewText } from "../../shared/sessionsViewText";
 import { ChatService } from "./chat";
-import { syncParticipantFromSavedConfig } from "./chat/members/identity";
+import { chatParticipants, syncParticipantFromSavedConfig } from "./chat/members/identity";
 import { providerSwitchedNote } from "./chat/sessions/forkNotes";
 import { chatParts } from "./chat/test/chatParts";
 import { oldChat, REVIEWER, sessionRecord, sessionsOf, testService, waitFor } from "./chat/test/forkFixtures";
@@ -48,6 +50,8 @@ test("a member's session moves whole to another provider: the member stays itsel
   assert.deepEqual(check.verdicts.map((item) => item.verdict.available), [true, true, false]);
   assert.equal(check.verdicts[2].verdict.reason, "limit-unknown", "a window not known: not offered");
 
+  const connection = `chat-switch:${before.id}`;
+  chatParts(service).appMcpGrants.appMcpConnections.set(connection, { url: "http://127.0.0.1:1", token: "of-codex" });
   const operationId = "op-1";
   const request = { conversationId: "chat-switch", participantId: before.id, operationId, expectedGeneration: 0, target: { kind: "claude-code" as const, model: "opus" } };
   const [first, again] = await Promise.all([service.providerSwitches.switchProvider(request), service.providerSwitches.switchProvider(request)]);
@@ -81,6 +85,7 @@ test("a member's session moves whole to another provider: the member stays itsel
   assert.equal(sessionsViewText(line, sessionsViewNames("admin", [])), "Codex (gpt-6.3-astra) → Claude Code (opus), moved ~1k tokens", "the sessions view names the main session by nothing");
   assert.equal(sessionsViewText(line, sessionsViewNames("lead", [["admin", "Check the server logs"]])), "“Check the server logs”: Codex (gpt-6.3-astra) → Claude Code (opus), moved ~1k tokens");
   assert.deepEqual(closed, [{ conversationId: "chat-switch", participantId: before.id }], "its old process would answer from the old session");
+  assert.equal(chatParts(service).appMcpGrants.appMcpConnections.has(connection), false, "nor does its new process get the old one's app tool connection");
   assert.deepEqual(adapters["claude-code"].discarded, []);
 
   await assert.rejects(service.providerSwitches.switchProvider({ ...request, operationId: "op-2" }), /@admin changed meanwhile/, "a menu opened before the switch is stale");
@@ -224,6 +229,23 @@ test("a session with its CLI's own inserts moves only as the User chose for them
   assert.equal(fixture.storage.current.messages.at(-1)?.content, "@admin: Codex (gpt-6.3-astra) → Claude Code (opus), moved ~1k tokens, 3 Codex parts as text");
 });
 
+test("kinds of records the app does not know are told by name, whose session holds them; telling cannot fail the menu or the move", async () => {
+  const fixture = switchFixture();
+  const unknownKinds = [{ kind: "item.brand_new", cliVersion: "0.180.0" }];
+  fixture.inserts.set("codex-1", { summary: { counts: { note: 1 }, approximate: ["note"], fingerprint: "fp-1" }, unknownKinds });
+  const told: unknown[] = [];
+  fixture.service.providerSwitches.onUnknownRecords = (cli, kinds) => {
+    told.push([cli, kinds]);
+    throw new Error("The signal failed.");
+  };
+  const check = await fixture.service.providerSwitches.check({ conversationId: "chat-switch", participantId: "codex-admin", targets: [{ kind: "claude-code", model: "opus" }] });
+  assert.equal(check.verdicts[0].verdict.available, true);
+  await waitFor(() => told.length === 2);
+  assert.deepEqual(told[0], ["codex-cli", unknownKinds]);
+  await fixture.service.providerSwitches.switchProvider({ ...fixture.request(), inserts: { mode: "drop", fingerprint: "fp-1" } });
+  assert.equal(memberOf(fixture).kind, "claude-code");
+});
+
 test("inserts not word for word as text are recorded so for the first turn's note; tools it loaded alone go as their names without asking", async () => {
   const summary: SessionInsertsSummary = { counts: { "web-search": 1 }, approximate: ["web-search"], fingerprint: "fp-2" };
   const asText = switchFixture();
@@ -333,6 +355,32 @@ test("its first turn on the new provider is told the session moved and what was 
   });
 });
 
+test("a message sent while the session is being moved waits, and goes to the provider it moved to", async () => {
+  const { service, storage, runs } = testService({
+    conversations: [oldChat([REVIEWER])],
+    run: async (participant) => ({ participant, ok: true, content: "On it.", durationMs: 1 })
+  });
+  const held = new Map<string, SessionSnapshot>([["src-cli-session", { format: SESSION_SNAPSHOT_FORMAT, source: { kind: "claude-code", sessionId: "src-cli-session" }, items: SESSION }]]);
+  const adapters = new Map((["claude-code", "codex-cli"] as const).map((kind) => [kind as ChatProviderKind, fakeAdapter(kind, held, new Map())]));
+  service.providerSwitches.adapterFor = (kind) => adapters.get(kind)!;
+  let sent: Promise<unknown> | undefined;
+  adapters.get("codex-cli")!.duringImport = async () => {
+    sent = service.sendMessage({ conversationId: "old-chat", runId: "run-1", content: "Go on.", targetParticipantIds: [REVIEWER.id] });
+    await waitFor(() => storage.store.get("old-chat")!.messages.some((message) => message.content === "Go on."));
+  };
+  await service.providerSwitches.switchProvider({
+    conversationId: "old-chat", participantId: REVIEWER.id, operationId: "op-race", expectedGeneration: 0, target: { kind: "codex-cli", model: "gpt-6.3-astra" }
+  });
+  await sent;
+  await waitFor(() => runs.length === 1);
+  assert.deepEqual({ kind: runs[0].participant.kind, sessionId: runs[0].options.sessionId }, { kind: "codex-cli", sessionId: "codex-cli-new-1" });
+  await waitFor(() => storage.store.get("old-chat")!.messages.at(-1)?.status === "done");
+  const moved = storage.store.get("old-chat")!;
+  const reply = moved.messages.at(-1)!;
+  assert.equal(memberProviderAt(chatParticipants(moved)[0], reply.metadata?.turnStartedAt ?? reply.createdAt).kind, "codex-cli", "its reply names the provider that wrote it");
+  assert.equal(sessionsOf(storage.store.get("old-chat")).find((item) => item.participantId === REVIEWER.id)?.participantKind, "codex-cli", "its old session is not written back over the moved one");
+});
+
 // --- harness --------------------------------------------------------------------
 
 interface FakeAdapter extends TranscriptAdapter {
@@ -340,13 +388,14 @@ interface FakeAdapter extends TranscriptAdapter {
   discarded: string[];
   exportBlock?: { code: "compaction-encrypted" };
   readBack?: (snapshot: SessionSnapshot) => SessionSnapshot;
-  duringImport?: () => void;
+  duringImport?: () => void | Promise<void>;
 }
 
 /** A session's CLI inserts: what its export counts, and the session with them as text. */
 interface HeldInserts {
   summary: SessionInsertsSummary;
   asText?: SessionSnapshotItem[];
+  unknownKinds?: SessionUnknownKind[];
 }
 
 function fakeAdapter(kind: ChatProviderKind, held: Map<string, SessionSnapshot>, inserts: Map<string, HeldInserts>): FakeAdapter {
@@ -361,14 +410,14 @@ function fakeAdapter(kind: ChatProviderKind, held: Map<string, SessionSnapshot>,
       const own = inserts.get(input.sessionId);
       if (own) {
         if (!input.inserts) return { ok: false, block: { code: "unsupported-item" } };
-        if (input.inserts === "drop") return { ok: true, snapshot, inserts: own.summary };
-        return { ok: true, snapshot: { ...snapshot, items: own.asText ?? snapshot.items }, inserts: own.summary };
+        const { summary, asText = snapshot.items, unknownKinds } = own;
+        return { ok: true, snapshot: input.inserts === "drop" ? snapshot : { ...snapshot, items: asText }, inserts: summary, ...(unknownKinds ? { unknownKinds } : {}) };
       }
       return { ok: true, snapshot: adapter.readBack ? adapter.readBack(snapshot) : snapshot };
     },
     async importSession(input: TranscriptImportInput) {
       adapter.imports.push(input);
-      adapter.duringImport?.();
+      await adapter.duringImport?.();
       const sessionId = `${kind === "claude-code" ? "claude" : kind}-new-${adapter.imports.length}`;
       held.set(sessionId, { ...input.snapshot, source: { kind, sessionId } });
       return { sessionId };

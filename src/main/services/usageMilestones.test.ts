@@ -557,6 +557,36 @@ test("features used through the app are sent once each, with nothing but their n
   });
 });
 
+test("a kind of record the app does not know is told once per CLI, version and kind, also across restarts, and never while reports are off", async () => {
+  await withDir(async (dir) => {
+    const rules = { kind: "attachment.new_rules", cliVersion: "2.1.355" };
+    const told = (family: string, kind: string, version: string) => ({
+      name: "unknown_session_record", attributes: { ...base("unknown_session_record"), provider_family: family, record_kind: kind, record_cli_version: version }
+    });
+    const first = harness(dir);
+    first.milestones.noteUnknownRecords("claude-code", [rules]);
+    await first.milestones.start();
+    for (let i = 0; i < 2; i += 1) first.milestones.noteUnknownRecords("claude-code", [rules, { ...rules, cliVersion: "2.1.358" }]);
+    first.milestones.noteUnknownRecords("gemini-cli", [{ kind: "step.777" }, { kind: "step.What is my password?", cliVersion: "my words" }]);
+    assert.deepEqual(first.sent.slice(1), [
+      told("claude-code", "attachment.new_rules", "2.1.355"), told("claude-code", "attachment.new_rules", "2.1.358"),
+      told("antigravity", "step.777", "other"), told("antigravity", "other", "other")
+    ]);
+    let on = false;
+    const second = harness(dir, { reportsOn: () => on });
+    await second.milestones.start();
+    const item = { kind: "item.new", cliVersion: "0.180.0" };
+    second.milestones.noteUnknownRecords("codex-cli", [item]);
+    on = true;
+    second.milestones.noteUnknownRecords("claude-code", [rules]);
+    second.milestones.noteUnknownRecords("codex-cli", [item]);
+    assert.deepEqual(second.sent, [told("codex", "item.new", "0.180.0")], "one not taken by the SDK is not counted as told");
+    second.milestones.pause();
+    second.milestones.noteUnknownRecords("codex-cli", [{ ...item, kind: "item.newer" }]);
+    assert.equal(second.sent.length, 1);
+  });
+});
+
 test("an installation that reported before feature signals existed: features it had used are recorded, not sent", async () => {
   await withDir(async (dir) => {
     // The record a 1.11.9 beta wrote: steps checked, features never looked up.

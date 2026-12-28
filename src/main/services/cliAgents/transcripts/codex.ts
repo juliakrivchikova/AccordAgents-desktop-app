@@ -50,7 +50,7 @@ async function exportCodexSession(input: TranscriptExportInput): Promise<Session
     return history;
   }
   const policy = await codexToolResultPolicy(codexHome(input.env), history.model);
-  const mapped = codexSnapshotItems(history.entries, policy, input.inserts);
+  const mapped = codexSnapshotItems(history.entries, policy, input.inserts, history.cliVersion);
   if (!mapped.ok) {
     return mapped;
   }
@@ -66,7 +66,8 @@ async function exportCodexSession(input: TranscriptExportInput): Promise<Session
       },
       items: mapped.items
     },
-    ...(mapped.inserts ? { inserts: mapped.inserts } : {})
+    ...(mapped.inserts ? { inserts: mapped.inserts } : {}),
+    ...(mapped.unknownKinds ? { unknownKinds: mapped.unknownKinds } : {})
   };
 }
 

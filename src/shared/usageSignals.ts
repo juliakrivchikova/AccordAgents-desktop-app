@@ -62,6 +62,10 @@ export const USAGE_FIRST_TURN_OUTCOME = "first_turn_outcome";
 /** Sent for such a turn still running 2 and 10 minutes after it started
  *  (usageTurns.ts USAGE_FIRST_TURN_WAITING_MARKS): what it was doing then. */
 export const USAGE_FIRST_TURN_WAITING = "first_turn_waiting";
+/** Sent once per CLI, version and kind: a CLI's session record held a record
+ *  of a kind the app does not know, met as a session was read to move it to
+ *  another provider. Which kind, by its name; never what the record holds. */
+export const USAGE_UNKNOWN_SESSION_RECORD = "unknown_session_record";
 /** The last thing an installation sends: the User turned reports off in
  *  Settings. Only the fact, with `team_device` (USAGE_REPORTS_TURNED_OFF_KEYS)
  *  and what Sentry adds itself; nothing after it, unless saving the choice
@@ -69,11 +73,12 @@ export const USAGE_FIRST_TURN_WAITING = "first_turn_waiting";
 export const USAGE_REPORTS_TURNED_OFF = "reports_turned_off";
 
 export type UsageSignalName = UsageMilestone | typeof USAGE_EXISTING_INSTALL | typeof USAGE_PROVIDER_FIRST_USED | typeof USAGE_WEEKLY_SNAPSHOT
-  | typeof USAGE_DAILY_ACTIVE | typeof USAGE_FIRST_TURN_OUTCOME | typeof USAGE_FIRST_TURN_WAITING | typeof USAGE_REPORTS_TURNED_OFF;
+  | typeof USAGE_DAILY_ACTIVE | typeof USAGE_FIRST_TURN_OUTCOME | typeof USAGE_FIRST_TURN_WAITING | typeof USAGE_UNKNOWN_SESSION_RECORD
+  | typeof USAGE_REPORTS_TURNED_OFF;
 
 export const USAGE_SIGNAL_NAMES: ReadonlySet<string> = new Set<string>([
   ...USAGE_MILESTONES, USAGE_EXISTING_INSTALL, USAGE_PROVIDER_FIRST_USED, USAGE_WEEKLY_SNAPSHOT, USAGE_DAILY_ACTIVE, USAGE_FIRST_TURN_OUTCOME,
-  USAGE_FIRST_TURN_WAITING, USAGE_REPORTS_TURNED_OFF
+  USAGE_FIRST_TURN_WAITING, USAGE_UNKNOWN_SESSION_RECORD, USAGE_REPORTS_TURNED_OFF
 ]);
 
 /** The app's own roles. Only these ids are ever sent; a role the person
@@ -264,6 +269,42 @@ export interface UsageFirstTurnWaiting {
   /** A window of the app was the one in front (focused). */
   window_in_front: boolean;
   provider_family?: UsageProviderFamily;
+}
+
+/** The attributes only an unknown session record carries (and its CLI, as the provider family). */
+export const USAGE_UNKNOWN_SESSION_RECORD_KEYS = ["record_kind", "record_cli_version"] as const;
+
+export interface UsageUnknownSessionRecord {
+  provider_family: UsageProviderFamily;
+  /** Where the CLI keeps it and the kind's own name ("attachment.auto_mode_rules"), or "other". */
+  record_kind: string;
+  /** The CLI's version, as its session names it; "other" when it names none. */
+  record_cli_version: string;
+}
+
+/** What stands for a kind's name or a version that is not plainly one. */
+const NOT_PLAIN = "other";
+const RECORD_KIND_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
+/** An id where a kind's name should be: a UUID, or a long run of digits and hex letters. */
+const ID_PATTERN = /[0-9a-f]{8}-?[0-9a-f]{4}|[0-9a-f]{12}/i;
+const CLI_VERSION_PATTERN = /^\d{1,5}\.\d{1,5}\.\d{1,8}(?:-[0-9A-Za-z.]{1,24})?$/;
+
+export function isUsageRecordKind(value: unknown): value is string {
+  return typeof value === "string" && RECORD_KIND_PATTERN.test(value) && !ID_PATTERN.test(value);
+}
+
+export function isUsageRecordCliVersion(value: unknown): value is string {
+  return value === NOT_PLAIN || (typeof value === "string" && CLI_VERSION_PATTERN.test(value));
+}
+
+/** An unknown record as the signal tells it; undefined for a CLI that is none of the known. */
+export function usageUnknownSessionRecord(cli: string, met: { kind: string; cliVersion?: string }): UsageUnknownSessionRecord | undefined {
+  const family = usageProviderFamily({ kind: cli });
+  return family && {
+    provider_family: family,
+    record_kind: isUsageRecordKind(met.kind) ? met.kind : NOT_PLAIN,
+    record_cli_version: isUsageRecordCliVersion(met.cliVersion) ? met.cliVersion : NOT_PLAIN
+  };
 }
 
 /** A chat's view, as chatViewFor (shared/mainSession.ts) reads it. */
@@ -515,7 +556,8 @@ export const USAGE_SIGNAL_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
   ...USAGE_WEEKLY_SNAPSHOT_KEYS,
   ...USAGE_DAILY_ACTIVE_KEYS,
   ...USAGE_FIRST_TURN_KEYS,
-  ...USAGE_FIRST_TURN_WAITING_KEYS
+  ...USAGE_FIRST_TURN_WAITING_KEYS,
+  ...USAGE_UNKNOWN_SESSION_RECORD_KEYS
 ]);
 
 export function usageSignalAttributes(name: UsageSignalName, context: UsageSignalContext, extra: UsageSignalExtra = {}): UsageSignalAttributes {
@@ -584,4 +626,9 @@ export function usageFirstTurnWaitingAttributes(context: UsageSignalContext, tur
     output_seen: turn.output_seen,
     window_in_front: turn.window_in_front
   };
+}
+
+/** An unknown session record: the usual attributes, whose record it is and its kind's name. */
+export function usageUnknownSessionRecordAttributes(context: UsageSignalContext, record: UsageUnknownSessionRecord): UsageSignalAttributes {
+  return { ...usageSignalAttributes(USAGE_UNKNOWN_SESSION_RECORD, context), ...record };
 }
