@@ -4,7 +4,7 @@ import { useMessageLiveProgress } from "../../app/progress-store";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
 import { canCompactParticipant } from "../../../shared/chatParticipantStatus";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
-import { formatChatReplyDate } from "./chat-conversation-data";
+import { ChatTime } from "./chat-time";
 import { ChatArtifactNoteCard, artifactNoteCardForMessage } from "./chat-artifact-note-card";
 import { ChatTurnFinishedNote } from "./chat-turn-finished-note";
 import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
@@ -180,7 +180,7 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
       <span className="chat-thread-count">
         {replyCount > 0 ? `${replyCount} ${replyCount === 1 ? "reply" : "replies"}` : "Open request thread"}
       </span>
-      {props.latestReplyAt && <small>Last reply {formatChatReplyDate(props.latestReplyAt)}</small>}
+      {props.latestReplyAt && <small>Last reply <ChatTime at={props.latestReplyAt} /></small>}
     </button>
   ) : null;
 

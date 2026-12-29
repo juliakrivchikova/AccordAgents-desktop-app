@@ -17,7 +17,7 @@ import { chatParticipantDisplayName, chatParticipantReference } from "../convers
 import { MarkdownText } from "../content/markdown-text";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { ChatMemberMark, useChatSessionsPresentation } from "./chat-member-mark";
-import { formatChatTime } from "./chat-format";
+import { ChatTime } from "./chat-time";
 import { APP_ROSTER_REQUEST_CHANGE_TOOL, CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, chatApprovalKeyboardAction, chatApprovalShowsGenericSkip, chatCodexApprovalRequest, chatCodexApprovalShowsCancel, chatParticipantChangeRequest, chatParticipantRequestApprovalRequest, chatPermissionChangeRequest, chatRoleChangeRequest, chatRoleParticipantChangeRequest, chatSelfCompactionRequest, chatToolPermissionRequest, participantProviderLabel } from "./chat-conversation-data";
 import { chatCodexApprovalShowsCompactResult } from "./chat-codex-approval-presentation";
 import { ChatAppToolNewChatResult } from "./chat-app-tool-new-chat";
@@ -246,7 +246,7 @@ function GenericChatAppToolApprovalCard(props: {
         <div className="chat-app-tool-approval-meta">
           {requesterName && <strong>{requesterName}</strong>}
           {requester && <span className="message-provider">{memberAddition ? memberAddition.newChat ? "Asks to start a chat" : "Asks to add a member" : reviewChange ? "Proposes changes for your approval" : participantProviderLabel(requester.kind, requester.hostLabel)}</span>}
-          <span className="message-when">{formatChatTime(props.approval.createdAt)}</span>
+          <ChatTime className="message-when" at={props.approval.createdAt} />
         </div>
         <div className={`chat-app-tool-approval-panel ${rosterApproval ? "is-roster-request" : ""} ${reviewChange ? "is-review-change" : ""}`}>
           {rosterApproval && <div className="chat-app-tool-approval-eyebrow">Member request</div>}

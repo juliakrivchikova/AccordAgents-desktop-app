@@ -20,7 +20,7 @@ import { avatarForChatParticipant } from "./chat-avatars";
 import { participantProviderLabel } from "./chat-conversation-data";
 import { ChatMemberMark } from "./chat-member-mark";
 import { ChatProposalBlock } from "./chat-proposal-block";
-import { formatChatTime } from "./chat-format";
+import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 
@@ -126,7 +126,7 @@ export function ChatUserQuestionCard(props: {
         <div className="chat-app-tool-approval-meta">
           {requesterName && <strong>{requesterName}</strong>}
           {requester && <span className="message-provider">{participantProviderLabel(requester.kind, requester.hostLabel)}</span>}
-          <span className="message-when">{formatChatTime(approval.createdAt)}</span>
+          <ChatTime className="message-when" at={approval.createdAt} />
         </div>
         <div className="chat-app-tool-approval-panel">
           {!set.proposal && <h3>{title}</h3>}
