@@ -18,7 +18,8 @@ export const ChatTimeHint = ({ at, children }: { at: string; children: ReactElem
   }
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      {/* The empty title keeps a system title of what the time stands in (a queued message, a card) from showing beside the tooltip. */}
+      <TooltipTrigger asChild title="">{children}</TooltipTrigger>
       <TooltipContent><ChatFullMoment at={at} /></TooltipContent>
     </Tooltip>
   );

@@ -119,7 +119,7 @@ export function ChatArtifactNoteCard(props: {
             {progress && <ArtifactNoteMarks progress={progress} />}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="top" align="start">
+        <TooltipContent side="top" align="start" className="flex-col items-start gap-0.5">
           {hint.map((line) => <div key={line}>{line}</div>)}
           <div><ChatFullMoment at={message.createdAt} /></div>
         </TooltipContent>

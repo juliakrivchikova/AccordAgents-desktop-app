@@ -49,7 +49,7 @@ export function ChatTurnFinishedNote(props: {
           </span>
           <span className="chat-turn-finished-note-text">
             <span className="chat-turn-finished-note-title">
-              {label ? <><span className={links ? "chat-turn-finished-note-name" : "chat-mention"}>{label}</span> finished answering</> : "Finished answering"} · {/* An empty title keeps the button's own off the time's tooltip. */}<span title=""><ChatMessageWhen createdAt={message.createdAt} /></span>
+              {label ? <><span className={links ? "chat-turn-finished-note-name" : "chat-mention"}>{label}</span> finished answering</> : "Finished answering"} · <ChatMessageWhen createdAt={message.createdAt} />
             </span>
             <span className="chat-turn-finished-note-preview">{message.content}</span>
           </span>
