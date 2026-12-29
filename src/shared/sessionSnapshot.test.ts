@@ -68,6 +68,7 @@ test("a snapshot's size counts every text the model reads, its pictures and the 
   assert.equal(measure.items, SESSION.length + 1);
   assert.equal(measure.images, 1);
   assert.equal(measure.imageBytes, 3, "base64 decoded");
+  assert.deepEqual(measure.imageSizes, [undefined], "no reader given: the size stays unknown");
   assert.equal(measure.longestToolResultBytes, "no such file".length);
   assert.ok(measure.textBytes >= "Привет".length * 2, "UTF-8 bytes, not characters");
   assert.ok(measure.reasoningBytes > 0);

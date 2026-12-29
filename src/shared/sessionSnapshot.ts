@@ -1,5 +1,6 @@
 import type {
   ChatProviderKind,
+  SessionPictureSize,
   SessionSnapshot,
   SessionSnapshotItem,
   SessionSnapshotMeasure,
@@ -81,8 +82,11 @@ function isJsonObject(text: string): boolean {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function measureSnapshot(snapshot: SessionSnapshot): SessionSnapshotMeasure {
-  const measure: SessionSnapshotMeasure = { textBytes: 0, items: 0, images: 0, imageBytes: 0, imageTypes: [], longestToolResultBytes: 0, reasoningBytes: 0 };
+/** `pictureSize` reads a picture's size in pixels from its data (base64); without it the sizes stay unknown. */
+export function measureSnapshot(snapshot: SessionSnapshot, pictureSize?: (dataBase64: string) => SessionPictureSize | undefined): SessionSnapshotMeasure {
+  const measure: SessionSnapshotMeasure = {
+    textBytes: 0, items: 0, images: 0, imageBytes: 0, imageSizes: [], imageTypes: [], longestToolResultBytes: 0, reasoningBytes: 0
+  };
   for (const item of snapshot.items) {
     measure.items += 1;
     if (item.type === "reasoning") {
@@ -101,6 +105,7 @@ export function measureSnapshot(snapshot: SessionSnapshot): SessionSnapshotMeasu
       if (part.type !== "image") continue;
       measure.images += 1;
       measure.imageBytes += base64Bytes(part.dataBase64);
+      measure.imageSizes.push(pictureSize?.(part.dataBase64));
       if (!measure.imageTypes.includes(part.mimeType)) measure.imageTypes.push(part.mimeType);
     }
   }

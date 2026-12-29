@@ -151,6 +151,15 @@ test("not switched, and nothing written: a busy member, a stale menu, the same p
   }
 });
 
+test("a picture counts by the size its data names, and as the most one takes when it names none", async () => {
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), Buffer.from(Uint32Array.of(1280, 800).buffer).swap32()]).toString("base64");
+  const neededWith = async (...pictures: string[]) => (await switchFixture([
+    { type: "message", role: "user", parts: [{ type: "text", text: "Look" }, ...pictures.map((dataBase64) => ({ type: "image" as const, mimeType: "image/png", dataBase64 }))] }
+  ]).service.providerSwitches.check({ conversationId: "chat-switch", participantId: "codex-admin", targets: [{ kind: "claude-code", model: "opus" }] })).verdicts[0].verdict.neededTokens;
+  const without = await neededWith();
+  assert.deepEqual([await neededWith(png) - without, await neededWith("AAAA") - without], [46 * 29, 4_784]);
+});
+
 test("a source the CLI cannot give whole is not offered anywhere, and the menu says why", async () => {
   const fixture = switchFixture();
   fixture.adapters["codex-cli"].exportBlock = { code: "compaction-encrypted" };

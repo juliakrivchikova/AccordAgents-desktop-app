@@ -164,12 +164,20 @@ export type SessionExportResult =
   | { ok: false; block: SessionTransferBlock };
 
 /** Size of a snapshot as the target will be sent it, for the menu. */
+/** A picture's size in pixels. */
+export interface SessionPictureSize {
+  width: number;
+  height: number;
+}
+
 export interface SessionSnapshotMeasure {
   /** UTF-8 bytes of every text the model reads (messages, arguments, results). */
   textBytes: number;
   items: number;
   images: number;
   imageBytes: number;
+  /** Each picture's size, undefined where it was not read. */
+  imageSizes: Array<SessionPictureSize | undefined>;
   /** The media types of its pictures, each once. */
   imageTypes: string[];
   /** The longest single tool result, in UTF-8 bytes of its text. */

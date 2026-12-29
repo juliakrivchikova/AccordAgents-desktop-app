@@ -182,6 +182,17 @@ export function chatImageDimensions(bytes: Buffer, mimeType: ChatImageMimeType):
   return webpImageDimensions(bytes);
 }
 
+/** How much of a picture's base64 is decoded to read its size: a JPEG keeps it after its metadata. */
+const IMAGE_HEAD_BASE64_CHARS = 256 * 1024;
+
+/** A picture's size from the head of its base64 data, whatever type it is declared as. */
+export function imageHeadDimensions(dataBase64: string): { width: number; height: number } | undefined {
+  const head = Buffer.from(dataBase64.slice(0, IMAGE_HEAD_BASE64_CHARS), "base64");
+  const mimeType = detectChatImageMimeType(head);
+  const size = mimeType && chatImageDimensions(head, mimeType);
+  return size && size.width > 0 && size.height > 0 ? size : undefined;
+}
+
 function pngImageDimensions(bytes: Buffer): { width: number; height: number } | undefined {
   if (bytes.length < 24 || bytes.subarray(12, 16).toString("ascii") !== "IHDR") {
     return undefined;
