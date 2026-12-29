@@ -227,10 +227,19 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   marker works on every provider: the app takes the words out of the reply,
   while it streams too, and marks the reply `nothingNew`. A turn that answers
   the User's own words (a running one that such a wake-up joins included) or a
-  member's request owes an answer (`owesAnswer`, `turns/nothingNewTurns.ts`):
-  ended with the marker alone, it is shown as failed. The turn that goes on
+  member's request is not told the marker (`answerOwedTo`,
+  `turns/nothingNewTurns.ts`). Ended with the marker alone, a member's request
+  fails and comes back to the requester unanswered. The turn that goes on
   after the main session's own compaction and a reply its CLI starts itself are
   not told the marker, but may end with it.
+- **A turn on the User's own message that ends without a word is no failure**
+  (the User, 2026-12-29), whichever member she wrote to: with the marker alone
+  or an empty answer, its reply is marked `nothingNew` and shows only "Worked
+  for …", with no text, warning or push, as Claude Code's terminal shows only
+  the turn's time. A turn whose CLI failed is still a failure, and one that
+  posted something while it ran keeps its posts as news. A chat without a main
+  session keeps its unread rule (below). Replies saved before this keep the
+  failure text they were saved with.
 - **What is news** (`isReplyNews`): in a chat with a main session a member's
   request to another and the answer to it are none, since the requester reports
   them, and neither is a reply marked `nothingNew`. What is no news sends no push and turns no

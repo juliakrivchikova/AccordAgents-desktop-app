@@ -5,9 +5,9 @@ import { NOTHING_NEW, withoutNothingNew, withoutNothingNewYet } from "../../shar
 import type { ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
 import { chatParts } from "./chat/test/chatParts";
 import { mainActor, waitFor } from "./chat/test/mainSessionFixtures";
-import { requestBy, scenario, settle, type Reply } from "./chat/test/ownRequestFixtures";
+import { memberActor, requestBy, scenario, settle, type Reply } from "./chat/test/ownRequestFixtures";
 import { followUpAnswerFor } from "./chat/requests/requestAnswers";
-import { NOTHING_NEW_NOTE, owesAnswer } from "./chat/turns/nothingNewTurns";
+import { answerOwedTo, NOTHING_NEW_NOTE, noteNothingNew, resultWithoutNothingNew } from "./chat/turns/nothingNewTurns";
 
 // The main session ends a turn that has nothing new for the User without a
 // message (the User, 2026-12-26): the reply keeps only "Worked for …" and
@@ -70,20 +70,71 @@ test("a member's question and the User's message always get an answer: the main 
   assert.deepEqual(asked.filter((run) => run.prompt.includes(NOTHING_NEW)), []);
 });
 
-test("the User's words are owed an answer, also in a turn a scheduled task's post joins; a reply the CLI starts itself is not", async () => {
-  const { service, storage } = scenario({ worker: async () => ({ ok: true, content: "Done." }), answer: async () => ({ ok: true, content: NOTHING_NEW }) });
-  await service.sendMessage({ conversationId: storage.current.id, content: "How is it going?" });
+test("a turn on the User's own message that says nothing ends quietly, also one a scheduled task's post joins", async () => {
+  for (const content of [NOTHING_NEW, ""]) {
+    const { service, storage } = scenario({ worker: async () => ({ ok: true, content: "Done." }), answer: async () => ({ ok: true, content }) });
+    await service.sendMessage({ conversationId: storage.current.id, content: "ok" });
+    const last = () => storage.current.messages.filter((message: ChatMessage) => message.participantId === "main-id").at(-1) as ChatMessage;
+    await waitFor(() => Boolean(last()) && last().status !== "pending");
+    await settle();
+    assert.deepEqual([last().status, last().content, last().metadata?.nothingNew], ["done", "", true]);
+    assert.deepEqual(storage.current.metadata.warnings ?? [], []);
+
+    const main = (storage.current.metadata.participants as ChatParticipant[]).find((item) => item.id === "main-id")!;
+    const post = { id: "post", role: "script", content: "All green.", createdAt: "", status: "done", metadata: {} } as ChatMessage;
+    assert.deepEqual([[], [last().metadata!.runId!]].map((runIds) => answerOwedTo(storage.current, main, [post], runIds)), [undefined, "user"]);
+  }
+});
+
+test("a member's request answered with nothing but the marker still fails, taken with the User's message or not", () => {
+  const main = { id: "main-id", handle: "main", roleConfigId: "main-session" } as ChatParticipant;
+  const request = { id: "request", role: "participant", participantId: "worker-id", content: "Red or blue?", createdAt: "", status: "done",
+    metadata: { participantRequest: { requesterParticipantId: "worker-id", items: [{ targetParticipantId: "main-id" }] } } } as unknown as ChatMessage;
+  const hers = { id: "hers", role: "user", content: "ok", createdAt: "", status: "done" } as ChatMessage;
+  const reply = { id: "reply", role: "participant", participantId: "main-id", content: "", createdAt: "", status: "done", metadata: { runId: "run", sourceMessageId: "request" } } as ChatMessage;
+  const conversation = { messages: [request, hers, reply] };
+  assert.deepEqual([[request], [hers, request], [hers]].map((triggers) => answerOwedTo(conversation, main, triggers)), ["member", "member", "user"]);
+  assert.equal(answerOwedTo(conversation, main, [hers], ["run"]), "member", "her message that joined the request's turn");
+  // Each message sent into a running turn continues every run before it.
+  const runs = Array.from({ length: 60 }, (_, index) => `run-${index}`);
+  const joined = runs.map((runId, index) => ({ ...reply, id: runId, metadata: { runId, sourceMessageId: "hers", continuesRunIds: runs.slice(0, index) } }) as ChatMessage);
+  assert.equal(answerOwedTo({ messages: [hers, ...joined] }, main, [hers], runs), "user");
+  const result = resultWithoutNothingNew(main, { participant: main, ok: true, content: NOTHING_NEW } as never, "member");
+  assert.deepEqual([result.ok, result.error], [false, "The turn ended without an answer."]);
+});
+
+test("a member's empty reply to the User is marked, one that posted something is not", () => {
+  const worker = { roleConfigId: "generic-participant" };
+  const marked = (owedTo: "user" | undefined, metadata: ChatMessage["metadata"]) => {
+    const reply = { id: "reply", role: "participant", content: "", createdAt: "", status: "done", metadata } as ChatMessage;
+    noteNothingNew(worker, reply, owedTo);
+    return reply.metadata?.nothingNew;
+  };
+  assert.deepEqual([marked("user", {}), marked(undefined, {}), marked("user", { interimPosts: [{ id: "p", content: "Look.", createdAt: "" }] }), marked("user", { turnContinues: true })],
+    [true, undefined, undefined, undefined]);
+});
+
+test("a turn on the User's message that posted its answer with the app's tool and ended without a word is news", async () => {
+  const box: { chat?: ReturnType<typeof scenario> } = {};
+  box.chat = scenario({ worker: async () => ({ ok: true, content: "Done." }), answer: async () => {
+    const { service, storage } = box.chat!;
+    await service.sendChatMessageFromTool({ ...await memberActor(storage, "main-id"), roleConfigId: "main-session" }, { content: "Here it is." });
+    return { ok: true, content: NOTHING_NEW };
+  } });
+  const { service, storage } = box.chat;
+  await service.sendMessage({ conversationId: storage.current.id, content: "Show me." });
   const last = () => storage.current.messages.filter((message: ChatMessage) => message.participantId === "main-id").at(-1) as ChatMessage;
-  await waitFor(() => last()?.status === "error");
-  assert.match(last().content, /ended without an answer/);
-  assert.equal(last().metadata?.nothingNew, undefined);
+  await waitFor(() => Boolean(last()) && last().status !== "pending");
+  await settle();
+  assert.deepEqual([last().status, last().metadata?.interimPosts?.map((post) => post.content), last().metadata?.nothingNew], ["done", ["Here it is."], undefined]);
+});
 
+test("a reply the CLI starts itself may end with nothing new", async () => {
+  const { service, storage } = scenario({ worker: async () => ({ ok: true, content: "Done." }) });
   const main = (storage.current.metadata.participants as ChatParticipant[]).find((item) => item.id === "main-id")!;
-  const post = { id: "post", role: "script", content: "All green.", createdAt: "", status: "done", metadata: {} } as ChatMessage;
-  assert.deepEqual([[], [last().metadata!.runId!]].map((runIds) => owesAnswer(storage.current, main, [post], runIds)), [false, true]);
-
+  const last = () => storage.current.messages.filter((message: ChatMessage) => message.participantId === "main-id").at(-1) as ChatMessage;
   chatParts(service).selfResumedTurns.handleSelfResumedTurn(storage.current.id, "main-id", { attach: async () => ({ participant: main, ok: true, content: NOTHING_NEW }) } as never);
-  await waitFor(() => last().status === "done");
+  await waitFor(() => last()?.status === "done" && last().metadata?.nothingNew === true);
   assert.deepEqual([last().content, last().metadata?.nothingNew], ["", true]);
 });
 

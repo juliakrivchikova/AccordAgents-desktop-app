@@ -103,8 +103,8 @@ export interface CliAgentRunOptions {
   permissions?: ChatAgentPermissions;
   timeoutMs?: number;
   allowEmptyContent?: boolean;
-  /** The app woke the member with a notice it may have nothing to say to (isServerNotice): a turn that
-   *  succeeds without a word is done, as in its CLI. One that fails is still a failure. */
+  /** The User's own message, or a notice the app woke the member with that it may have nothing to say to
+   *  (isServerNotice): a turn that succeeds without a word is done, as in its CLI. One that fails is still a failure. */
   mayEndSilently?: boolean;
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;

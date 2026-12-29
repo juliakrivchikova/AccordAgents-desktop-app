@@ -134,7 +134,8 @@ export interface ChatMessageMetadata {
    *  ("Handled message from …"). */
   handledMemberIds?: string[];
   /** The main session ended a turn the User did not ask for with nothing new
-   *  for her (shared/nothingNew.ts): only "Worked for …" is drawn, nobody is
+   *  for her (shared/nothingNew.ts), or a member ended the turn on her own
+   *  message without a word: only "Worked for …" is drawn, nobody is
    *  notified, and the chat keeps its place in the lists. */
   nothingNew?: true;
   /** A comment under a task the member works on or follows, or its move to
