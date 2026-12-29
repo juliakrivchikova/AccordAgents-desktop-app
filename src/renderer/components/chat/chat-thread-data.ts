@@ -158,10 +158,6 @@ export function chatContinuedMentionRequestIds(conversation: Conversation): Set<
   );
 }
 
-export function formatChatReplyDate(value: string): string {
-  return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-}
-
 export function formatChatChoiceReceiptTime(value: string | undefined): string | undefined {
   if (!value) {
     return undefined;

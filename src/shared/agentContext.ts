@@ -27,6 +27,7 @@ const CLAUDE_MODEL_CONTEXT_WINDOWS: Record<string, number> = {
   "sonnet": 1_000_000,
   "opus": 1_000_000,
   "haiku": 1_000_000,
+  "fable": 1_000_000,
   "claude-fable-5": 1_000_000,
   "claude-sonnet-4-6": 1_000_000,
   "claude-opus-4-8": 1_000_000,
@@ -107,10 +108,12 @@ function geminiFamilyContextWindow(normalizedModel: string): number | undefined 
 // session log carries no context-window field, so an unresolved window means the
 // context indicator silently disappears — these keep it working across model bumps.
 function claudeFamilyContextWindow(normalizedModel: string): number | undefined {
-  const frontier = normalizedModel.match(/^claude-(?:opus|sonnet)-(\d+)-(\d+)/);
+  // The minor version can be absent ("claude-opus-5"); the eight digits of a
+  // snapshot date are not one.
+  const frontier = normalizedModel.match(/^claude-(?:opus|sonnet)-(\d+)(?:-(\d{1,2}))?(?!\d)/);
   if (frontier) {
     const major = Number(frontier[1]);
-    const minor = Number(frontier[2]);
+    const minor = Number(frontier[2] ?? 0);
     if (major > 4 || (major === 4 && minor >= 6)) {
       return 1_000_000;
     }

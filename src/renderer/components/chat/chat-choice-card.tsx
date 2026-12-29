@@ -8,7 +8,6 @@ import { useCardSettleClass } from "./chat-answered-cards";
 import { ChatUsedCardBody } from "./chat-used-card-body";
 import { ChatCardRow } from "./chat-card-row";
 import { ChatCardField } from "./chat-card-field";
-import { formatChatTime } from "./chat-format";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 
 export function ChatChoiceCard(props: {
@@ -50,7 +49,7 @@ export function ChatChoiceCard(props: {
     return (
       <section className={`chat-choice-card is-folded${open ? " is-open" : ""}${settleClass}`} aria-label={`${choice.title}: ${outcome.text}`}>
         <ChatCardRow icon={ListChecksIcon} preview={choice.title} open={open} onToggle={() => setOpen((current) => !current)}
-          outcome={`${requesterLabel ? `${requesterLabel} · ` : ""}${outcome.text}${outcome.at ? ` ${formatChatTime(outcome.at)}` : ""}`} />
+          outcome={`${requesterLabel ? `${requesterLabel} · ` : ""}${outcome.text}`} at={outcome.at} />
         <Fold open={open} motion="fade">{() => <ChatUsedCardBody view={usedChoiceView(choice)} ended={choice.status === "selected" ? "Answered" : outcome.text} />}</Fold>
       </section>
     );

@@ -93,6 +93,15 @@ test("Claude model windows match what Claude Code 2.1.330 reports", () => {
   assert.equal(contextWindowForModel("claude-code", "claude-opus-4-8"), 1_000_000);
 });
 
+// The `modelUsage.contextWindow` of Claude Code 2.1.332 for the ids its model list gives.
+test("Claude: the window is known for the fable alias and for a model named by its major version alone", () => {
+  for (const model of ["fable", "claude-sonnet-5", "claude-opus-5"]) {
+    assert.equal(contextWindowForModel("claude-code", model), 1_000_000, model);
+  }
+  assert.equal(contextWindowForModel("claude-code", "claude-opus-4-20250514"), 200_000, "a date is not a minor version");
+  assert.equal(contextWindowForModel("claude-code", "claude-opus-next"), undefined, "a model not known stays not known");
+});
+
 test("Codex: the context is the last call's total against Codex's own window", () => {
   // codex 0.155.1 rollout (gpt-5.6-luna), and the app-server notification.
   assert.deepEqual(

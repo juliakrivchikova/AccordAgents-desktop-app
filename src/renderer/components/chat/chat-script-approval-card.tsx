@@ -9,7 +9,7 @@ import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { ChatMemberMark } from "./chat-member-mark";
-import { formatChatTime } from "./chat-format";
+import { ChatTime } from "./chat-time";
 import { ChatAppToolReviewFooter } from "./chat-app-tool-approval-review";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 import { ChatScriptApprovalDetails } from "./chat-script-approval-details";
@@ -149,7 +149,7 @@ export function ChatScriptApprovalCard(props: {
         <div className="chat-app-tool-approval-meta">
           {requesterName && <strong>{requesterName}</strong>}
           <span className="message-provider">{scriptProposal(request.op)}</span>
-          <span className="message-when">{formatChatTime(approval.createdAt)}</span>
+          <ChatTime className="message-when" at={approval.createdAt} />
         </div>
         <div className="chat-app-tool-approval-panel is-review-change">
           <div className="chat-script-approval-content">

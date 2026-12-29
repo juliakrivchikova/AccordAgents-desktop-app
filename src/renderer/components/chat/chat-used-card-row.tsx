@@ -48,24 +48,24 @@ export function ChatUsedApprovalLine(props: {
   const requester = useSessionsViewLabel()(chatParticipantReference(props.approval.requesterHandle));
   const preview = props.appPreview ? sessionsViewSummaryText(props.preview, names) : props.preview;
   const detail = props.detail ? appText(props.detail) : undefined;
-  const when = props.withoutTime ? "" : formatChatTime(props.approval.updatedAt);
+  const at = props.withoutTime ? undefined : props.approval.updatedAt;
   // Answered by the chat's main session, not by her (app_chat_answer_approval),
   // or declined so a request of its could be taken at once.
   const by = props.approval.answeredBy;
   // "the main session", not its handle, which the sessions view leaves out.
   const ended = by ? `${props.ended} by the main session${by.forRequestMessageId ? " for its request" : ""}` : props.ended;
-  const outcome = `${props.outcome ?? `${requester ? `${requester} · ` : ""}${appText(ended)}`}${when ? ` ${when}` : ""}`;
+  const outcome = props.outcome ?? `${requester ? `${requester} · ` : ""}${appText(ended)}`;
   const [open, setOpen] = useState(false);
   const settleClass = useCardSettleClass(props.approval.id);
   const view = useMemo(() => (open ? usedApprovalView(props.approval) : undefined), [open, props.approval]);
   return (
     <section
       className={`chat-used-approval is-${props.approval.status}${open ? " is-open" : ""}${settleClass}`}
-      aria-label={[props.kind, `${preview}: ${outcome}`, detail].filter(Boolean).join(". ")}
+      aria-label={[props.kind, `${preview}: ${outcome}${at ? ` ${formatChatTime(at)}` : ""}`, detail].filter(Boolean).join(". ")}
       data-app-tool-approval-id={props.approval.id}
       tabIndex={-1}
     >
-      <ChatCardRow icon={props.icon} preview={preview} outcome={outcome} open={open} onToggle={() => setOpen((current) => !current)} />
+      <ChatCardRow icon={props.icon} preview={preview} outcome={outcome} at={at} open={open} onToggle={() => setOpen((current) => !current)} />
       <Fold open={open} motion="fade">
         {view && (
           <ChatUsedCardBody
