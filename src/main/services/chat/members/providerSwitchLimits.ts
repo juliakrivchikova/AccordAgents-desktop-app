@@ -4,11 +4,13 @@ import path from "node:path";
 import { contextWindowForModel } from "../../../../shared/agentContext";
 import type { CliProviderHost, ProviderSwitchTarget, ProviderSwitchTargetLimits } from "../../../../shared/types";
 import { AGY_TOOL_OUTPUT_LIMIT_CHARS } from "../../cliAgents/transcripts/agy";
-import { CODEX_TOOL_RESULT_MEMORY_LIMIT_BYTES } from "../../cliAgents/transcripts/codex";
-import { GROK_MAX_REQUEST_BYTES, GROK_REQUEST_RESERVE_BYTES } from "../../cliAgents/transcripts/grok";
+import { CODEX_PICTURE_TYPES, CODEX_TOOL_RESULT_MEMORY_LIMIT_BYTES } from "../../cliAgents/transcripts/codex";
+import { GROK_MAX_REQUEST_BYTES, GROK_PICTURE_TYPES, GROK_REQUEST_RESERVE_BYTES } from "../../cliAgents/transcripts/grok";
 
-/** Grok leaves out the pictures of a request bigger than 50 MiB (step 0); its own part is reserved. */
-const GROK_PICTURES_DROPPED_ABOVE_BYTES = GROK_MAX_REQUEST_BYTES - GROK_REQUEST_RESERVE_BYTES;
+/** Grok leaves out the pictures of a request bigger than 50 MiB (its own part is reserved), and those of other types (step 0). */
+const GROK_PICTURE_LIMITS = {
+  acceptsImages: true, imageTypes: GROK_PICTURE_TYPES, picturesDroppedAboveBytes: GROK_MAX_REQUEST_BYTES - GROK_REQUEST_RESERVE_BYTES
+} satisfies ProviderSwitchTargetLimits;
 
 /** Claude Code compacts this far below its window (step 0: window minus 33,000). */
 const CLAUDE_COMPACT_MARGIN_TOKENS = 33_000;
@@ -72,6 +74,7 @@ export async function providerSwitchTargetLimits(
       return {
         autoCompactTokens: Math.floor(entry.context_window * CODEX_AUTO_COMPACT_SHARE),
         acceptsImages: entry.input_modalities?.includes("image") === true,
+        imageTypes: CODEX_PICTURE_TYPES,
         maxToolResultBytes: CODEX_TOOL_RESULT_MEMORY_LIMIT_BYTES
       };
     }
@@ -86,11 +89,10 @@ export async function providerSwitchTargetLimits(
       const grokHome = env.GROK_HOME?.trim() || path.join(homeOf(env), ".grok");
       const cache = await readJson(path.join(grokHome, "models_cache.json")) as { models?: Record<string, GrokModelEntry> } | undefined;
       const info = cache?.models?.[target.model]?.info;
-      if (!info?.context_window || !info.auto_compact_threshold_percent) return { acceptsImages: true, picturesDroppedAboveBytes: GROK_PICTURES_DROPPED_ABOVE_BYTES };
+      if (!info?.context_window || !info.auto_compact_threshold_percent) return GROK_PICTURE_LIMITS;
       return {
         autoCompactTokens: Math.floor((info.context_window * info.auto_compact_threshold_percent) / 100),
-        acceptsImages: true,
-        picturesDroppedAboveBytes: GROK_PICTURES_DROPPED_ABOVE_BYTES
+        ...GROK_PICTURE_LIMITS
       };
     }
   }

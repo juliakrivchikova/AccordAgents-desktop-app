@@ -122,7 +122,11 @@ function messageItems(item: JsonRecord, id: string, uncarried: UncarriedParts): 
   if (role === "user" && parts.every((part) => part.type === "text" && PREAMBLE_USER_TEXT.test(part.text))) {
     return [];
   }
-  return [{ type: "message", role, parts }];
+  if (role === "user") return [{ type: "message", role, parts }];
+  const words = parts.filter((part) => part.type === "text");
+  const pictures = parts.flatMap((part, position) => (part.type === "image" ? uncarried.strayPicture(`${id}:stray:${position}`, part) : []));
+  const reply: SessionSnapshotItem[] = words.length > 0 ? [{ type: "message", role: "assistant", parts: words }] : [];
+  return [...reply, ...uncarried.message(pictures)];
 }
 
 /** A picture Codex's own tool made: the item keeps its bytes, as its model gets them. */

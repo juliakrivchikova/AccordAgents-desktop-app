@@ -24,21 +24,55 @@ function partsTextBytes(parts: SessionSnapshotPart[]): number {
 /** Targets that take a call's arguments only as a JSON object. */
 const OBJECT_ARGUMENT_TARGETS: ReadonlySet<ChatProviderKind> = new Set(["claude-code", "gemini-cli"]);
 
+/** Targets that hold one text and the pictures after it, and where: Antigravity
+ *  everywhere, Grok in a tool result (a user's message keeps its order there). */
+const PICTURES_LAST_TARGETS: Partial<Record<ChatProviderKind, ReadonlySet<SessionSnapshotItem["type"]>>> = {
+  "gemini-cli": new Set(["message", "tool_result"]),
+  "grok-cli": new Set(["tool_result"])
+};
+
 /** The snapshot as a target is given it: reasoning of another provider
  *  (or of the same CLI through another added provider) is left out, as no
  *  provider takes another's (step 0) and the User decided on 2026-12-18 to
  *  move a session without it; the target's own is kept. A call whose
  *  arguments are plain text (Codex's code and patch calls) goes to a target
  *  that takes only objects as `{"input": <that text>}`: the words as they
- *  were, in the form it takes (the User, 2026-12-19: move the most possible). */
+ *  were, in the form it takes (the User, 2026-12-19: move the most possible).
+ *  Pictures go last where the target holds them so (`withPicturesLast`). */
 export function snapshotForTarget(snapshot: SessionSnapshot, kind: ChatProviderKind, hostId?: string): SessionSnapshot {
   const wrap = OBJECT_ARGUMENT_TARGETS.has(kind);
+  const picturesLast = PICTURES_LAST_TARGETS[kind];
   return {
     ...snapshot,
     items: snapshot.items
       .filter((item) => item.type !== "reasoning" || (item.provider === kind && (item.hostId ?? "") === (hostId ?? "")))
       .map((item) => (wrap && item.type === "tool_call" && !isJsonObject(item.arguments) ? { ...item, arguments: JSON.stringify({ input: item.arguments }) } : item))
+      .map((item) => (picturesLast?.has(item.type) ? withPicturesLast(item) : item))
   };
+}
+
+function withPicturesLast(item: SessionSnapshotItem): SessionSnapshotItem {
+  if (item.type === "message") return { ...item, parts: picturesAfterText(item.parts) };
+  return item.type === "tool_result" ? { ...item, content: picturesAfterText(item.content) } : item;
+}
+
+/**
+ * The parts as one text and the pictures after it, in their order. Where a
+ * picture stood before or between texts, words in its place say so: the step a
+ * screenshot belongs to is told by nothing else. Parts whose pictures already
+ * come last stay as they are, so a session moved on gets no second pointer.
+ */
+function picturesAfterText(parts: SessionSnapshotPart[]): SessionSnapshotPart[] {
+  const firstPicture = parts.findIndex((part) => part.type === "image");
+  if (firstPicture < 0 || !parts.slice(firstPicture).some((part) => part.type === "text" && part.text !== "")) return parts;
+  const pictures = parts.filter((part) => part.type === "image");
+  // Words of the text's own that read as a pointer: this one is then named apart.
+  const words = parts.map((part) => (part.type === "text" ? part.text : "")).join("\n").toLowerCase();
+  let name = "picture";
+  while (words.includes(`[${name} `)) name = `moved ${name}`;
+  let number = 0;
+  const text = parts.map((part) => (part.type === "text" ? part.text : `\n[${name} ${++number} of ${pictures.length} was here; the pictures follow this text in order]\n`)).join("");
+  return [{ type: "text", text }, ...pictures];
 }
 
 function isJsonObject(text: string): boolean {
@@ -48,7 +82,7 @@ function isJsonObject(text: string): boolean {
 }
 
 export function measureSnapshot(snapshot: SessionSnapshot): SessionSnapshotMeasure {
-  const measure: SessionSnapshotMeasure = { textBytes: 0, items: 0, images: 0, imageBytes: 0, longestToolResultBytes: 0, reasoningBytes: 0 };
+  const measure: SessionSnapshotMeasure = { textBytes: 0, items: 0, images: 0, imageBytes: 0, imageTypes: [], longestToolResultBytes: 0, reasoningBytes: 0 };
   for (const item of snapshot.items) {
     measure.items += 1;
     if (item.type === "reasoning") {
@@ -67,6 +101,7 @@ export function measureSnapshot(snapshot: SessionSnapshot): SessionSnapshotMeasu
       if (part.type !== "image") continue;
       measure.images += 1;
       measure.imageBytes += base64Bytes(part.dataBase64);
+      if (!measure.imageTypes.includes(part.mimeType)) measure.imageTypes.push(part.mimeType);
     }
   }
   return measure;

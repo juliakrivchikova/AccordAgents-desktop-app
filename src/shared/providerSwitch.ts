@@ -54,6 +54,7 @@ export function providerSwitchVerdict(
     neededTokens, ...(limitTokens !== undefined ? { limitTokens } : {}), movedBytes: measure.textBytes
   });
   if (measure.images > 0 && !limits.acceptsImages) return verdict("images-not-accepted");
+  if (limits.imageTypes && measure.imageTypes.some((type) => !limits.imageTypes!.includes(type))) return verdict("images-not-accepted");
   if (measure.images > 0 && limits.picturesDroppedAboveBytes !== undefined && requestBytesBound(measure) > limits.picturesDroppedAboveBytes) {
     return verdict("images-too-large");
   }

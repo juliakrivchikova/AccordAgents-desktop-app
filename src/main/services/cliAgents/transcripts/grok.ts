@@ -23,7 +23,8 @@ import { recordWords, UncarriedParts } from "./uncarried";
  * the requests Grok 1.0.112 sent: `system`, `user` (text and inline data-URL
  * pictures; Grok's own entries carry a `synthetic_reason`), `reasoning`
  * (encrypted, before the answer it belongs to), `assistant` (its text, sent
- * only when not empty, then its tool calls) and `tool_result` (one string; no
+ * only when not empty, then its tool calls) and `tool_result` (one string,
+ * then the result's pictures in `images`, which the model gets after it; no
  * error flag, Grok writes failures as text). A compaction rewrites the file to
  * what the model keeps, so the file is read as it is now; `updates.jsonl` is
  * only what ACP replays to a client.
@@ -43,6 +44,11 @@ export const GROK_MAX_REQUEST_BYTES = 50 * 1024 * 1024;
  *  prompt, tools and skills, tens of thousands of tokens in step 0. */
 export const GROK_REQUEST_RESERVE_BYTES = 1024 * 1024;
 
+/** The pictures Grok sends its model as they are (step 0). It drops a GIF from
+ *  its record: a user's message then says "[image removed — invalid data]", a
+ *  tool's result says nothing. (Reading one itself, Grok keeps it as a PNG.) */
+export const GROK_PICTURE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+
 const CHAT_FORMAT_VERSION = 1;
 /** Grok's last written sessions of its own whose summaries are read for its format. */
 const OWN_SUMMARIES = 20;
@@ -60,7 +66,9 @@ const KNOWN_SYNTHETIC_REASONS = new Set(["system_reminder", "interjection", COMP
 const STOPPED_TURN = "The turn before this message was stopped before it finished";
 const DATA_URL = /^data:([^;,]+);base64,(.*)$/s;
 
-type GrokUserPart = { type: "text"; text: string } | { type: "image"; url: string };
+type GrokImagePart = { type: "image"; url: string };
+type GrokUserPart = { type: "text"; text: string } | GrokImagePart;
+type ImagePart = Extract<SessionSnapshotPart, { type: "image" }>;
 
 interface GrokToolCall {
   id: string;
@@ -79,7 +87,7 @@ type GrokEntry =
   | { type: "user"; content: GrokUserPart[]; prompt_index: number }
   | { type: "user"; content: GrokUserPart[]; synthetic_reason: typeof COMPACTION_REASON }
   | GrokAssistantEntry
-  | { type: "tool_result"; tool_call_id: string; content: string }
+  | { type: "tool_result"; tool_call_id: string; content: string; images?: GrokImagePart[] }
   | { type: "reasoning"; [field: string]: unknown };
 
 /** The folder Grok names after a cwd: every byte but A-Z a-z 0-9 - . _ ~
@@ -113,9 +121,12 @@ function overRequestCap(historyBytes: number): boolean {
 }
 
 /** Whether Grok, given this snapshot, would send it without some of its
- *  pictures (GROK_MAX_REQUEST_BYTES): the switch does not offer Grok then. */
+ *  pictures (GROK_MAX_REQUEST_BYTES, GROK_PICTURE_TYPES): the switch does not
+ *  offer Grok then. */
 export function grokDropsPictures(snapshot: SessionSnapshot): boolean {
-  return measureSnapshot(snapshot).images > 0 && overRequestCap(Buffer.byteLength(JSON.stringify(snapshot.items)));
+  const { images, imageTypes } = measureSnapshot(snapshot);
+  if (imageTypes.some((type) => !GROK_PICTURE_TYPES.includes(type))) return true;
+  return images > 0 && overRequestCap(Buffer.byteLength(JSON.stringify(snapshot.items)));
 }
 
 async function exportGrokSession(input: TranscriptExportInput): Promise<SessionExportResult> {
@@ -214,7 +225,7 @@ function userMessages(entry: Record<string, unknown>, id: string, uncarried: Unc
   if (reason !== undefined && !(typeof reason === "string" && KNOWN_SYNTHETIC_REASONS.has(reason))) {
     return uncarried.unknownItem("reason", reason, id, entry.content);
   }
-  const parts = entry.content.flatMap((value, index) => userParts(value, `${id}#${index}`, uncarried));
+  const parts = entry.content.flatMap((value, index) => contentParts(value, `${id}#${index}`, uncarried));
   // What Grok says to its model of a turn stopped midway is not in its record.
   const stopped = entry.prior_turn_interrupt ? uncarried.message(uncarried.part("note", `${id}:stopped`, STOPPED_TURN)) : [];
   if (parts.length === 0) return stopped;
@@ -222,7 +233,7 @@ function userMessages(entry: Record<string, unknown>, id: string, uncarried: Unc
   return [...stopped, { type: "message", role: "user", parts }];
 }
 
-function userParts(value: unknown, id: string, uncarried: UncarriedParts): SessionSnapshotPart[] {
+function contentParts(value: unknown, id: string, uncarried: UncarriedParts): SessionSnapshotPart[] {
   const part = asRecord(value);
   if (part?.type === "text" && typeof part.text === "string") return [{ type: "text", text: part.text }];
   if (part?.type !== "image") return uncarried.unknownPart("part", part?.type, id, value);
@@ -264,11 +275,23 @@ function parseToolCall(value: unknown): GrokToolCall {
 function toolResult(entry: Record<string, unknown>, id: string, uncarried: UncarriedParts): SessionSnapshotItem {
   const { tool_call_id: callId, content } = entry;
   if (typeof callId !== "string") blocked("unreadable", "A tool result in Grok's session record names no call.");
-  return { type: "tool_result", callId, content: typeof content === "string" ? [{ type: "text", text: content }] : uncarried.unknownPart("result", typeof content, id, content) };
+  const pictures = resultPictures(entry.images ?? [], `${id}:images`, uncarried);
+  const words: SessionSnapshotPart[] = typeof content === "string" ? [{ type: "text", text: content }] : uncarried.unknownPart("result", typeof content, id, content);
+  // Empty words stand for a result of pictures alone; a result with neither reads as it always did (the fingerprint of a move made before must still match).
+  return { type: "tool_result", callId, content: content === "" && pictures.length > 0 ? pictures : [...words, ...pictures] };
+}
+
+function resultPictures(images: unknown, id: string, uncarried: UncarriedParts): SessionSnapshotPart[] {
+  if (!Array.isArray(images)) return uncarried.unknownPart("images", typeof images, id, images);
+  return images.flatMap((value, index) => contentParts(value, `${id}#${index}`, uncarried));
+}
+
+function isPicture(part: SessionSnapshotPart): part is ImagePart {
+  return part.type === "image";
 }
 
 function hasPicture(item: SessionSnapshotItem): boolean {
-  return item.type === "message" && item.parts.some((part) => part.type === "image");
+  return (item.type === "message" && item.parts.some(isPicture)) || (item.type === "tool_result" && item.content.some(isPicture));
 }
 
 /**
@@ -277,11 +300,12 @@ function hasPicture(item: SessionSnapshotItem): boolean {
  * written as Grok writes its own, `compaction_meta`), an assistant message
  * opens an assistant entry and the tool calls right after it join that
  * entry, each result names its call's own id. Grok keeps no error flag on a
- * result (the text says it, as Grok's own do), and one string per assistant
- * message and per result. Only Grok's own reasoning is taken, as it was.
+ * result (the text says it, as Grok's own do), one string per assistant
+ * message, and one string per result with its pictures after it. Only Grok's
+ * own reasoning is taken, as it was.
  */
 async function importGrokSession(input: TranscriptImportInput): Promise<TranscriptImportResult> {
-  if (grokDropsPictures(input.snapshot)) throw new Error("Grok would send this session without some of its pictures: it is over Grok's 50 MiB request cap.");
+  if (grokDropsPictures(input.snapshot)) throw new Error("Grok would send this session without some of its pictures: they are over its 50 MiB request cap, or of a type it drops.");
   const entries = historyEntries(input.snapshot.items);
   const sessionId = randomUUID();
   const home = grokHome(input.env);
@@ -306,7 +330,7 @@ function historyEntries(items: SessionSnapshotItem[]): GrokEntry[] {
     switch (item.type) {
       case "message": {
         if (item.role === "assistant") {
-          entries.push({ type: "assistant", content: joinedText(item.parts, "an assistant message"), model_id: IMPORTED_MODEL_ID });
+          entries.push({ type: "assistant", content: replyText(item.parts), model_id: IMPORTED_MODEL_ID });
           break;
         }
         const content = item.parts.map(grokUserPart);
@@ -320,7 +344,7 @@ function historyEntries(items: SessionSnapshotItem[]): GrokEntry[] {
         addToolCall(entries, { id: item.id, name: item.name, arguments: item.arguments });
         break;
       case "tool_result":
-        entries.push({ type: "tool_result", tool_call_id: item.callId, content: joinedText(item.content, "a tool result") });
+        entries.push(resultEntry(item));
         break;
     }
   }
@@ -328,13 +352,23 @@ function historyEntries(items: SessionSnapshotItem[]): GrokEntry[] {
 }
 
 function grokUserPart(part: SessionSnapshotPart): GrokUserPart {
-  return part.type === "text" ? { type: "text", text: part.text } : { type: "image", url: `data:${part.mimeType};base64,${part.dataBase64}` };
+  return part.type === "text" ? { type: "text", text: part.text } : grokPicture(part);
 }
 
-function joinedText(parts: SessionSnapshotPart[], what: string): string {
+function grokPicture(part: ImagePart): GrokImagePart {
+  return { type: "image", url: `data:${part.mimeType};base64,${part.dataBase64}` };
+}
+
+function resultEntry({ callId, content }: Extract<SessionSnapshotItem, { type: "tool_result" }>): GrokEntry {
+  const images = content.filter(isPicture).map(grokPicture);
+  const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+  return { type: "tool_result", tool_call_id: callId, content: text, ...(images.length > 0 ? { images } : {}) };
+}
+
+function replyText(parts: SessionSnapshotPart[]): string {
   return parts
     .map((part) => {
-      if (part.type !== "text") throw new Error(`Grok keeps no picture in ${what}.`);
+      if (part.type !== "text") throw new Error("Grok keeps no picture in an assistant message.");
       return part.text;
     })
     .join("");

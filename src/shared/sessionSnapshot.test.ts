@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compareSnapshots, measureSnapshot, snapshotForTarget } from "./sessionSnapshot";
-import { SESSION_SNAPSHOT_FORMAT, type SessionSnapshot, type SessionSnapshotItem } from "./types";
+import { SESSION_SNAPSHOT_FORMAT, type SessionSnapshot, type SessionSnapshotItem, type SessionSnapshotPart } from "./types";
 
 function snapshot(items: SessionSnapshotItem[]): SessionSnapshot {
   return { format: SESSION_SNAPSHOT_FORMAT, source: { kind: "claude-code", sessionId: "s-1" }, items };
@@ -39,6 +39,25 @@ test("a call with plain-text arguments goes to a target that takes only objects 
   assert.deepEqual(args("gemini-cli"), wrapped);
   assert.deepEqual(args("codex-cli"), ["console.log(\"{x}\")", "{\"command\":\"ls\"}", "[1]"], "Codex takes plain text: as it was");
   assert.deepEqual(args("grok-cli"), ["console.log(\"{x}\")", "{\"command\":\"ls\"}", "[1]"]);
+});
+
+test("a target that holds pictures only after the text gets them so, with words where each stood; the text's own words are never taken for them", () => {
+  const picture = (name: string) => ({ type: "image" as const, mimeType: "image/png", dataBase64: name });
+  const parts = (kind: "claude-code" | "gemini-cli" | "codex-cli" | "grok-cli", type: "message" | "tool_result", given: SessionSnapshotPart[]) => {
+    const [item] = snapshotForTarget(snapshot([type === "message" ? { type, role: "user", parts: given } : { type, callId: "c", content: given }]), kind).items;
+    return item.type === "message" ? item.parts : item.type === "tool_result" ? item.content : [];
+  };
+  const text = (value: string) => ({ type: "text" as const, text: value });
+  const between = [text("a"), picture("AAAA"), text("b")];
+  const moved = [text("a\n[picture 1 of 1 was here; the pictures follow this text in order]\nb"), picture("AAAA")];
+  for (const type of ["message", "tool_result"] as const) {
+    assert.deepEqual([parts("claude-code", type, between), parts("codex-cli", type, between), parts("gemini-cli", type, between)], [between, between, moved]);
+  }
+  assert.deepEqual([parts("grok-cli", "message", between), parts("grok-cli", "tool_result", between)], [between, moved]);
+  const last = [text("a"), text("b"), picture("AAAA"), text("")];
+  assert.deepEqual(parts("gemini-cli", "message", last), last, "already last: as it was");
+  const quoted = parts("gemini-cli", "message", [text("The label [Picture 1 of 2 and [Image #1]"), picture("AAAA"), text("b"), picture("BBBB")]);
+  assert.deepEqual(quoted[0], text("The label [Picture 1 of 2 and [Image #1]\n[moved picture 1 of 2 was here; the pictures follow this text in order]\nb\n[moved picture 2 of 2 was here; the pictures follow this text in order]\n"));
 });
 
 test("a snapshot's size counts every text the model reads, its pictures and the longest tool result", () => {

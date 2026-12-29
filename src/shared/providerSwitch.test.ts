@@ -4,7 +4,7 @@ import { memberProviderAt, movedTokensText, PROVIDER_SWITCH_BASE_TOKENS, provide
 import type { ProviderSwitchUnavailableReason, SessionSnapshotMeasure, SessionTransferBlockCode } from "./types";
 
 function measure(patch: Partial<SessionSnapshotMeasure> = {}): SessionSnapshotMeasure {
-  return { textBytes: 100_000, items: 200, images: 0, imageBytes: 0, longestToolResultBytes: 1_000, reasoningBytes: 0, ...patch };
+  return { textBytes: 100_000, items: 200, images: 0, imageBytes: 0, imageTypes: [], longestToolResultBytes: 1_000, reasoningBytes: 0, ...patch };
 }
 
 test("the size bound counts a token for every byte of text, the target's own part, framing and pictures", () => {
@@ -33,6 +33,9 @@ test("pictures, long results and the request cap each keep a model out, before i
   const cap = { ...limits, picturesDroppedAboveBytes: 1_000_000 };
   assert.equal(providerSwitchVerdict(measure({ images: 1, imageBytes: 676_000 }), "grok-cli", cap).reason, "images-too-large", "text and base64 pictures together");
   assert.equal(providerSwitchVerdict(measure({ images: 1, imageBytes: 600_000 }), "grok-cli", cap).available, true);
+  const types = (imageTypes: string[]) => providerSwitchVerdict(measure({ images: 2, imageTypes }), "grok-cli", { ...limits, imageTypes: ["image/png"] });
+  assert.equal(types(["image/png"]).available, true);
+  assert.equal(types(["image/png", "image/gif"]).reason, "images-not-accepted", "a type the target does not keep as it is");
   assert.equal(providerSwitchVerdict(measure({ textBytes: 2_000_000 }), "grok-cli", cap).available, true, "a cap on pictures: without any, no matter");
 });
 

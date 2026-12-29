@@ -386,15 +386,9 @@ async function pictureParts(media: WireMessage[], { pictures: sources, uncarried
   return parts;
 }
 
-/** Pictures that stand in no message of the User's (in a reply of the model's):
- *  only a user message takes one in every CLI, so each says whose it is not. */
 async function strayPictureParts(media: WireMessage[], reader: AgyReader, id: string): Promise<SessionSnapshotPart[]> {
   const parts = await pictureParts(media, reader, id);
-  return parts.flatMap((part, index) => {
-    if (part.type !== "image") return [part];
-    const said = reader.uncarried.part("note", `${id}:stray:${index}`, "A picture Antigravity's record holds here, not sent by the user");
-    return said.length > 0 ? [...said, part] : [];
-  });
+  return parts.flatMap((part, index) => (part.type === "image" ? reader.uncarried.strayPicture(`${id}:stray:${index}`, part) : [part]));
 }
 
 function nonEmpty(bytes: Buffer | undefined): Buffer | undefined {

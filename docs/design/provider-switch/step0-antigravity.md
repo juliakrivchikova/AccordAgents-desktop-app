@@ -130,7 +130,7 @@ AccordAgents запускает `agy` двумя способами. Выбор 
 **Сборка запроса из записи** (проверено сверками выше):
 - USER превращается в `user` с текстом и inlineData. Ввод обёрнут в `<USER_REQUEST>`, `<ADDITIONAL_METADATA>` (местное время; в ACP — ещё путь загруженной картинки) и `<USER_SETTINGS_CHANGE>` при смене модели.
 - SYSTEM (модель) превращается в `model`: текст, затем `functionCall {id, name, args}`.
-- TOOL превращается в `functionResponse {id, name, response{output|error}}`; картинка — в `functionResponse.parts[].inlineData`. Подряд идущие результаты сливаются в одно сообщение. Роль результатов зависит от семейства модели, не от маршрута: у Gemini это `model` (и на ключе, и через вход Google), у Claude — `user`. Ошибка получает префикс «Encountered error in tool execution: ».
+- TOOL превращается в `functionResponse {id, name, response{output|error}}`; картинка — в `functionResponse.parts[].inlineData`. И в сообщении User, и в результате запись держит один текст и отдельно картинки, поэтому модель получает сначала весь текст, потом картинки по порядку, без имён; места картинки между текстами в записи нет (проверено 2026-12-29 на 1.6.5 записанной беседой и `mockGemini.mjs`). Подряд идущие результаты сливаются в одно сообщение. Роль результатов зависит от семейства модели, не от маршрута: у Gemini это `model` (и на ключе, и через вход Google), у Claude — `user`. Ошибка получает префикс «Encountered error in tool execution: ».
 - При продолжении в print-режиме agy добавляет SYSTEM_MESSAGE «All your subagents and background tasks have been stopped due to server restart…».
 
 **Вопросы.** Инструмент `ask_question`.

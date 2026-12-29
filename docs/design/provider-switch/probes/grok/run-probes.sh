@@ -76,5 +76,11 @@ python3 -I "$TOOL" compare "$(dir_of evict "$EVID")" "$(answered mock-evict repl
 python3 -I -c 'import json,sys; t=json.dumps(json.load(open(sys.argv[1]))["requestBody"]["input"]); print("request: input_image count", t.count("input_image"), "| placeholder:", "earlier image was removed" in t)' "$(answered mock-evict reply-1)"
 python3 -I -c 'import json,sys; t=open(sys.argv[1]+"/chat_history.jsonl").read(); print("chat_history: image parts", t.count("\"type\": \"image\"") + t.count("\"type\":\"image\""))' "$(dir_of evict "$EVID")"
 
+echo "== 5. a picture in a tool result: what Grok keeps, and what its model gets on the next turn"
+mock mock-picture replies-picture.json
+drive picture
+python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]+"/chat_history.jsonl")]; t=next(e for e in r if e["type"]=="tool_result"); print("chat_history: content", repr(t["content"]), "| images", [p["url"][:22] for p in t["images"]])' "$(dir_of picture "$(sid_of picture)")"
+python3 -I -c 'import json,sys; o=next(i for i in json.load(open(sys.argv[1]))["requestBody"]["input"] if i.get("type")=="function_call_output"); print("request: output parts", [p["type"] for p in o["output"]])' "$(answered mock-picture reply-2)"
+
 stop
 if [ "${KEEP:-0}" != "1" ]; then rm -rf "$WORK"; echo "work folder removed"; fi

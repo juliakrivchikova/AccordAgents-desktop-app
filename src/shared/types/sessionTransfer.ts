@@ -170,6 +170,8 @@ export interface SessionSnapshotMeasure {
   items: number;
   images: number;
   imageBytes: number;
+  /** The media types of its pictures, each once. */
+  imageTypes: string[];
   /** The longest single tool result, in UTF-8 bytes of its text. */
   longestToolResultBytes: number;
   /** UTF-8 bytes of the reasoning items' own records (kept only for the provider that wrote them). */
@@ -190,6 +192,8 @@ export interface ProviderSwitchTargetLimits {
    *  undefined when not known, and then the model is not offered. */
   autoCompactTokens?: number;
   acceptsImages: boolean;
+  /** The media types the target keeps as they are, when it drops the others (Grok) or writes them anew (Codex). */
+  imageTypes?: readonly string[];
   /** The target leaves a session's pictures out once its request (the
    *  session's text and pictures as sent, its own part reserved) is bigger
    *  than this (Grok: 50 MiB less 1 MiB). */

@@ -115,6 +115,12 @@ export class UncarriedParts {
     return this.part("attachment", id, `${what} was here; it could not move`, words);
   }
 
+  /** A picture the record holds in no message of the User's (in a reply of the model's): every CLI takes one only from the User, so it says whose it is not. */
+  strayPicture(id: string, picture: SessionSnapshotPart): SessionSnapshotPart[] {
+    const said = this.part("note", id, `A picture ${this.cli}'s record holds here, not sent by the user`);
+    return said.length > 0 ? [...said, picture] : [];
+  }
+
   /** The part as text in the place it has, or nothing when such parts are left out. */
   part(kind: SessionInsertKind, id: string, what: string, words?: string): SessionSnapshotPart[] {
     this.tally.add(kind, id, undefined, false);

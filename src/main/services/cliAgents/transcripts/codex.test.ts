@@ -267,7 +267,7 @@ test("export: a kind the app does not know never stops the User's switch: it goe
       { type: "image_generation_call", id: "ig_1", status: "completed", revised_prompt: "a cat", result: "iVBORw0KGgo=" }
     ]),
     line("brand_new_record", { message: "From a line." }),
-    ...responseLines([{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Done." }] }])
+    ...responseLines([{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Done." }, { type: "input_image", image_url: "data:image/png;base64,iVBORw0KGgo=" }] }])
   ]);
   const base = { sessionId: THREAD_ID, cwd: "/work", env: codex.env, cliVersion: "9.9.9" };
   const mark = "[Moved from Codex, not word for word]";
@@ -287,13 +287,14 @@ test("export: a kind the app does not know never stops the User's switch: it goe
     call("call_2"), result("call_2", "two"),
     { type: "message", role: "user", parts: [{ type: "text", text: `${mark} A picture Codex made:\na cat` }, { type: "image", mimeType: "image/png", dataBase64: "iVBORw0KGgo=" }] },
     message(`${what("record brand_new_record")}:\nFrom a line.`),
-    reply
+    reply,
+    { type: "message", role: "user", parts: [{ type: "text", text: `${mark} A picture Codex's record holds here, not sent by the user.` }, { type: "image", mimeType: "image/png", dataBase64: "iVBORw0KGgo=" }] }
   ]);
   assert.deepEqual(dropped.snapshot.items, [
     message("Hi"), call("call_open"), call("call_1"), result("call_1", "one"), result("call_open"), call("call_2"), result("call_2", "two"), reply
   ]);
   for (const result of [asText, dropped]) {
-    assert.deepEqual([result.inserts?.counts, result.inserts?.approximate], [{ note: 5, attachment: 1 }, ["attachment", "note"]]);
+    assert.deepEqual([result.inserts?.counts, result.inserts?.approximate], [{ note: 6, attachment: 1 }, ["attachment", "note"]]);
     const kinds = ["part.input_sound", "item.brand_new_item", "record.brand_new_record"];
     assert.deepEqual(result.unknownKinds, kinds.map((kind) => ({ kind, cliVersion: "0.177.4" })));
   }
