@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskRecord } from "../../../../shared/tasks";
 import { MarkdownText } from "../../content/markdown-text";
-import { IconButton } from "../../primitives";
+import { CopyButton, IconButton } from "../../primitives";
 import { TaskSectionHead } from "../task-sections";
 import { textChangedMeanwhile, type TaskRecordState } from "../use-tasks";
 
@@ -108,9 +108,12 @@ export const BoardTaskTitle = ({ task, rewrite }: BoardTaskTextProps): JSX.Eleme
   const { editing, opener, open, close } = useTextEditing();
   if (editing) return <TextForm task={task} rewrite={rewrite} field="title" label="Title" onDone={close} />;
   return (
-    <h2 className="tasks-board-task-title">
-      <button ref={opener} type="button" aria-description="Click to edit" onClick={open} data-testid="task-title">{task.title}</button>
-    </h2>
+    <div className="tasks-board-task-title-row">
+      <h2 className="tasks-board-task-title">
+        <button ref={opener} type="button" aria-description="Click to edit" onClick={open} data-testid="task-title">{task.title}</button>
+      </h2>
+      <CopyButton text={task.title} label="Copy title" size="xs" />
+    </div>
   );
 };
 

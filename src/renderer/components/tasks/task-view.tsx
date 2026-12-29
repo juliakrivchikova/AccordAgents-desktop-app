@@ -9,7 +9,7 @@ import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskFi
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 import { MarkdownText } from "../content/markdown-text";
-import { AppSelect, IconButton } from "../primitives";
+import { AppSelect, CopyButton, IconButton } from "../primitives";
 import { TaskChecklist } from "./task-checklist";
 import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
 import { TaskComments, TaskSubscribers } from "./task-comments";
@@ -75,6 +75,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         : (
           <div className="task-title-row">
             <h2 className="task-title">{task.title}</h2>
+            <CopyButton text={task.title} label="Copy title" size="xs" />
             <IconButton icon={PencilSimpleIcon} size="xs" label="Edit title and description" tooltip="Edit title and description" onClick={() => setEditing(true)} />
           </div>
         )}
