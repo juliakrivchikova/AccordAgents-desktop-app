@@ -116,9 +116,12 @@ test("a view kept by an older app, or damaged, reads as a view", () => {
     [null, DEFAULT_VIEW],
     ["junk", DEFAULT_VIEW],
     [{ compact: true, show: { type: false } }, { ...DEFAULT_VIEW, compact: true, show: { ...DEFAULT_VIEW.show, type: false } }],
-    [{ order: "toString", compact: "yes", showEmpty: null, show: { chat: true, plan: "no", gone: true }, hiddenFields: ["size", 3] },
-      { ...DEFAULT_VIEW, show: { ...DEFAULT_VIEW.show, chat: true }, hiddenFields: ["size"] }],
+    [{ order: "toString", compact: "yes", showEmpty: null, show: { chat: false, plan: "no", gone: true }, hiddenFields: ["size", 3] },
+      { ...DEFAULT_VIEW, show: { ...DEFAULT_VIEW.show, chat: false }, hiddenFields: ["size"] }],
     [{ order: "updated", showEmpty: false, show: [], hiddenFields: "size" }, { ...DEFAULT_VIEW, order: "updated", showEmpty: false }]
   ];
   for (const [stored, expected] of cases) assert.deepEqual(keptView(stored), expected, JSON.stringify(stored));
+  // Kept before a chat's name was on the cards at first: its "chat: false" was nobody's choice.
+  assert.deepEqual(keptView({ compact: true, show: { type: false, chat: false } }, true),
+    { ...DEFAULT_VIEW, compact: true, show: { ...DEFAULT_VIEW.show, type: false, chat: true } });
 });
