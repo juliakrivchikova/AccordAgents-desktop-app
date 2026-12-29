@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { formatChatFullMoment } from "./chat-format";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { ChatMessageItem } from "./chat-message-item";
 import { DREW, chatMessage } from "./chat-sessions-fixtures.test";
@@ -53,6 +54,21 @@ test("a row's toolbar tooltips mount when the pointer comes to the row, and wait
     await new Promise((resolve) => setTimeout(resolve, 700));
   });
   assert.match(tooltipText() ?? "", /Copy message/, "after the delay");
+  await row.done();
+});
+
+test("resting on a message's clock shows its full date and time", async () => {
+  const row = await renderRow();
+  const clock = (): HTMLElement => row.article.querySelector<HTMLElement>("time")!;
+  const at = clock().getAttribute("datetime")!;
+  await act(async () => pointer(row.article, "pointerover"));
+  await nextTask();
+  await act(async () => pointer(clock(), "pointermove"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(tooltipText(), formatChatFullMoment(at));
+  assert.match(tooltipText()!, new RegExp(String(new Date(at).getFullYear())), "the year too");
   await row.done();
 });
 

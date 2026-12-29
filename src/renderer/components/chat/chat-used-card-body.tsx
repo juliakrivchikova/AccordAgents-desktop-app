@@ -2,7 +2,7 @@ import { CheckIcon } from "@phosphor-icons/react";
 
 import type { UsedCardOption, UsedCardView } from "../../../shared/usedCards";
 import { MarkdownText } from "../content/markdown-text";
-import { formatChatTime } from "./chat-format";
+import { ChatTime } from "./chat-time";
 import { useSessionsViewText } from "./chat-sessions-links";
 
 /**
@@ -47,7 +47,7 @@ export function ChatUsedCardBody(props: {
       {view.words?.map((word) => <UsedWords key={word.label} label={word.label} text={word.text} />)}
       <p className="chat-used-card-ended">
         {appText([view.ended ?? props.ended, by].filter(Boolean).join(" "))}
-        {view.at ? ` · ${formatChatTime(view.at)}` : ""}
+        {view.at && <> · <ChatTime at={view.at} /></>}
       </p>
       {reason && <p className="chat-used-card-muted">{appText(reason)}</p>}
     </div>

@@ -9,7 +9,6 @@ import type { ChatMessage } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatCardRow } from "./chat-card-row";
 import { useSessionsViewNames } from "./chat-sessions-links";
-import { formatChatTime } from "./chat-format";
 import { ChatWaitingMessageActions, type ChatWaitingLine } from "./chat-waiting-message";
 
 interface ChatScriptPostLineProps {
@@ -40,7 +39,7 @@ export const ChatScriptPostLine = (props: ChatScriptPostLineProps): JSX.Element 
   return (
     <section data-message-id={message.id} className={`chat-used-approval chat-script-post${open ? " is-open" : ""}`}
       aria-label={`${name}: ${preview}`} tabIndex={-1} data-testid="chat-script-post">
-      <ChatCardRow icon={CalendarDotsIcon} preview={preview} outcome={`${name} · ${formatChatTime(message.createdAt)}`}
+      <ChatCardRow icon={CalendarDotsIcon} preview={preview} outcome={`${name} ·`} at={message.createdAt}
         open={open} onToggle={() => setOpen((current) => !current)} />
       <Fold open={open} motion="fade" className="chat-used-card-body"><MarkdownText content={text} /></Fold>
       {onTakeBack && props.waiting?.map((line) => <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={onTakeBack} onSendNow={props.onSendNow} />)}

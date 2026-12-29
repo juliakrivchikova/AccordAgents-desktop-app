@@ -22,6 +22,12 @@ export function formatChatMoment(value: string): string {
   return today ? formatChatTime(value) : `${date.toLocaleDateString([], { day: "numeric", month: "short" })}, ${formatChatTime(value)}`;
 }
 
+/** The whole date and the time, for the tooltip of a time shown as a clock only. */
+export function formatChatFullMoment(value: string): string {
+  const day = new Date(value).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
+  return `${day}, ${formatChatTime(value)}`;
+}
+
 export function defaultImageFilename(mimeType: string): string {
   if (mimeType === "image/jpeg") {
     return "image.jpg";

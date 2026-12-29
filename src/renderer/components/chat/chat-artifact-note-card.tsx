@@ -7,7 +7,8 @@ import type { ArtifactNoteProgress } from "../../../shared/artifactNoteProgress"
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ChatMessageReactionList } from "./chat-message-reactions";
-import { ChatMessageWhen } from "./chat-streaming";
+import { formatChatTime } from "./chat-format";
+import { ChatFullMoment } from "./chat-time";
 import { useSessionsViewLabel } from "./chat-sessions-links";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -110,14 +111,18 @@ export function ChatArtifactNoteCard(props: {
               <span className="chat-artifact-note-meta">
                 {name}
                 {" · "}
-                <ChatMessageWhen createdAt={message.createdAt} />
+                {/* Its full date is in the card's own tooltip: one inside the other would flicker. */}
+                <time className="message-when" dateTime={message.createdAt}>{formatChatTime(message.createdAt)}</time>
               </span>
               {card.note && <span className="chat-artifact-note-body">{card.note}</span>}
             </span>
             {progress && <ArtifactNoteMarks progress={progress} />}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="top" align="start">{hint.map((line) => <div key={line}>{line}</div>)}</TooltipContent>
+        <TooltipContent side="top" align="start">
+          {hint.map((line) => <div key={line}>{line}</div>)}
+          <div><ChatFullMoment at={message.createdAt} /></div>
+        </TooltipContent>
       </Tooltip>
       <ChatMessageReactionList reactions={reactions} onToggleReaction={(emoji) => props.onToggleReaction(message.id, emoji)} />
     </article>

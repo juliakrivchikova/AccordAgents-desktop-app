@@ -13,7 +13,7 @@ import { chatParticipantDisplayName, chatParticipantReference } from "../convers
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { ChatMemberMark } from "./chat-member-mark";
-import { formatChatTime } from "./chat-format";
+import { ChatTime } from "./chat-time";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 
 function connectorSignInTitle(handle: string, request: ChatConnectorSignInRequest): string {
@@ -130,7 +130,7 @@ export function ChatConnectorSignInCard(props: {
         <div className="chat-app-tool-approval-meta">
           {requesterName && <strong>{requesterName}</strong>}
           <span className="message-provider">Needs a connector</span>
-          <span className="message-when">{formatChatTime(approval.createdAt)}</span>
+          <ChatTime className="message-when" at={approval.createdAt} />
         </div>
         <div className="chat-app-tool-approval-panel is-review-change">
           <div className="chat-app-tool-review-header">

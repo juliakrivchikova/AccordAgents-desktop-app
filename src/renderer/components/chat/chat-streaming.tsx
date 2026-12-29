@@ -1,7 +1,7 @@
 import { memo, useContext, useMemo } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
-import { formatChatTime } from "./chat-format";
+import { ChatTime, ChatTimeHint } from "./chat-time";
 import { formatWorkedDuration } from "../../../shared/timeWords";
 import { useStreamingElapsedSeconds } from "./chat-worked-row";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
@@ -243,19 +243,19 @@ function splitStreamingMarkdown(content: string): { completed: string; tail: str
 }
 
 /** The message header's time: a running reply shows how long it has been running, ticking every
- * second in the same "1m 5s" form as "Worked for" so it never reads as a clock time, with the sent
- * time as the tooltip; any other message shows when it was sent. */
+ * second in the same "1m 5s" form as "Worked for" so it never reads as a clock time; any other
+ * message shows when it was sent. The tooltip of both is the full date and time it was sent. */
 export const ChatMessageWhen = memo(function ChatMessageWhen(props: {
   createdAt: string;
   runningSince?: string;
 }): JSX.Element {
   if (props.runningSince) {
-    return <ChatMessageElapsed startedAt={props.runningSince} sentAt={formatChatTime(props.createdAt)} />;
+    return <ChatMessageElapsed startedAt={props.runningSince} sentAt={props.createdAt} />;
   }
-  return <span className="message-when">{formatChatTime(props.createdAt)}</span>;
+  return <ChatTime className="message-when" at={props.createdAt} />;
 });
 
 function ChatMessageElapsed(props: { startedAt: string; sentAt: string }): JSX.Element {
   const elapsedSeconds = useStreamingElapsedSeconds(props.startedAt);
-  return <span className="message-when is-elapsed" title={props.sentAt}>{formatWorkedDuration(elapsedSeconds * 1000)}</span>;
+  return <ChatTimeHint at={props.sentAt}><span className="message-when is-elapsed">{formatWorkedDuration(elapsedSeconds * 1000)}</span></ChatTimeHint>;
 }
