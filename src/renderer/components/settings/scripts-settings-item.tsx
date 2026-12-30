@@ -4,8 +4,8 @@ import { ClockCounterClockwiseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
-import { scriptHealthLabel, type ScheduledScriptSummary, type ScriptRunRow } from "../../../shared/scripts";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { scriptHealthLabel, type ScheduledScriptSummary, type ScriptRunRow, type ScriptRunStatus } from "../../../shared/scripts";
 import { errorText } from "../../app/conversation-helpers";
 import { scriptHostText } from "../chat/chat-script-approval-details";
 
@@ -15,8 +15,12 @@ function when(value: string | undefined): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
+const RUN_STATUSES = {
+  ok: "OK", failed: "Failed", timeout: "Timeout", skipped: "Skipped", blocked: "Blocked", missed: "Missed", interrupted: "Interrupted", stopped: "Stopped"
+} as const satisfies Record<ScriptRunStatus, string>;
+
 function runLabel(row: ScriptRunRow): string {
-  const status = row.status === "ok" ? tc("scriptStatus", "OK") : tMessage(row.status.charAt(0).toUpperCase() + row.status.slice(1));
+  const status = tc("scriptStatus", RUN_STATUSES[row.status]);
   const count = row.count > 1 ? ` ×${row.count}` : "";
   const sent = row.messagesSent > 0 ? ` · ${t("{count} sent", { count: row.messagesSent })}` : "";
   const range = row.count > 1 ? `${when(row.firstAt)} – ${when(row.lastAt)}` : when(row.lastAt);

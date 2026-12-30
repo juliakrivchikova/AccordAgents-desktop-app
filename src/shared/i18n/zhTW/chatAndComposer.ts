@@ -633,7 +633,7 @@ export const zhTWChatAndComposer = {
   "{count} earlier activities omitted.": "已省略 {count} 則較早的活動。",
   "Stopped by user.": "已由使用者停止。",
   "It was interrupted: the chat was archived.": "已中斷：對話已封存。",
-  "{name} stopped by user.": "{name} 已由使用者停止。",
-  "{name} was interrupted: the chat was archived.": "{name} 已中斷：對話已封存。",
+  "“{name}” stopped by user.": "「{name}」已由使用者停止。",
+  "“{name}” was interrupted: the chat was archived.": "「{name}」已中斷：對話已封存。",
   "Default effort": "預設推理強度"
 };

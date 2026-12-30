@@ -76,7 +76,7 @@ export const zhTWShellAndCommon = {
   "Ask": "每次詢問",
   "Ask every time": "每次詢問",
 
-  // Electron native menu & dialogs
+  // Electron's standard menu (applicationMenu.ts) & dialogs
   "File": "檔案",
   "View": "檢視",
   "Window": "視窗",
@@ -98,6 +98,15 @@ export const zhTWShellAndCommon = {
   "Minimize": "最小化",
   "Zoom": "縮放",
   "Bring All to Front": "將所有視窗移至最前",
+  "Exit": "結束",
+  "Substitutions": "替代項目",
+  "Show Substitutions": "顯示替代項目",
+  "Smart Quotes": "智慧型引號",
+  "Smart Dashes": "智慧型破折號",
+  "Text Replacement": "文字替代",
+  "Speech": "語音",
+  "Start Speaking": "開始朗讀",
+  "Stop Speaking": "停止朗讀",
   "Open Link in New Tab": "在新分頁中開啟連結",
   "Open Link in Default Browser": "在預設瀏覽器中開啟連結",
   "Copy Link": "複製連結",

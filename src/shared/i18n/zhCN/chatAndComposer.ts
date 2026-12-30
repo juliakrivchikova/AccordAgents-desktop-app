@@ -633,7 +633,7 @@ export const zhCNChatAndComposer = {
   "{count} earlier activities omitted.": "已省略 {count} 条较早的活动。",
   "Stopped by user.": "已由用户停止。",
   "It was interrupted: the chat was archived.": "已中断：对话已归档。",
-  "{name} stopped by user.": "{name} 已由用户停止。",
-  "{name} was interrupted: the chat was archived.": "{name} 已中断：对话已归档。",
+  "“{name}” stopped by user.": "“{name}”已由用户停止。",
+  "“{name}” was interrupted: the chat was archived.": "“{name}”已中断：对话已归档。",
   "Default effort": "默认推理强度"
 };

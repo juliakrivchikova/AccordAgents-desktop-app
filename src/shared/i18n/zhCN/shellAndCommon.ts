@@ -76,7 +76,7 @@ export const zhCNShellAndCommon = {
   "Ask": "每次询问",
   "Ask every time": "每次询问",
 
-  // Electron native menu & dialogs
+  // Electron's standard menu (applicationMenu.ts) & dialogs
   "File": "文件",
   "View": "视图",
   "Window": "窗口",
@@ -98,6 +98,15 @@ export const zhCNShellAndCommon = {
   "Minimize": "最小化",
   "Zoom": "缩放",
   "Bring All to Front": "前置全部窗口",
+  "Exit": "退出",
+  "Substitutions": "替换",
+  "Show Substitutions": "显示替换",
+  "Smart Quotes": "智能引号",
+  "Smart Dashes": "智能破折号",
+  "Text Replacement": "文本替换",
+  "Speech": "语音",
+  "Start Speaking": "开始朗读",
+  "Stop Speaking": "停止朗读",
   "Open Link in New Tab": "在新标签页中打开链接",
   "Open Link in Default Browser": "在默认浏览器中打开链接",
   "Copy Link": "复制链接",

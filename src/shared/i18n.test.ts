@@ -84,7 +84,8 @@ test("among a turn's rows and a stopped reply only the app's own words are trans
       assert.equal(ownStepText({ kind: "shell", text: "Starting Codex" }), undefined);
       const stopped = (text: string, who: string): string => sessionsViewReplyText(text, who, names, tMessage);
       assert.equal(stopped("Stopped by user.\n\n@main stopped by user.", "main"), `Stopped by user.\n\n${t("Stopped by user.")}`, "its own words before the stop stay");
-      assert.ok(stopped("@drew stopped by user.", "drew").startsWith("“Settings” "), "a member's title stays as she gave it");
+      assert.match(stopped("@drew stopped by user.", "drew"), /^[“「]Settings[”」]\P{ASCII}+$/u, "a member's title stays as she gave it");
+      assert.equal(tMessage("npm ERR!\nstep 3 stopped by user."), "npm ERR!\nstep 3 stopped by user.", "a CLI's own line is no stop of a member");
     }
   } finally {
     setActiveLocale("en");

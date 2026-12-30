@@ -71,6 +71,8 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
     return { action: "deny" };
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
+  // "Tasks" in the Window menu, not the page's own title (the app's name, as on the main window).
+  window.on("page-title-updated", (event) => event.preventDefault());
   window.on("closed", () => {
     if (desktopApp.boardWindow === window) desktopApp.boardWindow = undefined;
   });
