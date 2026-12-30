@@ -144,6 +144,14 @@ In `src/main/services`, most of them a facade and a folder of parts:
   changing a provider. See "Known unapproved divergences (defects)" in
   `docs/parity-requirements.md` for the limits on Antigravity approval prompts
   with a Gemini API key and on Grok shell deny rules.
+- `speechToText.ts` and `speechToText/`: dictation on this Mac (Apple silicon
+  only), with one of two models the User picks in Settings → General: Whisper
+  (`whisperServer.ts`, a warm server) or TinyASR (`tinyAsrEngine.ts`, one run of
+  `native/tinyasr-engine` per recording). `models.ts` says what each model
+  needs; TinyASR gets only the recognizers for the Mac's own languages
+  (`tinyAsrPacks.ts`, pinned revision and checksums) and takes speech for one of
+  them. `modelStore.ts` downloads and checks the files. A newly picked model is
+  downloaded while the current one keeps working.
 - `settings.ts`: JSON settings under Electron `userData`. Saved CLI provider
   keys use the OS secret store when available and local base64 obfuscation
   otherwise; public settings expose only `hasApiKey` for the key. It owns

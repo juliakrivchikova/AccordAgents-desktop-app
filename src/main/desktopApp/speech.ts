@@ -1,23 +1,31 @@
 import path from "node:path";
-import { SpeechToTextService, resolveSpeechEngine } from "../services/speechToText";
+import type { SpeechModelId } from "../../shared/speechToText";
+import { SpeechToTextService, resolveSpeechProgram } from "../services/speechToText";
+import { tinyAsrModel, whisperModel } from "../services/speechToText/models";
 import { app, net, session } from "electron";
 import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
 
 export function createSpeechToText(desktopApp: DesktopApp): void {
+  const program = (model: SpeechModelId, override?: string) => () => resolveSpeechProgram({
+    model,
+    platform: process.platform,
+    arch: process.arch,
+    packaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    override
+  });
+  const log = (event: string, payload: Record<string, unknown>): void => { void desktopApp.debugLogService.write(event, payload); };
   desktopApp.speechToTextService = new SpeechToTextService({
     dir: path.join(app.getPath("userData"), "speech-to-text"),
-    engine: () => resolveSpeechEngine({
-      platform: process.platform,
-      arch: process.arch,
-      packaged: app.isPackaged,
-      resourcesPath: process.resourcesPath,
-      appPath: app.getAppPath(),
-      override: process.env.ACCORDAGENTS_WHISPER_SERVER
-    }),
+    models: {
+      whisper: whisperModel(program("whisper", process.env.ACCORDAGENTS_WHISPER_SERVER), log),
+      tinyasr: tinyAsrModel(program("tinyasr"), app.getPreferredSystemLanguages())
+    },
     // Chromium's network stack: the system proxy and certificates apply.
     fetch: (url, init) => net.fetch(url, init),
-    log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
+    log
   });
 
   desktopApp.speechToTextService.onState((state) => {

@@ -158,8 +158,8 @@ test("a piece is sent when it has any sound the desktop would not call silence",
 });
 
 test("only a language name from the engine is passed back to it", () => {
-  for (const name of ["russian", "english", "haitian creole"]) assert.equal(isSpeechLanguage(name), true, name);
-  for (const value of ["", "a", "ru\r\nX", "x".repeat(30), "en-US", 42, undefined]) {
+  for (const name of ["whisper:russian", "whisper:haitian creole", "tinyasr:ru", "tinyasr:zh-Hans", "tinyasr:sr_latn", "tinyasr:no-Bokmål"]) assert.equal(isSpeechLanguage(name), true, name);
+  for (const value of ["", "russian", "whisper:-l", "whisper:ru\r\nX", `whisper:${"x".repeat(30)}`, 42, undefined]) {
     assert.equal(isSpeechLanguage(value), false, String(value));
   }
 });
