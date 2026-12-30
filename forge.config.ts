@@ -143,6 +143,7 @@ const config = {
       machinePayloadPath,
       hubPayloadPath,
       path.resolve(__dirname, "THIRD-PARTY-THEMES.md"),
+      path.resolve(__dirname, "THIRD-PARTY-CODEX.md"),
       // A checkout without cmake builds no engine (and the release check
       // refuses such an app); packaging it anyway must not fail here.
       ...(process.platform === "darwin" && existsSync(whisperPayloadPath) ? [whisperPayloadPath] : []),

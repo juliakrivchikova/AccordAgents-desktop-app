@@ -16,7 +16,6 @@ export const FILE_PREVIEW_MARKDOWN_RENDER_LIMIT = 256 * 1024;
 export const FILE_PREVIEW_UNSAVED_COPY_LIMIT = 8 * 1024 * 1024;
 /** The app's own scheme for images and HTML pages shown in the panel. */
 export const FILE_PREVIEW_PROTOCOL = "accord-file";
-export const CODEX_CHART_ROOT = "https://persistent.oaistatic.com/plugins/visualize/charts/1.13.7/";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp", "ico", "avif"]);
 const MARKDOWN_EXTENSIONS = new Set(["md", "markdown", "mdx"]);

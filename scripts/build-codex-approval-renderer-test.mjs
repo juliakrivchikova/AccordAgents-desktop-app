@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { build } from "esbuild";
 
+import { rawText } from "./raw-text-plugin.mjs";
+
 // Bundled as ESM like the other renderer tests: the icon package ships its
 // CommonJS build as a .js file inside a "type": "module" package, which a
 // CommonJS test cannot require.
@@ -23,6 +25,7 @@ await build({
   format: "esm",
   target: "node20",
   jsx: "automatic",
+  plugins: [rawText],
   loader: {
     ".png": "dataurl",
     ".jpg": "dataurl",

@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { build } from "esbuild";
 
+import { rawText } from "./raw-text-plugin.mjs";
+
 const root = process.cwd();
 const outdir = path.join(root, "dist", "renderer-tests");
 const entries = [
@@ -29,6 +31,7 @@ await build({
   target: "node20",
   jsx: "automatic",
   tsconfig: path.join(root, "tsconfig.renderer.json"),
+  plugins: [rawText],
   loader: {
     ".css": "empty",
     ".jpeg": "dataurl",

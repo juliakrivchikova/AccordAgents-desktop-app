@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowsInIcon, ArrowsOutIcon } from "@phosphor-icons/react";
 import { LoadingBar } from "@/components/ui/loading-bar";
-import { Button } from "@/components/ui/button";
-import { CODEX_CHART_ROOT } from "../../../shared/filePreview";
 import { IconButton } from "../primitives";
 import { visualizationDocument, visualizationTheme } from "./visualization-document";
 
@@ -27,45 +25,21 @@ const useVisualization = (path: string) => {
   return html;
 };
 
-let chartImports: Record<string, string> | undefined;
-
 export const InlineVisualization = ({ path, messageId }: VisualizationProps): JSX.Element => {
-  const stateKey = JSON.stringify([messageId, path]);
   const html = useVisualization(path);
-  const [library, setLibrary] = useState<Record<string, string> | "idle" | "loading" | "failed">(() => chartImports ?? "idle");
   const name = path.split(/[\\/]/).pop();
   if (html === undefined) return <div className="relative"><LoadingBar label="Loading visualization" /></div>;
   if (!html) return <p className="text-ui-13 text-ui-text-3">Visualization unavailable on this computer ({name})</p>;
-  const chart = html.includes(CODEX_CHART_ROOT);
-  if (chart && typeof library === "string") {
-    const load = async () => {
-      setLibrary("loading");
-      try {
-        chartImports = await window.consensus.loadCodexChartModules();
-        setLibrary(chartImports);
-      } catch {
-        setLibrary("failed");
-      }
-    };
-    return (
-      <div className="relative flex flex-wrap items-center gap-2 rounded-ui-8 border border-ui-border p-3 text-ui-13">
-        {library === "loading" && <LoadingBar label="Loading chart library" />}
-        <span>{library === "failed" ? "Could not load the chart library." : "This chart needs the Codex chart library from OpenAI."}</span>
-        <Button size="sm" variant="outline" disabled={library === "loading"} onClick={load}>Load chart</Button>
-      </div>
-    );
-  }
-  return <VisualizationFrame html={html} imports={chart && typeof library !== "string" ? library : undefined} stateKey={stateKey} />;
+  return <VisualizationFrame html={html} stateKey={JSON.stringify([messageId, path])} />;
 };
 
 interface FrameProps {
   html: string;
-  imports?: Record<string, string>;
   stateKey: string;
 }
 
-const VisualizationFrame = ({ html, imports, stateKey }: FrameProps): JSX.Element => {
-  const [source] = useState(() => visualizationDocument(html, selections.get(stateKey) ?? null, imports));
+const VisualizationFrame = ({ html, stateKey }: FrameProps): JSX.Element => {
+  const [source] = useState(() => visualizationDocument(html, selections.get(stateKey) ?? null));
   const frame = useRef<HTMLIFrameElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(240);

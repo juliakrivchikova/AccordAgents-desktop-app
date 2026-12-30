@@ -16,7 +16,7 @@ import { textOf, hasClass, STATUSES, sessionsOf, itemProps, renderRow, renderSes
 test("a Codex import renders the reply's visualization in isolation, leaving user text and later turns literal", async (t) => {
   const previous = window.consensus;
   t.after(() => { window.consensus = previous; });
-  window.consensus = { ...previous, readVisualization: async () => "<button>Compare</button>" };
+  window.consensus = { ...previous, readVisualization: async () => "<button>Compare $& $'</button>" };
   const origin = { kind: "codex-cli" as const, sessionId: "thread", folder: "/work", title: "Chart", importedAt: at(5) };
   const participants = [{ ...MAIN, kind: origin.kind, importOrigin: origin }];
   const content = '\ue200visualize\ue202{"path":"/chart.html"}\ue201';
@@ -28,7 +28,7 @@ test("a Codex import renders the reply's visualization in isolation, leaving use
   await act(async () => { view.update(row(reply)); });
   const frame = view.root.findByType("iframe");
   assert.equal(frame.props.sandbox, "allow-scripts");
-  assert.match(frame.props.srcDoc, /<button>Compare<\/button>/);
+  assert.ok(frame.props.srcDoc.includes("<button>Compare $& $'</button>"));
   assert.doesNotMatch(frame.props.srcDoc, /\/chart\.html/);
   act(() => view.update(row({ ...reply, createdAt: at(6) })));
   assert.ok(textOf(view.root).includes(content));

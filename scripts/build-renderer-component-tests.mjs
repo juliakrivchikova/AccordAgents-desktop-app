@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { build } from "esbuild";
 
+import { rawText } from "./raw-text-plugin.mjs";
+
 const sourceRoot = path.join(process.cwd(), "src");
 const outdir = path.join(process.cwd(), "dist", "renderer-tests");
 await mkdir(outdir, { recursive: true });
@@ -174,6 +176,7 @@ await build({
   format: "esm",
   target: "node20",
   jsx: "automatic",
+  plugins: [rawText],
   loader: {
     ".png": "dataurl",
     ".jpg": "dataurl",
