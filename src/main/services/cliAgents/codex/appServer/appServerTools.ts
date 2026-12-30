@@ -89,6 +89,15 @@ export class AppServerTools {
     return this.threads.get(threadId)?.statuses ?? new Map();
   }
 
+  /** A server taken out of Codex's settings: no longer one of its threads'. */
+  forget(name: string): void {
+    for (const state of this.threads.values()) {
+      if (!state.statuses.delete(name)) continue;
+      state.plugins.delete(name);
+      state.revision += 1;
+    }
+  }
+
   /** The turn's result with what its thread can use, when Codex said it (a
    *  member's thread always has at least the app's own server). */
   async withSurface(result: ParticipantRunResult): Promise<ParticipantRunResult> {

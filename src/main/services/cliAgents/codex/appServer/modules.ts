@@ -27,6 +27,6 @@ export function createAppServerModules(deps: AppServerLaunch): AppServerModules 
   modules.approvals = new AppServerApprovals(modules);
   modules.guardian = new AppServerGuardian(modules, deps);
   modules.tools = new AppServerTools(modules);
-  modules.mcpSignIn = new AppServerMcpSignIn(modules);
+  modules.mcpSignIn = new AppServerMcpSignIn(modules, deps);
   return modules;
 }

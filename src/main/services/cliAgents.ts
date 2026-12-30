@@ -14,7 +14,7 @@ import type { ClaudePermissionMode } from "./cliAgents/claude/permissionModes";
 import {
   CLAUDE_MODEL_PROBE_DIR, type ClaudeModelProbeExpectSpawn, type ClaudeModelProbePtySpawn
 } from "./cliAgents/models/claudeModelProbe";
-import type { CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions, CodexMcpSignIn } from "./cliAgents/types";
+import type { CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions, CodexMcpSignIn, MemberMcpServers } from "./cliAgents/types";
 import { createCliModules, type CliModules } from "./cliAgents/modules";
 import { antigravityRecordsSince } from "./cliAgents/gemini/antigravityAcp";
 
@@ -287,6 +287,12 @@ export class CliAgentRunner {
     signal?: AbortSignal
   ): Promise<Record<string, unknown> | undefined> {
     return this.modules.warmAgents.memberClaudeControl(conversationId, participantId, request, timeoutMs, signal);
+  }
+
+  /** The MCP servers of the member's live Claude Code process, for adding one
+   *  by its address; undefined with none live on this device. */
+  memberClaudeMcp(conversationId: string, participantId: string): MemberMcpServers | undefined {
+    return this.modules.warmAgents.memberClaudeMcp(conversationId, participantId);
   }
 
   /** The member's live Codex app-server, for signing its thread in to one of
