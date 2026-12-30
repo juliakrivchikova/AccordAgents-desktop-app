@@ -1,22 +1,37 @@
 import { useEffect, useMemo, useRef } from "react";
-import { accordClosedLines, accordInputsOfMessages, accordOfLaunch, dockedAccordOfMessages, type DockedAccord } from "../../../shared/accordProgress";
+import { accordLaunchGoesOn } from "../../../shared/accordLaunchGoesOn";
+import { accordClosedLines, accordInputsOfMessages, accordOfLaunch, accordsFrom, dockedAccordOf, listedAccordsOf, type DockedAccord } from "../../../shared/accordProgress";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { setAccordDockClosing } from "./accord-dock-store";
 import type { AccordLinesValue } from "./chat-accord-closed-line";
 
 export type { DockedAccord };
 
+const NOBODY: ReadonlyMap<string, string> = new Map();
+
 /** The chat's newest Accord with a document, for the card pinned above the
  *  composer (accordProgress.ts), also when its launch is not loaded; none
  *  once it was closed into the chat, on any device (the User, 2026-11-16).
- *  With it, what the lines closed Accords left in the chat open. */
+ *  With it, what the lines closed Accords left in the chat open, and the
+ *  Accords the sessions view lists with the members, closed ones among them.
+ *  `waitingForUser`: the members her cards hold up there. */
 export function useDockedAccord(
   messages: ChatMessage[],
   artifactNotesKey: string,
   participants: ChatParticipant[],
-  closedLaunchIds: readonly string[] = []
-): { docked: DockedAccord | undefined; latest: DockedAccord | undefined; accordLines: AccordLinesValue } {
-  const newest = useMemo(() => dockedAccordOfMessages(messages), [artifactNotesKey, messages]);
+  closedLaunchIds: readonly string[] = [],
+  waitingForUser: ReadonlyMap<string, string> = NOBODY
+): { docked: DockedAccord | undefined; listed: DockedAccord[]; accordLines: AccordLinesValue } {
+  const accords = useMemo(() => {
+    const { launches, notes } = accordInputsOfMessages(messages);
+    return accordsFrom(launches, notes);
+  }, [messages]);
+  const newest = dockedAccordOf(accords);
+  const listed = useMemo(
+    () => listedAccordsOf(accords, (launchId) => accordLaunchGoesOn(launchId, messages, participants, waitingForUser)),
+    [accords, messages, participants, waitingForUser]
+  );
+  const launchesKey = accords.map(({ launchId }) => launchId).join("\n");
   // Folded into the chat: the chat's record of the lines her server took,
   // over the whole chat, and the lines among the loaded messages.
   const lines = accordClosedLines(messages);
@@ -37,7 +52,7 @@ export function useDockedAccord(
     member.id, member.handle, member.kind, member.avatarId ?? "", member.model ?? "", member.reasoningEffort ?? "",
     member.hostId ?? "", member.hostVendor ?? "", member.homeMachineId ?? "", member.cloudRun ? "cloud" : ""
   ].join(":")).join("\n");
-  // Worked out again only when the notes, the lines or the members change,
+  // Worked out again only when the Accords, the notes, the lines or the members change,
   // not on every update of a running turn; the chat's Accords are read once
   // for all its lines.
   const accordLines = useMemo<AccordLinesValue>(() => {
@@ -53,8 +68,7 @@ export function useDockedAccord(
         return known.get(launchId);
       }
     };
-  }, [artifactNotesKey, linesKey, participantsKey]);
+  }, [launchesKey, artifactNotesKey, linesKey, participantsKey]);
   const closed = newest ? lines.has(newest.launchId) || closedLaunchIds.includes(newest.launchId) : false;
-  // The latest, also once closed: the sessions view lists it with the members.
-  return { docked: newest && !closed ? newest : undefined, latest: newest, accordLines };
+  return { docked: newest && !closed ? newest : undefined, listed, accordLines };
 }

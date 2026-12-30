@@ -143,6 +143,7 @@ const readEventFields = shape<TimelineEvent>({
   accordLaunchByMainSession: yes,
   workedMs: count,
   turnContinues: yes,
+  goesOnCompacted: yes,
   placedAt: moment,
   requestAnswer: asSent(),
   interimPosts: list(shape<MobileInterimPost>({ id: name, content: words, createdAt: or(moment, "") }, { attachmentIds: list(name) })),
