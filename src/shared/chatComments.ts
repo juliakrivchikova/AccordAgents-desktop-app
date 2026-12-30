@@ -1,7 +1,8 @@
+import { PASSAGE_AROUND } from "./documentText";
 import { fileBasename } from "./filePreview";
 import { mainSessionMemberOf } from "./mainSession";
 import { messageDelivery } from "./messageDelivery";
-import type { ChatComment, ChatMessage, CommentedLine, CommentPlace, SentComment } from "./types";
+import type { ArtifactCommentPlace, ChatComment, ChatMessage, CommentedLine, CommentPlace, FileCommentPlace, SentComment } from "./types";
 
 /** What a comment keeps of the lines it is about: the member has the file. */
 export const COMMENT_LINES_MAX = 80;
@@ -29,20 +30,28 @@ export function commentWhere(lines: readonly CommentedLine[]): string {
 }
 
 /** The place of a comment on these lines. */
-export function fileCommentPlace(file: { path: string; displayPath: string; changeOf?: string }, lines: readonly CommentedLine[]): CommentPlace {
+export function fileCommentPlace(file: { path: string; displayPath: string; changeOf?: string }, lines: readonly CommentedLine[]): FileCommentPlace {
   let chars = 0;
   const kept = lines.slice(0, COMMENT_LINES_MAX).filter((line, index) => (chars += line.text.length + 1) <= COMMENT_LINES_MAX_CHARS || index === 0)
     .map((line) => line.text.length > COMMENT_LINES_MAX_CHARS ? { ...line, text: line.text.slice(0, COMMENT_LINES_MAX_CHARS) } : line);
   return { kind: "file", ...file, where: commentWhere(lines), lines: kept, ...(kept.length < lines.length ? { linesLeftOut: lines.length - kept.length } : {}) };
 }
 
-/** "chatExport.ts, lines 23-26". */
-export function commentPlaceName({ displayPath, where }: Pick<CommentPlace, "displayPath" | "where">): string {
-  return `${fileBasename(displayPath)}, ${where}`;
+/** A place among others in a list: "chatExport.ts, lines 23-26", or an artifact's words in quotes. */
+export function commentPlaceLabel(place: CommentPlace): string {
+  if (place.kind === "file") return `${fileBasename(place.displayPath)}, ${place.where}`;
+  const words = place.passage.quote.replace(/\s+/g, " ");
+  return `“${words.length > LABEL_WORDS_MAX ? `${words.slice(0, LABEL_WORDS_MAX).trimEnd()}…` : words}”`;
+}
+const LABEL_WORDS_MAX = 80;
+
+/** A place by itself: an artifact's words with its name before them. */
+export function commentPlaceName(place: CommentPlace): string {
+  return place.kind === "file" ? commentPlaceLabel(place) : `${place.name}, ${commentPlaceLabel(place)}`;
 }
 
 /** The lines with their numbers and, on a change, its signs. */
-export function quotedLines({ lines, linesLeftOut }: Pick<CommentPlace, "lines" | "linesLeftOut">): string {
+export function quotedLines({ lines, linesLeftOut }: Pick<FileCommentPlace, "lines" | "linesLeftOut">): string {
   const onChange = lines.some((line) => line.kind);
   const width = Math.max(...lines.map((line) => String(line.new ?? line.old ?? "").length));
   const sign = { added: "+", removed: "-", same: " " };
@@ -52,13 +61,25 @@ export function quotedLines({ lines, linesLeftOut }: Pick<CommentPlace, "lines" 
   ].join("\n");
 }
 
+/** An artifact's words with a little of what stands around them, themselves
+ *  between [[ and ]]: a word alone may stand in several places. */
+export function quotedPassage({ passage: { from, to, quote, before, after } }: Pick<ArtifactCommentPlace, "passage">): string {
+  const leftOut = to - from - quote.length;
+  return `${before.length < from ? "…" : ""}${before}[[${quote}${leftOut > 0 ? `… (${leftOut} more characters)` : ""}]]${after}${after.length < PASSAGE_AROUND ? "" : "…"}`;
+}
+
+/** What a comment is on, in the words that stood there. */
+export function commentQuote(place: CommentPlace): string {
+  return place.kind === "file" ? quotedLines(place) : quotedPassage(place);
+}
+
 /** The message that carries the comments, in words alone: for search, the
  *  chat as other members read it, and a program that does not draw them.
- *  The quoted lines stand in a code block: the chat reads no `@name`,
+ *  What each is on stands in a code block: the chat reads no `@name`,
  *  command or file in one. */
 export function commentsText(comments: readonly ChatComment[]): string {
   return comments.map(({ place, text }) => {
-    const quote = quotedLines(place);
+    const quote = commentQuote(place);
     const fence = "`".repeat(Math.max(3, ...[...quote.matchAll(/`+/g)].map((run) => run[0].length + 1)));
     return `${commentPlaceName(place)}:\n${fence}\n${quote}\n${fence}\n${text}`;
   }).join("\n\n");

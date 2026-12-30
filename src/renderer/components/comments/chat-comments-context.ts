@@ -6,6 +6,7 @@ import type { ChatMemberProvider } from "../chat/chat-member-mark";
 /** Who a comment can go to, as this chat's view names members. */
 export interface CommentMember {
   id: string;
+  handle: string;
   name: string;
   provider: ChatMemberProvider;
 }

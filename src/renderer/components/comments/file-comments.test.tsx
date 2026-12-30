@@ -13,7 +13,7 @@ import { CommentBatch } from "./comment-batch";
 import { useFileComments } from "./use-file-comments";
 
 const FILE = { path: "/p/a.txt", displayPath: "a.txt" };
-const members = [{ id: "main", name: "Main session", roleConfigId: "main-session", provider: { kind: "claude-code" } }, { id: "ann", name: "Export", provider: { kind: "codex-cli" } }] as ChatCommentsView["members"];
+const members = [{ id: "main", handle: "main", name: "Main session", roleConfigId: "main-session", provider: { kind: "claude-code" } }, { id: "ann", handle: "ann", name: "Export", provider: { kind: "codex-cli" } }] as ChatCommentsView["members"];
 const comment = (id: string, lines: CommentedLine[], text = id, to = "main"): ChatComment => ({ id, to, text, createdAt: `2026-12-30T20:00:0${id.length}.000Z`, place: fileCommentPlace(FILE, lines) });
 
 let chats = 0;

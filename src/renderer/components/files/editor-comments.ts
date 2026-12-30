@@ -2,7 +2,7 @@ import { getChunks, uncollapseUnchanged } from "@codemirror/merge";
 import { RangeSet, StateEffect, StateField, type EditorState, type Extension, type Range, type StateEffectType } from "@codemirror/state";
 import { BlockType, Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutterLineClass, type DecorationSet } from "@codemirror/view";
 
-import type { CommentedLine, CommentPlace } from "../../../shared/types";
+import type { CommentedLine, FileCommentPlace } from "../../../shared/types";
 import { attachCommentPlus, PLUS_IN_DIFF, PLUS_IN_FILE } from "../comments/comment-plus";
 import { nearestRun } from "../comments/comment-place";
 import { COMMENTED_CLASS, COMMENT_HOST_CLASS, diffRowAt, removedLinesOf, removedRowHeights } from "./editor-diff-gutter";
@@ -12,7 +12,7 @@ import { replaceLineEndings } from "./editor-text";
 export interface EditorComment {
   id: string;
   host: HTMLElement;
-  place: CommentPlace;
+  place: FileCommentPlace;
   /** Being written: its lines are marked. */
   picked: boolean;
 }

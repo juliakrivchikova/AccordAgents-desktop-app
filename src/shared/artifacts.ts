@@ -1,5 +1,5 @@
 import { ARTIFACT_USER_MEMBER } from "./types";
-import type { ArtifactApproval, ArtifactSignature, ArtifactSummary, ChatParticipant, Conversation } from "./types";
+import type { ArtifactApproval, ArtifactSignature, ArtifactSummary, ArtifactVersionMeta, ChatParticipant, Conversation } from "./types";
 
 // metadata.appMessageSource marker for the brief system notes artifacts post
 // into the chat timeline. These notes stay visible (system messages are
@@ -31,6 +31,12 @@ export function normalizeArtifactMemberList(raw: unknown): string[] {
 
 export function artifactMemberLabel(member: string): string {
   return member === ARTIFACT_USER_MEMBER ? "User" : `@${member}`;
+}
+
+/** Whom comments and answers on a document are for: the member who last wrote
+ *  a version of it; none when the User wrote them all. */
+export function artifactLastAuthor(versions: readonly Pick<ArtifactVersionMeta, "version" | "author">[]): string | undefined {
+  return [...versions].sort((left, right) => right.version - left.version).find(({ author }) => author !== ARTIFACT_USER_MEMBER)?.author;
 }
 
 // Current member set of a chat conversation: the human user plus every

@@ -26,6 +26,7 @@ export function useChatComments(props: {
 
   const members = useMemo(() => participants.map((participant) => ({
     id: participant.id,
+    handle: participant.handle,
     name: names ? sessionsViewLabel(participant.handle, names) || "Main session" : `@${participant.handle}`,
     roleConfigId: participant.roleConfigId,
     provider: participant

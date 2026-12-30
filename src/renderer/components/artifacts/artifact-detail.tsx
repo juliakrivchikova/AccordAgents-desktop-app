@@ -146,6 +146,7 @@ export function ArtifactDetailView(props: {
           ) : (
             <ArtifactContentSurface
               content={detail.version.content}
+              detail={detail}
               testId="artifact-version-content"
               note={detail.version.note}
               rationale={viewingOlder ? undefined : detail.rationale}

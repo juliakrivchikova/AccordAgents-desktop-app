@@ -25,6 +25,7 @@ await build({
     "renderer/components/files/review-rows.test.ts",
     "renderer/components/comments/comment-place.test.ts",
     "renderer/components/comments/file-comments.test.tsx",
+    "components/content/markdown-notes.test.tsx",
     "renderer/components/cloud-provider-auth.test.tsx",
     "renderer/components/avatar/avatar-studio-dialog.test.tsx",
     "renderer/components/chat/chat-artifact-note-card.test.tsx",

@@ -1,14 +1,17 @@
-import { Fragment, memo, useMemo, type ReactNode } from "react";
+import { cloneElement, Fragment, isValidElement, memo, useMemo, type ReactElement, type ReactNode } from "react";
+import { documentText, tableCellText, type PlacedBlock } from "../../shared/documentText";
 import type { SessionsMentionPiece } from "../../shared/mainSessionView";
 import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "../../shared/markdownBlocks";
-import { chipEdges, parseMarkdownInline, type MarkdownInlineNode, type MarkdownInlineOptions } from "../../shared/markdownInline";
+import { chipEdges, inlineNodeText, parseMarkdownInline, type MarkdownInlineNode, type MarkdownInlineOptions } from "../../shared/markdownInline";
+import { markedPiece, markedText, notesWithin, sameNotes, type MarkdownNotes } from "./markdown-notes";
 
 /** What a line holds besides words, bold and italic: code, a mention, a link, a reference. */
 export type MarkdownPiece = Exclude<MarkdownInlineNode, { type: "text" | "strong" | "emphasis" }>;
 
 /** What each app draws its own way. Keep it the same object between renders: with another one every block is drawn again. */
 export interface MarkdownParts {
-  code: (content: string, language?: string) => ReactNode;
+  /** `words`: the content with the document's marks on it, where it has notes. */
+  code: (content: string, language?: string, words?: ReactNode) => ReactNode;
   piece: (piece: MarkdownPiece) => ReactNode;
   /** Around a table; without it, a plain box. */
   table?: (table: JSX.Element) => ReactNode;
@@ -25,9 +28,40 @@ export const Markdown = ({ content, parts }: { content: string; parts: MarkdownP
   return <div className="markdown-text">{blocks.map((block, index) => <Block key={index} block={block} parts={parts} />)}</div>;
 };
 
+/** A document's markdown with notes on it: marks on its words, and what stands
+ *  under a block or a list item. Every word knows its place in the document's
+ *  text (`data-at`), so a selection can be read back (markdown-notes.tsx). */
+export const NotedMarkdown = ({ content, parts, notes }: { content: string; parts: MarkdownParts; notes: MarkdownNotes }): JSX.Element => {
+  const { blocks } = useMemo(() => documentText(content), [content]);
+  return (
+    <div className="markdown-text">
+      {blocks.map((placed, index) => {
+        const here = notesWithin(notes, placed.at, placed.end);
+        return (
+          <Fragment key={index}>
+            <Block block={placed.block} parts={parts} placed={placed} notes={here} />
+            {!isList(placed.block) && here.under.map(({ id }) => <Fragment key={id}>{notes.drawUnder(id)}</Fragment>)}
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+};
+
+const isList = ({ type }: MarkdownBlock): boolean => type === "ol" || type === "ul";
+
+/** Where a text of a document with notes stands. */
+interface Noted {
+  at: number;
+  notes: MarkdownNotes;
+}
+
 interface BlockProps {
   block: MarkdownBlock;
   parts: MarkdownParts;
+  /** Both, in a document with notes. */
+  placed?: PlacedBlock;
+  notes?: MarkdownNotes;
 }
 
 /**
@@ -38,50 +72,61 @@ interface BlockProps {
  * of earlier text changes its own block, which is then drawn again.
  */
 const Block = memo(
-  ({ block, parts }: BlockProps): JSX.Element => {
+  ({ block, parts, placed, notes }: BlockProps): JSX.Element => {
+    const noted = (index: number): Noted | undefined => placed && notes && { at: placed.starts[index]!, notes };
     switch (block.type) {
       // Every level renders as h4 so the element never competes with the surrounding
       // page structure; aria-level carries the real depth so heading navigation is not flat.
       case "heading":
-        return <h4 dir={parts.dir} className={`markdown-heading markdown-heading-${block.level}`} aria-level={block.level + 3}><MarkdownLines text={block.text} parts={parts} /></h4>;
+        return <h4 dir={parts.dir} className={`markdown-heading markdown-heading-${block.level}`} aria-level={block.level + 3}><MarkdownLines text={block.text} parts={parts} noted={noted(0)} /></h4>;
       case "code":
-        return <>{parts.code(block.content, block.language)}</>;
+        return <>{parts.code(block.content, block.language, notes && placed && markedText(block.content, placed.at, notes))}</>;
       case "ol":
-        return <ol dir={parts.dir} className="markdown-list" start={block.start} data-indent={block.indent || undefined}>{itemsOf(block.items, parts)}</ol>;
+        return <ol dir={parts.dir} className="markdown-list" start={block.start} data-indent={block.indent || undefined}>{itemsOf(block.items, parts, noted)}</ol>;
       case "ul":
-        return <ul dir={parts.dir} className="markdown-list" data-indent={block.indent || undefined}>{itemsOf(block.items, parts)}</ul>;
+        return <ul dir={parts.dir} className="markdown-list" data-indent={block.indent || undefined}>{itemsOf(block.items, parts, noted)}</ul>;
       case "table": {
-        const table = tableOf(block, parts);
+        const table = tableOf(block, parts, noted);
         return <>{parts.table?.(table) ?? <div className="markdown-table-wrap">{table}</div>}</>;
       }
       case "paragraph":
-        return <p dir={parts.dir}><MarkdownLines text={block.lines.join("\n")} parts={parts} /></p>;
+        return <p dir={parts.dir}><MarkdownLines text={block.lines.join("\n")} parts={parts} noted={noted(0)} /></p>;
       case "quote":
-        return <blockquote dir={parts.dir} className="markdown-quote">{block.blocks.map((inner, index) => <Block key={index} block={inner} parts={parts} />)}</blockquote>;
+        return <blockquote dir={parts.dir} className="markdown-quote">{block.blocks.map((inner, index) => <Block key={index} block={inner} parts={parts} placed={placed?.inner[index]} notes={notes} />)}</blockquote>;
     }
   },
   (before, after) => before.parts === after.parts && sameMarkdownBlock(before.block, after.block)
+    && before.placed?.at === after.placed?.at && sameNotes(before.notes, after.notes)
 );
 Block.displayName = "MarkdownBlock";
 
-const itemsOf = (items: readonly string[], parts: MarkdownParts): JSX.Element[] =>
-  items.map((item, index) => <li key={index}><MarkdownLines text={item} parts={parts} /></li>);
+type NotedAt = (index: number) => Noted | undefined;
 
-const tableOf = ({ headers, rows }: Extract<MarkdownBlock, { type: "table" }>, parts: MarkdownParts): JSX.Element => (
-  <table dir={parts.dir} className="markdown-table">
-    <thead>
-      <tr>{headers.map((header, index) => <th key={index} scope="col"><MarkdownLines text={cellText(header)} parts={parts} /></th>)}</tr>
-    </thead>
-    <tbody>
-      {rows.map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column}><MarkdownLines text={cellText(cell)} parts={parts} /></td>)}</tr>)}
-    </tbody>
-  </table>
-);
+const itemsOf = (items: readonly string[], parts: MarkdownParts, noted: NotedAt): JSX.Element[] =>
+  items.map((item, index) => {
+    const here = noted(index);
+    const next = noted(index + 1)?.at ?? Infinity;
+    return (
+      <li key={index}>
+        <MarkdownLines text={item} parts={parts} noted={here} />
+        {here?.notes.under.filter(({ at }) => at >= here.at && at < next).map(({ id }) => <Fragment key={id}>{here.notes.drawUnder(id)}</Fragment>)}
+      </li>
+    );
+  });
 
-/** A table cell's text with its "<br>" as a line break: a cell has no other
- *  way to hold one (GitHub draws it so). Inside code it stays as written. */
-const cellText = (text: string): string =>
-  text.split(/(`[^`]*`)/).map((part, index) => (index % 2 === 1 ? part : part.replace(/<br\s*\/?>/gi, "\n"))).join("");
+const tableOf = ({ headers, rows }: Extract<MarkdownBlock, { type: "table" }>, parts: MarkdownParts, noted: NotedAt): JSX.Element => {
+  const cell = (text: string, index: number): JSX.Element => <MarkdownLines text={tableCellText(text)} parts={parts} noted={noted(index)} />;
+  return (
+    <table dir={parts.dir} className="markdown-table">
+      <thead>
+        <tr>{headers.map((header, index) => <th key={index} scope="col">{cell(header, index)}</th>)}</tr>
+      </thead>
+      <tbody>
+        {rows.map((row, index) => <tr key={index}>{row.map((text, column) => <td key={column}>{cell(text, (index + 1) * headers.length + column)}</td>)}</tr>)}
+      </tbody>
+    </table>
+  );
+};
 
 interface TextProps {
   text: string;
@@ -89,22 +134,39 @@ interface TextProps {
 }
 
 /** Bold, code or a link never runs across a line break: each line is read by itself. */
-const MarkdownLines = ({ text, parts }: TextProps): JSX.Element => (
-  <>{text.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && <br />}<MarkdownLine text={line} parts={parts} /></Fragment>)}</>
-);
+const MarkdownLines = ({ text, parts, noted }: TextProps & { noted?: Noted }): JSX.Element => {
+  let at = noted?.at ?? 0;
+  return (
+    <>
+      {text.split("\n").map((line, index) => {
+        const nodes = readLine(line, parts);
+        const here = noted && { at, notes: noted.notes };
+        if (noted) at += lengthOf(nodes) + 1;
+        return <Fragment key={index}>{index > 0 && <br />}{drawn(nodes, parts, here)}</Fragment>;
+      })}
+    </>
+  );
+};
 
 /** One line of markdown without blocks (a checklist item): links, code, bold and mentions as a message shows them. */
-export const MarkdownLine = ({ text, parts }: TextProps): JSX.Element =>
-  <>{drawn(withMentions(parseMarkdownInline(text, parts.inline), parts.mentions), parts)}</>;
+export const MarkdownLine = ({ text, parts }: TextProps): JSX.Element => <>{drawn(readLine(text, parts), parts)}</>;
+
+/** `reads`: the words of the document a text stands for when it is drawn in others (the main session's `@handle`, by its name alone). */
+type LineNode = MarkdownInlineNode & { reads?: string };
+
+const readLine = (text: string, parts: MarkdownParts): readonly LineNode[] => withMentions(parseMarkdownInline(text, parts.inline), parts.mentions);
+
+const lengthOf = (nodes: readonly LineNode[]): number =>
+  nodes.reduce((sum, node) => sum + ("children" in node ? lengthOf(node.children) : (node.reads ?? inlineNodeText(node)).length), 0);
 
 /** Where members are chips, the parser's mentions are written back as text and
  *  read again by the shared rule: only a member's exact `@handle` stays one. */
-const withMentions = (nodes: readonly MarkdownInlineNode[], mentions: MarkdownParts["mentions"]): readonly MarkdownInlineNode[] => {
+const withMentions = (nodes: readonly MarkdownInlineNode[], mentions: MarkdownParts["mentions"]): readonly LineNode[] => {
   if (!mentions) return nodes;
-  const read: MarkdownInlineNode[] = [];
+  const read: LineNode[] = [];
   let run = "";
   const flush = (): void => {
-    if (run) read.push(...mentions(run).map((piece): MarkdownInlineNode => piece.handle !== undefined ? { type: "mention", handle: piece.handle } : { type: "text", text: piece.text }));
+    if (run) read.push(...mentionNodes(run, mentions(run), () => "text"));
     run = "";
   };
   for (const node of nodes) {
@@ -119,11 +181,21 @@ const withMentions = (nodes: readonly MarkdownInlineNode[], mentions: MarkdownPa
   return read;
 };
 
+/** A text cut at its members: each a mention, the rest as `typeOf` says. */
+const mentionNodes = (text: string, pieces: readonly SessionsMentionPiece[], typeOf: (text: string) => "text" | "code"): LineNode[] => {
+  let at = 0;
+  return pieces.map(({ handle, text: words }): LineNode => {
+    const reads = handle !== undefined ? `@${handle}` : text.startsWith(words, at) ? words : `@${words}`;
+    at += reads.length;
+    if (handle !== undefined) return { type: "mention", handle };
+    return { type: typeOf(words), text: words, ...(reads === words ? {} : { reads }) };
+  });
+};
+
 /** A member's handle in code is the member's chip, between the code around it; the rest of the code stays as written. */
-const codeWithMentions = (node: MarkdownInlineNode & { type: "code" }, mentions: NonNullable<MarkdownParts["mentions"]>): MarkdownInlineNode[] => {
+const codeWithMentions = (node: MarkdownInlineNode & { type: "code" }, mentions: NonNullable<MarkdownParts["mentions"]>): LineNode[] => {
   const pieces = mentions(node.text);
-  if (!pieces.some(({ handle }) => handle !== undefined)) return [node];
-  return pieces.map(({ handle, text }) => handle !== undefined ? { type: "mention", handle } : { type: text.trim() ? "code" : "text", text });
+  return pieces.some(({ handle }) => handle !== undefined) ? mentionNodes(node.text, pieces, (text) => (text.trim() ? "code" : "text")) : [node];
 };
 
 const isChip = (node: MarkdownInlineNode | undefined, parts: MarkdownParts): boolean =>
@@ -135,7 +207,7 @@ const chipAt = (node: MarkdownInlineNode | undefined, end: 0 | -1, parts: Markdo
 
 /** A line's nodes, each chip on one line with the marks around it (chipEdges);
  *  bold text with a chip at its end takes the marks beside it in. */
-const drawn = (nodes: readonly MarkdownInlineNode[], parts: MarkdownParts): ReactNode => {
+const drawn = (nodes: readonly LineNode[], parts: MarkdownParts, noted?: Noted): ReactNode => {
   const texts = nodes.map((node) => (node.type === "text" ? node.text : ""));
   const edges = nodes.map((node, index) => {
     const before = chipAt(node, 0, parts) ? chipEdges(texts[index - 1] ?? "", "")[0] : "";
@@ -144,15 +216,41 @@ const drawn = (nodes: readonly MarkdownInlineNode[], parts: MarkdownParts): Reac
     if (after) texts[index + 1] = texts[index + 1]!.slice(after.length);
     return { before, after };
   });
+  let at = noted?.at ?? 0;
+  // The next words of the line, with its notes on them.
+  const words = (text: string): ReactNode => {
+    if (!noted || !text) return text;
+    at += text.length;
+    return markedText(text, at - text.length, noted.notes);
+  };
+  const whole = (piece: ReactNode, reads: string): ReactNode => {
+    if (!noted) return piece;
+    at += reads.length;
+    return markedPiece(piece, at - reads.length, reads.length, noted.notes);
+  };
   return nodes.map((node, index) => {
     const { before, after } = edges[index]!;
-    if (node.type === "text") return texts[index];
+    if (node.type === "text") {
+      const text = node.reads === undefined ? words(texts[index]!) : whole(node.text, node.reads);
+      return noted ? <Fragment key={index}>{text}</Fragment> : text;
+    }
     if (!("children" in node)) {
-      const piece = parts.piece(node);
-      return isChip(node, parts) ? <span key={index} className="chat-chip-line">{before}{piece}{after}</span> : <Fragment key={index}>{piece}</Fragment>;
+      const [first, piece, last] = [words(before), drawnPiece(node, parts, noted, whole, words), words(after)];
+      return isChip(node, parts) ? <span key={index} className="chat-chip-line">{first}{piece}{last}</span> : <Fragment key={index}>{piece}</Fragment>;
     }
     const Weight = node.type === "strong" ? "strong" : "em";
-    return <Weight key={index}>{drawn(before || after ? [{ type: "text", text: before }, ...node.children, { type: "text", text: after }] : node.children, parts)}</Weight>;
+    const inside: LineNode[] = before || after ? [{ type: "text", text: before }, ...node.children, { type: "text", text: after }] : node.children;
+    const children = drawn(inside, parts, noted && { at, notes: noted.notes });
+    if (noted) at += lengthOf(inside);
+    return <Weight key={index}>{children}</Weight>;
   });
 };
 
+/** A piece with its place: plain code is its words, anything else is one whole. */
+const drawnPiece = (
+  node: MarkdownPiece & { reads?: string }, parts: MarkdownParts, noted: Noted | undefined, whole: (piece: ReactNode, reads: string) => ReactNode, words: (text: string) => ReactNode
+): ReactNode => {
+  const piece = parts.piece(node);
+  const plain = noted && node.type === "code" && node.reads === undefined && isValidElement(piece) && piece.type === "code";
+  return plain ? cloneElement(piece as ReactElement, undefined, words(node.text)) : whole(piece, node.reads ?? inlineNodeText(node));
+};

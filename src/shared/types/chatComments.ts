@@ -23,8 +23,29 @@ export interface FileCommentPlace {
   linesLeftOut?: number;
 }
 
+/** A piece of a document's text as it reads (documentText.ts), found again in
+ *  a later version by its words and by what stood around them. */
+export interface Passage {
+  from: number;
+  to: number;
+  /** The words themselves; of a very long piece, its beginning. */
+  quote: string;
+  before: string;
+  after: string;
+}
+
+/** A piece of a version of an artifact. */
+export interface ArtifactCommentPlace {
+  kind: "artifact";
+  artifactId: string;
+  /** Its name when the comment was written. */
+  name: string;
+  version: number;
+  passage: Passage;
+}
+
 /** What a comment is about. */
-export type CommentPlace = FileCommentPlace;
+export type CommentPlace = FileCommentPlace | ArtifactCommentPlace;
 
 /** The User's comment on a place, for one member. Until it is sent it waits
  *  with its chat (ConversationMetadata.waitingComments); then it is part of

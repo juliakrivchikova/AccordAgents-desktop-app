@@ -28,10 +28,10 @@ const mentionsOf = ({ byHandle, mainHandle }: ChatSessionsLinks): MarkdownParts[
 
 /** A code block with its own copy button at its top right, shown while the
  *  block is hovered, as Claude shows it (the User, 2026-11-28). */
-const drawCode = (content: string): ReactNode => (
+const drawCode = (content: string, _language?: string, words?: ReactNode): ReactNode => (
   <div className="markdown-code-block">
     <pre className="markdown-code">
-      <code>{content}</code>
+      <code>{words ?? content}</code>
     </pre>
     <CopyButton text={content} label="Copy code" size="xs" floating className="markdown-code-copy" data-testid="markdown-code-copy" />
   </div>

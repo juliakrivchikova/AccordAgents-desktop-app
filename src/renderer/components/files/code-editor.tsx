@@ -13,7 +13,7 @@ import {
   keymap
 } from "@codemirror/view";
 
-import { FileCommentItem } from "../comments/file-comment-item";
+import { CommentItem } from "../comments/comment-item";
 import type { FileComments } from "../comments/use-file-comments";
 import { codeHighlighter } from "./code-highlight";
 import { editorChanges, editorChangesTheme, firstChange, type EditorChangesMode } from "./editor-changes";
@@ -267,7 +267,7 @@ export default function CodeEditor(props: {
     <>
       {/* Edits outlive the editor (file-edit-buffers.ts); the rest typed in it is a search. */}
       <div ref={hostRef} className="file-code-editor" data-testid="file-code-editor" data-kept="" />
-      {comments && placed.map(({ id, host }, index) => createPortal(<FileCommentItem item={comments.items[index]!} comments={comments} />, host, id))}
+      {comments && placed.map(({ id, host }, index) => createPortal(<CommentItem item={comments.items[index]!} comments={comments} />, host, id))}
     </>
   );
 }

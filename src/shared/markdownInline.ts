@@ -265,7 +265,7 @@ export function markdownInlinePlainText(text: string): string {
   return parseMarkdownInline(text).map(inlineNodeText).join("");
 }
 
-function inlineNodeText(node: MarkdownInlineNode): string {
+export function inlineNodeText(node: MarkdownInlineNode): string {
   switch (node.type) {
     case "text":
     case "code":

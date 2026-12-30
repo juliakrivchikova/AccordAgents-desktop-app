@@ -67,22 +67,25 @@ test("the batch waits with the chat; sent, each member gets its comments as one 
   await h.change({ action: "save", comment: comment("c2", bob.id, "Why?") });
   await h.change({ action: "save", comment: comment("c3", ann.id, "Drop this") });
   await h.change({ action: "save", comment: comment("c2", bob.id, "Why all at once?") });
+  const passage = { from: 4, to: 9, quote: "whole", before: "The ", after: " chat" };
+  await h.change({ action: "save", comment: { ...comment("c5", bob.id, "All?"), place: { kind: "artifact", artifactId: "a1", name: "Plan", version: 2, passage } } });
   await h.change({ action: "save", comment: comment("c4", ann.id, "Gone") });
   await h.change({ action: "remove", id: "c4" });
   assert.deepEqual(h.storage.current.metadata.waitingComments?.map(({ id, text }) => [id, text]),
-    [["c1", "In parts, please"], ["c2", "Why all at once?"], ["c3", "Drop this"]], "saved with the chat, an edited one in its place");
+    [["c1", "In parts, please"], ["c2", "Why all at once?"], ["c3", "Drop this"], ["c5", "All?"]], "saved with the chat, an edited one in its place");
 
   // Two presses: the second finds nothing left to send.
   const [sent] = await Promise.all([h.change({ action: "send", runId: "run-1" }), h.change({ action: "send", runId: "run-2" })]);
   assert.deepEqual(sent.waiting, []);
-  assert.deepEqual(sent.sent?.map(({ id }) => id), ["c1", "c3", "c2"]);
+  assert.deepEqual(sent.sent?.map(({ id }) => id), ["c1", "c3", "c2", "c5"]);
   await h.settle(2);
-  assert.deepEqual(h.own().map((message) => message.metadata?.comments?.map(({ id }) => id)), [["c1", "c3"], ["c2"]]);
+  assert.deepEqual(h.own().map((message) => message.metadata?.comments?.map(({ id }) => id)), [["c1", "c3"], ["c2", "c5"]]);
   assert.equal(h.storage.current.metadata.waitingComments, undefined);
   assert.equal(h.runs.length, 2, "an @name or a command in the quoted lines starts nobody");
   const { prompt } = h.runs.find(({ id }) => id === ann.id)!;
   assert.match(prompt, /<<<QUOTE (\w{8})>>>\nComment c1 is on line 8 of src\/hub\.ts \(\/p\/src\/hub\.ts\)[^]+8 {2}await all\(\);[^]+<<<END QUOTE \1>>>\nIn parts, please\n/);
   assert.match(prompt, /ids c1, c3/);
+  assert.match(h.runs.find(({ id }) => id === bob.id)!.prompt, /version 2 of the artifact "Plan" \(artifactId a1\)[^]+The \[\[whole\]\] chat[^]+\nAll\?\n/);
   await assert.rejects(h.change({ action: "save", comment: comment("c1", ann.id, "Late edit") }), /already been sent/);
 });
 

@@ -4,7 +4,7 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 import { fileChangeHunks } from "../../../shared/fileChanges";
 import { attachCommentPlus, PLUS_IN_DIFF } from "../comments/comment-plus";
 import { rowOfComment, type DrawnLine } from "../comments/comment-place";
-import { FileCommentItem } from "../comments/file-comment-item";
+import { CommentItem } from "../comments/comment-item";
 import type { FileComment, FileComments } from "../comments/use-file-comments";
 import type { PatchToken } from "./patch-highlight";
 import { cn } from "@/lib/utils";
@@ -153,7 +153,7 @@ export const RecordedPatchView = (props: { patch?: string; filename?: string; ro
                     )) ?? row.text}
                   </span>
                 </div>
-                {comments && under.get(at)?.map((item) => <div key={item.id} className="comment-slot"><FileCommentItem item={item} comments={comments} /></div>)}
+                {comments && under.get(at)?.map((item) => <div key={item.id} className="comment-slot"><CommentItem item={item} comments={comments} /></div>)}
               </Fragment>
             );
           })}

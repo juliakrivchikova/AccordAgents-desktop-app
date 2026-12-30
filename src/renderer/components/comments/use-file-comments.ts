@@ -1,9 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { fileCommentPlace } from "../../../shared/chatComments";
-import type { ChatComment, CommentedLine, CommentPlace } from "../../../shared/types";
+import type { CommentedLine, CommentPlace, FileCommentPlace } from "../../../shared/types";
 import { ChatCommentsContext } from "./chat-comments-context";
-import { useCommentDrafts, type CommentDraft } from "./use-comment-drafts";
+import { usePlacedComments, type PlacedComment, type PlacedComments } from "./use-placed-comments";
 
 /** A reply whose change is on screen, and the member who wrote it. */
 export interface CommentedChange {
@@ -18,31 +18,17 @@ export interface CommentedFile {
   change?: CommentedChange;
 }
 
-/** A comment of this file under its lines: being written, waiting, or sent. */
-export interface FileComment {
-  id: string;
-  place: CommentPlace;
-  draft?: CommentDraft;
-  comment?: ChatComment;
-  sent: boolean;
-}
+export type FileComment = PlacedComment<FileCommentPlace>;
 
-export interface FileComments {
-  items: readonly FileComment[];
+export interface FileComments extends PlacedComments<FileCommentPlace> {
   /** A comment on these lines, to be written. */
   start: (lines: readonly CommentedLine[]) => void;
-  edit: (comment: ChatComment) => void;
-  change: ReturnType<typeof useCommentDrafts>["change"];
-  close: (id: string) => void;
-  /** The member a new comment on this file is for by itself. */
-  defaultTo?: string;
 }
 
 /** The comments of one file, and the way to write one; none where there is no
  *  chat to send them to. */
 export function useFileComments(file: CommentedFile | undefined): FileComments | undefined {
   const chat = useContext(ChatCommentsContext);
-  const { drafts, open, change, close } = useCommentDrafts(chat?.conversationId);
   const { path, displayPath } = file ?? {};
   const changeOf = file?.change?.messageId;
   const conversationId = chat?.conversationId;
@@ -62,29 +48,12 @@ export function useFileComments(file: CommentedFile | undefined): FileComments |
   }, [conversationId, path, changeOf, count]);
   const defaultTo = changeOf !== undefined ? file?.change?.author : asked?.of === path ? asked?.to : undefined;
 
-  const waiting = chat?.waiting;
-  const sent = chat?.sent;
-  const items = useMemo((): readonly FileComment[] => {
-    const here = drafts.filter((draft) => draft.place.path === path && draft.editing !== "batch");
-    const written = new Set(here.map(({ id }) => id));
-    const shown = (comment: ChatComment): boolean => comment.place.path === path && !written.has(comment.id);
-    return [
-      ...here.map((draft): FileComment => ({ id: draft.id, place: draft.place, draft, sent: false })),
-      ...(waiting ?? []).filter(shown).map((comment): FileComment => ({ id: comment.id, place: comment.place, comment, sent: false })),
-      ...(sent ?? []).filter(shown).map((comment): FileComment => ({ id: comment.id, place: comment.place, comment, sent: true }))
-    ].sort((left, right) => (left.draft ?? left.comment)!.createdAt.localeCompare((right.draft ?? right.comment)!.createdAt));
-  }, [drafts, waiting, sent, path]);
-
+  const here = useMemo(() => (path === undefined ? undefined : (place: CommentPlace): place is FileCommentPlace => place.kind === "file" && place.path === path), [path]);
+  const comments = usePlacedComments(here, defaultTo);
+  const open = comments?.open;
   const start = useCallback((lines: readonly CommentedLine[]) => {
     if (path === undefined || displayPath === undefined || lines.length === 0) return;
-    open({ id: crypto.randomUUID(), text: "", createdAt: new Date().toISOString(), place: fileCommentPlace({ path, displayPath, ...(changeOf ? { changeOf } : {}) }, lines) });
+    open?.(fileCommentPlace({ path, displayPath, ...(changeOf ? { changeOf } : {}) }, lines));
   }, [open, path, displayPath, changeOf]);
-  const edit = useCallback((comment: ChatComment) => {
-    open({ ...comment, editing: "place" });
-  }, [open]);
-
-  return useMemo(() => (
-    conversationId === undefined || path === undefined ? undefined
-      : { items, start, edit, change, close, defaultTo }
-  ), [conversationId, path, items, start, edit, change, close, defaultTo]);
+  return useMemo(() => comments && { ...comments, start }, [comments, start]);
 }

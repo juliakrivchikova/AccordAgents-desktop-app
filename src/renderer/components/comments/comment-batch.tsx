@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { useArrivalClass } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
-import { commentPlaceName } from "../../../shared/chatComments";
+import { commentPlaceLabel } from "../../../shared/chatComments";
 import type { ChatComment } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatProviderMark } from "../chat/chat-member-mark";
@@ -94,7 +94,7 @@ const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; onEdit: () 
   return (
     <div className="comment-batch-item" data-testid="comment-batch-item">
       <ChatTextIcon size={14} aria-hidden />
-      <span className="comment-batch-place">{commentPlaceName(comment.place)}</span>
+      <span className="comment-batch-place">{commentPlaceLabel(comment.place)}</span>
       <span className="comment-batch-text">{problem ?? comment.text}</span>
       <span className="comment-batch-tools">
         <IconButton size="xs" label="Edit" tooltip="Edit" icon={PencilSimpleIcon} disabled={removing} onClick={onEdit} />

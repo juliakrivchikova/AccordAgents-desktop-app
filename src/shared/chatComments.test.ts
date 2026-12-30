@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { COMMENT_LINES_MAX, commentPlaceName, commentsText, fileCommentPlace, openComments, quotedLines } from "./chatComments";
+import { COMMENT_LINES_MAX, commentPlaceLabel, commentPlaceName, commentsText, fileCommentPlace, openComments, quotedLines } from "./chatComments";
+import { documentText, passageOf } from "./documentText";
 import type { ChatComment, ChatMessage, CommentedLine } from "./types";
 
 const FILE = { path: "/p/src/chatExport.ts", displayPath: "src/chatExport.ts" };
@@ -40,4 +41,13 @@ test("a sent comment is open until its member marks it, leaves, or its message i
     message("m3", { commentsDone: ["done"] }, "participant")
   ];
   assert.deepEqual(openComments(messages, [{ id: "a" }]).map(({ id, messageId }) => [id, messageId]), [["open", "m1"]]);
+});
+
+test("a comment on an artifact names its words, and the member gets them with the text around", () => {
+  const { text } = documentText("# Export\n\nSaves the **whole chat** as one page.");
+  const from = text.indexOf("whole");
+  const place = { kind: "artifact", artifactId: "a1", name: "Plan", version: 2, passage: passageOf(text, from, from + 10)! } as const;
+  assert.equal(commentPlaceLabel(place), "“whole chat”");
+  assert.equal(commentPlaceName(place), "Plan, “whole chat”");
+  assert.match(commentsText([{ id: "c1", to: "a", text: "All of it?", createdAt: "", place }]), /Saves the \[\[whole chat\]\] as one page/);
 });

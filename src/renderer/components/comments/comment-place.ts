@@ -1,4 +1,4 @@
-import type { CommentedLine, CommentPlace } from "../../../shared/types";
+import type { CommentedLine, FileCommentPlace } from "../../../shared/types";
 
 /** One line of a file or a change as it is drawn. */
 export type DrawnLine = Pick<CommentedLine, "kind" | "old" | "new" | "text">;
@@ -19,7 +19,7 @@ export function nearestRun(count: number, textAt: (index: number) => string, tex
  * on this change is found by its text, however the numbers have moved since;
  * one made elsewhere on the file only where the change shows those very lines.
  */
-export function rowOfComment(rows: readonly DrawnLine[], place: Pick<CommentPlace, "lines" | "linesLeftOut">, ownChange: boolean): number | undefined {
+export function rowOfComment(rows: readonly DrawnLine[], place: Pick<FileCommentPlace, "lines" | "linesLeftOut">, ownChange: boolean): number | undefined {
   const { lines } = place;
   const first = lines[0];
   if (!first) return undefined;

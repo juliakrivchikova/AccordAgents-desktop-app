@@ -1,5 +1,5 @@
 import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatMessage, Conversation } from "../../../../shared/types";
-import { commentPlaceName, mergeCommentsDone, openComments, presentRecipient, quotedLines, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
+import { commentPlaceName, commentQuote, mergeCommentsDone, openComments, presentRecipient, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatParticipants } from "../members/identity";
 import { runningReplyOf } from "../tools/runningReply";
@@ -7,7 +7,7 @@ import type { ChatAppMcpActor, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 
 /**
- * The User's comments on files and changes. Until she sends them they wait
+ * The User's comments on files, changes and artifacts. Until she sends them they wait
  * with the chat (metadata.waitingComments), so neither closing the panel nor
  * a restart loses one; sent, they are one message of hers to each member
  * (metadata.comments), which leaves the batch in the same save. The member
@@ -87,9 +87,9 @@ export class ChatComments {
 
   private async list(actor: ChatAppMcpActor): Promise<Record<string, unknown>> {
     const conversation = await this.chat.store.requireChat(actor.conversationId);
-    return { ok: true, comments: openFor(conversation, actor).map((comment) => ({
-      id: comment.id, on: commentPlaceName(comment.place), path: comment.place.path, quote: quotedLines(comment.place), comment: comment.text,
-      messageId: comment.messageId, writtenAt: comment.createdAt
+    return { ok: true, comments: openFor(conversation, actor).map(({ id, place, text, messageId, createdAt }) => ({
+      id, on: commentPlaceName(place), ...(place.kind === "file" ? { path: place.path } : { artifactId: place.artifactId, version: place.version }),
+      quote: commentQuote(place), comment: text, messageId, writtenAt: createdAt
     })) };
   }
 

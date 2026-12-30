@@ -1,4 +1,4 @@
-/* The User's comments on files and changes (src/renderer/components/comments).
+/* The User's comments on files, changes and artifacts (src/renderer/components/comments).
    Approved mockups: docs/design/comments-and-decisions. */
 
 /* The "+" of the row under the pointer, over its number (comment-plus.ts). */
@@ -50,6 +50,50 @@
 
 .comment-slot + .comment-slot {
   padding-top: 0;
+}
+
+.artifact-text li > .comment-slot {
+  margin: 8px 0;
+}
+
+/* Words of an artifact a comment is on. */
+.commented-text {
+  background: color-mix(in srgb, var(--ui-primary) 32%, transparent);
+  color: inherit;
+}
+
+.commented-text[data-first] {
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+}
+
+.commented-text[data-last] {
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+
+/* What can be done with the selected text, over it. */
+.artifact-text {
+  position: relative;
+}
+
+.artifact-text .markdown-text ::selection {
+  background: color-mix(in srgb, var(--ui-primary) 55%, transparent);
+}
+
+.text-selection-menu {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  width: max-content;
+  padding: 4px;
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
+  box-shadow: var(--ui-shadow-md);
+}
+
+.text-selection-menu svg {
+  color: var(--ui-text-3);
 }
 
 /* Written: its text, who gets it, and what to do with it. */
