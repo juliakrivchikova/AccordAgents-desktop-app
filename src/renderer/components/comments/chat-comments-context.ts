@@ -1,0 +1,29 @@
+import { createContext } from "react";
+
+import type { ChatComment, SentComment } from "../../../shared/types";
+import type { ChatMemberProvider } from "../chat/chat-member-mark";
+
+/** Who a comment can go to, as this chat's view names members. */
+export interface CommentMember {
+  id: string;
+  name: string;
+  provider: ChatMemberProvider;
+}
+
+/** The open chat's comments (use-chat-comments.ts). A change that fails is
+ *  thrown: the box or row it was made in says why. */
+export interface ChatCommentsView {
+  conversationId: string;
+  members: readonly CommentMember[];
+  /** The member a comment goes to: the one named, or the main session once it has left. */
+  recipient: (to: string | undefined) => CommentMember | undefined;
+  waiting: readonly ChatComment[];
+  sent: readonly SentComment[];
+  save: (comment: ChatComment) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+  /** One comment at once, or the whole batch. */
+  send: (comment?: ChatComment) => Promise<void>;
+}
+
+/** Absent where there is no chat to send a comment to. */
+export const ChatCommentsContext = createContext<ChatCommentsView | undefined>(undefined);

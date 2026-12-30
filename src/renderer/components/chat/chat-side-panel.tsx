@@ -5,6 +5,7 @@ import type { AppSettings, ChatMessage, Conversation, LocalFileOpenAction } from
 import { artifactMembersForConversation } from "../../../shared/artifacts";
 import { ArtifactsPanel } from "../artifacts/artifacts-panel";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
+import type { CommentedChange } from "../comments/use-file-comments";
 import type { FileLinkRef } from "../content/local-file-link";
 import { BrowserPanel } from "../browser/browser-panel";
 import { FileChangesReviewPanel, RecordedFilePanel } from "../files/file-changes-panel";
@@ -51,6 +52,11 @@ export function useChatSidePanel({ artifacts }: { artifacts: ArtifactsState }): 
   }), [artifacts.openChanges, artifacts.openFile]);
 
   return { openInPanel, attachmentContext, changesContext };
+}
+
+/** The reply a comment on its change belongs to, and the member it is for. */
+function commentedChange({ id, participantId }: ChatMessage): CommentedChange {
+  return { messageId: id, ...(participantId ? { author: participantId } : {}) };
 }
 
 /** Who made a reply's changes and when: "board, 14:32". */
@@ -123,6 +129,7 @@ export function ChatSidePanel(props: {
       <FileChangesReviewPanel
         key={target.messageId}
         changes={reply.changes}
+        of={commentedChange(reply.message)}
         byline={replyByline(reply.message, props.conversation, viewLabel)}
         onOpenFile={(path) => artifacts.openFile({ path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId })}
         onClose={artifacts.closePanel}
@@ -140,6 +147,7 @@ export function ChatSidePanel(props: {
   const at = reply && target?.kind === "file" ? fileChangeAt(reply.changes, target.path) : undefined;
   const change: FileChangeStep | undefined = reply && at ? {
     ...at,
+    of: commentedChange(reply.message),
     count: reply.changes.files.length,
     step: (delta) => {
       const next = reply.changes.files[at.index + delta];

@@ -78,6 +78,8 @@ export interface ChatConversationViewProps {
   mainSessionActions?: import("./chat-view-switch").MainSessionActions;
   /** The chat's view as her server saved it, and a switch that failed. */
   onChatViewError?: (message: string) => void;
+  /** What a message sent from the chat view itself (comments) went out with. */
+  onChatViewWarnings?: (warnings: string[]) => void;
   onApproveMentions: (sourceMessageId: string, targetParticipantIds: string[], continueRequester: boolean) => void;
   onRejectMentions: (sourceMessageId: string, targetParticipantIds: string[]) => void;
   onRespondToChoice: (sourceMessageId: string, choiceId: string, response: ChatChoiceResponse) => void | Promise<void>;

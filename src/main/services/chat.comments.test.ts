@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import test from "node:test";
+import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
+import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
+import { fileCommentPlace } from "../../shared/chatComments";
+import type { ChatComment, ChatMessage, ChatParticipant, ChatRoleConfig, Conversation, ParticipantConfig } from "../../shared/types";
+import { ChatService } from "./chat";
+import { chatParts } from "./chat/test/chatParts";
+
+/**
+ * The User's comments on files, driven through the chat's real save, send and
+ * turn, with the members' CLIs played by the test.
+ */
+
+const NOW = "2026-12-30T20:00:00.000Z";
+const CHAT = "chat-comments";
+const ROLE: ChatRoleConfig = { id: "generic-participant", label: "Generic participant", instructions: "Answer.", version: 1, updatedAt: NOW };
+const FILE = { path: "/p/src/hub.ts", displayPath: "src/hub.ts" };
+const member = (id: string, handle: string): ChatParticipant =>
+  ({ id, handle, roleConfigId: ROLE.id, kind: "codex-cli", agentMode: "default", permissions: normalizeChatAgentPermissions(defaultChatAgentPermissions()) });
+const ann = member("ann-id", "ann");
+const bob = member("bob-id", "bob");
+const comment = (id: string, to: string, text: string): ChatComment =>
+  ({ id, to, text, createdAt: NOW, place: fileCommentPlace(FILE, [{ new: 8, text: "await all(); // @bob /compact" }]) });
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+function harness(messages: ChatMessage[] = [], onRun?: (participant: ParticipantConfig, prompt: string, service: ChatService) => Promise<void>) {
+  const storage = {
+    current: { id: CHAT, title: "Plans", kind: "chat", createdAt: NOW, updatedAt: NOW, messages, findings: [],
+      metadata: { participants: [ann, bob], participantSessions: [] } } as Conversation,
+    async getConversation(id: string) { return id === CHAT ? clone(this.current) : undefined; },
+    async saveConversation(saved: Conversation) { this.current = clone(saved); },
+    async conversationIdsWithPendingChoices() { return []; }
+  };
+  const settings = { async getPublicSettings() {
+    return { chatRoleConfigs: [ROLE], chatBehaviorRules: [], providers: [{ kind: "codex-cli", enabled: true }], chatPromptContext: DEFAULT_CHAT_PROMPT_CONTEXT };
+  } };
+  const runs: { id: string; prompt: string }[] = [];
+  const cliRunner = {
+    async detectAgents() { return [{ kind: "codex-cli", label: "Codex CLI", installed: true }]; },
+    async run(participant: ParticipantConfig, prompt: string) {
+      runs.push({ id: participant.id, prompt });
+      await onRun?.(participant, prompt, service);
+      return { participant, ok: true, content: "Done.", durationMs: 1 };
+    }
+  };
+  const service = new ChatService(storage as never, settings as never, cliRunner as never, { async write() {} } as never);
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tmpdir();
+  const change = (request: Record<string, unknown>) => service.comments.change({ conversationId: CHAT, ...request } as never);
+  const settle = async (count: number) => {
+    const deadline = Date.now() + 5_000;
+    const replies = () => storage.current.messages.filter((message) => message.role === "participant" && message.status === "done");
+    while (replies().length < count || storage.current.metadata.running) {
+      if (Date.now() > deadline) throw new Error("Timed out");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await service.settleChatSaves();
+  };
+  const own = () => storage.current.messages.filter(({ role }) => role === "user");
+  return { storage, runs, change, settle, own, service };
+}
+
+test("the batch waits with the chat; sent, each member gets its comments as one message and the batch is empty", async () => {
+  const h = harness();
+  await h.change({ action: "save", comment: comment("c1", ann.id, "In parts, please") });
+  await h.change({ action: "save", comment: comment("c2", bob.id, "Why?") });
+  await h.change({ action: "save", comment: comment("c3", ann.id, "Drop this") });
+  await h.change({ action: "save", comment: comment("c2", bob.id, "Why all at once?") });
+  await h.change({ action: "save", comment: comment("c4", ann.id, "Gone") });
+  await h.change({ action: "remove", id: "c4" });
+  assert.deepEqual(h.storage.current.metadata.waitingComments?.map(({ id, text }) => [id, text]),
+    [["c1", "In parts, please"], ["c2", "Why all at once?"], ["c3", "Drop this"]], "saved with the chat, an edited one in its place");
+
+  // Two presses: the second finds nothing left to send.
+  const [sent] = await Promise.all([h.change({ action: "send", runId: "run-1" }), h.change({ action: "send", runId: "run-2" })]);
+  assert.deepEqual(sent.waiting, []);
+  assert.deepEqual(sent.sent?.map(({ id }) => id), ["c1", "c3", "c2"]);
+  await h.settle(2);
+  assert.deepEqual(h.own().map((message) => message.metadata?.comments?.map(({ id }) => id)), [["c1", "c3"], ["c2"]]);
+  assert.equal(h.storage.current.metadata.waitingComments, undefined);
+  assert.equal(h.runs.length, 2, "an @name or a command in the quoted lines starts nobody");
+  const { prompt } = h.runs.find(({ id }) => id === ann.id)!;
+  assert.match(prompt, /<<<QUOTE (\w{8})>>>\nComment c1 is on line 8 of src\/hub\.ts \(\/p\/src\/hub\.ts\)[^]+8 {2}await all\(\);[^]+<<<END QUOTE \1>>>\nIn parts, please\n/);
+  assert.match(prompt, /ids c1, c3/);
+  await assert.rejects(h.change({ action: "save", comment: comment("c1", ann.id, "Late edit") }), /already been sent/);
+});
+
+test("a comment sent at once that could not be sent waits with the others", async () => {
+  const h = harness();
+  chatParts(h.service).messageSending.sendMessage = async () => { throw new Error("Codex is turned off."); };
+  await assert.rejects(h.change({ action: "send", runId: "run-1", comment: comment("c1", ann.id, "Now") }), /turned off/);
+  assert.deepEqual(h.storage.current.metadata.waitingComments?.map(({ id }) => id), ["c1"]);
+});
+
+test("the comments of a member who left go to a present one, and a new one is for the file's last author", async () => {
+  const changed = { id: "m1", role: "participant", participantId: bob.id, content: "", createdAt: NOW, status: "done",
+    metadata: { fileChanges: { files: [{ path: FILE.path, displayPath: FILE.displayPath }] } } } as unknown as ChatMessage;
+  const h = harness([changed]);
+  assert.equal((await h.change({ action: "recipient", path: FILE.path })).to, bob.id);
+  assert.equal((await h.change({ action: "recipient", path: "/p/other.ts" })).to, ann.id);
+  await h.change({ action: "save", comment: comment("c1", "left-id", "Why?") });
+  await h.change({ action: "send", runId: "run-1" });
+  await h.settle(2);
+  assert.deepEqual(h.runs.map(({ id }) => id), [ann.id]);
+});
+
+test("a member takes its own comments off as it works, and they stay off once its reply is saved", async () => {
+  let tools: { listed: any; refused: unknown; done: any } | undefined;
+  const h = harness([], async (participant, _prompt, service) => {
+    if (participant.id !== ann.id) return;
+    const reply = h.storage.current.messages.find(({ role, participantId }) => role === "participant" && participantId === ann.id);
+    const actor = { conversationId: CHAT, participantId: ann.id, runId: reply?.metadata?.runId } as never;
+    tools = {
+      listed: await service.comments.toolFromApp(actor, "app_comment_list", {}),
+      refused: await service.comments.toolFromApp(actor, "app_comment_done", { ids: ["c3"] }).catch((error: Error) => error.message),
+      done: await service.comments.toolFromApp(actor, "app_comment_done", { ids: ["c1"] })
+    };
+  });
+  for (const item of [comment("c1", ann.id, "One"), comment("c2", ann.id, "Two"), comment("c3", bob.id, "Three")]) await h.change({ action: "save", comment: item });
+  await h.change({ action: "send", runId: "run-1" });
+  await h.settle(2);
+  assert.deepEqual(tools!.listed.comments.map(({ id, on }: { id: string; on: string }) => [id, on]), [["c1", "hub.ts, line 8"], ["c2", "hub.ts, line 8"]]);
+  assert.match(String(tools!.refused), /No open comment for you has id c3\. Open now: c1, c2\./, "another member's is not its to take off");
+  assert.deepEqual(tools!.done.stillOpen, ["c2"]);
+  assert.deepEqual(h.storage.current.metadata.sentComments?.map(({ id }) => id), ["c2", "c3"], "the finished reply keeps the mark");
+});

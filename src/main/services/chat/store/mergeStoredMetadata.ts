@@ -25,6 +25,10 @@ export function mergeStoredChatMetadata(
   // long-running flow is older.
   if (storedMetadata.pendingChatReactions !== undefined) merged.pendingChatReactions = storedMetadata.pendingChatReactions;
   else delete merged.pendingChatReactions;
+  // So are the User's comments that wait to be sent (chat/comments): a
+  // turn's older copy must not bring back one she sent or deleted.
+  if (storedMetadata.waitingComments !== undefined) merged.waitingComments = storedMetadata.waitingComments;
+  else delete merged.waitingComments;
   // So is the pin (setPinned, or a pin from another device applied here),
   // which may change while a member runs: a turn's older copy must not
   // pin again what she unpinned.

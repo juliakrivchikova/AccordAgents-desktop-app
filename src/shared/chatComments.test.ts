@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { COMMENT_LINES_MAX, commentPlaceName, commentsText, fileCommentPlace, openComments, quotedLines } from "./chatComments";
+import type { ChatComment, ChatMessage, CommentedLine } from "./types";
+
+const FILE = { path: "/p/src/chatExport.ts", displayPath: "src/chatExport.ts" };
+const comment = (id: string, to: string, lines: CommentedLine[], text = "Why?"): ChatComment => ({ id, to, text, createdAt: "2026-12-30T20:00:00.000Z", place: fileCommentPlace(FILE, lines) });
+const line = (number: number, kind?: CommentedLine["kind"]): CommentedLine =>
+  kind === "removed" ? { kind, old: number, text: `old ${number}` } : { ...(kind ? { kind } : {}), new: number, text: `line ${number}` };
+
+test("a place is named by the lines the User sees: the file's own, or the ones a change took out", () => {
+  const name = (...lines: CommentedLine[]): string => commentPlaceName(fileCommentPlace(FILE, lines));
+  assert.equal(name(line(23), line(24), line(26)), "chatExport.ts, lines 23-26");
+  assert.equal(name(line(8, "added")), "chatExport.ts, line 8");
+  assert.equal(name(line(29, "removed")), "chatExport.ts, removed line 29");
+  assert.equal(name(line(29, "removed"), line(32, "added")), "chatExport.ts, line 32", "both: the file as it is now");
+});
+
+test("a long selection keeps its first lines and says how many it left out", () => {
+  const place = fileCommentPlace(FILE, Array.from({ length: COMMENT_LINES_MAX + 5 }, (_, index) => line(index + 1)));
+  assert.equal(place.lines.length, COMMENT_LINES_MAX);
+  assert.equal(place.where, `lines 1-${COMMENT_LINES_MAX + 5}`);
+  assert.match(quotedLines(place), /\n\(5 more lines\)$/);
+  const [huge] = fileCommentPlace(FILE, [{ new: 1, text: "x".repeat(1_000_000) }]).lines;
+  assert.ok(huge!.text.length <= 8_000, "one line of a minified file");
+});
+
+test("the quoted lines cannot close their code block, so no @name in a file reaches the chat", () => {
+  const text = commentsText([comment("c1", "a", [{ kind: "added", new: 1, text: "``` @main" }, { kind: "removed", old: 1, text: "old" }])]);
+  assert.equal(text, "chatExport.ts, line 1:\n````\n+ 1  ``` @main\n- 1  old\n````\nWhy?");
+});
+
+test("a sent comment is open until its member marks it, leaves, or its message is refused", () => {
+  const message = (id: string, metadata: ChatMessage["metadata"], role: ChatMessage["role"] = "user"): ChatMessage =>
+    ({ id, role, content: "", createdAt: "", status: "done", metadata }) as ChatMessage;
+  const messages = [
+    message("m1", { serverSeq: 1, comments: [comment("done", "a", [line(1)]), comment("open", "a", [line(2)]), comment("left", "gone", [line(3)])] }),
+    message("m2", { comments: [comment("refused", "a", [line(4)])], serverRejected: "too large" }),
+    message("m3", { commentsDone: ["done"] }, "participant")
+  ];
+  assert.deepEqual(openComments(messages, [{ id: "a" }]).map(({ id, messageId }) => [id, messageId]), [["open", "m1"]]);
+});

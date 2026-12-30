@@ -6,6 +6,7 @@ import type { ChatFileChange } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { LocalFileLinkContext, type FileLinkRef } from "../content/local-file-link";
 import { CsvTable } from "./csv-table";
+import { useFileComments, type CommentedChange } from "../comments/use-file-comments";
 import type { FilePanelMode } from "./file-panel-toolbar";
 import type { FileDocument } from "./use-file-document";
 import { ImageViewer } from "./image-viewer";
@@ -61,13 +62,14 @@ function recordedChangeNote(change: ChatFileChange, document: FileDocument): str
 }
 
 /** A change the file itself cannot show: the reply's record of it, read-only. */
-export const RecordedChange = (props: { change: ChatFileChange; note?: string; rowLimit?: number }): JSX.Element => {
+export const RecordedChange = (props: { change: ChatFileChange; of: CommentedChange; note?: string; rowLimit?: number }): JSX.Element => {
   const { change } = props;
+  const comments = useFileComments({ path: change.path, displayPath: change.displayPath, change: props.of });
   return (
     <div className="file-recorded-change">
       {props.note && <p className="file-panel-note">{props.note}</p>}
       {change.patch
-        ? <RecordedPatchView patch={change.patch} filename={change.displayPath} rowLimit={props.rowLimit} />
+        ? <RecordedPatchView patch={change.patch} filename={change.displayPath} rowLimit={props.rowLimit} changeOf={props.of.messageId} comments={comments} />
         : <p className="file-panel-message">{change.patchOmitted === "too-large" ? "This change is too large to keep with the reply." : "This change has no lines to show."}</p>}
     </div>
   );
@@ -79,15 +81,24 @@ export function FilePanelBody(props: {
   mode: FilePanelMode;
   line?: number;
   column?: number;
-  /** Opened from a reply's changes: the change, and the file before it when the file still fits it. */
+  /** What it is called where its own name is not one (an attached file). */
+  title?: string;
+  /** Opened from a reply's changes: the change, its reply, and the file before it when the file still fits it. */
   change?: ChatFileChange;
+  changeOf?: CommentedChange;
   original?: string;
 }): JSX.Element {
   const { document, change } = props;
   const preview = document.preview;
+  const inEditor = props.mode !== "view" && typeof preview?.text === "string";
+  const comments = useFileComments(inEditor && preview ? {
+    path: change?.path ?? preview.absolutePath,
+    displayPath: change?.displayPath ?? props.title ?? preview.absolutePath,
+    ...(props.mode === "changes" ? { change: props.changeOf } : {})
+  } : undefined);
 
-  if (change && (document.status === "error" || (props.mode === "changes" && props.original === undefined && document.status === "ready"))) {
-    return <RecordedChange change={change} note={recordedChangeNote(change, document)} />;
+  if (change && props.changeOf && (document.status === "error" || (props.mode === "changes" && props.original === undefined && document.status === "ready"))) {
+    return <RecordedChange change={change} of={props.changeOf} note={recordedChangeNote(change, document)} />;
   }
   if (document.status === "loading" && !preview) {
     return <Delayed><p className="file-panel-message">Loading…</p></Delayed>;
@@ -119,6 +130,7 @@ export function FilePanelBody(props: {
           onSave={document.saveNow}
           original={props.original}
           changes={props.original === undefined ? undefined : props.mode === "changes" ? "inline" : "gutter"}
+          comments={comments}
         />
       </Suspense>
     );

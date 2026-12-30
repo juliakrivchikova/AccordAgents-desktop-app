@@ -5,6 +5,7 @@ import { chatChangesToOps, chatImportOps } from "../../chatServerOps";
 import type { HubOp } from "../../../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { recordClosedAccords } from "../../../../shared/accordProgress";
+import { recordSentComments } from "../../../../shared/chatComments";
 import { sanitizeWarningList, sanitizeWarningText } from "../../../../shared/warnings";
 import { withAnsweredPlansCapped } from "../approvals/approvalRecords";
 import { clearLegacyAccordState } from "../choices/mentions";
@@ -405,6 +406,7 @@ export class ChatStore {
     // its messages (a merge, a reload from the server, the feed) can leave
     // it behind them.
     recordClosedAccords(conversation);
+    recordSentComments(conversation);
     return buildConversationSnapshot(conversation, this.snapshotRowStates.get(conversation.id));
   }
 

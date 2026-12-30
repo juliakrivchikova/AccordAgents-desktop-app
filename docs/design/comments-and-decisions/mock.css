@@ -1,0 +1,152 @@
+/* Only what the app does not have yet; everything else is its own class. */
+
+/* A line or a range being commented on. */
+.cad-picked { background: var(--ui-select-bg) !important; box-shadow: inset 2px 0 0 var(--ui-primary); }
+.cad-plus {
+  position: absolute; z-index: 5; display: grid; place-items: center; width: 20px; height: 20px;
+  border: 0; border-radius: var(--ui-radius-6); background: var(--ui-primary); color: var(--ui-primary-fg);
+}
+/* The place a comment takes under its line, in code and in text alike. */
+.cad-slot { box-sizing: border-box; font-family: var(--font-body); white-space: normal; }
+.cad-slot.in-code { padding: 6px 12px 8px 0; }
+.cad-slot.in-diff { padding: 6px 12px 8px 12px; background: var(--ui-bg); }
+.cad-write { display: grid; gap: 10px; padding: 10px 10px 10px 12px; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-12); background: var(--ui-bg-elevated); }
+.cad-write p { margin: 0; min-height: 40px; color: var(--ui-text); font-size: 13px; line-height: 20px; }
+.cad-caret { display: inline-block; width: 1px; height: 16px; margin-left: 1px; vertical-align: -3px; background: var(--ui-text); }
+.cad-actions { display: flex; align-items: center; gap: 6px; }
+.cad-actions .grow { flex: 1; }
+.cad-to { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--ui-radius-8); background: transparent; color: var(--ui-text-2); font: inherit; font-size: 12px; }
+.cad-to > svg:last-child { color: var(--ui-text-3); }
+.cad-to .chat-provider-icon, .cad-group .chat-provider-icon { width: 14px; height: 14px; }
+.cad-to .chat-provider-icon svg, .cad-group .chat-provider-icon svg { width: 14px; height: 14px; }
+
+/* A comment that is written and waits to be sent. */
+.cad-comment { display: flex; align-items: flex-start; gap: 8px; padding: 8px 6px 8px 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-8); background: var(--ui-bg-elevated); }
+.cad-comment > svg { flex: none; margin-top: 3px; color: var(--ui-text-3); }
+.cad-comment p { flex: 1; min-width: 0; margin: 0 !important; color: var(--ui-text); font-size: 13px; line-height: 20px; }
+.cad-comment .cad-state { flex: none; }
+.cad-state { color: var(--ui-text-3); font-size: 12px; line-height: 20px; }
+.cad-comment .aa-icon-button { margin: -2px 0; }
+.cad-comment .aa-icon-button + .aa-icon-button { margin-left: -6px; }
+
+/* What waits to be sent, above the composer. */
+.cad-batch { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-8); background: var(--ui-bg); box-shadow: var(--ui-shadow-sm); font-size: 13px; }
+.cad-batch-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px 0 12px; }
+.cad-batch-head > svg { flex: none; color: var(--ui-text-3); }
+.cad-batch-head strong { flex: 1; color: var(--ui-text); font-weight: 500; }
+.cad-batch-list { display: grid; gap: 2px; padding: 4px 6px 8px; border-top: 1px solid var(--ui-border-subtle); }
+.cad-group { display: flex; align-items: center; gap: 6px; padding: 8px 6px 4px; color: var(--ui-text-2); font-size: 12px; }
+.cad-item { display: grid; grid-template-columns: 16px 232px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px 0 6px; border-radius: var(--ui-radius-8); }
+.cad-item > svg { color: var(--ui-text-3); }
+.cad-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cad-item .where { color: var(--ui-text-3); font-size: 12px; }
+.cad-item .what { color: var(--ui-text); }
+.cad-item .tools { display: flex; opacity: 0; }
+.cad-item.is-hovered { background: var(--ui-row-hover); }
+.cad-item.is-hovered .tools { opacity: 1; }
+
+/* A decision in an artifact: the app's question card, in amber while it waits. */
+.cad-slot.in-text { margin: 12px 0; }
+.cad-decision.chat-choice-card { margin: 0; }
+.cad-decision.is-open { border-color: color-mix(in srgb, var(--ui-warning) 35%, transparent); background: color-mix(in srgb, var(--ui-warning) 4%, var(--ui-bg)); }
+.cad-decision-head { display: flex; align-items: baseline; gap: 8px; padding: 0 8px; }
+.cad-decision-head h3 { flex: 1; margin: 0 !important; color: var(--ui-text); font-size: 14px !important; font-weight: 600; line-height: 20px; }
+.cad-decided { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-8); background: transparent; color: var(--ui-text-3); font: inherit; text-align: left; }
+.cad-decided > svg:first-child { flex: none; color: var(--ui-success); }
+.cad-decided > span { flex: 1; display: grid; min-width: 0; }
+.cad-decided small { font-size: 12px; line-height: 18px; }
+.cad-decided strong { color: var(--ui-text); font-size: 13px; font-weight: 500; line-height: 20px; }
+.cad-decided time { font-size: 12px; }
+.cad-strip { display: flex; align-items: center; gap: 12px; flex: none; min-height: 36px; padding: 0 12px 0 22px; border-bottom: 1px solid var(--ui-border-subtle); color: var(--ui-warning); font-size: 13px; font-weight: 500; }
+.cad-strip .grow { flex: 1; }
+.cad-strip .cad-changes { color: var(--ui-text-2); }
+.cad-mark { flex: none; align-self: center; margin-left: auto; padding: 0 8px; border-radius: var(--ui-radius-6); background: color-mix(in srgb, var(--ui-warning) 14%, transparent); color: var(--ui-warning); font-size: 12px; font-weight: 500; line-height: 22px; }
+.cad-picture { display: block; width: 100%; max-width: 420px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-8); }
+
+.cad-decision .chat-choice-option-title strong { font-weight: 500; }
+.cad-decision .chat-choice-recommended-chip { background: transparent; }
+
+/* Text of an artifact: with a comment on it, locked, selected, changed in the last version. */
+.cad-on { border-radius: 3px; background: color-mix(in srgb, var(--ui-primary) 32%, transparent); }
+.cad-comment .cad-state .chat-provider-icon, .cad-comment .cad-state .chat-provider-icon svg { width: 14px; height: 14px; }
+.cad-comment.is-sent .cad-state { display: inline-flex; align-items: center; gap: 5px; padding-right: 6px; }
+.cad-locked-text { border-radius: 4px; background: color-mix(in srgb, var(--ui-text) 9%, transparent); padding: 1px 2px 1px 4px; }
+.cad-locked { position: relative; margin: 20px -10px 12px; padding: 8px 10px; border-radius: var(--ui-radius-8); background: color-mix(in srgb, var(--ui-text) 6%, transparent); }
+.cad-locked > :first-child { margin-top: 0 !important; }
+.cad-locked > :last-of-type { margin-bottom: 0 !important; }
+.cad-lock { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: var(--ui-text-3); vertical-align: -3px; }
+.cad-locked > .cad-lock { position: absolute; top: 9px; right: 8px; }
+.cad-selected { position: relative; background: color-mix(in srgb, var(--ui-primary) 55%, transparent); }
+.cad-text-menu { white-space: nowrap; width: max-content; position: absolute; z-index: 5; bottom: calc(100% + 6px); left: 0; display: flex; padding: 4px; border-radius: var(--ui-radius-12); background: var(--ui-bg-elevated); box-shadow: var(--ui-shadow-md); }
+.cad-text-menu button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--ui-radius-8); background: transparent; color: var(--ui-text); font: inherit; font-size: 13px; }
+.cad-text-menu svg { flex: none; color: var(--ui-text-3); }
+.cad-text-menu button { position: relative; }
+.cad-text-menu button.is-hovered { background: var(--ui-row-hover); }
+/* The app's own tooltip (src/components/ui/tooltip.tsx). */
+.cad-tip { position: absolute; bottom: calc(100% + 9px); left: 50%; transform: translateX(-34px); padding: 4px 8px; border-radius: var(--ui-radius-8); background: var(--ui-tooltip-bg); color: var(--ui-tooltip-fg); font-size: 12px; line-height: 16px; }
+.cad-tip::after { content: ""; position: absolute; left: 29px; bottom: -3px; width: 10px; height: 10px; border-radius: 1px; background: inherit; transform: rotate(45deg); }
+.cad-both { position: fixed; inset: 0; z-index: 999; display: grid; place-content: center; gap: 20px; background: var(--ui-bg); }
+.cad-both img { width: 560px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-12); }
+/* Once, over the bottom of the first artifact: the text under it does not move. */
+.cad-hint { position: fixed; z-index: 20; bottom: 24px; display: grid; gap: 10px; width: 420px; padding: 14px 16px; border-radius: var(--ui-radius-12); background: var(--ui-bg-elevated); box-shadow: var(--ui-shadow-md); color: var(--ui-text); font-size: 13px; line-height: 18px; }
+.cad-hint strong { font-weight: 600; }
+.cad-hint > div { display: flex; gap: 10px; }
+.cad-hint svg { flex: none; margin-top: 1px; color: var(--ui-text-3); }
+.cad-hint p { margin: 0; color: var(--ui-text-2); }
+.cad-hint b { display: block; color: var(--ui-text); font-weight: 500; }
+.cad-hint > button { justify-self: end; }
+.artifact-detail ins { border-radius: 3px; background: color-mix(in srgb, var(--ui-success) 22%, transparent); text-decoration: none; }
+.artifact-detail del { border-radius: 3px; background: color-mix(in srgb, var(--ui-danger) 16%, transparent); color: var(--ui-text-3); }
+.cad-decision .cad-ask, .cad-decision .cad-wording { margin: 0 !important; padding: 0 8px; font-size: 13px; line-height: 20px; }
+.cad-decision .cad-ask { color: var(--ui-text-2); }
+/* Her message holding a sent batch. */
+.cad-sent { display: grid; gap: 10px; }
+.cad-sent small { display: block; color: var(--ui-text-3); font-size: 12px; line-height: 18px; }
+.cad-sent p { margin: 0; }
+
+/* An artifact's files, under its text. */
+.cad-files { display: grid; gap: 2px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--ui-border-subtle); }
+.cad-files h5 { margin: 0 0 4px; color: var(--ui-text-3); font-size: 12px; font-weight: 500; }
+.cad-files-slot { flex: 1; padding: 0 22px 16px 18px; }
+.cad-file { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--ui-text); font-size: 13px; }
+.cad-file > svg { flex: none; color: var(--ui-text-3); }
+.cad-file > span { flex: 1; }
+.cad-file small { color: var(--ui-text-3); font-size: 12px; }
+.cad-files .task-add { justify-self: start; min-height: 28px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 13px; }
+/* Two states side by side, for the picture only. */
+.cad-page { position: fixed; z-index: 1000; inset: 0; display: flex; justify-content: center; gap: 28px; padding: 32px 0; background: var(--ui-bg-sidebar); }
+.cad-page figure { margin: 0; }
+.cad-page figcaption { padding: 0 0 10px 2px; color: var(--ui-text-3); font-size: 13px; }
+.cad-page img { display: block; width: 640px; border: 1px solid var(--ui-border); border-radius: 12px; }
+
+/* A task: attaching an artifact beside adding a link, and the menu of the chat's artifacts. */
+.cad-adds { display: flex; gap: 16px; }
+.cad-menu { position: fixed; z-index: 60; display: grid; width: 340px; padding: 6px; border-radius: var(--ui-radius-12); background: var(--ui-bg-elevated); box-shadow: var(--ui-shadow-md); }
+.cad-menu button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--ui-radius-8); background: transparent; color: var(--ui-text); font: inherit; font-size: 13px; text-align: left; }
+.cad-menu button.is-hovered { background: var(--ui-row-hover); }
+.cad-menu svg { flex: none; color: var(--ui-text-3); }
+.cad-menu span { flex: 1; }
+.cad-menu small { color: var(--ui-warning); font-size: 12px; }
+
+/* The finger on a lock: macOS's own window (drawn here for the picture), and what the app says when locked text was changed around it. */
+.cad-system { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 28%); }
+.cad-touch { display: grid; justify-items: center; gap: 8px; box-sizing: border-box; width: 264px; padding: 20px 16px 16px; border: 1px solid rgb(255 255 255 / 14%); border-radius: 22px; background: #2b2b2f; box-shadow: 0 24px 60px rgb(0 0 0 / 55%); color: #f2f2f4; font: 12px/16px -apple-system, system-ui, sans-serif; text-align: center; }
+.cad-touch img { width: 56px; height: 56px; }
+.cad-touch strong { font-size: 13px; font-weight: 700; }
+.cad-touch p { margin: 0; }
+.cad-touch svg { margin: 6px 0; color: #ff5b63; }
+.cad-touch button { width: 100%; height: 28px; border: 0; border-radius: 14px; background: rgb(255 255 255 / 13%); color: inherit; font: 500 13px/28px -apple-system, system-ui, sans-serif; }
+.cad-restored { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--ui-danger) 40%, transparent); border-radius: var(--ui-radius-8); background: color-mix(in srgb, var(--ui-danger) 5%, var(--ui-bg)); color: var(--ui-text); font-size: 13px; line-height: 20px; }
+.cad-restored > svg { flex: none; margin-top: 1px; color: var(--ui-danger); }
+.cad-restored > div { flex: 1; min-width: 0; }
+.cad-restored > button { align-self: flex-end; }
+.cad-restored-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cad-restored-head strong { font-weight: 600; }
+.cad-restored time { color: var(--ui-text-3); font-size: 12px; }
+.cad-restored p { margin: 0 !important; color: var(--ui-text-2); font-size: 13px; line-height: 20px; }
+.cad-restored p.cad-wording { margin-top: 6px !important; color: var(--ui-text); }
+.cad-mark.is-danger { background: color-mix(in srgb, var(--ui-danger) 14%, transparent); color: var(--ui-danger); }
+.cad-mark.is-danger + .cad-mark { margin-left: 6px; }
+.cad-restored p.cad-undone { margin-top: 6px !important; color: var(--ui-text-3); font-size: 12px; }
+.cad-restored p.cad-undone + p.cad-wording { margin-top: 0 !important; }
+.cad-lock.is-pressed { background: color-mix(in srgb, var(--ui-text) 16%, transparent); color: var(--ui-text); }

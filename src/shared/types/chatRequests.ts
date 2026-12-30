@@ -171,6 +171,9 @@ export interface SendChatMessageRequest {
    *  the @handles in its text are not read for addressees, and there is no
    *  fallback to the main session or the last speaker. */
   targetParticipantIds?: string[];
+  /** Comments to send instead of typed text (chat/comments): the message says
+   *  them in words, and they leave the chat's batch with its save. */
+  comments?: import("./chatComments").ChatComment[];
 }
 
 export interface ToggleChatReactionRequest {

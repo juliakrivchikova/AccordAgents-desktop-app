@@ -1,0 +1,113 @@
+import { fileBasename } from "./filePreview";
+import { mainSessionMemberOf } from "./mainSession";
+import { messageDelivery } from "./messageDelivery";
+import type { ChatComment, ChatMessage, CommentedLine, CommentPlace, SentComment } from "./types";
+
+/** What a comment keeps of the lines it is about: the member has the file. */
+export const COMMENT_LINES_MAX = 80;
+const COMMENT_LINES_MAX_CHARS = 8_000;
+/** At most this many sent comments are shown on their places, the newest. */
+const SENT_COMMENTS_MAX = 100;
+
+type Members = readonly { id: string }[];
+interface ChatOfComments {
+  messages: readonly Pick<ChatMessage, "id" | "role" | "metadata">[];
+  metadata: Record<string, unknown>;
+}
+
+function numbers(lines: readonly CommentedLine[], side: "old" | "new"): string {
+  const all = lines.flatMap((line) => line[side] ?? []);
+  const [first, last] = [Math.min(...all), Math.max(...all)];
+  return first === last ? `line ${first}` : `lines ${first}-${last}`;
+}
+
+/** Which lines, as the User reads it: by the file as it is now, or by the
+ *  one before the change when the change took them all out. */
+export function commentWhere(lines: readonly CommentedLine[]): string {
+  if (lines.every((line) => line.kind === "removed")) return `removed ${numbers(lines, "old")}`;
+  return numbers(lines.filter((line) => line.kind !== "removed"), "new");
+}
+
+/** The place of a comment on these lines. */
+export function fileCommentPlace(file: { path: string; displayPath: string; changeOf?: string }, lines: readonly CommentedLine[]): CommentPlace {
+  let chars = 0;
+  const kept = lines.slice(0, COMMENT_LINES_MAX).filter((line, index) => (chars += line.text.length + 1) <= COMMENT_LINES_MAX_CHARS || index === 0)
+    .map((line) => line.text.length > COMMENT_LINES_MAX_CHARS ? { ...line, text: line.text.slice(0, COMMENT_LINES_MAX_CHARS) } : line);
+  return { kind: "file", ...file, where: commentWhere(lines), lines: kept, ...(kept.length < lines.length ? { linesLeftOut: lines.length - kept.length } : {}) };
+}
+
+/** "chatExport.ts, lines 23-26". */
+export function commentPlaceName({ displayPath, where }: Pick<CommentPlace, "displayPath" | "where">): string {
+  return `${fileBasename(displayPath)}, ${where}`;
+}
+
+/** The lines with their numbers and, on a change, its signs. */
+export function quotedLines({ lines, linesLeftOut }: Pick<CommentPlace, "lines" | "linesLeftOut">): string {
+  const onChange = lines.some((line) => line.kind);
+  const width = Math.max(...lines.map((line) => String(line.new ?? line.old ?? "").length));
+  const sign = { added: "+", removed: "-", same: " " };
+  return [
+    ...lines.map((line) => `${onChange ? `${sign[line.kind ?? "same"]} ` : ""}${String(line.new ?? line.old ?? "").padStart(width)}  ${line.text}`),
+    ...(linesLeftOut ? [`(${linesLeftOut} more ${linesLeftOut === 1 ? "line" : "lines"})`] : [])
+  ].join("\n");
+}
+
+/** The message that carries the comments, in words alone: for search, the
+ *  chat as other members read it, and a program that does not draw them.
+ *  The quoted lines stand in a code block: the chat reads no `@name`,
+ *  command or file in one. */
+export function commentsText(comments: readonly ChatComment[]): string {
+  return comments.map(({ place, text }) => {
+    const quote = quotedLines(place);
+    const fence = "`".repeat(Math.max(3, ...[...quote.matchAll(/`+/g)].map((run) => run[0].length + 1)));
+    return `${commentPlaceName(place)}:\n${fence}\n${quote}\n${fence}\n${text}`;
+  }).join("\n\n");
+}
+
+/** What the User said in a message of comments, without the lines: a chat list's last words. */
+export function commentsWords({ metadata }: Pick<ChatMessage, "metadata">): string | undefined {
+  return metadata?.comments?.map(({ text }) => text).join(" ");
+}
+
+/** The member a comment goes to now: the one it was written for, or the main
+ *  session once that one has left the chat. */
+export function presentRecipient<T extends { id: string; roleConfigId?: string }>(members: readonly T[], to: string | undefined): T | undefined {
+  return members.find((member) => member.id === to) ?? mainSessionMemberOf(members) ?? members[0];
+}
+
+/** The comments of a chat's batch that have not been sent, oldest first. */
+export function waitingCommentsOf(metadata: Record<string, unknown> | undefined): readonly ChatComment[] {
+  const waiting = metadata?.waitingComments;
+  return Array.isArray(waiting) ? waiting as ChatComment[] : NONE;
+}
+const NONE: readonly never[] = [];
+
+/** The batch with a comment put in, in its old place when it was there. */
+export function withWaitingComment(waiting: readonly ChatComment[], comment: ChatComment): ChatComment[] {
+  return waiting.some(({ id }) => id === comment.id) ? waiting.map((item) => (item.id === comment.id ? comment : item)) : [...waiting, comment];
+}
+
+/** Two copies' marks of one reply: a comment once done stays done. */
+export function mergeCommentsDone(left: readonly string[] | undefined, right: readonly string[] | undefined): string[] | undefined {
+  return left?.length || right?.length ? [...new Set([...left ?? [], ...right ?? []])] : undefined;
+}
+
+/** The sent comments nobody has taken off, oldest first: those of members
+ *  still in the chat, as nobody else would, and none of a message the
+ *  server refused, which says so itself. */
+export function openComments(messages: ChatOfComments["messages"], members: Members): SentComment[] {
+  const done = new Set(messages.flatMap((message) => message.metadata?.commentsDone ?? []));
+  const present = new Set(members.map(({ id }) => id));
+  return messages.flatMap((message) => message.role !== "user" || messageDelivery(message)?.state === "refused" ? [] : (message.metadata?.comments ?? [])
+    .filter((comment) => !done.has(comment.id) && present.has(comment.to))
+    .map((comment) => ({ ...comment, messageId: message.id })));
+}
+
+/** The chat's record of them, as every save writes it into its metadata
+ *  (ConversationMetadata.sentComments): the window has only a page of the
+ *  messages. */
+export function recordSentComments(conversation: ChatOfComments): void {
+  const open = openComments(conversation.messages, (conversation.metadata.participants ?? []) as Members).slice(-SENT_COMMENTS_MAX);
+  if (open.length > 0) conversation.metadata.sentComments = open;
+  else delete conversation.metadata.sentComments;
+}

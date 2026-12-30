@@ -4,6 +4,7 @@ import { ARTIFACT_DRAFT_TOOLS } from "./artifactDraftTools";
 import { ARTIFACT_TOOLS } from "./artifactTools";
 import { BROWSER_TOOLS } from "./browserTools";
 import { CHAT_TOOLS } from "./chatTools";
+import { COMMENT_TOOLS } from "./commentTools";
 import { CROSS_CHAT_TOOLS } from "./crossChatTools";
 import { DELEGATION_TOOLS } from "./delegationTools";
 import { ENVIRONMENT_TOOLS } from "./environmentTools";
@@ -19,6 +20,7 @@ import type { AppMcpToolContract, AppMcpToolDefinition, AppMcpToolPolicy, Remote
 export const APP_MCP_TOOL_CONTRACTS: readonly AppMcpToolContract[] = [
   ...PERMISSION_TOOLS,
   ...CHAT_TOOLS,
+  ...COMMENT_TOOLS,
   ...ARTIFACT_TOOLS,
   ...ARTIFACT_DRAFT_TOOLS,
   ...MEMBER_REQUEST_TOOLS,

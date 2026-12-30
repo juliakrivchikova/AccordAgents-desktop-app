@@ -32,6 +32,9 @@ import { useRestoredThreadRoot } from "./use-restored-thread-root";
 import { ChatViewRightSide } from "./chat-view-right-side";
 import { ChatViewMainComposer } from "./chat-view-main-composer";
 import { ChatQueueEditContext, useQueueEditor } from "./use-queued-message-edit";
+import { ChatCommentsContext } from "../comments/chat-comments-context";
+import { CommentBatch } from "../comments/comment-batch";
+import { useChatComments } from "../comments/use-chat-comments";
 
 export type { ChatMessageFocusRequest } from "./chat-conversation-types";
 
@@ -47,6 +50,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, awaitingItems,
     chatTimelineRows, replyCardsByMessageId, sessionsChrome, sessionsNames, headerState, viewport
   } = model;
+  const comments = useChatComments({ conversation: props.conversation, participants, names: sessionsNames, onWarnings: props.onChatViewWarnings });
   const { sendDraft, sendThreadDraft, handleAppToolApproval } = createChatViewSends(props, model);
 
   const panelWidth = useSidePanelWidth(chatRoot, hasThread || Boolean(sessions && artifacts.panelOpen), undefined, CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY);
@@ -179,7 +183,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
-    <ChatMembersWaitingForUserContext.Provider value={held.members}><ChatQueueEditContext.Provider value={queueEditor}>
+    <ChatMembersWaitingForUserContext.Provider value={held.members}><ChatQueueEditContext.Provider value={queueEditor}><ChatCommentsContext.Provider value={comments}>
     <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={model.openChatCard}>
       <ArtifactsContext.Provider value={artifacts.context}><ChatAnsweredCardsProvider items={awaitingItems}>
@@ -257,6 +261,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onRespondToChoice={chatMessageActions.onRespondToChoice}
               sessions={sessionsChrome.timeline}
               keepAtLatest={keepAtLatest}
+              comments={comments.waiting.length > 0 ? (arrives) => <CommentBatch arrives={arrives} onSent={viewport.scrollToChatBottom} /> : undefined}
             >
               <ChatAccordDockSlot
                 docked={dockedAccord}
@@ -330,7 +335,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </ChatAnsweredCardsProvider></ArtifactsContext.Provider>
     </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>
-    </ChatQueueEditContext.Provider></ChatMembersWaitingForUserContext.Provider>
+    </ChatCommentsContext.Provider></ChatQueueEditContext.Provider></ChatMembersWaitingForUserContext.Provider>
     </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );

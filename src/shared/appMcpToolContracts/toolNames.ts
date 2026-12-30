@@ -36,6 +36,10 @@ export const APP_CHAT_SEND_MESSAGE_TOOL = "app_chat_send_message";
 export const APP_CHAT_SET_TITLE_TOOL = "app_chat_set_title";
 export const APP_CHAT_START_ACCORD_TOOL = "app_chat_start_accord";
 export const APP_CHAT_STOP_PARTICIPANT_TOOL = "app_chat_stop_participant";
+/** The User's comments on files, for the member they were sent to (shared/chatComments.ts). */
+export const APP_COMMENT_LIST_TOOL = "app_comment_list";
+export const APP_COMMENT_DONE_TOOL = "app_comment_done";
+export const APP_COMMENT_TOOL_NAMES = [APP_COMMENT_LIST_TOOL, APP_COMMENT_DONE_TOOL] as const;
 export const APP_CONNECTOR_SIGN_IN_TOOL = "app_connector_sign_in";
 export const APP_PARTICIPANTS_DESCRIBE_OPTIONS_TOOL = "app_participants_describe_options";
 export const APP_PARTICIPANTS_REQUEST_CHANGE_TOOL = "app_participants_request_change";

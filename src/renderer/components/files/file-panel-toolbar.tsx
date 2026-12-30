@@ -1,6 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon, CodeIcon, EyeIcon, GitDiffIcon } from "@phosphor-icons/react";
 
 import type { ChatFileChange } from "../../../shared/types";
+import type { CommentedChange } from "../comments/use-file-comments";
 import { IconButton, type IconButtonIcon } from "../primitives";
 import { FileChangeCounts } from "./file-change-parts";
 
@@ -17,6 +18,8 @@ const MODES: Record<FilePanelMode, { label: string; icon: IconButtonIcon }> = {
 /** A file opened from a reply's changes: which of them it is, and the way to the others. */
 export interface FileChangeStep {
   file: ChatFileChange;
+  /** The reply that made it. */
+  of: CommentedChange;
   index: number;
   count: number;
   step: (delta: 1 | -1) => void;

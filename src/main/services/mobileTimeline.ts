@@ -15,6 +15,7 @@ import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { compactingInTurn } from "../../shared/chatRosterStatus";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
+import { commentPlaceName } from "../../shared/chatComments";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
@@ -227,6 +228,9 @@ export interface MobileTimelineEvent {
   /** The User's queued message: how the members' devices answered her edit
    *  of it from the phone (ChatMessageMetadata.queueEdit). */
   queueEdit?: NonNullable<ChatMessageMetadata["queueEdit"]>;
+  /** The User's message that carries comments: each with its place, in
+   *  place of `content`, which says the same with the lines quoted. */
+  comments?: MobileComment[];
   /** A member's request to other members, as the sessions view's task card
    *  and the members list show it. */
   participantRequest?: MobileTaskBatch;
@@ -272,6 +276,13 @@ export interface MobileTimelineEvent {
    *  folded row of its own (the User, 2026-12-13). Absent when it made none
    *  and wrote none before its final text. */
   workedOrder?: PhoneWorkedPiece[];
+}
+
+export interface MobileComment {
+  id: string;
+  /** "chatExport.ts, lines 23-26". */
+  place: string;
+  text: string;
 }
 
 export interface MobileInterimPost {
@@ -595,6 +606,8 @@ function timelineEventFromMessage(
     ...(message.metadata?.takenBack ? { takenBack: message.metadata.takenBack } : {}),
     ...(addressees.length ? { addressees } : {}),
     ...(message.role === "user" && message.metadata?.queueEdit ? { queueEdit: message.metadata.queueEdit } : {}),
+    ...(message.role === "user" && message.metadata?.comments
+      ? { comments: message.metadata.comments.map(({ id, place, text }) => ({ id, place: commentPlaceName(place), text })) } : {}),
     ...(request ? { participantRequest: request } : {}),
     ...(message.role === "participant" && message.metadata?.accordLaunchByMainSession === true ? { accordLaunchByMainSession: true as const } : {}),
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
@@ -12,8 +13,12 @@ import {
   keymap
 } from "@codemirror/view";
 
+import { FileCommentItem } from "../comments/file-comment-item";
+import type { FileComments } from "../comments/use-file-comments";
 import { codeHighlighter } from "./code-highlight";
 import { editorChanges, editorChangesTheme, firstChange, type EditorChangesMode } from "./editor-changes";
+import { editorComments, setEditorComments } from "./editor-comments";
+import { COMMENT_HOST_CLASS } from "./editor-diff-gutter";
 import { editorLineEndings, editorText, replaceLineEndings } from "./editor-text";
 
 /** Marks a change that came from the disk, not from typing. */
@@ -62,6 +67,7 @@ const editorTheme = EditorView.theme({
  * The document is owned outside: `text` replaces it only when it is not the
  * text the editor itself last reported (the file changed on disk). Given the
  * file before a reply's change (`original`), it marks the change (`changes`).
+ * The User's comments stand under their lines (`comments`).
  */
 export default function CodeEditor(props: {
   text: string;
@@ -73,6 +79,7 @@ export default function CodeEditor(props: {
   onSave?: () => void;
   original?: string;
   changes?: EditorChangesMode;
+  comments?: FileComments;
 }): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -80,15 +87,30 @@ export default function CodeEditor(props: {
   const readOnlySlot = useRef(new Compartment());
   const changesSlot = useRef(new Compartment());
   const lastEmitted = useRef(props.text);
-  const handlers = useRef({ onChange: props.onChange, onSave: props.onSave });
-  handlers.current = { onChange: props.onChange, onSave: props.onSave };
+  const commentsSlot = useRef(new Compartment());
+  const handlers = useRef({ onChange: props.onChange, onSave: props.onSave, startComment: props.comments?.start });
+  handlers.current = { onChange: props.onChange, onSave: props.onSave, startComment: props.comments?.start };
+  const { comments } = props;
+  const commentable = comments !== undefined;
+  // Each comment's element stays the same while it is here, so what is typed in it stays in focus.
+  const hosts = useRef(new Map<string, HTMLElement>());
+  const placed = useMemo(() => (comments?.items ?? []).map(({ id, place, draft }) => {
+    let host = hosts.current.get(id);
+    if (!host) {
+      host = document.createElement("div");
+      host.className = COMMENT_HOST_CLASS;
+      hosts.current.set(id, host);
+    }
+    return { id, host, place, picked: draft !== undefined };
+  }), [comments?.items]);
   // The User (or a link) has put the cursor somewhere: switching between
   // Changes and Edit keeps it in view instead of going to the change.
   const cursorPlaced = useRef(false);
   const shownChange = useRef({ original: props.original, changes: props.changes });
   shownChange.current = { original: props.original, changes: props.changes };
 
-  useEffect(() => {
+  // The editor and its comments are there before a comment's own field takes the focus.
+  useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
     lastEmitted.current = props.text;
@@ -108,6 +130,7 @@ export default function CodeEditor(props: {
         languageSlot.current.of([]),
         readOnlySlot.current.of([EditorState.readOnly.of(props.readOnly), EditorView.editable.of(!props.readOnly)]),
         changesSlot.current.of(editorChanges(props.original, props.changes)),
+        commentsSlot.current.of([]),
         keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave?.(); return true; } },
           ...searchKeymap,
@@ -136,6 +159,20 @@ export default function CodeEditor(props: {
     };
     // Created once per file; later text arrives through the effect below.
   }, [props.filename]);
+
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view || !commentable) return undefined;
+    view.dispatch({ effects: commentsSlot.current.reconfigure(editorComments((lines) => handlers.current.startComment?.(lines))) });
+    return () => view.dispatch({ effects: commentsSlot.current.reconfigure([]) });
+  }, [props.filename, commentable]);
+
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view || !commentable) return;
+    view.dispatch({ effects: setEditorComments.of(placed) });
+    for (const id of hosts.current.keys()) if (!placed.some((item) => item.id === id)) hosts.current.delete(id);
+  }, [props.filename, commentable, placed]);
 
   // Highlighting for the file's language, loaded on demand.
   useEffect(() => {
@@ -226,6 +263,11 @@ export default function CodeEditor(props: {
     });
   }, [props.line, props.column, props.filename]);
 
-  // Edits outlive the editor (file-edit-buffers.ts); the rest typed in it is a search.
-  return <div ref={hostRef} className="file-code-editor" data-testid="file-code-editor" data-kept="" />;
+  return (
+    <>
+      {/* Edits outlive the editor (file-edit-buffers.ts); the rest typed in it is a search. */}
+      <div ref={hostRef} className="file-code-editor" data-testid="file-code-editor" data-kept="" />
+      {comments && placed.map(({ id, host }, index) => createPortal(<FileCommentItem item={comments.items[index]!} comments={comments} />, host, id))}
+    </>
+  );
 }

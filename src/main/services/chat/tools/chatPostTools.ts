@@ -15,6 +15,7 @@ import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { markChatMessageRemoved } from "../store/mergeStoredChat";
 import { addConversationWarning, findMessageRecord } from "../store/messages";
 import { normalizeChatReactionRequest, normalizeChatSendMessageRequest, toggleReactionOnMessage } from "./toolInputs";
+import { runningReplyOf } from "./runningReply";
 import type { ChatReactionMutationResult } from "./types";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
@@ -327,28 +328,13 @@ export class ChatPostTools {
     actor: ChatAppMcpActor,
     request: { content: string; threadId?: string; parentMessageId?: string; chatThreadRootId?: string; accordResolution?: ChatAccordResolutionMetadata }
   ): { message: ChatMessage; sequence: number } | undefined {
-    const runId = actor.runId;
-    if (!runId || request.accordResolution) {
+    const reply = actor.runId && !request.accordResolution
+      ? runningReplyOf(conversation, actor, this.chat.activeRuns.chatRunMeta.get(actor.runId)?.pendingMessageId)
+      : undefined;
+    if (!reply) {
       return undefined;
     }
-    const pendingMessageId = this.chat.activeRuns.chatRunMeta.get(runId)?.pendingMessageId;
-    let sequence = -1;
-    for (let index = conversation.messages.length - 1; index >= 0; index -= 1) {
-      const message = conversation.messages[index];
-      if (message.role !== "participant" || message.status !== "pending" || message.participantId !== actor.participantId ||
-        message.metadata?.runId !== runId || message.metadata?.serverPlaceholder) {
-        continue;
-      }
-      if (sequence < 0) sequence = index;
-      if (!pendingMessageId || message.id === pendingMessageId) {
-        sequence = index;
-        break;
-      }
-    }
-    if (sequence < 0) {
-      return undefined;
-    }
-    const message = conversation.messages[sequence];
+    const { message } = reply;
     const samePlace = (requested: string | undefined, own: string | undefined) => !requested || requested === own;
     if (!samePlace(request.threadId, message.metadata?.threadId) ||
       !samePlace(request.parentMessageId, message.metadata?.parentMessageId) ||
@@ -359,6 +345,6 @@ export class ChatPostTools {
     if (posts.length >= CHAT_INTERIM_POSTS_MAX || chatInterimPostsCharCount(posts) + request.content.length > CHAT_INTERIM_POSTS_MAX_CHARS) {
       return undefined;
     }
-    return { message, sequence };
+    return reply;
   }
 }

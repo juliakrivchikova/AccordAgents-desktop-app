@@ -18,6 +18,7 @@ export * from "./types/rosterChanges";
 export * from "./types/memberRequests";
 export * from "./types/codexApprovals";
 export * from "./types/chatRequests";
+export * from "./types/chatComments";
 export * from "./types/agents";
 export * from "./types/memberActivity";
 export * from "./types/chatSearch";

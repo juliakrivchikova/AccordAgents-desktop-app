@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ipcMain } from "electron";
 import type {
   ListChatAttachmentsRequest, ListChatFeedPicturesRequest, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
-  ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest, EditQueuedMessageRequest
+  ChatCommentsRequest, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest, EditQueuedMessageRequest
 } from "../../../shared/types";
 import { emitReviewProgress, publishDesktopRunFailure } from "../chatServices";
 import type { DesktopApp } from "../desktopApp";
@@ -33,6 +33,21 @@ export function registerChatCardsIpc(desktopApp: DesktopApp, ipc: Pick<typeof ip
   });
 
   ipc.handle("chat:edit-queued-message", async (_event, request: EditQueuedMessageRequest) => desktopApp.chatService.editQueuedMessage(request));
+
+  ipc.handle("chat:comments", async (_event, request: ChatCommentsRequest) => {
+    if (request.action !== "send") return desktopApp.chatService.comments.change(request);
+    const { runId } = request;
+    const controller = new AbortController();
+    desktopApp.activeReviews.set(runId, controller);
+    try {
+      return await desktopApp.chatService.comments.change(request, controller.signal, (progress) => emitReviewProgress(desktopApp, progress));
+    } catch (error) {
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
+      throw error;
+    } finally {
+      desktopApp.activeReviews.delete(runId);
+    }
+  });
 
   ipc.handle("chat:close-accord-card", async (_event, request: CloseAccordCardRequest) => {
     await desktopApp.chatService.closeAccordCard(request);

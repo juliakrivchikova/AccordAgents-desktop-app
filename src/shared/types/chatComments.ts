@@ -1,0 +1,63 @@
+/** One line a comment is about, as it stood when the User wrote it. */
+export interface CommentedLine {
+  /** On a change: a line it added or took out; none, a line it left as it was. */
+  kind?: "added" | "removed";
+  /** Its number before the change (`old`) and in the file as it is (`new`). */
+  old?: number;
+  new?: number;
+  text: string;
+}
+
+/** Lines of a file, or of a change to it. */
+export interface FileCommentPlace {
+  kind: "file";
+  /** The file on the device it is on (absolute), and as the app shows it. */
+  path: string;
+  displayPath: string;
+  /** Which lines, in the User's words: "lines 23-26", "removed line 29". */
+  where: string;
+  /** Written on a reply's recorded change, not on the file as it is: that reply. */
+  changeOf?: string;
+  lines: CommentedLine[];
+  /** Lines past what a comment keeps of a long selection. */
+  linesLeftOut?: number;
+}
+
+/** What a comment is about. */
+export type CommentPlace = FileCommentPlace;
+
+/** The User's comment on a place, for one member. Until it is sent it waits
+ *  with its chat (ConversationMetadata.waitingComments); then it is part of
+ *  her message (ChatMessageMetadata.comments). */
+export interface ChatComment {
+  id: string;
+  /** The member it is for. */
+  to: string;
+  text: string;
+  createdAt: string;
+  place: CommentPlace;
+}
+
+/** A sent comment its member has not taken off yet. */
+export interface SentComment extends ChatComment {
+  messageId: string;
+}
+
+export type ChatCommentsRequest = { conversationId: string } & (
+  /** Who a comment on this file is for unless the User picks another. */
+  | { action: "recipient"; path: string }
+  /** Into the batch, or a waiting one's new text or member. */
+  | { action: "save"; comment: ChatComment }
+  | { action: "remove"; id: string }
+  /** One comment at once, or the whole batch. */
+  | { action: "send"; runId: string; comment?: ChatComment }
+);
+
+export interface ChatCommentsResult {
+  /** The answer to "recipient". */
+  to?: string;
+  /** The answer to the others: the batch and the sent comments after it. */
+  waiting?: readonly ChatComment[];
+  sent?: readonly SentComment[];
+  warnings?: string[];
+}

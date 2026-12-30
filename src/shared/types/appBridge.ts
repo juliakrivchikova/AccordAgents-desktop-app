@@ -1,3 +1,4 @@
+import type { ChatCommentsRequest, ChatCommentsResult } from "./chatComments";
 import type { WindowAppearanceSync } from "../appearance";
 import type { AgentsAfterRestart, CutMember } from "../cutMembers";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
@@ -349,6 +350,8 @@ export interface AppBridge {
   toggleChatReaction(request: ToggleChatReactionRequest): Promise<Conversation | undefined>;
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void>;
   editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult>;
+  /** The User's comments on files and changes: the batch, and sending. */
+  chatComments(request: ChatCommentsRequest): Promise<ChatCommentsResult>;
   closeAccordCard(request: CloseAccordCardRequest): Promise<void>;
   respondToChatMentions(request: RespondToChatMentionsRequest): Promise<StartReviewResult>;
   respondToChatChoice(request: RespondToChatChoiceRequest): Promise<StartReviewResult>;

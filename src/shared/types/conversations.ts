@@ -110,6 +110,12 @@ export type ConversationMetadata = Record<string, unknown> & {
    *  her server took), worked out from the whole chat, not the loaded page:
    *  their cards are not pinned (accordProgress.ts). Never shared. */
   accordClosedLaunchIds?: string[];
+  /** The User's comments not sent yet, oldest first (chat/comments): with
+   *  the chat on the computer she wrote them on. Never shared. */
+  waitingComments?: import("./chatComments").ChatComment[];
+  /** Her sent comments no member has taken off yet, worked out from the
+   *  whole chat (recordSentComments). Never shared. */
+  sentComments?: import("./chatComments").SentComment[];
   machineRepository?: { sourcePath: string; paths: Record<string, string> };
   activationProviderKind?: ChatProviderKind;
   activeRunParticipantIdsByRunId?: Record<string, string>;

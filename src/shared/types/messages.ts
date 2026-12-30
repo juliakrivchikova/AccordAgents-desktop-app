@@ -330,6 +330,11 @@ export interface ChatMessageMetadata {
   turnFinishedNote?: ChatTurnFinishedNoteMetadata;
   /** A member's reply: what it posted during its turn, oldest first. */
   interimPosts?: ChatInterimPost[];
+  /** A User's message: the comments it carries, each with its place
+   *  (shared/chatComments.ts); its text says the same in words. */
+  comments?: import("./chatComments").ChatComment[];
+  /** A member's reply: the comments that turn took off as done, by id. */
+  commentsDone?: string[];
   /** A member's reply that ended a turn: the files that turn changed, as
    *  its CLI reported its edits (shared/fileChanges.ts). */
   fileChanges?: import("./fileChanges").ChatFileChanges;

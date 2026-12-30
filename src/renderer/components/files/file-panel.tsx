@@ -198,7 +198,9 @@ export function FilePanel(props: {
           mode={view.mode}
           line={props.target.line}
           column={props.target.column}
+          title={props.target.displayTitle}
           change={props.change?.file}
+          changeOf={props.change?.of}
           original={view.original}
         />
       </div>

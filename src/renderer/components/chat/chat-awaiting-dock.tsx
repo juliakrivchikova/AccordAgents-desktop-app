@@ -28,6 +28,8 @@ interface ChatAwaitingDockSlotProps {
   sessions?: ChatSessionsTimelineContext;
   /** The reader is at the latest message: keep her there as the dock's height changes. */
   keepAtLatest?: () => void;
+  /** The comments that wait to be sent, under the cards. */
+  comments?: (arrives: boolean) => ReactNode;
   children?: ReactNode;
 }
 
@@ -43,8 +45,9 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
   const wrapRef = useRef<HTMLDivElement>(null);
   const keepAtLatest = useRef(props.keepAtLatest);
   keepAtLatest.current = props.keepAtLatest;
-  const pinned = props.items.length > 0;
   const settled = useSettled(props.conversationId);
+  const comments = props.comments?.(settled);
+  const pinned = props.items.length > 0 || Boolean(comments);
   const { open, toggle } = useAwaitingFolds(props.items, props.messages);
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -64,7 +67,7 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
   return (
     <div className={`chat-awaiting-dock-wrap${pinned ? "" : " is-empty"}`} ref={wrapRef}>
       {props.children}
-      {pinned && (
+      {props.items.length > 0 && (
         // The 6px a card rises from is room of the dock's own, under the composer: past its end it would show a scrollbar.
         <div className="chat-awaiting-dock -mb-1.5 pb-1.5" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock"
           style={{ "--awaiting-lines": props.items.length - open.size } as CSSProperties}>
@@ -79,6 +82,7 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
           ))}
         </div>
       )}
+      {comments}
     </div>
   );
 };

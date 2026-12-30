@@ -9,6 +9,7 @@ import { BackgroundTasks } from "./turns/backgroundTasks";
 import { BodyTransport } from "./host/bodyTransport";
 import { ChatAccord } from "./accord/chatAccord";
 import { ChatAttachments } from "./attachments/chatAttachments";
+import { ChatComments } from "./comments/chatComments";
 import { ChatCreation } from "./conversations/chatCreation";
 import { ChatDeletion } from "./conversations/chatDeletion";
 import { ChatForks } from "./conversations/chatForks";
@@ -138,6 +139,7 @@ export interface ChatModules {
   readonly chatPostTools: ChatPostTools;
   readonly attachments: ChatAttachments;
   readonly messageSending: MessageSending;
+  readonly comments: ChatComments;
   readonly participantBatch: ParticipantBatch;
   readonly participantTurn: ParticipantTurn;
   readonly turnQueue: TurnQueue;
@@ -226,6 +228,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.chatPostTools = new ChatPostTools(modules, deps);
   modules.attachments = new ChatAttachments(modules, deps);
   modules.messageSending = new MessageSending(modules, deps);
+  modules.comments = new ChatComments(modules);
   modules.participantBatch = new ParticipantBatch(modules);
   modules.participantTurn = new ParticipantTurn(modules, deps);
   modules.turnQueue = new TurnQueue(modules);

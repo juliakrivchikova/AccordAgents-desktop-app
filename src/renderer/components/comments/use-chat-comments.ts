@@ -1,0 +1,50 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+
+import { presentRecipient, waitingCommentsOf } from "../../../shared/chatComments";
+import type { ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, SentComment } from "../../../shared/types";
+import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
+import type { ChatCommentsView } from "./chat-comments-context";
+
+const NONE: readonly SentComment[] = [];
+
+/** The chat's comments: as its last update has them, or as the answer to a
+ *  change made here has them until the next update comes. */
+export function useChatComments(props: {
+  conversation: Conversation;
+  participants: readonly ChatParticipant[];
+  /** How the sessions view names members; none, the classic view. */
+  names: SessionsViewNames | undefined;
+  onWarnings?: (warnings: string[]) => void;
+}): ChatCommentsView {
+  const { conversation, participants, names, onWarnings } = props;
+  const conversationId = conversation.id;
+  const { waitingComments, sentComments } = conversation.metadata;
+  const shown = useRef(conversation.metadata);
+  shown.current = conversation.metadata;
+  const [ahead, setAhead] = useState<{ of: Conversation["metadata"]; waiting: readonly ChatComment[]; sent: readonly SentComment[] }>();
+  const current = ahead?.of === conversation.metadata ? ahead : undefined;
+
+  const members = useMemo(() => participants.map((participant) => ({
+    id: participant.id,
+    name: names ? sessionsViewLabel(participant.handle, names) || "Main session" : `@${participant.handle}`,
+    roleConfigId: participant.roleConfigId,
+    provider: participant
+  })), [participants, names]);
+
+  const change = useCallback(async (request: ChatCommentsRequest) => {
+    const { waiting, sent, warnings } = await window.consensus.chatComments(request);
+    if (waiting && sent) setAhead({ of: shown.current, waiting, sent });
+    if (warnings?.length) onWarnings?.(warnings);
+  }, [onWarnings]);
+
+  return useMemo(() => ({
+    conversationId,
+    members,
+    recipient: (to) => presentRecipient(members, to),
+    waiting: current?.waiting ?? waitingCommentsOf({ waitingComments }),
+    sent: current?.sent ?? sentComments ?? NONE,
+    save: (comment) => change({ conversationId, action: "save", comment }),
+    remove: (id) => change({ conversationId, action: "remove", id }),
+    send: (comment) => change({ conversationId, action: "send", runId: crypto.randomUUID(), ...(comment ? { comment } : {}) })
+  }), [conversationId, members, current, waitingComments, sentComments, change]);
+}

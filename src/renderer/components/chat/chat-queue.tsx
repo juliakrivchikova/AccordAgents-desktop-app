@@ -16,6 +16,8 @@ import { ChatQueueEditContext, type QueueEdit } from "./use-queued-message-edit"
 export interface ChatQueuedRow {
   /** × takes it back from every member it waits for. */
   runIds: readonly string[];
+  /** It carries comments: they are not one text to edit. */
+  comments?: true;
   /** On the last one: each queued message here given at once to the member
    *  whose reply it waits behind (its run, then the message's). */
   sendAll?: { count: number; runs: readonly (readonly [string, string])[] };
@@ -32,12 +34,12 @@ export function queuedRowsOf(shown: readonly ChatMessage[], messages: readonly C
   const items = shown.flatMap((message) => {
     const members = queued.has(message.id) ? waiting.get(message.id) ?? [] : [];
     const here = only ? members.filter((member) => member.participantId === only) : members;
-    return here.length > 0 || unreplied.has(message.id) ? [{ id: message.id, members, here }] : [];
+    return here.length > 0 || unreplied.has(message.id) ? [{ id: message.id, members, here, ...(message.metadata?.comments ? { comments: true as const } : {}) }] : [];
   });
   const runs = items.flatMap((item) => item.here.flatMap((member) => (member.behind ? [[member.behind.runId, member.runId] as const] : [])));
   // Send now stays under the last while it cannot send (no reply yet, a turn ending): it came and went with them.
   const count = Math.max(1, items.filter((item) => item.here.some((member) => member.behind)).length);
-  return new Map(items.map((item, index) => [item.id, { runIds: item.members.map((member) => member.runId), ...(index === items.length - 1 ? { sendAll: { count, runs } } : {}) }]));
+  return new Map(items.map((item, index) => [item.id, { runIds: item.members.map((member) => member.runId), ...(item.comments ? { comments: true as const } : {}), ...(index === items.length - 1 ? { sendAll: { count, runs } } : {}) }]));
 }
 
 /** The rows keeping their identity while unchanged: a queued message's row is
@@ -87,7 +89,7 @@ export function ChatQueuedActions({ messageId, row, copy, onTakeBack }: {
   return (
     <>
       {copy}
-      {editor && (
+      {editor && !row.comments && (
         <IconButton size="xs" icon={PencilSimpleIcon} label="Edit" tooltip="Edit" disabled={removed || row.runIds.length === 0} data-testid="chat-queued-edit"
           onClick={() => void editor.start(messageId)} />
       )}

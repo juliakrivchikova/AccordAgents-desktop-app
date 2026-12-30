@@ -62,6 +62,7 @@
 @import "./views/terminal.css" layer(components);
 @import "./views/file-panel.css" layer(components);
 @import "./views/file-changes.css" layer(components);
+@import "./views/comments.css" layer(components);
 @import "./views/project-files.css" layer(components);
 @import "./views/content-markdown.css" layer(components);
 @import "./views/visual-normalization.css" layer(components);

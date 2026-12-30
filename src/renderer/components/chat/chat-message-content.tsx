@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { ChatAccordLaunchCard } from "./chat-accord-launch-card";
 import { ChatExpandedProcessingTranscript, ChatInlineTranscript } from "./chat-streaming";
 import { ChatInterimPostList, StreamingContentWithInterimPosts } from "./chat-interim-posts";
+import { SentComments } from "../comments/sent-comments";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatDelegationRows } from "./chat-delegation-fold";
 import { ChatSessionsRunningReply } from "./chat-sessions-activity";
@@ -79,6 +80,8 @@ export function ChatMessageContent({ props, d }: {
                   />
                 ) : accordLaunch ? (
                   <ChatAccordLaunchCard card={accordLaunch} participants={props.participants} />
+                ) : message.role === "user" && message.metadata?.comments ? (
+                  <SentComments comments={message.metadata.comments} />
                 ) : continued && !sessions && activityEvents.length > 0 ? (
                   // The classic view's part its turn went on from: "N steps ›", which opens to its steps between its words.
                   <ChatStepsFold count={activityEvents.length} folded={<><ChatReplyCardList events={placedActivityEvents} /><MarkdownText content={displayContent} /></>}>

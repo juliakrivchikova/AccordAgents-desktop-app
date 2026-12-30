@@ -3,7 +3,7 @@ import type {
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
-  AppCrossChatToolHandler, AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
+  AppCommentToolHandler, AppCrossChatToolHandler, AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
   AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./handlerTypes";
@@ -46,6 +46,7 @@ export class ToolHandlers {
   memoryToolHandler?: AppMemoryToolHandler;
   taskToolHandler?: AppTaskToolHandler;
   crossChatToolHandler?: AppCrossChatToolHandler;
+  commentToolHandler?: AppCommentToolHandler;
   urgentAlertToolHandler?: AppUrgentAlertToolHandler;
   browserTools?: AppBrowserTools;
   scriptApiHandler?: ScriptApiHandler;
@@ -181,6 +182,10 @@ export class ToolHandlers {
 
   setTaskToolHandler(handler: AppTaskToolHandler | undefined): void {
     this.taskToolHandler = handler;
+  }
+
+  setCommentToolHandler(handler: AppCommentToolHandler): void {
+    this.commentToolHandler = handler;
   }
 
   setCrossChatToolHandler(handler: AppCrossChatToolHandler): void {
