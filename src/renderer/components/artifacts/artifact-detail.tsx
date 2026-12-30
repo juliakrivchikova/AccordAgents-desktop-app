@@ -72,7 +72,7 @@ export function ArtifactDetailView(props: {
   const diffPair = staleDiff ? undefined : props.compare;
 
   return (
-    <div className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Artifact details">
+    <div className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Paper details">
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
           <ClockCounterClockwiseIcon size={14} aria-hidden />
@@ -179,7 +179,7 @@ function ArtifactRevisionSurface(props: {
   return (
     <div className="artifact-content-surface artifact-edit-surface" data-testid="artifact-revision-content">
       <div className="artifact-content-fabs artifact-edit-fabs">
-        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label="Artifact edit mode">
+        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label="Paper edit mode">
           <button
             type="button"
             className={preview ? "is-selected" : undefined}
@@ -221,7 +221,7 @@ function ArtifactRevisionSurface(props: {
       <textarea
         id="artifact-revise-content"
         className="artifact-content-edit-textarea"
-        aria-label={`Artifact content for v${props.baseVersion + 1}`}
+        aria-label={`Paper content for v${props.baseVersion + 1}`}
         hidden={preview}
         data-unsaved={content !== initial || undefined}
         value={content}

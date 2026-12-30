@@ -8,7 +8,7 @@ carries across sessions and providers.
 
 Instead of copy-pasting context between separate terminals, you mention the
 agent you want, let members ask each other for help, approve what needs
-approval, and keep decisions, artifacts, and implementation history in one
+approval, and keep decisions, papers, and implementation history in one
 place.
 
 > Releases ship on a stable channel and a beta channel (Settings → General →
@@ -28,7 +28,7 @@ same feedback as a member running on your computer.
 ## What you can do
 
 - **Chat with several agents in one project.** `@` mentions a member, `#`
-  mentions a repository file or an artifact, `/` opens commands, saved
+  mentions a repository file or a paper, `/` opens commands, saved
   prompts, skills, and plugins. Replies open threads; members can ask each
   other for help through member requests without waiting on each other, ask
   you to pick an option with a choice card, post mid-turn updates, and react.
@@ -52,7 +52,7 @@ same feedback as a member running on your computer.
   reaches OpenAI API; either reaches Z.ai GLM or a custom endpoint; Antigravity
   reaches the Google Gemini API. Members on an added provider run on this
   computer only.
-- **Keep the outcome, not just the transcript.** Artifacts are chat-scoped
+- **Keep the outcome, not just the transcript.** Papers are chat-scoped
   documents with versions, drafts, diffs, and signatures. *Start an Accord*
   from the composer runs a facilitated agreement: independent drafts, one
   synthesized document, every selected member signs.
@@ -208,7 +208,7 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
 ## Data and privacy
 
 - On your computer, data is stored under Electron's `userData` directory:
-  `accordagents.sqlite3` (chats, messages, artifacts, search index),
+  `accordagents.sqlite3` (chats, messages, papers, search index),
   `settings.json` (added-provider API keys, AWS credentials, and environment
   values, encrypted with Electron `safeStorage` when the OS keychain is
   available), `chats/<conversation-id>/` (pictures you attached),
@@ -219,7 +219,7 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
 - Your server lives in your own AWS account. The desktop, your machines, and
   your phone reach each other only through it. It keeps the text of your chats
   and their search, pictures attached to messages sent since 1.11.4,
-  artifacts, waiting cards, your members' live progress, and the list of your
+  papers, waiting cards, your members' live progress, and the list of your
   projects (with their folder paths) and members that the phone's New chat
   offers. It records every change as an event signed by the device that made
   it and forgets what every device has read after a grace period. Phone pushes
@@ -325,7 +325,7 @@ make typecheck
 make build                   # for renderer changes
 npm run test:permissions     # chat permissions, cancellation, repo-file mentions, CLI behavior
 npm run test:app-skills      # bundled app skills
-npm run test:artifacts       # artifacts
+npm run test:artifacts       # papers (artifacts in code)
 npm run test:scripts         # scheduled scripts and their schedules
 npm run test:terminal        # terminal panel
 npm run test:hub             # your server: chats, cards, and documents kept through it

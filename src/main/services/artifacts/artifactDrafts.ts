@@ -76,7 +76,7 @@ export class ArtifactDrafts {
         return fail<ArtifactDraftContent>(archivedError);
       }
       if (artifact.lifecycle !== "collecting_drafts") {
-        return invalid("Drafts can only be edited while the artifact is collecting drafts.");
+        return invalid("Drafts can only be edited while the paper is collecting drafts.");
       }
       if (!artifact.allowedDraftAuthors.includes(actor)) {
         return fail({ code: "access_denied", message: `${artifactMemberLabel(actor)} is not an allowed draft author.` });
@@ -204,7 +204,7 @@ export class ArtifactDrafts {
         return fail<ArtifactDraftContent>(archivedError);
       }
       if (artifact.lifecycle !== "collecting_drafts") {
-        return invalid("Drafts can only be submitted while the artifact is collecting drafts.");
+        return invalid("Drafts can only be submitted while the paper is collecting drafts.");
       }
       const current = await this.deps.store.getDraft(request.draftId);
       if (!current || current.artifactId !== artifact.id || current.author !== actor || current.state !== "editing") {
@@ -429,7 +429,7 @@ export class ArtifactDrafts {
         return fail({ code: "not_found", message: "Current submitted draft not found." });
       }
       if (current.author !== actor && artifact.owner !== actor) {
-        return fail({ code: "access_denied", message: "Only the draft author or artifact owner can withdraw it." });
+        return fail({ code: "access_denied", message: "Only the draft author or paper owner can withdraw it." });
       }
       const now = this.artifacts.artifactMutations.now();
       const withdrawn: ArtifactDraftRecord = { ...current, state: "withdrawn", updatedAt: now };
@@ -531,7 +531,7 @@ export class ArtifactDrafts {
         return invalid("The draft roster is immutable after publication.");
       }
       if (actor !== "user" && actor !== artifact.owner) {
-        return fail({ code: "access_denied", message: "Only User or the artifact owner can update the draft roster." });
+        return fail({ code: "access_denied", message: "Only User or the paper owner can update the draft roster." });
       }
       const rosterResult = normalizeDraftRoster(
         members,

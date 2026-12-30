@@ -33,10 +33,10 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
   if (!chat || !found || found === "gone") {
     return (
       <>
-        <Header title={known ?? "Document"} />
+        <Header title={known ?? "Paper"} />
         <Body>
-          {found === "gone" ? <Empty icon={FileXIcon} title="This document is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back</Button>} />
-            : <ReadState loading="Loading document" failed="Could not open it" load={load} onRetry={read} />}
+          {found === "gone" ? <Empty icon={FileXIcon} title="This paper is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back</Button>} />
+            : <ReadState loading="Loading paper" failed="Could not open it" load={load} onRetry={read} />}
         </Body>
       </>
     );
@@ -53,7 +53,7 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
         <div className="flex flex-col gap-4 px-4 py-3">
           <About document={found} chat={chat} />
           {content === undefined
-            ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The document appears once it is published." />
+            ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The paper appears once it is published." />
             : <DocumentText text={content} chatId={chatId} />}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">
@@ -69,7 +69,7 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
 };
 
 /** Documents it leads to by their names: a line that opens leads nowhere itself. */
-const withoutLinks = (text: string): string => artifactTextPieces(text).map((piece) => "artifactId" in piece ? piece.label ?? "document" : piece.text).join("");
+const withoutLinks = (text: string): string => artifactTextPieces(text).map((piece) => "artifactId" in piece ? piece.label ?? "paper" : piece.text).join("");
 const asWords = (text: string): string => text.trim().replace(/\s+/g, " ");
 /** A longer subject begins folded: the document itself is what she came for. */
 const SHORT_SUBJECT_CHARS = 160;

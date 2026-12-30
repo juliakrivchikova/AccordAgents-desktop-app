@@ -239,7 +239,7 @@ export function escapeRegExp(value: string): string {
 }
 
 function artifactDisplayLabel(name: string): string {
-  return name.replace(/[\[\]\n\r]/g, " ").replace(/\s+/g, " ").trim() || "artifact";
+  return name.replace(/[\[\]\n\r]/g, " ").replace(/\s+/g, " ").trim() || "paper";
 }
 
 function artifactMarker(id: string, label: string): string {

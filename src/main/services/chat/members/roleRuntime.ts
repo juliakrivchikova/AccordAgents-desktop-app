@@ -91,8 +91,9 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  answer is blocked with its cards (app_tasks_block), the main session may
  *  answer members' cards, and a next step is offered on a proposal card
  *  (MEMBER_TASK_BOARD_INSTRUCTIONS, mainSessionMemberRules,
- *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 47;
+ *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). 48: artifacts are called papers
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, a machine member's instructions). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 48;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

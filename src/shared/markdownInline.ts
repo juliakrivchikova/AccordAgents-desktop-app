@@ -280,7 +280,7 @@ function inlineNodeText(node: MarkdownInlineNode): string {
     case "messageLink":
       return node.label ?? "↳ message";
     case "artifactLink":
-      return node.label ?? "artifact";
+      return node.label ?? "paper";
     case "chatLink":
     case "fileLink":
     case "externalLink":

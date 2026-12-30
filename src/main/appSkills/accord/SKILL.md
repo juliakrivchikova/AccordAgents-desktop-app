@@ -12,7 +12,8 @@ description: >
 # Accord
 
 Lead a bounded, skeptical discussion among current chat participants that ends in
-one agreed resolution, captured as a signable **artifact**.
+one agreed resolution, captured as a signable **paper**: a chat's shared,
+versioned document (its tools and links still say `artifact`, its old name).
 
 Use only when User explicitly wants an accord: multi-participant consensus,
 cross-checking, combined findings, or a plan/decision approved by every involved
@@ -36,7 +37,7 @@ whose new document holds the whole updated text.
 ## Core Rules — independent drafts first; approval = current signatures
 
 Before anyone sees another participant's proposal, every Accord author must submit
-one frozen, attributable draft to the same collecting artifact. You (the
+one frozen, attributable draft to the same collecting paper. You (the
 facilitator) write your draft at the same time as the participants: request them
 first, then write and submit your own in that same turn. The app does not show
 you any participant draft until your own is submitted. Each selected
@@ -64,7 +65,7 @@ changes and withhold the signature instead.
 **Signature/version semantics (stated once):** `app_artifact_revise` creates a new
 version that starts **unsigned**; signatures on earlier versions stay in history
 but no longer count. So any edit invalidates stale approvals and forces a fresh
-sign round — the artifact tracks "who approved the current version" for you.
+sign round — the paper tracks "who approved the current version" for you.
 
 **Content and rationale.** The resolution's content is the thing agreed itself,
 whole. For a question, that is the answer and the one to three key facts it
@@ -87,7 +88,7 @@ never skip independent draft submission.
    question needs. Concrete/bounded decisions may produce short drafts, but they
    still use the same independent-draft, publication, and signature mechanism.
 2. **Select participants** (see Participant Selection).
-3. **Create the collection.** Create exactly one artifact with
+3. **Create the collection.** Create exactly one paper with
    `initialState: "collecting_drafts"`. Its allowed and required draft authors are
    you plus every selected participant. Audience policy is explicit per author:
    your allowed/required readers are empty; every participant's allowed and
@@ -95,7 +96,7 @@ never skip independent draft submission.
    readers. Use `accord:<chatThreadRootId>:create` as the stable operation id.
    Do not set required signers yet, and do not pass `subject`: the app gives the
    document the Accord's subject word for word, shown above its text to every
-   signer. Do not create a second resolution artifact on retry or resume. Immediately read the collecting artifact back and assert the
+   signer. Do not create a second resolution paper on retry or resume. Immediately read the collecting paper back and assert the
    normalized audience policy before any participant request: your policy has no
    explicit readers, and every selected participant's allowed and required reader
    lists contain exactly you. If any selected participant can read another
@@ -119,12 +120,12 @@ never skip independent draft submission.
    `accord:<chatThreadRootId>:draft:<facilitator>:submit`. Verify your draft is
    `submitted`. Never paste or summarize its body in chat. Then end the turn as
    Tool Rules describe; participant replies bring you back.
-6. **Synthesize and publish v1.** When the replies are in, read the artifact's
+6. **Synthesize and publish v1.** When the replies are in, read the paper's
    durable draft state and verify one current submitted draft for every required
    author. A response containing prose without a frozen draft is incomplete. Do
    not treat chat replies as proposal storage. Do not publish early. Read all
-   submitted drafts through the artifact
-   service. Before you synthesize, check every submitted draft against the
+   submitted drafts through the paper's
+   tools. Before you synthesize, check every submitted draft against the
    subject. When a draft does not answer it, for example requirements instead
    of the plan asked for, ask its author once to replace it with one that does.
    An author can replace its submitted draft until v1 is published. Publish only
@@ -134,7 +135,7 @@ never skip independent draft submission.
    member still reviews and signs v1. Merge your facilitator input and the
    participant proposals into one answer (see Content and rationale); separate
    User-owned decisions from technical ones.
-   Self-review skeptically, then publish canonical v1 on that same artifact with
+   Self-review skeptically, then publish canonical v1 on that same paper with
    `requiredSigners` = you + selected participants. The source manifest must list
    every current required draft as `considered`; do not imply signatures. Use
    `accord:<chatThreadRootId>:publish:v1` as the stable operation id. On every
@@ -166,7 +167,7 @@ never skip independent draft submission.
    request a focused independent assessment from a newly added participant; (f)
    rerun the full sign round.
 7. **Sign.** Sign the current version yourself, then ask each selected participant
-   to read the published artifact and sign it (see Approval Prompt).
+   to read the published paper and sign it (see Approval Prompt).
 8. **Verify.** `app_artifact_read` and confirm `approval.state === "approved"` and
    `signedCurrent` covers you and every selected participant (identity, not count).
    Then read every reply from the sign round: if any reply requests changes to
@@ -205,7 +206,7 @@ by User choice goes in the rationale, one line each: who raised it, what, and
 why. Never present a version for signing with an unresolved objection: a member
 who disputes how a concern was handled does not sign.
 
-Review findings follow the same rule as drafts: they live in the artifact, never
+Review findings follow the same rule as drafts: they live in the paper, never
 only in chat. A finding accepted during a sign round changes the content; a
 finding rejected or reframed is recorded in the rationale. A finding that
 exists only in a chat reply is an unfinished round, not a footnote.
@@ -267,7 +268,7 @@ Approval round:
 Please review the resolution: [the resolution](#artifact:ARTIFACT_ID). This is the
 only version under approval.
 
-Stay skeptical — do not accept the reasoning by default. Read the artifact and
+Stay skeptical — do not accept the reasoning by default. Read the paper and
 its rationale (not signed: the evidence and how each concern was handled), and
 check whether your concerns were taken into the content or answered there.
 
@@ -314,13 +315,13 @@ read the resolution artifact:
   completed. `signedCurrent` is the source of truth for current approvals; the
   request thread carries unresolved signing replies.
 
-Artifact versions have no chat-sequence boundary — do not look for replies "since
-a version". Revise the published artifact when the resolution must change.
+Paper versions have no chat-sequence boundary — do not look for replies "since
+a version". Revise the published paper when the resolution must change.
 
 ## Final Output
 
 Consensus reached — reply briefly with the link, not the full resolution (the
-artifact holds it):
+paper holds it):
 
 ```text
 Consensus: approved by facilitator, a, b, c on [the resolution](#artifact:ARTIFACT_ID).

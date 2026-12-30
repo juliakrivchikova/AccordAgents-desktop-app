@@ -12,8 +12,8 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 21,
     effect: "app-managed",
     desktop: {
-      "title": "List Artifact Drafts",
-      "description": "List durable draft submissions for a collecting artifact. Unauthorized editing drafts are hidden; submitted drafts expose metadata only unless their reader ACL permits the caller. The User can read all drafts.",
+      "title": "List Paper Drafts",
+      "description": "List durable draft submissions for a collecting paper. Unauthorized editing drafts are hidden; submitted drafts expose metadata only unless their reader ACL permits the caller. The User can read all drafts.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -34,7 +34,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 22,
     effect: "app-managed",
     desktop: {
-      "title": "Read Artifact Draft",
+      "title": "Read Paper Draft",
       "description": "Read one draft through its content ACL. The User always has access; otherwise only its author and explicitly selected readers may read the body, including while it is still being edited.",
       "inputSchema": {
         "type": "object",
@@ -62,8 +62,8 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 23,
     effect: "app-managed",
     desktop: {
-      "title": "Save Artifact Draft",
-      "description": "Create or edit your own unsubmitted draft. The User and author are implicit readers; selected readers can inspect the body before submission and must satisfy the artifact's policy. Pass expectedEditRevision=0 to create and a stable operationId for retries.",
+      "title": "Save Paper Draft",
+      "description": "Create or edit your own unsubmitted draft. The User and author are implicit readers; selected readers can inspect the body before submission and must satisfy the paper's policy. Pass expectedEditRevision=0 to create and a stable operationId for retries.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -109,7 +109,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 24,
     effect: "app-managed",
     desktop: {
-      "title": "Submit Artifact Draft",
+      "title": "Submit Paper Draft",
       "description": "Freeze your editing draft as submitted. Submission is immutable; replace or withdraw explicitly instead of editing it.",
       "inputSchema": {
         "type": "object",
@@ -147,7 +147,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Create Editable Draft Replacement",
-      "description": "Create an editable replacement for your own submitted draft while preserving the original draft and its provenance. This does not submit or freeze the replacement: call Submit Artifact Draft afterward.",
+      "description": "Create an editable replacement for your own submitted draft while preserving the original draft and its provenance. This does not submit or freeze the replacement: call Submit Paper Draft afterward.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -189,7 +189,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 26,
     effect: "app-managed",
     desktop: {
-      "title": "Withdraw Artifact Draft",
+      "title": "Withdraw Paper Draft",
       "description": "Withdraw your submitted draft without deleting its durable provenance.",
       "inputSchema": {
         "type": "object",
@@ -221,7 +221,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 27,
     effect: "app-managed",
     desktop: {
-      "title": "Update Artifact Draft Roster",
+      "title": "Update Paper Draft Roster",
       "description": "Owner-only: update draft authors and per-author audience policy using an optimistic roster revision and stable retry key.",
       "inputSchema": {
         "type": "object",
@@ -295,7 +295,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 28,
     effect: "app-managed",
     desktop: {
-      "title": "Publish Artifact Version 1",
+      "title": "Publish Paper Version 1",
       "description": "Owner-only: publish version 1 after every required author has a current submitted draft. Publishing records structured version sources without creating signatures.",
       "inputSchema": {
         "type": "object",

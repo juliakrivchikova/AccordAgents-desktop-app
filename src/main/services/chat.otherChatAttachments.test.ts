@@ -111,11 +111,11 @@ test("the artifact tools read the documents of another chat from the User's serv
   assert.equal(asked.length, 0);
   assert.deepEqual(dispatched, ["here:app_artifact_list", "here:app_artifact_list"]);
   // A refusal keeps its kind; an old server says so.
-  answer = { ok: false, error: { code: "not_found", message: "No artifact named \"X\" in this chat." } };
+  answer = { ok: false, error: { code: "not_found", message: "No paper named \"X\" in this chat." } };
   const missing = await handler!(actor, APP_ARTIFACT_READ_TOOL, { conversationId: "other", name: "X" });
   assert.deepEqual([missing.ok, missing.error?.code], [false, "not_found"]);
   answer = { ok: false, error: { code: "invalid_request", message: "Unknown memory action: chat-artifacts." } };
   const old = await handler!(actor, APP_ARTIFACT_LIST_TOOL, { conversationId: "other" });
   assert.deepEqual([old.ok, old.error?.code], [false, "server_unavailable"]);
-  assert.match(String(old.error?.message), /server is older than this app and cannot read the documents of other chats yet/);
+  assert.match(String(old.error?.message), /server is older than this app and cannot read the papers of other chats yet/);
 });

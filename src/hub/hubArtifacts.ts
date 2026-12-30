@@ -130,7 +130,7 @@ export class HubArtifacts {
       if (error instanceof CommandError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       this.log("hub.artifact.failed", { opId, kind: op.kind, conversationId: op.conversationId, message });
-      const failed: ArtifactError = { code: "invalid_request", message: `The server could not apply this document action: ${message}` };
+      const failed: ArtifactError = { code: "invalid_request", message: `The server could not apply this paper action: ${message}` };
       return { result: { opId, status: "rejected", reason: failed.message, artifact: { result: { ok: false, error: failed } } } };
     } finally {
       decided = this.current;

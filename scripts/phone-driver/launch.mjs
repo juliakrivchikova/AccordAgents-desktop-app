@@ -44,7 +44,7 @@ export function launch(page, place) {
     field: (see, label, ...scope) => see.all("input, textarea", ...scope).find((node) => node.getAttribute("aria-label") === label || [...node.labels].some((one) => one.textContent.trim() === label))
   });
 
-  /** "new chat", "chats", "search", "settings", "chat", "inside a chat" (a thread, a member's session, the Accord), "live reply", "picture", "document" or "pairing"; "a screen that failed" where the app could not draw it. */
+  /** "new chat", "chats", "search", "settings", "chat", "inside a chat" (a thread, a member's session, the Accord), "live reply", "picture", "paper" or "pairing"; "a screen that failed" where the app could not draw it. */
   const screen = () => page.run((see) => {
     const front = see.front();
     if (see.words(see.one("h1", front)) === "Something went wrong") return "a screen that failed";

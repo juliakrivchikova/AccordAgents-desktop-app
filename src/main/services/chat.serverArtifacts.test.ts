@@ -281,7 +281,7 @@ test("a member on the computer creates and revises a document, a member on a mac
   // Each change's chat note was written by the device that acted.
   const notes = await until(() => h.page("chat-a"), (current) => current.messages.filter((message) => message.metadata?.artifactEventId).length === 3);
   const byText = (pattern: RegExp) => notes.messages.find((message) => message.metadata?.artifactEventId && pattern.test(message.content));
-  assert.equal(byText(/created artifact/)?.metadata?.serverWriter, h.desktopIdentity.originId);
+  assert.equal(byText(/created paper/)?.metadata?.serverWriter, h.desktopIdentity.originId);
   assert.equal(byText(/revised .*v2/)?.metadata?.serverWriter, h.desktopIdentity.originId);
   assert.equal(byText(/@drew signed .*v2/)?.metadata?.serverWriter, h.machineIdentity.originId);
   // And every device shows each note once.
