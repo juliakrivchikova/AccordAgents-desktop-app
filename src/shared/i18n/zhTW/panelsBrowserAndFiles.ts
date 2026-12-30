@@ -217,5 +217,15 @@ export const zhTWPanelsBrowserAndFiles = {
   "Your edits to {file} are not saved: the file changed on disk.": "你對 {file} 的修改尚未儲存：該檔案在磁碟上已變更。",
   "Unsaved edits in {file} from your last session.": "{file} 中有上次未儲存的修改。",
   "The default app": "預設應用程式",
-  "Opened {path}. {app} cannot jump to line {line}.": "已開啟 {path}。{app} 無法跳至第 {line} 行。"
+  "Opened {path}. {app} cannot jump to line {line}.": "已開啟 {path}。{app} 無法跳至第 {line} 行。",
+
+  // Visualizations in imported Codex replies
+  "Loading visualization": "正在載入視覺化內容",
+  "Visualization unavailable on this computer ({name})": "本機無法顯示此視覺化內容（{name}）",
+  "Expand visualization": "展開視覺化內容",
+  "Collapse visualization": "收合視覺化內容",
+  "Interactive visualization": "互動式視覺化內容",
+  "This visualization uses external content that is blocked here.": "此視覺化內容引用了外部內容，已在此處遭到封鎖。",
+  "This visualization could not load its library. Check your internet connection, then reopen the chat.": "此視覺化內容無法載入所需的程式庫。請檢查網路連線，然後重新開啟此對話。",
+  "This visualization cannot send messages. Ask your question in the chat composer.": "此視覺化內容無法傳送訊息。請在對話輸入框中提問。"
 };

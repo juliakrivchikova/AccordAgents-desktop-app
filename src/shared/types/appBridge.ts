@@ -114,6 +114,7 @@ export interface AppBridge {
   onProjectTreeChanged(callback: (event: ProjectTreeEvent) => void): () => void;
   setRepoFileOpenPreference(action: RepoFileOpenAction | null): Promise<AppSettings>;
   readFilePreview(request: ReadFilePreviewRequest): Promise<FilePreview>;
+  readVisualization(file: string): Promise<string | null>;
   writeFilePreview(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult>;
   watchFilePreview(request: ReadFilePreviewRequest): Promise<void>;
   unwatchFilePreview(realPath: string): Promise<void>;

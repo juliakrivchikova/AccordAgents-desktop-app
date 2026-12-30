@@ -96,14 +96,14 @@ function valueText(name: string, value: string, own: Translate): string {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** A time as the app writes it: "today at 14:02", "yesterday", "Fri", "Sun 6:00 PM", "12 Nov, 14:02", "Nov 22, 2026". */
+/** A time as the app writes it: "today at 14:02", "yesterday", "Fri", "Sun 6:00 PM", "12 Nov, 14:02", "28 Sept" (British English), "Nov 22, 2026". */
 function whenText(when: string, own: Translate): string | undefined {
   const time = /^(\d{1,2}:\d{2})(?::\d{2})?(?:\s(AM|PM))?$/.exec(when);
   if (time) return time[2] ? `${time[2] === "AM" ? "上午" : "下午"}${time[1]}` : when;
   const day = /^(today|yesterday|sun|mon|tue|wed|thu|fri|sat)(?:,? (?:at )?(.+))?$/i.exec(when);
   if (day) return withTime(own(day[1]!), day[2], own);
-  const date = /^(?:(\d{1,2}) ([A-Z][a-z]{2})|([A-Z][a-z]{2}) (\d{1,2}))(?:, (\d{4})(?!:))?(?:,? (?:at )?(.+))?$/.exec(when);
-  const month = date ? MONTHS.indexOf(date[2] ?? date[3]!) + 1 : 0;
+  const date = /^(?:(\d{1,2}) ([A-Z][a-z]{2}|Sept)|([A-Z][a-z]{2}) (\d{1,2}))(?:, (\d{4})(?!:))?(?:,? (?:at )?(.+))?$/.exec(when);
+  const month = date ? MONTHS.indexOf((date[2] ?? date[3]!).slice(0, 3)) + 1 : 0;
   if (!date || month === 0) return undefined;
   return withTime(`${date[5] ? `${date[5]}年` : ""}${month}月${date[1] ?? date[4]}日`, date[6], own);
 }

@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { build } from "esbuild";
 
+import { rawText } from "./raw-text-plugin.mjs";
+
 const outdir = path.join(process.cwd(), "dist", "renderer-tests-chat-progress");
 await mkdir(outdir, { recursive: true });
 await build({
@@ -28,6 +30,7 @@ await build({
   format: "esm",
   target: "node20",
   jsx: "automatic",
+  plugins: [rawText],
   loader: {
     ".png": "dataurl",
     ".jpg": "dataurl",

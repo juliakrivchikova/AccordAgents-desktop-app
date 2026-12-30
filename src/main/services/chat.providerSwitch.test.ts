@@ -9,16 +9,20 @@ import {
   type ChatProviderKind,
   type ChatRoleConfig,
   type Conversation,
+  type SessionInsertsMode,
   type SessionInsertsSummary,
   type SessionUnknownKind,
   type SessionSnapshot,
   type SessionSnapshotItem
 } from "../../shared/types";
 import { isChatMessageHiddenFromTimeline } from "../../shared/chatTimelineVisibility";
+import { appSentence, setActiveLocale, t as translate } from "../../shared/i18n";
 import { memberProviderAt } from "../../shared/providerSwitch";
 import { sessionsViewNames, sessionsViewText } from "../../shared/sessionsViewText";
 import { ChatService } from "./chat";
 import { chatParticipants, syncParticipantFromSavedConfig } from "./chat/members/identity";
+import { importNoticeText } from "./chat/conversations/chatImports";
+import { providerRestoreLine, providerSwitchLine } from "./chat/members/providerSwitch";
 import { providerSwitchedNote } from "./chat/sessions/forkNotes";
 import { chatParts } from "./chat/test/chatParts";
 import { oldChat, REVIEWER, sessionRecord, sessionsOf, testService, waitFor } from "./chat/test/forkFixtures";
@@ -517,3 +521,20 @@ function sessionOf(fixture: ReturnType<typeof switchFixture>): ChatParticipantSe
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
+
+test("in Chinese the chat's lines for a switch, a move back and an import are translated whole", (t) => {
+  const codex: ChatParticipant = { id: "admin", handle: "admin", roleConfigId: ROLE.id, kind: "codex-cli", model: "gpt-6.3-astra" };
+  const claude: ChatParticipant = { ...codex, kind: "claude-code", model: "opus" };
+  const inserts = (mode: SessionInsertsMode, note: number) => ({ mode, from: codex, summary: { counts: { note }, approximate: [], fingerprint: "f" } });
+  const at = "2026-12-30T10:00:00.000Z";
+  const lines = [
+    providerSwitchLine(codex, claude, 0), providerSwitchLine(codex, claude, 4_000), providerRestoreLine(claude, codex),
+    ...[1, 3].flatMap((count) => [providerSwitchLine(codex, claude, 4_000, inserts("text", count)), providerSwitchLine(codex, claude, 4_000, inserts("drop", count))]),
+    ...[1, 12].map((messageCount) => importNoticeText({ kind: "codex-cli", importedAt: at, messageCount, firstAt: "2026-09-28T10:00:00.000Z", lastAt: at }))
+  ];
+  t.after(() => setActiveLocale("en"));
+  for (const locale of ["zh-CN", "zh-TW"] as const) {
+    setActiveLocale(locale);
+    for (const line of lines) assert.doesNotMatch(translate(appSentence(line)).replace(/admin|Codex|Claude Code|gpt-6.3-astra|opus|token/g, ""), /[a-z]{2}/i, line);
+  }
+});

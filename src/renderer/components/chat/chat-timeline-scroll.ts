@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from "
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
+import { useLayOutResizedRows } from "./chat-timeline-row-resize";
 import { useSpaceAroundRows } from "./chat-timeline-space";
 
 // Smaller layout changes than this are rounding, not movement.
@@ -131,6 +132,7 @@ export function useAnchoredVirtualItems(
   const deferredKeysRef = useRef(new Set<VirtualItem["key"]>());
   const deferFrameRef = useRef<number | undefined>();
   const spaceAroundRows = useSpaceAroundRows(timelineRef);
+  useLayOutResizedRows(virtualizer, timelineRef, lastRowInteractionAtRef);
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   const deferNow = new Set<VirtualItem["key"]>();
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = keepScrollPositionOnResize;

@@ -217,5 +217,15 @@ export const zhCNPanelsBrowserAndFiles = {
   "Your edits to {file} are not saved: the file changed on disk.": "你对 {file} 的修改尚未保存：该文件在磁盘上已被更改。",
   "Unsaved edits in {file} from your last session.": "{file} 中有上次未保存的修改。",
   "The default app": "默认应用",
-  "Opened {path}. {app} cannot jump to line {line}.": "已打开 {path}。{app} 无法跳转到第 {line} 行。"
+  "Opened {path}. {app} cannot jump to line {line}.": "已打开 {path}。{app} 无法跳转到第 {line} 行。",
+
+  // Visualizations in imported Codex replies
+  "Loading visualization": "正在加载可视化内容",
+  "Visualization unavailable on this computer ({name})": "本机无法显示此可视化内容（{name}）",
+  "Expand visualization": "展开可视化内容",
+  "Collapse visualization": "收起可视化内容",
+  "Interactive visualization": "交互式可视化内容",
+  "This visualization uses external content that is blocked here.": "此可视化内容引用了外部内容，已在此处被阻止。",
+  "This visualization could not load its library. Check your internet connection, then reopen the chat.": "此可视化内容无法加载所需的库。请检查网络连接，然后重新打开此对话。",
+  "This visualization cannot send messages. Ask your question in the chat composer.": "此可视化内容无法发送消息。请在对话输入框中提问。"
 };
