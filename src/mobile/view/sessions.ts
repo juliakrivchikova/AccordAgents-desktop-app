@@ -1,3 +1,5 @@
+import { accordLaunchGoesOn } from "../../shared/accordLaunchGoesOn";
+import { listedAccordsOf } from "../../shared/accordProgress";
 import { buildSessionsViewIndex, MAIN_SESSION_HANDLE, sessionsFormerMembers, sessionsViewLane, type SessionsViewIndex } from "../../shared/mainSession";
 import {
   latestTaskByMember, memberRunningSince, sessionsFormerMemberStatus, sessionsMemberActivity, sessionsMemberDetail, sessionsMemberStatus, sessionsMemberStatusLabel,
@@ -15,6 +17,7 @@ import type { ChatMessage, ChatParticipantRequestItem, ChatProviderKind, Convers
 import { isWaitingReply } from "../../shared/waitingMessages";
 import type { Card } from "../protocol/cards";
 import type { Chat, Member } from "../protocol/chats";
+import type { Accord, ChatDocuments } from "./documents";
 import { messagesOf } from "./message";
 import { bare, namesIn } from "./names";
 import { withListed, type Row } from "./rows";
@@ -89,6 +92,11 @@ export const sessionsOf = (chat: Chat, rows: readonly Row[], waiting: readonly C
     tasks: latestTaskByMember(messages)
   };
 };
+
+/** The Accords listed with the sessions: the desktop's, but for a finished one she closed into the chat. */
+export const accordsListed = ({ chat, messages, waiting }: Sessions, { accords, pinned }: ChatDocuments): Accord[] =>
+  listedAccordsOf(Object.values(accords), (launchId) => accordLaunchGoesOn(launchId, messages, chat.members ?? [], waiting))
+    .filter(({ launchId, progress }) => !progress.over || launchId === pinned?.launchId);
 
 /**
  * What each member does now, or how its last answer ended, by the computer's

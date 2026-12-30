@@ -1,14 +1,20 @@
-import { artifactTextPieces } from "../../shared/artifacts";
+import { Fragment, type ReactNode } from "react";
+import { linkedTextPieces, type LinkedTextPiece } from "../../shared/markdownInline";
 import { useNav } from "../app/nav";
+import { WebLink } from "../chat/message-text";
 
-/** Plain words in which a reference to a document is its name, and opens it. */
+/** Plain words in which a document is its name and opens it, and a web address is a link as in a message. */
 export const LinkedText = ({ text, chatId }: { text: string; chatId: string }): JSX.Element => {
   const nav = useNav();
-  return (
-    <>
-      {artifactTextPieces(text).map((piece, index) => "artifactId" in piece
-        ? <button key={index} type="button" className="inline select-text text-start text-ui-link underline wrap-anywhere" onClick={() => nav.go({ kind: "document", chatId, documentId: piece.artifactId })}>{piece.label ?? "document"}</button>
-        : piece.text)}
-    </>
-  );
+  const drawn = (piece: LinkedTextPiece): ReactNode => {
+    switch (piece.type) {
+      case "text":
+        return piece.text;
+      case "artifactLink":
+        return <button type="button" className="inline select-text text-start text-ui-link underline wrap-anywhere" onClick={() => nav.go({ kind: "document", chatId, documentId: piece.artifactId })}>{piece.label ?? "document"}</button>;
+      case "externalLink":
+        return <WebLink url={piece.url} label={piece.label} />;
+    }
+  };
+  return <>{linkedTextPieces(text).map((piece, index) => <Fragment key={index}>{drawn(piece)}</Fragment>)}</>;
 };
