@@ -1,9 +1,16 @@
 import { ipcMain } from "electron";
 import type { ReadFilePreviewRequest, UnsavedFileEdit, WriteFilePreviewRequest } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
+import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../services/command";
+import { codexChartModules } from "../../services/cliImport/codexChartModules";
 
 export function registerFilesIpc(desktopApp: DesktopApp): void {
-  ipcMain.handle("files:visualization", (_event, file: unknown) => desktopApp.filePreviewService.readVisualization(file));
+  ipcMain.handle("files:visualization", async (_event, file: unknown) => {
+    // The same home as CliImportService, independent of member settings.
+    await ensureLoginShellEnvPrimed();
+    return desktopApp.filePreviewService.readVisualization(file, commandEnvironment());
+  });
+  ipcMain.handle("files:codex-chart-modules", () => codexChartModules());
   ipcMain.handle("files:read", async (_event, request: ReadFilePreviewRequest) => {
     const preview = await desktopApp.filePreviewService.read(request);
     desktopApp.usageMilestones?.reach("file_preview_opened");

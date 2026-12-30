@@ -167,10 +167,9 @@ export class FilePreviewService {
 
   /** A reply can request this automatically. Never give it a panel grant,
    *  an editable file, or the contents of a link outside visualizations. */
-  async readVisualization(file: unknown): Promise<string | null> {
+  async readVisualization(file: unknown, env: NodeJS.ProcessEnv): Promise<string | null> {
     if (typeof file !== "string" || !path.isAbsolute(file) || path.extname(file).toLowerCase() !== ".html") return null;
-    const env = await this.viewOnly.env();
-    const home = codexHome({ HOME: this.viewOnly.home, CODEX_HOME: env.CODEX_HOME });
+    const home = codexHome(env);
     const root = path.resolve(home, "visualizations");
     if (file.split(path.sep).includes("..")) return null;
     try {

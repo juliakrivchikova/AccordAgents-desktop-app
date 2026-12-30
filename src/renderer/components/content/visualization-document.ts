@@ -1,6 +1,6 @@
 // Codex writes fragments, including scripts, that expect the host's controls
 // and color variables. Only the isolated document parses the file as HTML.
-const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
+const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
 
 const styles = `
   :root {
@@ -24,6 +24,10 @@ const styles = `
   .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .viz-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
   .viz-stack { display:grid; gap:12px }
+  .nav-pills { display:flex; gap:4px; flex-wrap:wrap; margin-block:8px }
+  .nav-justified .nav-link { flex:1 }
+  .nav-link { border:0; padding:6px 12px; border-radius:8px; background:none; cursor:pointer }
+  .nav-link[aria-selected=true] { background:var(--muted); font-weight:500 }
   hr { border:0; border-top:1px solid var(--border); margin:14px 0 }
   input,button,select,textarea { font:inherit; color:inherit }
   .form-select,.form-control { border:1px solid var(--border); background:var(--background);
@@ -42,9 +46,10 @@ const styles = `
 // A previous selection is untrusted data, even when it contains a closing script tag.
 const scriptString = (value: string) => JSON.stringify(value).replace(/</g, "\\u003c");
 
-export const visualizationDocument = (html: string, saved: string | null): string => `<!doctype html>
+export const visualizationDocument = (html: string, saved: string | null, imports?: Record<string, string>): string => `<!doctype html>
 <meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">
-<meta name="referrer" content="no-referrer"><style>${styles}</style><body>
+<meta name="referrer" content="no-referrer"><style>${styles}</style>
+${imports ? '<script type="importmap">' + JSON.stringify({ imports }) + '</script>' : ""}<body>
 <script>
   (() => {
   const theme = data => {
@@ -60,16 +65,57 @@ export const visualizationDocument = (html: string, saved: string | null): strin
   });
   let widgetState = null;
   try { widgetState = JSON.parse(${scriptString(saved ?? "null")}); } catch {}
+  const notice = document.createElement("div");
+  notice.setAttribute("role", "status");
+  const report = text => {
+    notice.textContent = text;
+    document.body.append(notice);
+  };
+  addEventListener("securitypolicyviolation", () => report("This visualization uses external content that is blocked here."));
   window.openai = {
     get widgetState() { return widgetState; },
+    async sendFollowUpMessage() {
+      report("This visualization cannot send messages. Ask your question in the chat composer.");
+    },
     async setWidgetState(state) {
       widgetState = state;
       parent.postMessage({type:"visualization-state", value:JSON.stringify(state)}, "*");
     }
   };
-  new ResizeObserver(() => parent.postMessage({
-    type:"visualization-height", height:Math.ceil(document.body.getBoundingClientRect().height)
-  }, "*")).observe(document.body, {box:"border-box"});
+  for (const type of ["click", "keydown"]) document.addEventListener(type, event => {
+    const tab = event.target.closest?.('.nav-link[role="tab"]');
+    const list = tab?.closest('.nav-pills[role="tablist"]');
+    if (!list || tab.disabled || tab.getAttribute("aria-disabled") === "true") return;
+    const all = [...list.querySelectorAll('[role="tab"]')];
+    const tabs = all.filter(t => !t.disabled && t.getAttribute("aria-disabled") !== "true");
+    const index = tabs.indexOf(tab);
+    let selected = tab;
+    if (type === "keydown") {
+      const to = {ArrowRight:index+1, ArrowLeft:index-1, Home:0, End:tabs.length-1}[event.key];
+      if (!Number.isInteger(to)) return;
+      event.preventDefault();
+      selected = tabs[(to + tabs.length) % tabs.length];
+      selected.focus();
+    }
+    const id = selected.getAttribute("aria-controls");
+    for (const t of all) {
+      t.setAttribute("aria-selected", String(t === selected));
+      t.classList.toggle("active", t === selected);
+      t.tabIndex = t === selected ? 0 : -1;
+      const panel = document.getElementById(t.getAttribute("aria-controls"));
+      if (panel) panel.hidden = panel.id !== id;
+    }
+    document.getElementById(id)?.setAttribute("aria-labelledby", selected.id);
+  });
+  // Responsive diagrams redraw after their container changes width. Send
+  // the settled height so intermediate sizes don't scroll the chat.
+  let resize;
+  new ResizeObserver(() => {
+    clearTimeout(resize);
+    resize = setTimeout(() => parent.postMessage({
+      type:"visualization-height", width:innerWidth, height:Math.ceil(document.body.getBoundingClientRect().height)
+    }, "*"), 60);
+  }).observe(document.body, {box:"border-box"});
   })();
 </script>${html}`;
 

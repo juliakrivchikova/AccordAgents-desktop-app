@@ -7,6 +7,7 @@ import test from "node:test";
 import { FILE_PREVIEW_TEXT_EDIT_LIMIT, parseCsv, utf8SafePrefixLength } from "../../shared/filePreview";
 import type { FilePreviewChangedEvent } from "../../shared/types";
 import { FilePreviewService, sha256 } from "./filePreview";
+import { codexChartModules } from "./cliImport/codexChartModules";
 import { VIEW_ONLY_FILE_REASON } from "./viewOnlyFiles";
 import { WorkspaceFileResolver } from "./workspaceFiles";
 
@@ -55,8 +56,9 @@ test("automatic visualization reads stay under the configured Codex home and rej
   const alias = path.join(root, "alias");
   await symlink(cliEnv.CODEX_HOME, alias, "dir");
   cliEnv.CODEX_HOME = alias;
-  assert.equal(await service.readVisualization(path.join(alias, "visualizations", "plot.html")), "<p>Chart</p>");
-  assert.equal(await service.readVisualization(file), "<p>Chart</p>");
+  assert.equal(await service.readVisualization(path.join(alias, "visualizations", "plot.html"), cliEnv), "<p>Chart</p>");
+  assert.equal(await service.readVisualization(file, cliEnv), "<p>Chart</p>");
+  assert.equal(await service.readVisualization(file, { HOME: outside }), null);
   const escaped = path.join(dir, "linked.html");
   await symlink(secret, escaped);
   const hard = path.join(dir, "hard.html");
@@ -65,8 +67,15 @@ test("automatic visualization reads stay under the configured Codex home and rej
   await writeFile(other, "notes");
   await writeFile(file, Buffer.alloc(8 * 1024 * 1024 + 1, 65));
   for (const denied of [file, secret, escaped, hard, other, "plot.html", path.join(dir, "gone.html"), null]) {
-    assert.equal(await service.readVisualization(denied), null);
+    assert.equal(await service.readVisualization(denied, cliEnv), null);
   }
+});
+
+test("the optional chart library rejects modified scripts and retries after failure", async (t) => {
+  const downloads = t.mock.method(globalThis, "fetch", async () => new Response("modified"));
+  await assert.rejects(codexChartModules(), /failed verification/);
+  downloads.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  await assert.rejects(codexChartModules(), /Could not download/);
 });
 
 test("a text file reads whole and editable, in the project or outside it", async () => {

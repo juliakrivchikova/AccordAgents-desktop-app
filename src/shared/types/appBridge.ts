@@ -114,6 +114,7 @@ export interface AppBridge {
   setRepoFileOpenPreference(action: RepoFileOpenAction | null): Promise<AppSettings>;
   readFilePreview(request: ReadFilePreviewRequest): Promise<FilePreview>;
   readVisualization(file: string): Promise<string | null>;
+  loadCodexChartModules(): Promise<Record<string, string>>;
   writeFilePreview(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult>;
   watchFilePreview(request: ReadFilePreviewRequest): Promise<void>;
   unwatchFilePreview(realPath: string): Promise<void>;
