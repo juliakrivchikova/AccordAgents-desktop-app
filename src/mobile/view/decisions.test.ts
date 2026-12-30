@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ArtifactDecision, DecisionCard } from "../../shared/types";
+import { lockedChangeCards } from "../../shared/lockedChange";
+import type { ArtifactDecision, DecisionCard, DecisionPlace, PhoneConfirmation } from "../../shared/types";
 import type { Draft } from "../data/drafts";
 import type { NewEntry, QueueEntry } from "../queue/entry";
 import { sendMessage } from "../queue/operations";
-import { answersMessage, decisionsIn, unreadAnswers, withDecision } from "./decisions";
+import { allowedChanges, answersMessages, decisionsIn, unreadAnswers, withDecision } from "./decisions";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 31, 10, minute)).toISOString();
 const FORMAT: DecisionCard = { id: "format", question: "Which format?", options: [{ label: "Markdown", description: "Reads anywhere" }, { label: "HTML" }], recommended: 0 };
@@ -15,14 +16,14 @@ const open = [FORMAT, STEPS].map(({ id, question }): ArtifactDecision => ({ id, 
 const picked = (draft: Draft | undefined, card: DecisionCard, change: Parameters<typeof withDecision>[2]): Draft =>
   ({ ...draft, ...withDecision(draft, decisionsIn([card], undefined, draft, [])[0]!, change) });
 const sent = (draft: Draft, status: QueueEntry["status"], minute: number): QueueEntry => {
-  const [entry] = sendMessage({ id: "c", members: [] }, [], answersMessage(decisionsIn([FORMAT, STEPS], open, draft, []), PAPER, "p-1")) as [NewEntry & { kind: "message.created" }];
+  const [entry] = sendMessage({ id: "c", members: [] }, [], answersMessages(decisionsIn([FORMAT, STEPS], open, draft, []), PAPER, () => "p-1")[0]!) as [NewEntry & { kind: "message.created" }];
   const comments = entry.payload.comments!.map((comment) => ({ ...comment, createdAt: at(minute) }));
   return { ...entry, payload: { ...entry.payload, comments }, createdAt: at(minute), updatedAt: at(minute), order: minute, status, attempts: 0, hub: true, ops: 3 };
 };
 
 test("all she picked goes as one message to the member, each answer with the question it is to", () => {
   const draft = picked(picked(undefined, FORMAT, { options: ["Markdown"] }), STEPS, { options: [], isOwn: true, own: " Only the failed ones " });
-  const [entry] = sendMessage({ id: "c", members: [] }, [], answersMessage(decisionsIn([FORMAT, STEPS], open, draft, []), PAPER, "p-1"));
+  const [entry] = sendMessage({ id: "c", members: [] }, [], answersMessages(decisionsIn([FORMAT, STEPS], open, draft, []), PAPER, () => "p-1")[0]!);
   const message = entry?.op?.kind === "message.create" ? entry.op.message : undefined;
   assert.deepEqual(entry?.hubDelivery?.targets, ["p-1"]);
   assert.deepEqual(message?.metadata?.comments?.map(({ text, place }) => [text, place]), [
@@ -64,4 +65,18 @@ test("a decision is changed by another pick; the same one again leaves nothing t
   assert.deepEqual(given({ own: "Only the failed ones " }), undefined);
   assert.deepEqual(given({ own: "" }), undefined);
   assert.deepEqual(given({ own: "None" }), { words: "None" });
+});
+
+test("a change of locked text goes to the member who asked for it, with the phone's word on it alone", () => {
+  const lock = { id: "l", setAt: "", passage: { from: 0, to: 3, quote: "One", before: "", after: "" }, asked: { id: "a1", to: "Two", by: "drew", at: "" } };
+  const [change] = lockedChangeCards([lock], "Face ID") as [DecisionCard];
+  const draft = picked(picked(undefined, FORMAT, { options: ["HTML"] }), change, { options: ["Allow this change"] });
+  const decisions = decisionsIn([FORMAT, change], undefined, draft, []);
+  assert.deepEqual(allowedChanges(decisions), [lock.asked]);
+  const messages = answersMessages(decisions, PAPER, (card) => card.lock ? "drew-id" : "p-1", { deviceId: "phone" } as PhoneConfirmation);
+  assert.deepEqual(messages.map(({ targetParticipantIds, comments }) => [targetParticipantIds, comments?.map(({ text, confirmation }) => [text, confirmation?.deviceId])]),
+    [[["p-1"], [["HTML", undefined]]], [["drew-id"], [["Allow this change", "phone"]]]]);
+  assert.equal((messages[1]!.comments![0]!.place as DecisionPlace).wording, "Two");
+  const kept = decisionsIn([change], undefined, picked(undefined, change, { options: ["Keep as it is"] }), []);
+  assert.deepEqual(allowedChanges(kept), [], "nothing to confirm");
 });

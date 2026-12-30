@@ -26,6 +26,13 @@ export async function confirmUserPresence(reason: string): Promise<UserPresence>
   }
 }
 
+/** Before a change of the User's locked text is let through; false when she said no. */
+export async function confirmLockedChanges(papers: readonly string[]): Promise<boolean> {
+  const presence = await confirmUserPresence(papers.length === 1 ? `allow a change of locked text in “${papers[0]}”` : `allow ${papers.length} changes of locked text`);
+  if (!presence.confirmed && presence.refused) throw new Error(presence.refused);
+  return presence.confirmed;
+}
+
 async function askWindows(reason: string): Promise<void> {
   const result = await runCommand(windowsPowerShellPath(), ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS_CONFIRM_USER], {
     env: { ...process.env, ACCORDAGENTS_CONFIRM: `AccordAgents is trying to ${reason}.` }, primeLoginShellEnv: false, timeoutMs: 5 * 60_000

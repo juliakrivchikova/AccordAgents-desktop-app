@@ -1,6 +1,7 @@
 import { commentsText, isDecisionComment } from "../../shared/chatComments";
 import { answerOf, isAnswerTo, laterAnswer } from "../../shared/decisionCards";
-import type { ArtifactDecision, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace } from "../../shared/types";
+import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChange";
+import type { ArtifactDecision, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked, PhoneConfirmation } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
 import { isKind, type Payloads, type QueueEntry } from "../queue/entry";
 import { notYetIn } from "./waiting";
@@ -64,19 +65,32 @@ const pickOf = (card: DecisionCard, draft: Draft | undefined, made: DecisionAnsw
 export const withDecision = (draft: Draft | undefined, { card, pick }: Decision, change: Partial<Picked>): Partial<Draft> =>
   ({ picks: { ...draft?.picks, [questionKey(card)]: { ...pick, ...change } }, problem: undefined });
 
-/** Her answers as one message to the member the document is by. */
-export const answersMessage = (
-  decisions: readonly Decision[], document: Pick<DecisionPlace, "artifactId" | "name" | "version">, to: string
-): Payloads["message.created"] => {
-  const comments = decisions.flatMap(({ card, given }): ChatComment[] => given ? [{
-    id: crypto.randomUUID(),
-    to,
-    text: given.option ?? given.words!,
-    createdAt: new Date().toISOString(),
-    place: {
-      kind: "decision", ...document, decisionId: card.id, question: card.question,
-      ...(given.option !== undefined ? { option: card.options.find(({ label }) => label === given.option)! } : {})
-    }
-  }] : []);
-  return { content: commentsText(comments), comments, targetParticipantIds: [to] };
+const allows = ({ card, given }: Decision): boolean => card.lock !== undefined && given?.option === ALLOW_LOCKED_CHANGE;
+
+/** The changes of locked text she is about to allow. */
+export const allowedChanges = (decisions: readonly Decision[]): LockedChangeAsked[] => decisions.filter(allows).map(({ card }) => card.lock!.asked);
+
+/** Her answers, one message for each member they go to. `confirmation`: the phone's word for the changes of locked text among them. */
+export const answersMessages = (
+  decisions: readonly Decision[], document: Pick<DecisionPlace, "artifactId" | "name" | "version">, recipient: (card: DecisionCard) => string, confirmation?: PhoneConfirmation
+): Array<Payloads["message.created"]> => {
+  const comments = decisions.flatMap((decision): ChatComment[] => {
+    const { card, given } = decision;
+    return given ? [{
+      id: crypto.randomUUID(),
+      to: recipient(card),
+      text: given.option ?? given.words!,
+      createdAt: new Date().toISOString(),
+      place: {
+        kind: "decision", ...document, decisionId: card.id, question: card.question,
+        ...(given.option !== undefined ? { option: card.options.find(({ label }) => label === given.option)! } : {}),
+        ...(card.lock ? { wording: card.lock.asked.to } : {})
+      },
+      ...(confirmation && allows(decision) ? { confirmation } : {})
+    }] : [];
+  });
+  return [...new Set(comments.map(({ to }) => to))].map((to) => {
+    const own = comments.filter((comment) => comment.to === to);
+    return { content: commentsText(own), comments: own, targetParticipantIds: [to] };
+  });
 };

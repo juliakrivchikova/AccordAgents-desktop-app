@@ -117,8 +117,8 @@ export function decisionsWith(
 }
 
 /** An answer as the paper keeps it. */
-export const answerOf = ({ place, text, createdAt }: DecisionComment, messageId: string): DecisionAnswer =>
-  ({ ...(place.option ? { option: place.option.label } : { words: text }), at: createdAt, messageId });
+export const answerOf = ({ place, text, createdAt, confirmation }: DecisionComment, messageId: string): DecisionAnswer =>
+  ({ ...(place.option ? { option: place.option.label } : { words: text }), at: createdAt, messageId, ...(confirmation ? { confirmation } : {}) });
 
 /** Which of two answers to one question stands: what the paper keeps, or what
  *  she sent and the device's copy of the paper may not have yet. */

@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { LockIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { askedChange, type AskedLock } from "../../../shared/lockedChange";
 import type { ChangedPiece, RestoredLockedText } from "../../../shared/types";
+import { isWindowsPlatform } from "../../lib/platform";
 import { ChatTime } from "../chat/chat-time";
 
 /** What the User does with the locks of an artifact; an archived one only shows them. */
@@ -43,6 +45,24 @@ const Piece = ({ kind, text, next }: ChangedPiece & { next?: ChangedPiece }): JS
   return <>{text}</>;
 };
 
+const Pieces = ({ pieces }: { pieces: readonly ChangedPiece[] }): JSX.Element =>
+  <>{pieces.map((piece, place) => <Piece key={place} {...piece} next={pieces[place + 1]} />)}</>;
+
+/** What the system asks the User for on this computer (userPresence.ts). */
+export const PRESENCE_NAME = isWindowsPlatform() ? "Windows Hello" : "Touch ID";
+
+/** On the card that asks to change locked text: why, and what of it changes. */
+export const LockedChange = ({ content, lock }: { content: string; lock: AskedLock }): JSX.Element => {
+  const { why } = lock.asked;
+  const pieces = useMemo(() => askedChange(content, lock), [content, lock]);
+  return (
+    <div className="locked-change">
+      {why && <p>{why}</p>}
+      <p className="locked-change-wording"><Pieces pieces={pieces} /></p>
+    </div>
+  );
+};
+
 /** Locked text, or its lock, was changed around the app: it is back, and this is what stood there. */
 export const RestoredText = ({ restored: { at, changes }, onSeen }: { restored: RestoredLockedText; onSeen: () => void }): JSX.Element => {
   const reworded = changes.filter(({ pieces }) => pieces.length > 0);
@@ -60,7 +80,7 @@ export const RestoredText = ({ restored: { at, changes }, onSeen }: { restored: 
         <p>{back}</p>
         {reworded.length > 0 && <small>{reworded.length === 1 ? "Undone change" : "Undone changes"}</small>}
         {reworded.map(({ lockId, pieces }, index) => (
-          <p key={`${lockId}-${index}`} className="restored-text-change">{pieces.map((piece, place) => <Piece key={place} {...piece} next={pieces[place + 1]} />)}</p>
+          <p key={`${lockId}-${index}`} className="restored-text-change"><Pieces pieces={pieces} /></p>
         ))}
       </div>
       <Button type="button" variant="outline" size="xs" onClick={onSeen}>OK</Button>

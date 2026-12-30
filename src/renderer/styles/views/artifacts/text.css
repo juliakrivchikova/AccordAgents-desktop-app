@@ -128,7 +128,7 @@
 .removed-text[data-removed]:not([data-gap="before"])::before,
 .removed-text[data-gap="before"]::after,
 .removed-text.is-block,
-.restored-text del {
+:is(.restored-text, .locked-change) del {
   border-radius: 3px;
   background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
   text-decoration: line-through;
@@ -235,7 +235,8 @@
   font-size: 12px;
 }
 
-.restored-text .restored-text-change {
+.restored-text .restored-text-change,
+.locked-change-wording {
   max-height: 240px;
   overflow-y: auto;
   color: var(--ui-text);

@@ -377,7 +377,8 @@ export class Operations {
         const closedLaunchId = accordClosedLaunchId(message);
         if (!closedLaunchId) conversation.updatedAt = acceptedAt;
         const done = accepted({ kind: "message.create", message, ...(turns.length ? { turns } : {}) });
-        const answers = device.role === "machine" ? undefined : await this.ops.paperAnswers.change(conversation, message, { seq: seq + 1, at: acceptedAt, deviceId: device.deviceId });
+        const answers = device.role === "machine" ? undefined : await this.ops.paperAnswers.change(conversation, message, { seq: seq + 1, at: acceptedAt, device });
+        if (answers && "refused" in answers) return reject(opId, answers.refused);
         await this.ops.chatCache.save(conversation, done, (condition) => [...turns.map((turn) => store.turnSql(turn, condition)), answers?.sql(condition) ?? ""].join("\n"));
         return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers ? [answers.applied] : [])] };
       }
@@ -434,7 +435,8 @@ export class Operations {
         conversation.updatedAt = acceptedAt;
         const done = accepted({ kind: "message.remove", messageId: op.messageId });
         // Its answers to a paper's questions go with it.
-        const answers = removed && await this.ops.paperAnswers.change(conversation, removed, { seq: seq + 1, at: acceptedAt, deviceId: device.deviceId });
+        const answers = removed && await this.ops.paperAnswers.change(conversation, removed, { seq: seq + 1, at: acceptedAt, device });
+        if (answers && "refused" in answers) return reject(opId, answers.refused);
         await this.ops.chatCache.save(conversation, done, (condition) => `${store.removedSql(op.conversationId, op.messageId, acceptedAt, condition)} ${answers?.sql(condition) ?? ""}`);
         return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers ? [answers.applied] : [])] };
       }

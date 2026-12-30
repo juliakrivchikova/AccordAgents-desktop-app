@@ -79,7 +79,8 @@ export function quotedPassage({ passage: { from, to, quote, before, after } }: P
 
 /** What a comment is on, in the words that stood there. */
 export function commentQuote(place: CommentPlace): string {
-  return place.kind === "file" ? quotedLines(place) : place.kind === "decision" ? place.question : quotedPassage(place);
+  if (place.kind === "decision") return [place.question, ...(place.wording ? [place.wording] : [])].join("\n\n");
+  return place.kind === "file" ? quotedLines(place) : quotedPassage(place);
 }
 
 /** The message that carries the comments, in words alone: for search, the

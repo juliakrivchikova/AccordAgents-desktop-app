@@ -104,6 +104,21 @@ test("an answer goes with the comments as the User's decision, is made when it i
   assert.doesNotMatch(prompt, /app_comment_done` \(id/);
 });
 
+test("an answer that lets locked text change is sent only once the User confirmed it, and tells its member what to write", async () => {
+  const h = harness();
+  const asked = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "lock l1", question: "Change locked text?", wording: "Two steps." } as const;
+  const allow = { ...comment("d1", ann.id, "Allow this change"), place: { ...asked, option: { label: "Allow this change" } } };
+  let confirmed = false;
+  h.service.comments.confirmLockedChanges = async (answers) => { assert.equal(answers.length, 1); return confirmed; };
+  for (const waiting of [comment("c1", ann.id, "One"), allow]) await h.change({ action: "save", comment: waiting });
+  assert.deepEqual((await h.change({ action: "send", runId: "run-1", comment: allow })).waiting?.map(({ id }) => id), ["c1", "d1"], "nothing sent, both wait");
+  assert.equal(h.own().length, 0);
+  confirmed = true;
+  await h.change({ action: "send", runId: "run-2" });
+  await h.settle(1);
+  assert.match(h.runs[0]!.prompt, /The new text you asked for:\n\nTwo steps\.\n[^]+Make the change now: revise the paper with `app_artifact_revise`/);
+});
+
 test("a comment sent at once that could not be sent waits with the others", async () => {
   const h = harness();
   chatParts(h.service).messageSending.sendMessage = async () => { throw new Error("Codex is turned off."); };

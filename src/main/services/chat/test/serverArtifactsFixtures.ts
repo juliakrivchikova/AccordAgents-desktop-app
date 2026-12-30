@@ -21,7 +21,7 @@ import { ChatService } from "../../chat";
 import { chatParts } from "./chatParts";
 import { DeviceIdentityService } from "../../deviceIdentity";
 import { ChatSearchService } from "../../chatSearch";
-import { signHubRequest } from "../../hubAuth";
+import { type HubSigningIdentity, signHubRequest } from "../../hubAuth";
 import { ServerChatLink } from "../../serverChatLink";
 import { StorageService } from "../../storage";
 
@@ -57,7 +57,7 @@ function chatService(storage: StorageService, device: string): ChatService {
   return chat;
 }
 
-export function documents(storage: StorageService, dbPath: string, chat: ChatService, device: string, serverWaitMs?: number, agreedText?: AgreedTextFile): ArtifactClient {
+export function documents(storage: StorageService, dbPath: string, chat: ChatService, device: string, serverWaitMs?: number, agreedText?: AgreedTextFile, phone?: HubSigningIdentity): ArtifactClient {
   return new ArtifactClient({
     store: new ArtifactStore(dbPath),
     getMembers: async (conversationId) => {
@@ -68,7 +68,8 @@ export function documents(storage: StorageService, dbPath: string, chat: ChatSer
     hasChat: async (conversationId) => (await storage.openConversation(conversationId, 1))?.conversation.kind === "chat",
     logger: (event, payload) => trace(device, event, payload),
     ...(serverWaitMs !== undefined ? { serverWaitMs } : {}),
-    ...(agreedText ? { agreedText } : {})
+    ...(agreedText ? { agreedText } : {}),
+    phoneKey: async (deviceId) => (deviceId === phone?.originId ? phone.publicKeyDerBase64 : undefined)
   });
 }
 
@@ -147,7 +148,7 @@ async function proxy(target: () => number) {
   return { state, port: (server.address() as AddressInfo).port, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
 
-export async function setup(t: test.TestContext, conversation: Conversation, options: { beforeLink?: BeforeLink; desktopWaitMs?: number; oldServer?: boolean; agreedText?: AgreedTextFile } = {}) {
+export async function setup(t: test.TestContext, conversation: Conversation, options: { beforeLink?: BeforeLink; desktopWaitMs?: number; oldServer?: boolean; agreedText?: AgreedTextFile; phone?: HubSigningIdentity } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-server-artifacts-"));
   const desktopDb = path.join(dir, "desktop.sqlite3");
   const machineDb = path.join(dir, "machine.sqlite3");
@@ -160,8 +161,11 @@ export async function setup(t: test.TestContext, conversation: Conversation, opt
   const hubStorage = new StorageService({ dbPath: path.join(dir, "hub.sqlite3") });
   await hubStorage.init();
   await hubStorage.hub().setOwner({ deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, name: "Desktop", addedAt: new Date().toISOString() });
-  await hubStorage.hub().replaceRoster([{ deviceId: machineIdentity.originId, publicKeyDerBase64: machineIdentity.publicKeyDerBase64, role: "machine", name: "Box",
-    machineId: "box", addedAt: "" }], new Date().toISOString());
+  const { phone } = options;
+  await hubStorage.hub().replaceRoster([
+    { deviceId: machineIdentity.originId, publicKeyDerBase64: machineIdentity.publicKeyDerBase64, role: "machine", name: "Box", machineId: "box", addedAt: "" },
+    ...(phone ? [{ deviceId: phone.originId, publicKeyDerBase64: phone.publicKeyDerBase64, role: "phone" as const, name: "Phone", scope: { scope: "device" as const }, addedAt: "" }] : [])
+  ], new Date().toISOString());
   const ops = new HubOps(hubStorage, (event, payload) => trace("hub", event, payload));
   const serve = async (port = 0) => {
     const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops });
@@ -182,7 +186,7 @@ export async function setup(t: test.TestContext, conversation: Conversation, opt
       getMembers: async () => artifactMembersForConversation(conversation)
     }), desktopDb);
   }
-  const desktopArtifacts = documents(desktopStorage, desktopDb, desktopChat, "desktop", options.desktopWaitMs, options.agreedText);
+  const desktopArtifacts = documents(desktopStorage, desktopDb, desktopChat, "desktop", options.desktopWaitMs, options.agreedText, phone);
   const machineArtifacts = documents(machineStorage, machineDb, machineChat, "machine");
   desktopChat.setArtifactCleanup((conversationId) => desktopArtifacts.deleteConversationArtifacts(conversationId));
   machineChat.setArtifactCleanup((conversationId) => machineArtifacts.deleteConversationArtifacts(conversationId));

@@ -7,7 +7,7 @@ import {
   artifactMemberLabel, artifactNameKey, artifactReference, normalizeArtifactMemberList, normalizeArtifactName
 } from "../../../shared/artifacts";
 import type { ArtifactRecord, ArtifactVersionSourceRecord } from "../artifactStore";
-import { askedDecisions } from "./artifactDecisions";
+import { firstDecisions } from "./artifactDecisions";
 import { archivedMutationError, artifactEvent, artifactOperation } from "./artifactRules";
 import { summaryFromRecord } from "./artifactViews";
 import { artifactCreateMixedFieldError, fail, invalid, ok } from "./results";
@@ -176,7 +176,7 @@ export class ArtifactPublishing {
       if (contentError) {
         return invalid<ArtifactReadResult>(contentError);
       }
-      const decisions = askedDecisions(request.content);
+      const decisions = firstDecisions(request.content);
       if (!decisions.ok) {
         return decisions;
       }
@@ -247,7 +247,7 @@ export class ArtifactPublishing {
       if (contentError) {
         return invalid(contentError);
       }
-      const decisions = askedDecisions(request.content);
+      const decisions = firstDecisions(request.content);
       if (!decisions.ok) {
         return decisions;
       }

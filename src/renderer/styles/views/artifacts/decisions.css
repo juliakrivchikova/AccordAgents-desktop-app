@@ -67,6 +67,18 @@
   box-shadow: var(--focus-ring);
 }
 
+/* What a member asks to change in locked text, and why. */
+.locked-change {
+  display: grid;
+  gap: 10px;
+  padding: 0 8px;
+  color: var(--ui-text-2);
+}
+
+.artifact-content-markdown .locked-change p {
+  margin: 0;
+}
+
 /* A decision she made: one line, which opens to what was asked. */
 .decision-card[data-state="decided"].chat-choice-card {
   padding: 0;

@@ -1,6 +1,8 @@
 import { createContext, useContext, useMemo } from "react";
 
-import { answerOf, decisionCards, isAnswerTo, laterAnswer } from "../../../shared/decisionCards";
+import { normalizeArtifactMember } from "../../../shared/artifacts";
+import { answerOf, isAnswerTo, laterAnswer } from "../../../shared/decisionCards";
+import { askedCards } from "../../../shared/lockedChange";
 import { isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
@@ -45,9 +47,9 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
   const chat = useContext(ChatCommentsContext);
   const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
   const to = useArtifactAuthor(detail);
-  const { summary: { id: artifactId, name, headVersion, archivedAt }, version: { version, content }, decisions } = detail;
+  const { summary: { id: artifactId, name, headVersion, archivedAt }, version: { version, content }, decisions, locks } = detail;
   const isCurrent = version === headVersion;
-  const cards = useMemo(() => decisionCards(content), [content]);
+  const cards = useMemo(() => askedCards(content, locks), [content, locks]);
 
   return useMemo(() => {
     const answerOfCard = (card: DecisionCard): CardAnswer => {
@@ -66,7 +68,10 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
     const open = isCurrent && !archivedAt ? cards.filter((card) => !answerOfCard(card).made).length : 0;
     if (!isCurrent || archivedAt || !chat) return { answerOf: answerOfCard, open };
 
-    const placeOf = ({ id: decisionId, question }: DecisionCard): DecisionPlace => ({ kind: "decision", artifactId, name, version, decisionId, question });
+    const placeOf = ({ id: decisionId, question, lock }: DecisionCard): DecisionPlace =>
+      ({ kind: "decision", artifactId, name, version, decisionId, question, ...(lock ? { wording: lock.asked.to } : {}) });
+    // Who asked to change locked text need not be who wrote the version.
+    const askedBy = ({ lock }: DecisionCard): string | undefined => (lock && chat.members.find(({ handle }) => normalizeArtifactMember(handle) === lock.asked.by)?.id) ?? to;
     // The same answer under the same id for as long as it waits, whoever it was turned to.
     const started = (card: DecisionCard, text: string, place = placeOf(card)): CommentDraft => {
       const { waiting } = answerOfCard(card);
@@ -75,7 +80,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
     // On the question as it is asked now: it may have been reworded under what she writes.
     const written = (card: DecisionCard, draft: CommentDraft): ChatComment => {
       const option = draft.place.kind === "decision" ? draft.place.option : undefined;
-      return draftedComment({ ...draft, place: { ...placeOf(card), ...(option ? { option } : {}) } }, chat.recipient(draft.to ?? to)?.id ?? "");
+      return draftedComment({ ...draft, place: { ...placeOf(card), ...(option ? { option } : {}) } }, chat.recipient(draft.to ?? askedBy(card))?.id ?? "");
     };
     const drop = async (card: DecisionCard): Promise<void> => {
       const { waiting } = answerOfCard(card);

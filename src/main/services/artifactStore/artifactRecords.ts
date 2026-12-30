@@ -1,6 +1,6 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
 import { openDecisionCount } from "../../../shared/decisionCards";
-import type { ArtifactLock, OpenDecisions } from "../../../shared/types";
+import type { ArtifactDecision, ArtifactLock, OpenDecisions } from "../../../shared/types";
 import { ARTIFACT_SELECT, type ArtifactRow, listText, parseDecisions } from "./artifactRows";
 import {
   deletePendingOperationSql, insertEventSql, insertOperationSql, operationAppliedSql, operationIdentitySql, operationPendingSql,
@@ -225,12 +225,12 @@ export class ArtifactRecords {
     `);
   }
 
-  /** The locked text is the document's own field too, measured on its head version. */
-  async updateLocks(id: string, locks: readonly ArtifactLock[], alsoCommitSql?: string): Promise<void> {
+  /** The locked text is the document's own field too, measured on its head version; with it, what is asked about it. */
+  async updateLocks(id: string, locks: readonly ArtifactLock[], decisions: readonly ArtifactDecision[], alsoCommitSql?: string): Promise<void> {
     await this.store.artifactDatabase.init();
     await this.store.artifactDatabase.runSql(`
       begin immediate;
-      update artifacts set locks_json = ${sqlString(listText(locks))} where id = ${sqlString(id)};
+      update artifacts set locks_json = ${sqlString(listText(locks))}, decisions_json = ${sqlString(listText(decisions))} where id = ${sqlString(id)};
       ${alsoCommitSql ?? ""}
       commit;
     `);

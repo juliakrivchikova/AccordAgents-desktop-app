@@ -63,7 +63,7 @@ function likeness(before: readonly DocumentWord[], one: Range, after: readonly D
 
 /** Of the same words standing in several places, which of the new places is
  *  each old one: in order, so that their neighbours fit best. */
-function pairOf(index: number, olds: readonly number[], news: readonly number[], fit: (old: number, next: number) => number): number | undefined {
+function pairOf(index: number, olds: readonly Range[], news: readonly number[], fit: (old: Range, next: number) => number): number | undefined {
   // best[i][j]: the best fit of the old places from i on with the new ones from j on. Being kept at all counts first.
   const best = Array.from({ length: olds.length + 1 }, () => new Array<number>(news.length + 1).fill(0));
   const kept = (i: number, j: number): number => 1_000 + fit(olds[i]!, news[j]!) + best[i + 1]![j + 1]!;
@@ -88,15 +88,16 @@ const newPlaceOf = (same: readonly CommonRun[], word: number): number | undefine
   return run && run.after + word - run.before;
 };
 
+const isApart = (one: Range, other: Range): boolean => one.end <= other.start || one.start >= other.end;
+
 /**
- * Where the locked text stands in a new version, or undefined when the
- * version changed it, took it out or moved it to another section. The words
- * may stand elsewhere too; the locked ones are told by their neighbours.
+ * Where the words of `range` stand in a new version, or undefined when the
+ * version changed them, took them out or moved them to another section. The
+ * words may stand elsewhere too; the locked ones are told by their
+ * neighbours. `wording`: other words that may stand in their place.
  */
-export function lockedTextIn(before: WordedDocument, passage: Passage, after: WordedDocument): Passage | undefined {
-  const range = rangeOf(before, passage);
-  if (!range) return undefined;
-  const wanted = before.words.slice(range.start, range.end);
+function newPlace(before: WordedDocument, range: Range, after: WordedDocument, wording?: readonly DocumentWord[]): Range | undefined {
+  const wanted = wording ?? before.words.slice(range.start, range.end);
   const all = placesOf(after.words, wanted);
   if (all.length === 0) return undefined;
   const [oldSections, newSections] = [sectionsOf(before), sectionsOf(after)];
@@ -106,31 +107,60 @@ export function lockedTextIn(before: WordedDocument, passage: Passage, after: Wo
   const under = all.filter((at) => newTitle(at) === title);
   // Its section is still there without it: the text was moved out of it.
   if (under.length === 0 && title !== undefined && newSections.some((section) => section.title === title)) return undefined;
-  const olds = placesOf(before.words, wanted).filter((at) => under.length === 0 || oldTitle(at) === title);
-  const at = pairOf(olds.indexOf(range.start), olds, under.length ? under : all, (old, next) =>
-    likeness(before.words, { start: old, end: old + wanted.length }, after.words, { start: next, end: next + wanted.length }));
+  const others = placesOf(before.words, wanted).map((start) => ({ start, end: start + wanted.length }))
+    .filter((place) => isApart(place, range) && (under.length === 0 || oldTitle(place.start) === title));
+  const olds = [...others, range].sort((one, other) => one.start - other.start);
+  const at = pairOf(olds.indexOf(range), olds, under.length ? under : all, (old, next) =>
+    likeness(before.words, old, after.words, { start: next, end: next + wanted.length }));
   if (at === undefined) return undefined;
-  if (under.length === 0) {
+  if (under.length === 0 && !wording) {
     // Its heading was renamed or taken away: the text around it tells whether it stayed.
     const same = sameWords(before.words, after.words);
     const stayed = wanted.filter((_word, index) => newPlaceOf(same, range.start + index) === at + index).length;
     if (same.length > 0 && stayed * 2 < wanted.length) return undefined;
   }
-  return placeOf(after, { start: at, end: at + wanted.length });
+  return { start: at, end: at + wanted.length };
 }
 
-/** A document's locks as a new version keeps them, and the locked text it does not keep. */
-export function locksIn(before: string, locks: readonly ArtifactLock[], after: string): { kept: ArtifactLock[]; touched: string[] } {
-  if (locks.length === 0) return { kept: [], touched: [] };
+/** Where the locked text stands in a new version, when the version keeps it. */
+export function lockedTextIn(before: WordedDocument, passage: Passage, after: WordedDocument): Passage | undefined {
+  const range = rangeOf(before, passage);
+  const place = range && newPlace(before, range, after);
+  return place && placeOf(after, place);
+}
+
+/** The words of a new wording of locked text, whatever block they stand in: "## Format" and "Format" are the same words. */
+export function wordingWords(wording: string): readonly DocumentWord[] {
+  const { words, text } = documentWords(wording, true);
+  const range = wordsWithin(words, 0, text.length);
+  return range ? words.slice(range.start, range.end) : [];
+}
+
+/** A document's locks as a new version keeps them, and the locked text it
+ *  does not keep. `allowed`: what each may become instead, by its lock; one
+ *  that became it holds the new text (`changed`). */
+export function locksIn(
+  before: string, locks: readonly ArtifactLock[], after: string, allowed: ReadonlyMap<string, string> = new Map()
+): { kept: ArtifactLock[]; changed: string[]; touched: string[] } {
+  if (locks.length === 0) return { kept: [], changed: [], touched: [] };
   const [old, next] = [documentWords(before), documentWords(after)];
+  const plain = allowed.size > 0 ? [documentWords(before, true), documentWords(after, true)] as const : undefined;
   const kept: ArtifactLock[] = [];
-  const touched: string[] = [];
+  const [changed, touched]: [string[], string[]] = [[], []];
   for (const lock of locks) {
-    const passage = lockedTextIn(old, lock.passage, next);
+    const range = rangeOf(old, lock.passage);
+    const same = range && newPlace(old, range, next);
+    const to = allowed.get(lock.id);
+    const wording = to === undefined ? [] : wordingWords(to);
+    const reworded = range && plain && wording.length > 0 ? newPlace(plain[0], range, plain[1], wording) : undefined;
+    // The new wording may hold the old one, and the old one the new.
+    const place = reworded && (!same || (reworded.start <= same.start && reworded.end >= same.end)) ? reworded : same;
+    const passage = place && placeOf(next, place);
     if (passage) kept.push({ ...lock, passage });
     else touched.push(lockedTextOf(old, lock.passage));
+    if (passage && place === reworded) changed.push(lock.id);
   }
-  return { kept, touched };
+  return { kept, changed, touched };
 }
 
 /** The whole text of a lock (a passage keeps only the beginning of a long one). */
@@ -157,6 +187,23 @@ export function lockedTextKept(agreed: WordedDocument, passage: Passage, now: Wo
     const held = rangeOf(now, lock);
     return Boolean(held && placesOf(now.words, wanted, held).length);
   });
+}
+
+/** Whether what these locks hold in `now` holds this wording, word for word. */
+export function wordingKept(wording: string, now: string, locks: readonly Passage[]): boolean {
+  const [document, wanted] = [documentWords(now, true), wordingWords(wording)];
+  return wanted.length > 0 && locks.some((lock) => {
+    const held = rangeOf(document, lock);
+    return Boolean(held && placesOf(document.words, wanted, held).length);
+  });
+}
+
+/** A new wording against the locked text as it reads now: its words with the changes in them. */
+export function wordingChange(content: string, passage: Passage, wording: string): ChangedPiece[] {
+  const [before, after] = [documentWords(content, true), documentWords(wording, true)];
+  const range = rangeOf(before, passage);
+  const whole = wordsWithin(after.words, 0, after.text.length);
+  return range && whole ? changedPieces(before, range, after, whole) : [];
 }
 
 /** What a version made of the locked text: its words with the changes in them. */

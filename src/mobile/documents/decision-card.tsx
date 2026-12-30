@@ -1,5 +1,5 @@
 import { CheckIcon } from "@phosphor-icons/react";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { DecisionCard } from "../../shared/types";
 import { Disclosure } from "../kit/disclosure";
@@ -12,8 +12,9 @@ import { DecidingContext, type Deciding } from "./use-deciding";
  * A question to her under the text it is about, amber while nothing is
  * picked. Picking sends nothing: one button under the document sends all she
  * picked. A decision she made is one line, which opens to the options.
+ * `children`: what is asked, where the question alone does not say it.
  */
-const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
+export const DecisionCardView = ({ card, children }: { card: DecisionCard; children?: ReactNode }): JSX.Element => {
   const { of, change } = useContext(DecidingContext) ?? {};
   const decision = of?.(card) ?? { card, pick: { options: [] } };
   const { made, isOnItsWay, given } = decision;
@@ -29,6 +30,7 @@ const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
     return (
       <section aria-label={card.question} className={cn("rounded-ui-12 border px-3 pt-2.5 pb-1.5", change && !given ? "border-ui-warning/50" : "border-ui-border")}>
         <h3 dir="auto" className="pb-1.5 text-row whitespace-pre-wrap wrap-anywhere">{card.question}</h3>
+        {children}
         {picks}
       </section>
     );
@@ -47,7 +49,7 @@ const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
           </span>
         </>
       }>
-        <div className="px-3 pb-1.5">{picks}</div>
+        <div className="px-3 pb-1.5">{children}{picks}</div>
       </Disclosure>
     </section>
   );

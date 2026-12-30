@@ -1,5 +1,5 @@
 import {
-  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_LIST_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_RENAME_TOOL,
+  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_LIST_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_RENAME_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL,
   APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_ACCESS_TOOL, APP_ARTIFACT_SET_ARCHIVED_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL, APP_ARTIFACT_SIGN_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
@@ -54,7 +54,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read Artifact",
-      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked: only the User lets it change, and a revision must keep it exactly as it is. decisions lists the questions the current version asks her, each open or decided with her answer. Pass conversationId to read an artifact of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
+      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked, each with its id: only the User lets it change, a revision must keep it exactly as it is, and app_artifact_request_change asks her to let it change. decisions lists the questions the current version asks her, each open or decided with her answer. Pass conversationId to read an artifact of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -308,7 +308,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Revise Artifact",
-      "description": "Create the next version of an artifact with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned.",
+      "description": "Create the next version of an artifact with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. If it really has to change, ask her first with app_artifact_request_change. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -339,6 +339,47 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "required": [
           "baseVersion",
           "content"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    name: APP_ARTIFACT_REQUEST_CHANGE_TOOL,
+    policyOrder: 16.5,
+    effect: "app-managed",
+    desktop: {
+      "title": "Ask to Change Locked Text",
+      "description": "Ask the User to let text she locked in a paper change. She sees the new wording as a card right under the locked text and allows it, keeps the text as it is, or answers in her own words; the answer comes to you as her message, so do not ask her in the chat too. Nothing changes by itself: once she allows it, revise the paper with exactly this wording in the place of the locked text. That lets this one change through, and the lock stays on the new text. Ask only when the locked text really has to change; everything outside it needs no permission. Asking again about the same text replaces the wording asked for before; withdraw: true takes the question back. Owner and contributors only.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          ...artifactRef(),
+          "lockedTextId": {
+            "type": "string",
+            "description": "The id of the locked text (lockedText in app_artifact_read)."
+          },
+          "newText": {
+            "type": "string",
+            "description": "The whole locked text as it would read after the change, in Markdown; not only the words that change."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it has to change, in a sentence or two, in the User's language: she reads it on the card."
+          },
+          "withdraw": {
+            "type": "boolean",
+            "description": "Take back a request she has not answered."
+          }
+        },
+        "required": [
+          "lockedTextId"
         ]
       },
       "annotations": {

@@ -4,11 +4,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { withWaitingComment } from "../../../shared/chatComments";
-import type { ArtifactDecision, ChatComment, PublishedArtifactReadResult, SentComment } from "../../../shared/types";
+import { lockedChangeCards } from "../../../shared/lockedChange";
+import type { ArtifactDecision, ArtifactLock, ChatComment, PublishedArtifactReadResult, SentComment } from "../../../shared/types";
 import "../files/code-editor.test-helpers";
 import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
-import { PaperText } from "./decision-card";
+import { DecisionCardView, PaperText } from "./decision-card";
 
 const CONTENT = "Text\n\n```decision\nid: format\nquestion: Which format?\noption: Markdown | Reads anywhere\noption: PDF\nrecommended: 1\n```";
 const members = [{ id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } }, { id: "ann", handle: "ann", name: "Export", provider: { kind: "codex-cli" } }] as ChatCommentsView["members"];
@@ -16,19 +17,19 @@ const members = [{ id: "main", handle: "main", name: "Main session", provider: {
 let chats = 0;
 
 /** The paper beside its chat's batch: `save`, `remove` and `send` do what the chat does. */
-async function mount(decisions?: ArtifactDecision[], paper: { version?: number; archivedAt?: string } = {}) {
+async function mount(decisions?: ArtifactDecision[], paper: { version?: number; archivedAt?: string; locks?: ArtifactLock[] } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], decisions, open: 0 };
   const conversationId = `decisions-${chats += 1}`;
   const Paper = (): JSX.Element => {
-    const { version = 2, archivedAt } = paper;
+    const { version = 2, archivedAt, locks } = paper;
     const value = useArtifactDecisions({
-      summary: { id: "paper", name: "Export", headVersion: 2, archivedAt }, version: { version, content: CONTENT, author: "ann" }, decisions: state.decisions
+      summary: { id: "paper", name: "Export", headVersion: 2, archivedAt }, version: { version, content: CONTENT, author: "ann" }, decisions: state.decisions, locks
     } as PublishedArtifactReadResult);
     state.open = value.open;
-    return <ArtifactDecisionsContext.Provider value={value}><PaperText content={CONTENT} /></ArtifactDecisionsContext.Provider>;
+    return <ArtifactDecisionsContext.Provider value={value}>{locks ? <DecisionCardView card={lockedChangeCards(locks)[0]!} /> : <PaperText content={CONTENT} />}</ArtifactDecisionsContext.Provider>;
   };
   const render = () => act(async () => {
     const chat: ChatCommentsView = {
@@ -105,4 +106,15 @@ test("a card is only read in an older version and in an archived paper", async (
     assert.equal(state.open, 0);
     await unmount();
   }
+});
+
+test("a change of locked text is answered to the member who asked for it, with the text it would become", async () => {
+  const lock = { id: "l", setAt: "", passage: { from: 0, to: 4, quote: "Text", before: "", after: "" }, asked: { id: "a", to: "Words", by: "main", at: "" } };
+  const { state, press, waiting, unmount } = await mount(undefined, { locks: [lock] });
+  assert.equal(state.open, 2, "beside the question in the text");
+  await press("Allow this change");
+  assert.deepEqual(waiting(), [["main", "Allow this change", "Allow this change"]]);
+  const { place } = state.waiting[0]!;
+  assert.equal(place.kind === "decision" && place.wording, "Words");
+  await unmount();
 });

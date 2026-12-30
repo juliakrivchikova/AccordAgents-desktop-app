@@ -102,7 +102,7 @@ export function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function base64Url(bytes: Uint8Array): string {
+export function base64Url(bytes: Uint8Array): string {
   return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
@@ -167,6 +167,11 @@ function signingKey(identity: HubSigningKey): Promise<unknown> {
 
 async function sign(identity: HubSigningKey, text: string): Promise<Uint8Array> {
   return new Uint8Array(await subtle().sign({ name: "Ed25519" }, await signingKey(identity), encoder.encode(text)));
+}
+
+/** The device's signature under a text, as hubAuth.verifyHubText reads it. */
+export async function signHubTextWeb(identity: HubSigningKey, text: string): Promise<string> {
+  return bytesToBase64(await sign(identity, text));
 }
 
 /** The Authorization header of one request, as hubAuth.signHubRequest makes it. */

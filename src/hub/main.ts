@@ -180,9 +180,9 @@ export function composeHub(options: {
   ops.onApplied(({ entry, conversation, previous }) => {
     const effect = entry.effect;
     // A document changed: no chat did (its note is a message of its own). A
-    // rationale and text put back have no note: a phone showing the document
-    // learns of them here.
-    if (effect.kind.startsWith("artifact.") && effect.kind !== "artifact.rationale" && effect.kind !== "artifact.restore") return;
+    // rationale, text put back and a question about locked text have no note:
+    // a phone showing the document, or its card in the chat, learns of them here.
+    if (effect.kind.startsWith("artifact.") && !["artifact.rationale", "artifact.restore", "artifact.unlock", "artifact.ask"].includes(effect.kind)) return;
     feed.note(entry.conversationId);
     // A card raised for the User rings the phone once: raised again while
     // it waits (what it shows changed), it keeps the moment it was raised.

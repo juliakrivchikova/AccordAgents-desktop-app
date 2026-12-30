@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { decisionsUpdateSql } from "../../main/services/artifactStore";
 import { decisionKey } from "../../shared/chatComments";
-import { answerOf, decisionCards, decisionsWith } from "../../shared/decisionCards";
-import type { HubFeedEntry, HubOpEffect, HubOpResult } from "../../shared/hubOps";
+import { answerOf, decisionsWith } from "../../shared/decisionCards";
+import type { HubDevice } from "../../shared/hubProtocol";
+import { type HubFeedEntry, type HubOpEffect, type HubOpResult, isPhoneConfirmation } from "../../shared/hubOps";
+import { ALLOW_LOCKED_CHANGE, askedCards, askedLockOf } from "../../shared/lockedChange";
+import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
 import type { ArtifactDecision, ChatMessage, Conversation, DecisionComment } from "../../shared/types";
 import type { HubOpsDependencies } from "./dependencies";
 import type { HubOpApplied } from "./types";
@@ -19,7 +22,7 @@ function answersIn({ role, metadata }: ChatMessage): DecisionComment[] {
   return Array.isArray(comments) ? comments.filter((comment: DecisionComment | undefined): comment is DecisionComment => {
     const place = comment?.place;
     return place?.kind === "decision" && [comment!.text, comment!.createdAt, place.artifactId, place.decisionId, place.question].every((text) => typeof text === "string") &&
-      (place.option === undefined || typeof place.option?.label === "string");
+      (place.option === undefined || typeof place.option?.label === "string") && (comment!.confirmation === undefined || isPhoneConfirmation(comment!.confirmation));
   }) : [];
 }
 
@@ -29,31 +32,35 @@ function answersIn({ role, metadata }: ChatMessage): DecisionComment[] {
  * with the paper in the commit that takes the message in, and gives it back
  * when that message is taken out of the chat, so the paper and the chat never
  * disagree. An answer to a question that is not asked that way any more goes
- * to its member with the message and leaves the paper as it is.
+ * to its member with the message and leaves the paper as it is. One that lets
+ * locked text change is taken only from the User's computer, which asked for
+ * her finger, or with her phone's word that it was she.
  */
 export class PaperAnswers {
   constructor(private readonly deps: Pick<HubOpsDependencies, "artifacts" | "storage">) {}
 
   /** What `message`, just put into the chat or taken out of it, changes in the
-   *  chat's papers. `conversation` is the chat after it. */
-  async change(conversation: Conversation, message: ChatMessage, place: { seq: number; at: string; deviceId: string }): Promise<PaperAnswersChange | undefined> {
+   *  chat's papers, or why the message is not accepted. `conversation` is the chat after it. */
+  async change(conversation: Conversation, message: ChatMessage, place: { seq: number; at: string; device: HubDevice }): Promise<PaperAnswersChange | { refused: string } | undefined> {
     const answers = answersIn(message);
     if (answers.length === 0) return undefined;
     const taken = conversation.messages.some(({ id }) => id === message.id);
     const papers = new Map<string, ArtifactDecision[]>();
+    const { device: { deviceId } } = place;
     for (const artifactId of new Set(answers.map((answer) => answer.place.artifactId))) {
       const own = answers.filter((answer) => answer.place.artifactId === artifactId);
-      const decisions = await this.decided(conversation, message, artifactId, own, taken);
+      const decisions = await this.decided(conversation, message, artifactId, own, taken ? place.device : undefined);
+      if (decisions === "unconfirmed") return { refused: "Letting locked text change needs Face ID here. You can allow it on the computer too." };
       if (decisions) papers.set(artifactId, decisions);
     }
     if (papers.size === 0) return undefined;
     const store = this.deps.storage.hubOps();
     const effect: HubOpEffect = { kind: "artifact.import", artifactIds: [...papers.keys()] };
     const opId = randomUUID();
-    const entry: HubFeedEntry = { seq: place.seq, opId, deviceId: place.deviceId, conversationId: conversation.id, acceptedAt: place.at, effect };
+    const entry: HubFeedEntry = { seq: place.seq, opId, deviceId, conversationId: conversation.id, acceptedAt: place.at, effect };
     const result: HubOpResult = { opId, status: "accepted", seq: place.seq };
     return {
-      applied: { deviceId: place.deviceId, entry },
+      applied: { deviceId, entry },
       sql: (condition) => [
         ...[...papers].map(([artifactId, decisions]) => decisionsUpdateSql(artifactId, decisions, condition)),
         store.insertSql({ ...entry, kind: effect.kind, result }, condition)
@@ -61,16 +68,22 @@ export class PaperAnswers {
     };
   }
 
-  private async decided(conversation: Conversation, message: ChatMessage, artifactId: string, answers: readonly DecisionComment[], taken: boolean): Promise<ArtifactDecision[] | undefined> {
+  /** `from`: the device the message came from; none when it was taken out. */
+  private async decided(
+    conversation: Conversation, message: ChatMessage, artifactId: string, answers: readonly DecisionComment[], from: HubDevice | undefined
+  ): Promise<ArtifactDecision[] | "unconfirmed" | undefined> {
     const papers = this.deps.artifacts.store;
     const record = await papers.getById(artifactId);
     if (!record || record.conversationId !== conversation.id || record.lifecycle !== "published" || record.archivedAt) return undefined;
-    const cards = decisionCards((await papers.getVersion(artifactId, record.headVersion))?.content ?? "");
+    const cards = askedCards((await papers.getVersion(artifactId, record.headVersion))?.content ?? "", record.locks);
     let decisions = record.decisions;
     for (const answer of answers) {
       const { place } = answer;
       const known = decisions;
-      if (taken) decisions = decisionsWith(cards, known, place, answerOf(answer, message.id)) ?? known;
+      const asked = askedLockOf(record.locks, place)?.asked;
+      if (from && asked && place.option?.label === ALLOW_LOCKED_CHANGE && from.role !== "owner" &&
+          !(answer.confirmation?.deviceId === from.deviceId && isConfirmedOnPhone(answer.confirmation, from.publicKeyDerBase64, artifactId, asked))) return "unconfirmed";
+      if (from) decisions = decisionsWith(cards, known, place, answerOf(answer, message.id)) ?? known;
       else if (known?.find(({ id }) => id === place.decisionId)?.answer?.messageId === message.id) {
         decisions = answeredBefore(conversation.messages, decisionKey(place), (before, messageId) => decisionsWith(cards, known, before.place, answerOf(before, messageId)))
           ?? decisionsWith(cards, known, place, undefined) ?? known;

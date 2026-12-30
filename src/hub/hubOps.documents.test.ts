@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { HubFeedResponse, HubOp } from "../shared/hubOps";
 import type { ArtifactDecision } from "../shared/types";
+import { phoneConfirmed } from "../main/services/artifacts/test/phoneConfirmed";
 import { answerOf, artifactOp, createChat, hub, id, type Identity, userMessage } from "./hubOps/test/hubOpsFixtures";
 
 test("documents: a stale revision is refused with the current version, and a signature stays bound to the version it was made on", async (t) => {
@@ -167,4 +168,33 @@ test("documents: a message of the User answers a paper's questions in its own co
   // The words around an open question, and the question itself, are the member's to change.
   const reworded = answerOf(await h.write(h.machine, artifactOp("artifact.revise", chat, "box", { artifactId: paper.id, baseVersion: 1, content: `Kept.\n\n${card.replace("HTML", "PDF")}` })));
   assert.equal(reworded.value!.summary!.openDecisions, 1);
+});
+
+test("documents: from a phone, locked text is let change only with the phone's word that it was the User", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  const head = async () => (await h.ops.artifacts.store.heldHeads([artifactId]))[0];
+  const created = answerOf(await h.write(h.machine, artifactOp("artifact.create", chat, "box", { name: "Plan", content: "One action." }))).value!;
+  const artifactId = created.summary!.id;
+  await h.write(h.owner, artifactOp("artifact.lock", chat, "user", { artifactId, versionEventId: created.version!.versionEventId, from: 0, to: 11 }));
+  await h.write(h.machine, artifactOp("artifact.ask", chat, "box", { artifactId, lockId: (await head()).record.locks![0].id, to: "Two steps." }));
+  assert.deepEqual(await h.ops.artifacts.store.openDecisions(chat), [{ artifactId, version: 1, open: 1 }], "a phone counts it");
+  const { record: { decisions, locks } } = await head();
+  const [asked, [{ id: decisionId, question }]] = [locks![0].asked!, decisions!];
+  const answer = async (device: Identity, label: string, confirmation?: unknown) => {
+    const message = userMessage(id("answer"), label);
+    const place = { kind: "decision", artifactId, name: "Plan", version: 1, decisionId, question, option: { label }, wording: asked.to };
+    message.metadata = { ...message.metadata, comments: [{ id: id("comment"), to: "box-id", text: label, createdAt: "2026-12-31T01:00:00.000Z", place, confirmation }] } as never;
+    const [{ status }] = (await h.write(device, { opId: id("op"), kind: "message.create", conversationId: chat, message } as HubOp)).body.results;
+    return [status, (await head()).record.decisions![0].answer?.option];
+  };
+  const allow = "Allow this change";
+  const wrong = [
+    undefined, phoneConfirmed(h.phone, artifactId, { ...asked, to: "Three." }), phoneConfirmed(h.phone, artifactId, asked, { flags: 1 }),
+    phoneConfirmed(h.phone, artifactId, asked, { challenge: "another" }), { ...phoneConfirmed(h.machine, artifactId, asked), deviceId: h.phone.originId }
+  ];
+  for (const confirmation of wrong) assert.deepEqual(await answer(h.phone, allow, confirmation), ["rejected", undefined]);
+  assert.deepEqual(await answer(h.phone, "Keep as it is"), ["accepted", "Keep as it is"]);
+  assert.deepEqual(await answer(h.phone, allow, phoneConfirmed(h.phone, artifactId, asked)), ["accepted", allow]);
 });

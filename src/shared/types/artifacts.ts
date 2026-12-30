@@ -60,6 +60,42 @@ export interface ArtifactLock {
   setAt: string;
   /** Where it stands in the current version. */
   passage: Passage;
+  /** A member asks to change it (lockedChange.ts). */
+  asked?: LockedChangeAsked;
+  /** It reads as it does because the User allowed that from her phone: her computer checks it. */
+  allowed?: LockedChangeAllowed;
+}
+
+/** One change of a locked text that a member asks the User for. What she
+ *  answers is a decision of the paper, as with its other questions. */
+export interface LockedChangeAsked {
+  id: string;
+  /** What the text would become, as markdown. */
+  to: string;
+  why?: string;
+  /** The member, by handle. */
+  by: string;
+  at: string;
+}
+
+export interface LockedChangeAllowed {
+  /** The change it was (LockedChangeAsked.id), and the text it made. */
+  id: string;
+  to: string;
+  confirmation: PhoneConfirmation;
+}
+
+/** The word of a phone of the User's that it was she who allowed a change of
+ *  locked text (Face ID or the phone's passcode; phoneConfirmation.ts). */
+export interface PhoneConfirmation {
+  deviceId: string;
+  /** What she allowed with it, a line for each change (lockedChangeLine). */
+  covers: string[];
+  /** What the system answered, in base64url, as WebAuthn gives it. */
+  authenticatorData: string;
+  clientDataJSON: string;
+  /** The phone's own signature under all of it. */
+  signature: string;
 }
 
 export interface DecisionOption {
@@ -76,6 +112,8 @@ export interface DecisionCard {
   options: DecisionOption[];
   /** Which option its author recommends. */
   recommended?: number;
+  /** It asks to change this locked text (lockedChange.ts): it stands in no paper's text. */
+  lock?: ArtifactLock & { asked: LockedChangeAsked };
 }
 
 /** What the User answered. */
@@ -86,6 +124,8 @@ export interface DecisionAnswer {
   at: string;
   /** Her message that carried it: taken back with that message. */
   messageId: string;
+  /** Where it allows a change of locked text and came from her phone. */
+  confirmation?: PhoneConfirmation;
 }
 
 /** A question of the current version. Without an answer it waits for the User. */
@@ -227,7 +267,7 @@ export type ArtifactErrorCode =
   | "invalid_request"
   // The version changes text the User locked.
   | "text_locked"
-  // The version changes a question the User has answered.
+  // The version, or the request, changes a question the User has answered.
   | "decision_made"
   // The system asked for the User's finger or password and did not get it. An
   // empty message: she said no herself.
@@ -326,6 +366,14 @@ export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
 
 export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
   lockId: string;
+}
+
+/** Asks the User to let a locked text change, or (`withdraw`) asks no more. */
+export interface AskLockedChangeRequest extends ArtifactReferenceRequest {
+  lockId: string;
+  to?: string;
+  why?: string;
+  withdraw?: boolean;
 }
 
 export interface RenameArtifactRequest {

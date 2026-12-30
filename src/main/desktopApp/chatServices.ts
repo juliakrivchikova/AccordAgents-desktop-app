@@ -1,4 +1,6 @@
 import { agreedTextFile } from "./agreedTextFile";
+import { pairedPhoneKey } from "./hubRoster";
+import { confirmLockedChanges } from "./userPresence";
 import { systemSealer } from "./serverChat";
 import { diskSpace } from "../services/diskFree";
 import { machineFirstChoiceSteps } from "./machineFirstChoice";
@@ -129,6 +131,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
   desktopApp.artifactService = new ArtifactClient({
     store: desktopApp.artifactStore,
     agreedText: agreedTextFile(systemSealer()),
+    phoneKey: (deviceId) => pairedPhoneKey(desktopApp, deviceId),
     getMembers: async (conversationId) => {
       const opened = await desktopApp.storageService.openConversation(conversationId, 1);
       return opened?.conversation.kind === "chat" ? artifactMembersForConversation(opened.conversation) : undefined;
@@ -144,6 +147,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
     }
   });
 
+  desktopApp.chatService.comments.confirmLockedChanges = (answers) => desktopApp.artifactService.answerLockedChanges(answers, confirmLockedChanges);
   desktopApp.chatService.setArtifactCleanup((conversationId) => desktopApp.artifactService.deleteConversationArtifacts(conversationId));
 }
 

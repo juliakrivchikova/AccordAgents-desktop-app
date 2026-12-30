@@ -4,7 +4,7 @@ import type {
   PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest, ReadArtifactRequest, RenameArtifactRequest,
   ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest, SetArtifactArchivedRequest, SetArtifactRationaleRequest,
   SignArtifactRequest,
-  LockArtifactTextRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, UpdateArtifactAccessRequest,
+  AskLockedChangeRequest, LockArtifactTextRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, UpdateArtifactAccessRequest,
   WithdrawArtifactDraftRequest
 } from "../../shared/types";
 import type { HubArtifactRestore } from "../../shared/hubOps";
@@ -80,6 +80,10 @@ export class ArtifactService {
 
   unlock(actorRaw: string, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
     return this.modules.artifactLocks.unlock(actorRaw, request);
+  }
+
+  askLockedChange(actorRaw: string, request: AskLockedChangeRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.artifactLocks.ask(actorRaw, request);
   }
 
   restore(actorRaw: string, request: HubArtifactRestore): Promise<ArtifactResult<ArtifactReadResult>> {

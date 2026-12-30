@@ -1,4 +1,4 @@
-import { useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CaretDownIcon, CheckIcon, PencilLineIcon } from "@phosphor-icons/react";
 
 import { Markdown, type MarkdownParts } from "@/components/content/markdown";
@@ -25,9 +25,10 @@ function chosenOf({ draft, waiting, made }: CardAnswer): Pick<DecisionAnswer, "o
  * card, amber until something is chosen. Choosing puts the answer into the
  * batch at once; Send now sends it alone. A decision she made is one line,
  * which opens to the options: only she changes it, the same way, and the line
- * stays over them, so nothing moves under the pointer.
+ * stays over them, so nothing moves under the pointer. `children`: what is
+ * asked, where the question alone does not say it.
  */
-const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
+export const DecisionCardView = ({ card, children }: { card: DecisionCard; children?: ReactNode }): JSX.Element => {
   const decisions = useContext(ArtifactDecisionsContext);
   const answering = decisions?.answering;
   const answer = decisions?.answerOf(card) ?? {};
@@ -108,6 +109,7 @@ const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
         </div>
       )}
       <Fold open={!made || unfolded} className="decision-card-body">
+        {children}
         <div className="chat-choice-options" role="radiogroup" aria-label={card.question}>
           {card.options.map((option, index) => (
             <label key={option.label} className={`chat-choice-option ${chosen?.option === option.label ? "selected" : ""}`}>

@@ -1,11 +1,12 @@
 import { documentWords } from "../../shared/documentWords";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubOp } from "../../shared/hubOps";
-import { lockedTextChange, lockedTextKept } from "../../shared/lockedText";
-import type { ArtifactLock, ArtifactResult, RestoredLockedText, UndoneChange } from "../../shared/types";
+import { lockedTextChange, lockedTextKept, wordingKept } from "../../shared/lockedText";
+import type { ArtifactLock, ArtifactResult, LockedChangeAsked, RestoredLockedText, UndoneChange } from "../../shared/types";
 import type { ArtifactServerLink } from "./artifactClient";
 import { artifactContentHash } from "./artifactRevisions";
 import type { ArtifactStore } from "./artifactStore";
 import { newOpId } from "./chatServerOps";
+import { isConfirmedOnPhone } from "./phoneConfirmation";
 
 /** Where the guard keeps the agreed text: sealed, out of reach of what writes to the databases. */
 export interface AgreedTextFile {
@@ -18,6 +19,8 @@ export interface LockedTextGuardDeps {
   store: Pick<ArtifactStore, "heldHeads" | "restoreVersion" | "exportConversation">;
   link(): ArtifactServerLink | undefined;
   hasChat(conversationId: string): Promise<boolean>;
+  /** The key of a phone of the User's, as this computer paired it. */
+  phoneKey(deviceId: string): Promise<string | undefined>;
   /** Replaces this computer's copy of a document with the server's. */
   refresh(conversationId: string, artifactId: string): Promise<void>;
   /** Asks the server to take the agreed version as the current one again. */
@@ -43,15 +46,22 @@ const isSame = (agreed: HubArtifactHead, now: HubArtifactHead): boolean =>
   agreed.revision.versionEventId === now.revision.versionEventId && agreed.revision.contentHash === now.revision.contentHash &&
   agreed.record.headVersion === now.record.headVersion && JSON.stringify(locksOf(agreed)) === JSON.stringify(locksOf(now));
 
-/** The agreed locks whose text `now` does not hold under a lock. */
-function lostLocks(agreed: HubArtifactHead, now: HubArtifactHead): ArtifactLock[] {
+/** What locked texts may read as instead, by their locks: the User allowed it. */
+type Allowed = ReadonlyMap<string, string>;
+
+/** The agreed locks whose text, or the one it was allowed to become, `now` does not hold under a lock. */
+function lostLocks(agreed: HubArtifactHead, now: HubArtifactHead, allowed: Allowed): ArtifactLock[] {
   const [before, after] = [documentWords(agreed.revision.content), documentWords(now.revision.content)];
   const held = locksOf(now).map(({ passage }) => passage);
-  return locksOf(agreed).filter(({ passage }) => !lockedTextKept(before, passage, after, held));
+  return locksOf(agreed).filter(({ id, passage }) =>
+    !lockedTextKept(before, passage, after, held) && !(allowed.has(id) && wordingKept(allowed.get(id)!, now.revision.content, held)));
 }
 
-const isKept = (agreed: HubArtifactHead, now: HubArtifactHead | undefined): now is HubArtifactHead =>
-  now !== undefined && isWhole(now) && (isSame(agreed, now) || lostLocks(agreed, now).length === 0);
+const isKept = (agreed: HubArtifactHead, now: HubArtifactHead | undefined, allowed: Allowed): now is HubArtifactHead =>
+  now !== undefined && isWhole(now) && (isSame(agreed, now) || lostLocks(agreed, now, allowed).length === 0);
+
+/** A change of locked text the User allowed at this computer. */
+interface AllowedHere { artifactId: string; lockId: string; asked: Pick<LockedChangeAsked, "id" | "to"> }
 
 /**
  * Watches the text the User locked, on her computer. The rules refuse a
@@ -59,13 +69,16 @@ const isKept = (agreed: HubArtifactHead, now: HubArtifactHead | undefined): now 
  * the databases around them: to this computer's copy, and to the server's own
  * when it runs here too. So the agreed version of every document with a lock
  * is kept in a sealed file. When a copy no longer holds a locked text or its
- * lock, and the User did not take the lock off here, the agreed version is put
- * back and she is shown what was undone. What wrote it is not known.
+ * lock, and the User did not take the lock off here or allow the change (here,
+ * or on her phone, which signs it), the agreed version is put back and she is
+ * shown what was undone. What wrote it is not known.
  */
 export class LockedTextGuard {
   private readonly agreed = new Map<string, HubArtifactHead>();
   private readonly undoneIn = new Map<string, RestoredLockedText>();
   private loading?: Promise<void>;
+  /** By the lock; until the change is made or is asked no more. */
+  private readonly allowedHere = new Map<string, AllowedHere>();
   /** Locks the User is taking off: still in a copy, they are not new ones. */
   private readonly released = new Set<string>();
   /** Documents put back here by the guard: their copy is read again from the server. */
@@ -105,6 +118,25 @@ export class LockedTextGuard {
     return this.settle(conversationId);
   }
 
+  /** The User answers, at this computer, whether a locked text may change: before that is sent. */
+  answered(artifactId: string, lockId: string, asked: Pick<LockedChangeAsked, "id" | "to">, allows: boolean): Promise<void> {
+    return this.serially(async () => {
+      if (allows) this.allowedHere.set(lockId, { artifactId, lockId, asked: { id: asked.id, to: asked.to } });
+      else if (!this.allowedHere.delete(lockId)) return;
+      await this.save();
+    });
+  }
+
+  /** The changes of its locked texts the User allowed: at this computer, or on a phone of hers. */
+  private async allowedIn(artifactId: string, now: HubArtifactHead | undefined): Promise<Allowed> {
+    const allowed = new Map([...this.allowedHere.values()].flatMap((one) => (one.artifactId === artifactId ? [[one.lockId, one.asked.to] as const] : [])));
+    for (const { id, allowed: onPhone } of locksOf(now)) {
+      const key = onPhone && await this.deps.phoneKey(onPhone.confirmation.deviceId);
+      if (key && isConfirmedOnPhone(onPhone.confirmation, key, artifactId, onPhone)) allowed.set(id, onPhone.to);
+    }
+    return allowed;
+  }
+
   /** A chat deleted here takes its documents with it. */
   forget(conversationId: string): Promise<void> {
     return this.serially(async () => {
@@ -130,12 +162,14 @@ export class LockedTextGuard {
 
   private async settleOne(agreed: HubArtifactHead | undefined, now: HubArtifactHead | undefined): Promise<boolean> {
     if (!agreed) return Boolean(now && isWhole(now) && this.keep(now));
-    if (isKept(agreed, now)) return !isSame(agreed, now) && this.keep(now);
+    if (now && isWhole(now) && isSame(agreed, now)) return false;
     const { conversationId, id } = agreed.record;
+    const allowed = await this.allowedIn(id, now);
+    if (isKept(agreed, now, allowed)) return this.keep(now);
     if (!now && !await this.deps.hasChat(conversationId)) return this.drop(id);
     // Nothing to write into: it comes back from the server.
     if (!now && this.unread.has(id)) return false;
-    this.note(agreed, now, "copy");
+    this.note(agreed, now, "copy", allowed);
     this.unread.add(id);
     await this.deps.store.restoreVersion(restoreOf(agreed), new Date().toISOString());
     this.deps.changed(conversationId);
@@ -168,17 +202,18 @@ export class LockedTextGuard {
     const eventId = state?.projection.find(({ version }) => version === state.record.headVersion)?.versionEventId;
     const revision = eventId ? await link.revision(artifactId, eventId) : undefined;
     const now = state && revision ? { record: state.record, revision } : undefined;
+    const allowed = await this.allowedIn(artifactId, now);
     // The agreed text moved on while the server was answering.
     if (this.agreed.get(artifactId) !== agreed) {
       this.askAgain = true;
       return;
     }
-    if (isKept(agreed, now)) {
+    if (isKept(agreed, now, allowed)) {
       if (this.unread.delete(artifactId)) await this.deps.refresh(conversationId, artifactId);
       return;
     }
     if (!await this.deps.hasChat(conversationId)) return;
-    this.note(agreed, now, "server");
+    this.note(agreed, now, "server", allowed);
     const answer = state ? await this.deps.restore(restoreOf(agreed)) : await this.importAgain(link, agreed);
     this.deps.log("artifact.locks.server-restored", { artifactId, version: agreed.record.headVersion, answer: answer.ok ? "accepted" : answer.error.message });
     this.unread.delete(artifactId);
@@ -205,8 +240,8 @@ export class LockedTextGuard {
   }
 
   /** What the User is shown. The same change in both copies is one. */
-  private note(agreed: HubArtifactHead, now: HubArtifactHead | undefined, where: "copy" | "server"): void {
-    const lost = now ? lostLocks(agreed, now) : locksOf(agreed);
+  private note(agreed: HubArtifactHead, now: HubArtifactHead | undefined, where: "copy" | "server", allowed: Allowed): void {
+    const lost = now ? lostLocks(agreed, now, allowed) : locksOf(agreed);
     const { id: artifactId, headVersion: version } = agreed.record;
     this.deps.log("artifact.locks.changed-outside", { artifactId, version, where, locks: lost.length });
     if (lost.length === 0) return;
@@ -225,6 +260,10 @@ export class LockedTextGuard {
     const locks = locksOf(head).filter(({ id }) => !this.released.has(id));
     if (locks.length) this.agreed.set(head.record.id, { ...head, record: { ...head.record, locks } });
     else this.agreed.delete(head.record.id);
+    // A change that was made, or is asked no more, is allowed no more.
+    for (const { artifactId, lockId, asked } of [...this.allowedHere.values()]) {
+      if (artifactId === head.record.id && locks.find(({ id }) => id === lockId)?.asked?.id !== asked.id) this.allowedHere.delete(lockId);
+    }
     return true;
   }
 
@@ -232,21 +271,23 @@ export class LockedTextGuard {
     this.agreed.delete(artifactId);
     this.undoneIn.delete(artifactId);
     this.unread.delete(artifactId);
+    for (const { lockId, artifactId: of } of [...this.allowedHere.values()]) if (of === artifactId) this.allowedHere.delete(lockId);
     return true;
   }
 
   private load(): Promise<void> {
     this.loading ??= this.deps.file.load().then((text) => {
       if (!text) return;
-      const { agreed, undone } = JSON.parse(text) as { agreed: HubArtifactHead[]; undone: [string, RestoredLockedText][] };
+      const { agreed, undone, allowed = [] } = JSON.parse(text) as { agreed: HubArtifactHead[]; undone: [string, RestoredLockedText][]; allowed?: AllowedHere[] };
       for (const head of agreed) this.agreed.set(head.record.id, head);
       for (const [artifactId, shown] of undone) this.undoneIn.set(artifactId, shown);
+      for (const one of allowed) this.allowedHere.set(one.lockId, one);
     }).catch((error: unknown) => this.deps.log("artifact.locks.file-unread", { message: messageOf(error) }));
     return this.loading;
   }
 
   private save(): Promise<void> {
-    return this.deps.file.save(JSON.stringify({ agreed: [...this.agreed.values()], undone: [...this.undoneIn] }))
+    return this.deps.file.save(JSON.stringify({ agreed: [...this.agreed.values()], undone: [...this.undoneIn], allowed: [...this.allowedHere.values()] }))
       .catch((error: unknown) => this.deps.log("artifact.locks.file-unwritten", { message: messageOf(error) }));
   }
 

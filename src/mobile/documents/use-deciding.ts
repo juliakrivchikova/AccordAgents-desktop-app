@@ -1,15 +1,18 @@
 import { createContext, useCallback, useMemo, useRef } from "react";
 import { artifactLastAuthor } from "../../shared/artifacts";
-import { decisionCards } from "../../shared/decisionCards";
+import { lockedChangeLine } from "../../shared/confirmedChange";
+import { sha256Hex } from "../../shared/hubDeviceClient";
 import type { HubArtifactState } from "../../shared/hubOps";
+import { askedCards } from "../../shared/lockedChange";
 import type { DecisionCard } from "../../shared/types";
 import { usePhone } from "../app/nav";
 import type { DraftPlace, Pick as Picked } from "../data/drafts";
+import { PRESENCE_NAME } from "../data/presence";
 import { useStore } from "../data/store";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
 import { sendMessage } from "../queue/operations";
-import { answersMessage, decisionsIn, unreadAnswers, withDecision, type Decision } from "../view/decisions";
+import { allowedChanges, answersMessages, decisionsIn, unreadAnswers, withDecision, type Decision } from "../view/decisions";
 import { mainSessionOf } from "../view/members";
 import { memberNamed } from "../view/names";
 import type { FoundDocument } from "./read-document";
@@ -35,12 +38,12 @@ interface Answers {
 
 /** The questions of a document's current version, what she picks, and the way to send it. */
 export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat: Chat): Answers => {
-  const { drafts, queue, rows } = usePhone();
+  const { drafts, presence, queue, rows } = usePhone();
   const { record } = state;
   const place: DraftPlace = `document:${record.id}`;
   const draft = useStore(drafts.all)[place];
   const { entries } = useStore(queue.state);
-  const cards = useMemo(() => decisionCards(content), [content]);
+  const cards = useMemo(() => askedCards(content, record.locks, PRESENCE_NAME), [content, record]);
   const decisions = useMemo(() => decisionsIn(cards, record.decisions, draft, unreadAnswers(entries, record.id, readAt)), [cards, record, draft, entries, readAt]);
   const isSending = useRef(false);
 
@@ -54,12 +57,18 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
   const to = writerOf(state, chat);
   const open = isRead ? 0 : decisions.filter(({ made }) => !made).length;
   const unsent = isRead ? 0 : decisions.filter(({ given }) => given).length;
+  // Who asked to change locked text need not be who wrote the version.
+  const recipient = ({ lock }: DecisionCard): string => (lock && memberNamed(chat, lock.asked.by)?.id) ?? to!;
   const send = async (): Promise<void> => {
-    // A second tap before it is on the disk is the same tap.
+    // A second tap before it is on the disk, or while the system asks for her face, is the same tap.
     if (isSending.current || !to || unsent === 0) return;
     isSending.current = true;
     try {
-      await queue.add(sendMessage(chat, rows.get(), answersMessage(decisions, { artifactId: record.id, name: record.name, version: record.headVersion }, to)));
+      const changes = allowedChanges(decisions);
+      const confirmation = changes.length === 0 ? undefined
+        : await presence.confirm(await Promise.all(changes.map(async (asked) => lockedChangeLine(record.id, asked, await sha256Hex(asked.to)))));
+      const messages = answersMessages(decisions, { artifactId: record.id, name: record.name, version: record.headVersion }, recipient, confirmation);
+      await queue.add(messages.flatMap((message) => sendMessage(chat, rows.get(), message)));
       drafts.clear(place);
       // The keyboard has nothing left to do, and would stand over the document.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();

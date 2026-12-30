@@ -45,7 +45,7 @@ Agents have tools for all of it (the User, 2026-12-30: «на все это аг
 | --- | --- |
 | Comments on files, diffs and artifacts | They come in the User's message, each with its place and quoted text. New `app_comment_list`: the ones still open for this member, also after a restart or a compaction. New `app_comment_done`: takes one off its text |
 | Decision cards | `app_artifact_create` and `app_artifact_revise` place cards in the text, `app_artifact_read` returns each with its state and answer. A card no longer needed goes with a new version |
-| Locked text | `app_artifact_read` marks it, `app_artifact_revise` refuses a version that touches it and names the text. New `app_artifact_request_change`: asks the User, with the new wording. There is no tool that sets or removes a lock |
+| Locked text | `app_artifact_read` marks it, `app_artifact_revise` refuses a version that touches it and names the text. New `app_artifact_request_change`: asks the User, with the new wording and the reason; asking again replaces the wording, `withdraw` takes back a request without an answer. Allowed, exactly that wording goes through once. There is no tool that sets or removes a lock |
 | Pictures and files | New `app_artifact_add_file` from a path, as `app_chat_send_message` takes them, and `app_artifact_read_file` |
 | Artifact on a task | `app_tasks_create`, `app_tasks_update` and `app_chat_delegate_task` attach one, `app_tasks_update` takes it off, `app_tasks_read` lists it. Its open cards then block the task by themselves, without `app_tasks_block` |
 | What changed | `app_artifact_diff`, as today |

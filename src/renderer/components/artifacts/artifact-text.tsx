@@ -5,12 +5,13 @@ import { NotedMarkdown } from "@/components/content/markdown";
 import type { MarkdownMark, MarkdownNotes, MarkdownRemoved } from "@/components/content/markdown-notes";
 import type { DocumentChange } from "../../../shared/documentChanges";
 import { documentText, locatePassage, type DocumentText } from "../../../shared/documentText";
+import { lockedChangeCards } from "../../../shared/lockedChange";
 import type { ArtifactLock, PublishedArtifactReadResult } from "../../../shared/types";
 import { CommentItem } from "../comments/comment-item";
 import { useArtifactComments } from "../comments/use-artifact-comments";
 import { STOP_ID } from "./artifact-changes";
-import { RestoredText, TextLock, type ArtifactLocking } from "./artifact-locks";
-import { usePaperParts } from "./decision-card";
+import { LockedChange, PRESENCE_NAME, RestoredText, TextLock, type ArtifactLocking } from "./artifact-locks";
+import { DecisionCardView, usePaperParts } from "./decision-card";
 import { TEXT_ACTIONS, TextActionButton, useTextSelectedOnce } from "./text-actions";
 import { TextSelectionMenu, useTextSelection, type TextSelection } from "./text-selection-menu";
 
@@ -98,8 +99,12 @@ export const ArtifactText = ({ detail, changes, currentChange, locking }: Artifa
 
   const restoredCard = restored && locking && <RestoredText key="restored" restored={restored} onSeen={locking.seen} />;
   const restoredLock = restored && locks?.find(({ id }) => restored.changes.some(({ lockId }) => lockId === id));
+  const askedChanges = lockedChangeCards(locks, PRESENCE_NAME).flatMap((card): UnderText[] => (card.lock ? [{
+    id: card.id, at: card.lock.passage.to, node: <DecisionCardView card={card}><LockedChange content={content} lock={card.lock} /></DecisionCardView>
+  }] : []));
   const all: UnderText[] = [
     ...changed.under,
+    ...askedChanges,
     ...(restoredCard && restoredLock ? [{ id: "restored", at: restoredLock.passage.to, node: restoredCard }] : []),
     ...under.map(({ item, to }) => ({ id: item.id, at: to, node: comments && <CommentItem item={item} comments={comments} /> }))
   ];

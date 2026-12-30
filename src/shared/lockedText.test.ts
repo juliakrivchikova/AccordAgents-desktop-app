@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { documentWords } from "./documentWords";
-import { lockablePlace, lockedTextChange, lockedTextIn, lockedTextKept } from "./lockedText";
+import { lockablePlace, lockedTextChange, lockedTextIn, lockedTextKept, lockedTextOf, locksIn, wordingChange } from "./lockedText";
 
 const DOCUMENT = `# Export
 
@@ -89,4 +89,37 @@ test("what became of locked text is shown as its words with the change in them",
   assert.deepEqual(lockedTextChange(documentWords(DOCUMENT), lock("it must open without the app"), longer),
     [{ text: "it must open " }, { kind: "removed", text: "without" }, { kind: "added", text: "only in" }, { text: " the app" }]);
   assert.deepEqual(lockedTextChange(documentWords(DOCUMENT), lock("No new button."), documentWords(DOCUMENT.replace(" No new button.", ""))), [{ kind: "removed", text: "No new button." }]);
+});
+
+/** What the locks of `words` read in a version made with `change`, when `to` was allowed; undefined when it is refused. */
+const allowed = (words: string, to: string, change: (content: string) => string): string | undefined => {
+  const after = change(DOCUMENT);
+  const [locked, other] = [lock(words), lock("It stands")].map((passage, index) => ({ id: String(index), setAt: "", passage }));
+  const { kept, changed, touched } = locksIn(DOCUMENT, [locked, other], after, new Map([["0", to]]));
+  if (touched.length > 0) return undefined;
+  assert.deepEqual(changed, ["0"]);
+  return lockedTextOf(documentWords(after), kept[0].passage);
+};
+
+test("a change of locked text that is allowed goes through as it was worded, and only there", () => {
+  const swap = (from: string, to: string) => (content: string) => content.replace(from, to);
+  assert.equal(allowed("must open", "should open", swap("must open", "should open")), "should open");
+  assert.equal(allowed("must open", "must always open at once", swap("must open", "must always open at once")), "must always open at once", "the new text holds the old");
+  assert.equal(allowed("must open without the app", "must open", swap("must open without the app", "must open")), "must open", "the old text holds the new");
+  // The blocks it stands in are the version's to draw.
+  assert.equal(allowed("Format", "Kind", swap("## Format", "## Kind")), "Kind");
+  assert.equal(allowed("first step\nsecond step", "- first step\n- last step", swap("second step", "last step")), "first step\nlast step");
+  // Everything around it may change with it.
+  assert.equal(allowed("must open", "should open", (content) => `Intro.\n\n${content.replace("People share the file. So it must", "It should")}`), "should open");
+  // Another wording, another address, the other lock, another section.
+  assert.equal(allowed("must open", "should open", swap("must open", "could open")), undefined);
+  assert.equal(allowed("the plan", "[the plan](https://a.b/2)", swap("a.b/1", "a.b/3")), undefined);
+  assert.equal(allowed("the plan", "[the plan](https://a.b/2)", swap("a.b/1", "a.b/2")), "the plan");
+  assert.equal(allowed("must open", "should open", (content) => content.replace("must open", "should open").replace("It stands", "It is")), undefined);
+  assert.equal(allowed("must open", "should open", (content) => content.replace("must open", "opens").replace("It stands", "It should open. It stands")), undefined);
+});
+
+test("a wording against the text it would replace", () => {
+  assert.deepEqual(wordingChange(DOCUMENT, lock("must open without the app"), "must open without the app and the network"),
+    [{ text: "must open without the app" }, { kind: "added", text: " and the network" }]);
 });

@@ -71,7 +71,7 @@ export class ArtifactChanges {
       if (!locks.ok) {
         return locks;
       }
-      const decisions = carriedDecisions(record, actor, baseRevision.content, request.content);
+      const decisions = carriedDecisions(record, actor, baseRevision.content, request.content, locks.value);
       if (!decisions.ok) {
         return decisions;
       }

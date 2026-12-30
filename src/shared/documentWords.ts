@@ -36,7 +36,7 @@ function styleOf(node: MarkdownInlineNode): string {
 const blockStyle = (block: MarkdownBlock): string =>
   block.type === "heading" ? `heading ${block.level}` : block.type === "code" ? `code ${block.language ?? ""}` : block.type === "paragraph" ? "" : block.type;
 
-function wordsOf({ text, blocks }: DocumentText): DocumentWord[] {
+function wordsOf({ text, blocks }: DocumentText, anyBlock: boolean): DocumentWord[] {
   const words: DocumentWord[] = [];
   let at = 0;
   const take = (piece: string, style: string, exact: boolean): void => {
@@ -59,11 +59,11 @@ function wordsOf({ text, blocks }: DocumentText): DocumentWord[] {
   };
   const takeBlocks = (placed: readonly PlacedBlock[], around: string): void => {
     for (const { block, at: start, starts, inner } of placed) {
-      const style = `${around}${blockStyle(block)}`;
+      const style = anyBlock ? "" : `${around}${blockStyle(block)}`;
       if (block.type === "quote") takeBlocks(inner, `${style} > `);
       else textsOfBlock(block).forEach((item, index) => {
         edge(starts[index] ?? start);
-        if (block.type === "code") return take(item, style, true);
+        if (block.type === "code") return take(item, anyBlock ? ", " : style, !anyBlock);
         item.split("\n").forEach((line, row) => {
           if (row > 0) take("\n", style, false);
           takeNodes(parseMarkdownInline(line), style);
@@ -76,9 +76,10 @@ function wordsOf({ text, blocks }: DocumentText): DocumentWord[] {
   return words;
 }
 
-export function documentWords(content: string): WordedDocument {
+/** `anyBlock`: a word is the same in a heading, a list or a paragraph. The words themselves stand in the same places. */
+export function documentWords(content: string, anyBlock = false): WordedDocument {
   const document = documentText(content);
-  return { ...document, words: wordsOf(document) };
+  return { ...document, words: wordsOf(document, anyBlock) };
 }
 
 /** The words that `from`..`to` touches, without the blanks at its ends, as `start`..`end` in the list. */

@@ -25,6 +25,7 @@ import type {
   ArtifactSummary,
   CollectingArtifactReadResult,
   CreateArtifactRequest,
+  DecisionPlace,
   DiffArtifactRequest,
   ListArtifactDraftsRequest,
   LockArtifactTextRequest,
@@ -41,11 +42,13 @@ import type {
   SignArtifactRequest,
   SubmitArtifactDraftRequest,
   UnlockArtifactTextRequest,
+  AskLockedChangeRequest,
   UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest,
   WithdrawArtifactDraftRequest
 } from "../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../shared/types";
+import { allowsLockedChange, askedLockOf } from "../../shared/lockedChange";
 import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
 import { newOpId } from "./chatServerOps";
@@ -85,7 +88,7 @@ export interface ArtifactServerLink {
 /** The document actions the tools and the window call. The same on the
  *  computer and on every machine (parity requirement 1). */
 export type ArtifactOperations = Pick<ArtifactService,
-  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" | "lock" | "unlock" |
+  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" | "lock" | "unlock" | "askLockedChange" |
   "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish">;
 
 /** What a document's chat note is filed under besides its own text. */
@@ -109,6 +112,8 @@ export interface ArtifactClientDeps {
   /** The User's computer: where the text she locked is kept, to be put back
    *  when something changes it around the app (LockedTextGuard). */
   agreedText?: AgreedTextFile;
+  /** There: the key of a phone of hers, which may have allowed a change. */
+  phoneKey?(deviceId: string): Promise<string | undefined>;
   /** Tests: how long an action waits for the server (ARTIFACT_SERVER_WAIT_MS). */
   serverWaitMs?: number;
 }
@@ -147,6 +152,7 @@ export class ArtifactClient implements ArtifactOperations {
         store: deps.store,
         link: () => this.link,
         hasChat: (conversationId) => deps.hasChat(conversationId),
+        phoneKey: async (deviceId) => deps.phoneKey?.(deviceId),
         refresh: (conversationId, artifactId) => this.refresh(conversationId, artifactId),
         restore: (request) => this.restore(ARTIFACT_USER_MEMBER, request),
         changed: (conversationId) => this.notify(conversationId),
@@ -255,6 +261,28 @@ export class ArtifactClient implements ArtifactOperations {
     // Not confirmed is not refused: the server may still take the lock off.
     if (!answer.ok && answer.error.code !== "server_unavailable") await this.guard?.hold(request.lockId, request.conversationId);
     return answer;
+  }
+
+  askLockedChange(actor: string, request: AskLockedChangeRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.ask", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  /**
+   * The User's answers at this computer to changes of her locked text, about
+   * to be sent. One that allows a change she confirms herself (`confirm`, with
+   * the papers' names); false when she did not, and then none is sent.
+   */
+  async answerLockedChanges(answers: readonly DecisionPlace[], confirm: (papers: string[]) => Promise<boolean>): Promise<boolean> {
+    const known = (await Promise.all(answers.map(async (answer) => {
+      const record = await this.deps.store.getById(answer.artifactId);
+      const lock = askedLockOf(record?.locks, answer);
+      // Allowed is what she read on the card.
+      return record && lock ? [{ record, lock, asked: { id: lock.asked.id, to: answer.wording ?? "" }, allows: allowsLockedChange(answer) }] : [];
+    }))).flat();
+    const allowing = known.filter(({ allows }) => allows);
+    if (allowing.length > 0 && !await confirm(allowing.map(({ record }) => record.name))) return false;
+    for (const one of known) await this.guard?.answered(one.record.id, one.lock.id, one.asked, one.allows);
+    return true;
   }
 
   private restore(actor: string, request: HubArtifactRestore): Promise<ArtifactResult<ArtifactReadResult>> {

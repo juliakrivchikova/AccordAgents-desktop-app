@@ -1,4 +1,4 @@
-import type { DecisionOption } from "./artifacts";
+import type { DecisionOption, PhoneConfirmation } from "./artifacts";
 
 /** One line a comment is about, as it stood when the User wrote it. */
 export interface CommentedLine {
@@ -58,6 +58,8 @@ export interface DecisionPlace {
   question: string;
   /** The option she picked, which is also the comment's text; none, the words are her own. */
   option?: DecisionOption;
+  /** The question asks to change locked text: what that text would become. */
+  wording?: string;
 }
 
 /** What a comment is about. */
@@ -73,6 +75,8 @@ export interface ChatComment {
   text: string;
   createdAt: string;
   place: CommentPlace;
+  /** With an answer that allows a change of locked text, from her phone. */
+  confirmation?: PhoneConfirmation;
 }
 
 /** The User's answer to a question of an artifact, as it waits or was sent. */

@@ -1,6 +1,7 @@
 import { ArrowUpRightIcon, ChatCircleIcon, FileTextIcon, type Icon } from "@phosphor-icons/react";
 import { memo, useMemo, type ReactNode } from "react";
-import { Markdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
+import { Markdown, NotedMarkdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
+import type { MarkdownNotes } from "@/components/content/markdown-notes";
 import { sessionsMentionPieces } from "../../shared/mainSessionView";
 import { useNav, usePhone } from "../app/nav";
 import type { Place } from "../app/places";
@@ -18,10 +19,15 @@ interface MessageTextProps {
   asWritten?: boolean;
   /** How a document's questions are drawn. Keep it the same function between renders. */
   card?: MarkdownParts["card"];
+  /** What stands under a document's words. */
+  notes?: MarkdownNotes;
 }
 
 /** Words with their Markdown, as members write them, in the size of the text around them. While another message is written these are not drawn again. */
-export const MessageText = memo(({ chatId, text, asWritten = false, card }: MessageTextProps): JSX.Element => <Markdown content={text} parts={useParts(chatId, text.includes("@"), asWritten, card)} />);
+export const MessageText = memo(({ chatId, text, asWritten = false, card, notes }: MessageTextProps): JSX.Element => {
+  const parts = useParts(chatId, text.includes("@"), asWritten, card);
+  return notes ? <NotedMarkdown content={text} parts={parts} notes={notes} /> : <Markdown content={text} parts={parts} />;
+});
 MessageText.displayName = "MessageText";
 
 /** No words are a member: each stays as it was written. */

@@ -13,7 +13,7 @@
  * device any more (Д10), only the request that carries it.
  */
 
-import type { ArtifactDecision, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
+import type { ArtifactDecision, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, PhoneConfirmation } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
 import { isRecord } from "./stableJson";
 
@@ -64,6 +64,7 @@ export type HubArtifactOpKind =
   | "artifact.rationale"
   | "artifact.lock"
   | "artifact.unlock"
+  | "artifact.ask"
   | "artifact.restore";
 
 export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
@@ -82,6 +83,7 @@ export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.rationale",
   "artifact.lock",
   "artifact.unlock",
+  "artifact.ask",
   "artifact.restore"
 ];
 
@@ -859,12 +861,22 @@ export function isArtifactDecision(value: unknown): value is ArtifactDecision {
   if (!isRecord(value) || !isText(value.id, 256) || typeof value.question !== "string") return false;
   const { answer } = value;
   return answer === undefined || (isRecord(answer) && isText(answer.at, 64) && isText(answer.messageId, 256) &&
-    [answer.option, answer.words].every((text) => text === undefined || typeof text === "string"));
+    [answer.option, answer.words].every((text) => text === undefined || typeof text === "string") &&
+    (answer.confirmation === undefined || isPhoneConfirmation(answer.confirmation)));
+}
+
+export function isPhoneConfirmation(value: unknown): value is PhoneConfirmation {
+  return isRecord(value) && isText(value.deviceId, 128) && Array.isArray(value.covers) && value.covers.every((line) => isText(line, 1_024)) &&
+    isText(value.authenticatorData, 8_192) && isText(value.clientDataJSON, 8_192) && isText(value.signature, 512);
 }
 
 export function isArtifactLock(value: unknown): value is ArtifactLock {
   if (!isRecord(value) || !isRecord(value.passage)) return false;
   const { from, to, quote, before, after } = value.passage;
+  const { asked, allowed } = value;
+  if (asked !== undefined && !(isRecord(asked) && isText(asked.id, 256) && typeof asked.to === "string" && isOptionalText(asked.why, 4_096) && isText(asked.by, 256) &&
+    isText(asked.at, 64))) return false;
+  if (allowed !== undefined && !(isRecord(allowed) && isText(allowed.id, 256) && typeof allowed.to === "string" && isPhoneConfirmation(allowed.confirmation))) return false;
   return isText(value.id, 256) && isText(value.setAt, 64) && Number.isSafeInteger(from) && Number.isSafeInteger(to) &&
     [quote, before, after].every((text) => typeof text === "string");
 }

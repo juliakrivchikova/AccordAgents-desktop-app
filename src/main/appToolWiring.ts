@@ -9,11 +9,13 @@
 import { UrgentAlertOutbox, type UrgentAlertCardHost, type UrgentAlertOutboxStore, type UrgentAlertServerAccess } from "./services/urgentAlertTools";
 import type { UrgentAlertView } from "../shared/urgentAlerts";
 import { documentWords } from "../shared/documentWords";
+import { askedLockOf, lockedChangeAnswer } from "../shared/lockedChange";
 import { lockedTextOf } from "../shared/lockedText";
 import type {
   ArtifactDraftAudiencePolicyByAuthor,
   ArtifactResult,
   PublishArtifactSourceRequest,
+  DecisionAnswer,
   PublishedArtifactReadResult
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
@@ -37,6 +39,7 @@ import {
   APP_ARTIFACT_PUBLISH_TOOL,
   APP_ARTIFACT_READ_TOOL,
   APP_ARTIFACT_RENAME_TOOL,
+  APP_ARTIFACT_REQUEST_CHANGE_TOOL,
   APP_ARTIFACT_REVISE_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
   APP_ARTIFACT_SET_RATIONALE_TOOL,
@@ -258,18 +261,23 @@ function isCollectingCreate(request: unknown): boolean {
   return Boolean(request) && typeof request === "object" && (request as Record<string, unknown>).initialState === "collecting_drafts";
 }
 
-/** What a member gets of a document's locks and questions: the locked text itself, and each question with what the User answered. */
+/** What a member gets of a document's locks and questions: the locked text itself with what it asked to change in it, and each question with what the User answered. */
 function asMemberReads(answer: unknown): unknown {
   const read = answer as ArtifactResult<Partial<PublishedArtifactReadResult> | undefined>;
   if (!read.ok || !read.value?.version || !(read.value.locks || read.value.decisions)) return answer;
   const { locks, decisions, ...value } = read.value;
   const document = locks && documentWords(read.value.version.content);
+  const stateOf = (made: DecisionAnswer | undefined) => ({
+    state: made ? "decided" : "open", ...(made ? { answer: made.option ?? made.words, inHerOwnWords: made.option === undefined, decidedAt: made.at } : {})
+  });
+  const inText = decisions?.filter(({ id }) => !askedLockOf(locks, { decisionId: id }));
   return { ok: true, value: {
     ...value,
-    ...(document ? { lockedText: locks!.map(({ passage }) => lockedTextOf(document, passage)) } : {}),
-    ...(decisions ? { decisions: decisions.map(({ id, question, answer: made }) => ({
-      id, question, state: made ? "decided" : "open", ...(made ? { answer: made.option ?? made.words, inHerOwnWords: made.option === undefined, decidedAt: made.at } : {})
-    })) } : {})
+    ...(document ? { lockedText: locks!.map((lock) => ({
+      id: lock.id, text: lockedTextOf(document, lock.passage),
+      ...(lock.asked ? { changeAsked: { newText: lock.asked.to, askedBy: lock.asked.by, ...stateOf(lockedChangeAnswer(lock, decisions)) } } : {})
+    })) } : {}),
+    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...stateOf(answer) })) } : {})
   } };
 }
 
@@ -404,6 +412,15 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           baseContentHash: artifactToolString(args.baseContentHash),
           content: typeof args.content === "string" ? args.content : "",
           note: artifactToolString(args.note)
+        });
+      case APP_ARTIFACT_REQUEST_CHANGE_TOOL:
+        return artifactService.askLockedChange(member, {
+          conversationId,
+          ...ref,
+          lockId: artifactToolString(args.lockedTextId) ?? "",
+          to: artifactToolString(args.newText),
+          why: artifactToolString(args.reason),
+          withdraw: args.withdraw === true
         });
       case APP_ARTIFACT_RENAME_TOOL:
         return artifactService.rename(member, {

@@ -76,7 +76,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
           <About document={document} chat={chat} />
           {content === undefined
             ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The document appears once it is published." />
-            : <div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} /></DecidingContext.Provider></div>}
+            : <div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={state.record.locks} /></DecidingContext.Provider></div>}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">
               <h2 className="pb-1 text-heading">Details{reading.asksSignatures && <span className="font-normal text-ui-text-2"> (not signed)</span>}</h2>

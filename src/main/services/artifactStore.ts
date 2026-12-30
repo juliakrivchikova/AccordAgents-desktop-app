@@ -1,4 +1,4 @@
-import type { ArtifactLock, OpenDecisions } from "../../shared/types";
+import type { ArtifactDecision, ArtifactLock, OpenDecisions } from "../../shared/types";
 import type { ArtifactRevision } from "./artifactRevisions";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
 import { deleteByConversationSql, operationCommittedSql } from "./artifactStore/artifactSql";
@@ -127,8 +127,8 @@ export class ArtifactStore {
     return this.modules.artifactVersions.restoreVersion(restore, updatedAt, alsoCommitSql);
   }
 
-  updateLocks(id: string, locks: readonly ArtifactLock[], alsoCommitSql?: string): Promise<void> {
-    return this.modules.artifactRecords.updateLocks(id, locks, alsoCommitSql);
+  updateLocks(id: string, locks: readonly ArtifactLock[], decisions: readonly ArtifactDecision[], alsoCommitSql?: string): Promise<void> {
+    return this.modules.artifactRecords.updateLocks(id, locks, decisions, alsoCommitSql);
   }
 
   updateName(

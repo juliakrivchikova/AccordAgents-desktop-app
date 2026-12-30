@@ -1,6 +1,7 @@
-import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatMessage, Conversation } from "../../../../shared/types";
+import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatMessage, Conversation, DecisionPlace } from "../../../../shared/types";
 import { commentPlaceName, commentQuote, isDecisionComment, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
+import { lockedChangeAnswers } from "../../../../shared/lockedChange";
 import { chatParticipants } from "../members/identity";
 import { runningReplyOf } from "../tools/runningReply";
 import type { ChatAppMcpActor, ProgressCallback } from "../types";
@@ -17,6 +18,8 @@ import type { ChatModules } from "../modules";
 export class ChatComments {
   /** Sends of one chat go one after another: a second press finds nothing left. */
   private readonly sending = new Map<string, Promise<unknown>>();
+  /** On the User's computer: she confirms the answers that let locked text change; false when she did not. */
+  confirmLockedChanges?: (answers: readonly DecisionPlace[]) => Promise<boolean>;
 
   constructor(private readonly chat: Pick<ChatModules, "activeRuns" | "messageSending" | "store">) {}
 
@@ -55,6 +58,8 @@ export class ChatComments {
       // A decision is made when it is sent, however long it waited.
       byMember.set(to, [...byMember.get(to) ?? [], { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString() } : {}) }]);
     }
+    const changes = lockedChangeAnswers([...byMember.values()].flat());
+    if (changes.length > 0 && this.confirmLockedChanges && !await this.confirmLockedChanges(changes)) return commentsOf(conversation);
     const warnings: string[] = [];
     let after = conversation;
     for (const [to, comments] of byMember) {
