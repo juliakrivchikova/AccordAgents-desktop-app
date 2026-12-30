@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, link, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -41,6 +41,33 @@ const waitFor = async (check: () => boolean, ms = 3_000): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 };
+
+test("automatic visualization reads stay under the configured Codex home and reject links out and oversized files", async (t) => {
+  const { root, outside, cliEnv, service, cleanup } = await setup();
+  t.after(cleanup);
+  cliEnv.CODEX_HOME = path.join(await realpath(root), "custom");
+  const dir = path.join(cliEnv.CODEX_HOME, "visualizations");
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, "plot.html");
+  const secret = path.join(outside, "private.html");
+  await writeFile(file, "<p>Chart</p>");
+  await writeFile(secret, "private");
+  const alias = path.join(root, "alias");
+  await symlink(cliEnv.CODEX_HOME, alias, "dir");
+  cliEnv.CODEX_HOME = alias;
+  assert.equal(await service.readVisualization(path.join(alias, "visualizations", "plot.html")), "<p>Chart</p>");
+  assert.equal(await service.readVisualization(file), "<p>Chart</p>");
+  const escaped = path.join(dir, "linked.html");
+  await symlink(secret, escaped);
+  const hard = path.join(dir, "hard.html");
+  await link(secret, hard);
+  const other = path.join(dir, "notes.txt");
+  await writeFile(other, "notes");
+  await writeFile(file, Buffer.alloc(8 * 1024 * 1024 + 1, 65));
+  for (const denied of [file, secret, escaped, hard, other, "plot.html", path.join(dir, "gone.html"), null]) {
+    assert.equal(await service.readVisualization(denied), null);
+  }
+});
 
 test("a text file reads whole and editable, in the project or outside it", async () => {
   const env = await setup();

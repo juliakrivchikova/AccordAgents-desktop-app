@@ -399,6 +399,7 @@ const bridge: AppBridge = {
   },
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => ipcRenderer.invoke("settings:set-repo-file-open-preference", action),
   readFilePreview: (request) => ipcRenderer.invoke("files:read", request),
+  readVisualization: (file) => ipcRenderer.invoke("files:visualization", file),
   writeFilePreview: (request) => ipcRenderer.invoke("files:write", request),
   watchFilePreview: (request) => ipcRenderer.invoke("files:watch", request),
   unwatchFilePreview: (realPath) => ipcRenderer.invoke("files:unwatch", realPath),

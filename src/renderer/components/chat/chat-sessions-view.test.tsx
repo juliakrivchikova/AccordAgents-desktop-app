@@ -10,8 +10,30 @@ import { chatRenderedMessageElement } from "./use-chat-conversation-viewport";
 import { isChatMessageHiddenInChat, isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { createSignatureCache } from "./use-chat-sessions-view";
 import { memberSessionMessages, sessionsCompactionLineText } from "../../../shared/mainSession";
-import { DREW, GERA, MAIN, TAYLOR, chatMessage, sessionsConversation, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
+import { DREW, GERA, MAIN, TAYLOR, at, chatMessage, sessionsConversation, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
 import { textOf, hasClass, STATUSES, sessionsOf, itemProps, renderRow, renderSessionsRow, hoverWhen } from "./chat-sessions-view.test-helpers";
+
+test("a Codex import renders the reply's visualization in isolation, leaving user text and later turns literal", async (t) => {
+  const previous = window.consensus;
+  t.after(() => { window.consensus = previous; });
+  window.consensus = { ...previous, readVisualization: async () => "<button>Compare</button>" };
+  const origin = { kind: "codex-cli" as const, sessionId: "thread", folder: "/work", title: "Chart", importedAt: at(5) };
+  const participants = [{ ...MAIN, kind: origin.kind, importOrigin: origin }];
+  const content = '\ue200visualize\ue202{"path":"/chart.html"}\ue201';
+  const row = (message: ChatMessage) => <TooltipProvider><ChatMessageItem {...itemProps(message, { participants, presentation: "sessions" })} /></TooltipProvider>;
+  const reply = chatMessage("reply", "participant", 2, { content, participantId: MAIN.id, participantLabel: "@main" });
+  const view = create(row(chatMessage("question", "user", 1, { content })));
+  t.after(() => { act(() => view.unmount()); });
+  assert.ok(textOf(view.root).includes(content));
+  await act(async () => { view.update(row(reply)); });
+  const frame = view.root.findByType("iframe");
+  assert.equal(frame.props.sandbox, "allow-scripts");
+  assert.match(frame.props.srcDoc, /<button>Compare<\/button>/);
+  assert.doesNotMatch(frame.props.srcDoc, /\/chart\.html/);
+  act(() => view.update(row({ ...reply, createdAt: at(6) })));
+  assert.ok(textOf(view.root).includes(content));
+  assert.equal(view.root.findAllByType("iframe").length, 0);
+});
 
 test("the main timeline holds the User and the main session and an open member card; tasks are inside their turn's reply; members' replies are in their sessions", () => {
   const sessions = sessionsOf(sessionsConversation());

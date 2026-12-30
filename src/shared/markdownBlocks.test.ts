@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
+import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "./markdownBlocks";
+
+test("only completed standalone Codex markers in replies become visualizations", () => {
+  const marker = '\ue200visualize\ue202{"path":"/a b.html","mode":"wide"}\ue201';
+  const reply = (text: string) => markdownBlocks(text, 0, true);
+  const viz: MarkdownBlock = { type: "visualization", path: "/a b.html" };
+  assert.deepEqual(reply(`Before\n${marker}\n${marker}\nAfter`), [
+    { type: "paragraph", lines: ["Before"] }, viz, viz, { type: "paragraph", lines: ["After"] }
+  ]);
+  assert.equal(sameMarkdownBlock(viz, reply(marker)[0]!), true);
+  assert.equal(sameMarkdownBlock(viz, reply(marker.replace("a b", "c"))[0]!), false);
+  assert.equal(markdownBlocks(marker)[0]?.type, "paragraph");
+  for (const example of [marker.slice(0, -1), marker.replace("path", "invalid"), marker.replace("{", "{?"),
+    "Example " + marker, "> " + marker, "`" + marker + "`", "```\n" + marker + "\n```"]) {
+    assert.deepEqual(reply(example), markdownBlocks(example));
+  }
+});
 
 // Each of these lines once made markdownBlocks add empty paragraphs forever, so
 // the window hung and its renderer ran out of memory (Sentry

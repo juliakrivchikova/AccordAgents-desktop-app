@@ -3,6 +3,7 @@ import type { ReadFilePreviewRequest, UnsavedFileEdit, WriteFilePreviewRequest }
 import type { DesktopApp } from "../desktopApp";
 
 export function registerFilesIpc(desktopApp: DesktopApp): void {
+  ipcMain.handle("files:visualization", (_event, file: unknown) => desktopApp.filePreviewService.readVisualization(file));
   ipcMain.handle("files:read", async (_event, request: ReadFilePreviewRequest) => {
     const preview = await desktopApp.filePreviewService.read(request);
     desktopApp.usageMilestones?.reach("file_preview_opened");

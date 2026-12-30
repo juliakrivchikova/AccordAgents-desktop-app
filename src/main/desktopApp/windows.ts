@@ -36,6 +36,11 @@ export async function openExternalUrl(url: unknown): Promise<void> {
  */
 function guardFilePreviewNavigation(desktopApp: DesktopApp, contents: WebContents): void {
   contents.on("will-frame-navigate", (event) => {
+    // Inline visualizations never open a browser or navigate to a panel grant.
+    if (event.frame?.url.startsWith("about:srcdoc") || event.initiator?.url.startsWith("about:srcdoc")) {
+      event.preventDefault();
+      return;
+    }
     const decision = filePreviewNavigationDecision({
       url: event.url,
       isMainFrame: event.isMainFrame,
