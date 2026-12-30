@@ -12,6 +12,15 @@ export function artifactRef(): Record<string, { type: "string"; description: str
   };
 }
 
+/** How a member asks the User inside a paper (decisionCards.ts). The example is what small models follow: from the words alone they wrote the question as plain text. */
+const DECISION_HELP = "A question the User has to decide goes into the text as a decision block, right under the words it is about, never as plain text:\n" +
+  "```decision\nid: file-format\nquestion: Which format should the file have?\noption: Markdown | Opens in any editor\noption: PDF | Easy to send, hard to edit\nrecommended: 1\n```\n" +
+  "She sees a card there, picks an option (2 to 12, each with what choosing it means) or answers in her own words, and the answer comes to you as her message. " +
+  "The id is the block's own and stays the same in every version; recommended is the number of the option you advise, if any. " +
+  "Use it when several things have to be decided or one needs the text around it; a single short question stays an ordinary question in the chat.";
+/** Said again where the text is written: the description above is read long before. */
+const CONTENT_QUESTIONS = " What the User has to decide is asked in it with decision blocks (see app_artifact_create).";
+
 /** Documents of the chat. */
 export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
   {
@@ -45,7 +54,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read Artifact",
-      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked: only the User lets it change, and a revision must keep it exactly as it is. Pass conversationId to read an artifact of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
+      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked: only the User lets it change, and a revision must keep it exactly as it is. decisions lists the questions the current version asks her, each open or decided with her answer. Pass conversationId to read an artifact of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -118,7 +127,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Create Artifact",
-      "description": "Create a durable artifact. Omit initialState (or use published) for an ordinary v1 artifact. Use collecting_drafts with a roster, per-author audience policy, and stable operationId to collect private drafts before publishing v1.",
+      "description": "Create a durable artifact. Omit initialState (or use published) for an ordinary v1 artifact. Use collecting_drafts with a roster, per-author audience policy, and stable operationId to collect private drafts before publishing v1. " +
+        DECISION_HELP,
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -140,7 +150,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "content": {
             "type": "string",
-            "description": "Free-form text content of version 1. Required for published; omit while collecting drafts."
+            "description": "Free-form text content of version 1. Required for published; omit while collecting drafts." + CONTENT_QUESTIONS
           },
           "note": {
             "type": "string",
@@ -298,7 +308,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Revise Artifact",
-      "description": "Create the next version of an artifact with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. New versions start unsigned.",
+      "description": "Create the next version of an artifact with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -319,7 +329,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "content": {
             "type": "string",
-            "description": "Complete new content for the next version."
+            "description": "Complete new content for the next version." + CONTENT_QUESTIONS
           },
           "note": {
             "type": "string",

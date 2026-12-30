@@ -1,5 +1,5 @@
-import { isArtifactLock } from "../../../shared/hubOps";
-import type { ArtifactLock } from "../../../shared/types";
+import { isArtifactDecision, isArtifactLock } from "../../../shared/hubOps";
+import type { ArtifactDecision, ArtifactLock } from "../../../shared/types";
 import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactRecord, ArtifactVersionSourceRecord } from "./types";
 
 export interface ArtifactRow {
@@ -23,6 +23,7 @@ export interface ArtifactRow {
   rationale: string | null;
   subject: string | null;
   locksJson: string | null;
+  decisionsJson: string | null;
 }
 
 export interface ArtifactDraftRow {
@@ -56,17 +57,20 @@ export function parseStringArray(json: string): string[] {
   }
 }
 
-export function parseLocks(json: string | null): ArtifactLock[] {
+function parseRows<T>(json: string | null, isRow: (value: unknown) => value is T): T[] {
   try {
     const parsed: unknown = JSON.parse(json ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter(isArtifactLock) : [];
+    return Array.isArray(parsed) ? parsed.filter(isRow) : [];
   } catch {
     return [];
   }
 }
 
-/** The column's value: nothing where nothing is locked. */
-export const locksText = (locks: readonly ArtifactLock[] | undefined): string | undefined => (locks?.length ? JSON.stringify(locks) : undefined);
+export const parseLocks = (json: string | null): ArtifactLock[] => parseRows(json, isArtifactLock);
+export const parseDecisions = (json: string | null): ArtifactDecision[] => parseRows(json, isArtifactDecision);
+
+/** A column's value: nothing where nothing is locked or asked. */
+export const listText = (rows: readonly (ArtifactLock | ArtifactDecision)[] | undefined): string | undefined => (rows?.length ? JSON.stringify(rows) : undefined);
 
 export function parseAudiencePolicy(json: string): ArtifactRecord["audiencePolicyByAuthor"] {
   try {
@@ -116,7 +120,8 @@ export const ARTIFACT_SELECT = `
     origin_message_id as originMessageId,
     rationale,
     subject,
-    locks_json as locksJson
+    locks_json as locksJson,
+    decisions_json as decisionsJson
   from artifacts
 `;
 

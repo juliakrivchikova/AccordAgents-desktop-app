@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary } from "../shared/types";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary, OpenDecisions } from "../shared/types";
 import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "../shared/chatDeliveryPolicy";
 import { matchingChatSavedPrompts } from "../shared/chatSavedPrompts";
 import { compactsByHerAnswer } from "../shared/forkToNewChat";
@@ -129,6 +129,8 @@ export interface HubPhoneOptions {
   feed: HubChangeFeed;
   /** Cloud machines' names by the desktop's id for them (from the roster). */
   machineNames: () => Promise<Map<string, string>>;
+  /** A chat's documents with questions that wait for the User. */
+  openDecisions: (conversationId: string) => Promise<OpenDecisions[]>;
   progress: HubProgress;
   waker?: HubWaker;
   log?: (event: string, payload: Record<string, unknown>) => void;
@@ -442,6 +444,9 @@ export class HubPhoneApi {
         // the copy the phone keeps of them goes too.
         ...(before ? {} : { removedNoteIds: await this.options.store.hubOps().recentRemovedIds(
           conversationId, TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE) }),
+        // How many questions of the chat's documents wait for the User: a
+        // document's note says so.
+        ...(before ? {} : { openDecisions: await this.options.openDecisions(conversationId) }),
         page: {
           hasMoreBefore: page.hasMoreBefore,
           ...(page.beforeMessageId ? { beforeMessageId: page.beforeMessageId } : {}),

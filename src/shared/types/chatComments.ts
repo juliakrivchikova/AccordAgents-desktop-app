@@ -1,3 +1,5 @@
+import type { DecisionOption } from "./artifacts";
+
 /** One line a comment is about, as it stood when the User wrote it. */
 export interface CommentedLine {
   /** On a change: a line it added or took out; none, a line it left as it was. */
@@ -44,10 +46,24 @@ export interface ArtifactCommentPlace {
   passage: Passage;
 }
 
-/** What a comment is about. */
-export type CommentPlace = FileCommentPlace | ArtifactCommentPlace;
+/** A question to the User that stands in an artifact: the comment is her answer. */
+export interface DecisionPlace {
+  kind: "decision";
+  artifactId: string;
+  /** Its name when she answered. */
+  name: string;
+  version: number;
+  /** The question's card (DecisionCard.id). */
+  decisionId: string;
+  question: string;
+  /** The option she picked, which is also the comment's text; none, the words are her own. */
+  option?: DecisionOption;
+}
 
-/** The User's comment on a place, for one member. Until it is sent it waits
+/** What a comment is about. */
+export type CommentPlace = FileCommentPlace | ArtifactCommentPlace | DecisionPlace;
+
+/** The User's comment on a place, or her answer to a question, for one member. Until it is sent it waits
  *  with its chat (ConversationMetadata.waitingComments); then it is part of
  *  her message (ChatMessageMetadata.comments). */
 export interface ChatComment {
@@ -58,6 +74,9 @@ export interface ChatComment {
   createdAt: string;
   place: CommentPlace;
 }
+
+/** The User's answer to a question of an artifact, as it waits or was sent. */
+export type DecisionComment<T extends ChatComment = ChatComment> = T & { place: DecisionPlace };
 
 /** A sent comment its member has not taken off yet. */
 export interface SentComment extends ChatComment {

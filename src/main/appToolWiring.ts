@@ -210,7 +210,7 @@ export function wireArtifactToolHandler(
     const other = otherChatArtifactRead(toolName, request, actor.conversationId);
     if (other) {
       try {
-        return withLockedText({ ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) });
+        return asMemberReads({ ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) });
       } catch (error) {
         const code = error instanceof OtherChatReadError ? error.code : "server_unavailable";
         return { ok: false, error: { code: code === "not_found" || code === "access_denied" || code === "invalid_request" ? code : "server_unavailable", message: error instanceof Error ? error.message : String(error) } };
@@ -258,18 +258,24 @@ function isCollectingCreate(request: unknown): boolean {
   return Boolean(request) && typeof request === "object" && (request as Record<string, unknown>).initialState === "collecting_drafts";
 }
 
-/** What a member gets of a document's locks: the locked text itself. */
-function withLockedText(answer: unknown): unknown {
+/** What a member gets of a document's locks and questions: the locked text itself, and each question with what the User answered. */
+function asMemberReads(answer: unknown): unknown {
   const read = answer as ArtifactResult<Partial<PublishedArtifactReadResult> | undefined>;
-  if (!read.ok || !read.value?.locks || !read.value.version) return answer;
-  const { locks, ...value } = read.value;
-  const document = documentWords(read.value.version.content);
-  return { ok: true, value: { ...value, lockedText: locks.map(({ passage }) => lockedTextOf(document, passage)) } };
+  if (!read.ok || !read.value?.version || !(read.value.locks || read.value.decisions)) return answer;
+  const { locks, decisions, ...value } = read.value;
+  const document = locks && documentWords(read.value.version.content);
+  return { ok: true, value: {
+    ...value,
+    ...(document ? { lockedText: locks!.map(({ passage }) => lockedTextOf(document, passage)) } : {}),
+    ...(decisions ? { decisions: decisions.map(({ id, question, answer: made }) => ({
+      id, question, state: made ? "decided" : "open", ...(made ? { answer: made.option ?? made.words, inHerOwnWords: made.option === undefined, decidedAt: made.at } : {})
+    })) } : {})
+  } };
 }
 
 export function createArtifactToolDispatcher(artifactService: ArtifactOperations): ArtifactToolDispatcher {
   const dispatch = artifactToolCalls(artifactService);
-  return async (...call) => withLockedText(await dispatch(...call));
+  return async (...call) => asMemberReads(await dispatch(...call));
 }
 
 function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDispatcher {

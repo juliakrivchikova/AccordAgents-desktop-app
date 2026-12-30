@@ -1,5 +1,5 @@
 import type { HubConversationFields, HubOp } from "../../shared/hubOps";
-import type { ChatMessage, ChatSkillMention, ChatViewMode } from "../../shared/types";
+import type { ChatComment, ChatMessage, ChatSkillMention, ChatViewMode } from "../../shared/types";
 
 /** A picture or a file that waits to go up with its message. */
 export interface PendingFile {
@@ -28,6 +28,8 @@ export interface Payloads {
     targetParticipantIds?: string[];
     skillMentions?: ChatSkillMention[];
     attachments?: PendingFile[];
+    /** Her answers to a document's questions: `content` says the same in words (commentsText). */
+    comments?: ChatComment[];
   };
   "message.system": { message: ChatMessage };
   "conversation.create": { conversation: HubConversationFields };

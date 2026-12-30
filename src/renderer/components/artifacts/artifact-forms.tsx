@@ -4,9 +4,9 @@ import { SealCheckIcon, EyeIcon, FileTextIcon, PencilSimpleIcon } from "@phospho
 import { artifactMemberLabel, normalizeArtifactMember } from "../../../shared/artifacts";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactDraftView, ArtifactSummary } from "../../../shared/types";
-import { MarkdownText } from "../content/markdown-text";
 import { ResizableTextarea } from "../primitives";
 import { AppSelect } from "../primitives";
+import { PaperText } from "./decision-card";
 
 export interface ArtifactCreateValues {
   name: string;
@@ -52,7 +52,7 @@ function ArtifactMarkdownEditor(props: {
       </div>
       {preview && (
         <div className="artifact-content-preview markdown-preview">
-          {trimmedValue ? <MarkdownText content={trimmedValue} /> : <span>Nothing to preview yet.</span>}
+          {trimmedValue ? <PaperText content={trimmedValue} /> : <span>Nothing to preview yet.</span>}
         </div>
       )}
       <ResizableTextarea

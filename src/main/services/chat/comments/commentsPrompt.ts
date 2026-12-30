@@ -1,31 +1,52 @@
-import type { ChatComment, CommentPlace } from "../../../../shared/types";
-import { commentQuote } from "../../../../shared/chatComments";
-import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
+import type { ArtifactCommentPlace, ChatComment, DecisionPlace, FileCommentPlace } from "../../../../shared/types";
+import { commentQuote, isDecisionComment } from "../../../../shared/chatComments";
+import { APP_ARTIFACT_READ_TOOL, APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
+
+const paperOf = ({ artifactId, name, version }: ArtifactCommentPlace | DecisionPlace): string => `version ${version} of the paper "${name}" (artifactId ${artifactId})`;
 
 /** What a comment is on, as its member can find it. */
-function placeSentence(place: CommentPlace): string {
+function placeSentence(place: FileCommentPlace | ArtifactCommentPlace): string {
   if (place.kind === "artifact") {
-    return `text of version ${place.version} of the paper "${place.name}" (artifactId ${place.artifactId}). ` +
-      "Her words are on what stands between [[ and ]], here as it reads, without its markdown:";
+    return `text of ${paperOf(place)}. Her words are on what stands between [[ and ]], here as it reads, without its markdown:`;
   }
   const file = place.displayPath === place.path ? place.path : `${place.displayPath} (${place.path})`;
   const signs = place.lines.some((line) => line.kind) ? "\nA change made in this chat: + a line it added, - one it removed." : "";
   return `${place.where} of ${file}, as they were when User wrote it:${signs}`;
 }
 
+/** What stands above the User's words: a comment's text or lines, an answer's question. */
+function quoted({ id, place }: ChatComment): string {
+  if (place.kind !== "decision") return `Comment ${id} is on ${placeSentence(place)}\n\n${commentQuote(place)}`;
+  const meaning = !place.option ? "\n\nUser answers in her own words." : place.option.description ? `\n\nThe option she picked means: ${place.option.description}` : "";
+  return `Question "${place.decisionId}" in ${paperOf(place)}:\n\n${place.question}${meaning}`;
+}
+
+/** The app's note on what to do with the comments and answers above it. */
+function whatNext(comments: readonly ChatComment[]): string {
+  const [answers, asked] = [comments.filter(isDecisionComment), comments.filter((comment) => !isDecisionComment(comment))];
+  const lines: string[] = [];
+  if (asked.length > 0) {
+    const [one, many] = [asked.length === 1, asked.map(({ id }) => id).join(", ")];
+    lines.push(`User wrote ${one ? "this comment on the text quoted above it" : `these ${asked.length} comments, each on the text quoted above it`}. ` +
+      `Once ${one ? "it is" : "each is"} done, or its question answered in your reply, take ${one ? "it" : "them"} off with \`${APP_COMMENT_DONE_TOOL}\` (${one ? "id" : "ids"} ${many}): until then User sees ${one ? "it" : "them"} on its place as waiting for you.`);
+  }
+  if (answers.length > 0) {
+    const one = answers.length === 1;
+    lines.push(`User made ${one ? "the decision quoted above" : `the ${answers.length} decisions quoted above`}. The paper keeps ${one ? "it" : "each"} on its card: leave ${one ? "that card" : "those cards"} in place and unchanged in later versions, since only User changes a decision. ` +
+      `\`${APP_ARTIFACT_READ_TOOL}\` lists every question of the paper with its answer.`);
+  }
+  return lines.join("\n");
+}
+
 /**
  * Comments as their member reads them: before each, what it is on between
  * QUOTE markers (a file's or an artifact's text, never the User's words),
  * then her own words outside any block; last, the app's note on what to do
- * with them.
+ * with them. An answer to a question of a paper reads the same way.
  */
 export function commentsPromptText(comments: readonly ChatComment[], nonce: string): string {
-  const parts = comments.map(({ id, place, text }) =>
-    `<<<QUOTE ${nonce}>>>\nComment ${id} is on ${placeSentence(place)}\n\n${commentQuote(place)}\n<<<END QUOTE ${nonce}>>>\n${text}`);
-  const [one, many] = [comments.length === 1, comments.map(({ id }) => id).join(", ")];
   return [
-    ...parts,
-    `<<<APP ${nonce}>>>\nUser wrote ${one ? "this comment on the text quoted above it" : `these ${comments.length} comments, each on the text quoted above it`}. ` +
-      `Once ${one ? "it is" : "each is"} done, or its question answered in your reply, take ${one ? "it" : "them"} off with \`${APP_COMMENT_DONE_TOOL}\` (${one ? "id" : "ids"} ${many}): until then User sees ${one ? "it" : "them"} on its place as waiting for you.\n<<<END APP ${nonce}>>>`
+    ...comments.map((comment) => `<<<QUOTE ${nonce}>>>\n${quoted(comment)}\n<<<END QUOTE ${nonce}>>>\n${comment.text}`),
+    `<<<APP ${nonce}>>>\n${whatNext(comments)}\n<<<END APP ${nonce}>>>`
   ].join("\n\n");
 }

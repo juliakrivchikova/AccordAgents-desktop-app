@@ -1,0 +1,139 @@
+import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
+import type { ArtifactDecision, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace } from "./types";
+
+/**
+ * A question to the User that stands in a paper, right under the text it is
+ * about: a code block of this language in the paper's own markdown. So it
+ * moves, is compared and is kept with every version as the text is, and a
+ * program that does not draw it still shows it readable.
+ *
+ *     ```decision
+ *     id: format
+ *     question: Which format should a chat be saved in?
+ *     option: Markdown and a folder of images | Reads in GitHub and in any editor
+ *     option: One HTML file | Looks like the chat, with the images inside
+ *     recommended: 1
+ *     ```
+ *
+ * What the User answered is not in the text: it is the paper's own field
+ * (ArtifactDecision), written by the server.
+ */
+export const DECISION_CARD_LANGUAGE = "decision";
+
+const OPTIONS_MAX = 12;
+const WORDS_MAX = 2_000;
+const FIELD = /^\s*([A-Za-z]+)\s*:\s*(.*?)\s*$/s;
+
+/** "Label | what it means", as an option is written in a card and in a chat's choice. */
+export function choiceOptionText(value: string): DecisionOption {
+  const [label = "", ...rest] = value.split(/\s+\|\s+/);
+  const description = rest.join(" | ").trim();
+  return { label: label.trim(), ...(description ? { description } : {}) };
+}
+
+/** A card's block read, or what is wrong with it, for the agent that wrote it. */
+function readCard(content: string): DecisionCard | string {
+  const card: DecisionCard = { id: "", question: "", options: [] };
+  let recommended: string | undefined;
+  for (const line of content.split("\n")) {
+    if (!line.trim()) continue;
+    const [, name = "", value = ""] = FIELD.exec(line) ?? [];
+    if (value.length > WORDS_MAX) return `a line is longer than ${WORDS_MAX} characters`;
+    switch (name.toLowerCase()) {
+      case "id": card.id = value; break;
+      case "question": card.question = value; break;
+      case "option": card.options.push(choiceOptionText(value)); break;
+      case "recommended": recommended = value; break;
+      default: return `the line "${line.trim().slice(0, 80)}" is none of id, question, option, recommended`;
+    }
+  }
+  if (!/^\S{1,64}$/.test(card.id)) return "it needs an id: a short word of its own, without spaces";
+  if (!card.question) return "it needs a question";
+  if (card.options.length < 2 || card.options.length > OPTIONS_MAX) return `it needs 2 to ${OPTIONS_MAX} options, each on its own line`;
+  const labels = card.options.map(({ label }) => label);
+  if (labels.some((label) => !label) || new Set(labels).size < labels.length) return "every option needs a label of its own";
+  if (recommended) {
+    const index = /^\d+$/.test(recommended) ? Number(recommended) - 1 : labels.indexOf(recommended);
+    if (!card.options[index]) return `recommended names no option: give its number (1 to ${labels.length}) or its label`;
+    card.recommended = index;
+  }
+  return card;
+}
+
+/** The card a block is, when it is one. */
+export function decisionCardOf(block: MarkdownBlock): DecisionCard | undefined {
+  if (block.type !== "code" || block.language !== DECISION_CARD_LANGUAGE) return undefined;
+  const card = readCard(block.content);
+  return typeof card === "string" ? undefined : card;
+}
+
+/** The cards of a paper, top to bottom. */
+export const decisionCards = (content: string): DecisionCard[] => markdownBlocks(content).flatMap((block) => decisionCardOf(block) ?? []);
+
+/** Why a paper's cards cannot be asked as they are written. */
+export function decisionCardsProblem(content: string): string | undefined {
+  const seen = new Set<string>();
+  const problemIn = (blocks: readonly MarkdownBlock[], quoted: boolean): string | undefined => {
+    for (const block of blocks) {
+      if (block.type === "quote") {
+        const problem = problemIn(block.blocks, true);
+        if (problem) return problem;
+      }
+      if (block.type !== "code" || block.language !== DECISION_CARD_LANGUAGE) continue;
+      const card = readCard(block.content);
+      const fault = typeof card === "string" ? card : quoted ? "it stands inside a quote" : seen.has(card.id) ? "another card has the same id" : undefined;
+      if (fault) return `The \`${DECISION_CARD_LANGUAGE}\` card${typeof card === "string" ? "" : ` "${card.id}"`} cannot be asked: ${fault}.`;
+      seen.add((card as DecisionCard).id);
+    }
+    return undefined;
+  };
+  return problemIn(markdownBlocks(content), false);
+}
+
+/** Whether an answer still answers the card: her own words do while the question is the same. */
+export const isAnswerTo = (card: DecisionCard, question: string, { option }: Pick<DecisionAnswer, "option">): boolean =>
+  card.question === question && (option === undefined || card.options.some(({ label }) => label === option));
+
+/** The questions of these cards with what is answered of them already. */
+export function decisionsOf(cards: readonly DecisionCard[], known: readonly ArtifactDecision[] | undefined): ArtifactDecision[] {
+  return cards.map(({ id, question }, index) => {
+    const before = known?.find((decision) => decision.id === id);
+    const kept = before?.answer && isAnswerTo(cards[index]!, before.question, before.answer);
+    return { id, question, ...(kept ? { answer: before!.answer! } : {}) };
+  });
+}
+
+/** The questions once the User answers one of them; undefined when these cards
+ *  no longer ask it as she answered it. */
+export function decisionsWith(
+  cards: readonly DecisionCard[], known: readonly ArtifactDecision[] | undefined, { decisionId, question }: Pick<DecisionPlace, "decisionId" | "question">, answer: DecisionAnswer | undefined
+): ArtifactDecision[] | undefined {
+  const card = cards.find(({ id }) => id === decisionId);
+  if (!card || (answer && !isAnswerTo(card, question, answer))) return undefined;
+  return decisionsOf(cards, known).map(({ answer: before, ...decision }) => {
+    const now = decision.id === decisionId ? answer : before;
+    return { ...decision, ...(now ? { answer: now } : {}) };
+  });
+}
+
+/** An answer as the paper keeps it. */
+export const answerOf = ({ place, text, createdAt }: DecisionComment, messageId: string): DecisionAnswer =>
+  ({ ...(place.option ? { option: place.option.label } : { words: text }), at: createdAt, messageId });
+
+/** Which of two answers to one question stands: what the paper keeps, or what
+ *  she sent and the device's copy of the paper may not have yet. */
+export const laterAnswer = (kept: DecisionAnswer | undefined, sent: DecisionAnswer | undefined): DecisionAnswer | undefined =>
+  sent && (!kept || sent.at > kept.at) ? sent : kept;
+
+const sameCard = (one: DecisionCard, other: DecisionCard | undefined): boolean =>
+  other?.question === one.question && other.options.length === one.options.length &&
+  one.options.every(({ label, description }, index) => other.options[index]!.label === label && other.options[index]!.description === description);
+
+/** The questions the User answered that a new version changes or leaves out. */
+export function madeDecisionsTouched(before: string, known: readonly ArtifactDecision[] | undefined, after: readonly DecisionCard[]): string[] {
+  const made = new Set((known ?? []).filter(({ answer }) => answer).map(({ id }) => id));
+  if (made.size === 0) return [];
+  return decisionCards(before).filter((card) => made.has(card.id) && !sameCard(card, after.find(({ id }) => id === card.id))).map(({ question }) => question);
+}
+
+export const openDecisionCount = (decisions: readonly ArtifactDecision[] | undefined): number => (decisions ?? []).filter(({ answer }) => !answer).length;

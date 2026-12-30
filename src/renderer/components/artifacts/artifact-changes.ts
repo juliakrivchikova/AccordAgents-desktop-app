@@ -41,8 +41,8 @@ export function useArtifactChanges({ summary, version, read }: PublishedArtifact
   return { list, label, hide: () => markArtifactSeen(id, headVersion) };
 }
 
-/** Where Next stops in the text: each change, by the first thing drawn of it. */
-export const STOP_ID = "change:";
+/** Where Next stops in the text: each change, by the first thing drawn of it, and each decision that waits. */
+export const STOP_ID = "stop:";
 
 /** Next: the first stop below the last one, or below the top of what is on
  *  screen once the User scrolled away from it; after the last, the first. */

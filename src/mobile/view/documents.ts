@@ -1,7 +1,8 @@
 import { accordFoldedNoteKeys, accordOfLaunch, dockedAccordFrom, type DockedAccord } from "../../shared/accordProgress";
 import { accordLaunchCardForMessage, type AccordLaunchCard } from "../../shared/accordLaunchCard";
-import { parseArtifactNoteCard, type ArtifactNoteCard } from "../../shared/artifactNoteCard";
+import { artifactNoteVersion, parseArtifactNoteCard, type ArtifactNoteCard } from "../../shared/artifactNoteCard";
 import { artifactNoteProgressById, type ArtifactNoteProgress } from "../../shared/artifactNoteProgress";
+import type { OpenDecisions } from "../../shared/types";
 import { waitingAlerts } from "./alerts";
 import type { Row } from "./rows";
 
@@ -13,6 +14,8 @@ export interface ChatDocuments {
   names: Readonly<Record<string, string>>;
   /** By note: whose draft or signature its document waited for, and who had given it when the note was written. */
   marks: Readonly<Record<string, ArtifactNoteProgress>>;
+  /** By note, of the version it is the note of: how many of the document's questions wait for her. */
+  open: Readonly<Record<string, number>>;
   /** By the message that started it, every Accord that has a document. */
   accords: Readonly<Record<string, Accord>>;
   /** The newest one, unless it was closed into the chat: it stands above the composer. */
@@ -38,8 +41,8 @@ export const launchOf = (row: Row): AccordLaunchCard | undefined => row.role ===
 export const noteOf = (row: Row): ArtifactNoteCard | undefined =>
   row.role === "system" && !row.finishedNote && !row.accordClosed ? parseArtifactNoteCard(row.content) : undefined;
 
-/** `closedOnServer`: the Accords the list knows as closed, also by lines the phone has not read. */
-export const documentsOf = (rows: readonly Row[], closedOnServer: readonly string[] = []): ChatDocuments => {
+/** `closedOnServer`: the Accords the list knows as closed, also by lines the phone has not read. `openDecisions`: as the page names them. */
+export const documentsOf = (rows: readonly Row[], closedOnServer: readonly string[] = [], openDecisions: readonly OpenDecisions[] = []): ChatDocuments => {
   const notes = rows.filter((row) => noteOf(row) !== undefined)
     .map((row) => ({ key: row.id, id: row.id, content: row.content, createdAt: row.createdAt, accordLaunchMessageId: row.accordLaunchMessageId, accordLaunch: row.accordLaunch }));
   const launches = rows.flatMap((row) => {
@@ -60,6 +63,11 @@ export const documentsOf = (rows: readonly Row[], closedOnServer: readonly strin
       return note ? [[note.artifactId, note.label]] : [];
     })),
     marks: Object.fromEntries(artifactNoteProgressById(notes)),
+    open: openDecisions.length === 0 ? {} : Object.fromEntries(rows.flatMap((row) => {
+      const note = noteOf(row);
+      const asked = note && openDecisions.find(({ artifactId, version }) => artifactId === note.artifactId && version === artifactNoteVersion(note));
+      return asked ? [[row.id, asked.open]] : [];
+    })),
     accords: Object.fromEntries(accords.map((accord) => [accord.launchId, accord])),
     ...(newest ? { newest } : {}),
     ...(newest && !closed.has(newest.launchId) ? { pinned: newest } : {}),

@@ -8,6 +8,7 @@ import {
   artifactApprovalShortLabel, artifactMemberLabel, artifactNameKey, artifactReference, computeArtifactApproval,
   normalizeArtifactMember, normalizeArtifactMemberList, normalizeArtifactName
 } from "../../../shared/artifacts";
+import { carriedDecisions } from "./artifactDecisions";
 import { archivedMutationError, artifactEvent, canManageAccess, requireContributor } from "./artifactRules";
 import { fail, invalid } from "./results";
 import {
@@ -70,6 +71,10 @@ export class ArtifactChanges {
       if (!locks.ok) {
         return locks;
       }
+      const decisions = carriedDecisions(record, actor, baseRevision.content, request.content);
+      if (!decisions.ok) {
+        return decisions;
+      }
       const now = this.artifacts.artifactMutations.now();
       const note = normalizeNote(request.note);
       const nextVersion = record.headVersion + 1;
@@ -96,7 +101,7 @@ export class ArtifactChanges {
       const accepted = await this.artifacts.artifactMutations.commit(
         { conversationId: request.conversationId, artifactId: record.id, event },
         artifactRevisionExistsSql(record.id, versionEventId),
-        (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql, locks.value)
+        (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql, { locks: locks.value, decisions: decisions.value })
       );
       if (!accepted) {
         // Another writer advanced the head between our read and the guarded

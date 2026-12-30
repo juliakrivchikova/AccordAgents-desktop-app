@@ -13,7 +13,7 @@
  * device any more (Д10), only the request that carries it.
  */
 
-import type { ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
+import type { ArtifactDecision, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
 import { isRecord } from "./stableJson";
 
@@ -340,7 +340,8 @@ export type HubOpEffect =
   /** A document changed: every device reads it again (HUB_ARTIFACT_PATH).
    *  `note` is the chat note the device that acted writes into the chat. */
   | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote }
-  /** Documents moved to the server: every device reads these again. */
+  /** Documents moved to the server, or a message of the User answered their
+   *  questions (or was taken back): every device reads these again. */
   | { kind: "artifact.import"; artifactIds: string[] };
 
 /** The brief line a document change shows in the chat ("@gera revised
@@ -521,6 +522,8 @@ export interface HubArtifactRecord {
   subject?: string;
   /** The locked text of the head version. */
   locks?: ArtifactLock[];
+  /** The questions of the head version, with what the User answered. */
+  decisions?: ArtifactDecision[];
 }
 
 /** One immutable revision, without its body. `originalVersion` is the number
@@ -848,7 +851,15 @@ function isArtifactRecord(value: unknown): value is HubArtifactRecord {
     Number.isSafeInteger(value.draftRosterRevision) && Number.isSafeInteger(value.headVersion) &&
     isText(value.createdAt, 64) && isText(value.updatedAt, 64) && isOptionalText(value.archivedAt, 64) &&
     isOptionalText(value.originMessageId, 256) && [value.rationale, value.subject].every((text) => text === undefined || typeof text === "string") &&
-    (value.locks === undefined || (Array.isArray(value.locks) && value.locks.every(isArtifactLock)));
+    (value.locks === undefined || (Array.isArray(value.locks) && value.locks.every(isArtifactLock))) &&
+    (value.decisions === undefined || (Array.isArray(value.decisions) && value.decisions.every(isArtifactDecision)));
+}
+
+export function isArtifactDecision(value: unknown): value is ArtifactDecision {
+  if (!isRecord(value) || !isText(value.id, 256) || typeof value.question !== "string") return false;
+  const { answer } = value;
+  return answer === undefined || (isRecord(answer) && isText(answer.at, 64) && isText(answer.messageId, 256) &&
+    [answer.option, answer.words].every((text) => text === undefined || typeof text === "string"));
 }
 
 export function isArtifactLock(value: unknown): value is ArtifactLock {

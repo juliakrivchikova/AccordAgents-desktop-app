@@ -89,6 +89,21 @@ test("the batch waits with the chat; sent, each member gets its comments as one 
   await assert.rejects(h.change({ action: "save", comment: comment("c1", ann.id, "Late edit") }), /already been sent/);
 });
 
+test("an answer goes with the comments as the User's decision, is made when it is sent and is no work to take off", async () => {
+  const h = harness();
+  const place = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "format", question: "Which format?" } as const;
+  await h.change({ action: "save", comment: { ...comment("d1", ann.id, "PDF"), place: { ...place, option: { label: "PDF" } } } });
+  await h.change({ action: "save", comment: { ...comment("d2", ann.id, "Markdown"), place: { ...place, option: { label: "Markdown", description: "Reads anywhere" } } } });
+  assert.deepEqual(h.storage.current.metadata.waitingComments?.map(({ id }) => id), ["d2"], "one answer to a question");
+  const { sent } = await h.change({ action: "send", runId: "run-1" });
+  assert.ok(sent![0]!.createdAt > NOW);
+  await h.settle(1);
+  const { prompt } = h.runs[0]!;
+  assert.match(prompt, /Question "format" in version 2 of the paper "Plan" \(artifactId a1\):\n\nWhich format\?\n\nThe option she picked means: Reads anywhere\n<<<END QUOTE \w{8}>>>\nMarkdown\n/);
+  assert.match(prompt, /User made the decision quoted above/);
+  assert.doesNotMatch(prompt, /app_comment_done` \(id/);
+});
+
 test("a comment sent at once that could not be sent waits with the others", async () => {
   const h = harness();
   chatParts(h.service).messageSending.sendMessage = async () => { throw new Error("Codex is turned off."); };

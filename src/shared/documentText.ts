@@ -1,6 +1,7 @@
+import { decisionCardOf } from "./decisionCards";
 import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
 import { markdownInlinePlainText } from "./markdownInline";
-import type { Passage } from "./types";
+import type { DecisionCard, Passage } from "./types";
 
 /**
  * A document's text as it is read: its words, without markdown's own marks.
@@ -20,6 +21,8 @@ export interface PlacedBlock {
   /** Where each of its texts starts (textsOfBlock); a quote's are in its own blocks. */
   starts: readonly number[];
   inner: readonly PlacedBlock[];
+  /** A question to the User: it stands between the words and has none of its own. */
+  card?: DecisionCard;
 }
 
 /** A table cell's text with its "<br>" as a line break: a cell has no other
@@ -27,12 +30,14 @@ export interface PlacedBlock {
 export const tableCellText = (text: string): string =>
   text.split(/(`[^`]*`)/).map((part, index) => (index % 2 === 1 ? part : part.replace(/<br\s*\/?>/gi, "\n"))).join("");
 
-/** The texts a block is drawn from, in order: a list's items, a table's cells row by row. */
+/** The texts a block is drawn from, in order: a list's items, a table's cells
+ *  row by row. A question to the User (decisionCards.ts) is no text of the
+ *  document: nothing in it is commented on, locked or marked as changed. */
 export function textsOfBlock(block: MarkdownBlock): readonly string[] {
   switch (block.type) {
     case "heading": return [block.text];
     case "paragraph": return [block.lines.join("\n")];
-    case "code": return [block.content];
+    case "code": return decisionCardOf(block) ? [] : [block.content];
     case "ol":
     case "ul": return block.items;
     case "table": return [block.headers, ...block.rows].flat().map(tableCellText);
@@ -47,8 +52,12 @@ const wordsOf = (block: MarkdownBlock, text: string): string =>
 function placed(blocks: readonly MarkdownBlock[], from: number): DocumentText {
   let text = "";
   const at = (): number => from + text.length;
-  const placedBlocks = blocks.map((block, index): PlacedBlock => {
-    if (index > 0) text += "\n\n";
+  let first = true;
+  const placedBlocks = blocks.map((block): PlacedBlock => {
+    const card = decisionCardOf(block);
+    if (card) return { block, at: at(), end: at(), starts: [], inner: [], card };
+    if (!first) text += "\n\n";
+    first = false;
     const start = at();
     if (block.type === "quote") {
       const inner = placed(block.blocks, start);

@@ -3,6 +3,7 @@ import type {
   ArtifactLock, ArtifactReadResult, ArtifactResult, LockArtifactTextRequest, UnlockArtifactTextRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
+import { decisionCards, decisionsOf } from "../../../shared/decisionCards";
 import { type HubArtifactRestore, isArtifactLock, isArtifactRevision } from "../../../shared/hubOps";
 import { lockablePlace, locksIn, withLock } from "../../../shared/lockedText";
 import type { ArtifactRecord } from "../artifactStore";
@@ -55,7 +56,8 @@ export class ArtifactLocks {
           !Array.isArray(request.locks) || !request.locks.every(isArtifactLock)) return invalid("The version to put back is not valid.");
       const record = resolved.value;
       await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id }, "1", (sql) =>
-        this.deps.store.restoreVersion({ ...request, artifactId: record.id }, this.artifacts.artifactMutations.now(), sql));
+        this.deps.store.restoreVersion({ ...request, artifactId: record.id, decisions: decisionsOf(decisionCards(request.revision.content), record.decisions) },
+          this.artifacts.artifactMutations.now(), sql));
       this.artifacts.artifactMutations.notifyChanged(request.conversationId);
       return this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
     });

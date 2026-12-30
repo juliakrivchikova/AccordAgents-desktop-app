@@ -1,4 +1,4 @@
-import { type ArtifactDraftRow, type ArtifactRow, parseAudiencePolicy, parseLocks, parseStringArray } from "./artifactRows";
+import { type ArtifactDraftRow, type ArtifactRow, listText, parseAudiencePolicy, parseDecisions, parseLocks, parseStringArray } from "./artifactRows";
 import { sqlString } from "./sqlText";
 import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord } from "./types";
 
@@ -28,8 +28,12 @@ export function deleteByConversationSql(conversationId: string, deletedAt: strin
     `;
 }
 
+/** What the User answered, written with the message that carries it: no version, and the document keeps its time. */
+export const decisionsUpdateSql = (id: string, decisions: ArtifactRecord["decisions"], condition = "1"): string =>
+  `update artifacts set decisions_json = ${sqlString(listText(decisions))} where id = ${sqlString(id)} and (${condition});`;
+
 export function recordFromRow(row: ArtifactRow): ArtifactRecord {
-  const locks = parseLocks(row.locksJson);
+  const [locks, decisions] = [parseLocks(row.locksJson), parseDecisions(row.decisionsJson)];
   return {
     id: row.id,
     conversationId: row.conversationId,
@@ -52,7 +56,8 @@ export function recordFromRow(row: ArtifactRow): ArtifactRecord {
     ...(row.originMessageId ? { originMessageId: row.originMessageId } : {}),
     ...(row.rationale ? { rationale: row.rationale } : {}),
     ...(row.subject ? { subject: row.subject } : {}),
-    ...(locks.length ? { locks } : {})
+    ...(locks.length ? { locks } : {}),
+    ...(decisions.length ? { decisions } : {})
   };
 }
 

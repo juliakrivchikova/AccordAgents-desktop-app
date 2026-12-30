@@ -1,11 +1,11 @@
 import { useContext, useState } from "react";
-import { CaretDownIcon, CaretUpIcon, ChatTextIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretUpIcon, ChatTextIcon, PencilSimpleIcon, QuestionIcon, TrashIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { useArrivalClass } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
-import { commentPlaceLabel } from "../../../shared/chatComments";
+import { commentPlaceLabel, isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatProviderMark } from "../chat/chat-member-mark";
@@ -53,7 +53,7 @@ export const CommentBatch = ({ arrives, onSent }: CommentBatchProps): JSX.Elemen
     <section className={cn("comment-batch", arrival)} aria-label="Comments to send" data-testid="comment-batch">
       <div className="comment-batch-head">
         <ChatTextIcon size={16} aria-hidden />
-        <strong>{waiting.length === 1 ? "1 comment" : `${waiting.length} comments`}</strong>
+        <strong>{batchLabel(waiting)}</strong>
         <Button type="button" size="sm" disabled={sending} onClick={() => void sendAll()}>Send all</Button>
         <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={open ? "Hide the comments" : "Show the comments"} aria-expanded={open} onClick={() => setOpen(!open)} />
       </div>
@@ -76,6 +76,14 @@ export const CommentBatch = ({ arrives, onSent }: CommentBatchProps): JSX.Elemen
   );
 };
 
+const counted = (count: number, one: string, many: string): string[] => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+
+/** "4 comments, 2 answers" */
+function batchLabel(waiting: readonly ChatComment[]): string {
+  const answers = waiting.filter(isDecisionComment).length;
+  return [...counted(waiting.length - answers, "comment", "comments"), ...counted(answers, "answer", "answers")].join(", ");
+}
+
 /** The batch as its members will get it, in the order they were first written to. */
 function commentsByMember(waiting: readonly ChatComment[], recipient: (to: string) => CommentMember | undefined): { to: CommentMember; comments: ChatComment[] }[] {
   const groups = new Map<string, { to: CommentMember; comments: ChatComment[] }>();
@@ -91,9 +99,10 @@ function commentsByMember(waiting: readonly ChatComment[], recipient: (to: strin
 
 const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; onEdit: () => void }): JSX.Element => {
   const { remove, removing, problem } = useCommentRemoval(comment.id);
+  const Icon = isDecisionComment(comment) ? QuestionIcon : ChatTextIcon;
   return (
     <div className="comment-batch-item" data-testid="comment-batch-item">
-      <ChatTextIcon size={14} aria-hidden />
+      <Icon size={14} aria-hidden />
       <span className="comment-batch-place">{commentPlaceLabel(comment.place)}</span>
       <span className="comment-batch-text">{problem ?? comment.text}</span>
       <span className="comment-batch-tools">

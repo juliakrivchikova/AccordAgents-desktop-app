@@ -84,6 +84,15 @@
   line-height: 22px;
 }
 
+.chat-artifact-note-badge + .chat-artifact-note-badge {
+  margin-left: 0;
+}
+
+.chat-artifact-note-badge.is-waiting {
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
+  color: var(--ui-warning);
+}
+
 .chat-artifact-note-badge.is-danger {
   background: color-mix(in srgb, var(--ui-danger) 14%, transparent);
   color: var(--ui-danger);

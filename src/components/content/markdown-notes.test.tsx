@@ -14,15 +14,16 @@ const CONTENT = [
 ].join("\n\n");
 const PARTS: MarkdownParts = {
   code: (content, _language, words) => <pre><code>{words ?? content}</code></pre>,
+  card: ({ question }) => <div className="card">{question}</div>,
   piece: (piece) => piece.type === "code" ? <code>{piece.text}</code> : piece.type === "mention" ? <button>Member {piece.handle}</button> : <a>{"label" in piece ? piece.label : "piece"}</a>,
   mentions: (text) => sessionsMentionPieces(text, (handle) => handle === "ann", (handle) => handle === "main")
 };
 
-async function draw(notes: Partial<MarkdownNotes> = {}) {
+async function draw(notes: Partial<MarkdownNotes> = {}, content = CONTENT) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<NotedMarkdown content={CONTENT} parts={PARTS} notes={{ marks: [], boxes: [], removed: [], under: [], drawUnder: (id) => <aside>{id}</aside>, drawIn: (id) => <i>{id}</i>, ...notes }} />));
+  await act(async () => root.render(<NotedMarkdown content={content} parts={PARTS} notes={{ marks: [], boxes: [], removed: [], under: [], drawUnder: (id) => <aside>{id}</aside>, drawIn: (id) => <i>{id}</i>, ...notes }} />));
   return { host, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
@@ -80,6 +81,15 @@ test("a frame goes around whole blocks and never around what stands under them; 
   assert.deepEqual(frames.map((frame) => [...frame.children].map(({ tagName }) => tagName)), [["H4", "P", "I"], ["UL", "DIV", "I"]]);
   assert.equal(frames[0]!.nextElementSibling?.textContent, "note");
   assert.deepEqual([...host.querySelectorAll('[data-mark="sign"] i')].map((drawn) => drawn.previousSibling?.textContent), ["bold"]);
+  await unmount();
+});
+
+test("a question to the User stands between the words: no frame goes around it and nothing in it is text", async () => {
+  const content = "One\n\n```decision\nid: q\nquestion: Which?\noption: A\noption: B\n```\n\nTwo";
+  const { text } = documentText(content);
+  assert.equal(text, "One\n\nTwo");
+  const { host, unmount } = await draw({ boxes: [{ id: "box", from: 0, to: text.length, className: "box" }] }, content);
+  assert.deepEqual([...host.querySelector(".markdown-text")!.children].map((item) => [item.className, item.textContent]), [["box", "Onebox"], ["card", "Which?"], ["box", "Twobox"]]);
   await unmount();
 });
 

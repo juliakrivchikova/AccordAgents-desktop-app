@@ -5,7 +5,7 @@ import type {
   ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantInput, ChatProviderKind, ChatSkillMention, Conversation,
   RepoFileMention, SendChatMessageRequest, StartReviewResult
 } from "../../../../shared/types";
-import { commentsText, waitingCommentsOf } from "../../../../shared/chatComments";
+import { commentsText, waitingCommentsOf, withoutSentComments } from "../../../../shared/chatComments";
 import { nativeGoalOf } from "../../../../shared/nativeGoalCommand";
 import type { UserSkillRunContext } from "../../userSkills";
 import { advanceAutoWatchCursorForDirectTargets, resetAutoWatchDepthForUserMessage } from "../autoWatch/watchers";
@@ -367,10 +367,7 @@ export class MessageSending {
             // in another app instance, keep their run state.
             conversation.metadata = this.chat.activeRuns.metadataWithLiveRunState(conversation.id, conversation.metadata);
           }
-          if (comments) {
-            const sent = new Set(comments.map(({ id }) => id));
-            setWaitingComments(conversation, waitingCommentsOf(conversation.metadata).filter(({ id }) => !sent.has(id)));
-          }
+          if (comments) setWaitingComments(conversation, withoutSentComments(waitingCommentsOf(conversation.metadata), comments));
           conversation.updatedAt = new Date().toISOString();
           await this.chat.store.saveConversation(conversation);
         });

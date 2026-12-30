@@ -34,7 +34,8 @@ async function startHub({ owner, machines = [] } = {}) {
     hubId: HUB_ID, version: "test", storage, search: new ChatSearchService(storage), vapidPublicKey: "B",
     phone: new HubPhoneApi({
       store: storage, feed, progress: new HubProgress(),
-      machineNames: async () => new Map((await storage.hub().devices()).filter((device) => device.machineId).map((device) => [device.machineId, device.name]))
+      machineNames: async () => new Map((await storage.hub().devices()).filter((device) => device.machineId).map((device) => [device.machineId, device.name])),
+      openDecisions: async () => []
     })
   });
   const http = await server.listenHttp(0, "127.0.0.1");

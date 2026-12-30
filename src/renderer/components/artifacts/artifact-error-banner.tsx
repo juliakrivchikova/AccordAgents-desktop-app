@@ -1,5 +1,5 @@
 import type { ArtifactError, ArtifactVersionContent } from "../../../shared/types";
-import { MarkdownText } from "../content/markdown-text";
+import { PaperText } from "./decision-card";
 
 export function ArtifactErrorBanner(props: {
   error: ArtifactError;
@@ -22,7 +22,7 @@ export function ArtifactErrorBanner(props: {
           <details>
             <summary>Show current v{staleCurrent.version}</summary>
             <div className="artifact-content-markdown">
-              <MarkdownText content={staleCurrent.content} />
+              <PaperText content={staleCurrent.content} />
             </div>
           </details>
         </div>

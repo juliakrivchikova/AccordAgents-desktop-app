@@ -1,10 +1,10 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql, type ArtifactRevision } from "../artifactRevisions";
 import type { HubArtifactRestore } from "../../../shared/hubOps";
-import type { ArtifactLock } from "../../../shared/types";
-import { type ArtifactVersionSourceRow, locksText } from "./artifactRows";
+import { type ArtifactVersionSourceRow, listText } from "./artifactRows";
 import { sqlString } from "./sqlText";
 import type {
-  ArtifactEventRecord, ArtifactSignatureRecord, ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord
+  ArtifactEventRecord, ArtifactSignatureRecord, ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord,
+  HeadMarks
 } from "./types";
 import type { ArtifactStoreModules } from "./modules";
 
@@ -146,8 +146,8 @@ export class ArtifactVersions {
      *  A caller uses it for the chat event that makes the change visible to
      *  other peers: a failure here loses both, never one. */
     alsoCommitSql?: string,
-    /** Where the locked text stands in the new version. */
-    locks?: readonly ArtifactLock[]
+    /** The locked text and the questions of the new version. */
+    marks: HeadMarks = {}
   ): Promise<boolean> {
     await this.store.artifactDatabase.init();
     const id = sqlString(record.artifactId);
@@ -161,7 +161,8 @@ export class ArtifactVersions {
       ${revisionInsertSql(revision, `(select head_version from artifacts where id = ${id}) = ${expected} and exists(select 1 from artifact_version_projection where artifact_id = ${id} and version = ${expected} and version_event_id = ${sqlString(base.versionEventId)})`)}
       ${revisionProjectionInsertSql(revision)}
       update artifacts
-      set head_version = ${version}, updated_at = ${sqlString(record.createdAt)}, locks_json = ${sqlString(locksText(locks))}
+      set head_version = ${version}, updated_at = ${sqlString(record.createdAt)}, locks_json = ${sqlString(listText(marks.locks))},
+        decisions_json = ${sqlString(listText(marks.decisions))}
       where id = ${id} and head_version = ${expected} and exists(select 1 from artifact_version_projection where artifact_id = ${id} and version_event_id = ${sqlString(revision.versionEventId)});
       ${event ? `
         insert into artifact_event_outbox (
@@ -185,7 +186,9 @@ export class ArtifactVersions {
    * text: whatever took its place (another body under its id, a later version
    * that nobody's action made) loses its number.
    */
-  async restoreVersion({ artifactId, version: shown, revision: held, locks }: HubArtifactRestore, updatedAt: string, alsoCommitSql?: string): Promise<void> {
+  async restoreVersion(
+    { artifactId, version: shown, revision: held, locks, decisions }: HubArtifactRestore & Pick<HeadMarks, "decisions">, updatedAt: string, alsoCommitSql?: string
+  ): Promise<void> {
     await this.store.artifactDatabase.init();
     const revision = artifactRevision({ ...held, artifactId, version: held.originalVersion });
     const [id, eventId, version] = [sqlString(artifactId), sqlString(revision.versionEventId), Math.floor(shown)];
@@ -195,7 +198,8 @@ export class ArtifactVersions {
       delete from artifact_revisions where version_event_id = ${eventId};
       ${revisionInsertSql(revision)}
       ${revisionProjectionInsertSql({ ...revision, version })}
-      update artifacts set head_version = ${version}, updated_at = ${sqlString(updatedAt)}, locks_json = ${sqlString(locksText(locks))} where id = ${id};
+      update artifacts set head_version = ${version}, updated_at = ${sqlString(updatedAt)}, locks_json = ${sqlString(listText(locks))}
+        ${decisions ? `, decisions_json = ${sqlString(listText(decisions))}` : ""} where id = ${id};
       ${alsoCommitSql ?? ""}
       commit;
     `);

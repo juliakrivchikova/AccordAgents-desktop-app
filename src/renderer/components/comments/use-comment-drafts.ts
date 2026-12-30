@@ -12,9 +12,12 @@ export interface CommentDraft extends Omit<ChatComment, "to"> {
   editing?: "place" | "batch";
 }
 
-/** What a draft becomes once it is added or sent. */
+/** What a draft becomes once it is added or sent. An option put in other words is an answer of her own. */
 export function draftedComment({ id, text, createdAt, place }: CommentDraft, to: string): ChatComment {
-  return { id, to, text: text.trim(), createdAt, place };
+  const words = text.trim();
+  if (place.kind !== "decision" || !place.option || place.option.label === words) return { id, to, text: words, createdAt, place };
+  const { option: _, ...question } = place;
+  return { id, to, text: words, createdAt, place: question };
 }
 
 const NONE: readonly CommentDraft[] = [];

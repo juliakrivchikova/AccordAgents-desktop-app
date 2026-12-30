@@ -8,9 +8,9 @@ import { documentText, locatePassage, type DocumentText } from "../../../shared/
 import type { ArtifactLock, PublishedArtifactReadResult } from "../../../shared/types";
 import { CommentItem } from "../comments/comment-item";
 import { useArtifactComments } from "../comments/use-artifact-comments";
-import { useMarkdownParts } from "../content/markdown-text";
 import { STOP_ID } from "./artifact-changes";
 import { RestoredText, TextLock, type ArtifactLocking } from "./artifact-locks";
+import { usePaperParts } from "./decision-card";
 import { TEXT_ACTIONS, TextActionButton, useTextSelectedOnce } from "./text-actions";
 import { TextSelectionMenu, useTextSelection, type TextSelection } from "./text-selection-menu";
 
@@ -81,7 +81,7 @@ interface ArtifactTextProps {
  *  the menu for what she selects. */
 export const ArtifactText = ({ detail, changes, currentChange, locking }: ArtifactTextProps): JSX.Element => {
   const { content } = detail.version;
-  const parts = useMarkdownParts();
+  const parts = usePaperParts();
   const document = useMemo(() => documentText(content), [content]);
   const { text } = document;
   const comments = useArtifactComments(detail, text);

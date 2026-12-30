@@ -129,6 +129,12 @@ export function parseArtifactNoteCard(content: unknown): ArtifactNoteCard | unde
   return { actor, action, artifactId, label: match[3]!.trim() || "artifact", ...tail };
 }
 
+/** The version a note is the entry of. */
+export function artifactNoteVersion({ action, details }: ArtifactNoteCard): number | undefined {
+  const [, version] = action === "created" || action === "published" || action === "revised" ? /^v(\d+)$/.exec(details[0] ?? "") ?? [] : [];
+  return version === undefined ? undefined : Number(version);
+}
+
 /** The verb the card shows after who did it: "revised", "submitted a draft". */
 export function artifactNoteVerb(action: ArtifactNoteAction): string {
   return VERB_BY_ACTION[action];

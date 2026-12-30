@@ -41,8 +41,9 @@
   top: -2px;
 }
 
-/* What stands under a frame stands clear of it. */
-.artifact-text .locked-box + .comment-slot {
+/* What stands beside a frame stands clear of it. */
+.artifact-text .locked-box + :is(.comment-slot, .decision-card),
+.artifact-text .decision-card + .locked-box {
   margin-top: 20px;
 }
 
@@ -156,7 +157,7 @@
   margin: 0 32px 16px 0;
 }
 
-/* Over the text: what is new in it. */
+/* Over the text: what it asks of the User and what is new in it. */
 .artifact-text-strip {
   display: flex;
   flex: none;
@@ -173,6 +174,12 @@
 .artifact-text-strip > span {
   flex: 1;
   min-width: 0;
+}
+
+.artifact-text-strip strong {
+  margin-right: 12px;
+  color: var(--ui-warning);
+  font-weight: inherit;
 }
 
 /* Locked text was changed around the app and is back. */

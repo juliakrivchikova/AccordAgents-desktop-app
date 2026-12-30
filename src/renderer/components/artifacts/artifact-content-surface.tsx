@@ -3,10 +3,11 @@ import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon } 
 
 import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives/icon-button";
+import { PaperText } from "./decision-card";
 
 export function ArtifactContentSurface(props: {
   content: string;
-  /** The content drawn with what stands on it (ArtifactText); without it, as plain markdown. */
+  /** The content drawn with what stands on it (ArtifactText); without it, as it only reads. */
   children?: ReactNode;
   testId: string;
   note?: string;
@@ -70,7 +71,7 @@ export function ArtifactContentSurface(props: {
         />
       </div>
       <div className="artifact-content-markdown">
-        {props.children ?? <MarkdownText content={props.content} />}
+        {props.children ?? <PaperText content={props.content} />}
         {props.note ? (
           <div className="artifact-version-note">
             <InfoIcon size={14} aria-hidden />

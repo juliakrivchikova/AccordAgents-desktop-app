@@ -1,0 +1,153 @@
+/* A question to the User in the text of an artifact (decision-card.tsx): the
+   chat's question card, amber while nothing is chosen.
+   Approved mockups: docs/design/comments-and-decisions. */
+
+.decision-card.chat-choice-card {
+  margin-top: 0;
+  gap: 0;
+  font-size: 13px;
+  line-height: 20px;
+  container-type: inline-size;
+}
+
+.decision-card[data-state="open"] {
+  border-color: color-mix(in srgb, var(--ui-warning) 35%, transparent);
+  background: color-mix(in srgb, var(--ui-warning) 4%, var(--ui-bg));
+}
+
+.decision-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.decision-card-head h5 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.decision-card-head small {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.decision-card-body {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.artifact-content-markdown .decision-card .chat-choice-option-title strong {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.decision-card .chat-choice-option-title small {
+  background: transparent;
+}
+
+.decision-card .chat-choice-option:has(input:disabled) {
+  cursor: default;
+}
+
+.decision-card .chat-choice-option:not(.selected):has(input:disabled):hover {
+  background: transparent;
+}
+
+.decision-card .chat-choice-option:has(input:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+
+/* A decision she made: one line, which opens to what was asked. */
+.decision-card[data-state="decided"].chat-choice-card {
+  padding: 0;
+  border-color: var(--ui-border-subtle);
+  background: transparent;
+  box-shadow: none;
+}
+
+.decision-card[data-state="decided"] .decision-card-body {
+  padding: 2px 12px 12px;
+}
+
+.decision-card-made {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text-3);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.decision-card-made:hover {
+  background: var(--ui-row-hover);
+}
+
+.decision-card-made:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.decision-card-made > svg {
+  flex: none;
+}
+
+.decision-card-made > svg[data-sent] {
+  color: var(--ui-success);
+}
+
+.decision-card-made > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.decision-card-made small {
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.artifact-content-markdown .decision-card .decision-card-made strong {
+  color: var(--ui-text);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.decision-card-made > :is(small, time) {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Beside a narrow chat the words need the room more than the time. */
+@container (width < 260px) {
+  .decision-card-made > time {
+    display: none;
+  }
+}
+
+.decision-card-caret {
+  transition: rotate var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+[aria-expanded="true"] > .decision-card-caret {
+  rotate: 180deg;
+}

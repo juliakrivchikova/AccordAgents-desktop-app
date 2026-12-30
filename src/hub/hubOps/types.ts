@@ -22,4 +22,4 @@ export class HubOpsRequestError extends Error {
 export type Rejection = { rejected: string };
 
 export type Outcome =
-  | { result: HubOpResult; applied?: HubOpApplied };
+  | { result: HubOpResult; applied?: HubOpApplied | HubOpApplied[] };

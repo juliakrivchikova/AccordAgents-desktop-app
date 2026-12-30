@@ -2,7 +2,7 @@ import { PASSAGE_AROUND } from "./documentText";
 import { fileBasename } from "./filePreview";
 import { mainSessionMemberOf } from "./mainSession";
 import { messageDelivery } from "./messageDelivery";
-import type { ArtifactCommentPlace, ChatComment, ChatMessage, CommentedLine, CommentPlace, FileCommentPlace, SentComment } from "./types";
+import type { ArtifactCommentPlace, ChatComment, ChatMessage, CommentedLine, CommentPlace, DecisionComment, DecisionPlace, FileCommentPlace, SentComment } from "./types";
 
 /** What a comment keeps of the lines it is about: the member has the file. */
 export const COMMENT_LINES_MAX = 80;
@@ -11,6 +11,13 @@ const COMMENT_LINES_MAX_CHARS = 8_000;
 const SENT_COMMENTS_MAX = 100;
 
 type Members = readonly { id: string }[];
+
+/** Whether it is the User's answer to a question of a paper. */
+export const isDecisionComment = <T extends ChatComment>(comment: T): comment is DecisionComment<T> => comment.place.kind === "decision";
+
+/** One question of one paper. */
+export const decisionKey = ({ artifactId, decisionId }: Pick<DecisionPlace, "artifactId" | "decisionId">): string => `${artifactId} ${decisionId}`;
+
 interface ChatOfComments {
   messages: readonly Pick<ChatMessage, "id" | "role" | "metadata">[];
   metadata: Record<string, unknown>;
@@ -37,9 +44,11 @@ export function fileCommentPlace(file: { path: string; displayPath: string; chan
   return { kind: "file", ...file, where: commentWhere(lines), lines: kept, ...(kept.length < lines.length ? { linesLeftOut: lines.length - kept.length } : {}) };
 }
 
-/** A place among others in a list: "chatExport.ts, lines 23-26", or an artifact's words in quotes. */
+/** A place among others in a list: "chatExport.ts, lines 23-26", an
+ *  artifact's words in quotes, or the question that was answered. */
 export function commentPlaceLabel(place: CommentPlace): string {
   if (place.kind === "file") return `${fileBasename(place.displayPath)}, ${place.where}`;
+  if (place.kind === "decision") return place.question;
   const words = place.passage.quote.replace(/\s+/g, " ");
   return `“${words.length > LABEL_WORDS_MAX ? `${words.slice(0, LABEL_WORDS_MAX).trimEnd()}…` : words}”`;
 }
@@ -47,7 +56,7 @@ const LABEL_WORDS_MAX = 80;
 
 /** A place by itself: an artifact's words with its name before them. */
 export function commentPlaceName(place: CommentPlace): string {
-  return place.kind === "file" ? commentPlaceLabel(place) : `${place.name}, ${commentPlaceLabel(place)}`;
+  return place.kind === "artifact" ? `${place.name}, ${commentPlaceLabel(place)}` : commentPlaceLabel(place);
 }
 
 /** The lines with their numbers and, on a change, its signs. */
@@ -70,7 +79,7 @@ export function quotedPassage({ passage: { from, to, quote, before, after } }: P
 
 /** What a comment is on, in the words that stood there. */
 export function commentQuote(place: CommentPlace): string {
-  return place.kind === "file" ? quotedLines(place) : quotedPassage(place);
+  return place.kind === "file" ? quotedLines(place) : place.kind === "decision" ? place.question : quotedPassage(place);
 }
 
 /** The message that carries the comments, in words alone: for search, the
@@ -81,7 +90,7 @@ export function commentsText(comments: readonly ChatComment[]): string {
   return comments.map(({ place, text }) => {
     const quote = commentQuote(place);
     const fence = "`".repeat(Math.max(3, ...[...quote.matchAll(/`+/g)].map((run) => run[0].length + 1)));
-    return `${commentPlaceName(place)}:\n${fence}\n${quote}\n${fence}\n${text}`;
+    return `${place.kind === "decision" ? `A decision in ${place.name}` : commentPlaceName(place)}:\n${fence}\n${quote}\n${fence}\n${text}`;
   }).join("\n\n");
 }
 
@@ -103,9 +112,18 @@ export function waitingCommentsOf(metadata: Record<string, unknown> | undefined)
 }
 const NONE: readonly never[] = [];
 
+/** One comment under two texts, or two answers to one question: the later stands for both. */
+const isSameComment = (one: ChatComment, other: ChatComment): boolean =>
+  one.id === other.id || (isDecisionComment(one) && isDecisionComment(other) && decisionKey(one.place) === decisionKey(other.place));
+
 /** The batch with a comment put in, in its old place when it was there. */
 export function withWaitingComment(waiting: readonly ChatComment[], comment: ChatComment): ChatComment[] {
-  return waiting.some(({ id }) => id === comment.id) ? waiting.map((item) => (item.id === comment.id ? comment : item)) : [...waiting, comment];
+  return waiting.some((item) => isSameComment(item, comment)) ? waiting.map((item) => (isSameComment(item, comment) ? comment : item)) : [...waiting, comment];
+}
+
+/** The batch once these have gone out. */
+export function withoutSentComments(waiting: readonly ChatComment[], sent: readonly ChatComment[]): ChatComment[] {
+  return waiting.filter((item) => !sent.some((comment) => isSameComment(item, comment)));
 }
 
 /** Two copies' marks of one reply: a comment once done stays done. */
@@ -113,22 +131,34 @@ export function mergeCommentsDone(left: readonly string[] | undefined, right: re
   return left?.length || right?.length ? [...new Set([...left ?? [], ...right ?? []])] : undefined;
 }
 
+/** What went out with the User's messages, oldest first; none of a message
+ *  the server refused, which says so itself. */
+const sentWith = (messages: ChatOfComments["messages"]): SentComment[] =>
+  messages.flatMap((message) => message.role !== "user" || messageDelivery(message)?.state === "refused" ? []
+    : (message.metadata?.comments ?? []).map((comment) => ({ ...comment, messageId: message.id })));
+
 /** The sent comments nobody has taken off, oldest first: those of members
- *  still in the chat, as nobody else would, and none of a message the
- *  server refused, which says so itself. */
+ *  still in the chat, as nobody else would. An answer is no work to be done. */
 export function openComments(messages: ChatOfComments["messages"], members: Members): SentComment[] {
   const done = new Set(messages.flatMap((message) => message.metadata?.commentsDone ?? []));
   const present = new Set(members.map(({ id }) => id));
-  return messages.flatMap((message) => message.role !== "user" || messageDelivery(message)?.state === "refused" ? [] : (message.metadata?.comments ?? [])
-    .filter((comment) => !done.has(comment.id) && present.has(comment.to))
-    .map((comment) => ({ ...comment, messageId: message.id })));
+  return sentWith(messages).filter((comment) => !isDecisionComment(comment) && !done.has(comment.id) && present.has(comment.to));
 }
 
-/** The chat's record of them, as every save writes it into its metadata
+/** The User's last answer to each question, as her messages hold it. */
+export function sentAnswers(messages: ChatOfComments["messages"]): DecisionComment<SentComment>[] {
+  return [...new Map(sentWith(messages).filter(isDecisionComment).map((answer) => [decisionKey(answer.place), answer])).values()];
+}
+
+/** The chat's record of both, as every save writes it into its metadata
  *  (ConversationMetadata.sentComments): the window has only a page of the
  *  messages. */
+export function sentCommentsOf(messages: ChatOfComments["messages"], members: Members): SentComment[] {
+  return [...openComments(messages, members).slice(-SENT_COMMENTS_MAX), ...sentAnswers(messages).slice(-SENT_COMMENTS_MAX)];
+}
+
 export function recordSentComments(conversation: ChatOfComments): void {
-  const open = openComments(conversation.messages, (conversation.metadata.participants ?? []) as Members).slice(-SENT_COMMENTS_MAX);
+  const open = sentCommentsOf(conversation.messages, (conversation.metadata.participants ?? []) as Members);
   if (open.length > 0) conversation.metadata.sentComments = open;
   else delete conversation.metadata.sentComments;
 }

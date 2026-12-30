@@ -6,19 +6,23 @@ import type { ArtifactCommentPlace, CommentPlace, PublishedArtifactReadResult } 
 import { ChatCommentsContext } from "./chat-comments-context";
 import { usePlacedComments, type PlacedComments } from "./use-placed-comments";
 
+/** Whom the User's words on an artifact are for: the member who last wrote a version of it. */
+export function useArtifactAuthor({ history, version }: PublishedArtifactReadResult): string | undefined {
+  const members = useContext(ChatCommentsContext)?.members;
+  const author = useMemo(() => artifactLastAuthor(history ?? [version]), [history, version]);
+  return members?.find(({ handle }) => normalizeArtifactMember(handle) === author)?.id;
+}
+
 export interface ArtifactComments extends PlacedComments<ArtifactCommentPlace> {
   /** A comment on this piece of the version's text, to be written. */
   start: (piece: { from: number; to: number }) => void;
 }
 
 /** The comments of one artifact, on whichever version they were written, and
- *  the way to write one on the version on screen (`text`, as it reads). They
- *  are for the member who last wrote a version of it. */
+ *  the way to write one on the version on screen (`text`, as it reads). */
 export function useArtifactComments(detail: PublishedArtifactReadResult, text: string): ArtifactComments | undefined {
-  const members = useContext(ChatCommentsContext)?.members;
-  const { summary: { id, name }, version: { version }, history } = detail;
-  const author = useMemo(() => artifactLastAuthor(history ?? [detail.version]), [history, detail.version]);
-  const to = members?.find(({ handle }) => normalizeArtifactMember(handle) === author)?.id;
+  const { summary: { id, name }, version: { version } } = detail;
+  const to = useArtifactAuthor(detail);
   const here = useCallback((place: CommentPlace): place is ArtifactCommentPlace => place.kind === "artifact" && place.artifactId === id, [id]);
   const comments = usePlacedComments(here, to);
   const open = comments?.open;

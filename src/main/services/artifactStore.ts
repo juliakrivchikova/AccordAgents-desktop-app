@@ -1,15 +1,16 @@
-import type { ArtifactLock } from "../../shared/types";
+import type { ArtifactLock, OpenDecisions } from "../../shared/types";
 import type { ArtifactRevision } from "./artifactRevisions";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
 import { deleteByConversationSql, operationCommittedSql } from "./artifactStore/artifactSql";
 import type {
   ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactSignatureRecord, ArtifactSqlExecutor,
-  ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord
+  ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord, HeadMarks
 } from "./artifactStore/types";
 import { createArtifactStoreModules, type ArtifactStoreModules } from "./artifactStore/modules";
 import { systemSqliteExecutable } from "./sqliteCli";
 
 export type { ArtifactSqlExecutor, ArtifactRecord, ArtifactDraftRecord, ArtifactVersionSourceRecord, ArtifactOperationRecord, ArtifactEventRecord, ArtifactVersionRecord, ArtifactVersionMetaRecord, ArtifactSignatureRecord } from "./artifactStore/types";
+export { decisionsUpdateSql } from "./artifactStore/artifactSql";
 export { serverStateProblem } from "./artifactStore/serverRecords";
 
 /** Documents in the database. The work is done by the parts in ./artifactStore. */
@@ -66,6 +67,10 @@ export class ArtifactStore {
     return this.modules.artifactRecords.listByConversation(conversationId);
   }
 
+  openDecisions(conversationId: string): Promise<OpenDecisions[]> {
+    return this.modules.artifactRecords.openDecisions(conversationId);
+  }
+
   getVersion(artifactId: string, version: number): Promise<ArtifactRevision | undefined> {
     return this.modules.artifactVersions.getVersion(artifactId, version);
   }
@@ -113,12 +118,12 @@ export class ArtifactStore {
      *  A caller uses it for the chat event that makes the change visible to
      *  other peers: a failure here loses both, never one. */
     alsoCommitSql?: string,
-    locks?: readonly ArtifactLock[]
+    marks?: HeadMarks
   ): Promise<boolean> {
-    return this.modules.artifactVersions.appendVersion(record, expectedHeadVersion, event, alsoCommitSql, locks);
+    return this.modules.artifactVersions.appendVersion(record, expectedHeadVersion, event, alsoCommitSql, marks);
   }
 
-  restoreVersion(restore: HubArtifactRestore, updatedAt: string, alsoCommitSql?: string): Promise<void> {
+  restoreVersion(restore: HubArtifactRestore & Pick<HeadMarks, "decisions">, updatedAt: string, alsoCommitSql?: string): Promise<void> {
     return this.modules.artifactVersions.restoreVersion(restore, updatedAt, alsoCommitSql);
   }
 

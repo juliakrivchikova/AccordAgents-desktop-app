@@ -80,7 +80,7 @@ export function reply(messageId: string, participantId: string, status: ChatMess
 
 // --- documents (artifacts) on the server (Д9) --------------------------------
 
-type ArtifactAnswer = { ok: boolean; value?: Record<string, unknown> & { summary?: { id: string; headVersion: number; approval: { state: string; signedCurrent: string[] } }; version?: { version: number; versionEventId: string; contentHash: string; content: string; signatures: Array<{ signer: string }> }; id?: string; editRevision?: number }; error?: { code: string; message: string; current?: { version: number; content: string }; currentVersion?: number } };
+type ArtifactAnswer = { ok: boolean; value?: Record<string, unknown> & { summary?: { id: string; headVersion: number; openDecisions?: number; approval: { state: string; signedCurrent: string[] } }; version?: { version: number; versionEventId: string; contentHash: string; content: string; signatures: Array<{ signer: string }> }; id?: string; editRevision?: number }; error?: { code: string; message: string; current?: { version: number; content: string }; currentVersion?: number } };
 
 export function artifactOp(kind: string, chat: string, actor: string, request: Record<string, unknown>): HubOp {
   return { opId: id("op"), kind, conversationId: chat, actor, request: { conversationId: chat, ...request } } as unknown as HubOp;

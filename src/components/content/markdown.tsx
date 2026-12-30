@@ -1,8 +1,10 @@
 import { cloneElement, Fragment, isValidElement, memo, useMemo, type ReactElement, type ReactNode } from "react";
+import { decisionCardOf } from "../../shared/decisionCards";
 import { documentText, tableCellText, type PlacedBlock } from "../../shared/documentText";
 import type { SessionsMentionPiece } from "../../shared/mainSessionView";
 import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "../../shared/markdownBlocks";
 import { chipEdges, inlineNodeText, parseMarkdownInline, type MarkdownInlineNode, type MarkdownInlineOptions } from "../../shared/markdownInline";
+import type { DecisionCard } from "../../shared/types";
 import { markedPiece, markedText, notesWithin, sameNotes, type MarkdownNotes } from "./markdown-notes";
 
 /** What a line holds besides words, bold and italic: code, a mention, a link, a reference. */
@@ -13,6 +15,8 @@ export interface MarkdownParts {
   /** `words`: the content with the document's marks on it, where it has notes. */
   code: (content: string, language?: string, words?: ReactNode) => ReactNode;
   piece: (piece: MarkdownPiece) => ReactNode;
+  /** A question to the User, given where a paper is drawn; without it, the code block it is written as. */
+  card?: (card: DecisionCard) => ReactNode;
   /** Around a table; without it, a plain box. */
   table?: (table: JSX.Element) => ReactNode;
   /** Given where a member is a chip (the sessions view): which `@handle` of a text is one (sessionsMentionPieces), inside code too. */
@@ -36,16 +40,23 @@ export const NotedMarkdown = ({ content, parts, notes }: { content: string; part
   const { blocks } = useMemo(() => documentText(content), [content]);
   const drawn: ReactNode[] = [];
   for (let index = 0; index < blocks.length; index += 1) {
+    const { block, card } = blocks[index]!;
+    if (card) {
+      // By its own name: it stays the same one, with what is being typed in it, when a new version moves it.
+      drawn.push(<Block key={`card ${card.id}`} block={block} parts={parts} />);
+      continue;
+    }
     const box = notes.boxes.find(({ from, to }) => from <= blocks[index]!.at && to >= blocks[index]!.end);
     const [first, inBox] = [index, [] as ReactNode[]];
     let under: ReactNode[];
-    // What stands under a framed block is never inside the frame: it goes on below.
+    // What stands under a framed block, or a card, is never inside the frame: it goes on below.
     for (;; index += 1) {
       const placed = blocks[index]!;
       const here = notesWithin(notes, placed.at, placed.end);
       inBox.push(<Block key={index} block={placed.block} parts={parts} placed={placed} notes={here} />);
       under = isList(placed.block) ? [] : here.under.map(({ id }) => <Fragment key={id}>{notes.drawUnder(id)}</Fragment>);
-      if (under.length || !box || !blocks[index + 1] || blocks[index + 1]!.end > box.to) break;
+      const next = blocks[index + 1];
+      if (under.length || !box || !next || next.card || next.end > box.to) break;
     }
     drawn.push(
       <Fragment key={first}>
@@ -88,8 +99,11 @@ const Block = memo(
       // page structure; aria-level carries the real depth so heading navigation is not flat.
       case "heading":
         return <h4 dir={parts.dir} className={`markdown-heading markdown-heading-${block.level}`} aria-level={block.level + 3}><MarkdownLines text={block.text} parts={parts} noted={noted(0)} /></h4>;
-      case "code":
+      case "code": {
+        const card = parts.card && decisionCardOf(block);
+        if (card) return <>{parts.card!(card)}</>;
         return <>{parts.code(block.content, block.language, notes && placed && markedText(block.content, placed.at, notes))}</>;
+      }
       case "ol":
         return <ol dir={parts.dir} className="markdown-list" start={block.start} data-indent={block.indent || undefined}>{itemsOf(block.items, parts, noted)}</ol>;
       case "ul":

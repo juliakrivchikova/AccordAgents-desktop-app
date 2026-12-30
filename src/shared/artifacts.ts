@@ -122,6 +122,9 @@ export function artifactApprovalShortLabel(approval: ArtifactApproval): string {
   return `${approval.signedCurrent.length}/${approval.requiredSigners.length} signed`;
 }
 
+/** How many of a paper's questions wait for the User. */
+export const decisionsNeeded = (open: number): string => `${open} ${open === 1 ? "decision" : "decisions"} needed`;
+
 export function artifactSummaryStatusLabel(
   summary: Pick<ArtifactSummary, "lifecycle" | "submittedDraftCount" | "requiredDraftCount" | "headVersion" | "approval">
 ): string {

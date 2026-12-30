@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ArtifactDecision, DecisionCard } from "../../shared/types";
+import type { Draft } from "../data/drafts";
+import type { NewEntry, QueueEntry } from "../queue/entry";
+import { sendMessage } from "../queue/operations";
+import { answersMessage, decisionsIn, unreadAnswers, withDecision } from "./decisions";
+
+const at = (minute: number): string => new Date(Date.UTC(2026, 11, 31, 10, minute)).toISOString();
+const FORMAT: DecisionCard = { id: "format", question: "Which format?", options: [{ label: "Markdown", description: "Reads anywhere" }, { label: "HTML" }], recommended: 0 };
+const STEPS: DecisionCard = { id: "steps", question: "Keep the steps?", options: [{ label: "Yes" }, { label: "No" }] };
+const PAPER = { artifactId: "a", name: "Plan", version: 2 };
+const open = [FORMAT, STEPS].map(({ id, question }): ArtifactDecision => ({ id, question }));
+
+const picked = (draft: Draft | undefined, card: DecisionCard, change: Parameters<typeof withDecision>[2]): Draft =>
+  ({ ...draft, ...withDecision(draft, decisionsIn([card], undefined, draft, [])[0]!, change) });
+const sent = (draft: Draft, status: QueueEntry["status"], minute: number): QueueEntry => {
+  const [entry] = sendMessage({ id: "c", members: [] }, [], answersMessage(decisionsIn([FORMAT, STEPS], open, draft, []), PAPER, "p-1")) as [NewEntry & { kind: "message.created" }];
+  const comments = entry.payload.comments!.map((comment) => ({ ...comment, createdAt: at(minute) }));
+  return { ...entry, payload: { ...entry.payload, comments }, createdAt: at(minute), updatedAt: at(minute), order: minute, status, attempts: 0, hub: true, ops: 3 };
+};
+
+test("all she picked goes as one message to the member, each answer with the question it is to", () => {
+  const draft = picked(picked(undefined, FORMAT, { options: ["Markdown"] }), STEPS, { options: [], isOwn: true, own: " Only the failed ones " });
+  const [entry] = sendMessage({ id: "c", members: [] }, [], answersMessage(decisionsIn([FORMAT, STEPS], open, draft, []), PAPER, "p-1"));
+  const message = entry?.op?.kind === "message.create" ? entry.op.message : undefined;
+  assert.deepEqual(entry?.hubDelivery?.targets, ["p-1"]);
+  assert.deepEqual(message?.metadata?.comments?.map(({ text, place }) => [text, place]), [
+    ["Markdown", { kind: "decision", ...PAPER, decisionId: "format", question: "Which format?", option: FORMAT.options[0] }],
+    ["Only the failed ones", { kind: "decision", ...PAPER, decisionId: "steps", question: "Keep the steps?" }]
+  ]);
+  assert.match(message!.content, /Which format\?[^]*Markdown[^]*Keep the steps\?[^]*Only the failed ones/);
+});
+
+test("a pick is for the question as it was asked: put otherwise, or without that option, the card waits again", () => {
+  const draft = picked(undefined, STEPS, { options: ["Yes"] });
+  const given = (card: DecisionCard) => decisionsIn([card], undefined, draft, [])[0]!.given;
+  assert.deepEqual(given(STEPS), { option: "Yes" });
+  assert.equal(given({ ...STEPS, question: "Drop the steps?" }), undefined);
+  assert.equal(given({ ...STEPS, options: [{ label: "All" }, { label: "None" }] }), undefined);
+});
+
+test("what she sent stands on its card before the document has it, unless her server refused it", () => {
+  const draft = picked(undefined, FORMAT, { options: ["HTML"] });
+  const made = (status: QueueEntry["status"], known = open, readAt = at(5)) =>
+    (({ made: answer, isOnItsWay }) => [answer?.option, isOnItsWay])(decisionsIn([FORMAT], known, undefined, unreadAnswers([sent(draft, status, 10)], "a", readAt))[0]!);
+  assert.deepEqual(made("queued"), ["HTML", true]);
+  assert.deepEqual(made("acked"), ["HTML", undefined]);
+  assert.deepEqual(made("refused"), [undefined, undefined]);
+  // Read since: the document says itself what stands, also that the message was taken back.
+  assert.deepEqual(made("acked", open, at(11)), [undefined, undefined]);
+  const later = [{ ...open[0]!, answer: { option: "Markdown", at: at(12), messageId: "m" } }];
+  assert.deepEqual(made("acked", later), ["Markdown", undefined], "decided on another device after that");
+});
+
+test("a decision is changed by another pick; the same one again leaves nothing to send", () => {
+  const known = [{ ...open[1]!, answer: { words: "Only the failed ones", at: at(1), messageId: "m" } }];
+  const given = (change: Parameters<typeof withDecision>[2]) => {
+    const [decision] = decisionsIn([STEPS], known, undefined, []);
+    assert.deepEqual([decision!.pick.isOwn, decision!.pick.own, decision!.given], [true, "Only the failed ones", undefined]);
+    return decisionsIn([STEPS], known, withDecision(undefined, decision!, change), [])[0]!.given;
+  };
+  assert.deepEqual(given({ options: ["No"], isOwn: false }), { option: "No" });
+  assert.deepEqual(given({ own: "Only the failed ones " }), undefined);
+  assert.deepEqual(given({ own: "" }), undefined);
+  assert.deepEqual(given({ own: "None" }), { words: "None" });
+});

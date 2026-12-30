@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HubFeedResponse, HubOp } from "../shared/hubOps";
-import { answerOf, artifactOp, createChat, hub, id, type Identity } from "./hubOps/test/hubOpsFixtures";
+import type { ArtifactDecision } from "../shared/types";
+import { answerOf, artifactOp, createChat, hub, id, type Identity, userMessage } from "./hubOps/test/hubOpsFixtures";
 
 test("documents: a stale revision is refused with the current version, and a signature stays bound to the version it was made on", async (t) => {
   const h = await hub(t);
@@ -121,4 +122,49 @@ test("documents: a chat deleted on the server takes its documents with it, and n
   const late = await h.write(h.machine, artifactOp("artifact.create", chat, "box", { name: "Late", content: "x" }));
   assert.equal(late.body.results[0].status, "rejected");
   assert.deepEqual((await h.call<{ artifacts: unknown[] }>(h.owner, "GET", `/v3/artifacts?conversationId=${chat}`)).body.artifacts, []);
+});
+
+test("documents: a message of the User answers a paper's questions in its own commit, and taking it back gives the question back", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  const card = "```decision\nid: format\nquestion: Which format?\noption: Markdown\noption: HTML\n```";
+  const paper = answerOf(await h.write(h.machine, artifactOp("artifact.create", chat, "box", { name: "Plan", content: `Saved.\n\n${card}` }))).value!.summary!;
+  assert.equal(paper.openDecisions, 1);
+  // What a phone is told with the chat's page (hubPhone.ts).
+  const waiting = () => h.ops.artifacts.store.openDecisions(chat);
+  assert.deepEqual(await waiting(), [{ artifactId: paper.id, version: 1, open: 1 }]);
+  const decisions = async () => (await h.call<{ artifact: { record: { decisions?: ArtifactDecision[] } } }>(h.machine, "GET", `/v3/artifact?artifactId=${paper.id}`)).body.artifact.record.decisions;
+  const answer = (device: Identity, option: string, question = "Which format?") => {
+    const message = userMessage(id("answer"), option);
+    const place = { kind: "decision" as const, artifactId: paper.id, name: "Plan", version: 1, decisionId: "format", question, option: { label: option } };
+    message.metadata = { ...message.metadata, comments: [{ id: id("comment"), to: "box-id", text: option, createdAt: "2026-12-30T09:14:00.000Z", place }] };
+    return h.write(device, { opId: id("op"), kind: "message.create", conversationId: chat, message } as HubOp).then((written) => ({ written, messageId: message.id }));
+  };
+  const made = (option: string, messageId: string) => [{ id: "format", question: "Which format?", answer: { option, at: "2026-12-30T09:14:00.000Z", messageId } }];
+  const first = await answer(h.phone, "Markdown");
+  assert.equal(first.written.body.results[0].status, "accepted");
+  assert.deepEqual(await decisions(), made("Markdown", first.messageId));
+  assert.deepEqual(await waiting(), []);
+  // Every device is told to read the paper again, right after the message.
+  const fed = await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0&wait=0");
+  assert.deepEqual(fed.body.entries.slice(-2).map(({ effect }) => effect.kind), ["message.create", "artifact.import"]);
+  // The User changes her mind; the member cannot, nor with a version of its own.
+  const second = await answer(h.owner, "HTML");
+  assert.deepEqual(await decisions(), made("HTML", second.messageId));
+  await answer(h.machine, "Markdown");
+  const revised = answerOf(await h.write(h.machine, artifactOp("artifact.revise", chat, "box", { artifactId: paper.id, baseVersion: 1, content: "Saved." })));
+  assert.equal(revised.error?.code, "decision_made");
+  assert.match(revised.error?.message ?? "", /"Which format\?"/);
+  // An answer to a question asked otherwise by now reaches its member and leaves the paper as it is.
+  assert.equal((await answer(h.owner, "Markdown", "Which one?")).written.body.results[0].status, "accepted");
+  assert.deepEqual(await decisions(), made("HTML", second.messageId));
+  const remove = (messageId: string) => h.write(h.owner, { opId: id("op"), kind: "message.remove", conversationId: chat, messageId } as HubOp);
+  await remove(second.messageId);
+  assert.deepEqual(await decisions(), made("Markdown", first.messageId), "her answer before it stands again");
+  await remove(first.messageId);
+  assert.deepEqual(await decisions(), [{ id: "format", question: "Which format?" }]);
+  // The words around an open question, and the question itself, are the member's to change.
+  const reworded = answerOf(await h.write(h.machine, artifactOp("artifact.revise", chat, "box", { artifactId: paper.id, baseVersion: 1, content: `Kept.\n\n${card.replace("HTML", "PDF")}` })));
+  assert.equal(reworded.value!.summary!.openDecisions, 1);
 });

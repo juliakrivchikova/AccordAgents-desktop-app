@@ -16,16 +16,18 @@ interface MessageTextProps {
   text: string;
   /** A document's: a handle in it stays a handle. */
   asWritten?: boolean;
+  /** How a document's questions are drawn. Keep it the same function between renders. */
+  card?: MarkdownParts["card"];
 }
 
 /** Words with their Markdown, as members write them, in the size of the text around them. While another message is written these are not drawn again. */
-export const MessageText = memo(({ chatId, text, asWritten = false }: MessageTextProps): JSX.Element => <Markdown content={text} parts={useParts(chatId, text.includes("@"), asWritten)} />);
+export const MessageText = memo(({ chatId, text, asWritten = false, card }: MessageTextProps): JSX.Element => <Markdown content={text} parts={useParts(chatId, text.includes("@"), asWritten, card)} />);
 MessageText.displayName = "MessageText";
 
 /** No words are a member: each stays as it was written. */
 const AS_WRITTEN = (text: string): Array<{ text: string }> => [{ text }];
 
-const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean): MarkdownParts => {
+const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean, card: MarkdownParts["card"]): MarkdownParts => {
   const { sessions } = usePhone();
   const names = useStore(sessions, (state) => hasHandles && !asWritten && state
     ? { main: state.main.handle.toLowerCase(), members: [...state.members.values()].map(({ handle }) => handle.toLowerCase()) }
@@ -36,8 +38,9 @@ const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean): Mark
     piece: (piece) => asWritten && piece.type === "mention" ? <>@{piece.handle}</> : <Piece piece={piece} chatId={chatId} />,
     mentions: asWritten ? AS_WRITTEN : names && ((words) => sessionsMentionPieces(words, (handle) => names.members.includes(handle), (handle) => handle === names.main)),
     inline: INLINE,
+    card,
     dir: "auto"
-  }), [chatId, names, asWritten]);
+  }), [chatId, names, asWritten, card]);
 };
 
 const Piece = ({ piece, chatId }: { piece: MarkdownPiece; chatId: string }): JSX.Element => {

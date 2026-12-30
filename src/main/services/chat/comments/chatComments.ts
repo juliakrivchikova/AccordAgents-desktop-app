@@ -1,5 +1,5 @@
 import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatMessage, Conversation } from "../../../../shared/types";
-import { commentPlaceName, commentQuote, mergeCommentsDone, openComments, presentRecipient, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
+import { commentPlaceName, commentQuote, isDecisionComment, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatParticipants } from "../members/identity";
 import { runningReplyOf } from "../tools/runningReply";
@@ -52,7 +52,8 @@ export class ChatComments {
     for (const comment of one ? [one] : waitingCommentsOf(conversation.metadata)) {
       const to = presentRecipient(members, comment.to)?.id;
       if (!to) throw new Error("This chat has no member to send comments to.");
-      byMember.set(to, [...byMember.get(to) ?? [], { ...comment, to }]);
+      // A decision is made when it is sent, however long it waited.
+      byMember.set(to, [...byMember.get(to) ?? [], { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString() } : {}) }]);
     }
     const warnings: string[] = [];
     let after = conversation;
@@ -129,7 +130,7 @@ function wasSent({ messages }: Conversation, { id }: ChatComment): boolean {
 }
 
 function commentsOf(conversation: Conversation): Pick<ChatCommentsResult, "waiting" | "sent"> {
-  return { waiting: waitingCommentsOf(conversation.metadata), sent: openComments(conversation.messages, chatParticipants(conversation)) };
+  return { waiting: waitingCommentsOf(conversation.metadata), sent: sentCommentsOf(conversation.messages, chatParticipants(conversation)) };
 }
 
 function openFor(conversation: Conversation, actor: ChatAppMcpActor): ReturnType<typeof openComments> {

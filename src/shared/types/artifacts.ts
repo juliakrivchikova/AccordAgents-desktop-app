@@ -62,6 +62,46 @@ export interface ArtifactLock {
   passage: Passage;
 }
 
+export interface DecisionOption {
+  label: string;
+  /** What choosing it means. */
+  description?: string;
+}
+
+/** A question to the User that stands in a paper's text (decisionCards.ts). */
+export interface DecisionCard {
+  /** Its own among the paper's cards, the same in every version. */
+  id: string;
+  question: string;
+  options: DecisionOption[];
+  /** Which option its author recommends. */
+  recommended?: number;
+}
+
+/** What the User answered. */
+export interface DecisionAnswer {
+  /** The option's label; none, the words are her own. */
+  option?: string;
+  words?: string;
+  at: string;
+  /** Her message that carried it: taken back with that message. */
+  messageId: string;
+}
+
+/** A question of the current version. Without an answer it waits for the User. */
+export interface ArtifactDecision {
+  id: string;
+  question: string;
+  answer?: DecisionAnswer;
+}
+
+/** An artifact of a chat with questions that wait for the User, on its current version. */
+export interface OpenDecisions {
+  artifactId: string;
+  version: number;
+  open: number;
+}
+
 export type ArtifactApprovalState = "none-required" | "unsigned" | "partially-signed" | "approved";
 
 export interface ArtifactApproval {
@@ -111,6 +151,8 @@ export interface ArtifactSummary {
    *  one: that message's card in the chat shows the document's progress. */
   originMessageId?: string;
   approval: ArtifactApproval;
+  /** Questions of the current version that wait for the User. */
+  openDecisions?: number;
   /** On the User's computer only. */
   restored?: RestoredLockedText;
 }
@@ -129,6 +171,8 @@ export interface PublishedArtifactReadResult {
   sources?: ArtifactVersionSource[];
   /** The locked text; only with the current version. */
   locks?: ArtifactLock[];
+  /** Its questions and what the User answered; only with the current version. */
+  decisions?: ArtifactDecision[];
 }
 
 export interface ArtifactDraftSummary {
@@ -183,6 +227,8 @@ export type ArtifactErrorCode =
   | "invalid_request"
   // The version changes text the User locked.
   | "text_locked"
+  // The version changes a question the User has answered.
+  | "decision_made"
   // The system asked for the User's finger or password and did not get it. An
   // empty message: she said no herself.
   | "not_confirmed"

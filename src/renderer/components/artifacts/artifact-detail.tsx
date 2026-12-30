@@ -2,14 +2,15 @@ import { useRef, useState } from "react";
 import { ArrowDownIcon, CheckIcon, EyeIcon, ClockCounterClockwiseIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
-import { artifactMemberLabel } from "../../../shared/artifacts";
+import { artifactMemberLabel, decisionsNeeded } from "../../../shared/artifacts";
 import { useArtifactChanges, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
 import { ArtifactContentSurface } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
+import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { ArtifactText } from "./artifact-text";
+import { PaperText } from "./decision-card";
 import { TextHint } from "./text-actions";
 import { IconButton } from "../primitives";
-import { MarkdownText } from "../content/markdown-text";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { useTabSlide } from "@/components/ui/use-tab-slide";
@@ -43,11 +44,14 @@ export function formatArtifactRelativeTimestamp(value: string): string {
   return "just now";
 }
 
-/** What is new in the text under it, and the way through it. */
-const TextStrip = ({ changes, onNext }: { changes: ArtifactChanges; onNext: () => void }): JSX.Element => (
+/** What the text under it asks of the User and what is new in it, and the way through both. */
+const TextStrip = ({ decisions, changes, onNext }: { decisions: number; changes?: ArtifactChanges; onNext: () => void }): JSX.Element => (
   <div className="artifact-text-strip">
-    <span role="status">{changes.label}</span>
-    <Button type="button" variant="ghost" size="xs" onClick={changes.hide}>Hide changes</Button>
+    <span role="status">
+      {decisions > 0 && <strong>{decisionsNeeded(decisions)}</strong>}
+      {changes?.label}
+    </span>
+    {changes && <Button type="button" variant="ghost" size="xs" onClick={changes.hide}>Hide changes</Button>}
     <Button type="button" variant="ghost" size="xs" onClick={onNext}><ArrowDownIcon size={14} aria-hidden /> Next</Button>
   </div>
 );
@@ -90,12 +94,13 @@ export function ArtifactDetailView(props: {
   // The current version is on screen as it is read.
   const reading = !selectedDraft && !viewingOlder && props.mode !== "revise" && !props.showDiff;
   const changes = useArtifactChanges(detail);
+  const decisions = useArtifactDecisions(detail);
   const body = useRef<HTMLDivElement>(null);
   const stops = useTextStops(body);
 
   return (
     <>
-    {reading && changes && <TextStrip changes={changes} onNext={stops.next} />}
+    {reading && (changes || decisions.open > 0) && <TextStrip decisions={decisions.open} changes={changes} onNext={stops.next} />}
     <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Artifact details">
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
@@ -179,12 +184,14 @@ export function ArtifactDetailView(props: {
               signLabel={`Sign v${detail.version.version}`}
               onSign={needsSignature ? props.onSign : undefined}
             >
-              <ArtifactText
-                detail={detail}
-                changes={changes?.list ?? NO_CHANGES}
-                currentChange={stops.current}
-                locking={viewingOlder ? undefined : props.locking}
-              />
+              <ArtifactDecisionsContext.Provider value={decisions}>
+                <ArtifactText
+                  detail={detail}
+                  changes={changes?.list ?? NO_CHANGES}
+                  currentChange={stops.current}
+                  locking={viewingOlder ? undefined : props.locking}
+                />
+              </ArtifactDecisionsContext.Provider>
             </ArtifactContentSurface>
           )}
         </>
@@ -246,7 +253,7 @@ function ArtifactRevisionSurface(props: {
       {preview && (
         <div className="artifact-content-markdown" data-testid="artifact-revise-preview">
           {content.trim()
-            ? <MarkdownText content={content} />
+            ? <PaperText content={content} />
             : <span className="artifact-revise-preview-empty">Nothing to preview yet.</span>}
         </div>
       )}

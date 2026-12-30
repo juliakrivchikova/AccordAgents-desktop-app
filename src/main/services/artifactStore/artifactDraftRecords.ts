@@ -1,5 +1,5 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
-import type { ArtifactDraftRow } from "./artifactRows";
+import { type ArtifactDraftRow, listText } from "./artifactRows";
 import {
   deletePendingOperationSql, draftFromRow, insertOperationSql, operationAppliedSql, operationIdentitySql, operationPendingSql
 } from "./artifactSql";
@@ -385,6 +385,7 @@ export class ArtifactDraftRecords {
         lifecycle = 'published',
         head_version = 1,
         required_signers_json = ${sqlString(JSON.stringify(requiredSigners))},
+        decisions_json = ${sqlString(listText(artifact.decisions))},
         updated_at = ${sqlString(version.createdAt)}
       where id = ${sqlString(artifact.id)}
         and lifecycle = 'collecting_drafts'

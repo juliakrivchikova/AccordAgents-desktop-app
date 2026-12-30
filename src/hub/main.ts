@@ -260,6 +260,7 @@ export function composeHub(options: {
     machineNames: async () => new Map((await storage.hub().devices())
       .filter((device) => device.role === "machine" && device.machineId)
       .map((device) => [device.machineId as string, device.name])),
+    openDecisions: (conversationId) => ops.artifacts.store.openDecisions(conversationId),
     log
   });
   const phoneApi = phone;

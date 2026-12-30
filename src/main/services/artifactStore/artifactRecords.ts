@@ -1,6 +1,7 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
-import type { ArtifactLock } from "../../../shared/types";
-import { ARTIFACT_SELECT, type ArtifactRow, locksText } from "./artifactRows";
+import { openDecisionCount } from "../../../shared/decisionCards";
+import type { ArtifactLock, OpenDecisions } from "../../../shared/types";
+import { ARTIFACT_SELECT, type ArtifactRow, listText, parseDecisions } from "./artifactRows";
 import {
   deletePendingOperationSql, insertEventSql, insertOperationSql, operationAppliedSql, operationIdentitySql, operationPendingSql,
   recordFromRow
@@ -29,7 +30,7 @@ export class ArtifactRecords {
         contributors_json, required_signers_json, labels_json,
         lifecycle, allowed_draft_authors_json, required_draft_authors_json,
         audience_policy_json, draft_roster_revision,
-        head_version, created_at, updated_at, subject
+        head_version, created_at, updated_at, subject, decisions_json
       ) select
         ${sqlString(record.id)},
         ${sqlString(record.conversationId)},
@@ -47,7 +48,8 @@ export class ArtifactRecords {
         ${Math.floor(record.headVersion)},
         ${sqlString(record.createdAt)},
         ${sqlString(record.updatedAt)},
-        ${sqlString(record.subject)}
+        ${sqlString(record.subject)},
+        ${sqlString(listText(record.decisions))}
       where not exists (
         select 1 from artifact_conversation_tombstones
         where conversation_id = ${sqlString(record.conversationId)}
@@ -160,6 +162,17 @@ export class ArtifactRecords {
     return rows.map((row) => recordFromRow(row));
   }
 
+  /** The documents of a chat with questions the User has not answered, and how many. */
+  async openDecisions(conversationId: string): Promise<OpenDecisions[]> {
+    await this.store.artifactDatabase.init();
+    const rows = await this.store.artifactDatabase.queryJson<Pick<ArtifactRow, "id" | "headVersion" | "decisionsJson">>(
+      `select id, head_version as headVersion, decisions_json as decisionsJson from artifacts
+        where conversation_id = ${sqlString(conversationId)} and lifecycle = 'published' and archived_at is null and decisions_json is not null;`
+    );
+    return rows.map(({ id, headVersion, decisionsJson }) => ({ artifactId: id, version: Number(headVersion), open: openDecisionCount(parseDecisions(decisionsJson)) }))
+      .filter(({ open }) => open > 0);
+  }
+
   async updateName(
     id: string,
     name: string,
@@ -217,7 +230,7 @@ export class ArtifactRecords {
     await this.store.artifactDatabase.init();
     await this.store.artifactDatabase.runSql(`
       begin immediate;
-      update artifacts set locks_json = ${sqlString(locksText(locks))} where id = ${sqlString(id)};
+      update artifacts set locks_json = ${sqlString(listText(locks))} where id = ${sqlString(id)};
       ${alsoCommitSql ?? ""}
       commit;
     `);
