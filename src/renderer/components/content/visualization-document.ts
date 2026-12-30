@@ -63,6 +63,16 @@ const host = (saved: string | null) => `
       parent.postMessage({type:"visualization-state", value:JSON.stringify(state)}, "*");
     }
   };
+  // The chat around the frame cannot see input inside it, and would take the
+  // reader's scrolling and a tab opened here for changes of its own. Say only
+  // that it happened. The keys are the chat's (isScrollKey).
+  const say = type => parent.postMessage({type}, "*");
+  const quietly = {capture:true, passive:true};
+  for (const type of ["wheel", "touchmove"]) addEventListener(type, () => say("visualization-scroll"), quietly);
+  for (const type of ["pointerdown", "keydown"]) addEventListener(type, event => {
+    say("visualization-press");
+    if (/^(Arrow(Down|Up)|End|Home|Page(Down|Up)| )$/.test(event.key)) say("visualization-scroll");
+  }, quietly);
   // Responsive diagrams redraw after their container changes width. Send
   // the settled height so intermediate sizes don't scroll the chat.
   let resize;

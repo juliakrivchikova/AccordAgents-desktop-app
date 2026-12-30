@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ArrowsInIcon, ArrowsOutIcon } from "@phosphor-icons/react";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { IconButton } from "../primitives";
+import { ROW_RESIZED } from "../chat/chat-timeline-row-resize";
 import { visualizationDocument, visualizationTheme } from "./visualization-document";
 
 interface VisualizationProps {
@@ -10,8 +12,17 @@ interface VisualizationProps {
 }
 
 // The timeline unmounts rows as they scroll away. Keep small selections
-// for this window, without putting widget data into the chat or its prompt.
-const selections = new Map<string, string>();
+// for this window, without putting widget data into the chat or its prompt,
+// and heights: a frame off screen does not draw, so it learns its own only
+// once the reader is looking at the rows around it.
+const remembered = new Map<string, { selection?: string; height?: number }>();
+
+const remember = (stateKey: string, seen: { selection?: string; height?: number }) => {
+  const known = remembered.get(stateKey);
+  remembered.delete(stateKey);
+  if (remembered.size >= 64) remembered.delete(remembered.keys().next().value!);
+  remembered.set(stateKey, { ...known, ...seen });
+};
 
 const useVisualization = (path: string) => {
   const [html, setHtml] = useState<string | null>();
@@ -28,9 +39,12 @@ const useVisualization = (path: string) => {
 export const InlineVisualization = ({ path, messageId }: VisualizationProps): JSX.Element => {
   const html = useVisualization(path);
   const name = path.split(/[\\/]/).pop();
-  if (html === undefined) return <div className="relative"><LoadingBar label="Loading visualization" /></div>;
+  const stateKey = JSON.stringify([messageId, path]);
+  if (html === undefined) {
+    return <div className="relative" style={{ height: remembered.get(stateKey)?.height }}><LoadingBar label="Loading visualization" /></div>;
+  }
   if (!html) return <p className="text-ui-13 text-ui-text-3">Visualization unavailable on this computer ({name})</p>;
-  return <VisualizationFrame html={html} stateKey={JSON.stringify([messageId, path])} />;
+  return <VisualizationFrame html={html} stateKey={stateKey} />;
 };
 
 interface FrameProps {
@@ -39,10 +53,11 @@ interface FrameProps {
 }
 
 const VisualizationFrame = ({ html, stateKey }: FrameProps): JSX.Element => {
-  const [source] = useState(() => visualizationDocument(html, selections.get(stateKey) ?? null));
+  const [source] = useState(() => visualizationDocument(html, remembered.get(stateKey)?.selection ?? null));
   const frame = useRef<HTMLIFrameElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(240);
+  const pressedAt = useRef(-Infinity);
+  const [height, setHeight] = useState(() => remembered.get(stateKey)?.height ?? 240);
   const [inlineHeight, setInlineHeight] = useState<number>();
   const expanded = inlineHeight !== undefined;
   const sendTheme = () => frame.current?.contentWindow?.postMessage(visualizationTheme(), "*");
@@ -55,11 +70,17 @@ const VisualizationFrame = ({ html, stateKey }: FrameProps): JSX.Element => {
         // A resize posted from the expanded frame can arrive after collapse.
         // Applying that stale height makes the timeline jump to the bottom.
         if (!data.width || data.width !== frame.current.clientWidth) return;
-        setHeight(Math.min(1200, Math.max(64, Math.ceil(data.height))));
+        const next = Math.min(1200, Math.max(64, Math.ceil(data.height)));
+        if (!panel.current!.popover) remember(stateKey, { height: next });
+        flushSync(() => setHeight(next));
+        panel.current!.dispatchEvent(new CustomEvent(ROW_RESIZED, { bubbles: true, detail: pressedAt.current }));
       } else if (data?.type === "visualization-state" && typeof data.value === "string" && data.value.length <= 32768) {
-        selections.delete(stateKey);
-        if (selections.size >= 64) selections.delete(selections.keys().next().value!);
-        selections.set(stateKey, data.value);
+        remember(stateKey, { selection: data.value });
+      } else if (data?.type === "visualization-scroll") {
+        // A page can say this at will. All it gets is a chat that stops following its end.
+        panel.current!.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      } else if (data?.type === "visualization-press") {
+        pressedAt.current = performance.now();
       }
     };
     const observer = new MutationObserver(sendTheme);
