@@ -242,7 +242,7 @@ export class MachineBrowser implements ChatBrowser {
     const found = this.chats.entries().find(([, { tabs }]) => tabs.some(({ id }) => id === tabId));
     if (!found) return;
     const [conversationId, { tabs }] = found;
-    tabs.find(({ id }) => id === tabId)!.membersTurn();
+    tabs.find(({ id }) => id === tabId)!.openedByMember();
     this.tellSoon(conversationId);
   }
 
@@ -267,7 +267,7 @@ export class MachineBrowser implements ChatBrowser {
 
   control(tab: ChromeTab): PageControl {
     let control = this.controls.get(tab);
-    if (!control) this.controls.set(tab, control = new PageControl(tab, () => tab.membersTurn()));
+    if (!control) this.controls.set(tab, control = new PageControl(tab, () => tab.turnOf("member")));
     return control;
   }
 
@@ -396,6 +396,7 @@ export class MachineBrowser implements ChatBrowser {
       colorScheme: () => this.settings?.colorScheme,
       onChanged: () => this.changed(conversationId, tab),
       onNavigated: () => this.remember(conversationId),
+      memberDrives: () => this.control(tab).isDriven(),
       onTold: (told) => this.view.told(tab, told)
     });
     // It answers the page's dialogs while nobody looks.

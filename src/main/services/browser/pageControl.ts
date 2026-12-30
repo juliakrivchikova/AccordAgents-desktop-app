@@ -101,6 +101,11 @@ export class PageControl {
     return this.actions.size > 0;
   }
 
+  /** Whether what the page does next is the doing of a member who acts on it now. */
+  isDriven(): boolean {
+    return this.driver !== undefined;
+  }
+
   /** Whether a key a member pressed is on its way to the page. */
   typing(): boolean {
     return this.keys > 0;

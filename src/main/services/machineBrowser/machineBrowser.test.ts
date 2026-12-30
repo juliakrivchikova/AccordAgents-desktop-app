@@ -66,10 +66,21 @@ class FakeChrome {
     return targetId;
   }
 
-  goes(targetId: string, url: string): void {
+  /** `type`: what Chrome says of it as it starts. */
+  goes(targetId: string, url: string, type = "differentDocument"): void {
+    this.starts(targetId, url, type);
     this.pages.set(targetId, url);
     this.event("Page.frameNavigated", { frame: { id: targetId, url } }, `at-${targetId}`);
     this.event("Page.loadEventFired", {}, `at-${targetId}`);
+  }
+
+  starts(targetId: string, url: string, navigationType: string): void {
+    this.event("Page.frameStartedNavigating", { frameId: targetId, url, loaderId: `load-${++this.count}`, navigationType }, `at-${targetId}`);
+  }
+
+  /** The page changes its own address. */
+  rewrites(targetId: string, url: string): void {
+    this.event("Page.navigatedWithinDocument", { frameId: targetId, url }, `at-${targetId}`);
   }
 
   close(targetId: string): void {
@@ -320,57 +331,80 @@ test("a page a member opened while the computer was away is told of as they meet
 });
 
 test("whose a page is goes by who led the tab to it: a member, or the User", async (t) => {
-  const { browser, chrome, chromes, news, open, see, tell, watch } = await machine(t);
+  const { browser, chrome, news, open, see, tell, watch } = await machine(t);
   await open("a", "https://hers.example/");
   const tab = browser.tabs(CHAT)[0]!;
+  const control = browser.control(tab);
   const [target] = chrome().pages.keys();
   const membersPage = (): unknown => {
     browser.greet();
     const told = news.at(-1)!;
     return told.type === "chats" && told.chats[0]!.tabs[0]!.membersPage;
   };
-  const goes = async (url: string): Promise<void> => {
-    chrome().goes(target!, url);
+  const at = async (url: string, how: () => unknown = () => chrome().goes(target!, url)): Promise<unknown> => {
+    await how();
     await until(() => tab.pageUrl() === url);
+    return membersPage();
   };
-  const click = { type: "input", input: { type: "mouse", action: "down", x: 1, y: 1, button: 0, buttons: 1, clicks: 1, modifiers: 0 } } as const;
+  const clicks = (): number => chrome().said.filter(({ params }) => params?.type === "mousePressed").length;
+  const click = async (): Promise<void> => {
+    const before = clicks();
+    await see({ type: "input", input: { type: "mouse", action: "down", x: 1, y: 1, button: 0, buttons: 1, clicks: 1, modifiers: 0 } });
+    await until(() => clicks() > before);
+  };
+  const act = (then: () => unknown): Promise<unknown> => control.acting(async () => { await control.runCode("1"); await then(); }, { refusal: () => undefined, hears: () => true });
+  await until(() => tab.pageUrl());
   assert.equal(membersPage(), false);
 
-  // A member's address that has no page to show leaves hers there.
+  // What a member did on her page ends with its action: she loads it again, or it goes on by itself.
+  await act(() => undefined);
+  assert.equal(await at("https://hers.example/", () => chrome().goes(target!, "https://hers.example/", "reload")), false);
+  assert.equal(await at("https://hers.example/later"), false);
+  assert.equal(await act(() => at("https://hers.example/#read", () => chrome().rewrites(target!, "https://hers.example/#read"))).then(membersPage), false);
+  // Her page stays while a member's address is on its way, and when that has no page to show.
   browser.showPanel(CHAT, "a");
-  assert.equal(membersPage(), false);
   const answer = chrome().hold("file.zip");
   const opened = tab.open("https://files.example/file.zip");
   assert.equal(membersPage(), true);
+  await until(() => chrome().holds.size);
+  chrome().starts(target!, "https://files.example/file.zip", "differentDocument");
+  assert.equal(await at("https://hers.example/inbox", () => chrome().rewrites(target!, "https://hers.example/inbox")), false);
   chrome().answers = { isDownload: true };
   answer();
-  assert.equal(await opened, "none");
+  await opened;
   chrome().answers = undefined;
   assert.equal(membersPage(), false);
-  await goes("https://hers.example/later");
-  assert.equal(membersPage(), false);
 
-  await tab.open("https://a.example/");
-  await goes("https://a.example/start");
-  assert.equal(membersPage(), true);
+  // She clicks while a member's page is on its way: it is a member's still, and so is where it goes by itself.
   await watch("a");
-  await see(click);
-  await goes("https://a.example/account");
-  assert.equal(membersPage(), false);
-  // Back at the member's, and on by the page itself.
-  await tell({ type: "back" });
-  await goes("https://a.example/start");
+  const slow = chrome().hold("slow.example");
+  const coming = tab.open("https://slow.example/");
+  await click();
+  assert.equal(await at("https://slow.example/", async () => { slow(); await coming; }), true);
+  assert.equal(await at("https://slow.example/start"), true);
+  assert.equal(await at("https://slow.example/start#top", () => chrome().rewrites(target!, "https://slow.example/start#top")), true);
+  await click();
+  assert.equal(await at("https://slow.example/start", () => chrome().goes(target!, "https://slow.example/start", "reload")), true);
+  await click();
+  assert.equal(await at("https://slow.example/account"), false);
+  assert.equal(await at("https://slow.example/start", () => chrome().goes(target!, "https://slow.example/start", "historyDifferentDocument")), true);
+
+  // The same address again, of her own.
+  assert.equal(await at("https://slow.example/", () => tell({ type: "open", address: "https://slow.example/" })), false);
+  assert.equal(await at("https://slow.example/account"), false);
+  // A member's click leads on from there, to a page that is never quite loaded too.
+  chrome().event("Page.frameStartedLoading", { frameId: target }, `at-${target}`);
+  await act(() => at("https://slow.example/help"));
   assert.equal(membersPage(), true);
-  await goes("https://a.example/next");
-  assert.equal(membersPage(), true);
-  await tell({ type: "open", address: "https://bank.example/" });
-  await until(() => tab.pageUrl() === "https://bank.example/");
-  assert.equal(membersPage(), false);
-  // A member clicks there.
-  await browser.control(tab).acting(async () => browser.control(tab).runCode("1"), { refusal: () => undefined, hears: () => true });
-  await goes("https://bank.example/help");
-  assert.equal(membersPage(), true);
-  assert.equal(chromes.length, 1);
+  // A page that does not come is of whoever asked for it.
+  assert.equal(await at("https://hers.example/", () => tell({ type: "open", address: "https://hers.example/" })), false);
+  const never = chrome().hold("dead.example");
+  void tab.open("https://dead.example/").catch(() => undefined);
+  await until(() => chrome().holds.has("dead.example"));
+  chrome().end();
+  await until(() => !tab.started());
+  assert.deepEqual([tab.state().url, membersPage()], ["https://dead.example/", true]);
+  never();
 });
 
 test("a deleted chat's pages close, and its tabs are forgotten", async (t) => {
