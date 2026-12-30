@@ -178,6 +178,7 @@ export const APP_SENTENCES: readonly Template[] = [
   "Not word for word: {listKinds}.",
   "the {ownKind} as {cli}'s record keeps it",
   "{ownKind} as {cli}'s record keeps them",
+  "Message from “{title}”",
   // Which CLI a chat runs on.
   "{who} uses {cli} in this chat: {saved}, your saved choice, {ownReason}.",
   "{cli} runs this chat: {saved}, your saved choice, {ownReason}.",

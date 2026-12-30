@@ -240,7 +240,7 @@ export const Sidebar = memo(function Sidebar({
             <HistoryLoadingState />
           ) : projectGroups.length === 0 ? (
             <EmptyState size="sm">
-              <EmptyState.Body>No conversations yet</EmptyState.Body>
+              <EmptyState.Body>{t("No conversations yet")}</EmptyState.Body>
             </EmptyState>
           ) : (
             projectGroups.map((group) => {

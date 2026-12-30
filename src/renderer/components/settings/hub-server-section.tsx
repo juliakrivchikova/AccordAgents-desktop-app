@@ -214,7 +214,7 @@ export function HubServerSection(): JSX.Element {
             placeholder={t("Any address")} onChange={(event) => { const value = event.target.value; edit(() => setAddresses(value)); }} />
         </label>
         <div className="gen-row-desc">{t("The server lets in only these IPv4 addresses or ranges, separated by commas, such as 203.0.113.7 or 203.0.113.0/24. Empty: any address.")}</div>
-        <AwsCommandBox command={command} error={commandError} label="Copy server setup command" testId="hub-server-command" />
+        <AwsCommandBox command={command} error={commandError} label={t("Copy server setup command")} testId="hub-server-command" />
         <AwsPasteField value={blob} disabled={installing} onChange={setBlob} ariaLabel={t("Server setup result")} placeholder={`${HUB_SETUP_BLOB_PREFIX}…`} testId="hub-server-paste" />
         {destination ? <div className="gen-row-desc" data-testid="hub-server-destination">{t("Installs on {destination}.", { destination })}</div> : null}
         {installing || state?.status === "failed" ? (

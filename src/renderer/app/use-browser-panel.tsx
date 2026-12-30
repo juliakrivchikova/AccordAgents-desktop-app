@@ -29,16 +29,16 @@ const LinkQuestion = ({ url, onAnswer, onClose }: { url: string; onAnswer: (targ
   <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="sm:max-w-md" data-testid="browser-link-question">
       <DialogHeader>
-        <DialogTitle>Where should links open?</DialogTitle>
+        <DialogTitle>{t("Where should links open?")}</DialogTitle>
         <DialogDescription>
           {url}
           <br />
-          Your answer is kept for every link in a chat. {isMacPlatform() ? "⌘" : "Ctrl"}-click always opens the default browser.
+          {t("Your answer is kept for every link in a chat. {key}-click always opens the default browser.", { key: isMacPlatform() ? "⌘" : "Ctrl" })}
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>
-        <Button variant="outline" onClick={() => onAnswer("browser")}>Default browser</Button>
-        <Button onClick={() => onAnswer("pane")}>Built-in browser</Button>
+        <Button variant="outline" onClick={() => onAnswer("browser")}>{t("Default browser")}</Button>
+        <Button onClick={() => onAnswer("pane")}>{t("Built-in browser")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>
@@ -149,8 +149,8 @@ export function useBrowserPanel(args: {
   useEffect(() => window.consensus.onBrowserEvent((event) => {
     if (event.type === "picked") addPickedElementToChat(event.element);
     if (event.type === "saved") {
-      if (event.failed) toast.error(`${event.name} was not saved on ${event.machine}: the download failed`);
-      else toast(`${event.name} was saved in Downloads on ${event.machine}`);
+      if (event.failed) toast.error(t("{file} was not saved on {machine}: the download failed", { file: event.name, machine: event.machine }));
+      else toast(t("{file} was saved in Downloads on {machine}", { file: event.name, machine: event.machine }));
     }
     if (event.type === "shortcut" && event.shortcut === "toggle-panel" && event.conversationId === latest.current.conversationId) latest.current.toggle();
   }), []);
@@ -187,7 +187,7 @@ export function useBrowserPanel(args: {
           data-testid="browser-toggle"
           pressed={open}
           onClick={toggle}
-          tooltip={`Browser (${isMacPlatform() ? "⇧⌘B" : "Ctrl+Shift+B"})`}
+          tooltip={`${t("Browser")} (${isMacPlatform() ? "⇧⌘B" : "Ctrl+Shift+B"})`}
         />
         {unseen && <span className="chat-side-panel-dot" data-testid="browser-dot" aria-hidden />}
       </span>

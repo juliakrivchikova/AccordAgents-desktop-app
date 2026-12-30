@@ -759,5 +759,8 @@ export const zhCNChatApprovalsAndCards = {
   "Answer the questions": "回答问题",
   "Removed from the chat. Its session stays here to read.": "已从当前对话中移除，其会话记录仍保留在此供查阅。",
   "Shell allow": "Shell 允许",
-  "Shell ask": "Shell 询问"
+  "Shell ask": "Shell 询问",
+  "Message from the main session": "来自主会话的消息",
+  "Message from another session": "来自其他会话的消息",
+  "Message from “{title}”": "来自“{title}”的消息"
 };

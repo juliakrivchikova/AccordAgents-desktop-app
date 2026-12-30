@@ -623,5 +623,6 @@ export const zhTWChatAndComposer = {
   "{window}: {used}": "{window}：{used}",
   "not used yet": "尚未使用",
   "the computer": "電腦",
-  "busy": "忙碌中"
+  "busy": "忙碌中",
+  "Forked to a new chat: {title}": "已分支到新對話：{title}"
 };

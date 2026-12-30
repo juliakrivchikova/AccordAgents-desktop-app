@@ -212,5 +212,10 @@ export const zhTWShellAndCommon = {
   "New chat in {name}": "在 {name} 中新增對話",
   "now": "剛剛",
   "The server could not be updated: {reason} AccordAgents will try again later.": "伺服器更新失敗：{reason} AccordAgents 將於稍後重試。",
-  "The server could not be updated. AccordAgents will try again later.": "伺服器更新失敗。AccordAgents 將於稍後重試。"
+  "The server could not be updated. AccordAgents will try again later.": "伺服器更新失敗。AccordAgents 將於稍後重試。",
+  "Resize sidebar": "調整側邊欄寬度",
+  "setup to be finished": "設定待完成",
+  "start to be confirmed": "待確認啟動",
+  "needs attention": "需要處理",
+  "still on the old server": "仍連線於舊伺服器"
 };

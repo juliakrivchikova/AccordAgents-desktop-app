@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
+import { t } from "../../../lib/i18n";
 import { unsavedField } from "../../../lib/unsaved-text";
 
 /** Whether leaving the task would lose text of the User's; then its field is
@@ -13,6 +14,6 @@ export function backToUnsavedText(root: HTMLElement | null): boolean {
   // The kit's tabs open the one that gets the focus.
   if (hiddenIn) flushSync(() => document.getElementById(hiddenIn)?.focus());
   field.focus();
-  toast("This task has text you have not saved. Save it, or close the task with its Close button.");
+  toast(t("This task has text you have not saved. Save it, or close the task with its Close button."));
   return true;
 }

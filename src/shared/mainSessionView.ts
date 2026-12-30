@@ -471,8 +471,9 @@ export function sessionsMemberDetail(parts: {
 
 /** Over what another member asked of the one whose session it is: who asks
  *  (the User, 2026-12-26). None: the main session. */
-export function sessionsRequestTitle(requester?: { title?: string }): string {
-  return `Message from ${!requester ? "the main session" : requester.title ? `“${requester.title}”` : "another session"}`;
+export function sessionsRequestTitle(requester?: { title?: string }, say: (text: AppText) => string = (text) => text): string {
+  if (!requester) return say("Message from the main session");
+  return requester.title ? say(appSentence(`Message from “${requester.title}”`)) : say("Message from another session");
 }
 
 /** The summary heading the delegations inside a reply's "Worked for …". */

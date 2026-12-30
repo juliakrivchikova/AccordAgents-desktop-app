@@ -759,5 +759,8 @@ export const zhTWChatApprovalsAndCards = {
   "Answer the questions": "回答問題",
   "Removed from the chat. Its session stays here to read.": "已從目前對話中移除，其工作階段紀錄仍保留在此供查閱。",
   "Shell allow": "Shell 允許",
-  "Shell ask": "Shell 詢問"
+  "Shell ask": "Shell 詢問",
+  "Message from the main session": "來自主工作階段的訊息",
+  "Message from another session": "來自其他工作階段的訊息",
+  "Message from “{title}”": "來自「{title}」的訊息"
 };

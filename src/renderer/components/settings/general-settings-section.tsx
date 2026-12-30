@@ -188,7 +188,7 @@ export function GeneralSettingsSection(props: {
               {t("Where files open when you click them in chat or the side panel. With the side panel, files inside and outside the workspace open there and can be edited the same way; other apps ask first for links outside the workspace.")}
             </div>
           </div>
-          <FileOpenDropdown action={props.repoFileOpenAction ?? null} ariaLabel="Default file open destination" onChange={props.setRepoFileOpenPreference} />
+          <FileOpenDropdown action={props.repoFileOpenAction ?? null} ariaLabel={t("Default file open destination")} onChange={props.setRepoFileOpenPreference} />
         </div>
         <SpeechToTextRow />
         <SemanticSearchRow />

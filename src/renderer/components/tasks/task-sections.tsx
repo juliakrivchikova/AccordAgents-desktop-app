@@ -159,7 +159,7 @@ export const TaskHistoryList = (props: { history: readonly TaskHistoryEntry[] })
     <ol className="task-history">
       {[...props.history].reverse().map((entry, index) => (
         <li key={`${index}:${entry.at}`}>
-          <span className="task-history-text"><b>{entry.by === "User" ? t("User") : entry.by}</b> {tMessage(entry.text)}</span>
+          <span className="task-history-text"><b>{entry.by === "User" ? t("User") : entry.by}</b> {entry.text}</span>
           <time dateTime={entry.at} className="task-history-at">{historyTime(entry.at, now)}</time>
         </li>
       ))}

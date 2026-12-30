@@ -623,5 +623,6 @@ export const zhCNChatAndComposer = {
   "{window}: {used}": "{window}：{used}",
   "not used yet": "尚未使用",
   "the computer": "电脑",
-  "busy": "忙碌中"
+  "busy": "忙碌中",
+  "Forked to a new chat: {title}": "已分叉到新对话：{title}"
 };

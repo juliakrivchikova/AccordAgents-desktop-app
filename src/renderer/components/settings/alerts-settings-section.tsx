@@ -129,7 +129,7 @@ export function AlertsSettingsSection(): JSX.Element {
 
   // A channel's own error already says what went wrong: not said twice.
   const ownError = (row: "telegram" | "phone" | "wait") => (row === "telegram" ? settings?.telegram?.error : row === "phone" ? settings?.phone?.error : undefined);
-  const errorFor = (row: "telegram" | "phone" | "wait") => rowError?.row === row && !ownError(row) ? { text: rowError.text, tone: "error" as const } : undefined;
+  const errorFor = (row: "telegram" | "phone" | "wait") => rowError?.row === row && !ownError(row) ? { text: tMessage(rowError.text), tone: "error" as const } : undefined;
   const band = settings ? alertsBand(settings) : undefined;
   const bandAction = band?.action === "reconnect-telegram" ? <Button type="button" size="sm" onClick={() => setDialog("telegram")}>{t("Reconnect Telegram")}</Button>
     : band?.action === "reconnect-phone" ? <Button type="button" size="sm" onClick={() => setDialog("phone")}>{t("Reconnect phone call")}</Button>

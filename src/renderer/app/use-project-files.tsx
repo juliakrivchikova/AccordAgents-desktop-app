@@ -128,7 +128,7 @@ export function useProjectFiles(args: {
       pressed={open}
       disabled={!repoPath}
       onClick={toggleTree}
-      tooltip={repoPath ? `Project files (${shortcut})` : "This chat has no project folder"}
+      tooltip={repoPath ? `${t("Project files")} (${shortcut})` : t("This chat has no project folder")}
     />
   ) : null;
 

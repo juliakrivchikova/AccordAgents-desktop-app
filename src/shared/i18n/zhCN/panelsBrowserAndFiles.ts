@@ -208,5 +208,14 @@ export const zhCNPanelsBrowserAndFiles = {
   "Could not read this folder.": "无法读取此文件夹。",
   "That folder path is not valid.": "文件夹路径无效。",
   "This computer is offline.": "当前电脑处于离线状态。",
-  "The machine is offline.": "该机器处于离线状态。"
+  "The machine is offline.": "该机器处于离线状态。",
+  "Where should links open?": "链接在哪里打开？",
+  "Your answer is kept for every link in a chat. {key}-click always opens the default browser.": "你的选择将用于对话中的所有链接。{key} + 点击始终在系统默认浏览器中打开。",
+  "{file} was saved in Downloads on {machine}": "{file} 已保存到 {machine} 的“下载”文件夹",
+  "{file} was not saved on {machine}: the download failed": "{file} 未能保存到 {machine}：下载失败",
+  "This chat has no project folder": "此对话未关联项目文件夹",
+  "Your edits to {file} are not saved: the file changed on disk.": "你对 {file} 的修改尚未保存：该文件在磁盘上已被更改。",
+  "Unsaved edits in {file} from your last session.": "{file} 中有上次未保存的修改。",
+  "The default app": "默认应用",
+  "Opened {path}. {app} cannot jump to line {line}.": "已打开 {path}。{app} 无法跳转到第 {line} 行。"
 };

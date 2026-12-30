@@ -1,5 +1,6 @@
 import { HardDrivesIcon, type IconWeight } from "@phosphor-icons/react";
 import { IconButton } from "../primitives";
+import { t } from "../../lib/i18n";
 import { useMachinesAttention } from "../../app/use-machines-attention";
 
 /** The machines' icon with the attention dot Settings → Machines shows. */
@@ -21,7 +22,7 @@ export const MachinesMark = (props: { onOpen: () => void }) => {
   return (
     <IconButton
       data-testid="sidebar-machines-mark"
-      label={`Machines: ${items.map((item) => item.text).join("; ")}`}
+      label={`${t("Machines")}: ${items.map((item) => item.text).join("; ")}`}
       tooltip={<span className="flex flex-col items-start gap-0.5" data-testid="sidebar-machines-mark-tooltip">
         {items.map((item) => <span key={item.key}>{item.text}</span>)}
       </span>}

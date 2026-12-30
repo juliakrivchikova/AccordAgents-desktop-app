@@ -634,5 +634,6 @@ export const zhTWPanelsAndTasks = {
   "Cannot move to {column}: {reason}": "無法移至「{column}」：{reason}",
   "This chat": "目前對話",
   "Consensus engine": "共識引擎",
-  "Final summary": "最終摘要"
+  "Final summary": "最終摘要",
+  "This task has text you have not saved. Save it, or close the task with its Close button.": "此工作中有尚未儲存的文字。請先儲存，或使用工作的「關閉」按鈕將其關閉。"
 };

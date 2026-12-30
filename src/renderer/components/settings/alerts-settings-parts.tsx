@@ -164,6 +164,7 @@ export function AlertsChannelRow(props: {
   icon: ReactNode;
   name: AppText;
   status: AlertsChannelStatus;
+  /** As they show: translated already, names and errors of others as they came. */
   lines: Array<{ text: string; tone?: "error" | "warn" } | undefined>;
   action?: ReactNode;
   menu?: AlertsMenuItem[];
@@ -180,8 +181,8 @@ export function AlertsChannelRow(props: {
       <span className="alerts-tile" aria-hidden>{props.icon}</span>
       <div className="gen-row-text">
         <div className="alerts-name">{channelName} <AlertsStatusPill status={props.status} /></div>
-        {props.lines.filter((line): line is { text: AppText; tone?: "error" | "warn" } => Boolean(line?.text)).map((line, index) => (
-          <div key={line.text} className={`gen-row-desc${index === 0 && !line.tone ? " alerts-line-main" : ""}${line.tone ? ` alerts-line-${line.tone}` : ""}`} role={line.tone === "error" ? "alert" : undefined}>{t(line.text)}</div>
+        {props.lines.filter((line): line is { text: string; tone?: "error" | "warn" } => Boolean(line?.text)).map((line, index) => (
+          <div key={line.text} className={`gen-row-desc${index === 0 && !line.tone ? " alerts-line-main" : ""}${line.tone ? ` alerts-line-${line.tone}` : ""}`} role={line.tone === "error" ? "alert" : undefined}>{line.text}</div>
         ))}
       </div>
       <div className="alerts-actions">

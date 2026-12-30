@@ -208,5 +208,14 @@ export const zhTWPanelsBrowserAndFiles = {
   "Could not read this folder.": "無法讀取此資料夾。",
   "That folder path is not valid.": "資料夾路徑無效。",
   "This computer is offline.": "目前電腦處於離線狀態。",
-  "The machine is offline.": "該機器處於離線狀態。"
+  "The machine is offline.": "該機器處於離線狀態。",
+  "Where should links open?": "連結要在哪裡開啟？",
+  "Your answer is kept for every link in a chat. {key}-click always opens the default browser.": "你的選擇會套用到對話中的所有連結。{key} + 點擊一律在系統預設瀏覽器中開啟。",
+  "{file} was saved in Downloads on {machine}": "{file} 已儲存到 {machine} 的「下載」資料夾",
+  "{file} was not saved on {machine}: the download failed": "{file} 未能儲存到 {machine}：下載失敗",
+  "This chat has no project folder": "此對話未關聯專案資料夾",
+  "Your edits to {file} are not saved: the file changed on disk.": "你對 {file} 的修改尚未儲存：該檔案在磁碟上已變更。",
+  "Unsaved edits in {file} from your last session.": "{file} 中有上次未儲存的修改。",
+  "The default app": "預設應用程式",
+  "Opened {path}. {app} cannot jump to line {line}.": "已開啟 {path}。{app} 無法跳至第 {line} 行。"
 };

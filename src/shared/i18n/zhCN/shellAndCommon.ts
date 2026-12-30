@@ -212,5 +212,10 @@ export const zhCNShellAndCommon = {
   "New chat in {name}": "在 {name} 中新建对话",
   "now": "刚刚",
   "The server could not be updated: {reason} AccordAgents will try again later.": "服务器更新失败：{reason} AccordAgents 将在稍后重试。",
-  "The server could not be updated. AccordAgents will try again later.": "服务器更新失败。AccordAgents 将在稍后重试。"
+  "The server could not be updated. AccordAgents will try again later.": "服务器更新失败。AccordAgents 将在稍后重试。",
+  "Resize sidebar": "调整侧边栏宽度",
+  "setup to be finished": "配置待完成",
+  "start to be confirmed": "待确认启动",
+  "needs attention": "需要处理",
+  "still on the old server": "仍连接在旧服务器"
 };
