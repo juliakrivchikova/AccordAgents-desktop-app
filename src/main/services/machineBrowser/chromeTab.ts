@@ -51,16 +51,18 @@ export interface ChromeTabOptions {
   onChanged(): void;
   /** The tab's address changed: its chat's tabs are written down. */
   onNavigated(): void;
-  /** Whether a member's action goes on that gave the page input. */
-  memberDrives(): boolean;
   /** What its page would have shown in a window of its own. */
   onTold(told: GuardTold): void;
 }
 
-interface Opening {
+/** An address, and whether a member led the tab there. */
+interface Led {
   url: string;
-  title: string;
   byMember: boolean;
+}
+
+interface Opening extends Led {
+  title: string;
   replaced?: boolean;
 }
 
@@ -110,11 +112,11 @@ export class ChromeTab implements PageTab {
   private readonly membersUrls = new Set<string>();
   /** The load that began last, until its page is there: whether a member's. */
   private next?: { loader: string; byMember: boolean };
-  /** Who asked for the address whose load did not begin yet: a member, or the User. */
-  private asked?: boolean;
-  /** The User acted on the page since it came, and no member after her. */
-  private usersAct = false;
-  /** It is on its way back or forward. */
+  /** The address asked for, until its load begins. */
+  private asked?: Led;
+  /** Who acted on the page last since it came. */
+  private acts?: "user" | { readonly over: boolean };
+  /** It is on its way back or forward within its document. */
   private moving = false;
   /** The addresses of the frames within the page. */
   private readonly frames = new Map<string, string>();
@@ -156,9 +158,10 @@ export class ChromeTab implements PageTab {
     this.byMember = true;
   }
 
-  /** The User acts on the page, or a member: where it goes from here is their doing. */
-  turnOf(who: "user" | "member"): void {
-    this.usersAct = who === "user";
+  /** The User acts on the page, or a member does: where it goes from here is
+   *  hers, or of that member's action as long as it goes on. */
+  actedOn(by: "user" | { readonly over: boolean }): void {
+    this.acts = by;
   }
 
   pageUrl(): string {
@@ -238,7 +241,7 @@ export class ChromeTab implements PageTab {
     void this.goTo({ url, byMember: false }).catch(() => undefined);
   }
 
-  private goTo({ url, byMember }: Pick<Opening, "url" | "byMember">, signal?: AbortSignal): Promise<OpenOutcome> {
+  private goTo({ url, byMember }: Led, signal?: AbortSignal): Promise<OpenOutcome> {
     if (this.opening) this.opening.replaced = true;
     const opening: Opening = this.opening = { url, title: "", byMember };
     this.problem = undefined;
@@ -474,7 +477,7 @@ export class ChromeTab implements PageTab {
 
   private load(page: ChromePage, opening: Opening): void {
     this.failure = undefined;
-    this.asked = opening.byMember;
+    this.asked = opening;
     this.comes = page.send<{ errorText?: string; isDownload?: boolean }>("Page.navigate", { url: opening.url }, 0).then(async ({ errorText, isDownload }) => {
       if (opening.replaced) return "replaced";
       this.asked = undefined;
@@ -518,7 +521,9 @@ export class ChromeTab implements PageTab {
     const own = params.frameId === page.id;
     switch (method) {
       case "Page.frameStartedNavigating":
-        if (own && !/^(historyS|s)ameDocument$/.test(params.navigationType)) {
+        if (!own) break;
+        this.moving = params.navigationType === "historySameDocument";
+        if (!this.moving && params.navigationType !== "sameDocument") {
           this.coming = params.loaderId;
           // Chromium may tell of one twice.
           if (params.loaderId !== this.next?.loader) this.next = { loader: params.loaderId, byMember: this.isMembers(params.url, params.navigationType) };
@@ -544,7 +549,7 @@ export class ChromeTab implements PageTab {
       case "Page.frameNavigated": this.navigated(page, params.frame); break;
       case "Page.navigatedWithinDocument":
         if (!own) this.frames.set(params.frameId, params.url);
-        else this.cameTo(page, params.url, this.isMembers(params.url, "sameDocument"));
+        else this.cameTo(page, params.url, this.isMembers(params.url));
         break;
       case "Page.frameDetached": this.frames.delete(params.frameId); break;
       case "Security.certificateError": this.answerCertificate(page, params); break;
@@ -594,24 +599,25 @@ export class ChromeTab implements PageTab {
     this.errorsTold.clear();
     this.favicon = undefined;
     this.title = "";
-    this.cameTo(page, frame.url, this.cameByMember(frame.url));
+    this.cameTo(page, frame.url, this.cameByMember(frame.url), frame.urlFragment);
     this.watchHead(page);
   }
 
-  private cameTo(page: ChromePage, url: string, byMember: boolean): void {
-    this.isAtNow({ url, byMember });
+  private cameTo(page: ChromePage, url: string, byMember: boolean, fragment = ""): void {
+    this.isAtNow({ url, byMember }, url + fragment);
     this.opening = undefined;
     this.options.onNavigated();
     this.options.onChanged();
     void this.readHistory(page).catch(() => undefined);
   }
 
-  private isAtNow({ url, byMember }: Pick<Opening, "url" | "byMember">): void {
+  /** `whole`: with its `#…`, by which the history knows it. */
+  private isAtNow({ url, byMember }: Led, whole = url): void {
     this.url = url;
     this.byMember = byMember;
-    if (byMember) this.membersUrls.add(url);
-    else this.membersUrls.delete(url);
-    this.usersAct = false;
+    if (byMember) this.membersUrls.add(whole);
+    else this.membersUrls.delete(whole);
+    this.acts = undefined;
     this.moving = false;
   }
 
@@ -623,16 +629,16 @@ export class ChromeTab implements PageTab {
 
   /** Whose doing it is that the page goes there now: `type` as Chromium names it. */
   private isMembers(url: string, type = ""): boolean {
-    const { asked } = this;
-    // Not the empty page every tab begins with.
-    if (asked !== undefined && url !== EMPTY_PAGE) {
+    const { asked, acts } = this;
+    // The page still there may go on by itself before that.
+    if (asked && sameAddress(asked.url, url)) {
       this.asked = undefined;
-      return asked;
+      return asked.byMember;
     }
     if (/^re(load|store)/.test(type)) return this.byMember;
     if (this.moving || type.startsWith("history")) return this.membersUrls.has(url);
     // Where the page goes by itself is of whoever led the tab to it.
-    return !this.usersAct && (this.byMember || type !== "sameDocument" && this.options.memberDrives());
+    return acts !== "user" && (this.byMember || acts?.over === false);
   }
 
   /** Its title and icon as the page has them now, and as it changes them. */
@@ -667,7 +673,6 @@ export class ChromeTab implements PageTab {
     if (!page) return this.start();
     void this.readHistory(page).then(([back, forward]) => {
       if (step < 0 ? !this.history.back : !this.history.forward) return;
-      this.moving = true;
       return page.send("Page.navigateToHistoryEntry", { entryId: (step < 0 ? back : forward)!.id }, 0);
     }).catch(() => undefined);
   }
@@ -691,7 +696,7 @@ export class ChromeTab implements PageTab {
     this.noteConsole("error", [exceptionDetails.text, said].filter(Boolean).join(" "), exceptionDetails.url, exceptionDetails.lineNumber + 1, timestamp);
   }
 
-  private failAt(at: Pick<Opening, "url" | "byMember">, failure: string): void {
+  private failAt(at: Led, failure: string): void {
     const reason = failure.replace(/^net::/, "");
     this.isAtNow(at);
     this.fail(loadProblem(reason, "The machine"), reason === NO_SIGN_IN);
@@ -744,6 +749,12 @@ export class ChromeTab implements PageTab {
       width, height, deviceScaleFactor: scale, mobile: this.viewport?.mobile === true, screenWidth: width, screenHeight: height
     }).catch(() => undefined);
   }
+}
+
+/** Chromium writes an address its own way, and without a sign-in. */
+function sameAddress(one: string, other: string): boolean {
+  const [a, b] = [one, other].map((url) => URL.canParse(url) ? withoutSignIn(new URL(url).href) : url);
+  return a === b;
 }
 
 function isLocalAddress(url: string): boolean {

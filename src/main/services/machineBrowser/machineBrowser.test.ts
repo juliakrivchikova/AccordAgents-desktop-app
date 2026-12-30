@@ -67,10 +67,11 @@ class FakeChrome {
   }
 
   /** `type`: what Chrome says of it as it starts. */
-  goes(targetId: string, url: string, type = "differentDocument"): void {
-    this.starts(targetId, url, type);
+  goes(targetId: string, address: string, type = "differentDocument"): void {
+    this.starts(targetId, address, type);
+    const [url, fragment] = address.split("#") as [string, string?];
     this.pages.set(targetId, url);
-    this.event("Page.frameNavigated", { frame: { id: targetId, url } }, `at-${targetId}`);
+    this.event("Page.frameNavigated", { frame: { id: targetId, url, ...(fragment ? { urlFragment: `#${fragment}` } : {}) } }, `at-${targetId}`);
     this.event("Page.loadEventFired", {}, `at-${targetId}`);
   }
 
@@ -114,7 +115,7 @@ class FakeChrome {
       case "Target.closeTarget": this.close(params.targetId); break;
       case "Page.navigate":
         if (this.answers) result = this.answers;
-        else this.goes(page!, params.url);
+        else this.goes(page!, new URL(params.url).href);
         break;
       case "Page.getFrameTree": result = { frameTree: { frame: { id: page, url: this.pages.get(page!), loaderId: this.pages.get(page!) } } }; break;
       case "Page.getNavigationHistory": result = { currentIndex: 0, entries: [{ id: 1, url: this.pages.get(page!), title: "" }] }; break;
@@ -357,18 +358,24 @@ test("whose a page is goes by who led the tab to it: a member, or the User", asy
   assert.equal(membersPage(), false);
 
   // What a member did on her page ends with its action: she loads it again, or it goes on by itself.
+  // A look at it leads nowhere.
   await act(() => undefined);
   assert.equal(await at("https://hers.example/", () => chrome().goes(target!, "https://hers.example/", "reload")), false);
+  await act(() => undefined);
   assert.equal(await at("https://hers.example/later"), false);
-  assert.equal(await act(() => at("https://hers.example/#read", () => chrome().rewrites(target!, "https://hers.example/#read"))).then(membersPage), false);
+  await control.acting(async () => {
+    await control.scroll({ x: 1, y: 1 }, 0, 10);
+    await at("https://hers.example/#read", () => chrome().rewrites(target!, "https://hers.example/#read"));
+  }, { refusal: () => undefined, hears: () => true });
+  assert.equal(membersPage(), false);
   // Her page stays while a member's address is on its way, and when that has no page to show.
   browser.showPanel(CHAT, "a");
   const answer = chrome().hold("file.zip");
   const opened = tab.open("https://files.example/file.zip");
   assert.equal(membersPage(), true);
   await until(() => chrome().holds.size);
-  chrome().starts(target!, "https://files.example/file.zip", "differentDocument");
   assert.equal(await at("https://hers.example/inbox", () => chrome().rewrites(target!, "https://hers.example/inbox")), false);
+  chrome().starts(target!, "https://files.example/file.zip", "differentDocument");
   chrome().answers = { isDownload: true };
   answer();
   await opened;
@@ -388,10 +395,31 @@ test("whose a page is goes by who led the tab to it: a member, or the User", asy
   await click();
   assert.equal(await at("https://slow.example/account"), false);
   assert.equal(await at("https://slow.example/start", () => chrome().goes(target!, "https://slow.example/start", "historyDifferentDocument")), true);
+  assert.equal(await at("https://app.example/", () => tab.open("https://app.example/#/board")), true);
+  assert.equal(await at("https://hers.example/", () => tell({ type: "open", address: "https://hers.example/" })), false);
+  assert.equal(await at("https://app.example/", () => chrome().goes(target!, "https://app.example/#/board", "historyDifferentDocument")), true);
+  // An app that changes its address in place: hers after her click, a member's again after a member's.
+  await click();
+  const app = (part: string, how = "sameDocument") => at(`https://slow.example/${part}`, () => {
+    chrome().starts(target!, `https://slow.example/${part}`, how);
+    chrome().rewrites(target!, `https://slow.example/${part}`);
+  });
+  assert.equal(await app("#hers"), false);
+  await act(() => app("#board"));
+  assert.equal(membersPage(), true);
+  assert.equal(await app("#hers", "historySameDocument"), false);
+  assert.equal(await app("#board", "historySameDocument"), true);
+  assert.equal(await at("https://other.example/", () => tell({ type: "open", address: "https://other.example" })), false);
+  assert.equal(await at("https://slow.example/", () => chrome().goes(target!, "https://slow.example/#board", "historyDifferentDocument")), true);
 
   // The same address again, of her own.
   assert.equal(await at("https://slow.example/", () => tell({ type: "open", address: "https://slow.example/" })), false);
   assert.equal(await at("https://slow.example/account"), false);
+  // She opens another address while a member's action goes on.
+  await act(async () => {
+    await at("https://bank.example/", () => tell({ type: "open", address: "https://bank.example/" }));
+    assert.equal(await at("https://bank.example/account"), false);
+  });
   // A member's click leads on from there, to a page that is never quite loaded too.
   chrome().event("Page.frameStartedLoading", { frameId: target }, `at-${target}`);
   await act(() => at("https://slow.example/help"));

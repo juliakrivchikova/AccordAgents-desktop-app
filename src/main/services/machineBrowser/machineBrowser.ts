@@ -267,7 +267,7 @@ export class MachineBrowser implements ChatBrowser {
 
   control(tab: ChromeTab): PageControl {
     let control = this.controls.get(tab);
-    if (!control) this.controls.set(tab, control = new PageControl(tab, () => tab.turnOf("member")));
+    if (!control) this.controls.set(tab, control = new PageControl(tab, (action) => tab.actedOn(action)));
     return control;
   }
 
@@ -396,7 +396,6 @@ export class MachineBrowser implements ChatBrowser {
       colorScheme: () => this.settings?.colorScheme,
       onChanged: () => this.changed(conversationId, tab),
       onNavigated: () => this.remember(conversationId),
-      memberDrives: () => this.control(tab).isDriven(),
       onTold: (told) => this.view.told(tab, told)
     });
     // It answers the page's dialogs while nobody looks.
