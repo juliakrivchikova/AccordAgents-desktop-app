@@ -1,12 +1,8 @@
 import { WarningIcon } from "@phosphor-icons/react";
-import {
-  chatParticipantRequestPermissionExceeds,
-  normalizeChatAgentMode,
-  normalizeChatAgentPermissions,
-  resolveChatManageRolesParticipantsPermission
-} from "../../../shared/agentPermissions";
+import { chatParticipantRequestPermissionExceeds, normalizeChatAgentMode, normalizeChatAgentPermissions, resolveChatManageRolesParticipantsPermission } from "../../../shared/agentPermissions";
 import { chatReasoningEffortLabel, normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffort";
 import type { ChatAgentMode, ChatExistingParticipantOverrides, ChatParticipantChangeRequest, ChatParticipantConfig, ChatRoleConfig, ChatRosterChangeParticipantInput, CliProviderHost } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant, mapChatAvatarIdToKind } from "./chat-avatars";
@@ -15,16 +11,11 @@ import { CHAT_AGENT_MODE_OPTIONS, chatAgentModeLabel, chatProviderOptionId, chat
 import { cliProviderHostDefaultModel, cliProviderHostForParticipant } from "../../../shared/cliProviderHosts";
 import { isRoleOfferedForNewMembers } from "../../../shared/mainSession";
 import {
-  ChatParticipantAvatarField as ChatAppToolAvatarField,
-  ChatParticipantInlineAutoWatchRow as ChatAppToolInlineAutoWatchRow,
-  ChatParticipantInlineManageRolesParticipantsRow as ChatAppToolInlineManageRolesParticipantsRow,
-  ChatParticipantInlineModelRow as ChatAppToolInlineModelRow,
-  ChatParticipantInlinePermissionsRow as ChatAppToolInlinePermissionsRow,
-  ChatParticipantInlineRequestCompactionRow as ChatAppToolInlineRequestCompactionRow,
-  ChatParticipantInlineRequestParticipantsRow as ChatAppToolInlineRequestParticipantsRow,
-  ChatParticipantInlineSelectRow as ChatAppToolInlineSelectRow,
-  participantRequestPermissionLabel,
-  rosterPermissionGrantLabels
+  ChatParticipantAvatarField as ChatAppToolAvatarField, ChatParticipantInlineAutoWatchRow as ChatAppToolInlineAutoWatchRow,
+  ChatParticipantInlineManageRolesParticipantsRow as ChatAppToolInlineManageRolesParticipantsRow, ChatParticipantInlineModelRow as ChatAppToolInlineModelRow,
+  ChatParticipantInlinePermissionsRow as ChatAppToolInlinePermissionsRow, ChatParticipantInlineRequestCompactionRow as ChatAppToolInlineRequestCompactionRow,
+  ChatParticipantInlineRequestParticipantsRow as ChatAppToolInlineRequestParticipantsRow, ChatParticipantInlineSelectRow as ChatAppToolInlineSelectRow,
+  participantRequestPermissionLabel, rosterPermissionGrantLabels
 } from "./chat-participant-config-panel";
 import { participantProviderLabel } from "./chat-conversation-data";
 import { displayChatRoleLabel } from "./chat-role-labels";
@@ -37,6 +28,7 @@ export function ChatAppToolParticipantChangeOperation(props: {
   cliProviderHosts?: CliProviderHost[];
   onChange: (request: ChatParticipantChangeRequest) => void;
 }): JSX.Element {
+  useLocale();
   const hosts = props.cliProviderHosts ?? [];
   // The sessions view has no handles and no avatars: a member added here is
   // its provider's logo and its role; its handle is still made underneath.
@@ -105,22 +97,17 @@ export function ChatAppToolParticipantChangeOperation(props: {
                 <ChatMemberMark className="chat-app-tool-review-avatar" markClassName="is-large" avatar={savedAvatar} member={savedParticipant} />
                 <div>
                   {!sessions && <strong>{savedParticipant ? chatParticipantReference(savedParticipant.handle) : operation.participantConfigId}</strong>}
-                  <span>{displayChatRoleLabel(savedRole, savedParticipant?.roleConfigId ?? "Saved member preset")}</span>
+                  <span>{displayChatRoleLabel(savedRole, savedParticipant?.roleConfigId ?? t("Saved member preset"))}</span>
                 </div>
               </div>
               <div className="chat-app-tool-review-spec">
                 <div className="chat-app-tool-review-spec-row">
-                  <span>Status</span>
-                  <strong>Already saved member preset</strong>
+                  <span>{t("Status")}</span>
+                  <strong>{t("Already saved member preset")}</strong>
                 </div>
                 {savedParticipant && (
-              <ChatAppToolExistingParticipantSpec
-                preset={savedParticipant}
-                host={cliProviderHostForParticipant(savedParticipant.kind, savedParticipant.hostId, hosts)}
-                role={savedRole}
-                overrides={operation.overrides}
-                onOverride={(patch) => updateExistingOverride(index, patch)}
-              />
+                  <ChatAppToolExistingParticipantSpec preset={savedParticipant} host={cliProviderHostForParticipant(savedParticipant.kind, savedParticipant.hostId, hosts)}
+                    role={savedRole} overrides={operation.overrides} onOverride={(patch) => updateExistingOverride(index, patch)} />
                 )}
               </div>
             </div>
@@ -133,7 +120,7 @@ export function ChatAppToolParticipantChangeOperation(props: {
         const offeredHosts = participant.homeMachineId || participant.cloudRun ? [] : hosts;
         const rawPermissionLabels = rosterPermissionGrantLabels(participant);
         const customAccess = normalizeChatAgentMode(participant.agentMode) === "default";
-        const broaderThanDefault = customAccess && rawPermissionLabels.some((label) => label !== "repo read");
+        const broaderThanDefault = customAccess && rawPermissionLabels.some((label) => label !== "repo read" && label !== t("repo read"));
         function patchParticipant(next: Partial<ChatRosterChangeParticipantInput>): void {
           updateNewParticipant(index, { participant: next });
         }
@@ -141,12 +128,7 @@ export function ChatAppToolParticipantChangeOperation(props: {
           <div className="chat-app-tool-review-block is-participant-review" key={`${operation.type}-${operation.participant.handle}-${index}`}>
             <div className="chat-app-tool-review-participant-head">
               {sessions ? <ChatProviderMark className="is-large" member={participant} /> : (
-                <ChatAppToolAvatarField
-                  kind={participant.kind}
-                  handle={participant.handle}
-                  avatarId={participant.avatarId}
-                  onSelect={(avatarId) => patchParticipant({ avatarId })}
-                />
+                <ChatAppToolAvatarField kind={participant.kind} handle={participant.handle} avatarId={participant.avatarId} onSelect={(avatarId) => patchParticipant({ avatarId })} />
               )}
               <div>
                 {!sessions && <ChatAppToolHandleField handle={participant.handle} onChange={(handle) => patchParticipant({ handle })} />}
@@ -155,111 +137,71 @@ export function ChatAppToolParticipantChangeOperation(props: {
             </div>
             <div className="chat-app-tool-review-spec">
               <ChatAppToolInlineSelectRow
-                label="Role"
+                label={t("Role")}
                 value={displayChatRoleLabel(role, participant.roleConfigId)}
                 current={participant.roleConfigId}
                 options={props.roles
                   .filter((item) => (!item.archivedAt && isRoleOfferedForNewMembers(item.id)) || item.id === participant.roleConfigId)
-                  .map((item) => ({ value: item.id, label: item.archivedAt ? `${displayChatRoleLabel(item)} (deleted)` : displayChatRoleLabel(item) }))}
+                  .map((item) => ({ value: item.id, label: item.archivedAt ? t("{role} (deleted)", { role: displayChatRoleLabel(item) }) : displayChatRoleLabel(item) }))}
                 searchable
-                searchPlaceholder="Filter roles"
-                emptyLabel="No roles found"
+                searchPlaceholder={t("Filter roles")}
+                emptyLabel={t("No roles found")}
                 onSelect={(value) => patchParticipant({ roleConfigId: value })}
               />
               <ChatAppToolInlineSelectRow
-                label="Provider / CLI"
+                label={t("Provider / CLI")}
                 value={participantProviderLabel(participant.kind, participantHost?.label)}
                 current={chatProviderOptionId(participant.kind, participantHost?.id)}
                 options={chatProviderOptions(["codex-cli", "claude-code", "gemini-cli", "grok-cli"], offeredHosts).map((option) => ({ value: option.id, label: option.label }))}
                 onSelect={(value) => {
-                  if (value === chatProviderOptionId(participant.kind, participantHost?.id)) {
-                    return;
-                  }
+                  if (value === chatProviderOptionId(participant.kind, participantHost?.id)) return;
                   const { kind: nextKind, hostId } = chatProviderOptionPatch(value, participant, hosts);
                   const nextHost = cliProviderHostForParticipant(nextKind, hostId, hosts);
                   // Model is provider-specific (e.g. gpt-5.5 is Codex-only, glm-* is
                   // vendor-only), so reset it on a provider switch; the model picker
                   // re-fetches the new catalog.
-                  const next: Partial<ChatRosterChangeParticipantInput> = {
-                    kind: nextKind,
-                    hostId,
-                    model: cliProviderHostDefaultModel(nextHost)
-                  };
-                  if (participant.avatarId) {
-                    next.avatarId = mapChatAvatarIdToKind(nextKind, participant.avatarId, participant.handle);
-                  }
+                  const next: Partial<ChatRosterChangeParticipantInput> = { kind: nextKind, hostId, model: cliProviderHostDefaultModel(nextHost) };
+                  if (participant.avatarId) next.avatarId = mapChatAvatarIdToKind(nextKind, participant.avatarId, participant.handle);
                   patchParticipant(next);
                 }}
               />
-              <ChatAppToolInlineModelRow
-                kind={participant.kind}
-                host={participantHost}
-                model={participant.model}
-                onSelect={(model) => patchParticipant({ model })}
-              />
+              <ChatAppToolInlineModelRow kind={participant.kind} host={participantHost} model={participant.model} onSelect={(model) => patchParticipant({ model })} />
               <ChatAppToolInlineSelectRow
-                label="Reasoning"
-                value={participant.reasoningEffort ? chatReasoningEffortLabel(participant.reasoningEffort) : "CLI default"}
+                label={t("Reasoning")}
+                value={participant.reasoningEffort ? t(chatReasoningEffortLabel(participant.reasoningEffort)) : t("CLI default")}
                 current={participant.reasoningEffort ?? ""}
                 options={[
-                  { value: "", label: "CLI default" },
-                  ...reasoningEffortOptionsForProvider(participant.kind).map((item) => ({ value: item.id, label: item.label }))
+                  { value: "", label: t("CLI default") },
+                  ...reasoningEffortOptionsForProvider(participant.kind).map((item) => ({ value: item.id, label: t(item.label) }))
                 ]}
                 onSelect={(value) => patchParticipant({ reasoningEffort: value ? normalizeChatReasoningEffort(value, participant.kind) : undefined })}
               />
               <ChatAppToolInlineSelectRow
-                label="Mode"
-                value={chatAgentModeLabel(participant.agentMode, participant.kind)}
+                label={t("Mode")}
+                value={t(chatAgentModeLabel(participant.agentMode, participant.kind))}
                 current={normalizeChatAgentMode(participant.agentMode)}
-                options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+                options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: t(item.label) }))}
                 onSelect={(value) => patchParticipant({ agentMode: value as ChatAgentMode })}
               />
-              {customAccess && (
-                <ChatAppToolInlinePermissionsRow
-                  participant={participant}
-                  onChange={(permissions) => patchParticipant({ permissions })}
-                />
-              )}
-              <ChatAppToolInlineAutoWatchRow
-                checked={participant.autoWatch === true}
-                onChange={(autoWatch) => patchParticipant({ autoWatch })}
-              />
-              <ChatAppToolInlineRequestParticipantsRow
-                participant={participant}
-                onChange={(permissions) => patchParticipant({ permissions })}
-              />
-              <ChatAppToolInlineRequestCompactionRow
-                participant={participant}
-                onChange={(permissions) => patchParticipant({ permissions })}
-              />
-              <ChatAppToolInlineManageRolesParticipantsRow
-                participant={participant}
-                roleDefaults={role?.participantDefaults}
-                onChange={(permissions) => patchParticipant({ permissions })}
-              />
-              <ParticipantManagementReview
-                role={role}
-                permissions={participant.permissions}
-              />
+              {customAccess && <ChatAppToolInlinePermissionsRow participant={participant} onChange={(permissions) => patchParticipant({ permissions })} />}
+              <ChatAppToolInlineAutoWatchRow checked={participant.autoWatch === true} onChange={(autoWatch) => patchParticipant({ autoWatch })} />
+              <ChatAppToolInlineRequestParticipantsRow participant={participant} onChange={(permissions) => patchParticipant({ permissions })} />
+              <ChatAppToolInlineRequestCompactionRow participant={participant} onChange={(permissions) => patchParticipant({ permissions })} />
+              <ChatAppToolInlineManageRolesParticipantsRow participant={participant} roleDefaults={role?.participantDefaults} onChange={(permissions) => patchParticipant({ permissions })} />
+              <ParticipantManagementReview role={role} permissions={participant.permissions} />
             </div>
             {broaderThanDefault && (
               <div className="chat-app-tool-review-warning">
                 <WarningIcon size={14} aria-hidden />
-                <span>Permissions are broader than the read-only default.</span>
+                <span>{t("Permissions are broader than the read-only default.")}</span>
               </div>
             )}
             <label className="chat-app-tool-review-toggle">
-              <input
-                type="checkbox"
-                checked={operation.saveAsPreset !== false}
-                onChange={(event) => updateNewParticipant(index, { saveAsPreset: event.currentTarget.checked })}
-              />
-              <span className={`chat-app-tool-review-switch ${operation.saveAsPreset !== false ? "on" : ""}`} aria-hidden>
-                <span />
-              </span>
+              <input type="checkbox" checked={operation.saveAsPreset !== false} onChange={(event) => updateNewParticipant(index, { saveAsPreset: event.currentTarget.checked })} />
+              <span className={`chat-app-tool-review-switch ${operation.saveAsPreset !== false ? "on" : ""}`} aria-hidden><span /></span>
               <span className="chat-app-tool-review-toggle-text">
-                <strong>Save as member preset</strong>
-                <span>{operation.saveAsPreset !== false ? "Saved to your presets - reusable in any chat." : "Off - this stays a chat-only member."}</span>
+                <strong>{t("Save as member preset")}</strong>
+                <span>{t(operation.saveAsPreset !== false ? "Saved to your presets - reusable in any chat." : "Off - this stays a chat-only member.")}</span>
               </span>
             </label>
           </div>
@@ -279,80 +221,47 @@ export function ChatAppToolExistingParticipantSpec(props: {
   overrides?: ChatExistingParticipantOverrides;
   onOverride: (patch: Partial<ChatExistingParticipantOverrides>) => void;
 }): JSX.Element {
+  useLocale();
   const preset = props.preset;
   const overrides = props.overrides;
   const model = overrides && "model" in overrides ? overrides.model : preset.model;
   const reasoning = overrides && "reasoningEffort" in overrides ? overrides.reasoningEffort : preset.reasoningEffort;
   const mode = normalizeChatAgentMode(overrides && "agentMode" in overrides ? overrides.agentMode : preset.agentMode);
   const permissions = overrides && "permissions" in overrides ? overrides.permissions : preset.permissions;
-  const autoWatch = overrides && "autoWatch" in overrides
-    ? overrides.autoWatch === true
-    : preset.autoWatchEnabled === true;
+  const autoWatch = overrides && "autoWatch" in overrides ? overrides.autoWatch === true : preset.autoWatchEnabled === true;
   const permissionParticipant: ChatRosterChangeParticipantInput = {
-    handle: preset.handle,
-    roleConfigId: preset.roleConfigId,
-    behaviorRuleIds: preset.behaviorRuleIds,
-    kind: preset.kind,
-    agentMode: mode,
-    permissions
+    handle: preset.handle, roleConfigId: preset.roleConfigId, behaviorRuleIds: preset.behaviorRuleIds, kind: preset.kind, agentMode: mode, permissions
   };
   return (
     <>
       <div className="chat-app-tool-review-spec-row">
-        <span>Provider / CLI</span>
+        <span>{t("Provider / CLI")}</span>
         <strong>{participantProviderLabel(preset.kind, props.host?.label)}</strong>
       </div>
-      <ChatAppToolInlineModelRow
-        kind={preset.kind}
-        host={props.host}
-        model={model}
-        onSelect={(next) => props.onOverride({ model: next })}
-      />
+      <ChatAppToolInlineModelRow kind={preset.kind} host={props.host} model={model} onSelect={(next) => props.onOverride({ model: next })} />
       <ChatAppToolInlineSelectRow
-        label="Reasoning"
-        value={reasoning ? chatReasoningEffortLabel(reasoning) : "CLI default"}
+        label={t("Reasoning")}
+        value={reasoning ? t(chatReasoningEffortLabel(reasoning)) : t("CLI default")}
         current={reasoning ?? ""}
         options={[
-          { value: "", label: "CLI default" },
-          ...reasoningEffortOptionsForProvider(preset.kind).map((item) => ({ value: item.id, label: item.label }))
+          { value: "", label: t("CLI default") },
+          ...reasoningEffortOptionsForProvider(preset.kind).map((item) => ({ value: item.id, label: t(item.label) }))
         ]}
         onSelect={(value) => props.onOverride({ reasoningEffort: value ? normalizeChatReasoningEffort(value, preset.kind) : undefined })}
       />
       <ChatAppToolInlineSelectRow
-        label="Mode"
-        value={chatAgentModeLabel(mode)}
+        label={t("Mode")}
+        value={t(chatAgentModeLabel(mode))}
         current={mode}
-        options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+        options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: t(item.label) }))}
         onSelect={(value) => props.onOverride({ agentMode: value as ChatAgentMode })}
       />
-      {mode === "default" && (
-        <ChatAppToolInlinePermissionsRow
-          participant={permissionParticipant}
-          onChange={(next) => props.onOverride({ permissions: next })}
-        />
-      )}
-      <ChatAppToolInlineAutoWatchRow
-        checked={autoWatch}
-        onChange={(next) => props.onOverride({ autoWatch: next })}
-      />
-      <ChatAppToolInlineRequestParticipantsRow
-        participant={permissionParticipant}
-        onChange={(next) => props.onOverride({ permissions: next })}
-      />
-      <ChatAppToolInlineRequestCompactionRow
-        participant={permissionParticipant}
-        onChange={(next) => props.onOverride({ permissions: next })}
-      />
-      <ChatAppToolInlineManageRolesParticipantsRow
-        participant={permissionParticipant}
-        roleDefaults={props.role?.participantDefaults}
-        onChange={(next) => props.onOverride({ permissions: next })}
-      />
-      <ParticipantManagementReview
-        role={props.role}
-        permissions={permissions}
-        previousPermissions={preset.permissions}
-      />
+      {mode === "default" && <ChatAppToolInlinePermissionsRow participant={permissionParticipant} onChange={(next) => props.onOverride({ permissions: next })} />}
+      <ChatAppToolInlineAutoWatchRow checked={autoWatch} onChange={(next) => props.onOverride({ autoWatch: next })} />
+      <ChatAppToolInlineRequestParticipantsRow participant={permissionParticipant} onChange={(next) => props.onOverride({ permissions: next })} />
+      <ChatAppToolInlineRequestCompactionRow participant={permissionParticipant} onChange={(next) => props.onOverride({ permissions: next })} />
+      <ChatAppToolInlineManageRolesParticipantsRow participant={permissionParticipant} roleDefaults={props.role?.participantDefaults} onChange={(next) => props.onOverride({ permissions: next })} />
+      <ParticipantManagementReview role={props.role} permissions={permissions} previousPermissions={preset.permissions} />
     </>
   );
 }
@@ -362,6 +271,7 @@ function ParticipantManagementReview(props: {
   permissions?: ChatRosterChangeParticipantInput["permissions"];
   previousPermissions?: ChatRosterChangeParticipantInput["permissions"];
 }): JSX.Element {
+  useLocale();
   const resolution = resolveChatManageRolesParticipantsPermission(
     props.role?.participantDefaults?.manageRolesParticipants,
     normalizeChatAgentPermissions(props.permissions).manageRolesParticipants
@@ -372,24 +282,28 @@ function ParticipantManagementReview(props: {
         props.role?.participantDefaults?.manageRolesParticipants,
         normalizeChatAgentPermissions(props.previousPermissions).manageRolesParticipants
       );
-  const raisesPrevious = previous
-    ? chatParticipantRequestPermissionExceeds(resolution.effective, previous.effective)
-    : false;
+  const raisesPrevious = previous ? chatParticipantRequestPermissionExceeds(resolution.effective, previous.effective) : false;
   const showWarning = resolution.exceedsRoleDefault || raisesPrevious;
+  const roleDefault = t(participantRequestPermissionLabel(resolution.roleDefault));
+  const override = resolution.participantExplicit ? t(participantRequestPermissionLabel(resolution.participantExplicit)) : undefined;
+  const prev = previous && raisesPrevious ? t(participantRequestPermissionLabel(previous.effective)) : undefined;
+  const warningText = override && prev
+    ? t("Management escalation: role default {roleDefault}, member override {override}, previous {previous}.", { roleDefault, override, previous: prev })
+    : override
+      ? t("Management escalation: role default {roleDefault}, member override {override}.", { roleDefault, override })
+      : prev
+        ? t("Management escalation: role default {roleDefault}, previous {previous}.", { roleDefault, previous: prev })
+        : t("Management escalation: role default {roleDefault}.", { roleDefault });
   return (
     <>
       <div className="chat-app-tool-review-spec-row">
-        <span>Management effective</span>
-        <strong>{participantRequestPermissionLabel(resolution.effective)}</strong>
+        <span>{t("Management effective")}</span>
+        <strong>{t(participantRequestPermissionLabel(resolution.effective))}</strong>
       </div>
       {showWarning && (
         <div className="chat-app-tool-review-warning">
           <WarningIcon size={14} aria-hidden />
-          <span>
-            Management escalation: role default {participantRequestPermissionLabel(resolution.roleDefault)}
-            {resolution.participantExplicit ? `, member override ${participantRequestPermissionLabel(resolution.participantExplicit)}` : ""}
-            {previous && raisesPrevious ? `, previous ${participantRequestPermissionLabel(previous.effective)}` : ""}.
-          </span>
+          <span>{warningText}</span>
         </div>
       )}
     </>

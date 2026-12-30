@@ -2,6 +2,7 @@ import { TrashIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t, useLocale } from "../../lib/i18n";
 
 export function DeleteConfirmationDialog(props: {
   open: boolean;
@@ -12,6 +13,7 @@ export function DeleteConfirmationDialog(props: {
   onOpenChange: (open: boolean) => void;
   onConfirm: () => Promise<void>;
 }): JSX.Element {
+  useLocale();
   async function confirm(): Promise<void> {
     try {
       await props.onConfirm();
@@ -30,18 +32,18 @@ export function DeleteConfirmationDialog(props: {
     }}>
       <DialogContent className="settings-delete-dialog" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{props.title}</DialogTitle>
-          <DialogDescription>{props.description}</DialogDescription>
+          <DialogTitle>{t(props.title)}</DialogTitle>
+          <DialogDescription>{t(props.description)}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" variant="outline" size="sm" disabled={props.pending}>
-              Cancel
+              {t("Cancel")}
             </Button>
           </DialogClose>
           <Button type="button" variant="destructive" size="sm" disabled={props.pending} onClick={() => void confirm()}>
             <TrashIcon size={14} aria-hidden />
-            {props.pending ? "Deleting..." : props.confirmLabel}
+            {props.pending ? t("Deleting...") : t(props.confirmLabel)}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatSearchMessageMatch, ChatSearchResponse } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import { ChatSearchResults, groupSearchMatches, searchActionDomId, searchActions } from "./chat-search-results";
@@ -31,6 +32,7 @@ export function ChatSearchModal({
   onOpenConversation: (conversationId: string) => void;
   onOpenMessage: (match: ChatSearchMessageMatch) => void;
 }): JSX.Element {
+  useLocale();
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -96,7 +98,7 @@ export function ChatSearchModal({
         >
           <DialogPrimitive.Content
             className="aa-searchmodal ui-motion-dialog"
-            aria-label="Search chats"
+            aria-label={t("Search chats")}
             data-testid="chat-search-modal"
             onOpenAutoFocus={(event) => {
               event.preventDefault();
@@ -114,17 +116,17 @@ export function ChatSearchModal({
               onOpenChange(false);
             }}
           >
-            <DialogPrimitive.Title className="sr-only">Search chats</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="sr-only">{t("Search chats")}</DialogPrimitive.Title>
             <div className="aa-searchmodal-field">
               <MagnifyingGlassIcon size={17} aria-hidden />
               <input
                 ref={inputRef}
                 className="aa-searchmodal-input"
                 value={query}
-                placeholder="Search messages and chat titles"
+                placeholder={t("Search messages and chat titles")}
                 onChange={(event) => onQueryChange(event.target.value)}
                 onKeyDown={handleInputKeyDown}
-                aria-label="Search chats"
+                aria-label={t("Search chats")}
                 role="combobox"
                 aria-expanded="true"
                 aria-controls="chat-search-results"
@@ -132,7 +134,7 @@ export function ChatSearchModal({
                 autoComplete="off"
               />
               {searching && (
-                <IconButton size="xs" label="Clear search" icon={XIcon} onClick={onClear} />
+                <IconButton size="xs" label={t("Clear search")} icon={XIcon} onClick={onClear} />
               )}
               <kbd className="aa-searchmodal-kbd">esc</kbd>
             </div>

@@ -1,9 +1,9 @@
 import { useCallback, type ComponentProps } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { isWaitingChoice } from "../../../shared/chatActiveRuns";
 import { isMainSessionTaskMessage } from "../../../shared/mainSession";
-import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
 import { turnWorkedMs, type SessionsReplyEntry, type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { FileChangesCard } from "../files/file-changes-card";
@@ -34,6 +34,7 @@ export function ChatSessionsTimelineRow(props: {
   itemProps: ChatMessageItemProps;
   context: ChatSessionsTimelineContext;
 }): JSX.Element {
+  useLocale();
   const { itemProps, context } = props;
   const { message } = itemProps;
   const { sessions } = context;
@@ -47,7 +48,7 @@ export function ChatSessionsTimelineRow(props: {
       </div>
     );
   }
-  const title = message.participantId ? sessions.memberTitle(message.participantId) : "A session";
+  const title = message.participantId ? sessions.memberTitle(message.participantId) : t("A session");
   if (sessions.changesMessageIds.has(message.id)) {
     return (
       <ChatSessionsChangesRow
@@ -100,6 +101,7 @@ export function ChatSessionsChoiceRow(props: {
   onRespondToChoice: ChatMessageItemProps["onRespondToChoice"];
   onOpenMember: (participantId: string, focusMessageId?: string) => void;
 }): JSX.Element | null {
+  useLocale();
   const { message, participant } = props;
   const { choice, choiceAnswered } = chatMessageCards(message);
   if (!choice) {
@@ -115,7 +117,7 @@ export function ChatSessionsChoiceRow(props: {
         onClick={() => message.participantId && props.onOpenMember(message.participantId, message.id)}
       >
         {participant && <ChatProviderMark member={participant} />}
-        <span>{props.title} {waiting ? "asks" : "asked"}</span>
+        <span>{waiting ? t("{title} asks", { title: props.title }) : t("{title} asked", { title: props.title })}</span>
         <CaretRightIcon size={14} aria-hidden />
       </button>
       <ChatChoiceCard
@@ -124,7 +126,7 @@ export function ChatSessionsChoiceRow(props: {
         submitting={props.submittingChoiceIds?.has(choice.id) === true}
         onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}
       />
-      {choiceAnswered && <div className="chat-queued-badge"><span>{machineAnswerPendingText(choiceAnswered.machineName)}</span></div>}
+      {choiceAnswered && <div className="chat-queued-badge"><span>{t("Answer saved. Waiting for {machine} to confirm it.", { machine: choiceAnswered.machineName })}</span></div>}
       {!waiting && message.status !== "pending" && changes?.files.length ? <FileChangesCard messageId={message.id} changes={changes} /> : null}
     </div>
   );
@@ -139,6 +141,7 @@ export function ChatSessionsChangesRow(props: {
   participant?: ChatParticipant;
   onOpenMember: (participantId: string, focusMessageId?: string) => void;
 }): JSX.Element | null {
+  useLocale();
   const { message, participant } = props;
   const changes = message.metadata?.fileChanges;
   if (!changes) return null;
@@ -153,8 +156,8 @@ export function ChatSessionsChangesRow(props: {
         {participant && <ChatProviderMark member={participant} />}
         <span className="chat-sessions-changes-title">{props.title}</span>
         <span className="chat-sessions-changes-when">
-          {message.status === "error" ? "Turn failed" : "Turn finished"}
-          {workedMs !== undefined && ` · Worked for ${formatWorkedDuration(workedMs)}`}
+          {t(message.status === "error" ? "Turn failed" : "Turn finished")}
+          {workedMs !== undefined && ` · ${t("Worked for {duration}", { duration: t(formatWorkedDuration(workedMs)) })}`}
         </span>
         <CaretRightIcon size={14} aria-hidden />
       </button>

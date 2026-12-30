@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatParticipantRosterStatus } from "../../../shared/chatParticipantStatus";
 import type { ChatBackgroundTask } from "../../../shared/types";
 
@@ -26,7 +27,7 @@ export const ChatBackgroundTasksContext = createContext<ReadonlyMap<string, read
 export const ChatMemberWaitLabelsContext = createContext<ReadonlyMap<string, string>>(new Map());
 
 export function backgroundTasksStatusLabel(count: number): string {
-  return count <= 1 ? "1 background task" : `${count} background tasks`;
+  return count <= 1 ? t("1 background task") : t("{count} background tasks", { count });
 }
 
 export function RosterStatusIndicator({
@@ -41,19 +42,20 @@ export function RosterStatusIndicator({
   /** The state in words, when its name says too little (whom it waits for). */
   statusLabel?: string;
 }): JSX.Element {
+  useLocale();
   const backgroundTasks = useContext(ChatBackgroundTasksContext).get(participantId ?? "") ?? [];
   // Idle by its runs, waiting by its task: the wait is what it does.
   const waits = useContext(ChatMemberWaitLabelsContext);
   const wait = status === "idle" && !statusLabel ? waits.get(participantId ?? "") : undefined;
   if (wait) status = "pending";
-  const label = statusLabel ? statusLabel : wait ? wait : status === "running" && runningRemotely
-    ? "Running remotely"
+  const label = statusLabel ? t(statusLabel) : wait ? t(wait) : status === "running" && runningRemotely
+    ? t("Running remotely")
     : status === "background"
       ? backgroundTasksStatusLabel(backgroundTasks.length)
-      : ROSTER_STATUS_LABELS[status];
+      : t(ROSTER_STATUS_LABELS[status]);
   const title = status === "background" && backgroundTasks.length > 0
-    ? `Running in the background:\n${backgroundTasks.map((task) => task.label).join("\n")}`
-    : `Status: ${label}`;
+    ? t("Running in the background:\n{tasks}", { tasks: backgroundTasks.map((task) => task.label).join("\n") })
+    : t("Status: {label}", { label });
   return (
     <span className={`chat-rt-status is-${status}`} title={title}>
       <span className="chat-rt-status-dot" />

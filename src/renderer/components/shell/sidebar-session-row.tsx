@@ -4,6 +4,7 @@ import { BellRingingIcon, ChatCircleIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import type { ChatProviderKind } from "../../../shared/types";
 import { Spinner } from "@/components/ui/spinner";
+import { t, useLocale } from "../../lib/i18n";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 
 export interface SidebarSessionRowProps {
@@ -66,6 +67,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   section,
   onSelect
 }: SidebarSessionRowProps): JSX.Element {
+  useLocale();
   // A chat being opened shows as selected at once and gets no spinner: one
   // for half a second pushed the title aside on every click (the User,
   // 2026-11-22). The spinner is for work only.
@@ -114,8 +116,8 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
           className="flex shrink-0 text-ui-danger"
           data-testid="session-urgent-alert-mark"
           role="img"
-          aria-label="Urgent alert waiting for you"
-          title="Urgent alert waiting for you"
+          aria-label={t("Urgent alert waiting for you")}
+          title={t("Urgent alert waiting for you")}
         >
           <BellRingingIcon size={12} aria-hidden />
         </span>
@@ -125,11 +127,11 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
         <span
           className="size-1.5 shrink-0 rounded-full bg-ui-warning"
           data-testid="session-waiting-mark"
-          aria-label="Waiting for your answer"
-          title="Waiting for your answer"
+          aria-label={t("Waiting for your answer")}
+          title={t("Waiting for your answer")}
         />
       )}
-      {mark === "unread" && <span className="size-1.5 shrink-0 rounded-full bg-ui-primary" aria-label="New activity" title="New activity" />}
+      {mark === "unread" && <span className="size-1.5 shrink-0 rounded-full bg-ui-primary" aria-label={t("New activity")} title={t("New activity")} />}
       {/* The time of the chat's last message stands on every row no mark
           takes the place of (the User, 2026-12-13): before, it showed on
           hover only. A mark takes the place; hovering a marked row shows

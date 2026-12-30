@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { FolderSimpleIcon, GitBranchIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { GitRepoInfo } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ComposerMenu, ComposerMenuItem, ComposerMenuNote, ComposerMenuSection } from "./composer-menu";
@@ -32,12 +33,13 @@ interface ComposerRepoLeadProps {
 /** The folder of an open chat (fixed once the chat exists) and its branch,
  *  which can be switched as in Codex's and Claude's apps. */
 export const ComposerRepoLead = ({ repoPath, repo, lockedReason, onRepoChange }: ComposerRepoLeadProps): JSX.Element | null => {
+  useLocale();
   if (!repoPath) return null;
   return (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="chat-composer-context-item" tabIndex={0} aria-label={`Folder ${repoPath}`}>
+          <span className="chat-composer-context-item" tabIndex={0} aria-label={t("Folder {path}", { path: repoPath })}>
             <FolderSimpleIcon size={14} aria-hidden />
             <span className="chat-composer-context-text">{projectLabelForPath(repoPath)}</span>
           </span>
@@ -63,12 +65,13 @@ interface ComposerBranchMenuProps {
  * its words are shown; while a chat works in the folder it stays as it is.
  */
 export const ComposerBranchMenu = ({ repo, lockedReason, onRepoChange, onSwitched }: ComposerBranchMenuProps): JSX.Element | null => {
+  useLocale();
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string>();
   if (!repo?.isRepo || (!repo.currentBranch && !repo.localBranches?.length)) return null;
   // Detached (a tag checked out, say): still a way back to a branch.
   const current = repo.currentBranch;
-  const label = current ?? "Detached HEAD";
+  const label = current ?? t("Detached HEAD");
   const branches = repo.localBranches?.length ? repo.localBranches : current ? [current] : [];
   const switchTo = async (branch: string, close: () => void): Promise<void> => {
     if (branch === current) { close(); return; }
@@ -88,7 +91,7 @@ export const ComposerBranchMenu = ({ repo, lockedReason, onRepoChange, onSwitche
   const menu = (
     <ComposerMenu
       testId="chat-composer-branch"
-      title={`Branch ${label}`}
+      title={t("Branch {branch}", { branch: label })}
       width={280}
       align="start"
       disabled={Boolean(lockedReason)}
@@ -103,14 +106,14 @@ export const ComposerBranchMenu = ({ repo, lockedReason, onRepoChange, onSwitche
       {(close) => (
         <>
           <RefreshOnOpen repoPath={repo.repoPath} onRepoChange={onRepoChange} />
-          <ComposerMenuSection label="Switch the folder to">
+          <ComposerMenuSection label={t("Switch the folder to")}>
             {branches.map((branch) => (
               <ComposerMenuItem key={branch} testId="chat-composer-branch-option" value={branch} label={branch}
                 selected={branch === current} disabled={switching} onSelect={() => void switchTo(branch, close)} />
             ))}
           </ComposerMenuSection>
           {error && <ComposerMenuNote testId="chat-composer-branch-error"><span className="text-ui-danger" role="alert">{error}</span></ComposerMenuNote>}
-          <ComposerMenuNote>Every chat in this folder works on the branch it is on.</ComposerMenuNote>
+          <ComposerMenuNote>{t("Every chat in this folder works on the branch it is on.")}</ComposerMenuNote>
         </>
       )}
     </ComposerMenu>
@@ -119,7 +122,7 @@ export const ComposerBranchMenu = ({ repo, lockedReason, onRepoChange, onSwitche
   return (
     <Tooltip>
       <TooltipTrigger asChild><span className="inline-flex">{menu}</span></TooltipTrigger>
-      <TooltipContent side="top">{lockedReason}</TooltipContent>
+      <TooltipContent side="top">{t(lockedReason)}</TooltipContent>
     </Tooltip>
   );
 };

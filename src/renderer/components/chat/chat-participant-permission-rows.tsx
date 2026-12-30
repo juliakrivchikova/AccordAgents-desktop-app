@@ -1,5 +1,6 @@
 import { ShieldCheckIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import {
   effectiveChatAgentPermissionsForProvider,
   normalizeChatAgentMode,
@@ -30,10 +31,13 @@ export function ChatParticipantInlinePermissionsRow(props: {
   participant: ChatRosterChangeParticipantInput;
   onChange: (permissions: ChatAgentPermissions) => void;
 }): JSX.Element {
+  useLocale();
   const mode = normalizeChatAgentMode(props.participant.agentMode);
   const permissions = normalizeChatAgentPermissions(props.participant.permissions);
   const basePermissionsLocked = mode !== "default";
-  const lockedTitle = `${chatAgentModeLabel(mode)} manages runtime access. Switch to Custom access to edit these permissions.`;
+  const lockedTitle = t("{mode} manages runtime access. Switch to Custom access to edit these permissions.", {
+    mode: chatAgentModeLabel(mode)
+  });
   const toggles: Array<{
     key: string;
     label: string;
@@ -41,15 +45,15 @@ export function ChatParticipantInlinePermissionsRow(props: {
     next: (value: boolean) => ChatAgentPermissions;
   }> = [
     // Classic toggles mean what they say: a CLI mode chosen in the picker ends.
-    { key: "repoRead", label: "repo read", checked: permissions.repoRead, next: (value) => withClassicChatPermissions(permissions, { repoRead: value }, props.participant.kind) },
-    { key: "workspaceWrite", label: "file editing", checked: permissions.workspaceWrite, next: (value) => withClassicChatPermissions(permissions, { workspaceWrite: value }, props.participant.kind) },
-    { key: "webAccess", label: "web access", checked: permissions.webAccess, next: (value) => withClassicChatPermissions(permissions, { webAccess: value }, props.participant.kind) },
-    { key: "shell", label: "shell access", checked: permissions.shell.enabled, next: (value) => withClassicChatPermissions(permissions, { shell: { ...permissions.shell, enabled: value } }, props.participant.kind) }
+    { key: "repoRead", label: t("repo read"), checked: permissions.repoRead, next: (value) => withClassicChatPermissions(permissions, { repoRead: value }, props.participant.kind) },
+    { key: "workspaceWrite", label: t("file editing"), checked: permissions.workspaceWrite, next: (value) => withClassicChatPermissions(permissions, { workspaceWrite: value }, props.participant.kind) },
+    { key: "webAccess", label: t("web access"), checked: permissions.webAccess, next: (value) => withClassicChatPermissions(permissions, { webAccess: value }, props.participant.kind) },
+    { key: "shell", label: t("shell access"), checked: permissions.shell.enabled, next: (value) => withClassicChatPermissions(permissions, { shell: { ...permissions.shell, enabled: value } }, props.participant.kind) }
   ];
   return (
-    <ChatParticipantSpecRow label="Permissions">
+    <ChatParticipantSpecRow label={t("Permissions")}>
       <div className="chat-app-tool-permission-panel">
-        <div className="chat-app-tool-permission-pills" aria-label="Base permissions">
+        <div className="chat-app-tool-permission-pills" aria-label={t("Base permissions")}>
           {toggles.map((toggle) => {
             const className = [
               "chat-app-tool-permission-pill",
@@ -81,12 +85,13 @@ export function ChatParticipantInlineRequestParticipantsRow(props: {
   participant: Pick<ChatRosterChangeParticipantInput, "permissions">;
   onChange: (permissions: ChatAgentPermissions) => void;
 }): JSX.Element {
+  useLocale();
   const permissions = normalizeChatAgentPermissions(props.participant.permissions);
   const current = permissions.requestParticipants;
   const value = participantRequestPermissionLabel(current);
   return (
     <ChatParticipantInlineSelectRow
-      label="Request members"
+      label={t("Request members")}
       value={value}
       current={current}
       options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
@@ -99,13 +104,14 @@ export function ChatParticipantInlineRequestCompactionRow(props: {
   participant: Pick<ChatRosterChangeParticipantInput, "permissions">;
   onChange: (permissions: ChatAgentPermissions) => void;
 }): JSX.Element {
+  useLocale();
   // As in Settings or Deny, for a member being added (chat-compaction-right.ts).
   const stored = normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(props.participant.permissions).requestCompaction);
   const right = useChatCompactionRight();
   return (
     <ChatParticipantInlineSelectRow
-      label="Request compaction"
-      value={compactionRightLabel(stored, undefined, right)}
+      label={t("Request compaction")}
+      value={t(compactionRightLabel(stored, undefined, right))}
       current={compactionRightOption(stored)}
       options={[...COMPACTION_RIGHT_OPTIONS]}
       onSelect={(requestCompaction) => props.onChange({
@@ -121,6 +127,7 @@ export function ChatParticipantInlineManageRolesParticipantsRow(props: {
   roleDefaults?: ChatRoleParticipantDefaults;
   onChange: (permissions: ChatAgentPermissions) => void;
 }): JSX.Element {
+  useLocale();
   const permissions = normalizeChatAgentPermissions(props.participant.permissions);
   const explicit = normalizeOptionalChatParticipantRequestPermission(permissions.manageRolesParticipants);
   const roleDefault = normalizeChatRoleManagementPermission(props.roleDefaults?.manageRolesParticipants);
@@ -128,7 +135,7 @@ export function ChatParticipantInlineManageRolesParticipantsRow(props: {
   const current = resolution.effective;
   return (
     <ChatParticipantInlineSelectRow
-      label="Manage roles & members"
+      label={t("Manage roles & members")}
       value={participantRequestPermissionLabel(resolution.effective)}
       current={current}
       options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
@@ -150,48 +157,48 @@ export function rosterPermissionGrantLabels(participant: ChatRosterChangePartici
   );
   const labels: string[] = [];
   if (permissions.repoRead) {
-    labels.push("repo read");
+    labels.push(t("repo read"));
   }
   if (permissions.workspaceWrite) {
-    labels.push("file editing");
+    labels.push(t("file editing"));
   }
   if (permissions.webAccess) {
-    labels.push("web access");
+    labels.push(t("web access"));
   }
   if (permissions.shell.enabled) {
-    labels.push(permissions.shell.rules.length > 0 ? "shell rules" : "shell access");
+    labels.push(t(permissions.shell.rules.length > 0 ? "shell rules" : "shell access"));
   }
   if (permissions.requestParticipants === "allow") {
-    labels.push("request members");
+    labels.push(t("request members"));
   } else if (permissions.requestParticipants === "deny") {
-    labels.push("member requests denied");
+    labels.push(t("member requests denied"));
   }
-  if (permissions.requestCompaction === "deny") labels.push(compactionRightSummary("deny", undefined, undefined));
+  if (permissions.requestCompaction === "deny") labels.push(t(compactionRightSummary("deny", undefined, undefined)));
   if (permissions.manageRolesParticipants === "allow") {
-    labels.push("manage members");
+    labels.push(t("manage members"));
   } else if (permissions.manageRolesParticipants === "ask") {
-    labels.push("manage asks");
+    labels.push(t("manage asks"));
   } else if (permissions.manageRolesParticipants === "deny") {
-    labels.push("management denied");
+    labels.push(t("management denied"));
   }
   const claudeToolCount = permissions.providerNative?.["claude-code"]?.allowedTools.length ?? 0;
   if (claudeToolCount > 0) {
-    labels.push(claudeToolCount === 1 ? "Claude tool" : `${claudeToolCount} Claude tools`);
+    labels.push(claudeToolCount === 1 ? t("Claude tool") : t("{count} Claude tools", { count: claudeToolCount }));
   }
   return labels;
 }
 
 export function participantPermissionSummaryLabels(participant: ChatRosterChangeParticipantInput): string[] {
   const labels = rosterPermissionGrantLabels(participant);
-  return labels.length > 0 ? labels : ["No extra permissions"];
+  return labels.length > 0 ? labels : [t("No extra permissions")];
 }
 
 export function participantRequestPermissionLabel(value: ChatParticipantRequestPermission): string {
   if (value === "allow") {
-    return "Allow without approval";
+    return t("Allow without approval");
   }
   if (value === "deny") {
-    return "Deny";
+    return t("Deny");
   }
-  return "Always ask approval";
+  return t("Always ask approval");
 }

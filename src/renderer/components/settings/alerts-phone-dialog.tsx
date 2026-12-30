@@ -16,6 +16,7 @@ import {
 import { AlertsWizard, alertRequest } from "./alerts-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 const TWILIO_CONSOLE = "https://console.twilio.com/";
 const TWILIO_VERIFIED = "https://console.twilio.com/us1/develop/phone-numbers/manage/verified";
@@ -38,6 +39,7 @@ export function PhoneConnectDialog(props: {
   onSettings: (settings: UrgentAlertSettingsView) => void;
   onClose: () => void;
 }): JSX.Element {
+  useLocale();
   const saved = props.settings?.phone;
   const [step, setStep] = useState(0);
   const [accountSid, setAccountSid] = useState("");
@@ -90,7 +92,7 @@ export function PhoneConnectDialog(props: {
         // without the server): asked again while the call may still ring.
         else if (answer.error.code === "invalid_request") setTest((current) => current ? { ...current, result: { state: "failed", at: new Date().toISOString(), error: answer.error.message, lost: true } } : current);
         else if (Date.now() - Date.parse(test.result.at) > URGENT_ALERT_TEST_STALE_MS) {
-          setTest((current) => current ? { ...current, result: { state: "failed", at: new Date().toISOString(), error: "The server stopped answering, so how the call went is unknown.", lost: true } } : current);
+          setTest((current) => current ? { ...current, result: { state: "failed", at: new Date().toISOString(), error: t("The server stopped answering, so how the call went is unknown."), lost: true } } : current);
         } else setTest((current) => current ? { ...current } : current);
       });
     }, 1_500);
@@ -195,49 +197,49 @@ export function PhoneConnectDialog(props: {
 
   const trustHub = (
     <Button type="button" size="sm" onClick={() => void window.consensus.openExternal(TWILIO_TRUST_HUB)} data-testid="alerts-phone-trust-hub">
-      Open Trust Hub <ArrowSquareOutIcon size={13} aria-hidden />
+      {t("Open Trust Hub")} <ArrowSquareOutIcon size={13} aria-hidden />
     </Button>
   );
   const actions = identity && step === 1 && !numbersLeft ? <>
-    <Button type="button" variant="outline" size="sm" onClick={props.onClose}>Close</Button>
+    <Button type="button" variant="outline" size="sm" onClick={props.onClose}>{t("Close")}</Button>
     {trustHub}
   </> : identity && step === 3 ? <>
     <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void save()} data-testid="alerts-phone-save">
-      {spinner("save")}Save anyway
+      {spinner("save")}{t("Save anyway")}
     </Button>
     {trustHub}
   </> : step === 0 ? (
     <Button type="button" size="sm" disabled={Boolean(busy) || (!checked && (!accountSid.trim() || !authToken.trim()))}
       onClick={() => (checked ? goTo(1) : void check())} data-testid="alerts-phone-next">
-      {spinner("check")}Next
+      {spinner("check")}{t("Next")}
     </Button>
   ) : step === 1 ? (checked?.numbers.length ? <>
     <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void buy()} data-testid="alerts-phone-buy" data-wizard-no-autofocus>
-      {spinner("buy")}Buy another · {US_NUMBER_PRICE}
+      {spinner("buy")}{t("Buy another · {price}", { price: t(US_NUMBER_PRICE) })}
     </Button>
-    <Button type="button" size="sm" disabled={Boolean(busy) || !from} onClick={() => goTo(2)} data-testid="alerts-phone-next">Next</Button>
+    <Button type="button" size="sm" disabled={Boolean(busy) || !from} onClick={() => goTo(2)} data-testid="alerts-phone-next">{t("Next")}</Button>
   </> : (
     <Button type="button" size="sm" disabled={Boolean(busy)} onClick={() => void buy()} data-testid="alerts-phone-buy" data-wizard-no-autofocus>
-      {spinner("buy")}Buy a US number · {US_NUMBER_PRICE}
+      {spinner("buy")}{t("Buy a US number · {price}", { price: t(US_NUMBER_PRICE) })}
     </Button>
   )) : step === 2 ? (
-    <Button type="button" size="sm" disabled={!normalizedTo} onClick={() => goTo(3)} data-testid="alerts-phone-next">Next</Button>
+    <Button type="button" size="sm" disabled={!normalizedTo} onClick={() => goTo(3)} data-testid="alerts-phone-next">{t("Next")}</Button>
   ) : passed ? <>
-    <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void callMe()} data-testid="alerts-phone-try">Call again</Button>
-    <Button type="button" size="sm" disabled={Boolean(busy)} onClick={() => void save()} data-testid="alerts-phone-save">{spinner("save")}Save</Button>
+    <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void callMe()} data-testid="alerts-phone-try">{t("Call again")}</Button>
+    <Button type="button" size="sm" disabled={Boolean(busy)} onClick={() => void save()} data-testid="alerts-phone-save">{spinner("save")}{t("Save")}</Button>
   </> : <>
     <Button type="button" variant="outline" size="sm" disabled={Boolean(busy) || calling} onClick={() => void save()} data-testid="alerts-phone-save">
-      {spinner("save")}{currentTest && !calling ? "Save anyway" : "Save without a test"}
+      {spinner("save")}{t(currentTest && !calling ? "Save anyway" : "Save without a test")}
     </Button>
     <Button type="button" size="sm" disabled={Boolean(busy) || calling} onClick={() => void callMe()} data-testid="alerts-phone-try">
-      {calling ? <Spinner size={14} /> : <DeviceMobileIcon size={13} aria-hidden />}{calling ? "Calling…" : currentTest ? "Call again" : "Call me now"}
+      {calling ? <Spinner size={14} /> : <DeviceMobileIcon size={13} aria-hidden />}{t(calling ? "Calling…" : currentTest ? "Call again" : "Call me now")}
     </Button>
   </>;
 
   return (
     <AlertsWizard
       open={props.open}
-      title={saved ? "Change phone call" : "Connect phone call"}
+      title={t(saved ? "Change phone call" : "Connect phone call")}
       steps={PHONE_STEPS}
       current={step}
       busy={busy === "save" || busy === "buy"}
@@ -250,108 +252,109 @@ export function PhoneConnectDialog(props: {
       backDisabled={Boolean(busy)}
       actions={actions}
     >
-      {identity && !(step === 1 && numbersLeft) ? <IdentityNeeded title={step === 1 ? "The number calls come from" : "Make sure it rings"} telegram={Boolean(props.settings?.telegram?.connected && !props.settings.telegram.error)} /> : step === 0 ? (checked ? <>
-        <p className="alerts-wizard-text">Calls come from this Twilio account.</p>
+      {identity && !(step === 1 && numbersLeft) ? <IdentityNeeded title={t(step === 1 ? "The number calls come from" : "Make sure it rings")} telegram={Boolean(props.settings?.telegram?.connected && !props.settings.telegram.error)} /> : step === 0 ? (checked ? <>
+        <p className="alerts-wizard-text">{t("Calls come from this Twilio account.")}</p>
         <div className="alerts-account">
-          <span className="alerts-account-name">{checked.accountName || "Twilio account"}</span>
-          {checked.trial ? <span className="alerts-chip is-warn">Trial</span> : null}
+          <span className="alerts-account-name">{checked.accountName || t("Twilio account")}</span>
+          {checked.trial ? <span className="alerts-chip is-warn">{t("Trial")}</span> : null}
           <button type="button" className="alerts-text-button" disabled={Boolean(busy)} onClick={() => { setChecked(undefined); setTest(undefined); }} data-testid="alerts-phone-other-keys">
-            Use other keys
+            {t("Use other keys")}
           </button>
         </div>
-        <p className="alerts-wizard-text">Balance and charges are in the Twilio Console.</p>
+        <p className="alerts-wizard-text">{t("Balance and charges are in the Twilio Console.")}</p>
       </> : busy === "check" && saved && !accountSid ? (
-        <div className="alerts-waiting" role="status"><Spinner size={13} /> Checking the Twilio account…</div>
+        <div className="alerts-waiting" role="status"><Spinner size={13} /> {t("Checking the Twilio account…")}</div>
       ) : <>
-        <p className="alerts-wizard-text">Calls come from a personal Twilio account, billed by Twilio directly.</p>
+        <p className="alerts-wizard-text">{t("Calls come from a personal Twilio account, billed by Twilio directly.")}</p>
         <div className="alerts-step-actions">
           <Button type="button" variant="outline" size="sm" onClick={() => void window.consensus.openExternal(TWILIO_CONSOLE)}>
-            Open Twilio Console <ArrowSquareOutIcon size={13} aria-hidden />
+            {t("Open Twilio Console")} <ArrowSquareOutIcon size={13} aria-hidden />
           </Button>
         </div>
-        <div className="alerts-where">In Twilio: <b>Account → API keys &amp; tokens → Live credentials</b></div>
+        <div className="alerts-where">{t("In Twilio:")} <b>{t("Account → API keys & tokens → Live credentials")}</b></div>
         <label className="alerts-field">
-          <span>Account SID</span>
+          <span>{t("Account SID")}</span>
           <input ref={sidField} data-wizard-autofocus className="gen-input alerts-input" value={accountSid} placeholder="AC…" autoComplete="off" spellCheck={false}
             data-testid="alerts-phone-sid" onChange={(event) => setAccountSid(event.target.value)} />
         </label>
         <label className="alerts-field">
-          <span>Auth Token</span>
+          <span>{t("Auth Token")}</span>
           <span className="alerts-secret">
             <input className="gen-input alerts-input" type={showToken ? "text" : "password"} value={authToken} autoComplete="off" spellCheck={false}
               data-testid="alerts-phone-token" onChange={(event) => setAuthToken(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Enter" && accountSid.trim() && authToken.trim() && !busy) void check(); }} />
-            <button type="button" className="alerts-show" aria-label="Show token" aria-pressed={showToken} onClick={() => setShowToken((shown) => !shown)}>
-              {showToken ? "Hide" : "Show"}
+            <button type="button" className="alerts-show" aria-label={t("Show token")} aria-pressed={showToken} onClick={() => setShowToken((shown) => !shown)}>
+              {showToken ? t("Hide") : t("Show")}
             </button>
           </span>
         </label>
-        <div className="alerts-hint">Kept on the server only.</div>
+        <div className="alerts-hint">{t("Kept on the server only.")}</div>
       </>) : step === 1 ? <>
-        <p className="alerts-wizard-title">The number calls come from</p>
+        <p className="alerts-wizard-title">{t("The number calls come from")}</p>
         {identity ? <div className="alerts-identity" role="alert" data-testid="alerts-phone-identity">
-          <b>Twilio won't sell another number yet.</b> It first has to confirm the account owner's identity in Trust Hub; a number already in the account still works.
+          <b>{t("Twilio won't sell another number yet.")}</b> {t("It first has to confirm the account owner's identity in Trust Hub; a number already in the account still works.")}
         </div> : null}
         {checked?.numbers.length ? (
-          <div className="alerts-choices" role="radiogroup" aria-label="Number to call from">
+          <div className="alerts-choices" role="radiogroup" aria-label={t("Number to call from")}>
             {checked.numbers.map((number) => (
               <label key={number} className={`alerts-choice${from === number ? " is-selected" : ""}`}>
                 <input type="radio" name="alerts-from" checked={from === number} onChange={() => setFrom(number)}
                   data-wizard-autofocus={from === number || (!from && number === checked.numbers[0]) ? true : undefined} />
-                <span className="alerts-number">{number}</span><small>{boughtNumbers.includes(number) ? "bought just now" : "in the account"}</small>
+                <span className="alerts-number">{number}</span><small>{t(boughtNumbers.includes(number) ? "bought just now" : "in the account")}</small>
               </label>
             ))}
           </div>
         ) : <>
-          <p className="alerts-wizard-text">The Twilio account has no phone number yet. Buy one for alerts to call from.</p>
-          <div className="alerts-hint">{US_NUMBER_PRICE.replace(" / ", " a ")}, billed by Twilio from the account balance.</div>
+          <p className="alerts-wizard-text">{t("The Twilio account has no phone number yet. Buy one for alerts to call from.")}</p>
+          <div className="alerts-hint">{t("{price}, billed by Twilio from the account balance.", { price: t(US_NUMBER_PRICE.replace(" / ", " a ")) })}</div>
         </>}
       </> : step === 2 ? <>
-        <p className="alerts-wizard-title">The phone that rings</p>
+        <p className="alerts-wizard-title">{t("The phone that rings")}</p>
         <label className="alerts-field">
-          <span>Phone number</span>
+          <span>{t("Phone number")}</span>
           <input ref={phoneField} data-wizard-autofocus className="gen-input alerts-input" value={to} placeholder="+357 99 123456" inputMode="tel" autoComplete="tel"
             aria-describedby="alerts-phone-to-hint" data-testid="alerts-phone-to" onChange={(event) => setTo(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && normalizedTo) goTo(3); }} />
         </label>
         <div className="alerts-hint" id="alerts-phone-to-hint">
-          {verified === true ? <span className="alerts-ok-line"><CheckIcon size={13} aria-hidden /> Verified in Twilio</span>
+          {verified === true ? <span className="alerts-ok-line"><CheckIcon size={13} aria-hidden /> {t("Verified in Twilio")}</span>
             : verified === false ? <span className="alerts-warn-line">
-              <WarningIcon size={13} aria-hidden /> Not verified in Twilio. A trial account calls only numbers verified there.{" "}
-              <button type="button" className="alerts-text-button" onClick={() => void window.consensus.openExternal(TWILIO_VERIFIED)}>Verify it in Twilio</button>
+              <WarningIcon size={13} aria-hidden /> {t("Not verified in Twilio. A trial account calls only numbers verified there.")}{" "}
+              <button type="button" className="alerts-text-button" onClick={() => void window.consensus.openExternal(TWILIO_VERIFIED)}>{t("Verify it in Twilio")}</button>
             </span>
-            : "With the country code."}
+            : t("With the country code.")}
         </div>
-        {checked?.trial ? <div className="alerts-hint">On a trial account a call starts with Twilio's short notice: press any key, then hear the alert.</div> : null}
+        {checked?.trial ? <div className="alerts-hint">{t("On a trial account a call starts with Twilio's short notice: press any key, then hear the alert.")}</div> : null}
       </> : <>
-        <p className="alerts-wizard-title">Make sure it rings</p>
+        <p className="alerts-wizard-title">{t("Make sure it rings")}</p>
         <div className="alerts-route">
-          <span><small>From</small><b>{from}</b></span>
+          <span><small>{t("From")}</small><b>{from}</b></span>
           <ArrowRightIcon size={15} aria-hidden />
-          <span><small>To</small><b>{normalizedTo ?? to}</b></span>
+          <span><small>{t("To")}</small><b>{normalizedTo ?? to}</b></span>
         </div>
         <PhoneTestLine test={currentTest} to={normalizedTo} />
-        <div className="alerts-hint">Calls are billed by Twilio per minute. One alert rings up to {URGENT_ALERT_CALL_ATTEMPTS} times if Got it isn't pressed.</div>
+        <div className="alerts-hint">{t("Calls are billed by Twilio per minute. One alert rings up to {count} times if Got it isn't pressed.", { count: URGENT_ALERT_CALL_ATTEMPTS })}</div>
       </>}
-      {error && !alertsTwilioNeedsIdentity(error) ? <div className="gen-row-error" role="alert">{error}</div> : null}
+      {error && !alertsTwilioNeedsIdentity(error) ? <div className="gen-row-error" role="alert">{t(error)}</div> : null}
     </AlertsWizard>
   );
 }
 
 /** Twilio's identity check, said in plain words with the way to it. */
 function IdentityNeeded(props: { title: string; telegram: boolean }): JSX.Element {
+  useLocale();
   return <>
     <p className="alerts-wizard-title">{props.title}</p>
     <div className="alerts-identity" role="alert" data-testid="alerts-phone-identity">
-      <b>Twilio won't sell a number or place calls yet.</b> It first has to confirm the account owner's identity: fill in the primary profile in Trust Hub.
-      Twilio reviews it in about 2–8 days; then come back here.
+      <b>{t("Twilio won't sell a number or place calls yet.")}</b> {t("It first has to confirm the account owner's identity: fill in the primary profile in Trust Hub. Twilio reviews it in about 2–8 days; then come back here.")}
     </div>
-    {props.telegram ? <p className="alerts-wizard-text">Alerts still come in Telegram.</p> : null}
+    {props.telegram ? <p className="alerts-wizard-text">{t("Alerts still come in Telegram.")}</p> : null}
   </>;
 }
 
 function PhoneTestLine(props: { test?: UrgentAlertPhoneTest; to?: string }): JSX.Element {
-  const words = alertsDialogTestLine(props.test, props.to ?? "the phone");
+  useLocale();
+  const words = t(alertsDialogTestLine(props.test, props.to ?? t("the phone")));
   const test = props.test;
   if (!test) return <div className="alerts-step-detail">{words}</div>;
   if (test.state === "calling") return <div className="alerts-waiting" role="status"><Spinner size={13} /> {words}</div>;

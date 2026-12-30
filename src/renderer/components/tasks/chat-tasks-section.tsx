@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ArrowUpRightIcon, KanbanIcon } from "@phosphor-icons/react";
 
 import { memberLiveKey } from "../../../shared/taskLive";
-import { chatTaskGroups, taskDayLabel, taskMemberStatus, taskMembersLabel, taskStatus, type TaskStatusView } from "../../../shared/taskView";
+import { t, useLocale } from "@/renderer/lib/i18n";
+import { chatTaskGroups, taskDayLabel, taskMemberStatus, taskStatus, type TaskStatusView } from "../../../shared/taskView";
 import type { TaskBoard, TaskLive, TaskSummary } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "../chat/chat-member-mark";
@@ -37,6 +38,7 @@ export interface ChatTasksSectionProps {
  *  ones folded under "Closed". The section folds like the others; a grey
  *  board icon opens the board (the User, 2026-12-03, variant A). */
 export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
+  useLocale();
   const [closedOpen, setClosedOpen] = useState(false);
   const now = Date.now();
   const statusOf = (task: TaskSummary): TaskStatusView => taskStatus(task, props.lives.get(task.id), now, "panel");
@@ -44,7 +46,7 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
   const waiting = open.filter((task) => statusOf(task).tone === "wait").length;
   return (
     <SidePanelSection
-      title="Tasks"
+      title={t("Tasks")}
       count={open.length}
       fold={props.fold}
       className="chat-tasks"
@@ -52,15 +54,15 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
       foldTestId="chat-tasks-fold"
       status={waiting > 0 ? (
         <span className="chat-side-status is-warning" data-testid="chat-tasks-waits">
-          {waiting} {waiting === 1 ? "waits" : "wait"} for you
+          {t(waiting === 1 ? "{count} waits for you" : "{count} wait for you", { count: waiting })}
         </span>
       ) : undefined}
       action={props.onOpenBoard ? (
         <IconButton
           icon={KanbanIcon}
           size="xs"
-          label="Open board"
-          tooltip="Open board"
+          label={t("Open board")}
+          tooltip={t("Open board")}
           className="chat-tasks-board"
           onClick={props.onOpenBoard}
           data-testid="chat-tasks-open-board"
@@ -77,7 +79,7 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
         ))}
       </ul>
       <SidePanelSubfold
-        title="Closed"
+        title={t("Closed")}
         count={props.closedTotal}
         open={closedOpen}
         onToggle={() => setClosedOpen((value) => !value)}
@@ -88,16 +90,18 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
             <li key={task.id}>
               <button type="button" className="chat-task-row is-closed" aria-pressed={task.id === props.openTaskId} onClick={() => props.onOpenTask(task.id)}>
                 <span className="chat-task-title">
-                  {task.labels.type && <span className="chat-task-type">{task.labels.type}</span>}
+                  {task.labels.type && <span className="chat-task-type">{t(task.labels.type)}</span>}
                   {task.title}
                 </span>
-                <span className="chat-task-aside">{taskDayLabel(task.columnAt, now)}</span>
+                <span className="chat-task-aside">{t(taskDayLabel(task.columnAt, now))}</span>
               </button>
             </li>
           ))}
           {props.closedTotal > closed.length && props.onOpenBoard && (
             <li>
-              <button type="button" className="message-link chat-tasks-more" onClick={props.onOpenBoard}>All {props.closedTotal} on the board</button>
+              <button type="button" className="message-link chat-tasks-more" onClick={props.onOpenBoard}>
+                {t("All {count} on the board", { count: props.closedTotal })}
+              </button>
             </li>
           )}
         </ul>
@@ -109,12 +113,14 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
 /** One task: "Title  handle" over "Type, Priority, Column, Running, 2/6, step"
  *  ("3 members" for a split task, its members under it; comments are counted only in the task, mockup v7, 16). */
 const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed: boolean; onOpen: () => void; children?: JSX.Element | null }): JSX.Element => {
+  useLocale();
   const { task, status } = props;
-  const progress = task.members?.length ? taskMembersLabel(task.members.length)
+  const progress = task.members?.length
+    ? t(task.members.length === 1 ? "{count} member" : "{count} members", { count: task.members.length })
     : task.progress && status.tone !== "wait" ? `${task.progress.done}/${task.progress.total}` : undefined;
   const parts: JSX.Element[] = [];
-  if (task.labels.type) parts.push(<span key="type">{task.labels.type}</span>);
-  if (task.labels.priority && task.labels.priorityRed) parts.push(<span key="priority" className="is-red">{task.labels.priority}</span>);
+  if (task.labels.type) parts.push(<span key="type">{t(task.labels.type)}</span>);
+  if (task.labels.priority && task.labels.priorityRed) parts.push(<span key="priority" className="is-red">{t(task.labels.priority)}</span>);
   // A split task's line is its column: each member's row says its own state (mockup v7, 16).
   parts.push(...taskStatusParts(task.members?.length ? { tone: "quiet", label: status.label } : status));
   if (progress) parts.push(<span key="progress" className="tabular-nums">{progress}</span>);
@@ -142,8 +148,10 @@ const ChatTaskMembers = (props: {
   now: number;
   kindOf?: (participantId: string) => ChatProviderKind | undefined;
   onOpenMember?: (participantId: string) => void;
-}): JSX.Element => (
-  <ul className="chat-task-members" data-testid="chat-task-members">
+}): JSX.Element => {
+  useLocale();
+  return (
+    <ul className="chat-task-members" data-testid="chat-task-members">
     {(props.task.members ?? []).map((member) => {
       const live = props.lives.get(memberLiveKey(props.task.id, member.participantId));
       const status = taskMemberStatus(member, live, props.now, props.task.cards);
@@ -175,5 +183,6 @@ const ChatTaskMembers = (props: {
         </li>
       );
     })}
-  </ul>
-);
+    </ul>
+  );
+};

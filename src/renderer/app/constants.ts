@@ -13,6 +13,7 @@ import {
 import { EMPTY_MOBILE_CONTROL_SETTINGS } from "../../shared/mobilePairing";
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  language: "system",
   chatCustomAvatars: [],
   roundLimitDefault: 2,
   betaUpdates: false,

@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import { AwsWaiting } from "./aws-dialog";
 import { AwsInstanceLines, awsInstanceLines } from "./aws-connect-section";
@@ -24,6 +25,7 @@ export function MachineLinkRow(props: {
   title: ReactNode; specs: ReactNode; attention?: boolean; testId: string; onOpen?: () => void; caret?: boolean;
   action?: { label: string; onClick: () => void; testId: string; disabled?: boolean };
 }): JSX.Element {
+  useLocale();
   const titleId = useId();
   const text = (
     <span className="gen-row-text">
@@ -32,7 +34,7 @@ export function MachineLinkRow(props: {
     </span>
   );
   const end = <>
-    {props.attention ? <span className="settings-nav-attention" data-testid={`${props.testId}-attention`}><span className="sr-only">Needs attention</span></span> : null}
+    {props.attention ? <span className="settings-nav-attention" data-testid={`${props.testId}-attention`}><span className="sr-only">{t("Needs attention")}</span></span> : null}
     {props.onOpen && props.caret !== false ? <CaretRightIcon className="size-4 shrink-0 text-ui-text-3" aria-hidden data-testid={`${props.testId}-caret`} /> : null}
   </>;
   if (!props.action && props.onOpen) {
@@ -94,31 +96,32 @@ function awsShown(props: RemoteMachinesProps): boolean {
 }
 
 function AwsMachine(props: RemoteMachinesProps): JSX.Element {
+  useLocale();
   const c = props.control;
   const status = c.status;
   if (!status) {
-    return <Row title="AWS instance" desc={c.monitor.error ? undefined : <AwsWaiting>Checking the instance…</AwsWaiting>} error={c.monitor.error} />;
+    return <Row title={t("AWS instance")} desc={c.monitor.error ? undefined : <AwsWaiting>{t("Checking the instance…")}</AwsWaiting>} error={c.monitor.error ? t(c.monitor.error) : undefined} />;
   }
   if (c.configured) {
     const actual = c.actual;
     return (
       <MachineLinkRow
-        title="AWS instance"
+        title={t("AWS instance")}
         testId="machines-aws"
         attention={props.attention}
         onOpen={props.onOpenAws}
         // Its first setup asks what it gets; one put off asks again from here.
         action={props.awsMachineId && props.waiting.has(props.awsMachineId) && !c.locked
-          ? { label: "Finish setup", onClick: () => void c.start(undefined, c.baseSpec, "setup"), testId: "machines-aws-finish-setup" } : undefined}
+          ? { label: t("Finish setup"), onClick: () => void c.start(undefined, c.baseSpec, "setup"), testId: "machines-aws-finish-setup" } : undefined}
         specs={<>
           {actual ? <>
             <span>{actual.instanceType}</span>
-            {actual.vCpu ? <span>{actual.vCpu} vCPU</span> : null}
-            {actual.memoryMiB ? <span>{Math.round(actual.memoryMiB / 1024)} GB RAM</span> : null}
-            <span>{actual.rootVolumeSizeGb} GiB disk</span>
+            {actual.vCpu ? <span>{t("{count} vCPU", { count: actual.vCpu })}</span> : null}
+            {actual.memoryMiB ? <span>{t("{size} GB RAM", { size: Math.round(actual.memoryMiB / 1024) })}</span> : null}
+            <span>{t("{size} GiB disk", { size: actual.rootVolumeSizeGb })}</span>
             <span>{actual.region}</span>
           </> : null}
-          <span data-testid="machines-aws-state">{awsWorkerStateLabel(status, Boolean(c.monitor.error))}</span>
+          <span data-testid="machines-aws-state">{t(awsWorkerStateLabel(status, Boolean(c.monitor.error)))}</span>
         </>}
       />
     );
@@ -127,7 +130,7 @@ function AwsMachine(props: RemoteMachinesProps): JSX.Element {
     return (
       <div className="gen-row" data-testid="machines-aws-lines">
         <div className="gen-row-text">
-          <div className="gen-row-title">AWS instance</div>
+          <div className="gen-row-title">{t("AWS instance")}</div>
           <AwsInstanceLines control={c} setupView={props.setupView} connectOpen={props.connectOpen} />
         </div>
       </div>
@@ -138,14 +141,16 @@ function AwsMachine(props: RemoteMachinesProps): JSX.Element {
 
 /** What a start says in a row: when and where from, a new network named. */
 function startSpecs(start: MachineStartRequestView): string {
-  return `requested at ${machineClock(start.requestedAt)} from ${start.address}${start.addressChanged ? ", a new network" : ""}`;
+  return start.addressChanged
+    ? t("requested at {time} from {address}, a new network", { time: machineClock(start.requestedAt), address: start.address })
+    : t("requested at {time} from {address}", { time: machineClock(start.requestedAt), address: start.address });
 }
 
 /** The answer a row gives for its machine on the server: a start confirmed. */
 function useMachineAnswer(testId: string, start: MachineStartRequestView | undefined) {
   const answer = useAsyncAction();
   const action = start && {
-    label: "Confirm start", testId: `${testId}-confirm-start`, disabled: answer.pending,
+    label: t("Confirm start"), testId: `${testId}-confirm-start`, disabled: answer.pending,
     onClick: () => void answer.run(() => window.consensus.confirmMachineStart(start.requestId, start.startHash))
   };
   return { error: answer.error, action };
@@ -153,16 +158,18 @@ function useMachineAnswer(testId: string, start: MachineStartRequestView | undef
 
 /** The start of a machine this computer does not list. */
 function StartRow(props: { request: MachineStartRequestView }): JSX.Element {
+  useLocale();
   const testId = `machines-start-${props.request.requestId}`;
   const { error, action } = useMachineAnswer(testId, props.request);
   return <MachineLinkRow title={props.request.machineName} testId={testId} attention action={action}
-    specs={<><span>Waiting for start confirmation</span><span>{startSpecs(props.request)}</span>{error ? <span className="gen-row-error" role="alert">{error}</span> : null}</>} />;
+    specs={<><span>{t("Waiting for start confirmation")}</span><span>{startSpecs(props.request)}</span>{error ? <span className="gen-row-error" role="alert">{t(error)}</span> : null}</>} />;
 }
 
 /** A remote VM in Remote: its name, whether it is connected now, and what
  *  it waits for: a start to confirm (mockup v16 D1, in Settings since
  *  2026-12-20) or its setup (mockup B4); the row opens its page. */
 function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; waiting: boolean; starts: MachineStartsView; setup: RemoteVmSetupControl; onOpen: () => void }): JSX.Element {
+  useLocale();
   const { machine, setup } = props;
   const testId = `machines-remote-vm-${machine.id}`;
   const running = setup.running(machine.id);
@@ -172,24 +179,26 @@ function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; waitin
   const answer = useMachineAnswer(testId, start);
   const error = answer.error ?? (setup.error?.machineId === machine.id ? setup.error.message : undefined);
   const moving = remoteVmMoveUnfinished(machine);
+  const progress = setup.progress(machine.id);
   return (
     <MachineLinkRow title={machine.name} testId={testId} onOpen={props.onOpen} attention={moving || Boolean(start || need)} caret={!need && !running}
-      action={answer.action ?? (need || running ? { label: "Finish setup", onClick: () => setup.start(machine.id), testId: `${testId}-finish-setup` } : undefined)}
+      action={answer.action ?? (need || running ? { label: t("Finish setup"), onClick: () => setup.start(machine.id), testId: `${testId}-finish-setup` } : undefined)}
       specs={<>
-        <span>Remote VM</span>
-        <span data-testid={`${testId}-state`}>{moving ? "Still on the old server" : <RemoteVmState machine={machine} connected={props.connected} waitingStart={Boolean(start)} place="row" />}</span>
+        <span>{t("Remote VM")}</span>
+        <span data-testid={`${testId}-state`}>{moving ? t("Still on the old server") : <RemoteVmState machine={machine} connected={props.connected} waitingStart={Boolean(start)} place="row" />}</span>
         {start ? <span data-testid={`${testId}-start`}>{startSpecs(start)}</span> : null}
-        {running ? <span><AwsWaiting>{setup.progress(machine.id) ?? "Setting up…"}</AwsWaiting></span>
-          : need ? <span data-testid={`${testId}-need`}>{need === "sign-ins" ? "sign-ins needed" : "setup needed"}</span> : null}
-        {error ? <span className="gen-row-error" role="alert">{error}</span> : null}
+        {running ? <span><AwsWaiting>{progress ? t(progress) : t("Setting up…")}</AwsWaiting></span>
+          : need ? <span data-testid={`${testId}-need`}>{need === "sign-ins" ? t("sign-ins needed") : t("setup needed")}</span> : null}
+        {error ? <span className="gen-row-error" role="alert">{t(error)}</span> : null}
       </>} />
   );
 }
 
 /** Remote with no machine yet. */
 export function MachinesEmpty(): JSX.Element {
+  useLocale();
   return (
-    <Row testId="machines-remote-empty" title="No machines yet"
-      desc="Machines run cloud members. Add an AWS instance, or a remote VM created with a Server link." />
+    <Row testId="machines-remote-empty" title={t("No machines yet")}
+      desc={t("Machines run cloud members. Add an AWS instance, or a remote VM created with a Server link.")} />
   );
 }

@@ -1,4 +1,5 @@
 import { userDataPath } from "../../../platform";
+import { normalizeAppLanguage, type AppLanguage } from "../../../../shared/language";
 import type { AppSettings, ChatPromptContextSettings, RepoFileOpenAction } from "../../../../shared/types";
 import {
   normalizeChatParticipantRequestMaxDepth, normalizeChatParticipantRequestPromptMaxChars
@@ -39,6 +40,18 @@ export class AppPreferences {
   async getBetaUpdatesEnabled(): Promise<boolean> {
     const stored = await this.settings.settingsStore.readStored();
     return normalizeBetaUpdates(stored.betaUpdates);
+  }
+
+  async getLanguage(): Promise<AppLanguage> {
+    const stored = await this.settings.settingsStore.readStored();
+    return normalizeAppLanguage(stored.language);
+  }
+
+  async setLanguage(language: AppLanguage): Promise<AppSettings> {
+    const stored = await this.settings.settingsStore.readStored();
+    stored.language = normalizeAppLanguage(language);
+    await this.settings.settingsStore.writeStored(stored);
+    return this.settings.publicSettings.getPublicSettings();
   }
 
   async setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<AppSettings> {

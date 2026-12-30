@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ACCORD_NEEDS_AGENT_SETUP_LINE, accordCandidates, accordLaunch, type AccordChat } from "../../../shared/accordCandidates";
 import { MAIN_SESSION_HANDLE } from "../../../shared/mainSession";
 import type { SessionsViewNames } from "../../../shared/sessionsViewText";
@@ -33,6 +34,7 @@ export function NewChatAccordButton(props: {
   participantRoleLabel: (participant: ChatParticipant) => string;
   onStart: (accord: NewChatAccordStart) => Promise<boolean>;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
   const machines = useMachineList();
   const { main, settings } = props;
@@ -45,17 +47,17 @@ export function NewChatAccordButton(props: {
   }).ready;
   const candidates = accordCandidates(members, chat, { ready, defaults: settings.subagentDefaults });
   const launch = main ? accordLaunch(candidates, chat) : undefined;
-  const reason = !launch ? "Set up a CLI first: Accord runs in a chat." : launch.kind === "ready" ? undefined : ACCORD_NEEDS_AGENT_SETUP_LINE;
+  const reason = !launch ? t("Set up a CLI first: Accord runs in a chat.") : launch.kind === "ready" ? undefined : t(ACCORD_NEEDS_AGENT_SETUP_LINE);
   return (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
           <span className="composer-accord-tooltip-trigger">
-            <IconButton label="Start Accord" icon={AccordMergeIcon} disabled={Boolean(reason) || props.busy} data-testid="new-chat-accord-button"
+            <IconButton label={t("Start Accord")} icon={AccordMergeIcon} disabled={Boolean(reason) || props.busy} data-testid="new-chat-accord-button"
               onClick={() => setOpen(true)} />
           </span>
         </TooltipTrigger>
-        <TooltipContent side="top">{reason ?? "Start an Accord: reach agreement among chat members"}</TooltipContent>
+        <TooltipContent side="top">{reason ?? t("Start an Accord: reach agreement among chat members")}</TooltipContent>
       </Tooltip>
       <ChatAccordLauncherDialog
         open={open}

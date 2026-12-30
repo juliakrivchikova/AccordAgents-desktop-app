@@ -1,9 +1,9 @@
 import { memo, useContext, useState } from "react";
 import { DeferredPopups } from "@/components/ui/deferred-popups";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { useMessageLiveProgress } from "../../app/progress-store";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
 import { canCompactParticipant } from "../../../shared/chatParticipantStatus";
-import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
 import { ChatTime } from "./chat-time";
 import { ChatArtifactNoteCard, artifactNoteCardForMessage } from "./chat-artifact-note-card";
 import { ChatTurnFinishedNote } from "./chat-turn-finished-note";
@@ -72,10 +72,12 @@ const NO_SESSIONS_WORK: readonly SessionsTaskEntry[] = [];
 const QUEUED_TITLE = "Waits until the current reply finishes.";
 
 export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element {
+  useLocale();
   return <MessageChatContext.Provider value={props.conversationId}><ChatMessageRow {...props} /></MessageChatContext.Provider>;
 });
 
 function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
+  useLocale();
   const { message } = props;
   if (typeof window !== "undefined" && typeof window.__accordAgentsChatMessageRenderProbe === "function") {
     window.__accordAgentsChatMessageRenderProbe(message.id, message.role, message.status);
@@ -178,9 +180,9 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
         </span>
       )}
       <span className="chat-thread-count">
-        {replyCount > 0 ? `${replyCount} ${replyCount === 1 ? "reply" : "replies"}` : "Open request thread"}
+        {replyCount > 0 ? (replyCount === 1 ? t("1 reply") : t("{count} replies", { count: replyCount })) : t("Open request thread")}
       </span>
-      {props.latestReplyAt && <small>Last reply <ChatTime at={props.latestReplyAt} /></small>}
+      {props.latestReplyAt && <small>{t("Last reply")} <ChatTime at={props.latestReplyAt} /></small>}
     </button>
   ) : null;
 
@@ -212,7 +214,7 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
         ) : (
           <Avatar className="message-avatar" spec={avatar} />
         )}
-        <div className="message-body" title={props.queued && !queueEdit ? QUEUED_TITLE : undefined}>
+        <div className="message-body" title={props.queued && !queueEdit ? t(QUEUED_TITLE) : undefined}>
           {/* A running reply of the sessions view keeps the clean look: it is
               stopped from the composer (its button, or Stop beside Send). */}
           {!(sessions && isStreaming) && !queueEdit && (
@@ -276,7 +278,7 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
               submitting={props.submittingChoiceIds?.has(choice.id) === true}
               onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}
             />
-            {choiceAnswered && <div className="chat-queued-badge"><span>{machineAnswerPendingText(choiceAnswered.machineName)}</span></div>}
+            {choiceAnswered && <div className="chat-queued-badge"><span>{t("Answer saved. Waiting for {machine} to confirm it.", { machine: choiceAnswered.machineName })}</span></div>}
             {threadActions}
           </div>
         </div>

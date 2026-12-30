@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { FILE_PREVIEW_CSV_COLUMN_LIMIT, csvDelimiterForPath, parseCsv } from "../../../shared/filePreview";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 /** A one-line row; must match --file-csv-row-height in file-panel.css. Rows with longer cells are measured. */
 const ROW_HEIGHT = 28;
@@ -19,6 +20,7 @@ const WIDTH_SAMPLE_ROWS = 200;
  * with "…" (the User, 2026-12-08). Editing happens in the text view.
  */
 export function CsvTable(props: { text: string; filename: string; partial: boolean }): JSX.Element {
+  useLocale();
   const scrollRef = useRef<HTMLDivElement>(null);
   const parsed = useMemo(() => {
     const delimiter = csvDelimiterForPath(props.filename, props.text.slice(0, 4096));
@@ -48,7 +50,7 @@ export function CsvTable(props: { text: string; filename: string; partial: boole
   }, [columns, parsed.rows]);
 
   if (parsed.rows.length === 0) {
-    return <p className="file-panel-message">This table is empty.</p>;
+    return <p className="file-panel-message">{t("This table is empty.")}</p>;
   }
 
   return (
@@ -56,8 +58,12 @@ export function CsvTable(props: { text: string; filename: string; partial: boole
       {(parsed.truncated || props.partial || allColumns > columns) && (
         <p className="file-panel-note">
           {[
-            parsed.truncated ? `Showing the first ${body.length.toLocaleString()} rows.` : props.partial ? "Showing the start of a large file." : "",
-            allColumns > columns ? `Showing ${columns} of ${allColumns} columns.` : ""
+            parsed.truncated
+              ? t("Showing the first {rows} rows.", { rows: body.length.toLocaleString() })
+              : props.partial
+                ? t("Showing the start of a large file.")
+                : "",
+            allColumns > columns ? t("Showing {columns} of {allColumns} columns.", { columns, allColumns }) : ""
           ].filter(Boolean).join(" ")}
         </p>
       )}
@@ -69,7 +75,7 @@ export function CsvTable(props: { text: string; filename: string; partial: boole
         aria-rowcount={body.length + 1}
       >
         <div className="file-csv-row file-csv-header" role="row" aria-rowindex={1} style={{ gridTemplateColumns: template }}>
-          <span className="file-csv-index" role="columnheader" aria-label="Row" />
+          <span className="file-csv-index" role="columnheader" aria-label={t("Row")} />
           {Array.from({ length: columns }, (_, index) => (
             <span key={index} className="file-csv-cell" role="columnheader">{header[index] ?? ""}</span>
           ))}

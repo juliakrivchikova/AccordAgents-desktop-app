@@ -3,6 +3,7 @@ import { TrashIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { memoryProjectName, type MemoryNote, type MemoryNoteSummary, type MemorySetScopeRequest } from "../../../shared/memory";
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton, type AppSelectOption } from "../primitives";
@@ -25,13 +26,16 @@ function buildScopeOptions(note: MemoryNoteSummary, projects: readonly string[])
   }
   const options: AppSelectOption[] = [];
   if (note.scope === "unmatched" || note.tags.includes("cli-memory")) {
-    options.push({ value: "unmatched", label: "Unmatched (hidden from members)" });
+    options.push({ value: "unmatched", label: t("Unmatched (hidden from members)") });
   }
-  options.push({ value: "global", label: "Global (every member)" });
+  options.push({ value: "global", label: t("Global (every member)") });
   for (const projectPath of allProjects) {
     const name = memoryProjectName(projectPath);
     const duplicate = (nameCounts.get(name.toLowerCase()) ?? 0) > 1;
-    options.push({ value: `${PROJECT_OPTION_PREFIX}${projectPath}`, label: duplicate ? `Project: ${name} (${projectPath})` : `Project: ${name}` });
+    options.push({
+      value: `${PROJECT_OPTION_PREFIX}${projectPath}`,
+      label: duplicate ? t("Project: {name} ({path})", { name, path: projectPath }) : t("Project: {name}", { name })
+    });
   }
   return options;
 }
@@ -48,6 +52,7 @@ export function MemoryNoteDialog(props: {
   onDeleted: () => void;
   onChanged: () => void;
 }): JSX.Element {
+  useLocale();
   const { note } = props;
   const [full, setFull] = useState<MemoryNote | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -128,12 +133,14 @@ export function MemoryNoteDialog(props: {
   const scopeOptions = shown && canMoveScope ? buildScopeOptions(shown, props.projects) : [];
   const meta = shown ? [
     memoryScopeLabel(shown, props.roleLabels, props.chatTitles),
-    `@${shown.author}${shown.updatedBy !== shown.author && shown.updatedBy !== "server" ? `, changed by @${shown.updatedBy}` : ""}`,
-    `updated ${memoryDate(shown.updatedAt)}`,
-    ...(shown.lastReadAt ? [`last read ${memoryDate(shown.lastReadAt)}`] : []),
-    ...(shown.verifiedAt ? [`checked ${memoryDate(shown.verifiedAt)}`] : []),
-    ...(shown.awaitingRepository ? ["waits for the repository"] : []),
-    ...(shown.archivedAt ? [`archived ${memoryDate(shown.archivedAt)}`] : [])
+    shown.updatedBy !== shown.author && shown.updatedBy !== "server"
+      ? t("@{author}, changed by @{updatedBy}", { author: shown.author, updatedBy: shown.updatedBy })
+      : `@${shown.author}`,
+    t("updated {date}", { date: memoryDate(shown.updatedAt) }),
+    ...(shown.lastReadAt ? [t("last read {date}", { date: memoryDate(shown.lastReadAt) })] : []),
+    ...(shown.verifiedAt ? [t("checked {date}", { date: memoryDate(shown.verifiedAt) })] : []),
+    ...(shown.awaitingRepository ? [t("waits for the repository")] : []),
+    ...(shown.archivedAt ? [t("archived {date}", { date: memoryDate(shown.archivedAt) })] : [])
   ] : [];
   return (
     <>
@@ -153,7 +160,7 @@ export function MemoryNoteDialog(props: {
           <div className="roles-editor-body">
             <div className="memory-note-meta">{meta.join(", ")}</div>
             {shown && shown.tags.length > 0 && <div className="memory-note-meta">{shown.tags.map((tag) => `#${tag}`).join(" ")}</div>}
-            {shown?.description && <div className="memory-note-meta" data-testid="memory-note-description">Description: {shown.description}</div>}
+            {shown?.description && <div className="memory-note-meta" data-testid="memory-note-description">{t("Description: {description}", { description: shown.description })}</div>}
             {canMoveScope && (
               <div className="memory-note-scope-row">
                 <AppSelect
@@ -170,9 +177,9 @@ export function MemoryNoteDialog(props: {
               </div>
             )}
             <div className="roles-preview-box markdown-preview is-readonly memory-note-body" data-testid="memory-note-body">
-              {full ? <MarkdownText content={full.body} /> : <span className="memory-note-meta">{error ? "" : <Delayed>Loading</Delayed>}</span>}
+              {full ? <MarkdownText content={full.body} /> : <span className="memory-note-meta">{error ? "" : <Delayed>{t("Loading")}</Delayed>}</span>}
             </div>
-            {full?.source && <div className="memory-note-meta memory-note-source">Source: {full.source}</div>}
+            {full?.source && <div className="memory-note-meta memory-note-source">{t("Source: {source}", { source: full.source })}</div>}
             <MemoryFullContentRow key={note?.id} note={full} onChanged={(changed) => {
               // A late answer for a note no longer open changes only the list.
               setFull((current) => current?.id === changed.id ? changed : current);
@@ -184,11 +191,11 @@ export function MemoryNoteDialog(props: {
             <Button type="button" variant="destructive" size="sm" className="roles-editor-delete" disabled={!note || deleting}
               data-testid="memory-note-delete" onClick={() => setConfirmOpen(true)}>
               <TrashIcon size={14} aria-hidden />
-              Delete note
+              {t("Delete note")}
             </Button>
             <DialogClose asChild>
               <Button type="button" variant="outline" size="sm" className="roles-editor-cancel" data-testid="memory-note-dialog-close">
-                Close
+                {t("Close")}
               </Button>
             </DialogClose>
           </DialogFooter>

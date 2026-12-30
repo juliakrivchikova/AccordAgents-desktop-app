@@ -20,6 +20,7 @@ import { AlertsBandPlaceholder, AlertsCallContactRow, AlertsChannelRow, AlertsFl
 import { AwsConfirmDialog } from "./aws-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 type Confirm = "remove-telegram" | "different-bot" | "remove-phone";
 
@@ -38,6 +39,7 @@ const TELEGRAM_FINISH_WATCH_MS = 10 * 60_000;
  * Everything is kept and done on her server; this page only asks it.
  */
 export function AlertsSettingsSection(): JSX.Element {
+  useLocale();
   const actions = useContext(UrgentAlertActionsContext);
   const [settings, setSettings] = useState<UrgentAlertSettingsView | undefined>();
   const [loadError, setLoadError] = useState<{ code: string; message: string } | undefined>();
@@ -129,20 +131,22 @@ export function AlertsSettingsSection(): JSX.Element {
   const ownError = (row: "telegram" | "phone" | "wait") => (row === "telegram" ? settings?.telegram?.error : row === "phone" ? settings?.phone?.error : undefined);
   const errorFor = (row: "telegram" | "phone" | "wait") => rowError?.row === row && !ownError(row) ? { text: rowError.text, tone: "error" as const } : undefined;
   const band = settings ? alertsBand(settings) : undefined;
-  const bandAction = band?.action === "reconnect-telegram" ? <Button type="button" size="sm" onClick={() => setDialog("telegram")}>Reconnect Telegram</Button>
-    : band?.action === "reconnect-phone" ? <Button type="button" size="sm" onClick={() => setDialog("phone")}>Reconnect phone call</Button>
-    : band?.action === "change-phone" ? <Button type="button" size="sm" onClick={() => setDialog("phone")}>Change phone call</Button>
-    : band?.action === "set-up-server" && actions ? <Button type="button" variant="outline" size="sm" onClick={() => actions.openServerSettings()}><HardDrivesIcon size={13} aria-hidden /> Set up a server</Button>
+  const bandAction = band?.action === "reconnect-telegram" ? <Button type="button" size="sm" onClick={() => setDialog("telegram")}>{t("Reconnect Telegram")}</Button>
+    : band?.action === "reconnect-phone" ? <Button type="button" size="sm" onClick={() => setDialog("phone")}>{t("Reconnect phone call")}</Button>
+    : band?.action === "change-phone" ? <Button type="button" size="sm" onClick={() => setDialog("phone")}>{t("Change phone call")}</Button>
+    : band?.action === "set-up-server" && actions ? <Button type="button" variant="outline" size="sm" onClick={() => actions.openServerSettings()}><HardDrivesIcon size={13} aria-hidden /> {t("Set up a server")}</Button>
     : undefined;
 
   const telegramStatus = settings ? alertsTelegramStatus(settings) : "not-set-up";
   const phoneStatus = settings ? alertsPhoneStatus(settings) : "not-set-up";
-  const bot = telegram?.botUsername ? `@${telegram.botUsername}` : "the bot";
+  const bot = telegram?.botUsername ? `@${telegram.botUsername}` : t("the bot");
   const testing = settings ? alertsPhoneTesting(settings) : false;
+  const telegramTestLine = settings ? alertsTelegramTestLine(settings) : undefined;
+  const phoneTestLine = settings ? alertsPhoneTestLine(settings) : undefined;
   return (
     <div className="alerts-settings" data-testid="alerts-settings">
       <p className="alerts-intro">
-        When a member raises an urgent alert, it comes to Telegram with a <b>Got it</b> button. If Got it isn't pressed in time, a call reads it out; press 1 on the call for Got it.
+        {t("When a member raises an urgent alert, it comes to Telegram with a")} <b>{t("Got it")}</b> {t("button. If Got it isn't pressed in time, a call reads it out; press 1 on the call for Got it.")}
       </p>
       {/* When everything works the flow and the Ready pills say it: the band
           comes only when something needs her (the User, 2026-11-18). */}
@@ -156,30 +160,30 @@ export function AlertsSettingsSection(): JSX.Element {
           busy={Boolean(busy)}
           onWait={(minutes) => void act("wait", "wait", () => alertRequest({ action: "wait", minutes }))}
         />
-        {rowError?.row === "wait" ? <div className="gen-row-error" role="alert">{rowError.text}</div> : null}
+        {rowError?.row === "wait" ? <div className="gen-row-error" role="alert">{t(rowError.text)}</div> : null}
 
         <section className="gen-section">
-          <div className="gen-section-head"><h2 className="gen-section-title">Where alerts go</h2></div>
+          <div className="gen-section-head"><h2 className="gen-section-title">{t("Where alerts go")}</h2></div>
           <div className="gen-card">
             <AlertsChannelRow
               testId="alerts-telegram"
               icon={<PaperPlaneTiltIcon size={17} />}
               name="Telegram"
               status={telegramStatus}
-              lines={telegramStatus === "not-set-up" ? [{ text: "A personal bot sends each alert with a Got it button." }, errorFor("telegram")]
-                : telegramStatus === "not-finished" ? [{ text: telegram?.step === "test" ? `Waiting for Got it on the test message from ${bot}` : `Waiting for Start in ${bot}` }, errorFor("telegram")]
+              lines={telegramStatus === "not-set-up" ? [{ text: t("A personal bot sends each alert with a Got it button.") }, errorFor("telegram")]
+                : telegramStatus === "not-finished" ? [{ text: telegram?.step === "test" ? t("Waiting for Got it on the test message from {bot}", { bot }) : t("Waiting for Start in {bot}", { bot }) }, errorFor("telegram")]
                 : [
                   { text: `${bot}${telegram?.chatName ? ` → ${telegram.chatName}` : ""}` },
-                  telegram?.error ? { text: telegram.error, tone: "error" } : { text: alertsTelegramTestLine(settings) ?? "" },
+                  telegram?.error ? { text: t(telegram.error), tone: "error" } : { text: telegramTestLine ? t(telegramTestLine) : "" },
                   errorFor("telegram")
                 ]}
               action={telegramStatus === "ready"
                 ? <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} data-testid="alerts-telegram-test"
                   onClick={() => void act("telegram.test", "telegram", () => alertRequest({ action: "telegram.test" }))}>
-                  {busy === "telegram.test" ? <Delayed><Spinner size={13} /></Delayed> : null}Send test message
+                  {busy === "telegram.test" ? <Delayed><Spinner size={13} /></Delayed> : null}{t("Send test message")}
                 </Button>
                 : <Button type="button" size="sm" data-testid="alerts-connect-telegram" onClick={() => setDialog("telegram")}>
-                  {telegramStatus === "attention" ? "Reconnect" : telegramStatus === "not-finished" ? "Continue" : "Connect Telegram"}
+                  {t(telegramStatus === "attention" ? "Reconnect" : telegramStatus === "not-finished" ? "Continue" : "Connect Telegram")}
                 </Button>}
               menu={telegram ? [
                 ...(telegramStatus === "ready" || telegramStatus === "not-finished" ? [{ label: "Use a different bot", onSelect: () => { setConfirmError(undefined); setConfirm("different-bot"); } }] : []),
@@ -192,21 +196,21 @@ export function AlertsSettingsSection(): JSX.Element {
               icon={<DeviceMobileIcon size={17} />}
               name="Phone call"
               status={phoneStatus}
-              lines={!phone ? [{ text: "Calls if Got it isn't pressed in Telegram." }, { text: "Needs a Twilio account · optional" }]
+              lines={!phone ? [{ text: t("Calls if Got it isn't pressed in Telegram.") }, { text: t("Needs a Twilio account · optional") }]
                 : [
-                  { text: `Calls ${phone.to} from ${phone.from}` },
-                  phone.error ? { text: phone.error, tone: "error" }
-                    : { text: ["On the call, press 1 for Got it", alertsPhoneTestLine(settings)].filter(Boolean).join(" · "), ...(alertsPhoneProblem(phone) ? { tone: "error" as const } : {}) },
-                  phone.trial ? { text: "Twilio trial: calls reach only numbers verified in Twilio and start with Twilio's notice.", tone: "warn" } : undefined,
+                  { text: t("Calls {to} from {from}", { to: phone.to, from: phone.from }) },
+                  phone.error ? { text: t(phone.error), tone: "error" }
+                    : { text: [t("On the call, press 1 for Got it"), phoneTestLine ? t(phoneTestLine) : undefined].filter(Boolean).join(" · "), ...(alertsPhoneProblem(phone) ? { tone: "error" as const } : {}) },
+                  phone.trial ? { text: t("Twilio trial: calls reach only numbers verified in Twilio and start with Twilio's notice."), tone: "warn" } : undefined,
                   errorFor("phone")
                 ]}
               action={!phone
-                ? <Button type="button" variant="outline" size="sm" data-testid="alerts-connect-phone" onClick={() => setDialog("phone")}>Connect phone call</Button>
+                ? <Button type="button" variant="outline" size="sm" data-testid="alerts-connect-phone" onClick={() => setDialog("phone")}>{t("Connect phone call")}</Button>
                 : phone.error
-                  ? <Button type="button" size="sm" data-testid="alerts-connect-phone" onClick={() => setDialog("phone")}>Reconnect</Button>
+                  ? <Button type="button" size="sm" data-testid="alerts-connect-phone" onClick={() => setDialog("phone")}>{t("Reconnect")}</Button>
                   : <Button type="button" variant={phoneStatus === "ready" ? "outline" : "default"} size="sm" disabled={Boolean(busy) || testing} data-testid="alerts-phone-test"
                     onClick={() => void act("phone.test", "phone", () => alertRequest({ action: "phone.test" }))}>
-                    {busy === "phone.test" || testing ? <Delayed><Spinner size={13} /></Delayed> : null}Test call
+                    {busy === "phone.test" || testing ? <Delayed><Spinner size={13} /></Delayed> : null}{t("Test call")}
                   </Button>}
               menu={phone ? [
                 ...(phone.error ? [] : [{ label: "Change", onSelect: () => setDialog("phone") }]),
@@ -222,13 +226,13 @@ export function AlertsSettingsSection(): JSX.Element {
       <PhoneConnectDialog open={dialog === "phone"} settings={settings} onSettings={setSettings} onClose={() => { setDialog(undefined); void load(); }} />
       <AwsConfirmDialog
         open={Boolean(confirm)}
-        title={confirm === "remove-phone" ? "Remove phone call?" : confirm === "different-bot" ? "Use a different bot?" : "Remove Telegram?"}
+        title={t(confirm === "remove-phone" ? "Remove phone call?" : confirm === "different-bot" ? "Use a different bot?" : "Remove Telegram?")}
         description={confirm === "remove-phone"
-          ? "Alerts won't call. The Twilio account and its numbers stay as they are; a number bought for alerts keeps costing until it is released in Twilio."
+          ? t("Alerts won't call. The Twilio account and its numbers stay as they are; a number bought for alerts keeps costing until it is released in Twilio.")
           : confirm === "different-bot"
-            ? `Alerts stop coming from ${bot} until the new bot is connected.`
-            : `Alerts won't come in Telegram. ${bot} stays in Telegram; it can be deleted in @BotFather.`}
-        confirmLabel={confirm === "different-bot" ? "Continue" : "Remove"}
+            ? t("Alerts stop coming from {bot} until the new bot is connected.", { bot })
+            : t("Alerts won't come in Telegram. {bot} stays in Telegram; it can be deleted in @BotFather.", { bot })}
+        confirmLabel={t(confirm === "different-bot" ? "Continue" : "Remove")}
         danger={confirm !== "different-bot"}
         pending={busy === "confirm"}
         error={confirmError}

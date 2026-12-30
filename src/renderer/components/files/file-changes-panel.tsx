@@ -4,6 +4,7 @@ import { ArrowSquareOutIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { Fold } from "@/components/ui/fold";
 import { fileChangeTotals } from "../../../shared/fileChanges";
 import type { ChatFileChange, ChatFileChanges } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton, type SharedSidePanelResize } from "../primitives";
 import { FileChangeCounts, FileChangeIcon, FileChangeTag, fileChangeName } from "./file-change-parts";
 import { fileChangesLabel } from "./file-changes-card";
@@ -38,6 +39,7 @@ const ReviewFile = (props: {
   onToggle: () => void;
   onOpenFile: (path: string) => void;
 }): JSX.Element => {
+  useLocale();
   const { file } = props;
   const { name, folder } = fileChangeName(file);
   const openFile = (event: MouseEvent) => {
@@ -50,7 +52,7 @@ const ReviewFile = (props: {
       <div className="file-review-head" onClick={props.onToggle}>
         <IconButton
           size="xs"
-          label={props.open ? `Fold ${name}` : `Show the change in ${name}`}
+          label={props.open ? t("Fold {name}", { name }) : t("Show the change in {name}", { name })}
           icon={CaretRightIcon}
           iconClassName="file-review-caret"
           aria-expanded={props.open}
@@ -61,7 +63,7 @@ const ReviewFile = (props: {
         <FileChangeTag status={file.status} />
         <span className="file-changes-folder"><bdi>{folder}</bdi></span>
         <FileChangeCounts additions={file.additions} deletions={file.deletions} />
-        <IconButton size="xs" label="Open file" tooltip="Open file" icon={ArrowSquareOutIcon} onClick={openFile} />
+        <IconButton size="xs" label={t("Open file")} tooltip={t("Open file")} icon={ArrowSquareOutIcon} onClick={openFile} />
       </div>
       <Fold open={props.open} motion="fade"><RecordedChange change={file} rowLimit={props.rowLimit ?? REVIEW_ROWS} /></Fold>
     </section>
@@ -79,6 +81,7 @@ export const FileChangesReviewPanel = (props: {
   back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
 }): JSX.Element => {
+  useLocale();
   const totals = fileChangeTotals(props.changes);
   const limits = useMemo(
     () => reviewRowLimits(props.changes.files.map((file) => patchRows(file.patch).reduce((sum, rows) => sum + rows.length, 0))),
@@ -111,7 +114,9 @@ export const FileChangesReviewPanel = (props: {
               />
             );
           })}
-          {props.changes.omittedFiles ? <p className="file-panel-note">And {props.changes.omittedFiles} more files, not kept with the reply.</p> : null}
+          {props.changes.omittedFiles ? (
+            <p className="file-panel-note">{t("And {count} more files, not kept with the reply.", { count: props.changes.omittedFiles })}</p>
+          ) : null}
         </div>
       </div>
     </PanelFrame>
@@ -127,6 +132,7 @@ export const RecordedFilePanel = (props: {
   back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
 }): JSX.Element => {
+  useLocale();
   const { file } = props.change;
   return (
     <PanelFrame
@@ -139,7 +145,7 @@ export const RecordedFilePanel = (props: {
     >
       <div className="file-panel-content">
         <FilePanelToolbar modes={["changes"]} mode="changes" onMode={() => undefined} change={props.change} />
-        <RecordedChange change={file} note={CLOUD_CHANGE_NOTE} />
+        <RecordedChange change={file} note={t(CLOUD_CHANGE_NOTE)} />
       </div>
     </PanelFrame>
   );

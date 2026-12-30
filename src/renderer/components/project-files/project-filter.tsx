@@ -3,6 +3,7 @@ import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 
 import { Input } from "@/components/ui/input";
 import type { ProjectTreeFilterResult } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { IconButton } from "../primitives";
 
@@ -50,7 +51,7 @@ export function useProjectFilter(conversationId: string, open: boolean): Project
         setSearching(false);
       }, (cause: unknown) => {
         if (cancelled) return;
-        setError((cause instanceof Error && cleanIpcError(cause)) || "Could not search the project.");
+        setError((cause instanceof Error && cleanIpcError(cause)) || t("Could not search the project."));
         setSearching(false);
       });
     }, FILTER_DEBOUNCE_MS);
@@ -66,8 +67,13 @@ export function useProjectFilter(conversationId: string, open: boolean): Project
 /** "23 files", "500 of 1,203 files". */
 export function filterCountLabel(result: ProjectTreeFilterResult): string {
   const total = result.total.toLocaleString("en-US");
-  const noun = result.total === 1 ? "file" : "files";
-  return result.matches.length < result.total ? `${result.matches.length.toLocaleString("en-US")} of ${total} ${noun}` : `${total} ${noun}`;
+  if (result.matches.length < result.total) {
+    const shown = result.matches.length.toLocaleString("en-US");
+    return result.total === 1
+      ? t("{shown} of {total} file", { shown, total })
+      : t("{shown} of {total} files", { shown, total });
+  }
+  return result.total === 1 ? t("{total} file", { total }) : t("{total} files", { total });
 }
 
 export const ProjectFilterBar = (props: {
@@ -77,6 +83,7 @@ export const ProjectFilterBar = (props: {
   /** Arrow down from the box: the results take the keyboard. */
   onFocusResults: () => void;
 }): JSX.Element => {
+  useLocale();
   const { filter } = props;
   const box = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -99,13 +106,13 @@ export const ProjectFilterBar = (props: {
           value={filter.query}
           onChange={(event) => filter.setQuery(event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Filter files"
-          aria-label="Filter project files"
+          placeholder={t("Filter files")}
+          aria-label={t("Filter project files")}
           spellCheck={false}
           className="pr-8 pl-7"
           data-testid="project-tree-filter"
         />
-        {filter.query && <IconButton size="xs" icon={XIcon} label="Clear filter" onClick={() => { filter.setQuery(""); box.current?.querySelector("input")?.focus(); }} className="pt-filter-clear" />}
+        {filter.query && <IconButton size="xs" icon={XIcon} label={t("Clear filter")} onClick={() => { filter.setQuery(""); box.current?.querySelector("input")?.focus(); }} className="pt-filter-clear" />}
       </div>
       {filter.result && <span className="pt-filter-count" role="status">{filterCountLabel(filter.result)}</span>}
     </div>

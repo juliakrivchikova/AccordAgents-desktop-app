@@ -5,11 +5,12 @@ import { useDelayedFlag } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { browserAddressLabel, type BrowserTabState } from "../../../shared/browser";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton } from "../primitives";
 import { browserCommand } from "./browser-commands";
 
 function browserTabTitle(tab: Pick<BrowserTabState, "title" | "url">): string {
-  return tab.title || (tab.url ? browserAddressLabel(tab.url) : "New tab");
+  return tab.title || (tab.url ? browserAddressLabel(tab.url) : t("New tab"));
 }
 
 const TabMark = ({ tab }: { tab: BrowserTabState }): JSX.Element => {
@@ -27,6 +28,7 @@ interface BrowserTabStripProps {
 }
 
 export const BrowserTabStrip = ({ conversationId, tabs, activeTabId, onNewTab }: BrowserTabStripProps): JSX.Element => {
+  useLocale();
   const activeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -34,7 +36,7 @@ export const BrowserTabStrip = ({ conversationId, tabs, activeTabId, onNewTab }:
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-center gap-1">
-      <div role="tablist" aria-label="Browser tabs" className="flex min-w-0 items-center gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden">
+      <div role="tablist" aria-label={t("Browser tabs")} className="flex min-w-0 items-center gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden">
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
           const title = browserTabTitle(tab);
@@ -63,7 +65,7 @@ export const BrowserTabStrip = ({ conversationId, tabs, activeTabId, onNewTab }:
               </button>
               <IconButton
                 size="xs"
-                label={`Close ${title}`}
+                label={t("Close {title}", { title })}
                 icon={XIcon}
                 iconClassName="size-3"
                 className={cn("shrink-0 transition-opacity duration-120 ease-ui-out focus-visible:opacity-100", !active && "opacity-0 group-hover:opacity-100")}
@@ -72,10 +74,10 @@ export const BrowserTabStrip = ({ conversationId, tabs, activeTabId, onNewTab }:
             </div>
           );
         })}
-        {tabs.length === 0 && <span className="truncate text-ui-14 font-semibold text-ui-text">Browser</span>}
+        {tabs.length === 0 && <span className="truncate text-ui-14 font-semibold text-ui-text">{t("Browser")}</span>}
       </div>
       {tabs.length > 0 && (
-        <IconButton label="New tab" tooltip="New tab" icon={PlusIcon} onClick={onNewTab} />
+        <IconButton label={t("New tab")} tooltip={t("New tab")} icon={PlusIcon} onClick={onNewTab} />
       )}
     </div>
   );

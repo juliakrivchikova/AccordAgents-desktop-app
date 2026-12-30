@@ -1,5 +1,6 @@
 import { ArrowsLeftRightIcon, ChatTextIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { taskNoticeFrom, type TaskNotice } from "../../../shared/tasks";
 import type { ChatMessage } from "../../../shared/types";
 import { ChatNoticeCard, ChatNoticeWaitingActions, type ChatNoticeWaiting } from "./chat-notice-card";
@@ -14,6 +15,7 @@ interface ChatTaskNoticeCardProps extends ChatNoticeWaiting {
  *  or its move to a blocked or done column, as a line. Each opens the task
  *  on the board, which may be another chat's. */
 export const ChatTaskNoticeCard = ({ notice, ...props }: ChatTaskNoticeCardProps): JSX.Element => {
+  useLocale();
   const openTask = (): void => {
     void window.consensus?.openTasksBoard?.({ project: notice.project, taskId: notice.taskId }).catch(() => undefined);
   };
@@ -22,8 +24,8 @@ export const ChatTaskNoticeCard = ({ notice, ...props }: ChatTaskNoticeCardProps
     return (
       <div data-message-id={props.message.id} className="chat-task-notice-line" data-testid="chat-task-notice">
         <ArrowsLeftRightIcon size={14} aria-hidden="true" />
-        <span>Task “{notice.taskTitle}” moved to {notice.column} by {from}</span>
-        <button type="button" className="message-link" onClick={openTask}>Open task</button>
+        <span>{t("Task “{title}” moved to {column} by {from}", { title: notice.taskTitle, column: t(notice.column), from })}</span>
+        <button type="button" className="message-link" onClick={openTask}>{t("Open task")}</button>
         <ChatNoticeWaitingActions {...props} />
       </div>
     );
@@ -32,9 +34,9 @@ export const ChatTaskNoticeCard = ({ notice, ...props }: ChatTaskNoticeCardProps
     <ChatNoticeCard
       {...props}
       icon={ChatTextIcon}
-      title={`Comment on task “${notice.taskTitle}”`}
+      title={t("Comment on task “{title}”", { title: notice.taskTitle })}
       from={from}
-      action={<button type="button" className="message-link" onClick={openTask} data-testid="chat-task-notice-open">Open task</button>}
+      action={<button type="button" className="message-link" onClick={openTask} data-testid="chat-task-notice-open">{t("Open task")}</button>}
       text={notice.body ?? ""}
       testId="chat-task-notice"
     />

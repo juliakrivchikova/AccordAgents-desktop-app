@@ -4,6 +4,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
+import { t, useLocale } from "../../lib/i18n";
 
 export type NoticeTone = "info" | "warning" | "error";
 
@@ -41,12 +42,13 @@ export const Notice = ({
   children,
   ...rest
 }: NoticeProps): JSX.Element => {
+  useLocale();
   const Icon = icon ?? TONE_ICON[tone];
   return (
     <Alert className={cn(TONE_CLASS[tone], className)} {...rest}>
       <Icon className={cn("size-4", TONE_ICON_CLASS[tone])} aria-hidden />
-      {title ? <AlertTitle>{title}</AlertTitle> : null}
-      {children ? <AlertDescription>{children}</AlertDescription> : null}
+      {title ? <AlertTitle>{typeof title === "string" ? t(title) : title}</AlertTitle> : null}
+      {children ? <AlertDescription>{typeof children === "string" ? t(children) : children}</AlertDescription> : null}
       {action ? <AlertAction>{action}</AlertAction> : null}
     </Alert>
   );

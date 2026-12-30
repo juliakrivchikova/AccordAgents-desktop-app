@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon, ClipboardTextIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type {
   ChatAppToolApproval,
   ChatParticipant
@@ -31,9 +32,9 @@ import type { ChatClaudePlanApprovalRequest } from "./chat-app-tool-data";
 function planApprovalEnding(approval: ChatAppToolApproval, request: ChatClaudePlanApprovalRequest): { ended: string; detail?: string } {
   const picked = claudePlanApprovalOption(request.planApproval, approval.planDecision?.optionId);
   if (picked && (approval.status === "approved" || approval.status === "denied")) {
-    return { ended: picked.label, ...(approval.planDecision?.feedback ? { detail: approval.planDecision.feedback } : {}) };
+    return { ended: t(picked.label), ...(approval.planDecision?.feedback ? { detail: approval.planDecision.feedback } : {}) };
   }
-  return { ended: "Closed", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };
+  return { ended: t("Closed"), detail: approval.error ? t("Closed: {error}", { error: t(approval.error) }) : t("Closed without an answer.") };
 }
 
 /**
@@ -52,6 +53,7 @@ export function ChatClaudePlanApprovalCard(props: {
   footerAction?: ReactNode;
   onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
+  useLocale();
   const { approval, request } = props;
   const requester = props.participants.find((participant) => participant.id === approval.requesterParticipantId);
   const requesterLabel = requester ? chatParticipantDisplayName(requester) : chatParticipantReference(approval.requesterHandle);
@@ -71,19 +73,19 @@ export function ChatClaudePlanApprovalCard(props: {
 
   if (queuedDecision) {
     return (
-      <section className="chat-app-tool-approval-card is-compact-result" aria-label={CLAUDE_PLAN_APPROVAL_TITLE}
+      <section className="chat-app-tool-approval-card is-compact-result" aria-label={t(CLAUDE_PLAN_APPROVAL_TITLE)}
         data-app-tool-approval-id={approval.id} tabIndex={-1}>
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
-          <strong>{queuedDecision.approve ? "Approval saved" : "Refusal saved"}</strong>
-          <p>Waiting for {queuedDecision.machineName} to confirm the decision.</p>
+          <strong>{t(queuedDecision.approve ? "Approval saved" : "Refusal saved")}</strong>
+          <p>{t("Waiting for {machine} to confirm the decision.", { machine: queuedDecision.machineName })}</p>
         </div>
       </section>
     );
   }
 
   if (approval.status !== "pending") {
-    return <ChatUsedApprovalLine approval={approval} kind="Plan approval" icon={ClipboardTextIcon} preview={CLAUDE_PLAN_APPROVAL_TITLE} {...planApprovalEnding(approval, request)} />;
+    return <ChatUsedApprovalLine approval={approval} kind={t("Plan approval")} icon={ClipboardTextIcon} preview={t(CLAUDE_PLAN_APPROVAL_TITLE)} {...planApprovalEnding(approval, request)} />;
   }
 
   function submit(): void {
@@ -108,7 +110,7 @@ export function ChatClaudePlanApprovalCard(props: {
   return (
     <section
       className={`chat-app-tool-approval-card chat-plan-approval-card ${props.embedded ? "is-embedded" : ""} is-${approval.status}`}
-      aria-label={CLAUDE_PLAN_APPROVAL_TITLE}
+      aria-label={t(CLAUDE_PLAN_APPROVAL_TITLE)}
       data-app-tool-approval-id={approval.id}
       tabIndex={-1}
     >
@@ -120,14 +122,14 @@ export function ChatClaudePlanApprovalCard(props: {
           <ChatTime className="message-when" at={approval.createdAt} />
         </div>
         <div className="chat-app-tool-approval-panel">
-          <h3>{CLAUDE_PLAN_APPROVAL_TITLE}</h3>
-          {lastRefusal && <div className="chat-app-tool-approval-reason">Your earlier answer was not applied: {appText(lastRefusal.reason)}</div>}
-          <p className="chat-plan-approval-intro">{CLAUDE_PLAN_APPROVAL_INTRO}</p>
+          <h3>{t(CLAUDE_PLAN_APPROVAL_TITLE)}</h3>
+          {lastRefusal && <div className="chat-app-tool-approval-reason">{t("Your earlier answer was not applied:")} {t(appText(lastRefusal.reason))}</div>}
+          <p className="chat-plan-approval-intro">{t(CLAUDE_PLAN_APPROVAL_INTRO)}</p>
           <div className="chat-plan-approval-plan">
-            {isPlan ? <MarkdownText content={shown} /> : <p className="chat-plan-approval-placeholder">{shown}</p>}
+            {isPlan ? <MarkdownText content={shown} /> : <p className="chat-plan-approval-placeholder">{t(shown)}</p>}
           </div>
-          <p className="chat-plan-approval-question">{CLAUDE_PLAN_APPROVAL_QUESTION}</p>
-          <div className="chat-approval-options" role="listbox" tabIndex={0} aria-label="Approval options" data-in-use={selectedIndex !== 0 || undefined} onKeyDown={handleOptionsKeyDown}>
+          <p className="chat-plan-approval-question">{t(CLAUDE_PLAN_APPROVAL_QUESTION)}</p>
+          <div className="chat-approval-options" role="listbox" tabIndex={0} aria-label={t("Approval options")} data-in-use={selectedIndex !== 0 || undefined} onKeyDown={handleOptionsKeyDown}>
             {options.map((option, index) => (
               <button
                 type="button"
@@ -141,7 +143,7 @@ export function ChatClaudePlanApprovalCard(props: {
               >
                 <span className="chat-approval-option-num">{index + 1}.</span>
                 <span className="chat-approval-option-copy">
-                  <span className="chat-approval-option-label">{option.label}</span>
+                  <span className="chat-approval-option-label">{t(option.label)}</span>
                 </span>
                 {index === selectedIndex && (
                   <span className="chat-approval-option-keys" aria-hidden>
@@ -156,8 +158,8 @@ export function ChatClaudePlanApprovalCard(props: {
             <ChatCardField
               value={feedback}
               onChange={setFeedback}
-              label={selected.label}
-              placeholder={selected.placeholder}
+              label={t(selected.label)}
+              placeholder={t(selected.placeholder)}
               submitting={props.submitting}
               canSend={!props.submitting}
               onSend={submit}
@@ -167,7 +169,7 @@ export function ChatClaudePlanApprovalCard(props: {
             <div className="chat-approval-footer">
               {!selected?.placeholder && (
                 <Button variant="default" size="sm" className="chat-approval-submit" disabled={props.submitting} onClick={submit}>
-                  <span>Submit</span>
+                  <span>{t("Submit")}</span>
                   <ArrowElbowDownLeftIcon size={14} aria-hidden />
                 </Button>
               )}

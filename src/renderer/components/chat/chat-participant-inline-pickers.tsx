@@ -4,6 +4,7 @@ import { CheckIcon, CaretDownIcon } from "@phosphor-icons/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatProviderKind } from "../../../shared/types";
 import { modelCatalogStatus, useProviderModelCatalog, type ProviderModelCatalogHost } from "./use-provider-model-catalog";
 import { savedModelId } from "../../../shared/geminiModels";
@@ -13,9 +14,10 @@ export function ChatParticipantSpecRow(props: {
   label: string;
   children: React.ReactNode;
 }): JSX.Element {
+  useLocale();
   return (
     <div className="chat-app-tool-review-spec-row">
-      <span>{props.label}</span>
+      <span>{t(props.label)}</span>
       {props.children}
     </div>
   );
@@ -31,6 +33,7 @@ export function ChatParticipantInlineSelectRow(props: {
   emptyLabel?: string;
   onSelect: (value: string) => void;
 }): JSX.Element {
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
@@ -38,8 +41,10 @@ export function ChatParticipantInlineSelectRow(props: {
     if (!props.searchable || !normalizedQuery) {
       return props.options;
     }
-    return props.options.filter((option) => option.label.toLowerCase().includes(normalizedQuery));
-  }, [normalizedQuery, props.options, props.searchable]);
+    return props.options.filter(
+      (option) => option.label.toLowerCase().includes(normalizedQuery) || t(option.label).toLowerCase().includes(normalizedQuery)
+    );
+  }, [locale, normalizedQuery, props.options, props.searchable]);
   const contentClassName = props.searchable
     ? "chat-app-tool-inline-menu is-searchable"
     : "chat-app-tool-inline-menu";
@@ -55,12 +60,12 @@ export function ChatParticipantInlineSelectRow(props: {
           setQuery("");
         }}
       >
-        <span>{option.label}</span>
+        <span>{t(option.label)}</span>
         {option.value === props.current && <CheckIcon size={14} aria-hidden />}
       </button>
     ))
   ) : (
-    <span className="chat-app-tool-inline-empty">{props.emptyLabel ?? "No options found"}</span>
+    <span className="chat-app-tool-inline-empty">{t(props.emptyLabel ?? "No options found")}</span>
   );
   const usePersistentScrollArea = props.searchable && visibleOptions.length > 7;
   function scrollPersistentOptions(event: React.WheelEvent<HTMLDivElement>): void {
@@ -82,6 +87,8 @@ export function ChatParticipantInlineSelectRow(props: {
     event.stopPropagation();
   }
 
+  const loweredLabel = t(props.label).toLowerCase();
+  const filterLabel = t("Filter {label}", { label: loweredLabel });
   return (
     <ChatParticipantSpecRow label={props.label}>
       <Popover
@@ -94,8 +101,8 @@ export function ChatParticipantInlineSelectRow(props: {
         }}
       >
         <PopoverTrigger asChild>
-          <button type="button" className="chat-app-tool-inline-edit" aria-label={`Change ${props.label.toLowerCase()}`}>
-            <span>{props.value}</span>
+          <button type="button" className="chat-app-tool-inline-edit" aria-label={t("Change {label}", { label: loweredLabel })}>
+            <span>{t(props.value)}</span>
             <CaretDownIcon size={14} aria-hidden />
           </button>
         </PopoverTrigger>
@@ -105,8 +112,8 @@ export function ChatParticipantInlineSelectRow(props: {
               <input
                 value={query}
                 autoFocus
-                aria-label={`Filter ${props.label.toLowerCase()}`}
-                placeholder={props.searchPlaceholder ?? `Filter ${props.label.toLowerCase()}`}
+                aria-label={filterLabel}
+                placeholder={props.searchPlaceholder ? t(props.searchPlaceholder) : filterLabel}
                 onChange={(event) => setQuery(event.currentTarget.value)}
               />
             </div>
@@ -130,6 +137,7 @@ export function ChatParticipantInlineModelRow(props: {
   model?: string;
   onSelect: (model: string | undefined) => void;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
   const [manual, setManual] = useState("");
   const value = savedModelId(props.kind, props.model);
@@ -142,7 +150,7 @@ export function ChatParticipantInlineModelRow(props: {
   const listStatus = modelCatalogStatus(catalog, loading, error);
 
   return (
-    <ChatParticipantSpecRow label="Model">
+    <ChatParticipantSpecRow label={t("Model")}>
       <Popover
         open={open}
         onOpenChange={(next) => {
@@ -153,7 +161,7 @@ export function ChatParticipantInlineModelRow(props: {
         }}
       >
         <PopoverTrigger asChild>
-          <button type="button" className="chat-app-tool-inline-edit" aria-label="Change model">
+          <button type="button" className="chat-app-tool-inline-edit" aria-label={t("Change model")}>
             <span>{value ?? inheritedLabel}</span>
             <CaretDownIcon size={14} aria-hidden />
           </button>
@@ -185,7 +193,7 @@ export function ChatParticipantInlineModelRow(props: {
                 {item.id === value && <CheckIcon size={14} aria-hidden />}
               </button>
             ))}
-            {listStatus && <span className="chat-app-tool-inline-empty" role="status">{listStatus}</span>}
+            {listStatus && <span className="chat-app-tool-inline-empty" role="status">{t(listStatus)}</span>}
           </div>
           <form
             className="chat-app-tool-inline-manual"
@@ -195,8 +203,8 @@ export function ChatParticipantInlineModelRow(props: {
               setOpen(false);
             }}
           >
-            <input value={manual} placeholder="Custom model id" spellCheck={false} onChange={(event) => setManual(event.currentTarget.value)} />
-            <button type="submit">Set</button>
+            <input value={manual} placeholder={t("Custom model id")} spellCheck={false} onChange={(event) => setManual(event.currentTarget.value)} />
+            <button type="submit">{t("Set")}</button>
           </form>
         </PopoverContent>
       </Popover>

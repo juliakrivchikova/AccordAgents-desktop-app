@@ -1,3 +1,4 @@
+import type { AppLanguage } from "../language";
 import type { SubagentProviderEntry } from "./subagentProviders";
 import type { MobileControlSettings } from "../mobilePairing";
 import type { CustomAvatarSummary } from "../avatarStudio";
@@ -20,6 +21,7 @@ export interface ChatPromptContextSettings {
 }
 
 export interface AppSettings {
+  language?: AppLanguage;
   roundLimitDefault: number;
   betaUpdates: boolean;
   /** Settings → General → Agents after a restart. */

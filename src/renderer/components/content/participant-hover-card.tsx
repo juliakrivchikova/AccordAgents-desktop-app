@@ -3,6 +3,7 @@ import type { MouseEvent } from "react";
 import { CheckCircleIcon, CopyIcon, ArrowsInSimpleIcon } from "@phosphor-icons/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AgentContextUsage } from "../../../shared/types";
 import { formatContextUsageLabel } from "../../../shared/agentContext";
 import { Avatar } from "../avatar/avatar";
@@ -95,6 +96,7 @@ export function ParticipantHoverCard(props: {
   compactContext?: ParticipantCompactContext;
   onCompactParticipant?: ParticipantCompactHandler;
 }): JSX.Element {
+  useLocale();
   const [copied, setCopied] = useState(false);
   const profile = props.profile;
   const sessionId = profile.sessionId?.trim();
@@ -131,8 +133,8 @@ export function ParticipantHoverCard(props: {
             className="chat-mention-card-compact"
             size="xs"
             icon={ArrowsInSimpleIcon}
-            label={`Compact ${profileHandleLabel(profile.handle)} context`}
-            tooltip="Compact this member's underlying session to free context."
+            label={t("Compact {handle} context", { handle: profileHandleLabel(profile.handle) })}
+            tooltip={t("Compact this member's underlying session to free context.")}
             disabled={props.compactDisabled}
             onClick={(event) => compactParticipant(event)}
           />
@@ -140,18 +142,18 @@ export function ParticipantHoverCard(props: {
       </div>
       {profile.rows.map((row) => (
         <div className="chat-mention-card-row" key={row.label}>
-          <span>{row.label}</span>
-          <strong title={row.value}>{row.value}</strong>
+          <span>{t(row.label)}</span>
+          <strong title={t(row.value)}>{t(row.value)}</strong>
         </div>
       ))}
       <div className="chat-mention-card-row session">
-        <span>Session</span>
-        <code title={sessionId}>{sessionId ?? "Not started yet"}</code>
+        <span>{t("Session")}</span>
+        <code title={sessionId}>{sessionId ?? t("Not started yet")}</code>
         <IconButton
           size="xs"
           icon={copied ? CheckCircleIcon : CopyIcon}
-          label={copied ? "Copied session ID" : "Copy session ID"}
-          tooltip={copied ? "Copied" : "Copy"}
+          label={t(copied ? "Copied session ID" : "Copy session ID")}
+          tooltip={t(copied ? "Copied" : "Copy")}
           disabled={!sessionId}
           onClick={(event) => void copySession(event)}
         />
@@ -173,6 +175,7 @@ export function AgentAvatarWithDetails(props: {
   compactContext?: ParticipantCompactContext;
   onCompactParticipant?: ParticipantCompactHandler;
 }): JSX.Element {
+  useLocale();
   const directory = useContext(MentionDirectoryContext);
   const { open, setOpen, openCard, scheduleClose } = useHoverCard();
   const profile = (props.handle ? directory?.get(props.handle.toLowerCase()) : undefined) ?? fallbackProfile(props);
@@ -183,7 +186,7 @@ export function AgentAvatarWithDetails(props: {
         <button
           type="button"
           className="agent-avatar-wrap"
-          aria-label={`${props.spec.label} avatar details`}
+          aria-label={t("{label} avatar details", { label: t(props.spec.label) })}
           onMouseEnter={openCard}
           onMouseLeave={scheduleClose}
           onFocus={openCard}
@@ -218,7 +221,7 @@ export function AgentAvatarWithDetails(props: {
 function fallbackProfile(props: { spec: AvatarSpec; contextUsage?: AgentContextUsage; sessionId?: string; handle?: string }): ParticipantProfile {
   const rows: ParticipantProfile["rows"] = [];
   if (props.contextUsage) {
-    rows.push({ label: "Context", value: formatContextUsageLabel(props.contextUsage) });
+    rows.push({ label: t("Context"), value: formatContextUsageLabel(props.contextUsage) });
   }
   return { handle: props.handle ?? props.spec.label, rows, sessionId: props.sessionId, avatar: props.spec };
 }

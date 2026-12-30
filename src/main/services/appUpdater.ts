@@ -1,6 +1,7 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { app, autoUpdater, BrowserWindow, dialog, net } from "electron";
+import { t } from "../../shared/i18n";
 import { userDataPath } from "../platform";
 import {
   createLatestUpdateKeeper, isPrerelease, queryNewerRelease, updateCheckIntervalMs,
@@ -756,11 +757,11 @@ export function showMembersWorkingQuestion(
   window.once("close", onClose);
   return dialog.showMessageBox(window, {
     type: "question",
-    buttons: ["Restart now", "When they finish"],
+    buttons: [t("Restart now"), t("When they finish")],
     defaultId: 0,
     // Escape waits for them: never stops a member the User did not choose to.
     cancelId: 1,
-    message: "Members are working. Restarting stops them."
+    message: t("Members are working. Restarting stops them.")
   }).then(({ response }): MembersWorkingAnswer => (quitting ? "unanswered" : response === 0 ? "restart-now" : "when-finished"))
     .finally(() => {
       app.removeListener("before-quit", onQuit);
@@ -799,10 +800,10 @@ export function showUpdateRestartPrompt(
   window.once("close", onClose);
   return dialog.showMessageBox(window, {
     type: "info",
-    buttons: ["Restart", "Later"],
-    title: "Application Update",
-    message: process.platform === "win32" ? (info.releaseNotes ?? info.releaseName ?? "Update") : (info.releaseName ?? "Update"),
-    detail: "A new version has been downloaded. Restart the application to apply the updates."
+    buttons: [t("Restart"), t("Later")],
+    title: t("Application Update"),
+    message: process.platform === "win32" ? (info.releaseNotes ?? info.releaseName ?? t("Update")) : (info.releaseName ?? t("Update")),
+    detail: t("A new version has been downloaded. Restart the application to apply the updates.")
   }).then(({ response }) => (quitting ? "unanswered" : response === 0 ? "restart" : "later"))
     .finally(() => {
       app.removeListener("before-quit", onQuit);

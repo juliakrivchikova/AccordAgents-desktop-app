@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatProviderKind } from "../../../shared/types";
 import type { MachineRecord } from "../../../shared/machineLink";
 import { runsOnThisComputerOnly, THIS_COMPUTER_ONLY_REASON } from "../../../shared/chatParticipantHome";
@@ -24,6 +25,7 @@ export function ParticipantRunLocation(props: {
   selectClassName?: string;
   onChange: (patch: { homeMachineId?: string; cloudRun?: CloudRunSelection; remoteExecution: "local" }) => unknown;
 }): JSX.Element {
+  useLocale();
   const [machines, setMachines] = useState<MachineRecord[]>([]);
   const [selectionError, setSelectionError] = useState<string>();
   const [progress, setProgress] = useState<CloudRunPreparationState>();
@@ -52,21 +54,21 @@ export function ParticipantRunLocation(props: {
   const selected = props.cloudRun ? "cloud" : props.homeMachineId
     ? `machine:${props.homeMachineId}` : props.unassigned ? "unassigned" : "local";
   const elsewhere = [
-    ...(props.kind !== "gemini-cli" ? [{ value: "cloud", label: "Cloud run · AWS" }] : []),
+    ...(props.kind !== "gemini-cli" ? [{ value: "cloud", label: t("Cloud run · AWS") }] : []),
     ...machines.map(machine => ({ value: `machine:${machine.id}`, label: machine.awsInstanceId ? `${machine.name} · ${machine.awsInstanceId}` : machine.name }))
   ];
   // Where it is now keeps its plain name: that is what the closed control shows.
   const held = (place: AppSelectOption): AppSelectOption => runsOnThisComputerOnly(props) && place.value !== selected
-    ? { ...place, disabled: true, hint: THIS_COMPUTER_ONLY_REASON } : place;
+    ? { ...place, disabled: true, hint: t(THIS_COMPUTER_ONLY_REASON) } : place;
   const options: AppSelectOption[] = [
-    { value: "local", label: "Local · this computer" },
+    { value: "local", label: t("Local · this computer") },
     ...elsewhere.map(held),
-    ...(props.unassigned && !props.homeMachineId ? [{ value: "unassigned", label: "Choose Local or Cloud run" }] : [])
+    ...(props.unassigned && !props.homeMachineId ? [{ value: "unassigned", label: t("Choose Local or Cloud run") }] : [])
   ];
   if (props.homeMachineId && !props.cloudRun && !machines.some(machine => machine.id === props.homeMachineId)) {
-    options.push({ value: selected, label: "Machine (unavailable)" });
+    options.push({ value: selected, label: t("Machine (unavailable)") });
   }
-  const lockedReason = "The machine is locked after the first run. Remove and add the member again to choose another.";
+  const lockedReason = t("The machine is locked after the first run. Remove and add the member again to choose another.");
 
   function prepare(selection: CloudRunSelection): void {
     const provider = props.kind;
@@ -84,10 +86,12 @@ export function ParticipantRunLocation(props: {
     const selectedMachine = machines.find(machine => value === `machine:${machine.id}`);
     // Moving takes a while (its session travels through your server, and a
     // stopped machine is started to hand it over): said here until it ends.
-    const destination = value === "local" ? "this computer" : selectedMachine?.name ?? "Cloud run";
+    const destination = value === "local" ? t("this computer") : selectedMachine?.name ?? t("Cloud run");
     const track = (pending: unknown): Promise<unknown> => {
       if (!props.moves) return Promise.resolve(pending);
-      setMoving(props.anonymous ? `Moving to ${destination} with its session…` : `Moving ${props.handle ? `@${props.handle}` : "this member"} to ${destination} with its session…`);
+      setMoving(props.anonymous
+        ? t("Moving to {destination} with its session…", { destination })
+        : t("Moving {member} to {destination} with its session…", { member: props.handle ? `@${props.handle}` : t("this member"), destination }));
       return Promise.resolve(pending).finally(() => setMoving(undefined));
     };
     if (value !== "cloud" && !selectedMachine?.awsInstanceId) {
@@ -106,20 +110,20 @@ export function ParticipantRunLocation(props: {
   return (
     <div className="participant-run-location">
       <div className="chat-rt-toggleline">
-        {!props.hideLabel && <span className="chat-rt-toggle-label">Run on:</span>}
+        {!props.hideLabel && <span className="chat-rt-toggle-label">{t("Run on:")}</span>}
         {/* The kit select, as every other choice of a value; why it is locked
             is said under it. */}
         <AppSelect variant="ghost" className={props.selectClassName} value={selected} options={options}
-          placeholder="Run on" ariaLabel="Run on" testId="participant-run-on"
+          placeholder={t("Run on")} ariaLabel={t("Run on")} testId="participant-run-on"
           disabled={props.disabled || props.locked || Boolean(moving)} onValueChange={select} />
       </div>
-      {selectionError && <p role="alert" className="text-destructive text-xs">{selectionError}</p>}
+      {selectionError && <p role="alert" className="text-destructive text-xs">{t(selectionError)}</p>}
       {props.locked && <p className="text-muted-foreground text-xs">{lockedReason}</p>}
       {moving && <p className="text-muted-foreground text-xs" role="status">{moving}</p>}
-      {props.cloudRun && preparing && <p className="text-muted-foreground text-xs" role="status">{progress.message} This window can be closed.</p>}
+      {props.cloudRun && preparing && <p className="text-muted-foreground text-xs" role="status">{t(progress.message)} {t("This window can be closed.")}</p>}
       {props.cloudRun && preparing && progress.authUrl && <CloudProviderAuth authUrl={progress.authUrl} authCode={progress.authCode} authProvider={progress.authProvider} authRequestId={progress.authRequestId} />}
-      {props.cloudRun && progress?.phase === "error" && <div className="text-xs"><p className="text-destructive" role="alert">{progress?.message}</p>
-        <button type="button" className="gen-doctor-auth-link" disabled={preparing || props.disabled} onClick={() => prepare(props.cloudRun!)}>Retry Cloud setup</button></div>}
+      {props.cloudRun && progress?.phase === "error" && <div className="text-xs"><p className="text-destructive" role="alert">{progress?.message ? t(progress.message) : undefined}</p>
+        <button type="button" className="gen-doctor-auth-link" disabled={preparing || props.disabled} onClick={() => prepare(props.cloudRun!)}>{t("Retry Cloud setup")}</button></div>}
     </div>
   );
 }

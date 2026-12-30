@@ -4,6 +4,7 @@ import { ArrowUpRightIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { taskStatus } from "../../../shared/taskView";
 import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskFieldValue, type TaskLive, type TaskRecord } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
@@ -45,6 +46,7 @@ export interface TaskViewProps {
  *  comments, and its history. Every field is changed here or by asking an
  *  agent. */
 export const TaskView = (props: TaskViewProps): JSX.Element => {
+  useLocale();
   const { task, board } = props;
   const [editing, setEditing] = useState(false);
   const status = taskStatus(task, props.live, Date.now(), "board");
@@ -75,20 +77,20 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         : (
           <div className="task-title-row">
             <h2 className="task-title">{task.title}</h2>
-            <CopyButton text={task.title} label="Copy title" size="xs" />
-            <IconButton icon={PencilSimpleIcon} size="xs" label="Edit title and description" tooltip="Edit title and description" onClick={() => setEditing(true)} />
+            <CopyButton text={task.title} label={t("Copy title")} size="xs" />
+            <IconButton icon={PencilSimpleIcon} size="xs" label={t("Edit title and description")} tooltip={t("Edit title and description")} onClick={() => setEditing(true)} />
           </div>
         )}
       <TaskPickers task={task} board={board} update={update} />
-      {error && <p className="task-error" role="alert" data-testid="task-error">{error}</p>}
+      {error && <p className="task-error" role="alert" data-testid="task-error">{t(error)}</p>}
       {/* The fields with no value are left out (mockup v5, 02). */}
       <TaskFieldGrid task={task} board={{ ...board, fields: board.fields.filter((field) => hasValue(task.fields[field.id])) }} update={update} />
       {/* Her answer it waits for, in one amber box with how long (mockup v5, 02). */}
       {props.cards && (
         <section className="task-waitbox" data-testid="task-waiting">
           <p className="task-waitbox-title">
-            Waits for answer
-            {status.tone === "wait" && status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}
+            {t("Waits for answer")}
+            {status.tone === "wait" && status.detail && <span className="task-waitbox-age"> · {t(status.detail)}</span>}
           </p>
           {props.cards}
         </section>
@@ -97,10 +99,10 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       {/* Its background work stopped without finishing: what it was, as its CLI described it. */}
       {status.tone === "stopped" && (
         <section className="task-stoppedbox" data-testid="task-background-stopped">
-          <p className="task-stoppedbox-title">Background stopped{status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}</p>
+          <p className="task-stoppedbox-title">{t("Background stopped")}{status.detail && <span className="task-waitbox-age"> · {t(status.detail)}</span>}</p>
           {props.live?.backgroundLabels?.length ? (
             <ul className="task-stoppedbox-list">{props.live.backgroundLabels.map((label, index) => <li key={index}>{label}</li>)}</ul>
-          ) : <p className="task-muted">Its background tasks ended with its process before they finished.</p>}
+          ) : <p className="task-muted">{t("Its background tasks ended with its process before they finished.")}</p>}
         </section>
       )}
       {!notStarted && assignee}
@@ -114,8 +116,8 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         ? task.notes.trim() && <div className="task-description" data-testid="task-notes"><MarkdownText content={task.notes} /></div>
         : (
           <section className="task-section" data-testid="task-notes">
-            <TaskSectionHead title="Description" />
-            {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">No description yet.</p>}
+            <TaskSectionHead title={t("Description")} />
+            {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">{t("No description yet.")}</p>}
           </section>
         ))}
       {/* Nobody on it yet: who will be, under what it is (mockup v5, 06). */}
@@ -171,13 +173,14 @@ const TaskAssignee = (props: {
   /** How it is doing, in a word after its handle. */
   state?: AssigneeState;
 }): JSX.Element => {
+  useLocale();
   const current = props.task.assignee;
   const [shown, setShown] = useState<string>();
   // The mark of the one the row shows, the new one while it is saved.
   const shownId = shown ?? current?.participantId;
   const kind = shownId ? props.kindOf?.(shownId) : undefined;
   const options = props.assignees
-    ? [...props.assignees.map((member) => ({ value: member.id, label: member.handle })), { value: "", label: "Not assigned" }]
+    ? [...props.assignees.map((member) => ({ value: member.id, label: member.handle })), { value: "", label: t("Not assigned") }]
     : undefined;
   // A member no longer in the chat stays named.
   if (options && current && !options.some((option) => option.value === current.participantId)) {
@@ -185,7 +188,7 @@ const TaskAssignee = (props: {
   }
   return (
     <div className="task-assignee" data-testid="task-assignee">
-      <span className="task-label">Assignee</span>
+      <span className="task-label">{t("Assignee")}</span>
       {kind && <span className="chat-agent-glyph"><ChatProviderMark member={{ kind }} /></span>}
       {options ? (
         <AppSelect
@@ -193,8 +196,8 @@ const TaskAssignee = (props: {
           size="sm"
           value={shown ?? current?.participantId ?? ""}
           options={options}
-          placeholder="not assigned yet"
-          ariaLabel="Assignee"
+          placeholder={t("not assigned yet")}
+          ariaLabel={t("Assignee")}
           onValueChange={(value) => {
             if (value === (current?.participantId ?? "")) return;
             setShown(value);
@@ -205,15 +208,15 @@ const TaskAssignee = (props: {
         ? props.onOpenSession
           ? <button type="button" className="task-member-handle" onClick={props.onOpenSession} data-testid="task-assignee-handle">{current.handle}</button>
           : <span>{current.handle}</span>
-        : <span className="task-muted">not assigned yet</span>}
+        : <span className="task-muted">{t("not assigned yet")}</span>}
       {current && props.state && (
         <span className="task-assignee-state" data-testid="task-assignee-state">
-          · {props.state.run ? <span className="chat-task-status is-run">{props.state.label}</span> : props.state.label}
+          · {props.state.run ? <span className="chat-task-status is-run">{t(props.state.label)}</span> : t(props.state.label)}
         </span>
       )}
       <span className="grow" />
       {current && props.onOpenSession && (
-        <IconButton icon={ArrowUpRightIcon} size="xs" label={`Open @${current.handle}'s session`} tooltip={`Open @${current.handle}'s session`}
+        <IconButton icon={ArrowUpRightIcon} size="xs" label={t("Open @{handle}'s session", { handle: current.handle })} tooltip={t("Open @{handle}'s session", { handle: current.handle })}
           className="task-member-open" onClick={props.onOpenSession} data-testid="task-open-session" />
       )}
     </div>
@@ -224,6 +227,7 @@ const TaskAssignee = (props: {
  *  the task does not stop them; one of the same text is not written over
  *  before the User is told. */
 const TaskTextForm = ({ task, rewrite, onDone }: { task: TaskRecord; rewrite: TaskRecordState["rewrite"]; onDone: () => void }): JSX.Element => {
+  useLocale();
   /** What is written over, as the User saw it. */
   const [seen, setSeen] = useState({ title: task.title, notes: task.notes });
   const [title, setTitle] = useState(seen.title);
@@ -246,12 +250,12 @@ const TaskTextForm = ({ task, rewrite, onDone }: { task: TaskRecord; rewrite: Ta
   };
   return (
     <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="task-text-form">
-      <Input autoFocus aria-label="Title" value={title} data-unsaved={title !== seen.title || undefined} readOnly={saving} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
-      <Textarea aria-label="Description" value={notes} data-unsaved={notes !== seen.notes || undefined} readOnly={saving} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder="Description" onChange={(event) => setNotes(event.target.value)} />
-      {error && <p className="task-error" role="alert">{error}</p>}
+      <Input autoFocus aria-label={t("Title")} value={title} data-unsaved={title !== seen.title || undefined} readOnly={saving} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
+      <Textarea aria-label={t("Description")} value={notes} data-unsaved={notes !== seen.notes || undefined} readOnly={saving} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder={t("Description")} onChange={(event) => setNotes(event.target.value)} />
+      {error && <p className="task-error" role="alert">{t(error)}</p>}
       <div className="task-form-actions">
-        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDone}>Cancel</Button>
-        <Button type="submit" size="sm" disabled={!title.trim() || saving}>Save</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDone}>{t("Cancel")}</Button>
+        <Button type="submit" size="sm" disabled={!title.trim() || saving}>{t("Save")}</Button>
       </div>
     </form>
   );

@@ -8,6 +8,7 @@ import { IconButton } from "../primitives";
 import { MarkdownText } from "../content/markdown-text";
 import { Delayed } from "@/components/ui/delayed";
 import { useTabSlide } from "@/components/ui/use-tab-slide";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 export interface ArtifactCompareState {
   fromVersion: number;
@@ -30,10 +31,15 @@ export function formatArtifactRelativeTimestamp(value: string): string {
   ];
   for (const [unitSeconds, label] of units) {
     if (seconds >= unitSeconds) {
-      return `${Math.floor(seconds / unitSeconds)}${label} ago`;
+      return t(`{count}${label} ago`, { count: Math.floor(seconds / unitSeconds) });
     }
   }
-  return "just now";
+  return t("just now");
+}
+
+function withStrong(template: string, token: string, strongText: string): JSX.Element {
+  const [before, after = ""] = template.split(token);
+  return <>{before}<strong>{strongText}</strong>{after}</>;
 }
 
 export function ArtifactDetailView(props: {
@@ -57,6 +63,7 @@ export function ArtifactDetailView(props: {
   onShowDiffChange: (showDiff: boolean) => void;
   onRetryDrafts: () => void;
 }): JSX.Element {
+  useLocale();
   const { detail } = props;
   // The version or draft on screen is picked in the panel header.
   const selectedDraft = props.selectedDraftId ? props.drafts.find((draft) => draft.id === props.selectedDraftId) : undefined;
@@ -72,24 +79,24 @@ export function ArtifactDetailView(props: {
   const diffPair = staleDiff ? undefined : props.compare;
 
   return (
-    <div className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Artifact details">
+    <div className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label={t("Artifact details")}>
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
           <ClockCounterClockwiseIcon size={14} aria-hidden />
           <span>
             {selectedDraft
-              ? <>Viewing a draft by <strong>{artifactMemberLabel(selectedDraft.author)}</strong></>
-              : <>Viewing <strong>v{detail.version.version}</strong> · not the current version</>}
+              ? withStrong(t("Viewing a draft by {author}"), "{author}", t(artifactMemberLabel(selectedDraft.author)))
+              : withStrong(t("Viewing {version} · not the current version"), "{version}", `v${detail.version.version}`)}
           </span>
           <button type="button" className="artifact-link-button" onClick={() => props.onShowVersion(headVersion)}>
-            Back to v{headVersion}
+            {t("Back to v{version}", { version: headVersion })}
           </button>
         </div>
       ) : null}
       {props.draftError ? (
         <div className="artifact-draft-error" role="alert">
-          <span>Drafts could not be loaded: {props.draftError.message}</span>
-          <button type="button" className="artifact-secondary-action" onClick={props.onRetryDrafts}>Retry</button>
+          <span>{t("Drafts could not be loaded: {message}", { message: props.draftError.message })}</span>
+          <button type="button" className="artifact-secondary-action" onClick={props.onRetryDrafts}>{t("Retry")}</button>
         </div>
       ) : null}
       {selectedDraft ? (
@@ -100,7 +107,7 @@ export function ArtifactDetailView(props: {
               testId="artifact-draft-content"
             />
           ) : (
-            <div className="artifact-draft-unavailable">Draft content is unavailable.</div>
+            <div className="artifact-draft-unavailable">{t("Draft content is unavailable.")}</div>
           )}
         </>
       ) : props.mode === "revise" ? (
@@ -117,21 +124,21 @@ export function ArtifactDetailView(props: {
           {props.showDiff ? (
             <>
               <div className="artifact-diff-caption">
-                {diffPair ? <>Changes from v{diffPair.fromVersion} to v{diffPair.toVersion}</> : <>Changes</>} ·{" "}
+                {diffPair ? t("Changes from v{from} to v{to}", { from: diffPair.fromVersion, to: diffPair.toVersion }) : t("Changes")} ·{" "}
                 <button
                   type="button"
                   className="artifact-link-button"
                   data-testid="artifact-show-content"
                   onClick={() => props.onShowDiffChange(false)}
                 >
-                  Show content
+                  {t("Show content")}
                 </button>
               </div>
               {diffPair?.diff !== undefined ? (
                 <pre
                   className="artifact-diff-pre"
                   data-testid="artifact-version-diff"
-                  aria-label={`Changes from v${diffPair.fromVersion} to v${diffPair.toVersion}`}
+                  aria-label={t("Changes from v{from} to v{to}", { from: diffPair.fromVersion, to: diffPair.toVersion })}
                 >
                   {diffPair.diff.split("\n").map((line, index) => (
                     <span key={index} className={diffLineClass(line)}>{line || " "}{"\n"}</span>
@@ -139,7 +146,7 @@ export function ArtifactDetailView(props: {
                 </pre>
               ) : (
                 <div className="artifact-diff-loading" role="status">
-                  {props.busy || staleDiff ? <Delayed>Loading diff…</Delayed> : "Diff unavailable."}
+                  {props.busy || staleDiff ? <Delayed>{t("Loading diff…")}</Delayed> : t("Diff unavailable.")}
                 </div>
               )}
             </>
@@ -152,7 +159,7 @@ export function ArtifactDetailView(props: {
               asksSignatures={detail.summary.approval.requiredSigners.length > 0}
               onRevise={props.canEdit ? props.onStartRevise : undefined}
               reviseDisabled={props.busy}
-              signLabel={`Sign v${detail.version.version}`}
+              signLabel={t("Sign v{version}", { version: detail.version.version })}
               onSign={needsSignature ? props.onSign : undefined}
             />
           )}
@@ -169,6 +176,7 @@ function ArtifactRevisionSurface(props: {
   onCancel: () => void;
   onSubmit: (content: string, note: string | undefined) => void;
 }): JSX.Element {
+  useLocale();
   // A newer version may come meanwhile; the edit is of this one.
   const [initial] = useState(props.initialContent);
   const [content, setContent] = useState(initial);
@@ -179,7 +187,7 @@ function ArtifactRevisionSurface(props: {
   return (
     <div className="artifact-content-surface artifact-edit-surface" data-testid="artifact-revision-content">
       <div className="artifact-content-fabs artifact-edit-fabs">
-        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label="Artifact edit mode">
+        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label={t("Artifact edit mode")}>
           <button
             type="button"
             className={preview ? "is-selected" : undefined}
@@ -188,7 +196,7 @@ function ArtifactRevisionSurface(props: {
             data-testid="artifact-revise-preview-toggle"
             onClick={() => setPreview(true)}
           >
-            <EyeIcon size={14} aria-hidden /> Preview
+            <EyeIcon size={14} aria-hidden /> {t("Preview")}
           </button>
           <button
             type="button"
@@ -198,13 +206,13 @@ function ArtifactRevisionSurface(props: {
             data-testid="artifact-revise-edit-toggle"
             onClick={() => setPreview(false)}
           >
-            <PencilSimpleIcon size={14} aria-hidden /> Edit
+            <PencilSimpleIcon size={14} aria-hidden /> {t("Edit")}
           </button>
         </div>
-        <IconButton floating label="Cancel editing" icon={XIcon} onClick={props.onCancel} />
+        <IconButton floating label={t("Cancel editing")} icon={XIcon} onClick={props.onCancel} />
         <IconButton
           floating
-          label={`Save as v${props.baseVersion + 1}`}
+          label={t("Save as v{version}", { version: props.baseVersion + 1 })}
           icon={CheckIcon}
           disabled={props.busy || !content}
           onClick={() => props.onSubmit(content, note.trim() ? note : undefined)}
@@ -214,25 +222,25 @@ function ArtifactRevisionSurface(props: {
         <div className="artifact-content-markdown" data-testid="artifact-revise-preview">
           {content.trim()
             ? <MarkdownText content={content} />
-            : <span className="artifact-revise-preview-empty">Nothing to preview yet.</span>}
+            : <span className="artifact-revise-preview-empty">{t("Nothing to preview yet.")}</span>}
         </div>
       )}
       {/* Hidden rather than unmounted so undo history, caret and scroll survive Preview. */}
       <textarea
         id="artifact-revise-content"
         className="artifact-content-edit-textarea"
-        aria-label={`Artifact content for v${props.baseVersion + 1}`}
+        aria-label={t("Artifact content for v{version}", { version: props.baseVersion + 1 })}
         hidden={preview}
         data-unsaved={content !== initial || undefined}
         value={content}
         onChange={(event) => setContent(event.target.value)}
       />
       <label className="artifact-revision-note">
-        <span>Revision note</span>
+        <span>{t("Revision note")}</span>
         <input
           value={note}
-          aria-label="Revision note"
-          placeholder="Optional"
+          aria-label={t("Revision note")}
+          placeholder={t("Optional")}
           onChange={(event) => setNote(event.target.value)}
         />
       </label>

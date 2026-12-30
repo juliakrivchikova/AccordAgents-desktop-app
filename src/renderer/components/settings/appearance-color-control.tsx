@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { normalizeHexColor, type ResolvedThemeMode } from "../../../shared/appearance";
 import { ACCENT_SWATCHES } from "../../../shared/appearancePresets";
 import { IconButton } from "../primitives";
@@ -22,6 +23,7 @@ export const AppearanceColorControl = ({
   onChange,
   onReset
 }: AppearanceColorControlProps): JSX.Element => {
+  useLocale();
   const [draft, setDraft] = useState(value);
   const skipBlurCommitRef = useRef(false);
 
@@ -50,7 +52,7 @@ export const AppearanceColorControl = ({
         <IconButton
           size="xs"
           icon={ArrowCounterClockwiseIcon}
-          label={`Reset ${label.toLowerCase()} color`}
+          label={t("Reset {label} color", { label: label.toLowerCase() })}
           tooltip="Reset to preset"
           data-testid={`${testId}-reset`}
           onClick={onReset}
@@ -61,7 +63,7 @@ export const AppearanceColorControl = ({
           <input
             type="color"
             value={value}
-            aria-label={`${label} color picker`}
+            aria-label={t("{label} color picker", { label })}
             data-testid={`${testId}-picker`}
             onChange={(event) => {
               const normalized = normalizeHexColor(event.target.value);
@@ -75,7 +77,7 @@ export const AppearanceColorControl = ({
           value={draft}
           spellCheck={false}
           maxLength={7}
-          aria-label={`${label} hex color`}
+          aria-label={t("{label} hex color", { label })}
           data-testid={`${testId}-hex`}
           onChange={(event) => {
             skipBlurCommitRef.current = false;
@@ -103,28 +105,32 @@ export interface AccentSwatchRowProps {
   onSelect: (hex: string) => void;
 }
 
-export const AccentSwatchRow = ({ mode, activeHex, onSelect }: AccentSwatchRowProps): JSX.Element => (
-  <div className="appearance-accent-swatches" role="group" aria-label="Accent color presets">
-    {ACCENT_SWATCHES.map((swatch) => {
-      const hex = mode === "dark" ? swatch.dark : swatch.light;
-      const selected = activeHex.toLowerCase() === hex.toLowerCase();
-      return (
-        <Tooltip key={swatch.id}>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              className="appearance-swatch-dot"
-              data-selected={selected ? "true" : undefined}
-              data-testid={`appearance-accent-swatch-${swatch.id}`}
-              aria-label={swatch.label}
-              aria-pressed={selected}
-              style={{ backgroundColor: hex }}
-              onClick={() => onSelect(hex)}
-            />
-          </TooltipTrigger>
-          <TooltipContent side="top">{swatch.label}</TooltipContent>
-        </Tooltip>
-      );
-    })}
-  </div>
-);
+export const AccentSwatchRow = ({ mode, activeHex, onSelect }: AccentSwatchRowProps): JSX.Element => {
+  useLocale();
+  return (
+    <div className="appearance-accent-swatches" role="group" aria-label={t("Accent color presets")}>
+      {ACCENT_SWATCHES.map((swatch) => {
+        const hex = mode === "dark" ? swatch.dark : swatch.light;
+        const selected = activeHex.toLowerCase() === hex.toLowerCase();
+        const swatchLabel = t(swatch.label);
+        return (
+          <Tooltip key={swatch.id}>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="appearance-swatch-dot"
+                data-selected={selected ? "true" : undefined}
+                data-testid={`appearance-accent-swatch-${swatch.id}`}
+                aria-label={swatchLabel}
+                aria-pressed={selected}
+                style={{ backgroundColor: hex }}
+                onClick={() => onSelect(hex)}
+              />
+            </TooltipTrigger>
+            <TooltipContent side="top">{swatchLabel}</TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+};

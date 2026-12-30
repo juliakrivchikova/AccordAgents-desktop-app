@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { BrowserWindow } from "electron";
+import { getActiveLocale, t } from "../../shared/i18n";
 import { showNewWindow, showOnCreate } from "./backgroundTestCopy";
 
 /**
@@ -87,7 +88,7 @@ export async function updateServerBeforeOpening(options: ServerUpdateBeforeOpeni
 /** The loader's page: the mark, what is happening, and why the app waits. */
 export function serverUpdateLoaderHtml(logoDataUrl: string | undefined): string {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="${getActiveLocale()}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <title>AccordAgents</title>
 <style>
@@ -107,9 +108,9 @@ export function serverUpdateLoaderHtml(logoDataUrl: string | undefined): string 
 </style></head>
 <body>
   ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" alt="">` : ""}
-  <h1>Updating the server…</h1>
-  <p>AccordAgents opens when it is done.<br>Members wait until then.</p>
-  <p id="status" role="status">Getting ready\u2026</p>
+  <h1>${t("Updating the server…")}</h1>
+  <p>${t("AccordAgents opens when it is done.")}<br>${t("Members wait until then.")}</p>
+  <p id="status" role="status">${t("Getting ready…")}</p>
 </body></html>`;
 }
 
@@ -163,7 +164,7 @@ export function openServerUpdateLoader(rendererAssetsDir: string): ServerUpdateL
   };
   void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(serverUpdateLoaderHtml(logoDataUrl(rendererAssetsDir)))}`);
   return {
-    status: (text, tone) => apply(text, tone),
+    status: (text, tone) => apply(t(text), tone),
     close: () => {
       if (!window.isDestroyed()) window.destroy();
     }

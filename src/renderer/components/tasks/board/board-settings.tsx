@@ -4,6 +4,7 @@ import { KanbanIcon, ListChecksIcon, TagIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { taskProjectName, type TaskBoard, type TaskBoardChange } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
@@ -48,6 +49,7 @@ async function readTypeUse(project: string): Promise<TypeUse> {
  *  same with app_tasks_board. With several projects on the board, she picks
  *  whose board (the User, 2026-12-19). */
 export const BoardSettingsDialog = (props: { boards: readonly TaskBoard[]; onClose: () => void; onSaved: () => void }): JSX.Element => {
+  useLocale();
   const [project, setProject] = useState(props.boards[0]!.project);
   // What is being saved stays as it is until the server answers.
   const [saving, setSaving] = useState(false);
@@ -57,15 +59,15 @@ export const BoardSettingsDialog = (props: { boards: readonly TaskBoard[]; onClo
       <DialogContent className="tasks-settings gap-0 overflow-hidden p-0 sm:max-w-[880px]" aria-describedby={undefined} data-testid="tasks-board-settings">
         <Tabs defaultValue="columns" orientation="vertical" className="tasks-settings-panes gap-0">
           <div className="tasks-settings-nav">
-            <DialogTitle>Board settings</DialogTitle>
+            <DialogTitle>{t("Board settings")}</DialogTitle>
             {props.boards.length > 1
-              ? <AppSelect size="sm" className="w-auto" disabled={saving} value={board.project} placeholder="Project" ariaLabel="Project" onValueChange={setProject} testId="tasks-settings-project"
-                  options={props.boards.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }))} />
-              : <span className="tasks-settings-project">{taskProjectName(board.project)}</span>}
-            <TabsList variant="nav" aria-label="Board settings">
-              <TabsTrigger value="columns"><KanbanIcon aria-hidden="true" />Columns</TabsTrigger>
-              <TabsTrigger value="types"><TagIcon aria-hidden="true" />Types</TabsTrigger>
-              <TabsTrigger value="fields"><ListChecksIcon aria-hidden="true" />Fields</TabsTrigger>
+              ? <AppSelect size="sm" className="w-auto" disabled={saving} value={board.project} placeholder={t("Project")} ariaLabel={t("Project")} onValueChange={setProject} testId="tasks-settings-project"
+                  options={props.boards.map((entry) => ({ value: entry.project, label: t(taskProjectName(entry.project)) }))} />
+              : <span className="tasks-settings-project">{t(taskProjectName(board.project))}</span>}
+            <TabsList variant="nav" aria-label={t("Board settings")}>
+              <TabsTrigger value="columns"><KanbanIcon aria-hidden="true" />{t("Columns")}</TabsTrigger>
+              <TabsTrigger value="types"><TagIcon aria-hidden="true" />{t("Types")}</TabsTrigger>
+              <TabsTrigger value="fields"><ListChecksIcon aria-hidden="true" />{t("Fields")}</TabsTrigger>
             </TabsList>
           </div>
           {/* Another project's board: its own draft. */}
@@ -77,13 +79,16 @@ export const BoardSettingsDialog = (props: { boards: readonly TaskBoard[]; onClo
 };
 
 /** One of the settings' sections: what it is for, then its list, which scrolls under it. */
-const Section = (props: { value: string; title: string; about: string; children: ReactNode }): JSX.Element => (
-  <TabsContent value={props.value} className="tasks-settings-section">
-    <h3>{props.title}</h3>
-    <p className="tasks-settings-about">{props.about}</p>
-    <div className="tasks-settings-scroll">{props.children}</div>
-  </TabsContent>
-);
+const Section = (props: { value: string; title: string; about: string; children: ReactNode }): JSX.Element => {
+  useLocale();
+  return (
+    <TabsContent value={props.value} className="tasks-settings-section">
+      <h3>{t(props.title)}</h3>
+      <p className="tasks-settings-about">{t(props.about)}</p>
+      <div className="tasks-settings-scroll">{props.children}</div>
+    </TabsContent>
+  );
+};
 
 interface BoardSettingsBodyProps {
   board: TaskBoard;
@@ -94,6 +99,7 @@ interface BoardSettingsBodyProps {
 }
 
 const BoardSettingsBody = ({ saving, onSaving: setSaving, ...props }: BoardSettingsBodyProps): JSX.Element => {
+  useLocale();
   const [saved] = useState<Draft>(() => draftOf(props.board));
   const [draft, setDraft] = useState(saved);
   const [adding, setAdding] = useState(NEW_FIELD);
@@ -170,9 +176,9 @@ const BoardSettingsBody = ({ saving, onSaving: setSaving, ...props }: BoardSetti
         </Section>
       </div>
       <DialogFooter className="tasks-settings-foot mx-0 mb-0 rounded-bl-none">
-        {alert && <p className="task-error" role="alert">{alert}</p>}
-        <Button variant="ghost" onClick={props.onClose}>Cancel</Button>
-        <Button onClick={() => void save()} disabled={saving || !changed} data-testid="tasks-settings-save">Save</Button>
+        {alert && <p className="task-error" role="alert">{t(alert)}</p>}
+        <Button variant="ghost" onClick={props.onClose}>{t("Cancel")}</Button>
+        <Button onClick={() => void save()} disabled={saving || !changed} data-testid="tasks-settings-save">{t("Save")}</Button>
       </DialogFooter>
     </div>
   );

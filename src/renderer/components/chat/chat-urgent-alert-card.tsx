@@ -1,6 +1,7 @@
 import { BellRingingIcon, CaretDownIcon, XIcon } from "@phosphor-icons/react";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import {
   URGENT_ALERT_UNSENT_ID_PREFIX, urgentAlertAlarming, urgentAlertAwaitsGotIt, urgentAlertFailureText, urgentAlertOutcome, urgentAlertStatus, type UrgentAlertView
 } from "../../../shared/urgentAlerts";
@@ -30,13 +31,14 @@ export function ChatUrgentAlertCard(props: {
   alert: UrgentAlertView;
   participant?: ChatParticipant;
 }): JSX.Element {
+  useLocale();
   const { message, participant } = props;
   // What the server answered to Got it here, shown until its new card comes
   // through the feed (a slow feed must not bring Got it back meanwhile).
   const [answered, setAnswered] = useState<UrgentAlertView | undefined>();
   const alert = answered ?? props.alert;
   const actions = useContext(UrgentAlertActionsContext);
-  const requester = participant ? `@${participant.handle}` : message.participantLabel || "A member";
+  const requester = participant ? `@${participant.handle}` : message.participantLabel || t("A member");
   // The sessions view names a member by its task and the main session by
   // nothing: its "who" line then shows only when.
   const appText = useSessionsViewText();
@@ -126,9 +128,9 @@ export function ChatUrgentAlertCard(props: {
           }}
         >
           <BellRingingIcon className="chat-urgent-alert-folded-bell" size={14} aria-hidden="true" />
-          <span className="sr-only">Urgent alert: </span>
+          <span className="sr-only">{`${t("Urgent alert:")} `}</span>
           <span className="chat-urgent-alert-folded-preview">{message.content}</span>
-          <span className="chat-urgent-alert-folded-outcome">{requesterName ? `${requesterName}, ` : ""}{outcome.text}</span>
+          <span className="chat-urgent-alert-folded-outcome">{requesterName ? `${requesterName}, ` : ""}{t(outcome.text)}</span>
           <CaretDownIcon className="chat-urgent-alert-folded-chevron" size={14} aria-hidden="true" />
         </button>
       </article>
@@ -139,21 +141,21 @@ export function ChatUrgentAlertCard(props: {
   const folds = Boolean(alert.closedAt) && !awaiting;
   return (
     // The same class as folded: the one element, so folding it again does not play the arrival again.
-    <article ref={card} data-message-id={message.id} className={`chat-urgent-alert${settleClass}`} aria-label={appText(`Urgent alert from ${requester}`)}>
+    <article ref={card} data-message-id={message.id} className={`chat-urgent-alert${settleClass}`} aria-label={appText(t("Urgent alert from {requester}", { requester }))}>
       <div className={`chat-urgent-alert-panel is-${status.tone}${awaiting ? " is-awaiting" : ""}${urgentAlertAlarming(alert) ? " is-alarming" : ""}`}>
         <div className="chat-urgent-alert-head">
           <BellRingingIcon className="chat-urgent-alert-bell" size={16} aria-hidden="true" />
-          <span className="chat-urgent-alert-title">Urgent alert</span>
+          <span className="chat-urgent-alert-title">{t("Urgent alert")}</span>
           {/* Who and when, in the card's head (the User, 2026-11-13; placed by variant 1). */}
-          {requesterName && <span className="chat-urgent-alert-from">from {requesterName}</span>}
+          {requesterName && <span className="chat-urgent-alert-from">{t("from {requester}", { requester: requesterName })}</span>}
           <span className="chat-urgent-alert-when"><ChatMessageWhen createdAt={message.createdAt} /></span>
           {!awaiting && (
             <IconButton
               size="xs"
               icon={XIcon}
               className="chat-urgent-alert-close"
-              label={folds ? "Fold alert" : "Close alert"}
-              tooltip={folds ? "Fold" : "Close"}
+              label={t(folds ? "Fold alert" : "Close alert")}
+              tooltip={t(folds ? "Fold" : "Close")}
               aria-expanded={folds ? true : undefined}
               disabled={closing}
               onClick={() => {
@@ -169,21 +171,21 @@ export function ChatUrgentAlertCard(props: {
           <span className="chat-urgent-alert-status-dot" aria-hidden="true" />
           <div className="chat-urgent-alert-status-words">
             <div className="chat-urgent-alert-status-main">
-              {status.lead}
+              {t(status.lead)}
               {status.countdown && <strong className="chat-urgent-alert-countdown">{status.countdown.text}</strong>}
-              {status.tail}
+              {status.tail ? t(status.tail) : undefined}
             </div>
-            {status.detail && <div className="chat-urgent-alert-status-detail">{appText(status.detail)}</div>}
-            {error && <div className="chat-urgent-alert-error" role="alert">{urgentAlertFailureText(alert, error)}</div>}
+            {status.detail && <div className="chat-urgent-alert-status-detail">{t(appText(status.detail))}</div>}
+            {error && <div className="chat-urgent-alert-error" role="alert">{t(urgentAlertFailureText(alert, error))}</div>}
           </div>
           {status.action === "got-it" && (
             <Button type="button" size="sm" disabled={closing} onClick={() => void close()}>
-              Got it
+              {t("Got it")}
             </Button>
           )}
           {status.action === "set-up" && actions && (
             <Button type="button" size="sm" variant="outline" onClick={() => actions.openAlertSettings()}>
-              Set up alerts
+              {t("Set up alerts")}
             </Button>
           )}
         </div>

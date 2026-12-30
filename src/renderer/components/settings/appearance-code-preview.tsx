@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 
 export interface AppearanceCodePreviewProps {
   /** Scoped CSS variables when previewing the inactive System palette. */
@@ -14,6 +15,7 @@ export const AppearanceCodePreview = ({
   previewStyle,
   previewClassName
 }: AppearanceCodePreviewProps): JSX.Element => {
+  useLocale();
   const [open, setOpen] = useState(false);
 
   return (
@@ -25,7 +27,7 @@ export const AppearanceCodePreview = ({
         data-testid="appearance-code-preview-toggle"
         onClick={() => setOpen((current) => !current)}
       >
-        <span>Code Preview</span>
+        <span>{t("Code Preview")}</span>
         <CaretRightIcon
           size={13}
           className={open ? "appearance-preview-caret is-open" : "appearance-preview-caret"}
@@ -39,7 +41,7 @@ export const AppearanceCodePreview = ({
         style={previewStyle}
         data-testid="appearance-code-preview-body"
       >
-        <pre className="appearance-preview-code" aria-label="Theme syntax preview">
+        <pre className="appearance-preview-code" aria-label={t("Theme syntax preview")}>
           <code>
             <span className="tok-comment">{"// Live preview of syntax and accent tokens\n"}</span>
             <span className="tok-keyword">{"export interface "}</span>
@@ -73,16 +75,16 @@ export const AppearanceCodePreview = ({
 
         <div className="appearance-preview-ui">
           <div className="appearance-preview-sample-row">
-            <span className="appearance-preview-chip">Selected item</span>
-            <span className="appearance-preview-link">Sample link</span>
-            <span className="appearance-preview-muted">Secondary text</span>
+            <span className="appearance-preview-chip">{t("Selected item")}</span>
+            <span className="appearance-preview-link">{t("Sample link")}</span>
+            <span className="appearance-preview-muted">{t("Secondary text")}</span>
           </div>
           <div className="appearance-preview-actions">
             <Button type="button" size="xs" variant="outline" tabIndex={-1}>
-              Secondary
+              {t("Secondary")}
             </Button>
             <Button type="button" size="xs" tabIndex={-1}>
-              Primary
+              {tc("appearance", "Primary")}
             </Button>
           </div>
         </div>

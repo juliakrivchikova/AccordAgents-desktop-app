@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { CliImportThread } from "../../../shared/types";
 import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { ChatProviderMark } from "../chat/chat-member-mark";
@@ -23,6 +24,7 @@ interface NewChatFromClisProps {
  * the screen (src/components/ui/AGENTS.md), so it waits for the next visit.
  */
 export const NewChatFromClis = ({ repoPath, onOpen }: NewChatFromClisProps): JSX.Element => {
+  useLocale();
   const known = useCliImportList();
   const [shown] = useState(() => newestCliThreadsInFolder(known?.threads ?? [], repoPath, OFFERED));
   const [continuing, setContinuing] = useState<string>();
@@ -48,9 +50,9 @@ export const NewChatFromClis = ({ repoPath, onOpen }: NewChatFromClisProps): JSX
   return (
     <div className="new-chat-recent" data-testid="new-chat-from-clis">
       <div className="flex h-6 items-center justify-between px-2 text-ui-12 font-medium text-ui-text-3">
-        {shown.length > 0 ? <span>From your apps</span> : <span />}
+        {shown.length > 0 ? <span>{t("From your apps")}</span> : <span />}
         <Button variant="ghost" size="xs" className="text-ui-link" onClick={() => openCliImport({ folder: repoPath })} data-testid="new-chat-browse-clis">
-          Browse threads
+          {t("Browse threads")}
         </Button>
       </div>
       {shown.map((thread) => (
@@ -65,12 +67,12 @@ export const NewChatFromClis = ({ repoPath, onOpen }: NewChatFromClisProps): JSX
             onClick={() => void continueThread(thread)}
           >
             {continuing === threadKey(thread) && <Spinner size={12} />}
-            Continue
+            {t("Continue")}
           </Button>
-          <span className="new-chat-recent-time">{formatCompactRelativeTime(thread.updatedAt)}</span>
+          <span className="new-chat-recent-time">{t(formatCompactRelativeTime(thread.updatedAt))}</span>
         </div>
       ))}
-      {failure && <p className="px-2 text-ui-12 text-ui-danger">{failure}</p>}
+      {failure && <p className="px-2 text-ui-12 text-ui-danger">{t(failure)}</p>}
     </div>
   );
 };

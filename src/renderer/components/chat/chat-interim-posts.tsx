@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 import { HardDrivesIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
 import { StreamingMessageContent } from "./chat-streaming";
@@ -102,13 +103,14 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
   foldSteps?: boolean;
   plan?: readonly TaskPlanStep[];
 }): JSX.Element {
+  useLocale();
   const { content, posts } = props;
   const events = props.activityEvents ?? NO_EVENTS;
   const pieces = useMemo(() => chatLiveReplyPieces(content ?? "", events, posts), [content, events, posts]);
   const placed = pieces.some((piece) => piece.kind === "text" || piece.kind === "steps");
   // A CLI that reports no events: the step its progress names is the live
   // line at the bottom, unless it only says where the run stands.
-  const activity = events.length === 0 && props.activity && props.activity !== (props.statusLabel || "Thinking") ? props.activity : undefined;
+  const activity = events.length === 0 && props.activity && props.activity !== (props.statusLabel || "Thinking") && props.activity !== (props.statusLabel || t("Thinking")) ? props.activity : undefined;
   return (
     <>
       {props.plan && props.plan.length > 0 && <ChatPlanCard plan={props.plan} live />}

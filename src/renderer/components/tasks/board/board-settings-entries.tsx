@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { DotsSixVerticalIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 
 import { checklistDropMove, checklistOrderAfterDrop } from "../../../../shared/taskChecklist";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton } from "../../primitives";
 import { useChecklistDrag } from "../use-checklist-drag";
 
@@ -30,6 +31,7 @@ export const Entries = <T,>(props: {
   instead?: (item: T) => ReactNode;
   onRemove?: (index: number) => void;
 }): JSX.Element => {
+  useLocale();
   const { items, onChange, add } = props;
   const next = useRef<NextFocus>();
   const ids = items.map((_, index) => String(index));
@@ -58,10 +60,10 @@ export const Entries = <T,>(props: {
           <li key={index} className={`tasks-settings-entry${dragState(index)}`}>
             {props.instead?.(item) ?? (
               <div className="tasks-settings-row" data-testid={props.rowTestId}>
-                <IconButton icon={DotsSixVerticalIcon} size="xs" label="Move" tooltip="Drag to move" aria-keyshortcuts="ArrowUp ArrowDown"
+                <IconButton icon={DotsSixVerticalIcon} size="xs" label={t("Move")} tooltip={t("Drag to move")} aria-keyshortcuts="ArrowUp ArrowDown"
                   className="tasks-settings-handle" data-entry-handle {...handle(String(index))} />
                 {props.row(item, (next) => onChange(items.map((entry, at) => at === index ? next : entry)), index)}
-                <IconButton icon={TrashIcon} size="xs" tone="danger" label="Remove" tooltip="Remove" className="tasks-settings-remove-button"
+                <IconButton icon={TrashIcon} size="xs" tone="danger" label={t("Remove")} tooltip={t("Remove")} className="tasks-settings-remove-button"
                   onClick={() => props.onRemove ? props.onRemove(index) : onChange(items.filter((_, at) => at !== index))} />
               </div>
             )}
@@ -71,7 +73,7 @@ export const Entries = <T,>(props: {
       {add && (
         <button type="button" className="task-add tasks-settings-add"
           onClick={() => { next.current = { row: items.length, part: "input" }; onChange([...items, add.item]); }}>
-          <PlusIcon size={14} aria-hidden="true" />{add.label}
+          <PlusIcon size={14} aria-hidden="true" />{t(add.label)}
         </button>
       )}
       {props.foot}

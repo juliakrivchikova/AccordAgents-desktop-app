@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
+import { t } from "../../shared/i18n";
 import { noteDataFolder, onDatabaseVanished, stillVanished, type DatabaseVanishedError } from "../services/databaseFileGuard";
 import { stopCrashReporting } from "../services/crashReporting";
 import { backgroundTestCopy, showWindow } from "../services/backgroundTestCopy";
@@ -133,14 +134,14 @@ async function tell(window: BrowserWindow, profileWasDeleted: boolean): Promise<
     }
     const words = profileWasDeleted
       ? {
-        message: "AccordAgents' data was deleted",
-        detail: "The folder with AccordAgents' chats and settings was removed while the app was running. AccordAgents will quit; it starts fresh the next time you open it."
+        message: t("AccordAgents' data was deleted"),
+        detail: t("The folder with AccordAgents' chats and settings was removed while the app was running. AccordAgents will quit; it starts fresh the next time you open it.")
       }
       : {
-        message: "AccordAgents' data is no longer available",
-        detail: "A file AccordAgents keeps its chats and settings in was removed, replaced or could not be reached while the app was running. AccordAgents will quit."
+        message: t("AccordAgents' data is no longer available"),
+        detail: t("A file AccordAgents keeps its chats and settings in was removed, replaced or could not be reached while the app was running. AccordAgents will quit.")
       };
-    await dialog.showMessageBox(window, { type: "warning", buttons: ["Quit"], defaultId: 0, ...words });
+    await dialog.showMessageBox(window, { type: "warning", buttons: [t("Quit")], defaultId: 0, ...words });
   } catch {
     // The quit goes on without the message.
   }

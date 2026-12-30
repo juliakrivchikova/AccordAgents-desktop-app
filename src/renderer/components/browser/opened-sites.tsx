@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { browserAddressLabel, browserSite, isLocalHost } from "../../../shared/browser";
 import type { ChatOpenedSite } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { FileLinkAuthorContext } from "../files/file-panel-context";
 import { IconButton } from "../primitives";
 import { ExternalLinkContext, openInDefaultBrowser } from "./external-link-context";
@@ -58,6 +59,7 @@ const CARD = "w-full max-w-md overflow-hidden rounded-ui-8 border border-ui-bord
 
 /** A page a member opened in the app's own browser. */
 const PaneSiteCard = ({ conversationId, url }: { conversationId: string; url: string }): JSX.Element => {
+  useLocale();
   const picture = usePagePicture(conversationId, url);
   const openLink = useContext(ExternalLinkContext);
   const { machineId } = useContext(FileLinkAuthorContext);
@@ -66,28 +68,28 @@ const PaneSiteCard = ({ conversationId, url }: { conversationId: string; url: st
   return (
     <div className={CARD} data-testid="opened-site-pane">
       {picture && (
-        <button type="button" className="block w-full border-b border-ui-border" aria-label={`Open ${browserAddressLabel(url)}`} onClick={open}>
+        <button type="button" className="block w-full border-b border-ui-border" aria-label={t("Open {name}", { name: browserAddressLabel(url) })} onClick={open}>
           <img src={picture} alt="" className="h-36 w-full object-cover object-top" />
         </button>
       )}
       <div className="flex items-center gap-2.5 py-2 pr-2 pl-3">
         <GlobeSimpleIcon aria-hidden size={16} className="shrink-0 text-ui-text-3" />
-        <SiteText url={url} where="Opened in the browser pane" />
-        <Button variant="outline" size="sm" onClick={open}>Open</Button>
+        <SiteText url={url} where={t("Opened in the browser pane")} />
+        <Button variant="outline" size="sm" onClick={open}>{t("Open")}</Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <IconButton label={`More for ${browserAddressLabel(url)}`} tooltip="More" icon={DotsThreeIcon} />
+            <IconButton label={t("More for {site}", { site: browserAddressLabel(url) })} tooltip={t("More")} icon={DotsThreeIcon} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {outside && (
               <DropdownMenuItem onSelect={() => openInDefaultBrowser(url)}>
                 <ArrowSquareOutIcon aria-hidden />
-                <span>Open in default browser</span>
+                <span>{t("Open in default browser")}</span>
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(url)}>
               <CopyIcon aria-hidden />
-              <span>Copy link</span>
+              <span>{t("Copy link")}</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -108,6 +110,7 @@ const PageSketch = ({ chrome }: { chrome: boolean }): JSX.Element => (
 
 /** A page a member opened in a browser outside the app. */
 const OutsideSiteCard = ({ url, via }: { url: string; via: keyof typeof OPENED_WITH }): JSX.Element => {
+  useLocale();
   const openLink = useContext(ExternalLinkContext);
   const { machineId } = useContext(FileLinkAuthorContext);
   return (
@@ -118,7 +121,7 @@ const OutsideSiteCard = ({ url, via }: { url: string; via: keyof typeof OPENED_W
       onClick={() => openLink(url, "outside", machineId)}
     >
       <PageSketch chrome={via === "chrome"} />
-      <SiteText url={url} where={OPENED_WITH[via]} />
+      <SiteText url={url} where={t(OPENED_WITH[via])} />
       <ArrowSquareOutIcon aria-hidden size={14} className="shrink-0 text-ui-text-3" />
     </button>
   );
@@ -126,6 +129,7 @@ const OutsideSiteCard = ({ url, via }: { url: string; via: keyof typeof OPENED_W
 
 /** The sites a member's turn opened, under its reply (shared/openedSites.ts). */
 export const OpenedSites = ({ conversationId, sites }: { conversationId: string; sites: ChatOpenedSite[] }): JSX.Element => {
+  useLocale();
   const [all, setAll] = useState(false);
   const hidden = all ? 0 : Math.max(0, sites.length - SHOWN_AT_ONCE);
   return (
@@ -133,7 +137,7 @@ export const OpenedSites = ({ conversationId, sites }: { conversationId: string;
       {sites.slice(0, sites.length - hidden).map(({ url, via }) => via === "pane"
         ? <PaneSiteCard key={`${via} ${url}`} conversationId={conversationId} url={url} />
         : <OutsideSiteCard key={`${via} ${url}`} url={url} via={via} />)}
-      {hidden > 0 && <Button variant="ghost" size="sm" className="justify-self-start" onClick={() => setAll(true)}>Show {hidden} more</Button>}
+      {hidden > 0 && <Button variant="ghost" size="sm" className="justify-self-start" onClick={() => setAll(true)}>{t("Show {count} more", { count: hidden })}</Button>}
     </div>
   );
 };

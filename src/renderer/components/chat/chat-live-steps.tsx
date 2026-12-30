@@ -3,6 +3,7 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { chatActivityStandsAlone } from "../../../shared/processingTranscript";
 import { sessionsActivityRow, type SessionsActivityRow } from "../../../shared/sessionsActivity";
 import type { ChatLiveReplyPiece } from "../../../shared/liveReplyOrder";
@@ -29,6 +30,7 @@ export function ChatLiveSteps(props: {
   open?: boolean;
   onToggle?: () => void;
 }): JSX.Element | null {
+  useLocale();
   const [ownOpen, setOwnOpen] = useState(false);
   const open = props.open ?? ownOpen;
   const toggle = props.onToggle ?? (() => setOwnOpen(!ownOpen));
@@ -42,7 +44,7 @@ export function ChatLiveSteps(props: {
   const words = (
     <>
       <Icon className="chat-sessions-activity-icon" size={14} aria-hidden />
-      <span className="chat-sessions-activity-text">{line.text}</span>
+      <span className="chat-sessions-activity-text">{t(line.text)}</span>
       {/* How long it has run once it is long, as Claude Code's "Running… (45s)" (the User, 2026-12-18). */}
       {newest?.status === "started" && <ChatElapsed since={newest.createdAt} minSeconds={10} className="chat-step-time" />}
     </>
@@ -82,6 +84,7 @@ export function ChatLiveSteps(props: {
  * it is open stays with the run as it turns from one into the other.
  */
 export const ChatStepRun = memo(function ChatStepRun(props: { events: readonly ChatAgentActivityEvent[]; live: boolean; foldSteps?: boolean }): JSX.Element | null {
+  useLocale();
   const [open, setOpen] = useState(false);
   const toggle = () => setOpen(!open);
   if (props.live) {
@@ -183,9 +186,10 @@ export function chatLiveStepOf(events: readonly ChatAgentActivityEvent[], fallba
  * closed.
  */
 export function ChatStepsFold(props: { count: number; children: ReactNode; folded?: ReactNode; open?: boolean; onToggle?: () => void }): JSX.Element {
+  useLocale();
   const [ownOpen, setOwnOpen] = useState(false);
   const open = props.open ?? ownOpen;
-  const label = props.count > 0 ? `${props.count} ${props.count === 1 ? "step" : "steps"}` : "Steps";
+  const label = props.count > 0 ? (props.count === 1 ? t("1 step") : t("{count} steps", { count: props.count })) : t("Steps");
   return (
     <>
       <button type="button" className="chat-worked-fold-toggle chat-steps-fold" data-testid="chat-steps-fold" aria-expanded={open}

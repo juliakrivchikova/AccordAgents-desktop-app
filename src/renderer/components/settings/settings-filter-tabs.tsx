@@ -1,4 +1,5 @@
 import { useTabSlide } from "@/components/ui/use-tab-slide";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 /** The Settings filter strip (Environment, Memory, Machines): a few tabs in
  *  one track, the chosen one raised. */
@@ -9,9 +10,10 @@ export function SettingsFilterTabs<T extends string>(props: {
   onSelect: (key: T) => void;
   testId: string;
 }): JSX.Element {
+  useLocale();
   const track = useTabSlide<HTMLDivElement>(props.selected);
   return (
-    <div ref={track} className="roles-filter-tabs" aria-label={props.label}>
+    <div ref={track} className="roles-filter-tabs" aria-label={t(props.label)}>
       {props.tabs.map((tab) => (
         <button
           type="button"
@@ -21,7 +23,7 @@ export function SettingsFilterTabs<T extends string>(props: {
           onClick={() => props.onSelect(tab.key)}
           key={tab.key}
         >
-          {tab.label}
+          {t(tab.label)}
         </button>
       ))}
     </div>

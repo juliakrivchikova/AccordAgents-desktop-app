@@ -6,6 +6,7 @@ import type { CliSignInKind, CliSignInState } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 export interface CliSignInsView {
   signIns: Partial<Record<CliSignInKind, CliSignInState>>;
@@ -68,6 +69,7 @@ export function CliSignInStep(props: {
   onError: (message: string | undefined) => void;
   children: (parts: CliSignInParts) => JSX.Element;
 }): JSX.Element {
+  useLocale();
   const signIn = props.signIn;
   const running = isCliSignInRunning(signIn?.status);
   const [starting, setStarting] = useState(false);
@@ -92,7 +94,7 @@ export function CliSignInStep(props: {
     try {
       await window.consensus.startCliSignIn(props.kind);
     } catch (error) {
-      props.onError(cleanError(error, `Could not start ${props.label} sign-in.`));
+      props.onError(cleanError(error, t("Could not start {label} sign-in.", { label: props.label })));
     } finally {
       setStarting(false);
     }
@@ -105,14 +107,14 @@ export function CliSignInStep(props: {
       await window.consensus.cancelCliSignIn(signIn.requestId);
     } catch (error) {
       setCancelling(false);
-      props.onError(cleanError(error, "Could not cancel the sign-in."));
+      props.onError(cleanError(error, t("Could not cancel the sign-in.")));
     }
   }
 
   function openPage(): void {
     if (!signIn?.pageUrl) return;
     if (signIn.pageGivesCode) setCodeFieldFor(signIn.requestId);
-    void window.consensus.openExternal(signIn.pageUrl).catch(() => props.onError("Could not open the sign-in page."));
+    void window.consensus.openExternal(signIn.pageUrl).catch(() => props.onError(t("Could not open the sign-in page.")));
   }
 
   async function submitCode(): Promise<void> {
@@ -122,7 +124,7 @@ export function CliSignInStep(props: {
       await window.consensus.submitCliSignInCode({ requestId: signIn.requestId, code });
       setCode("");
     } catch (error) {
-      setCodeError(cleanError(error, "Claude did not take the code."));
+      setCodeError(cleanError(error, t("Claude did not take the code.")));
     }
   }
 
@@ -131,13 +133,13 @@ export function CliSignInStep(props: {
     return props.children({
       action: (
         <Button size="sm" disabled={starting || props.checkingAfterSignIn} onClick={() => void start()} data-testid={`cli-sign-in-${props.kind}`}>
-          <SignInIcon aria-hidden /> {signIn?.status === "failed" ? "Sign in again" : "Sign in"}
+          <SignInIcon aria-hidden /> {t(signIn?.status === "failed" ? "Sign in again" : "Sign in")}
         </Button>
       ),
       progress: failed || props.checkingAfterSignIn ? (
         <>
-          {failed && <p className="inline-error cli-sign-in-error" role="alert">{failed}</p>}
-          {props.checkingAfterSignIn && <p className="cli-sign-in-status" role="status">Signed in. Checking {props.label}…</p>}
+          {failed && <p className="inline-error cli-sign-in-error" role="alert">{t(failed)}</p>}
+          {props.checkingAfterSignIn && <p className="cli-sign-in-status" role="status">{t("Signed in. Checking {label}…", { label: props.label })}</p>}
         </>
       ) : undefined
     });
@@ -146,24 +148,24 @@ export function CliSignInStep(props: {
   return props.children({
     action: (
       <Button variant="outline" size="sm" disabled={cancelling} onClick={() => void cancel()} data-testid={`cli-sign-in-${props.kind}`}>
-        <XIcon aria-hidden /> Cancel
+        <XIcon aria-hidden /> {t("Cancel")}
       </Button>
     ),
     progress: (
       <>
         <p className="cli-sign-in-status" role="status">
           {cancelling
-            ? "Cancelling sign-in…"
+            ? t("Cancelling sign-in…")
             : signIn.status === "starting"
-              ? `Starting ${props.label} sign-in…`
+              ? t("Starting {label} sign-in…", { label: props.label })
               : signIn.status === "checking-code"
-                ? "Checking the code…"
-                : "Finish signing in with your browser."}
+                ? t("Checking the code…")
+                : t("Finish signing in with your browser.")}
           {signIn.pageUrl && (
             <>
-              {" "}{showCodeField ? "Closed the page? " : "Browser didn't open? "}
+              {" "}{`${t(showCodeField ? "Closed the page?" : "Browser didn't open?")} `}
               <Button variant="link" size="xs" className="h-auto p-0 text-ui-12" onClick={openPage}>
-                {showCodeField ? "Open it again" : "Open the sign-in page"}
+                {t(showCodeField ? "Open it again" : "Open the sign-in page")}
               </Button>
             </>
           )}
@@ -172,8 +174,8 @@ export function CliSignInStep(props: {
           <form className="cli-sign-in-code" onSubmit={(event) => { event.preventDefault(); void submitCode(); }}>
             <Input
               type="password"
-              aria-label="Paste the code from the Claude page"
-              placeholder="Paste the code from the Claude page"
+              aria-label={t("Paste the code from the Claude page")}
+              placeholder={t("Paste the code from the Claude page")}
               autoComplete="off"
               spellCheck={false}
               maxLength={4096}
@@ -182,7 +184,7 @@ export function CliSignInStep(props: {
               onChange={(event) => setCode(event.currentTarget.value)}
             />
             <Button type="submit" variant="outline" size="sm" disabled={signIn.status !== "waiting" || cancelling || !code.trim()}>
-              Complete sign-in
+              {t("Complete sign-in")}
             </Button>
             {codeError && <p className="inline-error cli-sign-in-error" role="alert">{codeError}</p>}
           </form>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 import { cleanIpcError } from "../../lib/ipc-error";
 
@@ -14,6 +15,7 @@ export const CLAUDE_PROGRESS_DESCRIPTION =
  * terminal's own pace (the User, 2026-12-01).
  */
 export function ClaudeProgressRow(): JSX.Element {
+  useLocale();
   const [enabled, setEnabled] = useState<boolean>();
   const [requested, setRequested] = useState<boolean>();
   const [error, setError] = useState<string>();
@@ -44,13 +46,13 @@ export function ClaudeProgressRow(): JSX.Element {
       <div className="gen-card-divider" />
       <div className="gen-row">
         <div className="gen-row-text">
-          <div className="gen-row-title">Claude reports progress every minute</div>
-          <div className="gen-row-desc">{CLAUDE_PROGRESS_DESCRIPTION}</div>
+          <div className="gen-row-title">{t("Claude reports progress every minute")}</div>
+          <div className="gen-row-desc">{t(CLAUDE_PROGRESS_DESCRIPTION)}</div>
           {error ? <div className="gen-row-error" role="alert">{error}</div> : null}
         </div>
         <Switch
           data-testid="claude-progress-toggle"
-          aria-label="Claude reports progress every minute"
+          aria-label={t("Claude reports progress every minute")}
           checked={requested ?? enabled ?? true}
           // Unread (the read failed): still usable, a change answers with
           // the stored value.

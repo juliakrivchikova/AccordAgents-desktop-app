@@ -1,5 +1,6 @@
 import { fileBasename } from "../../../shared/filePreview";
 import type { ChatFileChange } from "../../../shared/types";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import { FileTypeIcon } from "./file-type-icon";
 
 /** A changed file's name and the folder it is in, as the card shows them. */
@@ -15,9 +16,13 @@ export const FileChangeIcon = (props: { name: string }): JSX.Element => (
 
 /** "+12 −3": what a change adds and removes; nothing for a file without lines (a picture). */
 export const FileChangeCounts = (props: { additions: number; deletions: number }): JSX.Element | null => {
+  useLocale();
   if (props.additions === 0 && props.deletions === 0) return null;
   return (
-    <span className="file-change-counts" aria-label={`${props.additions} lines added, ${props.deletions} removed`}>
+    <span
+      className="file-change-counts"
+      aria-label={t("{additions} lines added, {deletions} removed", { additions: props.additions, deletions: props.deletions })}
+    >
       <span className="file-change-added">+{props.additions}</span>
       <span className="file-change-removed">−{props.deletions}</span>
     </span>
@@ -26,6 +31,7 @@ export const FileChangeCounts = (props: { additions: number; deletions: number }
 
 /** "New" or "Deleted" after a file's name. */
 export const FileChangeTag = (props: { status: ChatFileChange["status"] }): JSX.Element | null => {
+  useLocale();
   if (props.status === "modified") return null;
-  return <span className="file-change-tag">{props.status === "added" ? "New" : "Deleted"}</span>;
+  return <span className="file-change-tag">{props.status === "added" ? tc("file-status", "New") : t("Deleted")}</span>;
 };

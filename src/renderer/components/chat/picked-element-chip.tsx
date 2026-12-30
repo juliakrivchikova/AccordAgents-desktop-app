@@ -1,6 +1,7 @@
 import { CrosshairSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { pickedElementLabel, type PickedElement } from "../../../shared/pickedElements";
 import { IconButton } from "../primitives";
 
@@ -17,6 +18,7 @@ interface PickedElementChipProps {
  *  with it: its picture, its words and its page. Its HTML and selector go to
  *  the member in the message's text (shared/pickedElements.ts). */
 export const PickedElementChip = ({ element, picture, onPictureError, onOpen, onRemove }: PickedElementChipProps) => {
+  useLocale();
   const { tag, words, page } = pickedElementLabel(element);
   const body = (
     <>
@@ -40,7 +42,7 @@ export const PickedElementChip = ({ element, picture, onPictureError, onOpen, on
   ) : (
     <div data-testid="picked-element" className={cn(box, onRemove ? "pr-1.5" : "pr-3")}>
       {body}
-      {onRemove && <IconButton size="xs" icon={XIcon} label="Remove element" onClick={onRemove} />}
+      {onRemove && <IconButton size="xs" icon={XIcon} label={t("Remove element")} onClick={onRemove} />}
     </div>
   );
 };

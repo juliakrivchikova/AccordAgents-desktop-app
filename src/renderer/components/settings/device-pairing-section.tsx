@@ -3,6 +3,7 @@ import { CheckCircleIcon, CopyIcon, QrCodeIcon, ShieldSlashIcon } from "@phospho
 import QRCode from "qrcode";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { CreatePhoneInviteResult, MobileControlSettings } from "../../../shared/types";
 import { writeClipboardText } from "../../../shared/clipboard";
 import { Spinner } from "@/components/ui/spinner";
@@ -23,6 +24,7 @@ export function forgetDevicePairingForTests(): void {
 export function DevicePairingSection(props: {
   mobileControl?: MobileControlSettings;
 }): JSX.Element {
+  useLocale();
   const [staticOriginUrl, setStaticOriginUrl] = useState("");
   const [result, setResult] = useState<CreatePhoneInviteResult | undefined>(lastPairing?.result);
   const [qrDataUrl, setQrDataUrl] = useState<string | undefined>(lastPairing?.qrDataUrl);
@@ -108,7 +110,7 @@ export function DevicePairingSection(props: {
     const copied = await writeClipboardText(mobileUrl, (value) => navigator.clipboard.writeText(value));
     setStatus(copied === "copied" ? "copied" : "error");
     if (copied !== "copied") {
-      setError("Copy failed.");
+      setError(t("Copy failed."));
     }
   }
 
@@ -128,19 +130,19 @@ export function DevicePairingSection(props: {
       <span className="gen-pill-lead">
         {status === "busy" ? <Spinner size={16} /> : <QrCodeIcon size={16} aria-hidden />}
       </span>
-      <span className="gen-pill-label">Generate</span>
+      <span className="gen-pill-label">{t("Generate")}</span>
     </button>
   );
 
   return (
-    <Card title="Device Pairing">
+    <Card title={t("Device Pairing")}>
       <div className="gen-row">
         <div className="gen-row-text">
-          <div className="gen-row-title">Mobile control</div>
+          <div className="gen-row-title">{t("Mobile control")}</div>
           <div className="gen-row-desc" data-testid="device-pairing-desc">
-            {serverReady === false
+            {t(serverReady === false
               ? "Set up the server first (Server, above): the phone connects through it."
-              : "Scan the code with your phone to control this app from it. The pairing covers the whole app, not a single chat."}
+              : "Scan the code with your phone to control this app from it. The pairing covers the whole app, not a single chat.")}
           </div>
         </div>
         <div className="gen-row-control">{generateButton}</div>
@@ -152,7 +154,7 @@ export function DevicePairingSection(props: {
             <div className={`device-pairing-grid${showEndpointFields ? "" : " is-managed"}`}>
               {showEndpointFields ? (
                 <div className="device-pairing-fields">
-                  <Label htmlFor="mobile-static-origin">PWA origin</Label>
+                  <Label htmlFor="mobile-static-origin">{t("PWA origin")}</Label>
                   <Input
                     id="mobile-static-origin"
                     value={staticOriginUrl}
@@ -171,18 +173,18 @@ export function DevicePairingSection(props: {
                   data-revoked={status === "revoked" ? "true" : "false"}
                 >
                   {qrDataUrl ? (
-                    <img src={qrDataUrl} alt="Mobile control QR" />
+                    <img src={qrDataUrl} alt={t("Mobile control QR")} />
                   ) : (
                     <QrCodeIcon size={96} aria-hidden />
                   )}
-                  {status === "revoked" ? <span className="device-pairing-state">Revoked</span> : null}
+                  {status === "revoked" ? <span className="device-pairing-state">{t("Revoked")}</span> : null}
                 </div>
               ) : null}
             </div>
             {error ? <div className="device-pairing-error">{error}</div> : null}
             {confirmingRevoke ? (
               <div className="device-pairing-error">
-                This cannot be undone. The code stops working for good, a phone paired with it is removed, and it has to be paired again.
+                {t("This cannot be undone. The code stops working for good, a phone paired with it is removed, and it has to be paired again.")}
               </div>
             ) : null}
             <div className="gen-actions">
@@ -196,7 +198,7 @@ export function DevicePairingSection(props: {
                     onClick={() => void revokePairing()}
                   >
                     <span className="gen-pill-lead"><ShieldSlashIcon size={16} aria-hidden /></span>
-                    <span className="gen-pill-label">{confirmingRevoke ? "Revoke permanently" : "Revoke"}</span>
+                    <span className="gen-pill-label">{t(confirmingRevoke ? "Revoke permanently" : "Revoke")}</span>
                   </button>
                   <button
                     type="button"
@@ -208,7 +210,7 @@ export function DevicePairingSection(props: {
                     <span className="gen-pill-lead">
                       {status === "copied" ? <CheckCircleIcon size={16} aria-hidden /> : <CopyIcon size={16} aria-hidden />}
                     </span>
-                    <span className="gen-pill-label">{status === "copied" ? "Copied" : "Copy URL"}</span>
+                    <span className="gen-pill-label">{t(status === "copied" ? "Copied" : "Copy URL")}</span>
                   </button>
                 </>
               ) : null}

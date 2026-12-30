@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Spinner } from "@/components/ui/spinner";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { sessionsCompactDuration } from "../../../shared/mainSessionView";
 import type { ChatBackgroundTask } from "../../../shared/types";
 import { backgroundTasksStatusLabel, ChatBackgroundTasksContext } from "./chat-roster-status";
@@ -17,6 +18,7 @@ interface ChatBackgroundTasksLineProps {
  *  hovering lists each task with how long it runs. The names stay out of the
  *  line itself (the User, 2026-11-26). Nothing while none runs. */
 export const ChatBackgroundTasksLine = ({ participantId }: ChatBackgroundTasksLineProps): JSX.Element | null => {
+  useLocale();
   const tasks = useContext(ChatBackgroundTasksContext).get(participantId) ?? [];
   const environmentPending = useContext(ChatEnvironmentPendingContext).has(participantId);
   if (tasks.length === 0) {
@@ -40,7 +42,7 @@ export const ChatBackgroundTasksLine = ({ participantId }: ChatBackgroundTasksLi
           className="chat-agent-card chat-background-tasks-card"
           data-testid="chat-background-tasks-card"
         >
-          <span className="chat-background-tasks-card-title">Background tasks</span>
+          <span className="chat-background-tasks-card-title">{t("Background tasks")}</span>
           <ul className="chat-background-tasks-list">
             {tasks.map((task, index) => <ChatBackgroundTaskRow key={`${index}:${task.label}`} task={task} />)}
           </ul>
@@ -54,18 +56,22 @@ export const ChatBackgroundTasksLine = ({ participantId }: ChatBackgroundTasksLi
 };
 
 /** One task in the hover card: its name and how long it runs. */
-export const ChatBackgroundTaskRow = ({ task }: { task: ChatBackgroundTask }): JSX.Element => (
-  <li className="chat-background-tasks-row">
-    <span className="chat-background-tasks-name">{task.label}</span>
-    <span className="chat-background-tasks-time">
-      {task.startedAt ? <RunningFor since={task.startedAt} /> : "running"}
-    </span>
-  </li>
-);
+export const ChatBackgroundTaskRow = ({ task }: { task: ChatBackgroundTask }): JSX.Element => {
+  useLocale();
+  return (
+    <li className="chat-background-tasks-row">
+      <span className="chat-background-tasks-name">{task.label}</span>
+      <span className="chat-background-tasks-time">
+        {task.startedAt ? <RunningFor since={task.startedAt} /> : t("running")}
+      </span>
+    </li>
+  );
+};
 
 /** "running 14m", counting up; a machine on an older runtime sends no start,
  *  and its task says only "running". */
 const RunningFor = ({ since }: { since: string }): JSX.Element => {
+  useLocale();
   const seconds = useStreamingElapsedSeconds(since);
-  return <>{`running ${sessionsCompactDuration(seconds * 1000)}`}</>;
+  return <>{t("running {duration}", { duration: t(sessionsCompactDuration(seconds * 1000)) })}</>;
 };

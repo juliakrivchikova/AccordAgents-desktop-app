@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { Delayed } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { CLOUD_CLI_NAME, machineAccountEnding, machineAccounts, signInSignsOutFirst, type MachineAccount } from "../../../shared/machineAccounts";
 import type { CloudCliKind, CloudRunWorkerDoctorReport, MachineAccountSignIn, MachineAccountState } from "../../../shared/types";
 import { AwsConfirmDialog, AwsWaiting } from "./aws-dialog";
@@ -24,6 +25,7 @@ export function MachineAccountsSection(props: {
   /** A setup there installs and signs in by itself. */
   locked?: boolean;
 }): JSX.Element | null {
+  useLocale();
   const { report, place } = props;
   const control = useMachineAccountSignIn(props.machineId);
   const [confirming, setConfirming] = useState<MachineAccount>();
@@ -40,7 +42,7 @@ export function MachineAccountsSection(props: {
   const disabled = !props.connected || !props.machineId || Boolean(props.locked) || Boolean(signIn && signIn.phase !== "ended");
   return (
     <>
-      <Card title="Accounts" testId="machine-accounts">
+      <Card title={t("Accounts")} testId="machine-accounts">
         {accounts.length ? accounts.map((item, index) => {
           const account = duringSignIn(item, signIn);
           const name = CLOUD_CLI_NAME[account.provider];
@@ -48,12 +50,12 @@ export function MachineAccountsSection(props: {
             <Fragment key={account.provider}>
               {index ? <div className="gen-card-divider" /> : null}
               <Row testId={`machine-account-${account.provider}`} title={name}
-                desc={account.signedIn ? account.byKey ?? (account.email ? `Signed in as ${account.email}` : "Signed in") : undefined}
-                error={control.error?.provider === account.provider ? control.error.message
-                  : account.signedIn ? undefined : `Not signed in: ${name} members cannot run on the ${place}.`}
+                desc={account.signedIn ? (account.byKey ? t(account.byKey) : (account.email ? t("Signed in as {email}", { email: account.email }) : t("Signed in"))) : undefined}
+                error={control.error?.provider === account.provider ? t(control.error.message)
+                  : account.signedIn ? undefined : t("Not signed in: {name} members cannot run on the {place}.", { name, place: t(place) })}
                 action={account.byKey ? undefined : {
-                  label: account.signedIn ? "Switch account…" : "Sign in…",
-                  ariaLabel: account.signedIn ? `Switch account for ${name}` : `Sign in to ${name}`,
+                  label: account.signedIn ? t("Switch account…") : t("Sign in…"),
+                  ariaLabel: account.signedIn ? t("Switch account for {name}", { name }) : t("Sign in to {name}", { name }),
                   testId: `machine-account-${account.provider}-action`, disabled,
                   onClick: () => {
                     if (account.signedIn && signInSignsOutFirst(account.provider)) setConfirming(account);
@@ -62,11 +64,15 @@ export function MachineAccountsSection(props: {
                 }} />
             </Fragment>
           );
-        }) : <Row title={problem ? "Checks" : <Delayed><AwsWaiting>Checking the accounts…</AwsWaiting></Delayed>} error={problem} />}
+        }) : <Row title={problem ? t("Checks") : <Delayed><AwsWaiting>{t("Checking the accounts…")}</AwsWaiting></Delayed>} error={problem ? t(problem) : undefined} />}
       </Card>
-      {confirming ? <AwsConfirmDialog open title={`${machineSignInTitle(confirming.provider, place, true)}?`} testId="machine-account-confirm"
-        description={`As with codex login, ${confirming.email ?? "the account signed in now"} is signed out as soon as the new sign-in starts. ${CLOUD_CLI_NAME[confirming.provider]} members on the ${place} cannot work until it is finished.`}
-        confirmLabel="Sign out and continue" onConfirm={() => start(confirming.provider, stateOf(confirming))} onClose={() => setConfirming(undefined)} /> : null}
+      {confirming ? <AwsConfirmDialog open title={t("{title}?", { title: machineSignInTitle(confirming.provider, place, true) })} testId="machine-account-confirm"
+        description={t("As with codex login, {account} is signed out as soon as the new sign-in starts. {name} members on the {place} cannot work until it is finished.", {
+          account: confirming.email ?? t("the account signed in now"),
+          name: CLOUD_CLI_NAME[confirming.provider],
+          place: t(place)
+        })}
+        confirmLabel={t("Sign out and continue")} onConfirm={() => start(confirming.provider, stateOf(confirming))} onClose={() => setConfirming(undefined)} /> : null}
       {signIn && signIn.phase !== "ended" ? <MachineSignInDialog key={signIn.id} open={control.open} provider={signIn.provider} place={place}
         switchingFrom={signIn.from.signedIn ? signIn.from : undefined} prompt={signIn} checking={signIn.phase === "checking"}
         onClose={signIn.phase === "checking" ? control.close : undefined} /> : null}

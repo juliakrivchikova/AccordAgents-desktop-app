@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
 import { MemberChipContent, StatusPill, memberChipClassName } from "../members/member-chips";
@@ -24,6 +25,7 @@ export function ArtifactSubject(props: {
   /** While the document is edited its links open nothing (the edit would go). */
   linksInert?: boolean;
 }): JSX.Element | null {
+  useLocale();
   const { approval } = props;
   const signers = approval.requiredSigners;
   const subject = props.subject && !subjectRepeatsName(props.subject, props.name) ? props.subject.replace(/\n\s*\n+/g, "\n") : undefined;
@@ -31,10 +33,10 @@ export function ArtifactSubject(props: {
   const machines = useMachineList();
   if (!subject && signers.length === 0) return null;
   const pill = signers.length > 0
-    ? <StatusPill complete={complete}>{`Signed ${approval.signedCurrent.length}/${signers.length}`}</StatusPill>
+    ? <StatusPill complete={complete}>{t("Signed {signed}/{required}", { signed: approval.signedCurrent.length, required: signers.length })}</StatusPill>
     : null;
   const chips = signers.length > 0 ? (
-    <span className="member-chips artifact-subject-signers" aria-label="Signers">
+    <span className="member-chips artifact-subject-signers" aria-label={t("Signers")}>
       {signers.map((handle) => {
         const signed = approval.signedCurrent.includes(handle);
         return (
@@ -44,7 +46,7 @@ export function ArtifactSubject(props: {
               participants={props.participants}
               machines={machines}
               done={signed}
-              name={handle === ARTIFACT_USER_MEMBER ? "User" : undefined}
+              name={handle === ARTIFACT_USER_MEMBER ? t("User") : undefined}
             />
           </span>
         );
@@ -52,11 +54,11 @@ export function ArtifactSubject(props: {
     </span>
   ) : null;
   return (
-    <section className={`artifact-subject${complete ? " is-complete" : ""}`} aria-label="Subject" data-testid="artifact-subject">
+    <section className={`artifact-subject${complete ? " is-complete" : ""}`} aria-label={t("Subject")} data-testid="artifact-subject">
       {subject ? (
         <>
           <div className="artifact-subject-head">
-            <span className="artifact-subject-label">Subject</span>
+            <span className="artifact-subject-label">{t("Subject")}</span>
             {pill}
           </div>
           <SubjectText text={subject} inert={props.linksInert} />
@@ -71,6 +73,7 @@ export function ArtifactSubject(props: {
 
 /** The subject in four lines at most, with Show all when it is longer. */
 function SubjectText(props: { text: string; inert?: boolean }): JSX.Element {
+  useLocale();
   const ref = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -92,7 +95,7 @@ function SubjectText(props: { text: string; inert?: boolean }): JSX.Element {
       <p ref={ref} className={`artifact-subject-text${expanded ? " is-expanded" : ""}`}><ArtifactLinkedText text={props.text} inert={props.inert} /></p>
       {(overflows || expanded) && (
         <button type="button" className="artifact-subject-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-          {expanded ? "Show less" : "Show all"}
+          {t(expanded ? "Show less" : "Show all")}
         </button>
       )}
     </>

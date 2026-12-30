@@ -21,6 +21,7 @@ import type { ChatParticipant } from "../../../shared/types";
 import type { ChatModelAccessPatch, ChatModelAccessValue } from "./chat-model-access-picker";
 import { ComposerMenu, ComposerMenuItem, ComposerMenuNote, ComposerMenuSection } from "./composer-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { useComposerFooterSlot } from "./composer-context";
 
 // The permission mode control under a sessions-view composer and Codex's
@@ -39,12 +40,13 @@ export function ChatAccessControl(props: {
   /** A narrow composer: the mode's icon, its name in the tooltip and menu. */
   iconOnly?: boolean;
 }): JSX.Element {
+  useLocale();
   const { value } = props;
   const set = chatAccessModeSet(value.kind);
   const access = selectedChatAccessOption(value.kind, value.agentMode, value.permissions);
-  const label = access?.label ?? "Custom";
+  const label = access ? t(access.label) : t("Custom");
   return (
-    <ComposerMenu testId={`${props.testId}-mode`} title={`${set.title}: ${label}`} width={320} align="end"
+    <ComposerMenu testId={`${props.testId}-mode`} title={t("{title}: {label}", { title: t(set.title), label })} width={320} align="end"
       {...iconTriggerProps(Boolean(props.iconOnly))}
       label={props.iconOnly ? <ComposerControlIcon icon={accessIcon(access)} label={label} /> : <span className="chat-composer-control-text">{label}</span>}>
       {(close) => (
@@ -101,6 +103,7 @@ export function ChatAccessMenu(props: {
   modesReason?: string;
   onSelect: (option: ChatAccessOption) => void;
 }): JSX.Element {
+  useLocale();
   const { value } = props;
   const set = chatAccessModeSet(value.kind);
   const access = selectedChatAccessOption(value.kind, value.agentMode, value.permissions);
@@ -115,26 +118,26 @@ export function ChatAccessMenu(props: {
     );
   }
   return (
-    <ComposerMenuSection label={set.title} testId="chat-access-menu">
-      {props.disabled && <ComposerMenuNote testId="chat-access-busy">{TURN_RUNNING_NOTE}</ComposerMenuNote>}
+    <ComposerMenuSection label={t(set.title)} testId="chat-access-menu">
+      {props.disabled && <ComposerMenuNote testId="chat-access-busy">{t(TURN_RUNNING_NOTE)}</ComposerMenuNote>}
       {/* Its own Full Access, where the program cannot run it: its turns are
           refused (cliModesTurnRefusal) until it changes. */}
       {access?.agentMode === "full-access" && props.modesReason && (
-        <ComposerMenuNote testId="chat-access-machine-outdated">{props.modesReason}</ComposerMenuNote>
+        <ComposerMenuNote testId="chat-access-machine-outdated">{t(props.modesReason)}</ComposerMenuNote>
       )}
       {!access && (
-        <ComposerMenuNote testId="chat-access-custom">Custom access, set in the classic view. Choose a mode to run in the CLI's own.</ComposerMenuNote>
+        <ComposerMenuNote testId="chat-access-custom">{t("Custom access, set in the classic view. Choose a mode to run in the CLI's own.")}</ComposerMenuNote>
       )}
       {chatAccessMenuOptions(value.kind, access).map((option) => {
         const held = accessHeldReason(value, option, props.mainSession) ??
           (option.agentMode === "full-access" && option.id !== access?.id ? props.modesReason : undefined);
         return (
           <ComposerMenuItem key={option.id} testId="chat-access-option" value={option.id} selected={option.id === access?.id}
-            disabled={props.disabled || Boolean(held)} label={option.label} detail={held ?? option.detail}
+            disabled={props.disabled || Boolean(held)} label={t(option.label)} detail={held ? t(held) : option.detail ? t(option.detail) : undefined}
             onSelect={() => confirmsBeforeChoosing(value.kind, option) && option.id !== access?.id ? setConfirming(option) : props.onSelect(option)} />
         );
       })}
-      {set.note && <ComposerMenuNote testId="chat-access-note">{set.note}</ComposerMenuNote>}
+      {set.note && <ComposerMenuNote testId="chat-access-note">{t(set.note)}</ComposerMenuNote>}
     </ComposerMenuSection>
   );
 }
@@ -145,24 +148,25 @@ export function ChatAccessMenu(props: {
  *  permissions (its warning, going back first with the cursor there). Only
  *  the Yes row switches; the other goes back to the list. */
 function FullAccessConfirmation(props: { words: ChatAccessConfirmation; disabled?: boolean; onConfirm: () => void; onBack: () => void }): JSX.Element {
+  useLocale();
   const { words } = props;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus({ preventScroll: true });
   }, []);
   const yes = (
-    <ComposerMenuItem key="yes" role="menuitem" testId="chat-full-access-confirm-yes" disabled={props.disabled} label={words.confirm.label}
-      detail={words.confirm.detail} onSelect={props.onConfirm} />
+    <ComposerMenuItem key="yes" role="menuitem" testId="chat-full-access-confirm-yes" disabled={props.disabled} label={t(words.confirm.label)}
+      detail={words.confirm.detail ? t(words.confirm.detail) : undefined} onSelect={props.onConfirm} />
   );
   const back = (
-    <ComposerMenuItem key="back" role="menuitem" testId="chat-full-access-confirm-cancel" label={words.cancel.label}
-      detail={words.cancel.detail} onSelect={props.onBack} />
+    <ComposerMenuItem key="back" role="menuitem" testId="chat-full-access-confirm-cancel" label={t(words.cancel.label)}
+      detail={words.cancel.detail ? t(words.cancel.detail) : undefined} onSelect={props.onBack} />
   );
   return (
     <div ref={ref} className="composer-menu-confirm" data-testid="chat-full-access-confirm">
-      <ComposerMenuSection label={words.title} testId="chat-full-access-confirm-section">
-        <ComposerMenuNote testId="chat-full-access-confirm-body">{words.body}</ComposerMenuNote>
-        {props.disabled && <ComposerMenuNote testId="chat-full-access-confirm-busy">{TURN_RUNNING_NOTE}</ComposerMenuNote>}
+      <ComposerMenuSection label={t(words.title)} testId="chat-full-access-confirm-section">
+        <ComposerMenuNote testId="chat-full-access-confirm-body">{t(words.body)}</ComposerMenuNote>
+        {props.disabled && <ComposerMenuNote testId="chat-full-access-confirm-busy">{t(TURN_RUNNING_NOTE)}</ComposerMenuNote>}
         {words.cancelFirst ? [back, yes] : [yes, back]}
       </ComposerMenuSection>
     </div>
@@ -181,6 +185,7 @@ export function ChatCodexPlanToggle(props: {
   /** A narrow composer: its icon, its name in the tooltip. */
   iconOnly?: boolean;
 }): JSX.Element | null {
+  useLocale();
   const { value } = props;
   // In a composer with a footer it stands beside Send as a switch, with its
   // full name (the User's chosen layout, 2026-11-22).
@@ -189,9 +194,14 @@ export function ChatCodexPlanToggle(props: {
   if (!plan || !selectedChatAccessOption(value.kind, value.agentMode, value.permissions)) return null;
   const on = codexPlanModeOn(value.kind, value.agentMode, value.permissions);
   const blocked = !on ? props.modesReason : undefined;
+  const planLabel = t(plan.label);
   // On where the program cannot run it, it can be turned off; the reason
   // stays in its tooltip (its turns are refused until then).
-  const title = props.disabled ? `${plan.label}. ${TURN_RUNNING_NOTE}` : props.modesReason ? `${plan.label}. ${props.modesReason}` : plan.label;
+  const title = props.disabled
+    ? t("{label}. {reason}", { label: planLabel, reason: t(TURN_RUNNING_NOTE) })
+    : props.modesReason
+      ? t("{label}. {reason}", { label: planLabel, reason: t(props.modesReason) })
+      : planLabel;
   const iconOnly = props.iconOnly && !footer;
   // The tooltip hangs on a wrapper: a disabled button takes no hover, and its
   // reason is what the tooltip is for.
@@ -203,7 +213,7 @@ export function ChatCodexPlanToggle(props: {
             data-testid={`${props.testId}-plan`} aria-pressed={on} aria-label={title} disabled={props.disabled || Boolean(blocked)}
             onClick={() => props.onChange(withCodexPlanMode(value.agentMode, value.permissions, !on))}>
             {footer && <span className="chat-composer-toggle-track" aria-hidden="true" />}
-            {iconOnly ? <ComposerControlIcon icon={ClipboardTextIcon} label={plan.label} /> : <span className="chat-composer-control-text">{plan.label}</span>}
+            {iconOnly ? <ComposerControlIcon icon={ClipboardTextIcon} label={planLabel} /> : <span className="chat-composer-control-text">{planLabel}</span>}
           </button>
         </span>
       </TooltipTrigger>
@@ -253,6 +263,7 @@ export function accessHeldReason(value: ChatModelAccessValue, option: ChatAccess
   const held = normalizeChatAgentMode(running.agentMode) !== normalizeChatAgentMode(applied.agentMode) ||
     edits(running.agentMode, running.permissions) !== edits(applied.agentMode, applied.permissions);
   if (!held) return undefined;
-  const mainMode = selectedChatAccessOption(mainSession.kind, mainSession.agentMode, mainSession.permissions)?.label ?? "Custom";
-  return `Not above the chat's mode (${mainMode}).`;
+  const mainAccess = selectedChatAccessOption(mainSession.kind, mainSession.agentMode, mainSession.permissions);
+  const mainMode = mainAccess ? t(mainAccess.label) : t("Custom");
+  return t("Not above the chat's mode ({mode}).", { mode: mainMode });
 }

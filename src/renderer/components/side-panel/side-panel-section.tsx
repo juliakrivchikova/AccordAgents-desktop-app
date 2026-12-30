@@ -3,6 +3,7 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
 import { LoadingBar } from "@/components/ui/loading-bar";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { SidePanelFoldState } from "../tasks/side-panel-folds";
 
 export const SIDE_PANEL_PREVIEW_LIMIT = 4;
@@ -38,10 +39,12 @@ export const SidePanelSection = ({
   className,
   children
 }: SidePanelSectionProps): JSX.Element => {
+  useLocale();
   const open = staticHeader ? false : (fold?.open ?? true);
+  const localizedTitle = t(title);
   return (
     <div className={className ? `chat-side-section ${className}` : "chat-side-section"} data-testid={testId}>
-      {loading && <LoadingBar label={`Loading ${title.toLowerCase()}`} />}
+      {loading && <LoadingBar label={t("Loading {section}", { section: localizedTitle.toLowerCase() })} />}
       <div className="chat-side-section-head">
         {fold && !staticHeader ? (
           <button
@@ -52,13 +55,13 @@ export const SidePanelSection = ({
             data-testid={foldTestId}
           >
             <CaretRightIcon className="chat-side-fold-caret" size={12} aria-hidden />
-            <span className="chat-side-fold-title">{title}</span>
+            <span className="chat-side-fold-title">{localizedTitle}</span>
             {count !== undefined && count > 0 && <span className="chat-side-fold-count">{count}</span>}
           </button>
         ) : (
           <div className="chat-side-fold is-static" data-testid={foldTestId}>
             <CaretRightIcon className="chat-side-fold-caret" size={12} aria-hidden />
-            <span className="chat-side-fold-title">{title}</span>
+            <span className="chat-side-fold-title">{localizedTitle}</span>
             {count !== undefined && count > 0 && <span className="chat-side-fold-count">{count}</span>}
           </div>
         )}
@@ -90,6 +93,7 @@ export const SidePanelSubfold = ({
   toggleTestId,
   children
 }: SidePanelSubfoldProps): JSX.Element | null => {
+  useLocale();
   if (count <= 0) {
     return null;
   }
@@ -103,7 +107,7 @@ export const SidePanelSubfold = ({
         data-testid={toggleTestId}
       >
         <CaretRightIcon className="chat-side-fold-caret" size={12} aria-hidden />
-        <span className="chat-side-fold-title">{title}</span>
+        <span className="chat-side-fold-title">{t(title)}</span>
         <span className="chat-side-fold-count">{count}</span>
       </button>
       <Fold open={open} className="chat-side-fold-body">{children}</Fold>
@@ -124,6 +128,7 @@ export const SidePanelShowAll = ({
   onToggle,
   testId
 }: SidePanelShowAllProps): JSX.Element | null => {
+  useLocale();
   if (total <= SIDE_PANEL_PREVIEW_LIMIT) {
     return null;
   }
@@ -134,7 +139,7 @@ export const SidePanelShowAll = ({
       onClick={onToggle}
       data-testid={testId}
     >
-      {expanded ? "Show less" : `Show all (${total})`}
+      {expanded ? t("Show less") : t("Show all ({total})", { total })}
     </button>
   );
 };

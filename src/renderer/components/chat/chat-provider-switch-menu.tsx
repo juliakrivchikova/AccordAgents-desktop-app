@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Delayed } from "@/components/ui/delayed";
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 import { mainSessionProviderKey, type MainSessionProviderOption } from "../../../shared/mainSessionProviders";
 import { providerSwitchReasonText } from "../../../shared/providerSwitch";
@@ -36,6 +37,7 @@ export function ProviderSwitchModels(props: {
   /** A model whose move needs the User's choice for the session's inserts: the dialog asks it, once the menu has closed. */
   onChoose: (choice: ProviderSwitchChoice) => void;
 }): JSX.Element {
+  useLocale();
   const { provider, switcher } = props;
   const member = useMemo(() => ({ kind: provider.kind, hostId: provider.hostId, hostLabel: provider.hostLabel, hostVendor: provider.hostVendor }), [provider]);
   const { catalog, loading } = useMemberModelCatalog(member);
@@ -63,15 +65,15 @@ export function ProviderSwitchModels(props: {
   const sourceReason = current?.result?.source ? providerSwitchReasonText({ reason: current.result.source.code, neededTokens: 0 }) : undefined;
   return (
     <>
-      <DropdownMenuLabel>{`${provider.label} models`}</DropdownMenuLabel>
-      {sourceReason && <p className={NOTE_CLASS}>{sourceReason}</p>}
-      {current?.error && <p className={NOTE_CLASS}>{current.error}</p>}
+      <DropdownMenuLabel>{t("{provider} models", { provider: provider.label })}</DropdownMenuLabel>
+      {sourceReason && <p className={NOTE_CLASS}>{t(sourceReason)}</p>}
+      {current?.error && <p className={NOTE_CLASS}>{t(current.error)}</p>}
       <DropdownMenuGroup>
         {models.map((model) => {
           const verdict = verdictOf(model.id);
           const reason = verdict && !verdict.available ? providerSwitchReasonText(verdict) : undefined;
-          const restores = verdict?.available && entryOf(model.id)?.restore ? `Continues its ${provider.label} session from before the move` : undefined;
-          const detail = reason ?? restores ?? model.description;
+          const restores = verdict?.available && entryOf(model.id)?.restore ? t("Continues its {provider} session from before the move", { provider: provider.label }) : undefined;
+          const detail = reason ? t(reason) : restores ?? (model.description ? t(model.description) : undefined);
           return (
             <DropdownMenuItem key={model.id} data-testid="chat-provider-switch-model" data-value={model.id}
               disabled={props.disabled || !verdict?.available || !current?.result}
@@ -97,7 +99,7 @@ export function ProviderSwitchModels(props: {
           );
         })}
       </DropdownMenuGroup>
-      {(loading || (models.length > 0 && !current)) && <Delayed><p className={NOTE_CLASS}>Checking what fits the session…</p></Delayed>}
+      {(loading || (models.length > 0 && !current)) && <Delayed><p className={NOTE_CLASS}>{t("Checking what fits the session…")}</p></Delayed>}
     </>
   );
 }

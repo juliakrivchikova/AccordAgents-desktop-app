@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { formatFileExtensionLabel } from "../../../shared/chatAttachments";
 import type { ChatFileAttachment } from "../../../shared/types";
 import { AttachmentPanelContext, FilePanelOriginContext } from "../files/file-panel-context";
@@ -13,6 +14,7 @@ interface ChatFileAttachmentStripProps {
 }
 
 export const ChatFileAttachmentStrip = ({ conversationId, attachments }: ChatFileAttachmentStripProps): JSX.Element => {
+  useLocale();
   const [openingId, setOpeningId] = useState<string | undefined>();
   const { requestOpenAttachment } = useContext(AttachmentPanelContext);
   const { threadRootId } = useContext(FilePanelOriginContext);
@@ -43,7 +45,7 @@ export const ChatFileAttachmentStrip = ({ conversationId, attachments }: ChatFil
   };
 
   return (
-    <div className="chat-file-attachments" aria-label="Attached files">
+    <div className="chat-file-attachments" aria-label={t("Attached files")}>
       {attachments.map((attachment) => {
         const extLabel = formatFileExtensionLabel(attachment.filename, attachment.mimeType);
         const detail = `${extLabel}, ${formatBytes(attachment.sizeBytes)}`;
@@ -55,7 +57,7 @@ export const ChatFileAttachmentStrip = ({ conversationId, attachments }: ChatFil
                 className="chat-file-attachment"
                 disabled={openingId === attachment.id}
                 onClick={() => void openAttachment(attachment)}
-                aria-label={`Open ${attachment.filename}`}
+                aria-label={t("Open {filename}", { filename: attachment.filename })}
               >
                 <span className="chat-file-attachment-icon">
                   <ChatAttachmentIcon filename={attachment.filename} mimeType={attachment.mimeType} size={16} />

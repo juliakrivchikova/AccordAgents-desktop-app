@@ -2,6 +2,7 @@ import { useContext, useMemo } from "react";
 import { KanbanIcon, XIcon } from "@phosphor-icons/react";
 
 import { mainSessionParticipantId } from "../../../shared/mainSession";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { TaskBoard, TaskLive } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { useFocusChatMessage } from "../content/markdown-text";
@@ -33,6 +34,7 @@ export interface ChatTaskPanelProps {
  *  the cards its assignee waits on, answered here as in the chat, each with
  *  "Open in chat"; its fields with no value are left out. */
 export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
+  useLocale();
   const { value: task, error, update, rewrite, reload } = useTaskRecord(props.taskId);
   const board = props.board;
   const assigneeId = task?.conversationId === props.conversation.id ? task.assignee?.participantId : undefined;
@@ -48,18 +50,18 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   const cards = useMemo(() => taskCards(props.conversation, waitingOn, props.taskId), [props.conversation, waitingOn, props.taskId]);
   const here = useMemo(() => new Map(props.participants.map((member) => [member.id, member.kind])), [props.participants]);
   return (
-    <section className="chat-thread-panel chat-task-panel" aria-label="Task" data-testid="chat-task-panel">
+    <section className="chat-thread-panel chat-task-panel" aria-label={t("Task")} data-testid="chat-task-panel">
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
         <div>
           <PanelBackButton onBack={props.onBack} />
-          <span className="chat-task-panel-crumb">Tasks</span>
+          <span className="chat-task-panel-crumb">{t("Tasks")}</span>
         </div>
         <div className="thread-panel-actions">
           {/* The board's icon, as in the Tasks heading (the User, 2026-12-03: no blue link). */}
           {props.onOpenOnBoard && (
-            <IconButton icon={KanbanIcon} label="Open on the board" tooltip="Open on the board" onClick={props.onOpenOnBoard} data-testid="chat-task-open-on-board" />
+            <IconButton icon={KanbanIcon} label={t("Open on the board")} tooltip={t("Open on the board")} onClick={props.onOpenOnBoard} data-testid="chat-task-open-on-board" />
           )}
-          <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
+          <IconButton icon={XIcon} label={t("Close")} tooltip={t("Close")} onClick={props.onClose} />
         </div>
       </header>
       <div className="chat-thread-body chat-task-panel-body">
@@ -81,7 +83,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             }}
           />
         ) : error ? (
-          <p className="chat-members-empty" role="alert">{error}</p>
+          <p className="chat-members-empty" role="alert">{t(error)}</p>
         ) : null}
       </div>
     </section>

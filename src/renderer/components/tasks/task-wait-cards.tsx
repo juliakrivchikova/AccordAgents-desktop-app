@@ -1,6 +1,7 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
 import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
 import { chatUserQuestionSet, detachedQuestionLine } from "../../../shared/userQuestions";
@@ -89,24 +90,31 @@ const TaskWaitCard = (props: TaskWaitCardsProps & { card: TaskCard }): JSX.Eleme
 };
 
 /** Outlined on the amber, as the mockup's "Answer in chat". */
-const OpenInChat = (props: { onOpen: () => void }): JSX.Element => (
-  <Button type="button" variant="outline" size="sm" className="bg-transparent" data-testid="task-card-open-in-chat" onClick={props.onOpen}>Open in chat</Button>
-);
+const OpenInChat = (props: { onOpen: () => void }): JSX.Element => {
+  useLocale();
+  return (
+    <Button type="button" variant="outline" size="sm" className="bg-transparent" data-testid="task-card-open-in-chat" onClick={props.onOpen}>{t("Open in chat")}</Button>
+  );
+};
 
 /** Open in chat, Cancel (none on a card that blocks its task), and Submit,
  *  primary once there is something to send. */
-const TaskCardActions = (props: { canSubmit: boolean; submitting: boolean; onSubmit: () => void; onCancel?: () => void; open: ReactNode }): JSX.Element => (
-  <div className="task-card-actions">
-    {props.open}
-    {props.onCancel && <Button type="button" size="sm" variant="ghost" disabled={props.submitting} onClick={props.onCancel}>Cancel</Button>}
-    <Button type="button" size="sm" variant={props.canSubmit ? "default" : "outline"} className={props.canSubmit ? undefined : "bg-transparent"} disabled={!props.canSubmit} onClick={props.onSubmit}>Submit</Button>
-  </div>
-);
+const TaskCardActions = (props: { canSubmit: boolean; submitting: boolean; onSubmit: () => void; onCancel?: () => void; open: ReactNode }): JSX.Element => {
+  useLocale();
+  return (
+    <div className="task-card-actions">
+      {props.open}
+      {props.onCancel && <Button type="button" size="sm" variant="ghost" disabled={props.submitting} onClick={props.onCancel}>{t("Cancel")}</Button>}
+      <Button type="button" size="sm" variant={props.canSubmit ? "default" : "outline"} className={props.canSubmit ? undefined : "bg-transparent"} disabled={!props.canSubmit} onClick={props.onSubmit}>{t("Submit")}</Button>
+    </div>
+  );
+};
 
 /** A question (a card that blocks the task, a CLI's own AskUserQuestion,
  *  request_user_input...): its questions, a chip over each only when there
  *  are several; or a proposal with its buttons. */
 const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuestionSet; submitting: boolean; onRespond: ApprovalRespond; open: ReactNode }): JSX.Element => {
+  useLocale();
   const { approval, set } = props;
   const appText = useSessionsViewText();
   const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
@@ -114,7 +122,9 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
   if (queued) {
     return (
       <>
-        <p className="task-card-note">{queued.approve ? machineAnswerPendingText(queued.machineName) : `Cancel saved. Waiting for ${queued.machineName} to confirm it.`}</p>
+        <p className="task-card-note">
+          {queued.approve ? t(machineAnswerPendingText(queued.machineName)) : t("Cancel saved. Waiting for {machine} to confirm it.", { machine: queued.machineName })}
+        </p>
         <div className="task-card-actions">{props.open}</div>
       </>
     );
@@ -126,8 +136,8 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
   const answer = (given: ChatUserQuestionAnswers): void => { void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given); };
   const notes = (
     <>
-      {approval.questionDetachedAt && <p className="task-card-note" data-testid="task-card-detached">{detachedQuestionLine(set)}</p>}
-      {refusal && <p className="task-card-note is-refused">Your earlier answer was not applied: {appText(refusal.reason)}</p>}
+      {approval.questionDetachedAt && <p className="task-card-note" data-testid="task-card-detached">{t(detachedQuestionLine(set))}</p>}
+      {refusal && <p className="task-card-note is-refused">{t("Your earlier answer was not applied: {reason}", { reason: t(appText(refusal.reason)) })}</p>}
     </>
   );
   if (set.proposal) return <>{notes}<ChatProposalBlock set={set} submitting={props.submitting} onAnswer={answer} /></>;
@@ -181,25 +191,28 @@ const TaskChoice = (props: { message: ChatMessage; submitting: boolean; onRespon
  *  answers are at hand, with the chat's first answer in its words; its other
  *  ways (without going back to it, one member of several) are in the chat. */
 const TaskMentions = (props: { message: ChatMessage; participants: ChatParticipant[]; mentions: TaskWaitCardsProps["mentions"]; open?: ReactNode }): JSX.Element => {
+  useLocale();
   const appText = useSessionsViewText();
   const pending = (props.message.metadata?.pendingMentions ?? []).filter((mention) => mention.status === "pending");
   const ids = pending.map((mention) => mention.targetParticipantId);
   const names = pending.map((mention) => chatParticipantReference(mention.targetHandle)).join(", ");
-  const target = pending.length === 1 ? names : `${pending.length} members`;
+  const target = pending.length === 1 ? appText(names) : t("{count} members", { count: pending.length });
   const continueRequester = Boolean(props.message.metadata?.requesterContinuationRequested);
   const handle = props.participants.find((member) => member.id === props.message.participantId)?.handle;
-  const author = handle ? chatParticipantReference(handle) : props.message.participantLabel ?? "it";
+  const rawAuthor = handle ? chatParticipantReference(handle) : props.message.participantLabel ?? "it";
+  const resolvedAuthor = appText(`to ${rawAuthor}`).replace(/^to\s+/, "");
+  const author = resolvedAuthor === "it" ? t("it") : resolvedAuthor;
   const { mentions } = props;
   return (
     <>
-      <p className="task-card-question">{names ? `Asks to bring in ${names}.` : "Asks whether to bring in the members it mentioned."}</p>
+      <p className="task-card-question">{names ? t("Asks to bring in {names}.", { names }) : t("Asks whether to bring in the members it mentioned.")}</p>
       <div className="task-card-actions">
         {props.open}
         {mentions && ids.length > 0 && (
           <>
-            <Button type="button" size="sm" variant="ghost" onClick={() => mentions.reject(props.message.id, ids)}>Reject</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => mentions.reject(props.message.id, ids)}>{t("Reject")}</Button>
             <Button type="button" size="sm" onClick={() => mentions.approve(props.message.id, ids, continueRequester)}>
-              {appText(continueRequester ? `Ask ${target}, then return to ${author}` : `Ask ${target}`)}
+              {continueRequester ? t("Ask {target}, then return to {author}", { target, author }) : t("Ask {target}", { target })}
             </Button>
           </>
         )}

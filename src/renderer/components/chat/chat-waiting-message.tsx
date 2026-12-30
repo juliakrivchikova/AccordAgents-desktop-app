@@ -2,6 +2,7 @@ import { useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { chatMessageAddressees } from "../../../shared/mainSession";
 import { runningReplyOf, waitingMessages, type WaitingMessage } from "../../../shared/waitingMessages";
 import type { ChatMessage } from "../../../shared/types";
@@ -29,6 +30,7 @@ interface ChatWaitingMessageActionsProps extends ChatWaitingLine {
  *  the CLI's send-now (the member takes it at once, and its reply so far is
  *  not stopped), or take it back. Left alone, the member takes it itself. */
 export const ChatWaitingMessageActions = ({ runId, behindRunId, notTakenBy, onTakeBack, onSendNow }: ChatWaitingMessageActionsProps): JSX.Element => {
+  useLocale();
   // The run the last press acted on: what waits behind another reply later
   // can be sent now again.
   const [pressedRunId, setPressedRunId] = useState<string>();
@@ -37,11 +39,12 @@ export const ChatWaitingMessageActions = ({ runId, behindRunId, notTakenBy, onTa
     setPressedRunId(actedRunId);
     action();
   };
+  const notTakenText = notTakenBy ? t("Not taken yet by {name}", { name: notTakenBy }) : t("Not taken yet");
   return (
     <div className="chat-waiting-message" data-testid="chat-waiting-message">
       {notTakenBy !== undefined && (
-        <span className="chat-waiting-who" data-testid="chat-waiting-who" title={notTakenBy ? `Not taken yet by ${notTakenBy}` : undefined}>
-          {notTakenBy ? `Not taken yet by ${notTakenBy}` : "Not taken yet"}
+        <span className="chat-waiting-who" data-testid="chat-waiting-who" title={notTakenBy ? notTakenText : undefined}>
+          {notTakenText}
         </span>
       )}
       {behindRunId && onSendNow && (
@@ -53,14 +56,14 @@ export const ChatWaitingMessageActions = ({ runId, behindRunId, notTakenBy, onTa
           data-testid="chat-waiting-send-now"
           onClick={() => act(behindRunId, () => onSendNow(behindRunId, runId))}
         >
-          Send now
+          {t("Send now")}
         </Button>
       )}
       <IconButton
         size="xs"
         icon={XIcon}
-        label="Take this message back"
-        tooltip="Take back"
+        label={t("Take this message back")}
+        tooltip={t("Take back")}
         disabled={pressed}
         data-testid="chat-waiting-take-back"
         onClick={() => act(runId, () => onTakeBack(runId))}

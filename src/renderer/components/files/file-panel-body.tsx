@@ -3,6 +3,7 @@ import { lazy, Suspense, useContext, useMemo } from "react";
 import { fileBasename } from "../../../shared/filePreview";
 import { isAnchoredFilePath } from "../../../shared/localFilePath";
 import type { ChatFileChange } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { LocalFileLinkContext, type FileLinkRef } from "../content/local-file-link";
 import { CsvTable } from "./csv-table";
@@ -52,23 +53,24 @@ function MarkdownBesideFile(props: { text: string; absolutePath: string }): JSX.
 
 /** Why a change shows as the reply recorded it rather than in the file. */
 function recordedChangeNote(change: ChatFileChange, document: FileDocument): string | undefined {
-  if (change.status === "deleted") return "This change deleted the file.";
-  if (document.status === "error" || document.deleted) return "The file is no longer on disk. This is the change as the reply recorded it.";
+  if (change.status === "deleted") return t("This change deleted the file.");
+  if (document.status === "error" || document.deleted) return t("The file is no longer on disk. This is the change as the reply recorded it.");
   const preview = document.preview;
-  if (preview?.tooLarge || preview?.truncated) return "The file is too large to show the change in it. This is the change as the reply recorded it.";
-  if (typeof preview?.text !== "string") return "This is the change as the reply recorded it.";
-  return "The file has changed since in the same places. This is the change as the reply recorded it.";
+  if (preview?.tooLarge || preview?.truncated) return t("The file is too large to show the change in it. This is the change as the reply recorded it.");
+  if (typeof preview?.text !== "string") return t("This is the change as the reply recorded it.");
+  return t("The file has changed since in the same places. This is the change as the reply recorded it.");
 }
 
 /** A change the file itself cannot show: the reply's record of it, read-only. */
 export const RecordedChange = (props: { change: ChatFileChange; note?: string; rowLimit?: number }): JSX.Element => {
+  useLocale();
   const { change } = props;
   return (
     <div className="file-recorded-change">
-      {props.note && <p className="file-panel-note">{props.note}</p>}
+      {props.note && <p className="file-panel-note">{t(props.note)}</p>}
       {change.patch
         ? <RecordedPatchView patch={change.patch} filename={change.displayPath} rowLimit={props.rowLimit} />
-        : <p className="file-panel-message">{change.patchOmitted === "too-large" ? "This change is too large to keep with the reply." : "This change has no lines to show."}</p>}
+        : <p className="file-panel-message">{change.patchOmitted === "too-large" ? t("This change is too large to keep with the reply.") : t("This change has no lines to show.")}</p>}
     </div>
   );
 };
@@ -83,6 +85,7 @@ export function FilePanelBody(props: {
   change?: ChatFileChange;
   original?: string;
 }): JSX.Element {
+  useLocale();
   const { document, change } = props;
   const preview = document.preview;
 
@@ -90,16 +93,22 @@ export function FilePanelBody(props: {
     return <RecordedChange change={change} note={recordedChangeNote(change, document)} />;
   }
   if (document.status === "loading" && !preview) {
-    return <Delayed><p className="file-panel-message">Loading…</p></Delayed>;
+    return <Delayed><p className="file-panel-message">{t("Loading…")}</p></Delayed>;
   }
   if (document.status === "error" || !preview) {
-    return <p className="file-panel-message" role="alert">{document.error ?? "This file could not be opened."}</p>;
+    return <p className="file-panel-message" role="alert">{document.error ? t(document.error) : t("This file could not be opened.")}</p>;
   }
   if (preview.kind === "unsupported") {
-    return <p className="file-panel-message">This kind of file is not shown in the panel. Use “Open in…” at the top.</p>;
+    return <p className="file-panel-message">{t("This kind of file is not shown in the panel. Use “Open in…” at the top.")}</p>;
   }
   if (preview.tooLarge) {
-    return <p className="file-panel-message">This file is too large to show in the panel ({Math.round(preview.size / 1024 / 1024)} MB). Use “Open in…” at the top.</p>;
+    return (
+      <p className="file-panel-message">
+        {t("This file is too large to show in the panel ({size} MB). Use “Open in…” at the top.", {
+          size: Math.round(preview.size / 1024 / 1024)
+        })}
+      </p>
+    );
   }
 
   const name = fileBasename(preview.realPath);
@@ -107,7 +116,7 @@ export function FilePanelBody(props: {
   if (props.mode !== "view") {
     // Changes and Edit are one editor: switching keeps its place and undo.
     return (
-      <Suspense fallback={<Delayed><p className="file-panel-message">Loading editor…</p></Delayed>}>
+      <Suspense fallback={<Delayed><p className="file-panel-message">{t("Loading editor…")}</p></Delayed>}>
         <CodeEditor
           key={preview.realPath}
           text={text}
@@ -128,7 +137,7 @@ export function FilePanelBody(props: {
     case "image":
       return <ImageViewer src={`${preview.url ?? ""}?r=${document.revision}`} alt={name} />;
     case "pdf":
-      return preview.data ? <PdfView data={preview.data} revision={document.revision} /> : <p className="file-panel-message">This PDF could not be read.</p>;
+      return preview.data ? <PdfView data={preview.data} revision={document.revision} /> : <p className="file-panel-message">{t("This PDF could not be read.")}</p>;
     case "html":
       return preview.url ? (
         <iframe
@@ -141,12 +150,12 @@ export function FilePanelBody(props: {
           referrerPolicy="no-referrer"
           data-testid="file-html-frame"
         />
-      ) : <p className="file-panel-message">This page could not be shown.</p>;
+      ) : <p className="file-panel-message">{t("This page could not be shown.")}</p>;
     case "markdown":
       return <MarkdownBesideFile text={text} absolutePath={preview.absolutePath} />;
     case "csv":
       return <CsvTable text={text} filename={name} partial={preview.truncated} />;
     default:
-      return <p className="file-panel-message">This file has no view of its own.</p>;
+      return <p className="file-panel-message">{t("This file has no view of its own.")}</p>;
   }
 }

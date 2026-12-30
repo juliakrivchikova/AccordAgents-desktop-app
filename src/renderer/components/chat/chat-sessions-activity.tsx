@@ -1,6 +1,7 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { HardDrivesIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces, finishedTurnBlocks } from "../../../shared/liveReplyOrder";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
@@ -37,10 +38,11 @@ import { useStreamingElapsedSeconds } from "./chat-worked-row";
 /** "Working for 4s", ticking, over a hairline; "Waiting for you" while its
  *  member's turn is held up by her card (the User, 2026-12-03). */
 export function ChatSessionsWorkingHeader(props: { since: string; waitingForUser?: boolean }): JSX.Element {
+  useLocale();
   if (props.waitingForUser) {
     return (
       <div className="chat-sessions-working" data-testid="chat-sessions-working" data-waiting="true" role="status">
-        {SESSIONS_WORK_STATUS_LABELS.waiting}
+        {t(SESSIONS_WORK_STATUS_LABELS.waiting)}
       </div>
     );
   }
@@ -48,10 +50,11 @@ export function ChatSessionsWorkingHeader(props: { since: string; waitingForUser
 }
 
 function ChatSessionsWorkingClock(props: { since: string }): JSX.Element {
+  useLocale();
   const seconds = useStreamingElapsedSeconds(props.since);
   return (
     <div className="chat-sessions-working" data-testid="chat-sessions-working" role="status">
-      Working for {formatWorkedDuration(seconds * 1000)}
+      {t("Working for {duration}", { duration: t(formatWorkedDuration(seconds * 1000)) })}
     </div>
   );
 }
@@ -71,6 +74,7 @@ export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(p
   activityEvents: ChatAgentActivityEvent[];
   foldSteps?: boolean;
 }): JSX.Element | null {
+  useLocale();
   const { view, activityEvents, foldSteps } = props;
   const blocks = useMemo(() => finishedTurnBlocks(view, activityEvents), [view, activityEvents]);
   const notices = view?.notices ?? [];
@@ -79,7 +83,7 @@ export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(p
   }
   return (
     <div className="chat-sessions-activity is-finished" data-testid="chat-sessions-finished-turn">
-      {notices.map((notice) => <div className="chat-sessions-activity-notice" key={notice}>{notice}</div>)}
+      {notices.map((notice) => <div className="chat-sessions-activity-notice" key={notice}>{t(notice)}</div>)}
       {blocks.map((block, index) => {
         if (block.kind === "text") {
           // Keyed by the block before it, so a block opening does not redraw every paragraph.
@@ -136,6 +140,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   waitingForUser?: boolean;
   plan?: readonly TaskPlanStep[];
 }): JSX.Element {
+  useLocale();
   const content = props.content ?? "";
   const events = props.activityEvents ?? NO_EVENTS;
   const status = props.statusLabel?.trim();

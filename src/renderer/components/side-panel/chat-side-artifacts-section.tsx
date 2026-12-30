@@ -2,6 +2,7 @@ import { useState } from "react";
 import { FileTextIcon, PlusIcon } from "@phosphor-icons/react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ArtifactSummary } from "../../../shared/types";
 import { ArtifactApprovedMark } from "../artifacts/artifact-approval-badge";
 import { formatArtifactRelativeTimestamp } from "../artifacts/artifact-detail";
@@ -19,16 +20,16 @@ export interface ChatSideArtifactsSectionProps {
 
 const artifactCompactMeta = (artifact: ArtifactSummary): string => {
   if (artifact.lifecycle === "collecting_drafts") {
-    return `Drafts ${artifact.submittedDraftCount}/${artifact.requiredDraftCount}`;
+    return t("Drafts {submitted}/{required}", { submitted: artifact.submittedDraftCount, required: artifact.requiredDraftCount });
   }
   return `v${artifact.headVersion}`;
 };
 
 const artifactTooltipText = (artifact: ArtifactSummary): string => {
   if (artifact.lifecycle === "collecting_drafts") {
-    return `${artifact.name} (Drafts ${artifact.submittedDraftCount}/${artifact.requiredDraftCount})`;
+    return t("{name} (Drafts {submitted}/{required})", { name: artifact.name, submitted: artifact.submittedDraftCount, required: artifact.requiredDraftCount });
   }
-  return `${artifact.name} (v${artifact.headVersion}, ${formatArtifactRelativeTimestamp(artifact.updatedAt)})`;
+  return t("{name} (v{version}, {updated})", { name: artifact.name, version: artifact.headVersion, updated: formatArtifactRelativeTimestamp(artifact.updatedAt) });
 };
 
 interface SideArtifactRowProps {
@@ -37,29 +38,32 @@ interface SideArtifactRowProps {
   onOpen: (artifactId: string) => void;
 }
 
-const SideArtifactRow = ({ artifact, archived, onOpen }: SideArtifactRowProps): JSX.Element => (
-  <li>
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          className={`chat-side-row${archived ? " is-muted" : ""}`}
-          onClick={() => onOpen(artifact.id)}
-          data-testid="chat-side-artifact-row"
-          data-artifact-id={artifact.id}
-        >
-          <span className="chat-side-row-icon" aria-hidden>
-            <FileTextIcon size={14} />
-          </span>
-          <span className="chat-side-row-title">{artifact.name}</span>
-          {artifact.approval.state === "approved" && <ArtifactApprovedMark />}
-          <span className="chat-side-row-end">{artifactCompactMeta(artifact)}</span>
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="left">{artifactTooltipText(artifact)}</TooltipContent>
-    </Tooltip>
-  </li>
-);
+const SideArtifactRow = ({ artifact, archived, onOpen }: SideArtifactRowProps): JSX.Element => {
+  useLocale();
+  return (
+    <li>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className={`chat-side-row${archived ? " is-muted" : ""}`}
+            onClick={() => onOpen(artifact.id)}
+            data-testid="chat-side-artifact-row"
+            data-artifact-id={artifact.id}
+          >
+            <span className="chat-side-row-icon" aria-hidden>
+              <FileTextIcon size={14} />
+            </span>
+            <span className="chat-side-row-title">{artifact.name}</span>
+            {artifact.approval.state === "approved" && <ArtifactApprovedMark />}
+            <span className="chat-side-row-end">{artifactCompactMeta(artifact)}</span>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="left">{artifactTooltipText(artifact)}</TooltipContent>
+      </Tooltip>
+    </li>
+  );
+};
 
 export const ChatSideArtifactsSection = ({
   artifacts,
@@ -69,6 +73,7 @@ export const ChatSideArtifactsSection = ({
   onOpenArtifact,
   onCreateArtifact
 }: ChatSideArtifactsSectionProps): JSX.Element => {
+  useLocale();
   const [showAll, setShowAll] = useState(false);
   const active = artifacts.filter((artifact) => !artifact.archivedAt);
   const archived = artifacts.filter((artifact) => Boolean(artifact.archivedAt));
@@ -77,7 +82,7 @@ export const ChatSideArtifactsSection = ({
 
   return (
     <SidePanelSection
-      title="Artifacts"
+      title={t("Artifacts")}
       count={active.length}
       fold={fold}
       loading={loading}
@@ -88,8 +93,8 @@ export const ChatSideArtifactsSection = ({
         <IconButton
           size="xs"
           icon={PlusIcon}
-          label="New artifact"
-          tooltip="New artifact"
+          label={t("New artifact")}
+          tooltip={t("New artifact")}
           data-testid="chat-side-artifacts-new"
           onClick={onCreateArtifact}
         />
@@ -109,7 +114,7 @@ export const ChatSideArtifactsSection = ({
         testId="chat-side-artifacts-show-all"
       />
       <SidePanelSubfold
-        title="Archived"
+        title={t("Archived")}
         count={archived.length}
         open={archivedFold.open}
         onToggle={archivedFold.toggle}

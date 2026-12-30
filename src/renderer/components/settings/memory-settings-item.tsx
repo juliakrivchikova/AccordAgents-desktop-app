@@ -1,11 +1,12 @@
 import { UserIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 import type { MemoryNoteSummary } from "../../../shared/memory";
 
 /** A note's kind as Settings shows it: runbooks and articles only (no task
  *  status reaches Settings, 2026-12-03). */
 export function memoryKindLabel(kind: MemoryNoteSummary["kind"]): string {
-  return kind === "runbook" ? "Runbook" : "Article";
+  return t(kind === "runbook" ? "Runbook" : "Article");
 }
 
 export function memoryDate(value: string | undefined): string {
@@ -15,13 +16,13 @@ export function memoryDate(value: string | undefined): string {
 }
 
 function folderName(projectPath: string | undefined): string {
-  if (!projectPath) return "a project";
+  if (!projectPath) return t("a project");
   const parts = projectPath.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? projectPath;
 }
 
 function unmatchedFolderLabel(folder: string | undefined): string {
-  if (!folder) return "hidden from members";
+  if (!folder) return t("hidden from members");
   if (/[\\/]/.test(folder)) return folderName(folder);
   const trimmed = folder.replace(/^-(?:Users|home)-[^-]+-/i, "").replace(/^-+/, "");
   return trimmed || folder;
@@ -29,11 +30,15 @@ function unmatchedFolderLabel(folder: string | undefined): string {
 
 /** Who sees the note, in the User's words. */
 export function memoryScopeLabel(note: MemoryNoteSummary, roleLabels: Record<string, string>, chatTitles: Record<string, string>): string {
-  if (note.scope === "global") return "Every member";
-  if (note.scope === "project") return `Project ${folderName(note.projectPath)}`;
-  if (note.scope === "role") return `Role ${note.roleId ? roleLabels[note.roleId] ?? note.roleId : ""}`.trim();
-  if (note.scope === "unmatched") return `Unmatched (${unmatchedFolderLabel(note.unmatchedFolder)})`;
-  return `Chat “${note.conversationId ? chatTitles[note.conversationId] ?? "deleted chat" : "deleted chat"}”`;
+  if (note.scope === "global") return t("Every member");
+  if (note.scope === "project") return t("Project {name}", { name: folderName(note.projectPath) });
+  if (note.scope === "role") {
+    const roleName = note.roleId ? roleLabels[note.roleId] ?? note.roleId : "";
+    return roleName ? t("Role {name}", { name: roleName }) : t("Role");
+  }
+  if (note.scope === "unmatched") return t("Unmatched ({folder})", { folder: unmatchedFolderLabel(note.unmatchedFolder) });
+  const deleted = t("deleted chat");
+  return t("Chat “{title}”", { title: note.conversationId ? chatTitles[note.conversationId] ?? deleted : deleted });
 }
 
 /** One note in Settings → Memory, as a card like a role's. */
@@ -43,8 +48,15 @@ export function MemoryNoteCard(props: {
   chatTitles: Record<string, string>;
   onOpen: () => void;
 }): JSX.Element {
+  useLocale();
   const { note } = props;
-  const state = note.archivedAt ? `archived ${memoryDate(note.archivedAt)}` : note.awaitingRepository ? "waits for the repository" : note.loadFullContent ? "loaded in full" : "";
+  const state = note.archivedAt
+    ? t("archived {date}", { date: memoryDate(note.archivedAt) })
+    : note.awaitingRepository
+      ? t("waits for the repository")
+      : note.loadFullContent
+        ? t("loaded in full")
+        : "";
   return (
     <button type="button" className="roles-card memory-card" data-testid="memory-note" data-note-id={note.id} onClick={props.onOpen}>
       <span className="roles-card-head">

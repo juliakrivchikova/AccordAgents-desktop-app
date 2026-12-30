@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { CopyButton } from "../primitives";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
@@ -72,6 +73,7 @@ export function AwsConfirmDialog(props: {
   onConfirm: () => void;
   onClose: () => void;
 }): JSX.Element {
+  useLocale();
   return (
     <AwsDialog
       open={props.open}
@@ -81,27 +83,28 @@ export function AwsConfirmDialog(props: {
       testId={props.testId}
       onClose={props.onClose}
       actions={<>
-        <Button type="button" variant="outline" size="sm" disabled={props.pending} onClick={props.onClose}>Cancel</Button>
+        <Button type="button" variant="outline" size="sm" disabled={props.pending} onClick={props.onClose}>{t("Cancel")}</Button>
         <Button type="button" variant={props.danger ? "destructive" : "default"} size="sm" disabled={props.pending} data-testid={props.testId ? `${props.testId}-confirm` : undefined} onClick={props.onConfirm}>
           {props.pending ? <Delayed><Spinner size={14} /></Delayed> : null}
           {props.confirmLabel}
         </Button>
       </>}
     >
-      {props.error ? <div className="gen-row-error" role="alert">{props.error}</div> : null}
+      {props.error ? <div className="gen-row-error" role="alert">{t(props.error)}</div> : null}
     </AwsDialog>
   );
 }
 
 /** A command to run in Terminal, on one line with the copy icon beside it. */
 export function AwsCommandBox(props: { command: string; error?: string; label: string; testId?: string }): JSX.Element {
+  useLocale();
   return (
     <>
       <div className="gen-aws-command-box">
-        <pre className="gen-aws-command" data-testid={props.testId}>{props.command || (props.error ? "" : "Preparing the command…")}</pre>
+        <pre className="gen-aws-command" data-testid={props.testId}>{props.command || (props.error ? "" : t("Preparing the command…"))}</pre>
         <CopyButton text={props.command || undefined} label={props.label} />
       </div>
-      {props.error ? <div className="gen-row-error" role="alert">{props.error}</div> : null}
+      {props.error ? <div className="gen-row-error" role="alert">{t(props.error)}</div> : null}
     </>
   );
 }

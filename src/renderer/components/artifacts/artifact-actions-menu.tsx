@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { ArchiveIcon, SealCheckIcon, CheckIcon, CaretDownIcon, GitDiffIcon, FileTextIcon, PencilSimpleIcon, ArrowCounterClockwiseIcon, UsersIcon } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ArtifactApprovedMark } from "./artifact-approval-badge";
 
 export type ArtifactMenuAction = "sign" | "rename" | "access" | "archive" | "restore";
@@ -46,6 +47,7 @@ export function artifactMenuActions(props: Pick<ArtifactActionsMenuProps, "signV
 }
 
 export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Element {
+  useLocale();
   const actions = artifactMenuActions(props);
   const main = actions.filter((action) => action !== "archive" && action !== "restore");
   const lifecycle = actions.filter((action) => action === "archive" || action === "restore");
@@ -68,7 +70,7 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="artifact-menu ui-motion-popup" align="start" sideOffset={6} collisionPadding={12}>
           <div className="artifact-menu-meta">
-            {props.meta.map((line) => <div key={line}>{line}</div>)}
+            {props.meta.map((line) => <div key={line}>{t(line)}</div>)}
           </div>
           {props.versionMenu && (
             <>
@@ -79,19 +81,19 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
           {props.view && (
             <>
               <DropdownMenu.Separator className="artifact-menu-separator" />
-              <DropdownMenu.Label className="artifact-menu-label">View</DropdownMenu.Label>
+              <DropdownMenu.Label className="artifact-menu-label">{t("View")}</DropdownMenu.Label>
               <DropdownMenu.RadioGroup
                 value={props.view.showDiff ? "changes" : "content"}
                 onValueChange={(value) => props.view?.onChange(value === "changes")}
               >
                 <DropdownMenu.RadioItem value="content" className="artifact-menu-item" disabled={props.busy}>
                   <FileTextIcon aria-hidden />
-                  <span className="artifact-menu-item-label">Content</span>
+                  <span className="artifact-menu-item-label">{t("Content")}</span>
                   <DropdownMenu.ItemIndicator className="artifact-menu-indicator"><CheckIcon aria-hidden /></DropdownMenu.ItemIndicator>
                 </DropdownMenu.RadioItem>
                 <DropdownMenu.RadioItem value="changes" className="artifact-menu-item" disabled={props.busy} data-testid="artifact-show-diff-toggle">
                   <GitDiffIcon aria-hidden />
-                  <span className="artifact-menu-item-label">Changes since v{props.view.fromVersion}</span>
+                  <span className="artifact-menu-item-label">{t("Changes since v{version}", { version: props.view.fromVersion })}</span>
                   <DropdownMenu.ItemIndicator className="artifact-menu-indicator"><CheckIcon aria-hidden /></DropdownMenu.ItemIndicator>
                 </DropdownMenu.RadioItem>
               </DropdownMenu.RadioGroup>
@@ -101,15 +103,15 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
           {main.map((action) => (
             action === "sign" ? (
               <DropdownMenu.Item key={action} className="artifact-menu-item" disabled={props.busy} onSelect={props.onSign}>
-                <SealCheckIcon aria-hidden /><span className="artifact-menu-item-label">Sign v{props.signVersion}</span>
+                <SealCheckIcon aria-hidden /><span className="artifact-menu-item-label">{t("Sign v{version}", { version: props.signVersion ?? "" })}</span>
               </DropdownMenu.Item>
             ) : action === "rename" ? (
               <DropdownMenu.Item key={action} className="artifact-menu-item" disabled={props.busy} onSelect={props.onRename}>
-                <PencilSimpleIcon aria-hidden /><span className="artifact-menu-item-label">Rename</span>
+                <PencilSimpleIcon aria-hidden /><span className="artifact-menu-item-label">{t("Rename")}</span>
               </DropdownMenu.Item>
             ) : (
               <DropdownMenu.Item key={action} className="artifact-menu-item" disabled={props.busy} onSelect={props.onOpenAccess}>
-                <UsersIcon aria-hidden /><span className="artifact-menu-item-label">Members &amp; access</span>
+                <UsersIcon aria-hidden /><span className="artifact-menu-item-label">{t("Members & access")}</span>
               </DropdownMenu.Item>
             )
           ))}
@@ -122,7 +124,7 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
               onSelect={() => props.onArchivedChange(action === "archive")}
             >
               {action === "archive" ? <ArchiveIcon aria-hidden /> : <ArrowCounterClockwiseIcon aria-hidden />}
-              <span className="artifact-menu-item-label">{action === "archive" ? "Archive" : "Restore"}</span>
+              <span className="artifact-menu-item-label">{t(action === "archive" ? "Archive" : "Restore")}</span>
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Content>

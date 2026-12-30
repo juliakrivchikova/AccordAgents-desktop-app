@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import { CopyButton } from "../primitives";
 import { CliSignInStep, useCliSignIns } from "./cli-sign-in-step";
 import { ProviderIcon } from "./provider-icon";
@@ -40,6 +41,7 @@ export function CliReadinessSetupPanel(props: {
   onRefresh: () => Promise<AgentHealth[]>;
   onOpenSettings: () => void;
 }): JSX.Element {
+  useLocale();
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>();
   const checking = props.checking || refreshing;
@@ -62,13 +64,13 @@ export function CliReadinessSetupPanel(props: {
   return (
     <section className="cli-readiness-panel" data-testid="cli-readiness-panel">
       <div className="cli-readiness-heading">
-        <h2>Connect a CLI</h2>
+        <h2>{t("Connect a CLI")}</h2>
         <Button variant="ghost" size="xs" disabled={checking} onClick={() => void refreshAll()}>
           {showSpinner ? <Spinner size={14} /> : <ArrowsClockwiseIcon aria-hidden />}
-          Check again
+          {t("Check again")}
         </Button>
       </div>
-      <p className="cli-readiness-hint">AccordAgents works through the CLIs installed and signed in on this computer.</p>
+      <p className="cli-readiness-hint">{t("AccordAgents works through the CLIs installed and signed in on this computer.")}</p>
       <ul className="cli-readiness-list">
         {CLI_PROVIDER_DISPLAY_ORDER.map((kind) => {
           const health = props.agents.find((agent) => agent.kind === kind);
@@ -88,17 +90,17 @@ export function CliReadinessSetupPanel(props: {
           );
         })}
       </ul>
-      {actionError && <p className="inline-error cli-readiness-error">{actionError}</p>}
+      {actionError && <p className="inline-error cli-readiness-error">{t(actionError)}</p>}
       <p className="cli-readiness-note">
         <KeyIcon aria-hidden />
         <span>
-          {"No account for these CLIs? Claude Code, once installed, also runs on another vendor's API key: Z.ai GLM, Kimi, MiniMax or DeepSeek. "}
-          <Button variant="link" size="xs" className="h-auto p-0 text-ui-12" onClick={props.onOpenSettings}>Add provider in Settings</Button>
+          {`${t("No account for these CLIs? Claude Code, once installed, also runs on another vendor's API key: Z.ai GLM, Kimi, MiniMax or DeepSeek.")} `}
+          <Button variant="link" size="xs" className="h-auto p-0 text-ui-12" onClick={props.onOpenSettings}>{t("Add provider in Settings")}</Button>
         </span>
       </p>
       <p className="cli-readiness-note">
         <ShieldCheckIcon aria-hidden />
-        <span>AccordAgents never installs software. Sign in runs the CLI's own sign-in, and the CLI keeps your credentials.</span>
+        <span>{t("AccordAgents never installs software. Sign in runs the CLI's own sign-in, and the CLI keeps your credentials.")}</span>
       </p>
     </section>
   );
@@ -117,6 +119,7 @@ interface CliReadinessRowProps {
 
 /** One CLI's row: what its state allows now, and nothing it does not. */
 const CliReadinessRow = (props: CliReadinessRowProps): JSX.Element => {
+  useLocale();
   const { kind, metadata, readiness } = props;
   const row = (action?: ReactNode, detail?: ReactNode): JSX.Element => (
     <RowFrame kind={kind} label={metadata.label} status={<RowStatus readiness={readiness} health={props.health} />} action={action}>
@@ -129,23 +132,23 @@ const CliReadinessRow = (props: CliReadinessRowProps): JSX.Element => {
 
   if (readiness === "ready" || readiness === "checking") return row();
   if (readiness === "disabled") {
-    return row(<Button variant="outline" size="sm" onClick={props.onOpenSettings}><GearSixIcon aria-hidden />Enable in Settings</Button>);
+    return row(<Button variant="outline" size="sm" onClick={props.onOpenSettings}><GearSixIcon aria-hidden />{t("Enable in Settings")}</Button>);
   }
 
   const platform = props.health?.platform;
   const installCommand = isCliTerminalPlatform(platform) ? metadata.installCommandByPlatform[platform] : undefined;
   if (!isCliTerminalPlatform(platform) || (readiness === "not-detected" && !installCommand)) {
-    return row(<GuideButton look="action" url={metadata.guideUrl} onError={props.onError} />, <span>No setup steps for this computer here; the guide has them.</span>);
+    return row(<GuideButton look="action" url={metadata.guideUrl} onError={props.onError} />, <span>{t("No setup steps for this computer here; the guide has them.")}</span>);
   }
   if (readiness === "failed-to-run") {
-    return row(terminal, <><span>Found, but it could not run. Check it in Terminal.</span>{guide}</>);
+    return row(terminal, <><span>{t("Found, but it could not run. Check it in Terminal.")}</span>{guide}</>);
   }
   if (readiness === "not-detected") {
     return row(terminal, (
       <>
-        <span>Install in Terminal: <Command command={installCommand ?? ""} label="install" /></span>
+        <span>{t("Install in Terminal:")} <Command command={installCommand ?? ""} label="install" /></span>
         {guide}
-        <p>{postInstallStep(kind)}</p>
+        <p>{t(postInstallStep(kind))}</p>
       </>
     ));
   }
@@ -156,14 +159,23 @@ const CliReadinessRow = (props: CliReadinessRowProps): JSX.Element => {
   const login = <Command command={metadata.loginCommand} label={tryOnly ? "try sign-in" : "sign-in"} />;
   const appSignIn: CliSignInKind | undefined = isCliSignInKind(kind) ? kind : undefined;
   if (!appSignIn) {
-    return row(terminal, <><span>{tryOnly ? <>Try {login} in Terminal; sign in if it asks.</> : <>Run {login} in Terminal to sign in.</>}</span>{guide}</>);
+    return row(terminal, (
+      <>
+        <span>
+          {tryOnly
+            ? <>{`${tc("cli", "Try")} `}{login}{` ${t("in Terminal; sign in if it asks.")}`}</>
+            : <>{`${tc("cli", "Run")} `}{login}{` ${t("in Terminal to sign in.")}`}</>}
+        </span>
+        {guide}
+      </>
+    ));
   }
   return (
     <CliSignInStep kind={appSignIn} label={metadata.label} signIn={props.signIn} checkingAfterSignIn={props.checkingAfterSignIn} onError={props.onError}>
       {({ action, progress }) => row(action, (
         <>
           {progress}
-          <span>Terminal: {login}</span>
+          <span>{t("Terminal:")} {login}</span>
           {terminalLink}
           {guide}
         </>
@@ -197,23 +209,32 @@ const STATUS: Record<AgentReadinessState, { tone: "ok" | "warning" | "danger" | 
 };
 
 const RowStatus = (props: { readiness: AgentReadinessState; health?: AgentHealth }): JSX.Element => {
+  useLocale();
   const { tone, label } = STATUS[props.readiness];
   const installed = props.readiness === "sign-in-required" && props.health?.installed;
+  const base = t(installed ? "Installed, not signed in" : label);
   return (
     <span className={`cli-readiness-status is-${tone}`}>
       <span className="cli-readiness-status-dot" aria-hidden="true" />
-      {installed ? "Installed, not signed in" : label}
-      {props.health?.checking && props.readiness !== "checking" && ", checking"}
+      {props.health?.checking && props.readiness !== "checking" ? t("{status}, checking", { status: base }) : base}
     </span>
   );
 };
 
-const Command = (props: { command: string; label: string }): JSX.Element => (
-  <span className="cli-readiness-command">
-    <code>{props.command}</code>
-    <CopyButton text={props.command} label={`Copy ${props.label} command`} size="xs" />
-  </span>
-);
+const Command = (props: { command: string; label: string }): JSX.Element => {
+  useLocale();
+  const copyLabel = props.label === "install"
+    ? t("Copy install command")
+    : props.label === "try sign-in"
+      ? t("Copy try sign-in command")
+      : t("Copy sign-in command");
+  return (
+    <span className="cli-readiness-command">
+      <code>{props.command}</code>
+      <CopyButton text={props.command} label={copyLabel} size="xs" />
+    </span>
+  );
+};
 
 /** A row's next step at its end, or a quiet link in the line under it. */
 type Look = "action" | "link";
@@ -224,17 +245,23 @@ const LookButton = (props: { look: Look; onClick: () => void; children: ReactNod
     : <Button variant="link" size="xs" className="h-auto p-0 text-ui-12 text-ui-text-3 hover:text-ui-text [&_svg]:hidden" onClick={props.onClick}>{props.children}</Button>
 );
 
-const OpenTerminalButton = (props: { look: Look; onError: OnError }): JSX.Element => (
-  <LookButton look={props.look} onClick={() => void window.consensus.openTerminal().catch(() => props.onError("Could not open Terminal."))}>
-    <TerminalIcon aria-hidden />Open Terminal
-  </LookButton>
-);
+const OpenTerminalButton = (props: { look: Look; onError: OnError }): JSX.Element => {
+  useLocale();
+  return (
+    <LookButton look={props.look} onClick={() => void window.consensus.openTerminal().catch(() => props.onError(t("Could not open Terminal.")))}>
+      <TerminalIcon aria-hidden />{t("Open Terminal")}
+    </LookButton>
+  );
+};
 
-const GuideButton = (props: { look: Look; url: string; onError: OnError }): JSX.Element => (
-  <LookButton look={props.look} onClick={() => void window.consensus.openExternal(props.url).catch(() => props.onError("Could not open the official guide."))}>
-    <ArrowSquareOutIcon aria-hidden />Official guide
-  </LookButton>
-);
+const GuideButton = (props: { look: Look; url: string; onError: OnError }): JSX.Element => {
+  useLocale();
+  return (
+    <LookButton look={props.look} onClick={() => void window.consensus.openExternal(props.url).catch(() => props.onError(t("Could not open the official guide.")))}>
+      <ArrowSquareOutIcon aria-hidden />{t("Official guide")}
+    </LookButton>
+  );
+};
 
 function postInstallStep(kind: ChatProviderKind): string {
   if (kind === "gemini-cli") return "Then open Antigravity and sign in; it is found by itself.";

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { app, Notification } from "electron";
+import { t } from "../../shared/i18n";
 import { HubClient } from "../services/hubClient";
 import { PlanUsageLink } from "../services/planUsageLink";
 import { MachineStartsWatch } from "../services/machineStartsWatch";
@@ -64,7 +65,7 @@ function showSystemNotice(desktopApp: DesktopApp, notice: { title: string; body:
     void desktopApp.debugLogService.write("system-notice.skipped", { title: notice.title, body: notice.body });
     return;
   }
-  const shown = new Notification({ title: notice.title, body: notice.body });
+  const shown = new Notification({ title: t(notice.title), body: t(notice.body) });
   shownNotices.add(shown);
   shown.on("click", () => { shownNotices.delete(shown); desktopApp.machineStartsWatch.noticeOpened(); showMainWindow(desktopApp); sendToMainWindow(desktopApp, "machines:notice-opened"); });
   shown.on("close", () => shownNotices.delete(shown));

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 
 import { fileChangeHunks } from "../../../shared/fileChanges";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { PatchToken } from "./patch-highlight";
 
 export interface PatchRow {
@@ -68,6 +69,7 @@ function usePatchColors(filename: string | undefined, hunks: readonly PatchRow[]
  * long change shows its first `rowLimit` rows until "N more lines" is clicked.
  */
 export const RecordedPatchView = (props: { patch?: string; filename?: string; rowLimit?: number }): JSX.Element => {
+  useLocale();
   const all = useMemo(() => patchRows(props.patch), [props.patch]);
   const colors = usePatchColors(props.filename, all);
   const [showAll, setShowAll] = useState(false);
@@ -97,7 +99,7 @@ export const RecordedPatchView = (props: { patch?: string; filename?: string; ro
     {shown.hidden > 0 && (
       <button type="button" className="file-patch-more" onClick={() => setShowAll(true)}>
         <CaretRightIcon size={12} aria-hidden />
-        {shown.hidden === 1 ? "1 more line" : `${shown.hidden} more lines`}
+        {shown.hidden === 1 ? t("1 more line") : t("{count} more lines", { count: shown.hidden })}
       </button>
     )}
     </>

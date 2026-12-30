@@ -4,6 +4,7 @@ import type React from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { IconButton } from "../primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 import type { ChatParticipant } from "../../../shared/types";
 import { chatParticipantDisplayName } from "../conversation/conversation-display";
@@ -29,12 +30,17 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
   /** A member with no run, waiting on its own requests in a task. */
   onStopWaiting?: (participantId: string) => void;
 }): JSX.Element {
+  useLocale();
   const participantName = chatParticipantDisplayName(props.participant);
   const waits = props.runIds.length === 0;
   // Its run waits for the User's answer on her card: waiting for her, not running.
   const membersHeld = useContext(ChatMembersWaitingForUserContext);
   const held = !waits && membersHeld.has(props.participant.id);
-  const participantRunLabel = waits ? "waiting task" : `${props.runIds.length} active ${props.runIds.length === 1 ? "run" : "runs"}`;
+  const participantRunLabel = waits
+    ? t("waiting task")
+    : props.runIds.length === 1
+      ? t("{count} active run", { count: props.runIds.length })
+      : t("{count} active runs", { count: props.runIds.length });
   const stop = waits
     ? props.onStopWaiting && !props.stopping && (() => props.onStopWaiting?.(props.participant.id))
     : props.onStopParticipantRuns && (() => props.onStopParticipantRuns?.(props.runIds));
@@ -47,7 +53,7 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
           status={held ? "pending" : props.status}
           runningRemotely={props.participant.remoteExecution === "remote"}
           participantId={props.participant.id}
-          statusLabel={held ? SESSIONS_WORK_STATUS_LABELS.waiting : props.statusLabel}
+          statusLabel={held ? t(SESSIONS_WORK_STATUS_LABELS.waiting) : props.statusLabel ? t(props.statusLabel) : undefined}
         />
       </span>
     </>
@@ -71,8 +77,8 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
           size="xs"
           tone="danger"
           icon={XIcon}
-          label={`Stop ${participantName} ${participantRunLabel}`}
-          tooltip={`Stop ${participantName}`}
+          label={t("Stop {name} {runLabel}", { name: participantName, runLabel: participantRunLabel })}
+          tooltip={t("Stop {name}", { name: participantName })}
           data-testid="composer-active-run-row-stop"
           onClick={stop}
         />
@@ -97,10 +103,14 @@ export function ChatActiveRunPopover(props: {
   onStopWaiting?: (participantId: string) => void;
   onJumpToParticipantLastMessage?: (participantId: string) => void;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
-  const runs = `${props.activeRunCount} active ${props.activeRunCount === 1 ? "run" : "runs"}`;
-  const waiting = props.waitingTaskCount ? `${props.waitingTaskCount} waiting` : undefined;
-  const activeRunLabel = props.activeRunCount > 0 && waiting ? `${runs}, ${waiting}` : waiting ?? runs;
+  const runs = props.activeRunCount === 1
+    ? t("{count} active run", { count: props.activeRunCount })
+    : t("{count} active runs", { count: props.activeRunCount });
+  const waiting = props.waitingTaskCount ? t("{count} waiting", { count: props.waitingTaskCount }) : undefined;
+  const activeRunLabel = props.activeRunCount > 0 && waiting ? t("{runs}, {waiting}", { runs, waiting }) : waiting ?? runs;
+  const waitingStatus = t(SESSIONS_WORK_STATUS_LABELS.waiting);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <div className="composer-active-run" data-testid="composer-active-run-pill">
@@ -108,22 +118,24 @@ export function ChatActiveRunPopover(props: {
           <button
             type="button"
             className="composer-active-run-info"
-            title="Show running members"
-            aria-label={`${props.waitingForUser ? `${activeRunLabel}, ${SESSIONS_WORK_STATUS_LABELS.waiting.toLowerCase()}` : activeRunLabel}. Show running members.`}
+            title={t("Show running members")}
+            aria-label={props.waitingForUser
+              ? t("{label}, waiting for you. Show running members.", { label: activeRunLabel })
+              : t("{label}. Show running members.", { label: activeRunLabel })}
             data-waiting={props.waitingForUser ? "true" : undefined}
           >
             {props.waitingForUser
               ? <span className="size-1.5 shrink-0 rounded-full bg-ui-warning" aria-hidden />
               : <Spinner size={13} />}
-            <span>{props.waitingForUser ? [SESSIONS_WORK_STATUS_LABELS.waiting, waiting].filter(Boolean).join(", ") : activeRunLabel}</span>
+            <span>{props.waitingForUser ? (waiting ? t("{runs}, {waiting}", { runs: waitingStatus, waiting }) : waitingStatus) : activeRunLabel}</span>
           </button>
         </PopoverTrigger>
         <IconButton
           size="xs"
           tone="danger"
           icon={XIcon}
-          label={`Stop ${activeRunLabel}`}
-          tooltip="Stop running members"
+          label={t("Stop {label}", { label: activeRunLabel })}
+          tooltip={t("Stop running members")}
           data-testid="composer-active-run-stop"
           onClick={props.onStopAllRuns}
         />
@@ -136,7 +148,7 @@ export function ChatActiveRunPopover(props: {
       >
         <div className="composer-active-run-popover-head">
           {/* All of the work waits for her: so says its heading, unless a task waiting on another member is listed too. */}
-          <span className="chat-popover-section-title">{props.waitingForUser && !props.waitingTaskCount ? SESSIONS_WORK_STATUS_LABELS.waiting : "Running members"}</span>
+          <span className="chat-popover-section-title">{props.waitingForUser && !props.waitingTaskCount ? waitingStatus : t("Running members")}</span>
           <span className="composer-active-run-popover-count">{props.activeRunParticipantRows.length}</span>
         </div>
         <div className="composer-active-run-list">
@@ -156,7 +168,7 @@ export function ChatActiveRunPopover(props: {
               />
             ))
           ) : (
-            <div className="composer-active-run-empty">No running member details available.</div>
+            <div className="composer-active-run-empty">{t("No running member details available.")}</div>
           )}
         </div>
       </PopoverContent>

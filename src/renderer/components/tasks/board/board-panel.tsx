@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { taskStatus } from "../../../../shared/taskView";
 import { taskProjectName, type TaskBoard, type TaskChatTarget, type TaskRecord } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
@@ -33,6 +34,7 @@ export interface BoardPanelProps {
  *  next to it on the board, then the task itself. The next one read keeps
  *  the last on screen, out of reach. */
 export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Element => {
+  useLocale();
   const record = useTaskRecord(taskId);
   const task = useHeldValue(record.value, "panel");
   const own = task && board.joined?.boards.get(task.project);
@@ -48,21 +50,21 @@ export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Ele
     if (conversationId) void window.consensus.openTaskChat({ conversationId, ...at });
   };
   return (
-    <aside className="tasks-board-drawer" aria-label="Task" data-testid="tasks-board-drawer">
+    <aside className="tasks-board-drawer" aria-label={t("Task")} data-testid="tasks-board-drawer">
       <header className="tasks-board-drawer-head">
         {conversationId ? (
-          <Button size="sm" variant="ghost" className="min-w-0 shrink px-2 text-ui-text-2" aria-description="Open in chat" onClick={() => openInChat()}
+          <Button size="sm" variant="ghost" className="min-w-0 shrink px-2 text-ui-text-2" aria-description={t("Open in chat")} onClick={() => openInChat()}
             data-testid="tasks-board-open-in-chat" {...(pending ? { inert: "" } : {})}>
-            <ChatCircleIcon aria-hidden="true" /><span className="truncate">{chat?.title || shown?.chatTitle || "Open in chat"}</span><ArrowUpRightIcon aria-hidden="true" />
+            <ChatCircleIcon aria-hidden="true" /><span className="truncate">{chat?.title || shown?.chatTitle || t("Open in chat")}</span><ArrowUpRightIcon aria-hidden="true" />
           </Button>
-        ) : shown && <span className="tasks-board-drawer-project"><FolderSimpleIcon size={14} aria-hidden="true" /><span className="truncate">{taskProjectName(shown.project)}</span></span>}
+        ) : shown && <span className="tasks-board-drawer-project"><FolderSimpleIcon size={14} aria-hidden="true" /><span className="truncate">{t(taskProjectName(shown.project))}</span></span>}
         <span className="grow" />
-        <IconButton icon={CaretUpIcon} label="Previous task" tooltip="Previous task" disabled={index <= 0} onClick={() => board.openTask(ids[index - 1]!)} />
-        <IconButton icon={CaretDownIcon} label="Next task" tooltip="Next task" disabled={index < 0 || index === ids.length - 1} onClick={() => board.openTask(ids[index + 1]!)} />
-        <IconButton icon={XIcon} label="Close" tooltip="Close (Esc)" onClick={onClose} />
+        <IconButton icon={CaretUpIcon} label={t("Previous task")} tooltip={t("Previous task")} disabled={index <= 0} onClick={() => board.openTask(ids[index - 1]!)} />
+        <IconButton icon={CaretDownIcon} label={t("Next task")} tooltip={t("Next task")} disabled={index < 0 || index === ids.length - 1} onClick={() => board.openTask(ids[index + 1]!)} />
+        <IconButton icon={XIcon} label={t("Close")} tooltip={t("Close (Esc)")} onClick={onClose} />
       </header>
-      {record.error && <p className="task-error tasks-board-drawer-error" role="alert">{record.error}</p>}
-      {pending && !record.error && <LoadingBar label="Loading task" />}
+      {record.error && <p className="task-error tasks-board-drawer-error" role="alert">{t(record.error)}</p>}
+      {pending && !record.error && <LoadingBar label={t("Loading task")} />}
       {shown && own && (
         <div key={shown.id} className="tasks-board-drawer-body" aria-busy={dimmed || undefined} data-testid="task-view" data-task-id={shown.id} {...(pending ? { inert: "" } : {})}>
           <BoardTask task={shown} board={own} chat={chat} update={record.update} rewrite={record.rewrite} openInChat={openInChat}
@@ -91,10 +93,11 @@ interface BoardTaskProps {
 }
 
 const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, reload }: BoardTaskProps): JSX.Element => {
+  useLocale();
   // Where nothing else can say why a change was refused.
   const change: TaskUpdate = async (delta) => {
     const refused = await update(delta);
-    if (refused) toast.error(refused);
+    if (refused) toast.error(t(refused));
     return refused;
   };
   const live = boardTaskLive(task, chat);
@@ -110,22 +113,22 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
     <>
       <BoardTaskTitle task={task} rewrite={rewrite} />
       <div className="tasks-board-pickers">
-        <TaskSelect value={task.column} options={taskColumnOptions(task, board, (column) => <ColumnIcon kind={column.kind} />)} placeholder="Column" ariaLabel="Column"
+        <TaskSelect value={task.column} options={taskColumnOptions(task, board, (column) => <ColumnIcon kind={column.kind} />)} placeholder={t("Column")} ariaLabel={t("Column")}
           testId="task-column" className={PICKER} onChange={(column) => change({ column })} />
-        <TaskSelect value={task.priority ?? ""} options={[...priorityOptions(board), { value: "", label: "No priority" }]} placeholder="Priority" ariaLabel="Priority"
+        <TaskSelect value={task.priority ?? ""} options={[...priorityOptions(board), { value: "", label: t("No priority") }]} placeholder={t("Priority")} ariaLabel={t("Priority")}
           testId="task-priority" className={task.labels.priorityRed ? `${PICKER} text-ui-danger` : PICKER} onChange={(priority) => change({ priority: priority || null })} />
         {board.types.length > 0 && (
-          <TaskSelect value={task.type ?? ""} options={typeOptions(board)} placeholder="Type" ariaLabel="Type" testId="task-type" className={PICKER} onChange={(type) => change({ type })} />
+          <TaskSelect value={task.type ?? ""} options={typeOptions(board)} placeholder={t("Type")} ariaLabel={t("Type")} testId="task-type" className={PICKER} onChange={(type) => change({ type })} />
         )}
       </div>
       <BoardTaskAgent task={task} chat={chat} live={live} status={status} update={change} onOpenInChat={openInChat} start={start} />
       <Tabs defaultValue="overview" className="min-w-0 gap-4">
         <div className="tasks-board-tabs-head">
-          <TabsList variant="line" aria-label="Task details">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="properties">Properties</TabsTrigger>
-            <TabsTrigger value="comments">Comments{(task.commentCount ?? 0) > 0 && <span className="tasks-board-count">{task.commentCount}</span>}</TabsTrigger>
-            <TabsTrigger value="history">History</TabsTrigger>
+          <TabsList variant="line" aria-label={t("Task details")}>
+            <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
+            <TabsTrigger value="properties">{t("Properties")}</TabsTrigger>
+            <TabsTrigger value="comments">{t("Comments")}{(task.commentCount ?? 0) > 0 && <span className="tasks-board-count">{task.commentCount}</span>}</TabsTrigger>
+            <TabsTrigger value="history">{t("History")}</TabsTrigger>
           </TabsList>
         </div>
         {/* The tabs with something to write in stay while another is open: it is not lost. */}
@@ -143,7 +146,7 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
         </TabsContent>
         <TabsContent value="properties" forceMount className="tasks-board-tab">
           <dl className="task-fields">
-            <dt>Project</dt><dd className="tasks-board-project-value">{taskProjectName(task.project)}</dd>
+            <dt>{t("Project")}</dt><dd className="tasks-board-project-value">{t(taskProjectName(task.project))}</dd>
             {board.fields.map((field) => <TaskFieldRow key={field.id} field={field} value={task.fields[field.id]} update={change} />)}
           </dl>
           <TaskSubscribers task={task} onChanged={reload} />

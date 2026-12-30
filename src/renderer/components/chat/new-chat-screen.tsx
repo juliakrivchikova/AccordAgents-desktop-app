@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type UIEvent } from "react";
 import { XCircleIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { GitRepoInfo } from "../../../shared/types";
 import { validateChatStartupDrafts } from "./chat-participant-drafts";
 import { isNewChatMainSessionOption } from "./chat-main-session-draft";
@@ -29,6 +30,7 @@ import type { NewChatScreenProps } from "./new-chat-screen-props";
 const ACCORDAGENTS_MARK_URL = new URL("../../assets/accordagents-mark.png", import.meta.url).href;
 
 export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
+  useLocale();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
@@ -185,8 +187,8 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
         ) : (
           <>
             <img className="new-chat-mark" src={ACCORDAGENTS_MARK_URL} alt="" aria-hidden="true" draggable="false" />
-            <h1 className="new-chat-title">{props.repoPath ? `New chat in ${projectLabelForPath(props.repoPath)}` : "New chat"}</h1>
-            <p className="new-chat-hint">Describe the task. / runs a command, # adds a file.</p>
+            <h1 className="new-chat-title">{props.repoPath ? t("New chat in {project}", { project: projectLabelForPath(props.repoPath) }) : t("New chat")}</h1>
+            <p className="new-chat-hint">{t("Describe the task. / runs a command, # adds a file.")}</p>
             {props.repoPath && props.onOpenChat && <NewChatRecent summaries={props.summaries} repoPath={props.repoPath} onOpen={props.onOpenChat} />}
             {props.repoPath && props.onOpenChat && <NewChatFromClis key={props.repoPath} repoPath={props.repoPath} onOpen={props.onOpenChat} />}
           </>
@@ -199,18 +201,18 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
         {props.repoInfo && !props.repoInfo.isRepo && props.repoInfo.error && (
           <div className="repo-status new-chat-repo-status bad">
             <XCircleIcon size={16} aria-hidden />
-            {props.repoInfo.error}
+            {t(props.repoInfo.error)}
           </div>
         )}
 
-        {!needsProviderSetup && validation && <div className="inline-error new-chat-error">{validation}</div>}
+        {!needsProviderSetup && validation && <div className="inline-error new-chat-error">{t(validation)}</div>}
         {!needsProviderSetup && chosenProviderGone && mainProvider && (
           <p className="new-chat-assistant-note" data-testid="new-chat-assistant-note">
-            {`The provider chosen on the model chip is not ready now: this chat would start on ${mainProvider.label || mainProvider.kind}.`}
+            {t("The provider chosen on the model chip is not ready now: this chat would start on {provider}.", { provider: mainProvider.label || mainProvider.kind })}
           </p>
         )}
         {!needsProviderSetup && !chosenProviderGone && assistantNote && !chosenProviderInEffect && (
-          <p className="new-chat-assistant-note" data-testid="new-chat-assistant-note">{assistantNote}</p>
+          <p className="new-chat-assistant-note" data-testid="new-chat-assistant-note">{t(assistantNote)}</p>
         )}
         <ComposerFooterSlot.Provider value={footerSlot}>
         <div
@@ -250,7 +252,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
                 computer: a machine's copy is not this checkout. */}
             {!mainSessionRemote && (
               <ComposerBranchMenu repo={shownRepoInfo} onRepoChange={keepRepoInfo} onSwitched={(info) => { if (onScreen(info)) props.onBranchSwitch?.(); }}
-                lockedReason={folderBusy(props.summaries, props.repoPath) ? FOLDER_BUSY_REASON : undefined} />
+                lockedReason={folderBusy(props.summaries, props.repoPath) ? t(FOLDER_BUSY_REASON) : undefined} />
             )}
           </>
         )}>
@@ -296,7 +298,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
             value={props.prompt}
             // What was sent at Enter is what the chat starts with.
             readOnly={props.busy}
-            placeholder="What are you working on?"
+            placeholder={t("What are you working on?")}
             rows={1}
             data-testid="new-chat-prompt"
             spellCheck={!mentions.showSkillHighlights}

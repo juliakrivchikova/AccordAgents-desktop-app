@@ -4,6 +4,7 @@ import { PlusIcon, ArrowsClockwiseIcon, MagnifyingGlassIcon, TrashIcon } from "@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { t, useLocale, type ResolvedLocale } from "@/renderer/lib/i18n";
 import { agentEnvironmentKeyValidationError, normalizeAgentEnvironmentKey } from "../../../shared/agentEnvironment";
 import type {
   AgentEnvironmentSnapshot,
@@ -34,6 +35,7 @@ export function EnvironmentSettingsSection(props: {
   refreshAgentEnvironment: () => Promise<AgentEnvironmentSnapshot>;
   onHeaderActionChange?: (action: ReactNode) => void;
 }): JSX.Element {
+  useLocale();
   const [snapshot, setSnapshot] = useState<AgentEnvironmentSnapshot | undefined>();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<EnvironmentFilter>("all");
@@ -126,7 +128,7 @@ export function EnvironmentSettingsSection(props: {
   return (
     <section className="environment-settings-screen" data-testid="settings-environment-screen">
       <p className="env-intro">
-        Variables every member gets when it runs, on this computer and on your cloud machines. Automatic ones are read from this computer.
+        {t("Variables every member gets when it runs, on this computer and on your cloud machines. Automatic ones are read from this computer.")}
       </p>
       <div className="roles-toolbar">
         <label className="roles-search">
@@ -135,16 +137,16 @@ export function EnvironmentSettingsSection(props: {
             data-testid="env-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search variables"
-            aria-label="Search variables"
+            placeholder={t("Search variables")}
+            aria-label={t("Search variables")}
           />
         </label>
-        <span className="roles-count" data-testid="env-count">{snapshot ? `${visible.length} shown` : loading ? <Delayed>Loading</Delayed> : ""}</span>
+        <span className="roles-count" data-testid="env-count">{snapshot ? t("{count} shown", { count: visible.length }) : loading ? <Delayed>{t("Loading")}</Delayed> : ""}</span>
         <div className="roles-toolbar-spacer" />
         <SettingsFilterTabs label="Variable filters" tabs={FILTER_TABS} selected={filter} onSelect={setFilter} testId="env-filter" />
         <Button type="button" className="roles-new-button" data-testid="env-new" onClick={() => setCreating(true)}>
           <PlusIcon size={15} aria-hidden />
-          New variable
+          {t("New variable")}
         </Button>
       </div>
 
@@ -161,7 +163,7 @@ export function EnvironmentSettingsSection(props: {
         </div>
       )}
       {snapshot && visible.length === 0 && normalizedQuery && (
-        <div className="roles-empty-state">No variables match your search.</div>
+        <div className="roles-empty-state">{t("No variables match your search.")}</div>
       )}
 
       <NewVariableDialog
@@ -172,7 +174,7 @@ export function EnvironmentSettingsSection(props: {
       />
       <DeleteConfirmationDialog
         open={Boolean(deleting)}
-        title={deleting ? `Delete ${deleting.key}?` : "Delete variable?"}
+        title={deleting ? t("Delete {key}?", { key: deleting.key }) : t("Delete variable?")}
         description={deleting?.source === "automatic"
           ? "Members stop getting it. It stays on this computer, and reading the computer again will not bring it back."
           : "Members stop getting it. Its value can't be shown again, so you would have to enter it anew."}
@@ -190,6 +192,7 @@ function EnvironmentRow(props: {
   onSave: (key: string, value: string) => Promise<void>;
   onDelete: () => void;
 }): JSX.Element {
+  const locale = useLocale();
   const { variable } = props;
   const [draft, setDraft] = useState("");
   const [focused, setFocused] = useState(false);
@@ -213,15 +216,15 @@ function EnvironmentRow(props: {
     <div className="gen-row env-row" data-testid={`env-row-${variable.key}`}>
       <div className="gen-row-text">
         <div className="gen-row-title env-key">{variable.key}</div>
-        <div className="gen-row-desc">{variableOrigin(variable)}</div>
+        <div className="gen-row-desc">{variableOrigin(variable, locale)}</div>
       </div>
       <div className="env-row-controls">
         <Input
           type="password"
           className="env-value-input"
           value={draft}
-          placeholder={focused || draft ? "Paste a new value" : variable.preview}
-          aria-label={`New value for ${variable.key}`}
+          placeholder={focused || draft ? t("Paste a new value") : variable.preview}
+          aria-label={t("New value for {key}", { key: variable.key })}
           autoComplete="off"
           autoCapitalize="none"
           autoCorrect="off"
@@ -247,12 +250,12 @@ function EnvironmentRow(props: {
           data-testid={`env-save-${variable.key}`}
           onClick={() => void save()}
         >
-          {saving ? "Saving" : "Save"}
+          {t(saving ? "Saving" : "Save")}
         </button>
         <IconButton
           size="sm"
           icon={TrashIcon}
-          label={`Delete ${variable.key}`}
+          label={t("Delete {key}", { key: variable.key })}
           tooltip="Delete"
           data-testid={`env-delete-${variable.key}`}
           onClick={props.onDelete}
@@ -262,18 +265,18 @@ function EnvironmentRow(props: {
   );
 }
 
-function variableOrigin(variable: AgentEnvironmentVariable): string {
+function variableOrigin(variable: AgentEnvironmentVariable, locale: ResolvedLocale): string {
   if (variable.source === "automatic") {
-    return variable.thisComputerOnly ? "Automatic · this computer only" : "Automatic · from this computer";
+    return t(variable.thisComputerOnly ? "Automatic · this computer only" : "Automatic · from this computer");
   }
-  return variable.enabled ? `Custom · changed ${shortDate(variable.updatedAt)}` : "Custom · off until a new value is saved";
+  return variable.enabled ? t("Custom · changed {date}", { date: shortDate(variable.updatedAt, locale) }) : t("Custom · off until a new value is saved");
 }
 
-function shortDate(value: string): string {
+function shortDate(value: string, locale: ResolvedLocale): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString("en-GB", sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  return date.toLocaleDateString(locale === "en" ? "en-GB" : locale, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
 }
 
 function NewVariableDialog(props: {
@@ -282,6 +285,7 @@ function NewVariableDialog(props: {
   onOpenChange: (open: boolean) => void;
   onSave: (key: string, value: string) => Promise<void>;
 }): JSX.Element {
+  useLocale();
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -318,7 +322,7 @@ function NewVariableDialog(props: {
     <Dialog open={props.open} onOpenChange={(open) => { if (!saving) props.onOpenChange(open); }}>
       <DialogContent className="env-new-dialog" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>New variable</DialogTitle>
+          <DialogTitle>{t("New variable")}</DialogTitle>
         </DialogHeader>
         <form
           className="env-new-form"
@@ -328,7 +332,7 @@ function NewVariableDialog(props: {
           }}
         >
           <label className="env-new-field">
-            <span>Name</span>
+            <span>{t("Name")}</span>
             <Input
               value={key}
               onChange={(event) => setKey(event.target.value)}
@@ -341,15 +345,15 @@ function NewVariableDialog(props: {
               data-testid="env-new-key"
             />
           </label>
-          {validation && <div className="env-new-error" data-testid="env-new-error">{validation}</div>}
-          {!validation && exists && <div className="env-new-hint">{normalizedKey} is already in the list; Add replaces its value.</div>}
+          {validation && <div className="env-new-error" data-testid="env-new-error">{t(validation)}</div>}
+          {!validation && exists && <div className="env-new-hint">{t("{key} is already in the list; Add replaces its value.", { key: normalizedKey })}</div>}
           <label className="env-new-field">
-            <span>Value</span>
+            <span>{t("Value")}</span>
             <Input
               type="password"
               value={value}
               onChange={(event) => setValue(event.target.value)}
-              placeholder="Paste the value"
+              placeholder={t("Paste the value")}
               autoComplete="off"
               autoCapitalize="none"
               autoCorrect="off"
@@ -360,10 +364,10 @@ function NewVariableDialog(props: {
           {failure && <div className="env-new-error" role="alert">{failure}</div>}
           <DialogFooter>
             <DialogClose asChild>
-              <Button type="button" variant="outline" size="sm" disabled={saving}>Cancel</Button>
+              <Button type="button" variant="outline" size="sm" disabled={saving}>{t("Cancel")}</Button>
             </DialogClose>
             <Button type="submit" size="sm" disabled={!canAdd} data-testid="env-new-add">
-              {saving ? "Adding" : "Add"}
+              {t(saving ? "Adding" : "Add")}
             </Button>
           </DialogFooter>
         </form>

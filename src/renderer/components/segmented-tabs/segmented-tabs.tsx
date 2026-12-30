@@ -3,6 +3,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { t, useLocale } from "../../lib/i18n";
 import "./segmented-tabs.css";
 
 export interface SegmentedTabItem<TValue extends string> {
@@ -29,6 +30,7 @@ export function SegmentedTabs<TValue extends string>({
   className,
   minItemWidth = 120
 }: SegmentedTabsProps<TValue>): JSX.Element {
+  useLocale();
   return (
     <Tabs
       value={value}
@@ -37,7 +39,7 @@ export function SegmentedTabs<TValue extends string>({
     >
       <TabsList
         variant="line"
-        aria-label={ariaLabel}
+        aria-label={t(ariaLabel)}
         className="segmented-tabs__list"
         style={{
           "--segmented-tabs-count": items.length,
@@ -55,7 +57,7 @@ export function SegmentedTabs<TValue extends string>({
               data-testid={item.testId}
             >
               {Icon ? <Icon aria-hidden /> : null}
-              <span>{item.label}</span>
+              <span>{t(item.label)}</span>
             </TabsTrigger>
           );
         })}

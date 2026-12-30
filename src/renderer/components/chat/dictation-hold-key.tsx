@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CopyIcon, XIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { writeClipboardText } from "../../../shared/clipboard";
 import {
   SPEECH_HOLD_KEY_LABELS,
@@ -42,9 +43,11 @@ interface Delivery {
  * it, into a small window she can copy it from.
  */
 export function DictationHoldKey(): JSX.Element | null {
+  useLocale();
   const state = useSpeechToTextState();
   const holdKey: SpeechHoldKey = state?.status === "ready" ? state.holdKey : "off";
-  const keyName = SPEECH_HOLD_KEY_LABELS[holdKey];
+  const rawKeyName = SPEECH_HOLD_KEY_LABELS[holdKey];
+  const keyName = t(rawKeyName);
   const [result, setResult] = useState<{ id: number; text: string; reason: ResultReason }>();
   const deliveryRef = useRef<Delivery>({});
   const dictation = useDictation({
@@ -98,7 +101,7 @@ export function DictationHoldKey(): JSX.Element | null {
       if (how === "shortcut" || !live) {
         deliveryRef.current = {};
         dictationRef.current.cancel();
-        if (how === "release" && !live) dictationRef.current.hint(`Hold ${keyName} until it says Listening.`);
+        if (how === "release" && !live) dictationRef.current.hint(t("Hold {key} until it says Listening.", { key: t(rawKeyName) }));
         return;
       }
       live = false;
@@ -153,7 +156,7 @@ export function DictationHoldKey(): JSX.Element | null {
       window.removeEventListener("blur", onBlur);
       end("shortcut");
     };
-  }, [holdKey, keyName]);
+  }, [holdKey, rawKeyName]);
 
   const status = dictation.phase !== "idle" || dictation.notice;
   if (!status && !result) return null;
@@ -166,17 +169,17 @@ export function DictationHoldKey(): JSX.Element | null {
             <>
               <span className="composer-dictation-dot" aria-hidden />
               <span className="dictation-hold-time" aria-hidden>{formatSpeechElapsed(dictation.seconds)}</span>
-              <span>Listening. Release {keyName} to insert.</span>
+              <span>{t("Listening. Release {key} to insert.", { key: keyName })}</span>
             </>
           ) : dictation.phase === "starting" || dictation.phase === "recognizing" ? (
             <>
               <Spinner size={13} />
-              <span>{dictation.phase === "starting" ? "Starting the microphone…" : "Recognizing…"}</span>
+              <span>{t(dictation.phase === "starting" ? "Starting the microphone…" : "Recognizing…")}</span>
             </>
           ) : dictation.notice ? (
             <>
-              <span className={dictation.notice.kind === "error" ? "dictation-hold-error" : undefined}>{dictation.notice.text}</span>
-              <button type="button" className="dictation-hold-close" aria-label="Dismiss" onClick={dictation.dismissNotice}>
+              <span className={dictation.notice.kind === "error" ? "dictation-hold-error" : undefined}>{t(dictation.notice.text)}</span>
+              <button type="button" className="dictation-hold-close" aria-label={t("Dismiss")} onClick={dictation.dismissNotice}>
                 <XIcon size={13} aria-hidden />
               </button>
             </>
@@ -193,6 +196,7 @@ export function DictationHoldKey(): JSX.Element | null {
 /** Text that had no field to go into: copy it, or close; it closes by
  *  itself after a few seconds unless the pointer or the keyboard is on it. */
 function DictationResult(props: { text: string; reason: ResultReason; onClose: () => void }): JSX.Element {
+  useLocale();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
@@ -209,7 +213,7 @@ function DictationResult(props: { text: string; reason: ResultReason; onClose: (
     <div
       className="dictation-result"
       role="dialog"
-      aria-label="Dictated text"
+      aria-label={t("Dictated text")}
       data-testid="dictation-result"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -221,8 +225,8 @@ function DictationResult(props: { text: string; reason: ResultReason; onClose: (
       }}
     >
       <div className="dictation-result-head">
-        <span aria-live="polite">{RESULT_REASONS[props.reason]}</span>
-        <button type="button" className="dictation-result-close" aria-label="Close" data-paused={paused || undefined} onClick={props.onClose}>
+        <span aria-live="polite">{t(RESULT_REASONS[props.reason])}</span>
+        <button type="button" className="dictation-result-close" aria-label={t("Close")} data-paused={paused || undefined} onClick={props.onClose}>
           <svg viewBox="0 0 24 24" aria-hidden className="dictation-result-ring">
             {/* The ring empties in the same time the window takes to close. */}
             <circle cx="12" cy="12" r="10.5" key={paused ? "paused" : "counting"} style={{ animationDuration: `${RESULT_VISIBLE_MS}ms` }} />
@@ -232,7 +236,7 @@ function DictationResult(props: { text: string; reason: ResultReason; onClose: (
       </div>
       <p className="dictation-result-text" data-testid="dictation-result-text">{props.text}</p>
       <div className="dictation-result-actions">
-        {copy === "failed" ? <span className="dictation-hold-error">Copy failed. Select the text and copy it.</span> : null}
+        {copy === "failed" ? <span className="dictation-hold-error">{t("Copy failed. Select the text and copy it.")}</span> : null}
         <button
           type="button"
           className="dictation-result-copy"
@@ -242,7 +246,7 @@ function DictationResult(props: { text: string; reason: ResultReason; onClose: (
           }}
         >
           <CopyIcon size={13} aria-hidden />
-          {copy === "copied" ? "Copied" : "Copy"}
+          {t(copy === "copied" ? "Copied" : "Copy")}
         </button>
       </div>
     </div>

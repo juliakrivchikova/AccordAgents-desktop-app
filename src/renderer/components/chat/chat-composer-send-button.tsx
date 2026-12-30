@@ -1,5 +1,6 @@
 import { ArrowUpIcon, SquareIcon } from "@phosphor-icons/react";
 import { Spinner } from "@/components/ui/spinner";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 /** What the composer's button stops instead of sending, while there is
  *  nothing to send: the sessions view's main session at work (T3 Code's and
@@ -27,11 +28,12 @@ export function ChatComposerSendButton(props: {
   onSend: () => void;
   stop?: ChatComposerStop;
 }): JSX.Element {
+  useLocale();
   const stopButton = props.stop ? (
     <button
       type="button"
       className={props.draftEmpty ? "composer-send-button is-stop" : "composer-send-button is-stop is-beside-send"}
-      aria-label={props.stop.label}
+      aria-label={t(props.stop.label)}
       data-testid="chat-composer-stop"
       onClick={props.stop.onStop}
     >
@@ -45,7 +47,7 @@ export function ChatComposerSendButton(props: {
     <button
       type="button"
       className="composer-send-button"
-      aria-label={props.label ?? "Send message"}
+      aria-label={props.label ? t(props.label) : t("Send message")}
       disabled={!props.canSend}
       onClick={props.onSend}
     >

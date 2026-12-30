@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ThisMachineInfo } from "../../../shared/types";
 import { Summary } from "./aws-row";
 
@@ -29,27 +30,28 @@ const GIB = 1024 ** 3;
 
 /** Memory as macOS says it: 16 GB for 16 GiB. */
 export function memoryText(bytes: number): string {
-  return `${Math.round(bytes / GIB)} GB RAM`;
+  return t("{size} GB RAM", { size: Math.round(bytes / GIB) });
 }
 
 /** A disk as Finder says it, in decimal units: 494 GB, 1.8 TB. */
 export function diskText(bytes: number): string {
   const gb = bytes / 1e9;
-  if (gb < 1000) return `${Math.round(gb)} GB disk`;
-  return `${Number((gb / 1000).toFixed(1))} TB disk`;
+  if (gb < 1000) return t("{size} GB disk", { size: Math.round(gb) });
+  return t("{size} TB disk", { size: Number((gb / 1000).toFixed(1)) });
 }
 
 /** Machines → This machine: the computer the app runs on. */
 export function ThisMachineSection(props: { info: ThisMachineInfo | null; children?: ReactNode }): JSX.Element {
+  useLocale();
   const info = props.info;
   return (
     <section className="gen-section" data-testid="this-machine">
-      <div className="gen-section-head"><h2 className="gen-section-title">This machine</h2></div>
+      <div className="gen-section-head"><h2 className="gen-section-title">{t("This machine")}</h2></div>
       <div className="gen-card">
-        <Summary stateTestId="this-machine-model" state={info ? info.model : "This computer"} specsTestId="this-machine-specs" specs={info ? <>
+        <Summary stateTestId="this-machine-model" state={info ? info.model : t("This computer")} specsTestId="this-machine-specs" specs={info ? <>
           {info.chip ? <span>{info.chip}</span> : null}
           <span>{memoryText(info.memoryBytes)}</span>
-          <span>{info.cores} cores</span>
+          <span>{t("{count} cores", { count: info.cores })}</span>
           <span>{diskText(info.diskBytes)}</span>
         </> : undefined} />
         {props.children}

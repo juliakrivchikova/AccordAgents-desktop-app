@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { cn } from "@/lib/utils";
 import { isLocalHost, type BrowserDevServers, type BrowserTabState } from "../../../shared/browser";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { PanelFrame, type PanelBackAction } from "../files/file-panel";
 import type { SharedSidePanelResize } from "../primitives";
 import { browserCommand } from "./browser-commands";
@@ -22,31 +23,40 @@ interface PageTextProps {
   servers?: BrowserDevServers;
 }
 
-const StartPage = ({ conversationId, machineId, servers }: PageTextProps): JSX.Element => (
-  <div className="mx-auto flex w-full max-w-sm flex-col gap-1.5 px-4 pt-12" data-testid="browser-start-page">
-    <h4 className="px-2 text-ui-13 font-medium text-ui-text">Dev servers</h4>
-    {servers && <DevServerList conversationId={conversationId} machineId={machineId} servers={servers} />}
-  </div>
-);
+const StartPage = ({ conversationId, machineId, servers }: PageTextProps): JSX.Element => {
+  useLocale();
+  return (
+    <div className="mx-auto flex w-full max-w-sm flex-col gap-1.5 px-4 pt-12" data-testid="browser-start-page">
+      <h4 className="px-2 text-ui-13 font-medium text-ui-text">{t("Dev servers")}</h4>
+      {servers && <DevServerList conversationId={conversationId} machineId={machineId} servers={servers} />}
+    </div>
+  );
+};
 
 function isLocalPage(url: string): boolean {
   return URL.canParse(url) && isLocalHost(new URL(url).hostname);
 }
 
-const ProblemPage = ({ conversationId, machineId, servers, tab }: PageTextProps & { tab: BrowserTabState }): JSX.Element => (
-  <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-3 px-4 pt-12 text-center" role="alert">
-    <p className="text-ui-13 text-ui-text-2">{tab.problem}</p>
-    <Button size="sm" variant="outline" onClick={() => void browserCommand(conversationId, { type: "reload" })}>Try again</Button>
-    {servers && isLocalPage(tab.url) && <div className="w-full text-left"><DevServerList conversationId={conversationId} machineId={machineId} servers={servers} /></div>}
-  </div>
-);
+const ProblemPage = ({ conversationId, machineId, servers, tab }: PageTextProps & { tab: BrowserTabState }): JSX.Element => {
+  useLocale();
+  return (
+    <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-3 px-4 pt-12 text-center" role="alert">
+      <p className="text-ui-13 text-ui-text-2">{tab.problem ? t(tab.problem) : ""}</p>
+      <Button size="sm" variant="outline" onClick={() => void browserCommand(conversationId, { type: "reload" })}>{t("Try again")}</Button>
+      {servers && isLocalPage(tab.url) && <div className="w-full text-left"><DevServerList conversationId={conversationId} machineId={machineId} servers={servers} /></div>}
+    </div>
+  );
+};
 
 /** Said in place of a machine's page while the machine is away. */
-const AwayPage = ({ machine }: { machine: string }): JSX.Element => (
-  <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-3 px-4 pt-12 text-center" role="alert">
-    <p className="text-ui-13 text-balance text-ui-text-2">{machine} is not connected. The page opens again once it is back.</p>
-  </div>
-);
+const AwayPage = ({ machine }: { machine: string }): JSX.Element => {
+  useLocale();
+  return (
+    <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-3 px-4 pt-12 text-center" role="alert">
+      <p className="text-ui-13 text-balance text-ui-text-2">{t("{machine} is not connected. The page opens again once it is back.", { machine })}</p>
+    </div>
+  );
+};
 
 interface BrowserPanelProps {
   conversationId: string;
@@ -58,6 +68,7 @@ interface BrowserPanelProps {
 /** The chat's browser in the side panel. The page itself is a native view the
  *  main process draws over the slot, or the live picture of a machine's. */
 export const BrowserPanel = ({ conversationId, back, sharedResize, onClose }: BrowserPanelProps): JSX.Element => {
+  useLocale();
   const state = useBrowserTabs(conversationId);
   const [picking, setPicking] = useState(false);
   const addressRef = useRef<HTMLInputElement>(null);
@@ -97,9 +108,9 @@ export const BrowserPanel = ({ conversationId, back, sharedResize, onClose }: Br
 
   return (
     <PanelFrame
-      title="Browser"
+      title={t("Browser")}
       header={<BrowserTabStrip conversationId={conversationId} tabs={state?.tabs ?? []} activeTabId={state?.activeTabId} onNewTab={() => void newTab()} />}
-      closeLabel="Close browser"
+      closeLabel={t("Close browser")}
       back={back}
       sharedResize={sharedResize}
       onClose={onClose}
@@ -109,7 +120,7 @@ export const BrowserPanel = ({ conversationId, back, sharedResize, onClose }: Br
         <BrowserToolbar conversationId={conversationId} tab={tab} servers={servers} picking={picking} addressRef={addressRef} pageSize={pageSize} />
         {tab?.viewport && <ViewportBar conversationId={conversationId} viewport={tab.viewport} />}
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {tab?.loading && <LoadingBar label="Loading page" className="z-1" />}
+          {tab?.loading && <LoadingBar label={t("Loading page")} className="z-1" />}
           {tab && machine && tab.url ? (
             <MachinePage conversationId={conversationId} tabId={tab.id} areaRef={slotRef} sized={Boolean(tab.viewport)} loading={tab.loading}>
               {machine.link === "away" ? <AwayPage machine={machine.name} /> : problem || undefined}

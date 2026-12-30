@@ -3,6 +3,7 @@ import { DotsThreeIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 import { canRestartParticipant, memberProcessRestartable } from "../../../shared/chatParticipantStatus";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { writeClipboardText } from "../../../shared/clipboard";
 import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL } from "../../../shared/forkToNewChat";
 import type { MemberRestartInProgress } from "../../../shared/memberRestart";
@@ -103,6 +104,7 @@ export function ChatMemberActionsMenu(props: {
    *  usage ring, whose card has it. */
   sessionId?: string;
 }): JSX.Element | null {
+  useLocale();
   const backgroundTasks = useContext(ChatBackgroundTasksContext).get(props.participant.id) ?? [];
   const actions = (close: () => void): ChatModelAccessAction[] => memberSettingsActions({
     participant: props.participant,
@@ -122,7 +124,7 @@ export function ChatMemberActionsMenu(props: {
   return (
     <ComposerMenu
       testId="chat-member-actions"
-      title="More"
+      title={t("More")}
       width={280}
       align="end"
       bare
@@ -137,10 +139,11 @@ export function ChatMemberActionsMenu(props: {
 /** The … actions as menu items, each with its muted line (what it does, or
  *  why not). */
 export function ChatMemberActionItems(props: { actions: readonly ChatModelAccessAction[] }): JSX.Element {
+  useLocale();
   return (
     <ComposerMenuSection>
       {props.actions.map((action) => (
-        <ComposerMenuItem key={action.label} role="menuitem" testId="chat-member-action" label={action.label} detail={action.detail}
+        <ComposerMenuItem key={action.label} role="menuitem" testId="chat-member-action" label={t(action.label)} detail={action.detail ? t(action.detail) : undefined}
           disabled={action.disabled} tone={action.tone} onSelect={action.onSelect} />
       ))}
     </ComposerMenuSection>
@@ -170,22 +173,24 @@ export function memberSettingsActions(input: {
   if (input.onRestart && memberProcessRestartable(input.participant)) {
     const waiting = input.restartStatus?.waiting ? input.restartStatus : undefined;
     if (waiting && input.onStopRestart) {
-      actions.push({ label: "Stop restarting", onSelect: () => { input.close(); input.onStopRestart?.(waiting.runId); } });
+      actions.push({ label: t("Stop restarting"), onSelect: () => { input.close(); input.onStopRestart?.(waiting.runId); } });
     } else {
       const restarting = input.restartStatus !== undefined;
       const idle = input.status === undefined || canRestartParticipant(input.status);
       const tasks = input.backgroundTaskCount;
       // Background work ends with the process: the item says so before it is chosen.
       const label = restarting
-        ? "Restarting…"
+        ? t("Restarting…")
         : !idle
-          ? "Restart (busy)"
+          ? t("Restart (busy)")
           : tasks > 0
-            ? `Restart (stops ${tasks === 1 ? "its background task" : backgroundTasksStatusLabel(tasks)})`
-            : "Restart";
+            ? tasks === 1
+              ? t("Restart (stops its background task)")
+              : t("Restart (stops {tasks})", { tasks: t(backgroundTasksStatusLabel(tasks)) })
+            : t("Restart");
       actions.push({
         label,
-        detail: "Picks up changed connectors and settings",
+        detail: t("Picks up changed connectors and settings"),
         disabled: restarting || !idle,
         onSelect: () => {
           input.close();
@@ -197,8 +202,8 @@ export function memberSettingsActions(input: {
   if (input.onForkToNewChat) {
     const reason = input.forkToNewChatDisabledReason;
     actions.push({
-      label: FORK_TO_NEW_CHAT_LABEL,
-      detail: reason ?? FORK_TO_NEW_CHAT_DETAIL,
+      label: t(FORK_TO_NEW_CHAT_LABEL),
+      detail: t(reason ?? FORK_TO_NEW_CHAT_DETAIL),
       disabled: Boolean(reason),
       onSelect: () => {
         input.close();
@@ -209,19 +214,19 @@ export function memberSettingsActions(input: {
   const sessionId = input.sessionId?.trim();
   if (sessionId) {
     actions.push({
-      label: "Copy session ID",
+      label: t("Copy session ID"),
       detail: sessionId,
       onSelect: () => {
         input.close();
         void writeClipboardText(sessionId, (value) => navigator.clipboard.writeText(value)).then((result) => {
-          if (result === "failed") toast.error("Could not copy the session ID.");
+          if (result === "failed") toast.error(t("Could not copy the session ID."));
         });
       }
     });
   }
   if (input.onRemove) {
     actions.push({
-      label: input.removeDisabledReason ? `Remove from chat (${input.removeDisabledReason})` : "Remove from chat",
+      label: input.removeDisabledReason ? t("Remove from chat ({reason})", { reason: t(input.removeDisabledReason) }) : t("Remove from chat"),
       tone: "danger",
       disabled: Boolean(input.removeDisabledReason),
       onSelect: () => {

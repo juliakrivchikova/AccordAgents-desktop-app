@@ -3,6 +3,7 @@ import { DotsSixVerticalIcon, PencilSimpleIcon, PlusIcon, XIcon } from "@phospho
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import {
   TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS, TASK_CHECKLIST_MAX, checklistDropMove, checklistItemWithText, checklistOrderAfterDrop, checklistShownText, checklistText,
   checklistTextRefusal, type TaskChecklistItem
@@ -28,6 +29,7 @@ type Pending = { done?: boolean; text?: string; removed?: true };
  * goes back, the task view saying why.
  */
 export const TaskChecklist = (props: { items: readonly TaskChecklistItem[]; update: TaskUpdate }): JSX.Element => {
+  useLocale();
   const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
   const [adding, setAdding] = useState(false);
   // The order a drag has just made, until the server answers.
@@ -89,7 +91,7 @@ export const TaskChecklist = (props: { items: readonly TaskChecklistItem[]; upda
   );
   return (
     <section className="task-section" data-testid="task-checklist">
-      <TaskSectionHead title="Checklist">
+      <TaskSectionHead title={t("Checklist")}>
         {items.length > 0 && <span className="task-section-count">{items.filter((item) => item.done).length}/{items.length}</span>}
       </TaskSectionHead>
       {items.length > 0 || adding ? (
@@ -129,6 +131,7 @@ const TaskChecklistRow = (props: {
   /** Dragged now, or where the dragged item would land: above this row or below it. */
   dragState?: "dragging" | "before" | "after";
 }): JSX.Element => {
+  useLocale();
   const [editing, setEditing] = useState(false);
   const { item } = props;
   return (
@@ -138,7 +141,7 @@ const TaskChecklistRow = (props: {
       {editing ? (
         <TaskChecklistInput
           initial={item.text}
-          label="Item"
+          label={t("Item")}
           taken={(text) => Boolean(checklistItemWithText(props.items.filter((other) => other.id !== item.id), text))}
           onCommit={(text) => {
             props.onRename(text);
@@ -151,10 +154,10 @@ const TaskChecklistRow = (props: {
           {/* Written as markdown: a link [text](url) shows its text (the User, 2026-12-04). */}
           <span className="task-checklist-text"><MarkdownInline text={item.text} /></span>
           <span className="task-checklist-tools">
-            <IconButton icon={DotsSixVerticalIcon} size="xs" label="Move item" tooltip="Drag to move" aria-keyshortcuts="ArrowUp ArrowDown" className="task-checklist-handle"
+            <IconButton icon={DotsSixVerticalIcon} size="xs" label={t("Move item")} tooltip={t("Drag to move")} aria-keyshortcuts="ArrowUp ArrowDown" className="task-checklist-handle"
               data-checklist-handle={item.id} {...props.handle} />
-            <IconButton icon={PencilSimpleIcon} size="xs" label="Rename item" tooltip="Rename" onClick={() => setEditing(true)} />
-            <IconButton icon={XIcon} size="xs" label="Remove item" tooltip="Remove" onClick={props.onRemove} />
+            <IconButton icon={PencilSimpleIcon} size="xs" label={t("Rename item")} tooltip={t("Rename")} onClick={() => setEditing(true)} />
+            <IconButton icon={XIcon} size="xs" label={t("Remove item")} tooltip={t("Remove")} onClick={props.onRemove} />
           </span>
         </>
       )}
@@ -171,18 +174,19 @@ const TaskChecklistAdd = (props: {
   onAdding: (adding: boolean) => void;
   onAdd: (text: string) => Promise<string | undefined>;
 }): JSX.Element | null => {
+  useLocale();
   if (props.full) return null;
   if (!props.adding) {
     return (
       <button type="button" className="task-add task-checklist-add" onClick={() => props.onAdding(true)} data-testid="task-checklist-add">
-        <PlusIcon size={12} aria-hidden="true" />Add item
+        <PlusIcon size={12} aria-hidden="true" />{t("Add item")}
       </button>
     );
   }
   return (
     <TaskChecklistInput
       initial=""
-      label="New item"
+      label={t("New item")}
       keepOpen
       taken={(text) => Boolean(checklistItemWithText(props.items, text))}
       onCommit={props.onAdd}
@@ -205,6 +209,7 @@ const TaskChecklistInput = (props: {
   onCommit: (text: string) => Promise<string | undefined>;
   onClose: () => void;
 }): JSX.Element => {
+  useLocale();
   const [draft, setDraft] = useState(props.initial);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
@@ -226,13 +231,13 @@ const TaskChecklistInput = (props: {
     if (props.taken(text)) {
       // Left (focus gone): nothing is changed, as with Escape.
       if (andClose) close();
-      else setError("This item is on the list already.");
+      else setError(t("This item is on the list already."));
       return;
     }
     // Too long: stays open with why, left or not, so what she wrote is not lost.
     const refusal = checklistTextRefusal(text);
     if (refusal) {
-      setError(refusal);
+      setError(t(refusal));
       return;
     }
     busy.current = true;
@@ -251,12 +256,12 @@ const TaskChecklistInput = (props: {
     <div className="task-checklist-input">
       <Input
         autoFocus
-        aria-label={props.label}
+        aria-label={t(props.label)}
         className="h-6.5 px-1.5"
         value={draft}
         maxLength={TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS}
         readOnly={sending}
-        placeholder={props.keepOpen ? "What must be done" : undefined}
+        placeholder={props.keepOpen ? t("What must be done") : undefined}
         data-unsaved={(!sending && draft !== props.initial) || undefined}
         onChange={(event) => {
           setDraft(event.target.value);
@@ -274,7 +279,7 @@ const TaskChecklistInput = (props: {
           }
         }}
       />
-      {error && <p className="task-error" role="alert">{error}</p>}
+      {error && <p className="task-error" role="alert">{t(error)}</p>}
     </div>
   );
 };

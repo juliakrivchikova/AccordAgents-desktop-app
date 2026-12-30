@@ -1,6 +1,7 @@
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
 import { normalizeHexColor } from "../../../shared/appearance";
+import { t } from "../../../shared/i18n";
 import type { InspectLocalFileRequest, OpenLocalFileRequest, OpenLocalFolderRequest } from "../../../shared/types";
 import { assertAppPage, openExternalUrl, openTerminal } from "../windows";
 import { windowCrashWatch } from "../../services/windowCrashWatch";
@@ -46,7 +47,7 @@ export function registerAppIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("dialog:select-repo", async () => {
     const defaultPath = lastRepoParent ?? await lastRepositoryParent(desktopApp);
     const options: Electron.OpenDialogOptions = {
-      title: "Select repository",
+      title: t("Select repository"),
       properties: ["openDirectory"],
       ...(defaultPath ? { defaultPath } : {})
     };

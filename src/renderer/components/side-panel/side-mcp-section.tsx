@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { PlugsConnectedIcon, PuzzlePieceIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { formatChatTime } from "../chat/chat-format";
@@ -37,11 +38,11 @@ const MCP_KINDS: ReadonlyArray<{ kind: SidePanelMcpKind; title: string; category
 
 /** A working server needs no word: its row says what it gives. */
 function rowNote(server: SidePanelMcpServerRow): string {
-  if (server.status !== "connected") return server.statusLabel;
+  if (server.status !== "connected") return t(server.statusLabel);
   const counts = server.members.flatMap((member) => member.toolCount ?? []);
-  if (counts.length === 0) return server.statusLabel;
+  if (counts.length === 0) return t(server.statusLabel);
   const most = Math.max(...counts);
-  return `${most} ${most === 1 ? "tool" : "tools"}`;
+  return t(most === 1 ? "{count} tool" : "{count} tools", { count: most });
 }
 
 interface McpServerRowProps {
@@ -52,6 +53,7 @@ interface McpServerRowProps {
 }
 
 const McpServerRow = ({ server, category, showProviders }: McpServerRowProps): JSX.Element => {
+  useLocale();
   const tone = MCP_TONE[server.status];
   const kinds = [...new Set(server.members.map((member) => member.kind))];
   return (
@@ -59,13 +61,13 @@ const McpServerRow = ({ server, category, showProviders }: McpServerRowProps): J
       <SidePanelHoverCard
         testId="chat-side-mcp-card"
         icon={PlugsConnectedIcon}
-        category={category}
-        status={{ label: server.statusLabel, tone }}
+        category={t(category)}
+        status={{ label: t(server.statusLabel), tone }}
         title={server.name}
         comparison={
           <table className="chat-side-mcp-members">
             <thead>
-              <tr><th>Member</th><th>Status</th><th>Tools</th><th>Updated</th></tr>
+              <tr><th>{t("Member")}</th><th>{t("Status")}</th><th>{t("Tools")}</th><th>{t("Updated")}</th></tr>
             </thead>
             <tbody>
               {server.members.map((member) => (
@@ -76,8 +78,8 @@ const McpServerRow = ({ server, category, showProviders }: McpServerRowProps): J
                       <span>{member.label}</span>
                     </span>
                   </th>
-                  <td className={`chat-side-status is-${MCP_TONE[member.normalizedStatus]}`}>{member.statusLabel}</td>
-                  <td>{member.toolCount ?? "N/A"}</td>
+                  <td className={`chat-side-status is-${MCP_TONE[member.normalizedStatus]}`}>{t(member.statusLabel)}</td>
+                  <td>{member.toolCount ?? t("N/A")}</td>
                   <td>{member.updatedAt && formatChatTime(member.updatedAt)}</td>
                 </tr>
               ))}
@@ -112,6 +114,7 @@ interface McpGroupProps {
 /** One kind of server: what needs attention is always in view, the rest up
  *  to the panel's preview until it is unfolded. */
 const McpGroup = ({ title, category, servers, showProviders }: McpGroupProps): JSX.Element | null => {
+  useLocale();
   const [expanded, setExpanded] = useState(false);
   if (servers.length === 0) return null;
   const attention = servers.filter((server) => server.status === "failed" || server.status === "needs-auth" || server.status === "mixed").length;
@@ -119,7 +122,7 @@ const McpGroup = ({ title, category, servers, showProviders }: McpGroupProps): J
   return (
     <div className="chat-side-mcp-group" data-testid="chat-side-mcp-group">
       <div className="chat-side-mcp-group-title">
-        <span>{title}</span>
+        <span>{t(title)}</span>
         <span className="chat-side-fold-count">{servers.length}</span>
       </div>
       <ul className="chat-side-list">
@@ -140,6 +143,7 @@ export const SideMcpSection = ({
   memberTitle,
   fold
 }: SideMcpSectionProps): JSX.Element | null => {
+  useLocale();
   const actions = useSubagentProvidersActions();
   const summary = useMemo(
     () => buildSidePanelMcpSummary(conversation, participants, memberTitle),
@@ -152,15 +156,15 @@ export const SideMcpSection = ({
 
   const headerStatus = summary.failedCount > 0 ? (
     <span className="chat-side-status is-danger" data-testid="chat-side-mcp-status">
-      {summary.failedCount} failed
+      {t("{count} failed", { count: summary.failedCount })}
     </span>
   ) : summary.needsAuthCount > 0 ? (
     <span className="chat-side-status is-warning" data-testid="chat-side-mcp-status">
-      {summary.needsAuthCount} needs auth
+      {t("{count} needs auth", { count: summary.needsAuthCount })}
     </span>
   ) : !fold.open && summary.connectedCount > 0 ? (
     <span className="chat-side-status is-success" data-testid="chat-side-mcp-status">
-      {summary.connectedCount} connected
+      {t("{count} connected", { count: summary.connectedCount })}
     </span>
   ) : undefined;
 
@@ -171,7 +175,7 @@ export const SideMcpSection = ({
 
   return (
     <SidePanelSection
-      title="MCP and connectors"
+      title={t("MCP and connectors")}
       fold={fold}
       status={headerStatus}
       testId="chat-side-mcp"
@@ -180,8 +184,8 @@ export const SideMcpSection = ({
         <IconButton
           size="xs"
           icon={PuzzlePieceIcon}
-          label="Plugins & Skills"
-          tooltip="Plugins & Skills"
+          label={t("Plugins & Skills")}
+          tooltip={t("Plugins & Skills")}
           data-testid="chat-side-mcp-plugins"
           onClick={actions.openPlugins}
         />
@@ -198,20 +202,20 @@ export const SideMcpSection = ({
           />
         ))
       ) : summary.hasAnyReport ? (
-        <p className="chat-side-empty" data-testid="chat-side-mcp-empty">No MCP servers reported</p>
+        <p className="chat-side-empty" data-testid="chat-side-mcp-empty">{t("No MCP servers reported")}</p>
       ) : !uninstrumentedLabel ? (
-        <p className="chat-side-empty" data-testid="chat-side-mcp-empty">No report yet</p>
+        <p className="chat-side-empty" data-testid="chat-side-mcp-empty">{t("No report yet")}</p>
       ) : null}
       {uninstrumentedLabel && (
         <div className="chat-side-mcp-note" data-testid="chat-side-mcp-uninstrumented">
           <span>{uninstrumentedLabel}</span>
-          <span>Not reported by CLI</span>
+          <span>{t("Not reported by CLI")}</span>
         </div>
       )}
       {(summary.latestUpdatedAt || summary.omittedServers > 0) && (
         <div className="chat-side-mcp-note" data-testid="chat-side-mcp-meta">
-          <span>{summary.latestUpdatedAt ? `Last report ${formatChatTime(summary.latestUpdatedAt)}` : ""}</span>
-          {summary.omittedServers > 0 && <span>+{summary.omittedServers} more</span>}
+          <span>{summary.latestUpdatedAt ? t("Last report {time}", { time: formatChatTime(summary.latestUpdatedAt) }) : ""}</span>
+          {summary.omittedServers > 0 && <span>{t("+{count} more", { count: summary.omittedServers })}</span>}
         </div>
       )}
     </SidePanelSection>

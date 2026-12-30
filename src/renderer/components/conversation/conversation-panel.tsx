@@ -5,6 +5,7 @@ import type { MainSessionActions } from "../chat/chat-view-switch";
 import { EmptyState } from "../primitives";
 import { ArchivedConversationView } from "./archived-conversation-view";
 import { LoadingBar } from "@/components/ui/loading-bar";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { CancelReviewOptions } from "../../../shared/types";
 import type { AppState } from "../../app/app-state";
 import type { ConversationActions } from "../../app/use-conversation-actions";
@@ -58,6 +59,7 @@ export function ConversationPanel({
   artifacts,
   messageFork
 }: ConversationPanelProps): JSX.Element | null {
+  useLocale();
   const jumpToParticipantLastMessageRef = useRef(conversationActions.jumpToParticipantLastMessage);
   jumpToParticipantLastMessageRef.current = conversationActions.jumpToParticipantLastMessage;
   const stableJumpToParticipantLastMessage = useCallback(
@@ -76,7 +78,7 @@ export function ConversationPanel({
     <section className={`conversation-panel ${view.conversationKind === "chat" ? "chat-conversation-panel" : ""}`}
       {...(leaving ? INERT : {})}>
       {view.isOpeningConversation && (
-        <LoadingBar label="Loading chat" className={leaving ? "top-[calc(var(--app-header-height)_-_1px)]" : undefined} delayMs={leaving ? undefined : 0} />
+        <LoadingBar label={t("Loading chat")} className={leaving ? "top-[calc(var(--app-header-height)_-_1px)]" : undefined} delayMs={leaving ? undefined : 0} />
       )}
       {view.isOpeningConversation && !state.conversation ? null : view.conversationKind === "chat" && state.conversation ? (
         <ChatMessageForkContext.Provider value={messageFork}>
@@ -142,7 +144,7 @@ export function ConversationPanel({
         />
       ) : (
         <EmptyState>
-          <EmptyState.Title>No conversation selected</EmptyState.Title>
+          <EmptyState.Title>{t("No conversation selected")}</EmptyState.Title>
         </EmptyState>
       )}
     </section>

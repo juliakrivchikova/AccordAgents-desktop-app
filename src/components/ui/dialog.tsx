@@ -6,6 +6,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "@/renderer/components/primitives/icon-button"
+import { t, useLocale } from "@/renderer/lib/i18n"
 import { XIcon } from "@phosphor-icons/react";
 
 function Dialog({
@@ -56,6 +57,7 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  useLocale()
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -70,7 +72,7 @@ function DialogContent({
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <IconButton className="absolute top-2 right-2" size="md" label="Close" icon={XIcon} />
+            <IconButton className="absolute top-2 right-2" size="md" label={t("Close")} icon={XIcon} />
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>
@@ -115,6 +117,7 @@ function DialogFooter({
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean
 }) {
+  useLocale()
   return (
     <div
       data-slot="dialog-footer"
@@ -127,7 +130,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
+          <Button variant="outline">{t("Close")}</Button>
         </DialogPrimitive.Close>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ChangeEvent, type CSSProperties, type KeyboardEvent } from "react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { optionGroups } from "./machine-page-input";
 import type { ShownPicker } from "./use-machine-page";
 
@@ -14,6 +15,7 @@ interface PagePickerFieldProps {
  *  unseen field over the page's, already open. Not the app's Select: it is the
  *  page's control, and opens as on any page. */
 export const PagePickerField = ({ picker, onPick, onClose }: PagePickerFieldProps): JSX.Element => {
+  useLocale();
   const fieldRef = useRef<HTMLSelectElement & HTMLInputElement>(null);
   useEffect(() => {
     const field = fieldRef.current!;
@@ -35,7 +37,7 @@ export const PagePickerField = ({ picker, onPick, onClose }: PagePickerFieldProp
     ref: fieldRef,
     className: "pointer-events-none absolute opacity-0",
     style,
-    "aria-label": "The page’s list",
+    "aria-label": t("The page’s list"),
     onChange: (event: ChangeEvent<HTMLSelectElement & HTMLInputElement>): void => {
       onPick(event.target.value);
       // A time and a color are chosen in several steps.

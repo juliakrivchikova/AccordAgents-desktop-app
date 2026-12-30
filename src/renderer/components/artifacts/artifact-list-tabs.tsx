@@ -1,4 +1,5 @@
 import { useTabSlide } from "@/components/ui/use-tab-slide";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 export type ArtifactListStatus = "active" | "archived";
 
@@ -8,9 +9,10 @@ export function ArtifactListTabs(props: {
   archivedCount: number;
   onChange: (status: ArtifactListStatus) => void;
 }): JSX.Element {
+  useLocale();
   const track = useTabSlide<HTMLDivElement>(props.status);
   return (
-    <div ref={track} className="artifact-list-tabs" role="tablist" aria-label="Artifact status">
+    <div ref={track} className="artifact-list-tabs" role="tablist" aria-label={t("Artifact status")}>
       <button
         type="button"
         className={`artifact-list-tab${props.status === "active" ? " is-active" : ""}`}
@@ -18,7 +20,7 @@ export function ArtifactListTabs(props: {
         aria-selected={props.status === "active"}
         onClick={() => props.onChange("active")}
       >
-        Active <span>{props.activeCount}</span>
+        {t("Active")} <span>{props.activeCount}</span>
       </button>
       <button
         type="button"
@@ -27,7 +29,7 @@ export function ArtifactListTabs(props: {
         aria-selected={props.status === "archived"}
         onClick={() => props.onChange("archived")}
       >
-        Archived <span>{props.archivedCount}</span>
+        {t("Archived")} <span>{props.archivedCount}</span>
       </button>
     </div>
   );

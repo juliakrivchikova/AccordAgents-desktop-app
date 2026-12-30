@@ -1,3 +1,4 @@
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ArtifactError, ArtifactVersionContent } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 
@@ -6,10 +7,11 @@ export function ArtifactErrorBanner(props: {
   staleCurrent: ArtifactVersionContent | undefined;
   onRedo: (staleCurrent: ArtifactVersionContent) => void;
 }): JSX.Element {
+  useLocale();
   const { error, staleCurrent } = props;
   return (
     <div className="artifact-error" role="alert">
-      <strong>{errorTitle(error)}:</strong> {error.message}
+      <strong>{t(errorTitle(error))}:</strong> {t(error.message)}
       {error.code === "stale_version" && staleCurrent && (
         <div className="artifact-stale-actions">
           <button
@@ -17,10 +19,10 @@ export function ArtifactErrorBanner(props: {
             className="artifact-secondary-action"
             onClick={() => props.onRedo(staleCurrent)}
           >
-            Redo on top of v{staleCurrent.version}
+            {t("Redo on top of v{version}", { version: staleCurrent.version })}
           </button>
           <details>
-            <summary>Show current v{staleCurrent.version}</summary>
+            <summary>{t("Show current v{version}", { version: staleCurrent.version })}</summary>
             <div className="artifact-content-markdown">
               <MarkdownText content={staleCurrent.content} />
             </div>

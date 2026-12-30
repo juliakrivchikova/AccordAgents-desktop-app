@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef } from "react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type {
   ChatSearchHighlightRange,
   ChatSearchMessageMatch,
@@ -41,6 +42,7 @@ export function ChatSearchResults({
   onOpenMessage: (match: ChatSearchMessageMatch) => void;
   onLoadMore: () => void;
 }): JSX.Element {
+  useLocale();
   const bodyRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLSpanElement>(null);
   const groups = useMemo(() => groupSearchMatches(response), [response]);
@@ -71,25 +73,29 @@ export function ChatSearchResults({
       aria-busy={loading ? "true" : undefined}
     >
       {!query.trim() || (loading && response === undefined) ? (
-        <SearchEmpty title="Search across every chat" body="Results group by chat, newest first." />
+        <SearchEmpty title={t("Search across every chat")} body={t("Results group by chat, newest first.")} />
       ) : response?.status === "unavailable" ? (
-        <SearchEmpty title="Search unavailable" body={unavailableCause(response)} testId="chat-search-unavailable" />
+        <SearchEmpty title={t("Search unavailable")} body={t(unavailableCause(response))} testId="chat-search-unavailable" />
       ) : response?.status === "ok" && groups.length === 0 ? (
         <SearchEmpty
-          title="Nothing matched"
-          body={`No message or chat title contains “${query.trim()}”.`}
+          title={t("Nothing matched")}
+          body={t("No message or chat title contains “{query}”.", { query: query.trim() })}
           testId="chat-search-empty"
         />
       ) : response?.status === "ok" ? (
         <>
           <div className="aa-sr-summary">
             <span>
-              {response.messageMatchCount} {response.messageMatchCount === 1 ? "result" : "results"} in{" "}
-              {response.matchedChatCount} {response.matchedChatCount === 1 ? "chat" : "chats"}
+              {t(
+                response.messageMatchCount === 1
+                  ? (response.matchedChatCount === 1 ? "{messages} result in {chats} chat" : "{messages} result in {chats} chats")
+                  : (response.matchedChatCount === 1 ? "{messages} results in {chats} chat" : "{messages} results in {chats} chats"),
+                { messages: response.messageMatchCount, chats: response.matchedChatCount }
+              )}
             </span>
             <span className="aa-sr-keys">↑↓ ↵</span>
           </div>
-          <div role="listbox" aria-label="Saved chat search results">
+          <div role="listbox" aria-label={t("Saved chat search results")}>
             {groups.map((group) => {
               const headerIndex = actions.findIndex((action) =>
                 action.kind === "conversation" && action.group.conversationId === group.conversationId
@@ -109,7 +115,7 @@ export function ChatSearchResults({
                   >
                     <span className="aa-sr-chat">{group.conversationTitle}</span>
                     {group.repoPath && <span className="aa-sr-proj">{projectLabel(group.repoPath)}</span>}
-                    {group.titleMatch && <span className="aa-sr-chip">title</span>}
+                    {group.titleMatch && <span className="aa-sr-chip">{t("title")}</span>}
                     {group.messages.length > 0 && <span className="aa-sr-count">{group.messages.length}</span>}
                   </button>
                   {group.messages.map((match) => {
@@ -117,6 +123,7 @@ export function ChatSearchResults({
                       action.kind === "message" && action.match.messageId === match.messageId &&
                       action.match.conversationId === match.conversationId
                     );
+                    const author = shortAuthor(match.authorLabel);
                     return (
                       <button
                         key={match.messageId}
@@ -133,7 +140,7 @@ export function ChatSearchResults({
                       >
                         <span className="aa-sr-snip">
                           {/* The sessions view names no member: a member's words alone. */}
-                          {!(match.sessionsView && match.role === "participant") && <span className="aa-sr-author">{shortAuthor(match.authorLabel)}: </span>}
+                          {!(match.sessionsView && match.role === "participant") && <span className="aa-sr-author">{author === "You" ? t("You") : author}: </span>}
                           <HighlightedText
                             text={match.snippetText}
                             ranges={match.highlightRanges}
@@ -257,7 +264,7 @@ function shortAuthor(author: string): string {
 function formatSearchTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return "Unknown time";
+    return t("Unknown time");
   }
   const today = new Date();
   return new Intl.DateTimeFormat(undefined, date.toDateString() === today.toDateString()

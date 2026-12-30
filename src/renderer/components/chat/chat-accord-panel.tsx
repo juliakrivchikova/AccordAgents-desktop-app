@@ -3,6 +3,7 @@ import { XIcon } from "@phosphor-icons/react";
 import type { DockedAccord } from "../../../shared/accordProgress";
 import type { ChatParticipant } from "../../../shared/types";
 import { IconButton, PanelBackButton } from "../primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ChatAccordCard } from "./chat-accord-dock";
 
 /**
@@ -19,21 +20,22 @@ export function ChatAccordPanel(props: {
   onBack?: () => void;
   onClose: () => void;
 }): JSX.Element {
+  useLocale();
   return (
-    <section className="chat-thread-panel chat-accord-panel" aria-label="Accord" data-testid="chat-accord-panel" data-launch-id={props.launchId}>
+    <section className="chat-thread-panel chat-accord-panel" aria-label={t("Accord")} data-testid="chat-accord-panel" data-launch-id={props.launchId}>
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
         <div>
           <PanelBackButton onBack={props.onBack} />
-          <h2>Accord</h2>
+          <h2>{t("Accord")}</h2>
         </div>
         <div className="thread-panel-actions">
-          <IconButton icon={XIcon} label="Close Accord" tooltip="Close" onClick={props.onClose} />
+          <IconButton icon={XIcon} label={t("Close Accord")} tooltip={t("Close")} onClick={props.onClose} />
         </div>
       </header>
       <div className="chat-thread-body chat-accord-panel-body">
         {props.accord
           ? <ChatAccordCard launch={props.accord} participants={props.participants} folded={false} />
-          : <p className="chat-members-empty">This Accord's notes are not loaded yet. Scroll up in the chat to load older messages.</p>}
+          : <p className="chat-members-empty">{t("This Accord's notes are not loaded yet. Scroll up in the chat to load older messages.")}</p>}
       </div>
     </section>
   );

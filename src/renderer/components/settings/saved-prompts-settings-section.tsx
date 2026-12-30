@@ -4,6 +4,7 @@ import { FileTextIcon, PlusIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-ic
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import {
   CHAT_SAVED_PROMPT_BODY_MAX_CHARS,
   CHAT_SAVED_PROMPT_LABEL_MAX_CHARS,
@@ -21,6 +22,7 @@ export function SavedPromptsSettingsSection(props: {
   onSave: (update: ChatSavedPromptConfigUpdate) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }): JSX.Element {
+  useLocale();
   const [search, setSearch] = useState("");
   const [editor, setEditor] = useState<SavedPromptEditorState | undefined>();
   const normalizedSearch = search.trim().toLowerCase();
@@ -35,16 +37,16 @@ export function SavedPromptsSettingsSection(props: {
       .sort((left, right) => left.label.localeCompare(right.label));
   }, [normalizedSearch, props.settings.chatSavedPrompts]);
   const promptCount = props.settings.chatSavedPrompts.length;
-  const countLabel = `${promptCount} prompt${promptCount === 1 ? "" : "s"}`;
+  const countLabel = promptCount === 1 ? t("1 prompt") : t("{count} prompts", { count: promptCount });
   return (
     <section className="rules-settings-screen prompts-settings-screen">
       <div className="rules-settings-toolbar">
-        <label className="rules-search" aria-label="Search prompts">
+        <label className="rules-search" aria-label={t("Search prompts")}>
           <MagnifyingGlassIcon size={16} aria-hidden />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search prompts"
+            placeholder={t("Search prompts")}
             data-testid="saved-prompts-search"
           />
         </label>
@@ -52,13 +54,13 @@ export function SavedPromptsSettingsSection(props: {
         <span className="rules-toolbar-spacer" />
         <Button className="rules-new-button" data-testid="saved-prompts-new" onClick={() => setEditor({ type: "new" })}>
           <PlusIcon size={16} aria-hidden />
-          New prompt
+          {t("New prompt")}
         </Button>
       </div>
 
       {visiblePrompts.length === 0 ? (
         <div className="rules-empty-state">
-          {promptCount === 0 ? "No saved prompts yet." : "No prompts match your search."}
+          {t(promptCount === 0 ? "No saved prompts yet." : "No prompts match your search.")}
         </div>
       ) : (
         <div className="rules-card-grid">
@@ -91,6 +93,7 @@ function SavedPromptCard(props: {
   prompt: ChatSavedPromptConfig;
   onOpen: () => void;
 }): JSX.Element {
+  useLocale();
   return (
     <button
       type="button"
@@ -106,7 +109,7 @@ function SavedPromptCard(props: {
       <span className="behavior-rule-card-desc">{promptCardDescription(props.prompt)}</span>
       <span className="behavior-rule-no-participants">
         <FileTextIcon size={15} aria-hidden />
-        Inserts editable text
+        {t("Inserts editable text")}
       </span>
     </button>
   );
@@ -119,6 +122,7 @@ function SavedPromptEditorDialog(props: {
   onDelete: (id: string) => Promise<void>;
   onClose: () => void;
 }): JSX.Element {
+  useLocale();
   const prompt = props.editor?.type === "edit" ? props.editor.prompt : undefined;
   const open = Boolean(props.editor);
   const [label, setLabel] = useState(prompt?.label ?? "");
@@ -146,22 +150,22 @@ function SavedPromptEditorDialog(props: {
     item.id !== prompt?.id && item.trigger.toLowerCase() === trimmedTrigger.toLowerCase()
   );
   const validation = trimmedLabel.length > CHAT_SAVED_PROMPT_LABEL_MAX_CHARS
-    ? `Prompt name must be ${CHAT_SAVED_PROMPT_LABEL_MAX_CHARS} characters or less.`
+    ? t("Prompt name must be {max} characters or less.", { max: CHAT_SAVED_PROMPT_LABEL_MAX_CHARS })
     : trimmedTrigger.length > CHAT_SAVED_PROMPT_TRIGGER_MAX_CHARS
-      ? `Slash trigger must be ${CHAT_SAVED_PROMPT_TRIGGER_MAX_CHARS} characters or less.`
+      ? t("Slash trigger must be {max} characters or less.", { max: CHAT_SAVED_PROMPT_TRIGGER_MAX_CHARS })
       : trimmedTrigger && !isValidChatSavedPromptTrigger(trimmedTrigger)
-        ? "Slash trigger may use letters, numbers, underscores, and hyphens only."
+        ? t("Slash trigger may use letters, numbers, underscores, and hyphens only.")
         : duplicateTrigger
-          ? `/${trimmedTrigger} already exists.`
+          ? t("/{trigger} already exists.", { trigger: trimmedTrigger })
           : trimmedBody.length > CHAT_SAVED_PROMPT_BODY_MAX_CHARS
-            ? `Prompt body must be ${CHAT_SAVED_PROMPT_BODY_MAX_CHARS} characters or less.`
+            ? t("Prompt body must be {max} characters or less.", { max: CHAT_SAVED_PROMPT_BODY_MAX_CHARS })
             : undefined;
   const changed =
     trimmedLabel !== (prompt?.label ?? "") ||
     trimmedTrigger !== (prompt?.trigger ?? "") ||
     trimmedBody !== (prompt?.body ?? "");
   const canSave = Boolean(trimmedLabel && trimmedTrigger && trimmedBody) && !validation && (!prompt || changed) && !saving;
-  const title = prompt ? label.trim() || prompt.label : trimmedLabel || "New prompt";
+  const title = prompt ? label.trim() || prompt.label : trimmedLabel || t("New prompt");
 
   async function save(): Promise<void> {
     if (!canSave) {
@@ -201,7 +205,7 @@ function SavedPromptEditorDialog(props: {
             <div className="rules-editor-title-row">
               <span className="rules-editor-title-block">
                 <DialogTitle>{title}</DialogTitle>
-                <DialogDescription>{prompt ? `v${prompt.version} saved prompt` : "Reusable composer prompt"}</DialogDescription>
+                <DialogDescription>{prompt ? t("v{version} saved prompt", { version: prompt.version }) : t("Reusable composer prompt")}</DialogDescription>
               </span>
               <DialogClose asChild>
                 <IconButton label="Close prompt editor" icon={XIcon} />
@@ -209,29 +213,29 @@ function SavedPromptEditorDialog(props: {
             </div>
           </DialogHeader>
           <div className="rules-editor-body">
-            <label className="rules-editor-label" htmlFor="saved-prompt-name">Name</label>
+            <label className="rules-editor-label" htmlFor="saved-prompt-name">{t("Name")}</label>
             <Input
               id="saved-prompt-name"
               className="rules-editor-input"
               value={label}
               onChange={(event) => setLabel(event.target.value)}
               maxLength={CHAT_SAVED_PROMPT_LABEL_MAX_CHARS}
-              placeholder="e.g. Bug repro"
+              placeholder={t("e.g. Bug repro")}
               data-testid="saved-prompt-name"
             />
 
-            <label className="rules-editor-label rules-editor-label-spaced" htmlFor="saved-prompt-trigger">Slash trigger</label>
+            <label className="rules-editor-label rules-editor-label-spaced" htmlFor="saved-prompt-trigger">{t("Slash trigger")}</label>
             <Input
               id="saved-prompt-trigger"
               className="rules-editor-input"
               value={trigger}
               onChange={(event) => setTrigger(event.target.value)}
               maxLength={CHAT_SAVED_PROMPT_TRIGGER_MAX_CHARS + 1}
-              placeholder="e.g. bug-repro"
+              placeholder={t("e.g. bug-repro")}
               data-testid="saved-prompt-trigger"
             />
 
-            <label className="rules-editor-label rules-editor-label-spaced" htmlFor="saved-prompt-body">Prompt body</label>
+            <label className="rules-editor-label rules-editor-label-spaced" htmlFor="saved-prompt-body">{t("Prompt body")}</label>
             <ResizableTextarea
               id="saved-prompt-body"
               className="rules-editor-textarea"
@@ -240,11 +244,11 @@ function SavedPromptEditorDialog(props: {
               maxLength={CHAT_SAVED_PROMPT_BODY_MAX_CHARS}
               rows={11}
               maxHeight={420}
-              placeholder="Write the text that should be inserted into the composer..."
+              placeholder={t("Write the text that should be inserted into the composer...")}
               data-testid="saved-prompt-body"
             />
             <div className="rules-editor-meta">
-              {trimmedBody.length}/{CHAT_SAVED_PROMPT_BODY_MAX_CHARS} characters
+              {t("{count}/{max} characters", { count: trimmedBody.length, max: CHAT_SAVED_PROMPT_BODY_MAX_CHARS })}
             </div>
             {validation && <div className="inline-error rules-editor-error">{validation}</div>}
           </div>
@@ -259,16 +263,16 @@ function SavedPromptEditorDialog(props: {
                 onClick={() => setDeleteOpen(true)}
               >
                 <XIcon size={16} />
-                Delete
+                {t("Delete")}
               </Button>
             )}
             <DialogClose asChild>
               <Button type="button" variant="outline" size="sm" disabled={saving || deleting}>
-                Cancel
+                {t("Cancel")}
               </Button>
             </DialogClose>
             <Button type="button" size="sm" disabled={!canSave || deleting} data-testid="saved-prompt-save" onClick={() => void save()}>
-              {saving ? "Saving..." : prompt ? "Save" : "Create prompt"}
+              {t(saving ? "Saving..." : prompt ? "Save" : "Create prompt")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -276,7 +280,7 @@ function SavedPromptEditorDialog(props: {
       {prompt && (
         <DeleteConfirmationDialog
           open={deleteOpen}
-          title={`Delete ${prompt.label}?`}
+          title={t("Delete {name}?", { name: prompt.label })}
           description="This saved prompt will be removed from the slash picker."
           confirmLabel="Delete prompt"
           pending={deleting}
@@ -296,6 +300,6 @@ function promptCardDescription(prompt: ChatSavedPromptConfig): string {
         .map((line) => line.trim())
         .find((line) => line && !line.startsWith("#") && !line.startsWith(">") && !line.startsWith("-")) || prompt.body,
       180
-    ).replace(/\*\*|`/g, "") || "Reusable composer prompt."
+    ).replace(/\*\*|`/g, "") || t("Reusable composer prompt.")
   );
 }

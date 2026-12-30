@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowUpRightIcon, CaretRightIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { taskMemberStatus } from "../../../shared/taskView";
 import type { TaskLive, TaskMember, TaskSummary } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
@@ -28,12 +29,13 @@ export interface TaskMembersProps {
  *  plan open. Its session opens from the handle or the grey arrow at the
  *  row's end (no repeated "Open session" text). */
 export const TaskMembers = (props: TaskMembersProps): JSX.Element => {
+  useLocale();
   // Rows the User opened or closed; the others follow whether they run.
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   const now = Date.now();
   return (
     <section className="task-section" data-testid="task-members">
-      <TaskSectionHead title="Members"><span className="task-section-count">{props.members.length}</span></TaskSectionHead>
+      <TaskSectionHead title={t("Members")}><span className="task-section-count">{props.members.length}</span></TaskSectionHead>
       <ul className="task-members">
         {props.members.map((member) => {
           const live = props.liveOf(member.participantId);
@@ -48,7 +50,7 @@ export const TaskMembers = (props: TaskMembersProps): JSX.Element => {
               <div className="task-member-row">
                 {plan.length > 0
                   ? (
-                    <button type="button" className="task-member-caret" aria-expanded={open} aria-label={open ? "Hide plan" : "Show plan"}
+                    <button type="button" className="task-member-caret" aria-expanded={open} aria-label={t(open ? "Hide plan" : "Show plan")}
                       onClick={() => setToggled((current) => new Map(current).set(member.participantId, !open))}>
                       <CaretRightIcon size={11} aria-hidden="true" />
                     </button>
@@ -63,11 +65,11 @@ export const TaskMembers = (props: TaskMembersProps): JSX.Element => {
                   : <span className="task-member-handle">{member.handle}</span>}
                 <span className="chat-task-meta">{taskStatusParts(status)}</span>
                 {/* Its step shows once, in its plan (mockup v7, 13). */}
-                {status.detail && (status.tone !== "run" || !open) && <span className="chat-task-detail">{status.detail}</span>}
+                {status.detail && (status.tone !== "run" || !open) && <span className="chat-task-detail">{t(status.detail)}</span>}
                 <span className="grow" />
                 {progress && <span className="task-member-progress tabular-nums">{progress.done}/{progress.total}</span>}
                 {openSession && (
-                  <IconButton icon={ArrowUpRightIcon} size="xs" label={`Open @${member.handle}'s session`} tooltip={`Open @${member.handle}'s session`}
+                  <IconButton icon={ArrowUpRightIcon} size="xs" label={t("Open @{handle}'s session", { handle: member.handle })} tooltip={t("Open @{handle}'s session", { handle: member.handle })}
                     className="task-member-open" onClick={openSession} data-testid="task-member-open" />
                 )}
               </div>

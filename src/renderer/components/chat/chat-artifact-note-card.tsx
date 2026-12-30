@@ -11,6 +11,7 @@ import { formatChatTime } from "./chat-format";
 import { ChatFullMoment } from "./chat-time";
 import { useSessionsViewLabel } from "./chat-sessions-links";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 /** The card for a message that is an artifact note; anything else keeps the message row. */
 export function artifactNoteCardForMessage(message: Pick<ChatMessage, "role" | "content" | "metadata">): ArtifactNoteCard | undefined {
@@ -32,22 +33,30 @@ function versionTagOf(card: ArtifactNoteCard): string | undefined {
  *  has given a draft or a signature so far. */
 function artifactNoteHint(name: string, status: string | undefined, progress: ArtifactNoteProgress | undefined,
   nameOf: (label: string) => string): string[] {
-  const lines = [status ? `Open “${name}”: ${status}` : `Open “${name}”`];
+  const statusText = status ? t(status) : undefined;
+  const lines = [statusText ? t("Open “{name}”: {status}", { name, status: statusText }) : t("Open “{name}”", { name })];
   if (progress) {
-    const given = progress.done.map((actor) => nameOf(artifactNoteActorLabel(actor))).filter(Boolean);
-    const noun = progress.kind === "drafts" ? "Drafts" : "Signed";
-    lines.push(`${noun} ${progress.done.length} of ${progress.total}${given.length ? `: ${given.join(", ")}` : ""}`);
+    const given = progress.done.map((actor) => {
+      const label = nameOf(artifactNoteActorLabel(actor));
+      return label === "You" || label === "Chat Assistant" ? t(label) : label;
+    }).filter(Boolean).join(", ");
+    const done = progress.done.length;
+    const total = progress.total;
+    lines.push(progress.kind === "drafts"
+      ? given ? t("Drafts {done} of {total}: {given}", { done, total, given }) : t("Drafts {done} of {total}", { done, total })
+      : given ? t("Signed {done} of {total}: {given}", { done, total, given }) : t("Signed {done} of {total}", { done, total }));
   }
   return lines;
 }
 
 function ArtifactNoteMarks(props: { progress: ArtifactNoteProgress }): JSX.Element {
+  useLocale();
   const { progress } = props;
   const Icon = progress.kind === "drafts" ? FileTextIcon : SealCheckIcon;
   const slots = Array.from({ length: progress.total }, (_, index) => progress.done[index]);
   const summary = progress.kind === "drafts"
-    ? `Drafts ${progress.done.length} of ${progress.total}`
-    : `Signed ${progress.done.length} of ${progress.total}`;
+    ? t("Drafts {done} of {total}", { done: progress.done.length, total: progress.total })
+    : t("Signed {done} of {total}", { done: progress.done.length, total: progress.total });
   return (
     <span className={`chat-artifact-note-marks${progress.total > 4 ? " is-many" : ""}`} role="img" aria-label={summary}>
       {slots.map((actor, index) => {
@@ -73,6 +82,7 @@ export function ChatArtifactNoteCard(props: {
   card: ArtifactNoteCard;
   onToggleReaction: (messageId: string, emoji: string) => void;
 }): JSX.Element {
+  useLocale();
   const { card, message } = props;
   const artifacts = useContext(ArtifactsContext);
   const progress = useContext(ArtifactNoteProgressContext)?.get(message.id);
@@ -83,7 +93,8 @@ export function ChatArtifactNoteCard(props: {
   // The sessions view names a member by its task and the main session by
   // nothing: "Revised v3" then.
   const nameOf = useSessionsViewLabel();
-  const actorName = nameOf(artifactNoteActorLabel(card.actor));
+  const rawActorName = nameOf(artifactNoteActorLabel(card.actor));
+  const actorName = rawActorName === "You" || rawActorName === "Chat Assistant" ? t(rawActorName) : rawActorName;
   const hint = artifactNoteHint(name, summary ? artifactSummaryStatusLabel(summary) : undefined, progress, nameOf);
   const verb = artifactNoteVerb(card.action);
   const details = versionTag ? card.details.filter((detail) => detail !== versionTag) : card.details;
@@ -104,9 +115,9 @@ export function ChatArtifactNoteCard(props: {
             </span>
             <span className="chat-artifact-note-text">
               <span className="chat-artifact-note-title">
-                {actorName ? <><span className={actorClass}>{actorName}</span> {verb}</> : `${verb.charAt(0).toUpperCase()}${verb.slice(1)}`}
+                {actorName ? <><span className={actorClass}>{actorName}</span> {t(verb)}</> : t(`${verb.charAt(0).toUpperCase()}${verb.slice(1)}`)}
                 {versionTag && <span className="chat-artifact-note-version">{versionTag}</span>}
-                {details.map((detail) => <span key={detail}>{` · ${detail}`}</span>)}
+                {details.map((detail) => <span key={detail}>{` · ${t(detail)}`}</span>)}
               </span>
               <span className="chat-artifact-note-meta">
                 {name}

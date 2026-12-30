@@ -1,3 +1,4 @@
+import { t } from "@/renderer/lib/i18n";
 import type { CloudRunWorkerCheck } from "../../../shared/types";
 
 type Fix = "install" | "fix";
@@ -22,22 +23,85 @@ export function setupItems(checks: CloudRunWorkerCheck[]): SetupItem[] {
   const items: SetupItem[] = [];
   const add = (item: SetupItem): void => { items.push(item); };
   const connect = byId.get("connect");
-  if (connect) add({ key: "connect", label: "Connection to the instance", ok: connect.status === "pass", required: connect.status === "fail", detail: connect.status === "pass" ? "Reached from this computer." : connect.detail ?? "Not reachable." });
+  if (connect) {
+    add({
+      key: "connect",
+      label: t("Connection to the instance"),
+      ok: connect.status === "pass",
+      required: connect.status === "fail",
+      detail: connect.status === "pass" ? t("Reached from this computer.") : connect.detail ? t(connect.detail) : t("Not reachable.")
+    });
+  }
   for (const [cli, label] of [["claude", "Claude Code"], ["codex", "Codex"], ["grok", "Grok"]] as const) {
     const installed = byId.get(cli);
     if (!installed || installed.status === "pass") continue;
-    add({ key: cli, label, ok: false, required: installed.status === "fail", detail: `Not installed: ${label} members cannot run on the instance.`, fix: installed.fixable ? "install" : undefined });
+    add({
+      key: cli,
+      label,
+      ok: false,
+      required: installed.status === "fail",
+      detail: t("Not installed: {label} members cannot run on the instance.", { label }),
+      fix: installed.fixable ? "install" : undefined
+    });
   }
   for (const check of checks) {
     if (["connect", "claude", "claude-auth", "codex", "codex-auth", "grok", "grok-auth"].includes(check.id)) continue;
     const ok = check.status === "pass";
     const tool = TOOLS[check.id];
-    if (tool) { add({ key: check.id, label: tool.label, ok, required: check.status === "fail", detail: ok ? "Installed." : tool.missing, fix: !ok && check.fixable ? "install" : undefined }); continue; }
-    if (check.id === "git-identity") { add({ key: check.id, label: "Git identity", ok, required: check.status === "fail", detail: ok ? check.detail ? `Commits as ${check.detail}.` : "Set." : "Commits need a name and email.", fix: !ok && check.fixable ? "fix" : undefined }); continue; }
-    if (check.id === "sudo") { add({ key: check.id, label: "Administrator rights", ok, required: check.status === "fail", detail: ok ? "The app can install what is missing." : "Without passwordless sudo the app cannot install what is missing." }); continue; }
-    if (check.id === "userns") { add({ key: check.id, label: "Codex sandbox", ok, required: check.status === "fail", detail: ok ? "Allowed by the system." : "The system does not allow it: Codex cannot sandbox its commands.", fix: !ok && check.fixable ? "fix" : undefined }); continue; }
-    if (check.id === "persistent-storage") { add({ key: check.id, label: "Session storage", ok, required: check.status === "fail", detail: ok ? "Kept on the disk; survives a restart." : "Sessions are on storage that does not survive a restart." }); continue; }
-    add({ key: check.id, label: check.label, ok, required: check.status === "fail", detail: check.detail ?? (ok ? "Ready." : "Needs attention."), fix: !ok && check.fixable ? "fix" : undefined });
+    if (tool) {
+      add({ key: check.id, label: t(tool.label), ok, required: check.status === "fail", detail: ok ? t("Installed.") : t(tool.missing), fix: !ok && check.fixable ? "install" : undefined });
+      continue;
+    }
+    if (check.id === "git-identity") {
+      add({
+        key: check.id,
+        label: t("Git identity"),
+        ok,
+        required: check.status === "fail",
+        detail: ok ? check.detail ? t("Commits as {identity}.", { identity: check.detail }) : t("Set.") : t("Commits need a name and email."),
+        fix: !ok && check.fixable ? "fix" : undefined
+      });
+      continue;
+    }
+    if (check.id === "sudo") {
+      add({
+        key: check.id,
+        label: t("Administrator rights"),
+        ok,
+        required: check.status === "fail",
+        detail: ok ? t("The app can install what is missing.") : t("Without passwordless sudo the app cannot install what is missing.")
+      });
+      continue;
+    }
+    if (check.id === "userns") {
+      add({
+        key: check.id,
+        label: t("Codex sandbox"),
+        ok,
+        required: check.status === "fail",
+        detail: ok ? t("Allowed by the system.") : t("The system does not allow it: Codex cannot sandbox its commands."),
+        fix: !ok && check.fixable ? "fix" : undefined
+      });
+      continue;
+    }
+    if (check.id === "persistent-storage") {
+      add({
+        key: check.id,
+        label: t("Session storage"),
+        ok,
+        required: check.status === "fail",
+        detail: ok ? t("Kept on the disk; survives a restart.") : t("Sessions are on storage that does not survive a restart.")
+      });
+      continue;
+    }
+    add({
+      key: check.id,
+      label: t(check.label),
+      ok,
+      required: check.status === "fail",
+      detail: check.detail ? t(check.detail) : (ok ? t("Ready.") : t("Needs attention.")),
+      fix: !ok && check.fixable ? "fix" : undefined
+    });
   }
   return items;
 }

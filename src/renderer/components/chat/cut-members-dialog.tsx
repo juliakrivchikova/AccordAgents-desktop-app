@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import type { AgentsAfterRestart, CutMember } from "../../../shared/cutMembers";
 import { ChatProviderMark } from "./chat-member-mark";
 
@@ -20,6 +21,7 @@ const cutMemberName = ({ name, chatTitle }: CutMember): string => name ? `${name
  * leaves them stopped this time only.
  */
 export const CutMembersDialog = ({ onRemember }: CutMembersDialogProps): JSX.Element => {
+  useLocale();
   const [members, setMembers] = useState<CutMember[]>([]);
   const [open, setOpen] = useState(false);
   const [remember, setRemember] = useState(false);
@@ -47,7 +49,7 @@ export const CutMembersDialog = ({ onRemember }: CutMembersDialogProps): JSX.Ele
     if (remembered) await onRemember(restart ? "always" : "never");
     try {
       const failed = await window.consensus.answerCutMembers(restart);
-      if (failed.length > 0) toast.error(`Could not restart ${failed.map(cutMemberName).join(", ")}`);
+      if (failed.length > 0) toast.error(t("Could not restart {names}", { names: failed.map(cutMemberName).join(", ") }));
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : String(caught));
     }
@@ -57,10 +59,10 @@ export const CutMembersDialog = ({ onRemember }: CutMembersDialogProps): JSX.Ele
     <Dialog open={open} onOpenChange={(next) => { if (!next) void answer(false, false); }}>
       <DialogContent showCloseButton={false} onInteractOutside={(event) => event.preventDefault()} data-testid="cut-members-dialog">
         <div className="grid gap-1">
-          <DialogTitle>Restart agents?</DialogTitle>
-          <DialogDescription>They were working when the app closed.</DialogDescription>
+          <DialogTitle>{t("Restart agents?")}</DialogTitle>
+          <DialogDescription>{t("They were working when the app closed.")}</DialogDescription>
         </div>
-        <ul className="-mx-2 grid max-h-64 overflow-y-auto" aria-label="Agents">
+        <ul className="-mx-2 grid max-h-64 overflow-y-auto" aria-label={tc("chat", "Agents")}>
           {members.map((member) => (
             <li key={`${member.conversationId}:${member.participantId}`} className="flex h-8 min-w-0 items-center gap-2 px-2" data-testid="cut-member">
               <ChatProviderMark member={{ kind: member.kind }} className="is-mini shrink-0" />
@@ -72,10 +74,10 @@ export const CutMembersDialog = ({ onRemember }: CutMembersDialogProps): JSX.Ele
         <div className="flex items-center gap-2">
           <label className="mr-auto flex items-center gap-2">
             <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} data-testid="cut-members-remember" />
-            Remember my choice
+            {t("Remember my choice")}
           </label>
-          <Button variant="outline" onClick={() => void answer(false, remember)}>Don’t restart</Button>
-          <Button onClick={() => void answer(true, remember)}>Restart</Button>
+          <Button variant="outline" onClick={() => void answer(false, remember)}>{t("Don’t restart")}</Button>
+          <Button onClick={() => void answer(true, remember)}>{t("Restart")}</Button>
         </div>
       </DialogContent>
     </Dialog>

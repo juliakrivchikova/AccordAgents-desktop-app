@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { CLI_PROVIDER_DISPLAY_ORDER, readinessForProvider } from "../../../../shared/cliReadiness";
 import {
   PLAN_USAGE_CLI_NAMES,
@@ -94,6 +95,7 @@ interface TopBarPlanUsageItemProps {
 }
 
 const TopBarPlanUsageItem = ({ provider, localSnapshots }: TopBarPlanUsageItemProps): JSX.Element | null => {
+  useLocale();
   const [hoverOpen, setHoverOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const check = usePlanUsageCheck(provider, undefined, undefined);
@@ -113,12 +115,12 @@ const TopBarPlanUsageItem = ({ provider, localSnapshots }: TopBarPlanUsageItemPr
   const cli = PLAN_USAGE_CLI_NAMES[provider];
   const headline = usage.state === "read" ? usage.headline : undefined;
   const title = usage.state === "unread"
-    ? `${cli} plan usage not read yet`
+    ? t("{cli} plan usage not read yet", { cli })
     : usage.accountBlocked
-      ? `${cli}: account limit reached`
+      ? t("{cli}: account limit reached", { cli })
       : headline
-        ? `${cli}: ${planUsageHeadlineText(usage.provider, headline)}`
-        : `${cli} plan usage`;
+        ? t("{cli}: {headline}", { cli, headline: t(planUsageHeadlineText(usage.provider, headline)) })
+        : t("{cli} plan usage", { cli });
   const summary = topBarPlanUsageSummary(usage);
 
   return (
@@ -162,7 +164,7 @@ const TopBarPlanUsageItem = ({ provider, localSnapshots }: TopBarPlanUsageItemPr
               <PlanUsageDetail
                 member={{ kind: provider }}
                 usage={usage}
-                place="This computer"
+                place={t("This computer")}
                 readFailed={failure}
                 now={now}
                 reading={showChecking}
@@ -193,6 +195,7 @@ const TopBarPlanUsageItem = ({ provider, localSnapshots }: TopBarPlanUsageItemPr
  * and tabular percentage; hovering opens PlanUsageCard and clicking opens PlanUsageDetail.
  */
 export const TopBarPlanUsage = ({ agents, providers }: TopBarPlanUsageProps): JSX.Element | null => {
+  useLocale();
   const view = usePlanUsageView();
   const observed = observedTopBarPlanUsageProviders(agents, providers, view.local);
   if (observed.length === 0) return null;
@@ -202,7 +205,7 @@ export const TopBarPlanUsage = ({ agents, providers }: TopBarPlanUsageProps): JS
     <div
       className="topbar-plan-usage"
       role="group"
-      aria-label="Connected provider plan usage"
+      aria-label={t("Connected provider plan usage")}
       data-testid="topbar-plan-usage"
       hidden={!hasVisible}
     >

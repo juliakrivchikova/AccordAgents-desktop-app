@@ -6,6 +6,7 @@ import { SESSIONS_WORK_STATUS_LABELS, sessionsCompactDuration, type SessionsWork
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { ChatParticipant } from "../../../shared/types";
 import { IconButton } from "../primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ChatBackgroundTasksContext } from "./chat-roster-status";
 import { ChatEnvironmentPendingContext, ENVIRONMENT_PENDING_TITLE, environmentPendingText } from "./chat-environment-pending";
 import { formatWorkedDuration } from "../../../shared/timeWords";
@@ -86,12 +87,15 @@ function RowMeta(props: { row: ChatAgentRowData; environmentPending: boolean }):
  *  state, time and background work, then what it does now (while it runs)
  *  or how its task ended. */
 export function ChatAgentCard(props: { row: ChatAgentRowData; detail: string; backgroundTasks: number; environmentPending?: boolean }): JSX.Element {
+  useLocale();
   const { row } = props;
   const time = row.status === "running" && row.since
     ? <LiveElapsed since={row.since} />
     : row.durationMs !== undefined ? formatWorkedDuration(row.durationMs) : undefined;
   const background = props.backgroundTasks > 0
-    ? `${props.backgroundTasks} background ${props.backgroundTasks === 1 ? "task" : "tasks"}`
+    ? props.backgroundTasks === 1
+      ? t("{count} background task", { count: props.backgroundTasks })
+      : t("{count} background tasks", { count: props.backgroundTasks })
     : undefined;
   const line = row.status === "running" ? row.step : row.result;
   return (
@@ -99,7 +103,7 @@ export function ChatAgentCard(props: { row: ChatAgentRowData; detail: string; ba
       <span className="chat-agent-card-title">{row.title}</span>
       {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
       <span className="chat-agent-card-line">
-        {row.status !== "idle" && <span className={`chat-agent-card-status is-${row.status}`}>{row.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[row.status]}</span>}
+        {row.status !== "idle" && <span className={`chat-agent-card-status is-${row.status}`}>{t(row.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[row.status])}</span>}
         {time !== undefined && <>{row.status !== "idle" && ", "}{time}</>}
         {background && <>{(row.status !== "idle" || time !== undefined) && ", "}{background}</>}
       </span>
@@ -108,7 +112,7 @@ export function ChatAgentCard(props: { row: ChatAgentRowData; detail: string; ba
         <span className="chat-agent-card-env" data-testid="chat-environment-pending-card">
           <span className="chat-agent-card-env-title">
             <span className="chat-environment-pending" aria-hidden="true"><KeyIcon size={12} /></span>
-            {ENVIRONMENT_PENDING_TITLE}
+            {t(ENVIRONMENT_PENDING_TITLE)}
           </span>
           <span className="chat-agent-card-line">{environmentPendingText(props.backgroundTasks)}</span>
         </span>
@@ -144,10 +148,11 @@ function MemberAgentRow(props: { row: ChatAgentRowData; participant: ChatPartici
 }
 
 function AgentRowView(props: { row: ChatAgentRowData; detail: string }): JSX.Element {
+  useLocale();
   const { row } = props;
   const backgroundTasks = useContext(ChatBackgroundTasksContext).get(row.id)?.length ?? 0;
   const environmentPending = useContext(ChatEnvironmentPendingContext).has(row.id) && backgroundTasks > 0;
-  const status = row.status === "idle" ? row.title : `${row.title}, ${row.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[row.status]}`;
+  const status = row.status === "idle" ? row.title : t("{title}, {status}", { title: row.title, status: t(row.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[row.status]) });
   return (
     <li
       className={row.stop ? "chat-agent-row has-stop" : "chat-agent-row"}
@@ -160,7 +165,7 @@ function AgentRowView(props: { row: ChatAgentRowData; detail: string }): JSX.Ele
           <button
             type="button"
             className="chat-agent-row-main"
-            aria-label={environmentPending ? `${status}, ${ENVIRONMENT_PENDING_TITLE.toLowerCase()}` : status}
+            aria-label={environmentPending ? t("{status}, new environment variables are waiting", { status }) : status}
             onClick={row.onOpen}
           >
             <span className="chat-agent-glyph">
@@ -183,8 +188,8 @@ function AgentRowView(props: { row: ChatAgentRowData; detail: string }): JSX.Ele
           iconWeight="fill"
           className="chat-agent-stop"
           iconClassName="chat-agent-stop-icon"
-          label={`Stop ${row.title}`}
-          tooltip="Stop"
+          label={t("Stop {title}", { title: row.title })}
+          tooltip={t("Stop")}
           data-testid="chat-members-row-stop"
           onClick={row.stop}
         />

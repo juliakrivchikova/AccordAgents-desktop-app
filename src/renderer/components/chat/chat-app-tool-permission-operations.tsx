@@ -1,17 +1,19 @@
 import type { ChatParticipantRequestApprovalRequest, ChatPermissionChangeRequest, ChatToolPermissionRequest } from "../../../shared/types";
 import { browserPermissionPage } from "../../../shared/toolPermissionScope";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { chatPermissionGrantDescription, chatPermissionGrantLabel } from "./chat-conversation-data";
 import { useSessionsViewText } from "./chat-sessions-links";
 
 export function ChatAppToolPermissionOperation({ request }: { request: ChatPermissionChangeRequest }): JSX.Element {
+  useLocale();
   if (request.kind === "shellRules") {
     return (
       <div className="chat-app-tool-roster-list">
         {request.rules.map((rule, index) => (
           <div className="chat-app-tool-roster-item" key={`${rule.action}-${rule.match}-${rule.pattern}-${index}`}>
-            <strong>Shell {rule.action}</strong>
-            <span>{rule.match} <code>{rule.pattern}</code></span>
+            <strong>{t(`Shell ${rule.action}`)}</strong>
+            <span>{t(rule.match)} <code>{rule.pattern}</code></span>
           </div>
         ))}
       </div>
@@ -22,7 +24,7 @@ export function ChatAppToolPermissionOperation({ request }: { request: ChatPermi
       <div className="chat-app-tool-roster-list">
         {request.allowedTools.map((token) => (
           <div className="chat-app-tool-roster-item" key={token}>
-            <strong>Claude only</strong>
+            <strong>{t("Claude only")}</strong>
             <span><code>{token}</code></span>
           </div>
         ))}
@@ -33,12 +35,12 @@ export function ChatAppToolPermissionOperation({ request }: { request: ChatPermi
     return (
       <div className="chat-app-tool-roster-list">
         <div className="chat-app-tool-roster-item">
-          <strong>Repository</strong>
+          <strong>{t("Repository")}</strong>
           <span><code>{request.repository_full_name}</code></span>
         </div>
         {request.permissions.map((permission) => (
           <div className="chat-app-tool-roster-item" key={permission}>
-            <strong>GitHub App</strong>
+            <strong>{t("GitHub App")}</strong>
             <span><code>{permission}</code></span>
           </div>
         ))}
@@ -49,8 +51,8 @@ export function ChatAppToolPermissionOperation({ request }: { request: ChatPermi
     <div className="chat-app-tool-roster-list">
       {request.permissions.map((permission) => (
         <div className="chat-app-tool-roster-item" key={permission}>
-          <strong>{chatPermissionGrantLabel(permission)}</strong>
-          <span>{chatPermissionGrantDescription(permission)}</span>
+          <strong>{t(chatPermissionGrantLabel(permission))}</strong>
+          <span>{t(chatPermissionGrantDescription(permission))}</span>
         </div>
       ))}
     </div>
@@ -58,12 +60,13 @@ export function ChatAppToolPermissionOperation({ request }: { request: ChatPermi
 }
 
 export function ChatAppToolPermissionPromptOperation({ request }: { request: ChatToolPermissionRequest }): JSX.Element {
+  useLocale();
   const page = browserPermissionPage(request.toolName, request.toolInput);
   if (page) {
     return (
       <div className="chat-app-tool-roster-list">
         <div className="chat-app-tool-roster-item">
-          <strong>Page</strong>
+          <strong>{t("Page")}</strong>
           <span className="wrap-anywhere"><code>{page}</code></span>
         </div>
       </div>
@@ -73,11 +76,11 @@ export function ChatAppToolPermissionPromptOperation({ request }: { request: Cha
   return (
     <div className="chat-app-tool-roster-list">
       <div className="chat-app-tool-roster-item">
-        <strong>Tool request</strong>
+        <strong>{t("Tool request")}</strong>
         <span><code>{request.toolName}</code></span>
       </div>
       <div className="chat-app-tool-roster-item is-tool-input">
-        <strong>Input</strong>
+        <strong>{t("Input")}</strong>
         <pre>{inputPreview}</pre>
       </div>
     </div>
@@ -85,12 +88,13 @@ export function ChatAppToolPermissionPromptOperation({ request }: { request: Cha
 }
 
 export function ChatAppToolParticipantRequestOperation({ request, requesterHandle }: { request: ChatParticipantRequestApprovalRequest; requesterHandle: string }): JSX.Element {
+  useLocale();
   const appText = useSessionsViewText();
   return (
     <div className="chat-app-tool-roster-list">
       {request.requests.map((item, index) => (
         <div className="chat-app-tool-roster-item" key={`${item.target}-${index}`}>
-          <strong>{appText(`${chatParticipantReference(requesterHandle)} asks ${chatParticipantReference(item.target)}`)}</strong>
+          <strong>{appText(t("{requester} asks {target}", { requester: chatParticipantReference(requesterHandle), target: chatParticipantReference(item.target) }))}</strong>
           <span>{item.prompt}</span>
         </div>
       ))}

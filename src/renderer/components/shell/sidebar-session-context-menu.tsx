@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/context-menu";
 import { FORK_TO_NEW_CHAT_DETAIL } from "../../../shared/forkToNewChat";
 import type { ConversationSummary } from "../../../shared/types";
+import { t, useLocale } from "../../lib/i18n";
 import type { ChatForkCheck } from "../chat/use-fork-to-new-chat";
 
 export type SidebarRowSection = "pinned" | "recent" | "project" | "archived";
@@ -52,6 +53,7 @@ export const SidebarSessionContextMenu = ({
   chatFork,
   children
 }: SidebarSessionContextMenuProps): JSX.Element => {
+  useLocale();
   const archived = targetSection === "archived" || targetSummary?.archived === true;
   const pinned = targetSummary?.pinned === true;
   const running = targetSummary?.running === true;
@@ -82,7 +84,7 @@ export const SidebarSessionContextMenu = ({
           {!archived && onSetPinned && (
             <ContextMenuItem onSelect={() => onSetPinned(targetSummary.id, !pinned)} data-testid="session-pin-toggle">
               {pinned ? <PushPinSlashIcon aria-hidden /> : <PushPinIcon aria-hidden />}
-              {pinned ? "Unpin" : "Pin"}
+              {pinned ? t("Unpin") : t("Pin")}
             </ContextMenuItem>
           )}
           {!archived && chatFork && targetSummary.kind === "chat" && <SidebarForkItem conversationId={targetSummary.id} chatFork={chatFork} />}
@@ -90,17 +92,17 @@ export const SidebarSessionContextMenu = ({
             <>
               <ContextMenuItem onSelect={() => onUnarchive?.(targetSummary.id)}>
                 <BoxArrowUpIcon aria-hidden />
-                Unarchive
+                {t("Unarchive")}
               </ContextMenuItem>
               <ContextMenuItem variant="destructive" disabled={running} onSelect={() => onRequestDelete(targetSummary)}>
                 <TrashIcon aria-hidden />
-                Delete permanently
+                {t("Delete permanently")}
               </ContextMenuItem>
             </>
           ) : (
             <ContextMenuItem onSelect={() => onArchive?.(targetSummary.id)}>
               <ArchiveIcon aria-hidden />
-              Archive
+              {t("Archive")}
             </ContextMenuItem>
           )}
         </ContextMenuContent>
@@ -132,8 +134,8 @@ const SidebarForkItem = ({ conversationId, chatFork }: { conversationId: string;
     <ContextMenuItem disabled={!participantId} onSelect={() => { if (participantId) chatFork.fork(conversationId, participantId); }} data-testid="session-fork">
       <GitForkIcon aria-hidden />
       <span className="flex min-w-0 max-w-60 flex-col">
-        <span>Fork</span>
-        <span className="whitespace-normal text-ui-12 leading-snug text-ui-text-3">{check?.reason ?? FORK_TO_NEW_CHAT_DETAIL}</span>
+        <span>{t("Fork")}</span>
+        <span className="whitespace-normal text-ui-12 leading-snug text-ui-text-3">{t(check?.reason ?? FORK_TO_NEW_CHAT_DETAIL)}</span>
       </span>
     </ContextMenuItem>
   );

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CheckIcon, CaretDownIcon } from "@phosphor-icons/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 /** A compact toolbar select: the app's menu, without the settings-table row around it. */
 export function StudioSelect(props: {
@@ -12,6 +13,7 @@ export function StudioSelect(props: {
   disabled?: boolean;
   onSelect: (value: string) => void;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -19,10 +21,10 @@ export function StudioSelect(props: {
         <button
           type="button"
           className="avatar-studio-chip"
-          aria-label={`Change ${props.label}`}
+          aria-label={t(`Change ${props.label}`)}
           disabled={props.disabled}
         >
-          <span>{props.display}</span>
+          <span>{t(props.display)}</span>
           <CaretDownIcon size={13} aria-hidden />
         </button>
       </PopoverTrigger>
@@ -37,7 +39,7 @@ export function StudioSelect(props: {
               setOpen(false);
             }}
           >
-            <span>{option.label}</span>
+            <span>{t(option.label)}</span>
             {option.value === props.value && <CheckIcon size={14} aria-hidden />}
           </button>
         ))}

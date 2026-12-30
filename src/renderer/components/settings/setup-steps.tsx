@@ -3,6 +3,7 @@ import { CheckIcon, MinusIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AwsSetupStep, CloudCliKind } from "../../../shared/types";
 import { CopyButton } from "../primitives";
 import { AwsWaiting } from "./aws-dialog";
@@ -56,6 +57,7 @@ export function SetupSteps(props: {
   live: boolean;
   testId: string;
 }): JSX.Element {
+  useLocale();
   const now = useNow(props.live);
   const { signIn } = props;
   const waiting = signIn.authRequestId && signIn.authProvider ? SIGN_IN_STEP[signIn.authProvider] : undefined;
@@ -69,8 +71,8 @@ export function SetupSteps(props: {
             <span className="gen-aws-step-mark" aria-hidden><StepMark state={step.state} /></span>
             <div className="gen-aws-step-text">
               <div className="gen-aws-step-title">
-                {props.label(step.id)}
-                {step.state === "current" && step.startedAt ? <span className="gen-aws-step-time">{elapsed(now, step.startedAt)}</span> : null}
+                {t(props.label(step.id))}
+                {step.state === "current" && step.startedAt ? <span className="gen-aws-step-time">{t(elapsed(now, step.startedAt))}</span> : null}
               </div>
               {/* A sign-in on screen says itself what to do. */}
               {detail && !(asking && signIn.authUrl)
@@ -97,9 +99,13 @@ function stepDetail(step: SetupStep, later: string): string | undefined {
   if (step.state === "pending") return undefined;
   const provider = (Object.keys(SIGN_IN_STEP) as CloudCliKind[]).find((kind) => SIGN_IN_STEP[kind] === step.id);
   if (step.state === "skipped" && provider) {
-    return `${step.detail ?? "Not signed in."} ${later}; until then ${CLI_NAME[provider]} members cannot run in the cloud.`;
+    return t("{detail} {later}; until then {provider} members cannot run in the cloud.", {
+      detail: step.detail ? t(step.detail) : t("Not signed in."),
+      later: t(later),
+      provider: CLI_NAME[provider]
+    });
   }
-  return step.detail;
+  return step.detail ? t(step.detail) : undefined;
 }
 
 /**
@@ -108,6 +114,7 @@ function stepDetail(step: SetupStep, later: string): string | undefined {
  * a code to paste back. Skip ends it; the setup goes on without that agent.
  */
 function SignInPanel(props: { signIn: SignInPrompt; testId: string }): JSX.Element {
+  useLocale();
   const { signIn, testId } = props;
   const claude = signIn.authProvider === "claude-code";
   const requestId = signIn.authRequestId ?? "";
@@ -120,7 +127,7 @@ function SignInPanel(props: { signIn: SignInPrompt; testId: string }): JSX.Eleme
     if (!signIn.authUrl) return;
     setError(undefined);
     try { await window.consensus.openExternal(signIn.authUrl); }
-    catch { setError(`Could not open the sign-in page: ${signIn.authUrl}`); }
+    catch { setError(t("Could not open the sign-in page: {url}", { url: signIn.authUrl })); }
   };
   const finish = async (): Promise<void> => {
     if (!code.trim() || state !== "input") return;
@@ -146,35 +153,35 @@ function SignInPanel(props: { signIn: SignInPrompt; testId: string }): JSX.Eleme
     <div className="gen-aws-sign-in" data-testid={testId}>
       {!ready ? null : claude ? (
         <>
-          <div className="gen-aws-step-detail">The same sign-in as /login in Claude Code: open the sign-in page, approve access, then paste the code Claude shows.</div>
+          <div className="gen-aws-step-detail">{t("The same sign-in as /login in Claude Code: open the sign-in page, approve access, then paste the code Claude shows.")}</div>
           <label className="gen-aws-field">
-            <span>Code from Claude</span>
-            <input className="gen-input" type="password" autoComplete="off" spellCheck={false} aria-label="Code from Claude"
-              data-testid={`${testId}-code-input`} placeholder="Paste the code" maxLength={4096} value={code}
+            <span>{t("Code from Claude")}</span>
+            <input className="gen-input" type="password" autoComplete="off" spellCheck={false} aria-label={t("Code from Claude")}
+              data-testid={`${testId}-code-input`} placeholder={t("Paste the code")} maxLength={4096} value={code}
               disabled={state !== "input"} onChange={(event) => setCode(event.currentTarget.value)} />
           </label>
         </>
       ) : signIn.authCode ? (
         <>
-          <div className="gen-aws-step-detail">The same sign-in as {signIn.authProvider === "grok-cli" ? "grok login" : "codex login"}: open the sign-in page and enter this code there.</div>
+          <div className="gen-aws-step-detail">{t("The same sign-in as {command}: open the sign-in page and enter this code there.", { command: signIn.authProvider === "grok-cli" ? "grok login" : "codex login" })}</div>
           <div className="gen-aws-code">
             <code data-testid={`${testId}-code`}>{signIn.authCode}</code>
             <CopyButton text={signIn.authCode} label="Copy sign-in code" />
           </div>
         </>
       ) : null}
-      {state === "submitted" ? <AwsWaiting>Waiting for Claude to confirm…</AwsWaiting> : null}
-      {state === "skipping" ? <AwsWaiting>Skipping…</AwsWaiting> : null}
+      {state === "submitted" ? <AwsWaiting>{t("Waiting for Claude to confirm…")}</AwsWaiting> : null}
+      {state === "skipping" ? <AwsWaiting>{t("Skipping…")}</AwsWaiting> : null}
       {error ? <div className="gen-row-error" role="alert">{error}</div> : null}
       <div className="gen-aws-sign-in-actions">
-        {ready ? <Button type="button" variant="outline" size="sm" data-testid={`${testId}-open`} onClick={() => void openPage()}>Open sign-in page</Button> : null}
+        {ready ? <Button type="button" variant="outline" size="sm" data-testid={`${testId}-open`} onClick={() => void openPage()}>{t("Open sign-in page")}</Button> : null}
         {ready && claude ? (
           <Button type="button" variant="outline" size="sm" data-testid={`${testId}-finish`} disabled={!code.trim() || state !== "input"} onClick={() => void finish()}>
             {state === "submitting" ? <Delayed><Spinner size={14} /></Delayed> : null}
-            Finish sign-in
+            {t("Finish sign-in")}
           </Button>
         ) : null}
-        <Button type="button" variant="outline" size="sm" data-testid={`${testId}-skip`} disabled={state === "skipping" || state === "submitting"} onClick={() => void skip()}>Skip</Button>
+        <Button type="button" variant="outline" size="sm" data-testid={`${testId}-skip`} disabled={state === "skipping" || state === "submitting"} onClick={() => void skip()}>{t("Skip")}</Button>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { CloudIcon, LaptopIcon, HardDrivesIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { MainSessionProviderOption } from "../../../shared/mainSessionProviders";
 import type { CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import type { MachineRecord } from "../../../shared/machineLink";
@@ -71,6 +72,7 @@ export interface ChatMemberComposerControlsProps {
  * chosen setting is sent ("" resets a model or effort to the CLI's own).
  */
 export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProps): JSX.Element => {
+  useLocale();
   const { value, onChange } = props;
   const prefix = props.testId ?? "chat-model";
   const machineList = useMachineList();
@@ -141,7 +143,7 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
       {showRunsOn && (
         <ComposerMenu
           testId={`${prefix}-runs-on`}
-          title={`Runs on: ${runsOn}`}
+          title={t("Runs on: {runsOn}", { runsOn })}
           width={300}
           align="end"
           {...iconTriggerProps(runsOnIcon)}
@@ -150,7 +152,7 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
             : <span className="chat-composer-control-text">{runsOn}</span>}
         >
           {() => (
-            <ComposerMenuSection label="Runs on">
+            <ComposerMenuSection label={t("Runs on")}>
               <div className="composer-menu-field">
                 <ParticipantRunLocation kind={value.kind} hostId={value.hostId} homeMachineId={value.homeMachineId} cloudRun={value.cloudRun} hideLabel
                   disabled={props.disabled} locked={props.runsOn?.locked} moves={props.runsOn?.moves} anonymous
@@ -173,7 +175,7 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
 };
 
 function runsOnLabel(value: ChatModelAccessValue, machines: readonly MachineRecord[]): string {
-  if (value.cloudRun) return "Cloud run";
-  if (value.homeMachineId) return machines.find((machine) => machine.id === value.homeMachineId)?.name ?? "Machine";
-  return "Local";
+  if (value.cloudRun) return t("Cloud run");
+  if (value.homeMachineId) return machines.find((machine) => machine.id === value.homeMachineId)?.name ?? t("Machine");
+  return t("Local");
 }

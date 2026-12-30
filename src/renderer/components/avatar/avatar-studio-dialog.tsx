@@ -3,6 +3,7 @@ import { PaperPlaneTiltIcon, SquareIcon, XIcon } from "@phosphor-icons/react";
 
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type {
   AvatarStudioCandidate,
   AvatarStudioProviderKind,
@@ -45,6 +46,7 @@ export function AvatarStudioDialog(props: {
   onOpenChange: (open: boolean) => void;
   onUseAvatar: (avatarId: string) => void;
 }): JSX.Element {
+  const locale = useLocale();
   const [studioId, setStudioId] = useState(newStudioId);
   const [providerKind, setProviderKind] = useState<AvatarStudioProviderKind>("codex-cli");
   const [model, setModel] = useState("");
@@ -69,8 +71,8 @@ export function AvatarStudioDialog(props: {
   // High / Max / Ultra instead of a shorter list invented here.
   const reasoningOptions = useMemo(() => avatarStudioReasoningOptions(providerKind), [providerKind]);
   const modelOptions = useMemo(
-    () => [{ value: "", label: "CLI default" }, ...models.map((entry) => ({ value: entry.id, label: entry.label ?? entry.id }))],
-    [models]
+    () => [{ value: "", label: t("CLI default") }, ...models.map((entry) => ({ value: entry.id, label: entry.label ?? entry.id }))],
+    [locale, models]
   );
 
   // Opening the window starts a fresh studio: new id, empty history, and the
@@ -208,6 +210,7 @@ export function AvatarStudioDialog(props: {
   }
 
   const noDrawingProvider = drawingProviders.length === 0;
+  const [hintBefore, hintAfter = ""] = t("Ask for a picture to start — for example, {example}. Then refine it in words: warmer background, no laptop, make it a cat.").split("{example}");
 
   return (
     <Dialog open={props.open} onOpenChange={closeStudio}>
@@ -215,14 +218,14 @@ export function AvatarStudioDialog(props: {
         <DialogHeader className="avatar-studio-head">
           <div className="avatar-studio-head-row">
             <span className="avatar-studio-title-block">
-              <DialogTitle>Draw an avatar</DialogTitle>
+              <DialogTitle>{t("Draw an avatar")}</DialogTitle>
               <DialogDescription>
-                For @{props.member.handle}
-                {props.member.roleLabel ? ` · ${props.member.roleLabel}` : ""}
+                {t("For @{handle}", { handle: props.member.handle })}
+                {props.member.roleLabel ? ` · ${t(props.member.roleLabel)}` : ""}
               </DialogDescription>
             </span>
             <DialogClose asChild>
-              <IconButton label="Close avatar studio" icon={XIcon} />
+              <IconButton label={t("Close avatar studio")} icon={XIcon} />
             </DialogClose>
           </div>
         </DialogHeader>
@@ -233,24 +236,26 @@ export function AvatarStudioDialog(props: {
               {selected ? (
                 <img src={selected.dataUrl} alt="" />
               ) : (
-                <span className="avatar-studio-empty">The avatar appears here</span>
+                <span className="avatar-studio-empty">{t("The avatar appears here")}</span>
               )}
             </div>
             {selected && (
               <div className="avatar-studio-sizes">
                 <span className="avatar-studio-size is-message" aria-hidden><img src={selected.dataUrl} alt="" /></span>
                 <span className="avatar-studio-size is-roster" aria-hidden><img src={selected.dataUrl} alt="" /></span>
-                <small>In a message and in the member list</small>
+                <small>{t("In a message and in the member list")}</small>
               </div>
             )}
             {candidates.length > 1 && (
-              <div className="avatar-studio-strip" role="listbox" aria-label="Candidates">
+              <div className="avatar-studio-strip" role="listbox" aria-label={t("Candidates")}>
                 {candidates.map((candidate) => (
                   <button
                     type="button"
                     key={candidate.id}
                     className={`avatar-studio-thumb${candidate.id === selected?.id ? " selected" : ""}`}
-                    title={`Drawn by ${chatCliProviderLabel(candidate.drawnBy.kind)}${candidate.drawnBy.model ? ` · ${candidate.drawnBy.model}` : ""}`}
+                    title={candidate.drawnBy.model
+                      ? t("Drawn by {provider} · {model}", { provider: chatCliProviderLabel(candidate.drawnBy.kind), model: candidate.drawnBy.model })
+                      : t("Drawn by {provider}", { provider: chatCliProviderLabel(candidate.drawnBy.kind) })}
                     aria-selected={candidate.id === selected?.id}
                     role="option"
                     onClick={() => setSelectedId(candidate.id)}
@@ -266,8 +271,7 @@ export function AvatarStudioDialog(props: {
             <div className="avatar-studio-messages" data-testid="avatar-studio-messages">
               {messages.length === 0 && !busy && (
                 <p className="avatar-studio-hint">
-                  Ask for a picture to start — for example, <em>a red fox in a purple hoodie</em>. Then refine it in
-                  words: warmer background, no laptop, make it a cat.
+                  {hintBefore}<em>{t("a red fox in a purple hoodie")}</em>{hintAfter}
                 </p>
               )}
               {messages.map((message) => (
@@ -277,13 +281,13 @@ export function AvatarStudioDialog(props: {
               ))}
               {busy && (
                 <div className="avatar-studio-message is-runner is-busy">
-                  <Spinner size={14} /> Drawing…
+                  <Spinner size={14} /> {t("Drawing…")}
                 </div>
               )}
             </div>
 
             <div className="avatar-studio-toolbar">
-              <span className="avatar-studio-toolbar-label">Drawn by</span>
+              <span className="avatar-studio-toolbar-label">{t("Drawn by")}</span>
               <StudioSelect
                 label="drawn by"
                 value={providerKind}
@@ -295,7 +299,7 @@ export function AvatarStudioDialog(props: {
               <StudioSelect
                 label="model"
                 value={model}
-                display={modelOptions.find((option) => option.value === model)?.label ?? "CLI default"}
+                display={modelOptions.find((option) => option.value === model)?.label ?? t("CLI default")}
                 options={modelOptions}
                 disabled={noDrawingProvider}
                 onSelect={setModel}
@@ -303,7 +307,7 @@ export function AvatarStudioDialog(props: {
               <StudioSelect
                 label="reasoning"
                 value={reasoning}
-                display={reasoningOptions.find((option) => option.value === reasoning)?.label ?? "CLI default"}
+                display={t(reasoningOptions.find((option) => option.value === reasoning)?.label ?? "CLI default")}
                 options={reasoningOptions}
                 disabled={noDrawingProvider || reasoningOptions.length <= 1}
                 onSelect={setReasoning}
@@ -315,7 +319,7 @@ export function AvatarStudioDialog(props: {
                 ref={inputRef}
                 value={prompt}
                 rows={2}
-                placeholder={noDrawingProvider ? "No CLI installed that can draw" : "Describe the avatar…"}
+                placeholder={t(noDrawingProvider ? "No CLI installed that can draw" : "Describe the avatar…")}
                 data-testid="avatar-studio-prompt"
                 disabled={noDrawingProvider}
                 onChange={(event) => setPrompt(event.target.value)}
@@ -333,11 +337,11 @@ export function AvatarStudioDialog(props: {
                   size="sm"
                   onClick={() => void window.consensus.cancelAvatarStudioTurn(studioId)}
                 >
-                  <SquareIcon size={13} aria-hidden /> Stop
+                  <SquareIcon size={13} aria-hidden /> {t("Stop")}
                 </Button>
               ) : (
                 <Button type="button" size="sm" disabled={!prompt.trim() || noDrawingProvider} onClick={() => void send()}>
-                  <PaperPlaneTiltIcon size={13} aria-hidden /> Send
+                  <PaperPlaneTiltIcon size={13} aria-hidden /> {t("Send")}
                 </Button>
               )}
             </div>
@@ -347,17 +351,17 @@ export function AvatarStudioDialog(props: {
         <DialogFooter className="avatar-studio-footer">
           <p className="avatar-studio-note">
             {noDrawingProvider
-              ? "Connect Codex CLI or Claude Code to draw an avatar."
-              : `${chatCliProviderLabel(providerKind)} draws it, on your subscription.`}
+              ? t("Connect Codex CLI or Claude Code to draw an avatar.")
+              : t("{provider} draws it, on your subscription.", { provider: chatCliProviderLabel(providerKind) })}
           </p>
-          <Button type="button" variant="ghost" onClick={() => closeStudio(false)}>Cancel</Button>
+          <Button type="button" variant="ghost" onClick={() => closeStudio(false)}>{t("Cancel")}</Button>
           <Button
             type="button"
             disabled={!selected || saving}
             data-testid="avatar-studio-use"
             onClick={() => void useAvatar()}
           >
-            Use this avatar
+            {t("Use this avatar")}
           </Button>
         </DialogFooter>
       </DialogContent>

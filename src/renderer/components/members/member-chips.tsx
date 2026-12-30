@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CheckIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { ChatParticipant } from "../../../shared/types";
 import { avatarForParticipant } from "../avatar/avatar";
@@ -16,8 +17,9 @@ export const memberHandleKey = (handle: string): string => handle.replace(/^@/, 
 
 /** The model a member runs on and its effort, as its composer's chips name them ("Opus 5.5 Extra High"). */
 function MemberModelLabel(props: { member: ChatParticipant; machines: MachineListResult }): JSX.Element {
+  useLocale();
   const { model, effort } = useMemberModelSummary(props.member, props.machines);
-  return <>{effort ? `${model} ${effort}` : model}</>;
+  return <>{effort ? `${model} ${t(effort)}` : model}</>;
 }
 
 /** A member's name on a card: its handle in the classic view; in the
@@ -38,6 +40,7 @@ export const memberChipClassName = (state?: "given" | "waiting"): string => `mem
 export function MemberChipContent(props: {
   handle: string; participants?: ChatParticipant[]; machines: MachineListResult; done: boolean; name?: ReactNode;
 }): JSX.Element {
+  useLocale();
   const label = `@${props.handle}`;
   const participant = props.participants?.find((item) => item.handle.toLowerCase() === memberHandleKey(props.handle));
   const avatar = participant ? avatarForChatParticipant(participant, label) : avatarForParticipant(label);
@@ -47,7 +50,7 @@ export function MemberChipContent(props: {
         <ChatMemberMark className="member-chip-avatar" markClassName="is-chip" avatar={avatar} member={participant} tooltip={null} />
       </span>
       <span className="member-chip-name">{props.name ?? <MemberChipName handle={props.handle} participants={props.participants} machines={props.machines} />}</span>
-      {props.done && <CheckIcon className="member-chip-check" size={12} aria-label="done" />}
+      {props.done && <CheckIcon className="member-chip-check" size={12} aria-label={t("done")} />}
     </>
   );
 }

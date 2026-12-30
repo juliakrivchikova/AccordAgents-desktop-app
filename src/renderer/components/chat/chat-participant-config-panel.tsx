@@ -1,3 +1,4 @@
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ChatParticipantSpecRow } from "./chat-participant-inline-pickers";
 
 // The rows live in their own files by subject (avatar, pickers, permissions);
@@ -24,8 +25,9 @@ export function ChatParticipantInlineAutoWatchRow(props: {
   disabled?: boolean;
   description?: string;
 }): JSX.Element {
+  useLocale();
   return (
-    <ChatParticipantSpecRow label="Auto-watch">
+    <ChatParticipantSpecRow label={t("Auto-watch")}>
       <label className={`chat-app-tool-review-toggle ${props.disabled ? "is-disabled" : ""}`}>
         <input
           type="checkbox"
@@ -37,8 +39,8 @@ export function ChatParticipantInlineAutoWatchRow(props: {
           <span />
         </span>
         <span className="chat-app-tool-review-toggle-text">
-          <strong>{props.checked ? "On" : "Off"}</strong>
-          <span>{props.description ?? "Watch new chat activity."}</span>
+          <strong>{t(props.checked ? "On" : "Off")}</strong>
+          <span>{props.description ? t(props.description) : t("Watch new chat activity.")}</span>
         </span>
       </label>
     </ChatParticipantSpecRow>

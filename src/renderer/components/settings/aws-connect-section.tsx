@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { AwsCommandBox, AwsDialog } from "./aws-dialog";
-import { ADMIN_COMMAND_TEXT, AwsPasteField } from "./aws-shared";
+import { adminCommandShell, AwsPasteField } from "./aws-shared";
 import { AwsSetupProgressLine, type AwsSetupView } from "./aws-setup-progress";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { Spinner } from "@/components/ui/spinner";
@@ -12,6 +13,7 @@ import { Delayed } from "@/components/ui/delayed";
  *  box for its result. With keys already saved (the instance was deleted) it
  *  only creates the instance. Once the setup runs, its own window takes over. */
 export function AwsConnectDialog(props: { control: AwsWorkerControl; setupView: AwsSetupView; hasCredentials: boolean; open: boolean; onClose: () => void }): JSX.Element {
+  useLocale();
   const c = props.control;
   const { open, onClose } = props;
   const starting = c.busy && c.action === "setup" || c.showProgress;
@@ -32,40 +34,47 @@ export function AwsConnectDialog(props: { control: AwsWorkerControl; setupView: 
   return (
     <AwsDialog
       open={open}
-      title={props.hasCredentials ? "Create the AWS instance" : "Connect AWS"}
+      title={props.hasCredentials ? t("Create the AWS instance") : t("Connect AWS")}
       testId="aws-connect-dialog"
       busy={starting}
       onClose={onClose}
       description={props.hasCredentials
-        ? `The app creates a ${spec.instanceType} instance with a ${spec.rootVolumeSizeGb} GiB disk in the AWS account; both can be changed later.`
-        : `The app creates a ${spec.instanceType} instance with a ${spec.rootVolumeSizeGb} GiB disk in the AWS account; both can be changed later. ${ADMIN_COMMAND_TEXT}, then paste its result here.`}
+        ? t("The app creates a {instanceType} instance with a {rootVolumeSizeGb} GiB disk in the AWS account; both can be changed later.", {
+          instanceType: spec.instanceType,
+          rootVolumeSizeGb: spec.rootVolumeSizeGb
+        })
+        : t("The app creates a {instanceType} instance with a {rootVolumeSizeGb} GiB disk in the AWS account; both can be changed later. Run this command once in {shell} with an AWS administrator account, then paste its result here.", {
+          instanceType: spec.instanceType,
+          rootVolumeSizeGb: spec.rootVolumeSizeGb,
+          shell: adminCommandShell()
+        })}
       actions={<>
-        <Button type="button" variant="outline" size="sm" disabled={starting} onClick={onClose}>Cancel</Button>
+        <Button type="button" variant="outline" size="sm" disabled={starting} onClick={onClose}>{t("Cancel")}</Button>
         <Button type="button" size="sm" data-testid="aws-worker-connect-start" disabled={starting || !c.canStart}
           onClick={() => void c.start(undefined, spec, "setup")}>
           {starting ? <Delayed><Spinner size={14} /></Delayed> : null}
-          {starting ? "Starting…" : props.hasCredentials ? "Create and start" : "Connect and start"}
+          {starting ? t("Starting…") : props.hasCredentials ? t("Create and start") : t("Connect and start")}
         </Button>
       </>}
     >
       {props.hasCredentials ? null : (
         <>
           <label className="gen-aws-field">
-            <span>Region</span>
-            <input className="gen-input" aria-label="AWS region" value={c.region} disabled={starting}
+            <span>{t("Region")}</span>
+            <input className="gen-input" aria-label={t("AWS region")} value={c.region} disabled={starting}
               onChange={(event) => c.setRegion(event.target.value)}
               onBlur={() => void c.loadCommand(c.region)} />
           </label>
-          <AwsCommandBox command={c.command} error={c.commandError} label="Copy AWS setup command" testId="aws-worker-command" />
+          <AwsCommandBox command={c.command} error={c.commandError} label={t("Copy AWS setup command")} testId="aws-worker-command" />
           <AwsPasteField value={c.blob} disabled={starting} onChange={c.setBlob} />
         </>
       )}
       {noServer ? (
         <div className="gen-row-error" role="note" data-testid="aws-connect-no-server">
-          Set up the server first (Settings → Server): the program on the instance connects through it, so the setup stops before creating anything without it.
+          {t("Set up the server first (Settings → Server): the program on the instance connects through it, so the setup stops before creating anything without it.")}
         </div>
       ) : null}
-      {failed ? <div className="gen-row-error" role="alert">{failed}</div> : null}
+      {failed ? <div className="gen-row-error" role="alert">{t(failed)}</div> : null}
     </AwsDialog>
   );
 }
@@ -81,17 +90,18 @@ export function awsInstanceLines(c: AwsWorkerControl, setupView: AwsSetupView, c
 }
 
 export function AwsInstanceLines(props: { control: AwsWorkerControl; setupView: AwsSetupView; connectOpen: boolean }): JSX.Element | null {
+  useLocale();
   const { failed, deleted, notices, any } = awsInstanceLines(props.control, props.setupView, props.connectOpen);
   if (!any) return null;
   return (
     <>
-      {deleted ? <div className="gen-row-desc" role="status" data-testid="aws-delete-message">{deleted}</div> : null}
+      {deleted ? <div className="gen-row-desc" role="status" data-testid="aws-delete-message">{t(deleted)}</div> : null}
       {notices.length ? (
         <div role="status" data-testid="aws-instance-gone-notice">
-          {notices.map((line) => <div className="gen-row-desc" key={line}>{line}</div>)}
+          {notices.map((line) => <div className="gen-row-desc" key={line}>{t(line)}</div>)}
         </div>
       ) : null}
-      {failed ? <div className="gen-row-error" role="alert">Connecting failed: {failed}</div> : null}
+      {failed ? <div className="gen-row-error" role="alert">{t("Connecting failed: {reason}", { reason: failed })}</div> : null}
       <AwsSetupProgressLine view={props.setupView} />
     </>
   );

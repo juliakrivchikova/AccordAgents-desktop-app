@@ -1,4 +1,5 @@
 import { app, autoUpdater, dialog } from "electron";
+import { t } from "../../shared/i18n";
 import type { SecondLaunch } from "../secondLaunch";
 import { currentUpdateWindows } from "../services/appUpdater";
 import { bringWindowForward, showWindow } from "../services/backgroundTestCopy";
@@ -68,9 +69,9 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
         if (!window.isVisible()) showWindow(window);
         void dialog.showMessageBox(window, {
           type: "warning",
-          buttons: ["OK"],
-          message: "The update was not installed",
-          detail: "Quit AccordAgents and open it again to finish installing it."
+          buttons: [t("OK")],
+          message: t("The update was not installed"),
+          detail: t("Quit AccordAgents and open it again to finish installing it.")
         }).then(() => { void desktopApp.debugLogService.write("app-update-restart-failed-shown", {}); });
       };
       if (window.webContents.isLoading()) window.webContents.once("did-finish-load", say);

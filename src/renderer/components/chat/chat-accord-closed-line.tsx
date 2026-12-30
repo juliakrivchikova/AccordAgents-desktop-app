@@ -3,6 +3,7 @@ import { CaretDownIcon } from "@phosphor-icons/react";
 import { accordClosedLaunchId, accordClosedLineTitle, accordLineOutcome, type DockedAccord } from "../../../shared/accordProgress";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { AccordMergeIcon } from "./accord-merge-icon";
 import { ChatAccordCard, accordDisplayTitle } from "./chat-accord-dock";
 
@@ -22,6 +23,7 @@ export const AccordLinesContext = createContext<AccordLinesValue | undefined>(un
  * back. Open or folded is this window's own state, as the alert's is.
  */
 export function ChatAccordClosedLine(props: { message: Pick<ChatMessage, "id" | "role" | "metadata"> }): JSX.Element {
+  useLocale();
   const { message } = props;
   const launchId = accordClosedLaunchId(message);
   const lines = useContext(AccordLinesContext);
@@ -50,8 +52,8 @@ export function ChatAccordClosedLine(props: { message: Pick<ChatMessage, "id" | 
       <article ref={line} data-message-id={message.id} className="chat-accord-line">
         <div className="chat-card-row">
           <AccordMergeIcon className="chat-card-row-icon chat-accord-line-glyph" />
-          <span className="chat-card-row-preview">{title || "Accord"}</span>
-          <span className="chat-card-row-outcome">Accord</span>
+          <span className="chat-card-row-preview">{title || t("Accord")}</span>
+          <span className="chat-card-row-outcome">{t("Accord")}</span>
         </div>
       </article>
     );
@@ -64,7 +66,7 @@ export function ChatAccordClosedLine(props: { message: Pick<ChatMessage, "id" | 
           participants={lines?.participants}
           folded={false}
           onToggleFold={() => toggle(false)}
-          closeLabel="Fold"
+          closeLabel={t("Fold")}
           onClose={() => toggle(false)}
         />
       </article>
@@ -75,9 +77,9 @@ export function ChatAccordClosedLine(props: { message: Pick<ChatMessage, "id" | 
     <article ref={line} data-message-id={message.id} className="chat-accord-line">
       <button type="button" className="chat-card-row" aria-expanded={false} onClick={() => toggle(true)}>
         <AccordMergeIcon className="chat-card-row-icon chat-accord-line-glyph" />
-        <span className="sr-only">Accord: </span>
+        <span className="sr-only">{`${t("Accord:")} `}</span>
         <span className="chat-card-row-preview">{title}</span>
-        <span className="chat-card-row-outcome">{accordLineOutcome(accord.progress)}</span>
+        <span className="chat-card-row-outcome">{t(accordLineOutcome(accord.progress))}</span>
         <CaretDownIcon className="chat-card-row-chevron" size={14} aria-hidden="true" />
       </button>
     </article>

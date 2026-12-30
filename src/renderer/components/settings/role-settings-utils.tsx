@@ -1,3 +1,4 @@
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatParticipantConfig, ChatRoleConfig, ChatRoleParticipantDefaults } from "../../../shared/types";
 import { displayChatRoleLabel } from "../chat/chat-role-labels";
 
@@ -22,7 +23,8 @@ export interface RoleInstructionParts {
 }
 
 export function RoleKindBadge({ builtIn }: { builtIn: boolean }): JSX.Element {
-  return <span className={`roles-kind-badge ${builtIn ? "is-built-in" : "is-custom"}`}>{builtIn ? "Built-in" : "Custom"}</span>;
+  useLocale();
+  return <span className={`roles-kind-badge ${builtIn ? "is-built-in" : "is-custom"}`}>{t(builtIn ? "Built-in" : "Custom")}</span>;
 }
 
 export function savedParticipantPresetCountByRole(participants: ChatParticipantConfig[]): Map<string, number> {
@@ -39,7 +41,7 @@ export function savedParticipantPresetsForRole(participants: ChatParticipantConf
 
 export function duplicateRoleLabel(label: string, roles: ChatRoleConfig[]): string {
   const used = new Set(roles.map((role) => displayChatRoleLabel(role).trim().toLowerCase()));
-  const base = `${label} (copy)`;
+  const base = t("{label} (copy)", { label });
   if (!used.has(base.toLowerCase())) {
     return base;
   }
@@ -61,7 +63,7 @@ export function roleSummary(role: ChatRoleConfig): string {
     !/^#{1,6}\s*$/.test(item) &&
     !/^[-*_]{3,}$/.test(item)
   );
-  return stripMarkdownLine(displayChatRoleDescription(role, line ?? "")) || "No instructions yet.";
+  return stripMarkdownLine(displayChatRoleDescription(role, line ?? "")) || t("No instructions yet.");
 }
 
 export function displayChatRoleDescription(role: ChatRoleConfig | undefined, value: string): string {

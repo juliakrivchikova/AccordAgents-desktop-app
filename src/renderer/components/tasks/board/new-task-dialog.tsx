@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { backlogColumn, defaultTaskPriority, TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, taskProjectName, type TaskBoard, type TaskRecord } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
@@ -13,6 +14,7 @@ import { priorityOptions, typeOptions } from "./board-icons";
  *  no chat and no assignee; Start gives it a chat later. With several
  *  projects on the board, she picks which one (the User, 2026-12-19). */
 export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: () => void; onCreated: (task: TaskRecord) => void }): JSX.Element => {
+  useLocale();
   const [project, setProject] = useState(props.boards[0]!.project);
   const board = props.boards.find((entry) => entry.project === project) ?? props.boards[0]!;
   const [title, setTitle] = useState("");
@@ -50,27 +52,27 @@ export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: ()
     <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <DialogContent className="sm:max-w-[520px]" aria-describedby={undefined} data-testid="tasks-new-task">
         <DialogHeader>
-          <DialogTitle>{props.boards.length > 1 ? "New task" : `New task in ${taskProjectName(board.project)}`}</DialogTitle>
+          <DialogTitle>{props.boards.length > 1 ? t("New task") : t("New task in {project}", { project: t(taskProjectName(board.project)) })}</DialogTitle>
         </DialogHeader>
         <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-          <Input autoFocus aria-label="Title" placeholder="Title" value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
+          <Input autoFocus aria-label={t("Title")} placeholder={t("Title")} value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
           <div className="tasks-new-task-pickers">
             {props.boards.length > 1 && (
-              <AppSelect size="sm" value={board.project} placeholder="Project" ariaLabel="Project" onValueChange={pickProject} testId="tasks-new-task-project"
-                options={props.boards.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }))} />
+              <AppSelect size="sm" value={board.project} placeholder={t("Project")} ariaLabel={t("Project")} onValueChange={pickProject} testId="tasks-new-task-project"
+                options={props.boards.map((entry) => ({ value: entry.project, label: t(taskProjectName(entry.project)) }))} />
             )}
-            <AppSelect size="sm" value={type} placeholder="Type" ariaLabel="Type"
+            <AppSelect size="sm" value={type} placeholder={t("Type")} ariaLabel={t("Type")}
               options={typeOptions(board)} onValueChange={setType} testId="tasks-new-task-type" />
-            <AppSelect size="sm" value={priority} placeholder="Priority" ariaLabel="Priority"
-              options={[...priorityOptions(board), { value: "", label: "No priority" }]} onValueChange={setPriority}
+            <AppSelect size="sm" value={priority} placeholder={t("Priority")} ariaLabel={t("Priority")}
+              options={[...priorityOptions(board), { value: "", label: t("No priority") }]} onValueChange={setPriority}
               testId="tasks-new-task-priority" />
           </div>
-          <Textarea aria-label="Description" placeholder="Description" rows={6} maxLength={TASK_NOTES_MAX_CHARS} value={notes} onChange={(event) => setNotes(event.target.value)} />
-          <p className="task-muted">It lands in {backlogColumn(board).name}. Start it from there to give it a chat.</p>
-          {error && <p className="task-error" role="alert">{error}</p>}
+          <Textarea aria-label={t("Description")} placeholder={t("Description")} rows={6} maxLength={TASK_NOTES_MAX_CHARS} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          <p className="task-muted">{t("It lands in {column}. Start it from there to give it a chat.", { column: t(backlogColumn(board).name) })}</p>
+          {error && <p className="task-error" role="alert">{t(error)}</p>}
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={props.onClose}>Cancel</Button>
-            <Button type="submit" disabled={!title.trim() || saving} data-testid="tasks-new-task-create">Create</Button>
+            <Button type="button" variant="ghost" onClick={props.onClose}>{t("Cancel")}</Button>
+            <Button type="submit" disabled={!title.trim() || saving} data-testid="tasks-new-task-create">{t("Create")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

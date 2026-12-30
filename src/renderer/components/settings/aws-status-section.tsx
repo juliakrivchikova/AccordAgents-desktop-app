@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { AwsAutoStopRow, AwsAutoStopSetupDialog } from "./aws-worker-auto-stop";
 import { AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
 import { cleanError, CONFIRM_TEXT, WorkerProgress } from "./aws-shared";
@@ -16,6 +17,7 @@ const FAILED_PREFIX: Record<string, string> = {
 /** The instance at a glance: its state, the one thing to do now, its size,
  *  and automatic stop. Start progress and its sign-ins show here too. */
 export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: AwsSetupView }): JSX.Element {
+  useLocale();
   const c = props.control;
   const [confirmStop, setConfirmStop] = useState(false);
   const [fixing, setFixing] = useState(false);
@@ -25,14 +27,14 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
   const transition = isAwsTransition(status) || c.monitor.awaitingStop;
   // An access check reads AWS only; the AWS access row shows it.
   const working = c.busy && (c.action === "setup" || c.action === "resize" || c.action === "delete") || c.showProgress && c.action !== "check";
-  const workingLabel = c.action === "delete" ? "Deleting…" : c.action === "resize" ? "Applying…" : "Starting…";
+  const workingLabel = c.action === "delete" ? t("Deleting…") : c.action === "resize" ? t("Applying…") : t("Starting…");
   const tryAgain = c.attemptFailed && c.action === "setup";
   const showStop = status?.state === "running" && !transition;
   // A start that failed on a running instance keeps Stop beside its retry:
   // the instance bills while it runs.
   const showStart = !transition && (c.stoppedLike || tryAgain);
   const failure = c.feedback?.failed && c.feedback.action && c.feedback.action !== "check" && c.feedback.action !== "command"
-    ? `${FAILED_PREFIX[c.feedback.action] ?? "Failed"}: ${c.feedback.message}` : undefined;
+    ? t("{prefix}: {reason}", { prefix: t(FAILED_PREFIX[c.feedback.action] ?? "Failed"), reason: t(c.feedback.message) }) : undefined;
   const operation = c.currentOperation;
   const [closedSignIn, setClosedSignIn] = useState<string>();
   // A setup with steps shows its sign-ins in its own window.
@@ -55,7 +57,7 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
           <div className="gen-aws-summary" data-testid="aws-worker-actions">
             <div className="gen-aws-summary-main">
               <strong className={`gen-aws-state${c.isRunning ? " is-billable" : ""}`} data-testid="aws-worker-state">
-                {awsWorkerStateLabel(status, Boolean(c.monitor.error))}
+                {t(awsWorkerStateLabel(status, Boolean(c.monitor.error)))}
               </strong>
               <div className="gen-actions">
                 {working ? (
@@ -66,12 +68,12 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
                   {showStart ? (
                     <button type="button" className="gen-pill" data-testid="aws-worker-start" disabled={!c.canStart || c.locked}
                       onClick={() => void c.start(undefined, c.baseSpec, "setup")}>
-                      <span className="gen-pill-label">{tryAgain ? "Try again" : "Start"}</span>
+                      <span className="gen-pill-label">{tryAgain ? t("Try again") : t("Start")}</span>
                     </button>
                   ) : null}
                   {showStop ? (
                     <button type="button" className="gen-pill" data-testid="aws-worker-stop" disabled={c.locked} onClick={() => setConfirmStop(true)}>
-                      <span className="gen-pill-label">Stop</span>
+                      <span className="gen-pill-label">{t("Stop")}</span>
                     </button>
                   ) : null}
                 </>}
@@ -80,9 +82,9 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
             {actual ? (
               <div className="gen-aws-specs" data-testid="aws-worker-actual-specs">
                 <span>{actual.instanceType}</span>
-                {actual.vCpu ? <span>{actual.vCpu} vCPU</span> : null}
-                {actual.memoryMiB ? <span>{Math.round(actual.memoryMiB / 1024)} GB RAM</span> : null}
-                <span>{actual.rootVolumeSizeGb} GiB disk</span>
+                {actual.vCpu ? <span>{t("{count} vCPU", { count: actual.vCpu })}</span> : null}
+                {actual.memoryMiB ? <span>{t("{size} GB RAM", { size: Math.round(actual.memoryMiB / 1024) })}</span> : null}
+                <span>{t("{size} GiB disk", { size: actual.rootVolumeSizeGb })}</span>
                 <span>{actual.region}</span>
               </div>
             ) : null}
@@ -90,7 +92,7 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
             {failure ? <div className="gen-row-error" role="alert" data-testid="aws-worker-message">{failure}</div> : null}
             {status?.notices?.length ? (
               <div role="status" data-testid="aws-instance-notice">
-                {status.notices.map((line) => <div className="gen-row-desc" key={line}>{line}</div>)}
+                {status.notices.map((line) => <div className="gen-row-desc" key={line}>{t(line)}</div>)}
               </div>
             ) : null}
           </div>
@@ -101,8 +103,8 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
               autoStop={status.autoStop}
               busy={c.autoStopControl.busy || c.locked}
               onToggle={c.autoStopControl.toggle}
-              error={[problem?.message, fixError, c.autoStopError].filter(Boolean).join(" ") || undefined}
-              fix={problem?.action ? { label: problem.actionLabel ?? "Fix", busy: fixing, onClick: () => void fixProblem() } : undefined}
+              error={[problem?.message ? t(problem.message) : undefined, fixError ? t(fixError) : undefined, c.autoStopError ? t(c.autoStopError) : undefined].filter(Boolean).join(" ") || undefined}
+              fix={problem?.action ? { label: problem.actionLabel ? t(problem.actionLabel) : t("Fix"), busy: fixing, onClick: () => void fixProblem() } : undefined}
             />
           ) : null}
         </div>
@@ -110,9 +112,9 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
       <AwsAutoStopSetupDialog mode={c.autoStopControl.setup} region={c.instanceRegion} onClose={c.autoStopControl.closeSetup} onEnabled={c.monitor.accept} />
       <AwsConfirmDialog
         open={confirmStop}
-        title="Stop the instance?"
+        title={t("Stop the instance?")}
         description={CONFIRM_TEXT.stop}
-        confirmLabel="Stop instance"
+        confirmLabel={t("Stop instance")}
         testId="aws-stop-dialog"
         onClose={() => setConfirmStop(false)}
         onConfirm={() => { setConfirmStop(false); void c.stop(); }}
@@ -126,6 +128,7 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
 
 /** AWS has not confirmed a start or stop yet; the page keeps checking. */
 function AwsTransitionLine(props: { control: AwsWorkerControl }): JSX.Element {
+  useLocale();
   const c = props.control;
   const stopping = c.monitor.awaitingStop || c.status?.state === "stopping";
   const [began] = useState(() => c.monitor.stopRequestedAt ?? (c.action === "stop" ? c.startedAt : undefined) ?? Date.now());
@@ -135,8 +138,8 @@ function AwsTransitionLine(props: { control: AwsWorkerControl }): JSX.Element {
   const elapsed = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
   return (
     <div className="gen-row-desc" data-testid="aws-worker-transition" role="status">
-      <AwsWaiting>{stopping ? "Waiting for AWS to confirm the stop" : "Waiting for AWS to confirm the start"} · {elapsed}</AwsWaiting>
-      {c.monitor.error ? " Could not reach AWS just now; checking again by itself." : null}
+      <AwsWaiting>{stopping ? t("Waiting for AWS to confirm the stop") : t("Waiting for AWS to confirm the start")} · {t(elapsed)}</AwsWaiting>
+      {c.monitor.error ? ` ${t("Could not reach AWS just now; checking again by itself.")}` : null}
     </div>
   );
 }
@@ -145,6 +148,7 @@ function AwsTransitionLine(props: { control: AwsWorkerControl }): JSX.Element {
  *  it, grow its disk, or replace it. Replacing is said before it is chosen.
  *  Closing it leaves everything as it is; Start asks again. */
 function AwsSizeDecisionDialog(props: { control: AwsWorkerControl }): JSX.Element {
+  useLocale();
   const c = props.control;
   const mismatch = c.mismatch;
   const [closed, setClosed] = useState<string>();
@@ -153,21 +157,25 @@ function AwsSizeDecisionDialog(props: { control: AwsWorkerControl }): JSX.Elemen
   return (
     <AwsDialog
       open={open}
-      title="Review the size change"
+      title={t("Review the size change")}
       testId="aws-worker-spec-decision"
       busy={c.locked}
       onClose={() => setClosed(decision)}
       description={mismatch ? <>
-        The instance is {mismatch.actual.instanceType} with {mismatch.actual.rootVolumeSizeGb} GiB; {mismatch.desired.instanceType} with {mismatch.desired.rootVolumeSizeGb} GiB was asked for.
-        {` Growing the disk keeps the instance and everything on it. ${CONFIRM_TEXT.recreate}`}
+        {t("The instance is {actualType} with {actualDisk} GiB; {desiredType} with {desiredDisk} GiB was asked for. Growing the disk keeps the instance and everything on it.", {
+          actualType: mismatch.actual.instanceType,
+          actualDisk: mismatch.actual.rootVolumeSizeGb,
+          desiredType: mismatch.desired.instanceType,
+          desiredDisk: mismatch.desired.rootVolumeSizeGb
+        })}{" "}{CONFIRM_TEXT.recreate}
       </> : ""}
       actions={mismatch ? <>
-        <Button type="button" variant="outline" size="sm" disabled={c.locked} onClick={() => setClosed(decision)}>Not now</Button>
-        <Button type="button" variant="outline" size="sm" disabled={c.locked} onClick={() => void c.start("recreate", mismatch.desired, c.decisionIntent)}>Recreate</Button>
+        <Button type="button" variant="outline" size="sm" disabled={c.locked} onClick={() => setClosed(decision)}>{t("Not now")}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={c.locked} onClick={() => void c.start("recreate", mismatch.desired, c.decisionIntent)}>{t("Recreate")}</Button>
         {mismatch.diskTooSmall ? (
-          <Button type="button" variant="outline" size="sm" disabled={c.locked} onClick={() => void c.start("grow-disk", mismatch.desired, c.decisionIntent)}>Grow disk</Button>
+          <Button type="button" variant="outline" size="sm" disabled={c.locked} onClick={() => void c.start("grow-disk", mismatch.desired, c.decisionIntent)}>{t("Grow disk")}</Button>
         ) : null}
-        <Button type="button" size="sm" disabled={c.locked} onClick={() => void c.start("keep", mismatch.desired, c.decisionIntent)}>Keep current size</Button>
+        <Button type="button" size="sm" disabled={c.locked} onClick={() => void c.start("keep", mismatch.desired, c.decisionIntent)}>{t("Keep current size")}</Button>
       </> : null}
     />
   );

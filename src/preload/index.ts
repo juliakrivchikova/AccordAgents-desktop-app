@@ -5,6 +5,7 @@ import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/te
 import type { BrowserCommand, BrowserEvent, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot } from "../shared/browser";
 import type { MachinePageAsk, MachinePageEvent } from "../shared/pageView";
 import type { WindowAppearanceSync } from "../shared/appearance";
+import type { AppLanguage } from "../shared/language";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
 import type { AppUpdateState, CancelReviewOptions, CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
@@ -434,6 +435,12 @@ const bridge: AppBridge = {
     return () => ipcRenderer.removeListener("chat:cut-members-changed", listener);
   },
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
+  setLanguage: (language: AppLanguage) => ipcRenderer.invoke("settings:set-language", language),
+  onLanguageChanged: (callback: (language: AppLanguage) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, language: AppLanguage) => callback(language);
+    ipcRenderer.on("app:language-changed", listener);
+    return () => ipcRenderer.removeListener("app:language-changed", listener);
+  },
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   setClaudeSilentTurnReminderEveryMinute: (enabled: boolean) => ipcRenderer.invoke("settings:set-claude-silent-turn-reminder", enabled),
   dismissCrashReportsNotice: () => ipcRenderer.invoke("settings:dismiss-crash-reports-notice"),

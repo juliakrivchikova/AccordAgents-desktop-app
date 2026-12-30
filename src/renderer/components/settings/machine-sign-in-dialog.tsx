@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
-import { CLOUD_CLI_NAME, signInSignsOutFirst } from "../../../shared/machineAccounts";
+import { t, useLocale } from "@/renderer/lib/i18n";
+import { CLOUD_CLI_NAME } from "../../../shared/machineAccounts";
 import type { CloudCliKind } from "../../../shared/types";
 import { CopyButton, useCopyFeedback } from "../primitives";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
@@ -20,20 +21,27 @@ export interface MachineSignInPrompt {
 }
 
 export function machineSignInTitle(provider: CloudCliKind, place: MachinePlace, switching: boolean): string {
-  return switching ? `Switch the ${CLOUD_CLI_NAME[provider]} account on the ${place}` : `Sign in to ${CLOUD_CLI_NAME[provider]} on the ${place}`;
+  return switching
+    ? t("Switch the {name} account on the {place}", { name: CLOUD_CLI_NAME[provider], place: t(place) })
+    : t("Sign in to {name} on the {place}", { name: CLOUD_CLI_NAME[provider], place: t(place) });
 }
 
 /** What to do, as in the CLI's own sign-in. */
 function instructions(provider: CloudCliKind, switchingFrom: { email?: string } | undefined): string {
-  const stays = switchingFrom && !signInSignsOutFirst(provider)
-    ? ` ${switchingFrom.email ?? "The account signed in now"} stays signed in until the new sign-in is finished.` : "";
+  const account = switchingFrom?.email ?? t("The account signed in now");
   if (provider === "claude-code") {
-    return `The same sign-in as /login in Claude Code. Open the sign-in page, ${switchingFrom ? "choose the other account there, " : ""}approve access, then paste the code Claude shows.${stays}`;
+    return switchingFrom
+      ? t("The same sign-in as /login in Claude Code. Open the sign-in page, choose the other account there, approve access, then paste the code Claude shows. {account} stays signed in until the new sign-in is finished.", { account })
+      : t("The same sign-in as /login in Claude Code. Open the sign-in page, approve access, then paste the code Claude shows.");
   }
   if (provider === "grok-cli") {
-    return `The same sign-in as grok login. Open the sign-in page${switchingFrom ? ", choose the other account" : ""} and confirm this code there.${stays}`;
+    return switchingFrom
+      ? t("The same sign-in as grok login. Open the sign-in page, choose the other account and confirm this code there. {account} stays signed in until the new sign-in is finished.", { account })
+      : t("The same sign-in as grok login. Open the sign-in page and confirm this code there.");
   }
-  return `The same sign-in as codex login. Copy the one-time code, open the sign-in page${switchingFrom ? ", choose the other account" : ""} and enter the code there.`;
+  return switchingFrom
+    ? t("The same sign-in as codex login. Copy the one-time code, open the sign-in page, choose the other account and enter the code there.")
+    : t("The same sign-in as codex login. Copy the one-time code, open the sign-in page and enter the code there.");
 }
 
 /**
@@ -55,6 +63,7 @@ export function MachineSignInDialog(props: {
   checking?: boolean;
   onClose?: () => void;
 }): JSX.Element {
+  useLocale();
   const { provider, prompt } = props;
   const url = prompt?.authUrl;
   const deviceCode = provider !== "claude-code";
@@ -68,7 +77,7 @@ export function MachineSignInDialog(props: {
     if (!url) return;
     setError(undefined);
     try { await window.consensus.openExternal(url); }
-    catch { setError(`Could not open the sign-in page: ${url}`); }
+    catch { setError(t("Could not open the sign-in page: {url}", { url })); }
   };
   const finish = async (): Promise<void> => {
     if (!prompt?.authRequestId || !code.trim() || phase !== "input") return;
@@ -91,23 +100,23 @@ export function MachineSignInDialog(props: {
   };
 
   const over = phase === "cancelling" || Boolean(props.checking);
-  const waiting = props.checking ? prompt?.message
-    : phase === "cancelling" ? "Cancelling the sign-in…"
-    : !url ? prompt?.message ?? "Preparing the sign-in…"
-    : deviceCode || phase === "submitted" ? `Waiting for ${CLOUD_CLI_NAME[provider]} to confirm…` : undefined;
+  const waiting = props.checking ? (prompt?.message ? t(prompt.message) : undefined)
+    : phase === "cancelling" ? t("Cancelling the sign-in…")
+    : !url ? (prompt?.message ? t(prompt.message) : t("Preparing the sign-in…"))
+    : deviceCode || phase === "submitted" ? t("Waiting for {name} to confirm…", { name: CLOUD_CLI_NAME[provider] }) : undefined;
   const openButton = (
     <Button type="button" variant={deviceCode ? "default" : "outline"} size="sm" data-testid="machine-sign-in-open" disabled={!url || over}
-      onClick={() => void openPage()}>Open sign-in page</Button>
+      onClick={() => void openPage()}>{t("Open sign-in page")}</Button>
   );
   const copyButton = (
     <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-copy-link" disabled={!url || over}
       onClick={() => { if (url) void link.copy(url); }}>
-      {link.result === "copied" ? "Copied" : link.result === "failed" ? "Copy failed" : "Copy link"}
+      {link.result === "copied" ? t("Copied") : link.result === "failed" ? t("Copy failed") : t("Copy link")}
     </Button>
   );
   const cancelButton = props.checking
-    ? <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-close" onClick={props.onClose}>Close</Button>
-    : <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-cancel" disabled={over} onClick={() => void cancel()}>Cancel</Button>;
+    ? <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-close" onClick={props.onClose}>{t("Close")}</Button>
+    : <Button type="button" variant="outline" size="sm" data-testid="machine-sign-in-cancel" disabled={over} onClick={() => void cancel()}>{t("Cancel")}</Button>;
   return (
     <AwsDialog
       open={props.open}
@@ -121,7 +130,7 @@ export function MachineSignInDialog(props: {
         {cancelButton}
         <Button type="button" size="sm" data-testid="machine-sign-in-finish" disabled={!url || !code.trim() || phase !== "input" || over} onClick={() => void finish()}>
           {phase === "submitting" ? <Delayed><Spinner size={14} /></Delayed> : null}
-          Finish sign-in
+          {t("Finish sign-in")}
         </Button>
       </>}
     >
@@ -129,21 +138,21 @@ export function MachineSignInDialog(props: {
         prompt?.authCode ? (
           <div className="gen-aws-code">
             <code data-testid="machine-sign-in-code">{prompt.authCode}</code>
-            <CopyButton text={prompt.authCode} label="Copy sign-in code" />
+            <CopyButton text={prompt.authCode} label={t("Copy sign-in code")} />
           </div>
         ) : null
       ) : (
         <>
           <div className="flex gap-2">{openButton}{copyButton}</div>
           <label className="gen-aws-field">
-            <span>Code from Claude</span>
-            <input className="gen-input" type="password" autoComplete="off" spellCheck={false} aria-label="Code from Claude"
-              placeholder="Paste the code" maxLength={4096} value={code} disabled={!url || phase !== "input" || over}
+            <span>{t("Code from Claude")}</span>
+            <input className="gen-input" type="password" autoComplete="off" spellCheck={false} aria-label={t("Code from Claude")}
+              placeholder={t("Paste the code")} maxLength={4096} value={code} disabled={!url || phase !== "input" || over}
               onChange={(event) => setCode(event.currentTarget.value)} />
           </label>
         </>
       )}
-      {error ? <div className="gen-row-error" role="alert">{error}</div> : null}
+      {error ? <div className="gen-row-error" role="alert">{t(error)}</div> : null}
     </AwsDialog>
   );
 }

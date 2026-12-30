@@ -17,6 +17,7 @@ import {
 import { presetFor, presetsForMode, type AppearanceThemePreset } from "../../../shared/appearancePresets";
 import { computeAppearanceTokens, contrastRatio } from "../../../shared/appearanceTokens";
 import { AppSelect, type AppSelectOption } from "../primitives";
+import { t, tc, useLocale } from "../../lib/i18n";
 import { useTheme } from "../theme-provider";
 import { AppearanceCodePreview } from "./appearance-code-preview";
 import { AccentSwatchRow, AppearanceColorControl } from "./appearance-color-control";
@@ -50,6 +51,7 @@ const PresetSwatch = ({ preset }: { preset: AppearanceThemePreset }): JSX.Elemen
 );
 
 export const AppearanceSettingsSection = (): JSX.Element => {
+  useLocale();
   const {
     theme: resolvedTheme,
     appearance,
@@ -77,7 +79,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
   const fontOptions: AppSelectOption[] = APPEARANCE_FONTS.map((font) => ({
     value: font.id,
-    label: font.label
+    label: font.id === "system" ? tc("font", "System") : font.label
   }));
 
   const fontSizeOptions: AppSelectOption[] = APPEARANCE_FONT_SIZES.map((size) => ({
@@ -91,7 +93,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
     icon: <PresetSwatch preset={preset} />
   }));
 
-  const modeTitle = editingMode === "dark" ? "Dark Theme" : "Light Theme";
+  const modeTitle = t(editingMode === "dark" ? "Dark Theme" : "Light Theme");
   const hasModeOverrides = !isDefaultModeCustomization(activeCustomization);
   const hasAnyOverrides = !isDefaultAppearance(appearance);
   const hasCustomPair = Boolean(activeCustomization.background || activeCustomization.foreground);
@@ -106,7 +108,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
     <div className="appearance-settings" data-testid="appearance-settings">
       <section className="gen-section">
         <div className="gen-section-head">
-          <h2 className="gen-section-title">Appearance</h2>
+          <h2 className="gen-section-title">{t("Appearance")}</h2>
           {hasAnyOverrides && (
             <Button
               type="button"
@@ -115,18 +117,18 @@ export const AppearanceSettingsSection = (): JSX.Element => {
               data-testid="appearance-reset-all"
               onClick={resetAppearance}
             >
-              Reset all
+              {t("Reset all")}
             </Button>
           )}
         </div>
         <div className="gen-card">
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Theme</div>
-              <div className="gen-row-desc">Follow your operating system or lock to light or dark mode.</div>
+              <div className="gen-row-title">{t("Theme")}</div>
+              <div className="gen-row-desc">{t("Follow your operating system or lock to light or dark mode.")}</div>
             </div>
             <fieldset className="appearance-segment">
-              <legend className="sr-only">Theme mode</legend>
+              <legend className="sr-only">{t("Theme mode")}</legend>
               {THEME_MODE_OPTIONS.map((option) => {
                 const Icon = option.icon;
                 const active = appearance.mode === option.value;
@@ -143,14 +145,14 @@ export const AppearanceSettingsSection = (): JSX.Element => {
                           name="appearance-theme-mode"
                           value={option.value}
                           checked={active}
-                          aria-label={option.label}
+                          aria-label={t(option.label)}
                           className="sr-only"
                           onChange={() => setThemeMode(option.value)}
                         />
                         <Icon size={14} weight={active ? "fill" : "regular"} aria-hidden />
                       </label>
                     </TooltipTrigger>
-                    <TooltipContent side="top">{option.label}</TooltipContent>
+                    <TooltipContent side="top">{t(option.label)}</TooltipContent>
                   </Tooltip>
                 );
               })}
@@ -161,11 +163,11 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Contrast</div>
-              <div className="gen-row-desc">Strengthen borders and secondary text for sharper legibility.</div>
+              <div className="gen-row-title">{t("Contrast")}</div>
+              <div className="gen-row-desc">{t("Strengthen borders and secondary text for sharper legibility.")}</div>
             </div>
             <fieldset className="appearance-segment">
-              <legend className="sr-only">Contrast</legend>
+              <legend className="sr-only">{t("Contrast")}</legend>
               {CONTRAST_OPTIONS.map((option) => {
                 const active = appearance.contrast === option.value;
                 return (
@@ -183,7 +185,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
                       className="sr-only"
                       onChange={() => setContrast(option.value)}
                     />
-                    <span>{option.label}</span>
+                    <span>{t(option.label)}</span>
                   </label>
                 );
               })}
@@ -194,8 +196,8 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Font</div>
-              <div className="gen-row-desc">Interface and reading typeface used across chats and settings.</div>
+              <div className="gen-row-title">{t("Font")}</div>
+              <div className="gen-row-desc">{t("Interface and reading typeface used across chats and settings.")}</div>
             </div>
             <AppSelect
               size="sm"
@@ -212,8 +214,8 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Font size</div>
-              <div className="gen-row-desc">Scales text across the app, including chat, documents, the editor, and the terminal.</div>
+              <div className="gen-row-title">{t("Font size")}</div>
+              <div className="gen-row-desc">{t("Scales text across the app, including chat, documents, the editor, and the terminal.")}</div>
             </div>
             <AppSelect
               size="sm"
@@ -243,12 +245,12 @@ export const AppearanceSettingsSection = (): JSX.Element => {
                 data-testid="appearance-reset-mode"
                 onClick={() => resetModePalette(editingMode)}
               >
-                Reset
+                {t("Reset")}
               </Button>
             )}
             {appearance.mode === "system" && (
               <fieldset className="appearance-segment appearance-segment-compact">
-                <legend className="sr-only">Palette mode to edit</legend>
+                <legend className="sr-only">{t("Palette mode to edit")}</legend>
                 {PALETTE_MODE_OPTIONS.map((option) => {
                   const active = editingMode === option.value;
                   return (
@@ -266,7 +268,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
                         className="sr-only"
                         onChange={() => setSystemEditingMode(option.value)}
                       />
-                      <span>{option.label}</span>
+                      <span>{t(option.label)}</span>
                     </label>
                   );
                 })}
@@ -277,9 +279,9 @@ export const AppearanceSettingsSection = (): JSX.Element => {
         <div className="gen-card">
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Preset</div>
+              <div className="gen-row-title">{t("Preset")}</div>
               <div className="gen-row-desc">
-                Built-in open-source palettes (Accord default and MIT community themes).
+                {t("Built-in open-source palettes (Accord default and MIT community themes).")}
               </div>
             </div>
             <AppSelect
@@ -287,7 +289,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
               value={activePreset.id}
               options={presetOptions}
               placeholder="Preset"
-              ariaLabel={`${modeTitle} preset`}
+              ariaLabel={`${modeTitle} ${t("Preset")}`}
               testId="appearance-preset-select"
               onValueChange={(presetId) => {
                 updateModePalette(editingMode, {
@@ -304,11 +306,11 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Background</div>
-              <div className="gen-row-desc">Main workspace surface; sidebar and panels derive from it.</div>
+              <div className="gen-row-title">{t("Background")}</div>
+              <div className="gen-row-desc">{t("Main workspace surface; sidebar and panels derive from it.")}</div>
             </div>
             <AppearanceColorControl
-              label="Background"
+              label={t("Background")}
               value={editingTokens.resolvedBg}
               isCustomized={Boolean(activeCustomization.background)}
               testId="appearance-bg"
@@ -321,16 +323,16 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Foreground</div>
-              <div className="gen-row-desc">Primary text color; secondary text and borders adapt automatically.</div>
+              <div className="gen-row-title">{t("Foreground")}</div>
+              <div className="gen-row-desc">{t("Primary text color; secondary text and borders adapt automatically.")}</div>
               {lowTextContrast && (
                 <div className="appearance-contrast-warning" data-testid="appearance-contrast-warning">
-                  Low contrast ({textContrast.toFixed(1)}:1, recommended 4.5:1 or higher)
+                  {t(`Low contrast (${textContrast.toFixed(1)}:1, recommended 4.5:1 or higher)`)}
                 </div>
               )}
             </div>
             <AppearanceColorControl
-              label="Foreground"
+              label={t("Foreground")}
               value={editingTokens.resolvedFg}
               isCustomized={Boolean(activeCustomization.foreground)}
               testId="appearance-fg"
@@ -343,8 +345,8 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
           <div className="gen-row appearance-accent-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Accent</div>
-              <div className="gen-row-desc">Buttons, active rows, focus rings, and links.</div>
+              <div className="gen-row-title">{t("Accent")}</div>
+              <div className="gen-row-desc">{t("Buttons, active rows, focus rings, and links.")}</div>
             </div>
             <div className="appearance-accent-controls">
               <AccentSwatchRow
@@ -353,7 +355,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
                 onSelect={(hex) => updateModePalette(editingMode, { accent: hex })}
               />
               <AppearanceColorControl
-                label="Accent"
+                label={t("Accent")}
                 value={editingTokens.resolvedAccent}
                 isCustomized={Boolean(activeCustomization.accent)}
                 testId="appearance-accent"

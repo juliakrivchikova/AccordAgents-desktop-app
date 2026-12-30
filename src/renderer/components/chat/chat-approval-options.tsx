@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatAppToolApprovalScope } from "../../../shared/types";
 
 export interface ChatApprovalOption {
@@ -29,6 +30,7 @@ export function ChatApprovalOptions(props: {
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onSubmit: () => void;
 }): JSX.Element {
+  useLocale();
   const { options, selectedIndex, appText } = props;
   return (
     <>
@@ -36,7 +38,7 @@ export function ChatApprovalOptions(props: {
         className="chat-approval-options"
         role="listbox"
         tabIndex={0}
-        aria-label="Approval options"
+        aria-label={t("Approval options")}
         data-in-use={selectedIndex !== props.defaultIndex || undefined}
         onKeyDown={props.onKeyDown}
       >
@@ -52,8 +54,8 @@ export function ChatApprovalOptions(props: {
       >
         <span className="chat-approval-option-num">{index + 1}.</span>
         <span className="chat-approval-option-copy">
-          <span className="chat-approval-option-label">{appText(option.label)}</span>
-          {option.detail && <span className="chat-approval-option-detail">{option.detail}</span>}
+          <span className="chat-approval-option-label">{appText(t(option.label))}</span>
+          {option.detail && <span className="chat-approval-option-detail">{t(option.detail)}</span>}
         </span>
         {index === selectedIndex && (
           <span className="chat-approval-option-keys" aria-hidden>
@@ -72,11 +74,11 @@ export function ChatApprovalOptions(props: {
             disabled={props.submitting}
             onClick={props.onSkip}
           >
-            {props.skipLabel}
+            {t(props.skipLabel)}
           </button>
         )}
         <Button variant="default" size="sm" className="chat-approval-submit" disabled={props.submitting} onClick={props.onSubmit}>
-          <span>Submit</span>
+          <span>{t("Submit")}</span>
           <ArrowElbowDownLeftIcon size={14} aria-hidden />
         </Button>
         {props.footerAction}

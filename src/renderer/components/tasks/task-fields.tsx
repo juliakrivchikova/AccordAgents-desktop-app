@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { checklistHold } from "../../../shared/taskChecklist";
 import type { TaskBoard, TaskColumn, TaskField, TaskFieldValue, TaskRecord, TaskSummary } from "../../../shared/tasks";
 import { AppSelect, type AppSelectOption } from "../primitives";
@@ -21,6 +22,7 @@ export const TaskSelect = (props: {
   testId?: string;
   onChange: (value: string) => Promise<unknown>;
 }): JSX.Element => {
+  useLocale();
   const [shown, setShown] = useState<string>();
   const pick = (value: string): void => {
     if (value === (shown ?? props.value)) return;
@@ -34,8 +36,8 @@ export const TaskSelect = (props: {
       size="sm"
       value={shown ?? props.value}
       options={props.options}
-      placeholder={props.placeholder}
-      ariaLabel={props.ariaLabel}
+      placeholder={t(props.placeholder)}
+      ariaLabel={t(props.ariaLabel)}
       className={props.className}
       testId={props.testId}
       onValueChange={pick}
@@ -50,45 +52,49 @@ export function taskColumnOptions(task: TaskSummary, board: TaskBoard, iconOf?: 
   const from = board.columns.find((column) => column.id === task.column)?.kind;
   return board.columns.map((column) => {
     const hint = checklistHold(task.checklistProgress, from, column.kind);
-    return { value: column.id, label: column.name, ...(iconOf ? { icon: iconOf(column) } : {}), ...(hint ? { disabled: true, hint } : {}) };
+    return { value: column.id, label: t(column.name), ...(iconOf ? { icon: iconOf(column) } : {}), ...(hint ? { disabled: true, hint: t(hint) } : {}) };
   });
 }
 
 /** The task's type and column, as pickers under its title. */
-export const TaskPickers = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => (
-  <div className="task-pickers">
-    <TaskSelect
-      value={props.task.type ?? ""}
-      // Every task has a type; one made before that shows the picker empty.
-      options={props.board.types.map((type) => ({ value: type.id, label: type.name }))}
-      placeholder="Type"
-      ariaLabel="Type"
-      testId="task-type"
-      onChange={(value) => props.update({ type: value })}
-    />
-    <TaskSelect
-      value={props.task.column}
-      options={taskColumnOptions(props.task, props.board)}
-      placeholder="Column"
-      ariaLabel="Column"
-      testId="task-column"
-      onChange={(value) => props.update({ column: value })}
-    />
-  </div>
-);
+export const TaskPickers = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => {
+  useLocale();
+  return (
+    <div className="task-pickers">
+      <TaskSelect
+        value={props.task.type ?? ""}
+        // Every task has a type; one made before that shows the picker empty.
+        options={props.board.types.map((type) => ({ value: type.id, label: t(type.name) }))}
+        placeholder={t("Type")}
+        ariaLabel={t("Type")}
+        testId="task-type"
+        onChange={(value) => props.update({ type: value })}
+      />
+      <TaskSelect
+        value={props.task.column}
+        options={taskColumnOptions(props.task, props.board)}
+        placeholder={t("Column")}
+        ariaLabel={t("Column")}
+        testId="task-column"
+        onChange={(value) => props.update({ column: value })}
+      />
+    </div>
+  );
+};
 
 /** Priority, then the board's own fields, one row each. */
 export const TaskFieldGrid = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => {
+  useLocale();
   const priority = props.board.priorities.find((entry) => entry.id === props.task.priority);
   return (
     <dl className="task-fields">
-      <dt>Priority</dt>
+      <dt>{t("Priority")}</dt>
       <dd>
         <TaskSelect
           value={props.task.priority ?? ""}
-          options={[...props.board.priorities.map((entry) => ({ value: entry.id, label: entry.name })), { value: "", label: "None" }]}
-          placeholder="None"
-          ariaLabel="Priority"
+          options={[...props.board.priorities.map((entry) => ({ value: entry.id, label: t(entry.name) })), { value: "", label: t("None") }]}
+          placeholder={t("None")}
+          ariaLabel={t("Priority")}
           className={priority?.red ? "is-red text-ui-danger" : undefined}
           testId="task-priority"
           onChange={(value) => props.update({ priority: value || null })}
@@ -102,18 +108,19 @@ export const TaskFieldGrid = (props: { task: TaskRecord; board: TaskBoard; updat
 };
 
 export const TaskFieldRow = (props: { field: TaskField; value: TaskFieldValue | undefined; update: TaskUpdate }): JSX.Element => {
+  useLocale();
   const { field } = props;
   const set = (value: TaskFieldValue | null): Promise<string | undefined> => props.update({ fields: { [field.id]: value } });
   return (
     <>
-      <dt>{field.name}</dt>
+      <dt>{t(field.name)}</dt>
       <dd>
         {field.kind === "list" ? (
           <TaskSelect
             value={props.value === undefined ? "" : String(props.value)}
-            options={[...(field.values ?? []).map((value) => ({ value, label: value })), { value: "", label: "None" }]}
-            placeholder="None"
-            ariaLabel={field.name}
+            options={[...(field.values ?? []).map((value) => ({ value, label: value })), { value: "", label: t("None") }]}
+            placeholder={t("None")}
+            ariaLabel={t(field.name)}
             onChange={(value) => set(value || null)}
           />
         ) : (
@@ -129,6 +136,7 @@ type TaskFieldCommit = (value: TaskFieldValue | null) => Promise<string | undefi
 /** A number or text field: written when it loses focus or on Enter; one
  *  refused shows the value kept again. */
 const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undefined; onCommit: TaskFieldCommit }): JSX.Element => {
+  useLocale();
   const saved = props.value === undefined ? "" : String(props.value);
   /** What is typed, until the server has answered it. */
   const [draft, setDraft] = useState<string>();
@@ -167,7 +175,7 @@ const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undef
     if (props.field.kind === "number") {
       const number = Number(text);
       if (!Number.isFinite(number)) {
-        toast.error(`"${text}" is not a number.`);
+        toast.error(t('"{text}" is not a number.', { text }));
         setDraft(undefined);
         return;
       }
@@ -181,7 +189,7 @@ const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undef
       // Reads as a value; a box only while it is edited.
       className="task-field-input h-6.5 max-w-55 border-transparent bg-transparent px-1.5 hover:bg-ui-row-hover focus-visible:border-ui-border focus-visible:bg-ui-bg"
       inputMode={props.field.kind === "number" ? "decimal" : undefined}
-      aria-label={props.field.name}
+      aria-label={t(props.field.name)}
       // Saved as the focus leaves it.
       data-kept=""
       data-in-use={(draft !== undefined && draft !== saved) || undefined}

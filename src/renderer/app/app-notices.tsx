@@ -7,6 +7,7 @@ import type { MachineInactivityQuestion } from "../../shared/machineLink";
 import { MachineRemoveDialog } from "../components/settings/machine-remove-dialog";
 import { useMachineInactivityQuestions } from "./use-machine-inactivity";
 import { IconButton, Notice } from "../components/primitives";
+import { t, useLocale } from "../lib/i18n";
 import { displayNoticeText, errorText } from "./conversation-helpers";
 import type { WarningNoticeEntry } from "./warnings";
 import type { DismissedWarningMap } from "./storage";
@@ -30,6 +31,7 @@ export function AppNotices(props: {
   setWarnings: React.Dispatch<React.SetStateAction<string[]>>;
   setDismissedWarningKeysByScope: React.Dispatch<React.SetStateAction<DismissedWarningMap>>;
 }): JSX.Element | null {
+  useLocale();
   // Machines that stopped being used: these wait for an answer, so they have
   // no dismiss button and "Dismiss all" leaves them.
   const { setError } = props;
@@ -69,7 +71,7 @@ export function AppNotices(props: {
   }
 
   return (
-    <div className="app-notice-stack" role="region" aria-label="Notifications" data-testid="app-notice-stack">
+    <div className="app-notice-stack" role="region" aria-label={t("Notifications")} data-testid="app-notice-stack">
       {props.warnings.length + (props.error ? 1 : 0) > 1 && (
         <button
           type="button"
@@ -79,7 +81,7 @@ export function AppNotices(props: {
             props.setError(undefined);
           }}
         >
-          Dismiss all
+          {t("Dismiss all")}
         </button>
       )}
       {/* Each tinted notice sits on an opaque card, so the chat under the
@@ -98,18 +100,18 @@ export function AppNotices(props: {
       )}
       {props.crashReportsNotice && (
         <NoticeCard arrives={settled} data-testid="crash-reports-notice">
-          <Notice tone="info" title="Error reports and usage statistics are on">
+          <Notice tone="info" title={t("Error reports and usage statistics are on")}>
             <p>
-              AccordAgents sends them with a random ID of this installation. You can turn this off in Settings → General.
+              {t("AccordAgents sends them with a random ID of this installation. You can turn this off in Settings → General.")}
             </p>
             <div className="app-notice-actions">
               <Button type="button" variant="outline" size="sm" data-testid="crash-reports-notice-settings"
                 onClick={props.onOpenCrashReportsSetting}>
-                Open Settings
+                {t("Open Settings")}
               </Button>
               <Button type="button" variant="outline" size="sm" data-testid="crash-reports-notice-ok"
                 onClick={props.onDismissCrashReportsNotice}>
-                OK
+                {t("OK")}
               </Button>
             </div>
           </Notice>
@@ -120,20 +122,19 @@ export function AppNotices(props: {
           <Notice
             tone="info"
             icon={HardDrivesIcon}
-            title={`Is ${question.name} still in use?`}
+            title={t(`Is ${question.name} still in use?`)}
           >
             <p>
-              It has not been active for {question.inactiveDays} days. While it is kept, this computer keeps every chat
-              change for it until it comes back. Removing it takes it out of AccordAgents; a cloud instance is not deleted.
+              {t("It has not been active for {days} days. While it is kept, this computer keeps every chat change for it until it comes back. Removing it takes it out of AccordAgents; a cloud instance is not deleted.", { days: question.inactiveDays })}
             </p>
             <div className="app-notice-actions">
               <Button type="button" variant="outline" size="sm" data-testid="machine-inactivity-keep"
                 onClick={() => machineInactivity.answer(question.machineId, "keep")}>
-                Keep
+                {t("Keep")}
               </Button>
               <Button type="button" variant="outline" size="sm" data-testid="machine-inactivity-remove"
                 onClick={() => question.encrypted ? setRemoving({ question, open: true }) : machineInactivity.answer(question.machineId, "remove")}>
-                Remove
+                {t("Remove")}
               </Button>
             </div>
           </Notice>

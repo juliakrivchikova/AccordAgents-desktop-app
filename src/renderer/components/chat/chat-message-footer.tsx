@@ -1,7 +1,7 @@
 import { CloudProviderAuth } from "../cloud-provider-auth";
 import { ChatMessageRefusal } from "./chat-message-refusal";
 import { WarningIcon, FileTextIcon, ListChecksIcon } from "@phosphor-icons/react";
-import { machineStopPendingText } from "../../../shared/machineWaitingText";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { splitPickedElements, type PickedElement } from "../../../shared/pickedElements";
 import type { ChatParticipantRequestBatch } from "../../../shared/types";
 import { participantRequestStatusLabel, providerLabel } from "./chat-conversation-data";
@@ -18,6 +18,7 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
   appText: (text: string) => string;
   toggleReaction: (emoji: string) => void;
 }): JSX.Element {
+  useLocale();
   const { message } = props;
   const pickedElements = message.role === "user" ? splitPickedElements(message.content).elements : NO_ELEMENTS;
   const { accordLaunch, isStreaming, participantRequests, skillMentions, repoFileMentions, imageAttachments, fileAttachments, stopPending, reactionEntries, delivery } = d;
@@ -25,25 +26,25 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
         <>
           {isStreaming && message.metadata?.cloudRunPreparation && !stopPending && (
             <div className="chat-cloud-preparation" role="status">
-              <p title={message.metadata.cloudRunPreparation.message}>{message.metadata.cloudRunPreparation.message}</p>
+              <p title={t(message.metadata.cloudRunPreparation.message)}>{t(message.metadata.cloudRunPreparation.message)}</p>
               {message.metadata.cloudRunPreparation.authUrl && <CloudProviderAuth {...message.metadata.cloudRunPreparation} authUrl={message.metadata.cloudRunPreparation.authUrl} />}
             </div>
           )}
           {stopPending && (
             <div className="chat-queued-badge">
-              <span>{machineStopPendingText(stopPending.machineName)}</span>
+              <span>{t("Stop requested — waiting for {machine}", { machine: stopPending.machineName })}</span>
             </div>
           )}
           {repoFileMentions.length > 0 && (
             <div className="repo-file-reference-footer">
               <FileTextIcon size={14} />
-              <span>Referenced: {repoFileMentions.map((mention) => mention.path).join(", ")}</span>
+              <span>{t("Referenced: {paths}", { paths: repoFileMentions.map((mention) => mention.path).join(", ") })}</span>
             </div>
           )}
           {skillMentions.length > 0 && !accordLaunch && (
             <div className="repo-file-reference-footer skill-reference-footer">
               <ListChecksIcon size={14} />
-              <span>Skills: {skillMentions.map((mention) => `${mention.displayName} (${mention.variants.map((variant) => providerLabel(variant.providerKind)).join(", ")})`).join(", ")}</span>
+              <span>{t("Skills: {skills}", { skills: skillMentions.map((mention) => `${mention.displayName} (${mention.variants.map((variant) => providerLabel(variant.providerKind)).join(", ")})`).join(", ") })}</span>
             </div>
           )}
           {imageAttachments.length + pickedElements.length > 0 && (
@@ -57,8 +58,8 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
           {participantRequests.map((request) => (
             <div className={`chat-approval-note ${participantRequestNoteClass(request)}`} key={request.id}>
               {isNegativeParticipantRequestStatus(request.status) && <WarningIcon size={14} aria-hidden />}
-              <span>{appText(participantRequestStatusLabel(request))}</span>
-              {request.source === "inferred" && <StatusBadge tone="neutral">inferred request</StatusBadge>}
+              <span>{t(appText(participantRequestStatusLabel(request)))}</span>
+              {request.source === "inferred" && <StatusBadge tone="neutral">{t("inferred request")}</StatusBadge>}
             </div>
           ))}
         </>

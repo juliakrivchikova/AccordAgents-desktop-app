@@ -18,6 +18,7 @@ import type {
   SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
 import type { AgentsAfterRestart } from "../../../shared/cutMembers";
+import { t, useLocale } from "../../lib/i18n";
 import { IconButton } from "../primitives";
 import { TopBarPlanUsage } from "../chat/plan-usage/top-bar-plan-usage";
 import { TitleRowControls } from "../shell/title-row-controls";
@@ -64,6 +65,7 @@ export function SettingsView(props: {
   onExpandSidebar: () => void;
   onClose: () => void;
 }): JSX.Element {
+  useLocale();
   const [headerAction, setHeaderAction] = useState<ReactNode>();
   // The machine whose page is open; leaving Machines closes it.
   const [machinePage, setMachinePage] = useState<MachinePage>();
@@ -72,7 +74,7 @@ export function SettingsView(props: {
     setPageSection(props.section);
     setMachinePage(undefined);
   }
-  const title = props.section === "general"
+  const rawTitle = props.section === "general"
     ? "General"
     : props.section === "appearance"
       ? "Appearance"
@@ -87,6 +89,7 @@ export function SettingsView(props: {
       : props.section === "saved-prompts"
         ? "Prompts"
         : props.section === "plugins" ? "Plugins & Skills" : "Memory";
+  const title = t(rawTitle);
   const sectionClass = props.section === "memory" ? "settings-view-roles" : "";
   return (
     <section className={`settings-view ${sectionClass}`}>

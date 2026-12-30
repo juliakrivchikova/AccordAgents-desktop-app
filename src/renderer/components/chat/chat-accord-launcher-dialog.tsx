@@ -26,6 +26,7 @@ import {
   readAccordLauncherPreferences
 } from "../../app/storage";
 import { AppSelect, FormRow } from "../primitives";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import { chatParticipantDisplayName, isChatAssistantParticipant } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { ChatMemberMark, ChatProviderMark, ChatSessionsPresentationContext } from "./chat-member-mark";
@@ -70,6 +71,7 @@ interface ChatAccordLauncherProps {
 }
 
 export function ChatAccordLauncherDialog(props: ChatAccordLauncherProps): JSX.Element {
+  useLocale();
   const [saving, setSaving] = React.useState(false);
   return (
     <ChatSessionsPresentationContext.Provider value={props.sessions === true}>
@@ -85,10 +87,10 @@ export function ChatAccordLauncherDialog(props: ChatAccordLauncherProps): JSX.El
         <DialogHeader className="chat-accord-header">
           <DialogTitle className="chat-accord-title">
             <AccordMergeIcon className="chat-accord-title-icon" />
-            Start Accord
+            {t("Start Accord")}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Write the subject, choose who leads, and pick the members who will reach one decision together.
+            {t("Write the subject, choose who leads, and pick the members who will reach one decision together.")}
           </DialogDescription>
         </DialogHeader>
         {/* Mounted while the window is open (its content is not kept when
@@ -102,6 +104,7 @@ export function ChatAccordLauncherDialog(props: ChatAccordLauncherProps): JSX.El
 }
 
 function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boolean; setSaving: (saving: boolean) => void }): JSX.Element {
+  useLocale();
   const { saving, setSaving } = props;
   const participants = React.useMemo(
     () => props.participants.filter((participant) => !isChatAssistantParticipant(participant)),
@@ -179,16 +182,16 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
   return (
     <>
         <div className="chat-accord-form">
-          <FormRow className="chat-accord-field" label="Subject" htmlFor="chat-accord-subject">
+          <FormRow className="chat-accord-field" label={t("Subject")} htmlFor="chat-accord-subject">
             <p className="chat-accord-hint" id="chat-accord-subject-hint">
-              What should the members agree on? Each one answers on its own first, then they settle on one resolution that everyone signs.
+              {t("What should the members agree on? Each one answers on its own first, then they settle on one resolution that everyone signs.")}
             </p>
             <Textarea
               id="chat-accord-subject"
               className="chat-accord-subject"
               value={subject}
               rows={3}
-              placeholder="Decision or topic to resolve"
+              placeholder={t("Decision or topic to resolve")}
               aria-describedby="chat-accord-subject-hint"
               disabled={locked}
               data-testid="chat-accord-subject"
@@ -215,9 +218,9 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
             )}
           </FormRow>
 
-          <FormRow className="chat-accord-field" label="Led by">
+          <FormRow className="chat-accord-field" label={t("Led by")}>
             <p className="chat-accord-hint">
-              Collects the drafts, writes the resolution and asks everyone to sign. It can ask the chosen members without your approval.
+              {t("Collects the drafts, writes the resolution and asks everyone to sign. It can ask the chosen members without your approval.")}
             </p>
             <AppSelect
               value={resolvedFacilitatorId}
@@ -229,15 +232,15 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
                   icon: <ChatMemberMark className="chat-accord-select-avatar" markClassName="is-mini" avatar={avatarForChatParticipant(participant, displayName)} member={participant} tooltip={null} />
                 };
               })}
-              placeholder="Choose who leads"
-              ariaLabel="Accord lead"
+              placeholder={t("Choose who leads")}
+              ariaLabel={t("Accord lead")}
               testId="chat-accord-facilitator"
               disabled={locked}
               onValueChange={setFacilitator}
             />
           </FormRow>
 
-          <FormRow className="chat-accord-field" label={props.sessions === true ? "Sessions" : "Members"}>
+          <FormRow className="chat-accord-field" label={props.sessions === true ? tc("accord", "Sessions") : t("Members")}>
             <div className="chat-accord-target-list" data-testid="chat-accord-targets">
               {targetOptions.map((participant) => {
                 const checked = selection.targetIds.includes(participant.id);
@@ -250,7 +253,7 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
                       type="checkbox"
                       checked={checked}
                       disabled={locked}
-                      aria-label={`Select ${displayName}`}
+                      aria-label={t("Select {name}", { name: displayName })}
                       onChange={() => setChoices((current) => withAccordMemberToggled(current, participant.id))}
                     />
                     <span className="chat-accord-target-check" aria-hidden="true">
@@ -279,16 +282,16 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
                         type="checkbox"
                         checked={checked}
                         disabled={locked}
-                        aria-label={`Select ${label}`}
+                        aria-label={t("Select {name}", { name: label })}
                         onChange={() => setChoices((current) => withAccordAgentToggled(current, provider.kind, mainKind))}
                       />
                       <span className="chat-accord-target-check" aria-hidden="true">
                         <CheckIcon size={12} />
                       </span>
                       <ChatProviderMark member={{ kind: provider.kind }} className="is-mini" tile={props.sessions !== true} />
-                      <span className="chat-accord-target-title" title="From the side panel's Agents list: joins the chat when the Accord starts.">
+                      <span className="chat-accord-target-title" title={t("From the side panel's Agents list: joins the chat when the Accord starts.")}>
                         <strong>{label}</strong>
-                        <span>- New agent</span>
+                        <span>{t("- New agent")}</span>
                       </span>
                     </label>
                     <ChatAccordAgentPickers
@@ -310,21 +313,21 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
                 );
               })}
               {targetOptions.length === 0 && agents.length === 0 && (
-                <div className="chat-accord-empty">Add another member to start Accord.</div>
+                <div className="chat-accord-empty">{t("Add another member to start Accord.")}</div>
               )}
             </div>
           </FormRow>
           {/* An empty subject only keeps Start Accord disabled; the hint above already says what goes there. */}
-          {validation && validation !== SUBJECT_REQUIRED && <div className="chat-accord-validation">{validation}</div>}
+          {validation && validation !== SUBJECT_REQUIRED && <div className="chat-accord-validation">{t(validation)}</div>}
         </div>
 
         <DialogFooter className="chat-accord-footer">
           <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => props.onOpenChange(false)}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="button" size="sm" disabled={!canSubmit} data-testid="chat-accord-start" onClick={() => void submit()}>
             {saving && <Delayed><Spinner size={14} /></Delayed>}
-            Start Accord
+            {t("Start Accord")}
           </Button>
         </DialogFooter>
     </>

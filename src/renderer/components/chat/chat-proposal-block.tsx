@@ -3,6 +3,7 @@ import { PencilLineIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../shared/types";
 import { USER_QUESTION_ANSWER_MAX_CHARS, proposalParts } from "../../../shared/userQuestions";
 
@@ -20,6 +21,7 @@ const LABEL = "h-auto min-h-7 max-w-full shrink py-1 whitespace-normal";
  *  "Own answer" puts a field in their place. The task's waiting box draws it
  *  too. */
 export const ChatProposalBlock = ({ set, submitting, onAnswer }: ChatProposalBlockProps): JSX.Element | null => {
+  useLocale();
   const [words, setWords] = useState<string>();
   const question = set.questions[0];
   if (!question) return null;
@@ -30,19 +32,19 @@ export const ChatProposalBlock = ({ set, submitting, onAnswer }: ChatProposalBlo
       {about && <p className="chat-proposal-about">{about}</p>}
       <p className="chat-proposal-ask">{ask}</p>
       {words !== undefined && (
-        <Textarea className="chat-question-field" aria-label="Your answer" placeholder="Your answer" rows={2} autoFocus value={words} disabled={submitting}
+        <Textarea className="chat-question-field" aria-label={t("Your answer")} placeholder={t("Your answer")} rows={2} autoFocus value={words} disabled={submitting}
           onChange={(event) => setWords(event.target.value)} />
       )}
       <div className="chat-proposal-actions">
         {words !== undefined ? (
           <>
-            <Button type="button" size="sm" variant="ghost" disabled={submitting} onClick={() => setWords(undefined)}>Back</Button>
-            <Button type="button" size="sm" disabled={!own || submitting} onClick={() => own && onAnswer({ [question.id]: { selected: [], other: own } })}>Submit</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={submitting} onClick={() => setWords(undefined)}>{t("Back")}</Button>
+            <Button type="button" size="sm" disabled={!own || submitting} onClick={() => own && onAnswer({ [question.id]: { selected: [], other: own } })}>{t("Submit")}</Button>
           </>
         ) : (
           <>
             {question.allowsOther && (
-              <Button type="button" size="sm" variant="ghost" disabled={submitting} onClick={() => setWords("")}><PencilLineIcon aria-hidden="true" />Own answer</Button>
+              <Button type="button" size="sm" variant="ghost" disabled={submitting} onClick={() => setWords("")}><PencilLineIcon aria-hidden="true" />{t("Own answer")}</Button>
             )}
             {[...question.options].reverse().map((option) => (
               <Button key={option.label} type="button" size="sm" title={option.description} disabled={submitting}

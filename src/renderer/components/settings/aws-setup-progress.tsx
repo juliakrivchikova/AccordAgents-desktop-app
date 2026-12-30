@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AwsSetupStep, AwsWorkerOperationSnapshot } from "../../../shared/types";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { SetupSteps, useSetupWindow } from "./setup-steps";
@@ -35,13 +36,14 @@ export type AwsSetupView = ReturnType<typeof useAwsSetupView>;
 
 /** One line beside the instance while the setup runs with its dialog hidden. */
 export function AwsSetupProgressLine(props: { view: AwsSetupView }): JSX.Element | null {
+  useLocale();
   const { operation, live, open } = props.view;
   if (!operation || !live || open) return null;
   const current = operation.setupSteps?.find((step) => step.state === "current");
   return (
     <div className="gen-row-desc gen-aws-setup-line" data-testid="aws-setup-progress-line" role="status">
-      <AwsWaiting>{current ? `${STEP_LABEL[current.id]}: ${current.detail ?? operation.message}` : operation.message}</AwsWaiting>
-      <button type="button" className="gen-aws-setup-link" data-testid="aws-setup-progress-show" onClick={props.view.show}>Show steps</button>
+      <AwsWaiting>{current ? t("{step}: {detail}", { step: t(STEP_LABEL[current.id]), detail: t(current.detail ?? operation.message) }) : t(operation.message)}</AwsWaiting>
+      <button type="button" className="gen-aws-setup-link" data-testid="aws-setup-progress-show" onClick={props.view.show}>{t("Show steps")}</button>
     </div>
   );
 }
@@ -53,16 +55,17 @@ export function AwsSetupProgressLine(props: { view: AwsSetupView }): JSX.Element
  * User shows what to do right in its row.
  */
 export function AwsSetupProgressDialog(props: { control: AwsWorkerControl; view: AwsSetupView }): JSX.Element | null {
+  useLocale();
   const { operation, live, open } = props.view;
   if (!operation) return null;
   const failed = operation.phase === "error";
   // A change of size is said as a change; everything else is the setup.
   const change = operation.intent === "resize";
-  const title = live ? change ? "Changing the AWS instance" : "Setting up the AWS instance"
-    : failed ? change ? "The change stopped" : "The setup stopped" : "The AWS instance is ready";
+  const title = live ? change ? t("Changing the AWS instance") : t("Setting up the AWS instance")
+    : failed ? change ? t("The change stopped") : t("The setup stopped") : t("The AWS instance is ready");
   const description = live
-    ? "Each step shows here as it runs. Hiding this window does not stop the setup."
-    : operation.message;
+    ? t("Each step shows here as it runs. Hiding this window does not stop the setup.")
+    : t(operation.message);
   const retry = failed && (operation.intent ?? "setup") === "setup";
   return (
     <AwsDialog
@@ -73,20 +76,20 @@ export function AwsSetupProgressDialog(props: { control: AwsWorkerControl; view:
       onClose={props.view.hide}
       description={<span data-testid="aws-setup-progress-message">{description}</span>}
       actions={live ? (
-        <Button type="button" variant="outline" size="sm" data-testid="aws-setup-progress-hide" onClick={props.view.hide}>Hide</Button>
+        <Button type="button" variant="outline" size="sm" data-testid="aws-setup-progress-hide" onClick={props.view.hide}>{t("Hide")}</Button>
       ) : <>
-        {retry ? <Button type="button" variant="outline" size="sm" onClick={props.view.hide}>Close</Button> : null}
+        {retry ? <Button type="button" variant="outline" size="sm" onClick={props.view.hide}>{t("Close")}</Button> : null}
         <Button type="button" size="sm" data-testid={retry ? "aws-setup-progress-retry" : "aws-setup-progress-done"} disabled={props.control.locked}
           onClick={() => {
             if (!retry) { props.view.hide(); return; }
             void props.control.start(undefined, props.control.baseSpec, "setup");
           }}>
-          {retry ? "Try again" : "Done"}
+          {retry ? t("Try again") : t("Done")}
         </Button>
       </>}
     >
-      <SetupSteps steps={operation.setupSteps ?? []} label={(id) => STEP_LABEL[id as AwsSetupStep["id"]]} signIn={operation}
-        later="Sign in later from Accounts on the AWS page" live={live} testId="aws-setup" />
+      <SetupSteps steps={operation.setupSteps ?? []} label={(id) => t(STEP_LABEL[id as AwsSetupStep["id"]])} signIn={operation}
+        later={t("Sign in later from Accounts on the AWS page")} live={live} testId="aws-setup" />
     </AwsDialog>
   );
 }

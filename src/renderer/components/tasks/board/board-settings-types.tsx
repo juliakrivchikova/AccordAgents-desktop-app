@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { TASK_BOARD_NAME_MAX_CHARS, type TaskBoardChange, type TaskType } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { TypeIcon } from "./board-icons";
@@ -11,7 +12,7 @@ type Draft = Required<TaskBoardChange>;
 type TypeDraft = Draft["types"][number];
 type Replacements = Record<string, string>;
 
-const tasks = (count: number): string => `${count} task${count === 1 ? "" : "s"}`;
+const tasks = (count: number): string => t(count === 1 ? "{count} task" : "{count} tasks", { count });
 
 /** A record's own entry: a type named "Constructor" has the id "constructor". */
 export function own<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
@@ -69,6 +70,7 @@ export const BoardTypesTab = (props: {
   use: TypeUse;
   onChange: (types: TypeDraft[], replacements: Replacements) => void;
 }): JSX.Element => {
+  useLocale();
   const [removing, setRemoving] = useState<{ id: string; to?: string }>();
   const name = (id: string): string => props.types.find((type) => type.id === id)?.name || props.saved.find((type) => type.id === id)?.name || id;
   const without = (index: number, replacements: Replacements): void => props.onChange(props.types.filter((_, at) => at !== index), replacements);
@@ -113,18 +115,32 @@ export const BoardTypesTab = (props: {
       <div className="tasks-settings-row tasks-settings-remove" data-testid="tasks-settings-type-remove">
         <span className="grow">
           {props.use === null
-            ? `Your server has not updated yet: removing ${label} now would leave its tasks without a type. Remove it once the server updates.`
+            ? t("Your server has not updated yet: removing {label} now would leave its tasks without a type. Remove it once the server updates.", { label })
             : targets.length === 0
-              ? `${label} is the type of ${count === undefined ? "tasks" : tasks(count)}, and there is no other saved type to move them to.`
-              : count === undefined ? `Tasks of type ${label} move to` : `${label} is the type of ${tasks(count)}. Move ${count === 1 ? "it" : "them"} to`}
+              ? (count === undefined
+                ? t("{label} is the type of tasks, and there is no other saved type to move them to.", { label })
+                : t(
+                  count === 1
+                    ? "{label} is the type of {count} task, and there is no other saved type to move them to."
+                    : "{label} is the type of {count} tasks, and there is no other saved type to move them to.",
+                  { label, count }
+                ))
+              : (count === undefined
+                ? t("Tasks of type {label} move to", { label })
+                : t(
+                  count === 1
+                    ? "{label} is the type of {count} task. Move it to"
+                    : "{label} is the type of {count} tasks. Move them to",
+                  { label, count }
+                ))}
         </span>
         {targets.length > 0 && (
-          <AppSelect size="sm" value={target ?? ""} ariaLabel="Move its tasks to" placeholder="Type" testId="tasks-settings-type-target"
+          <AppSelect size="sm" value={target ?? ""} ariaLabel={t("Move its tasks to")} placeholder={t("Type")} testId="tasks-settings-type-target"
             options={targets} onValueChange={(to) => setRemoving({ ...removing, to })} />
         )}
-        <Button size="sm" variant="ghost" onClick={() => setRemoving(undefined)}>Cancel</Button>
+        <Button size="sm" variant="ghost" onClick={() => setRemoving(undefined)}>{t("Cancel")}</Button>
         {targets.length > 0 && (
-          <Button size="sm" variant="destructive" disabled={!target} onClick={confirm} data-testid="tasks-settings-type-remove-confirm">Remove</Button>
+          <Button size="sm" variant="destructive" disabled={!target} onClick={confirm} data-testid="tasks-settings-type-remove-confirm">{t("Remove")}</Button>
         )}
       </div>
     );
@@ -135,7 +151,7 @@ export const BoardTypesTab = (props: {
   return (
     <>
       <Entries<TypeDraft> items={props.types} onChange={(types) => props.onChange(types, props.replacements)} testId="tasks-settings-types"
-        add={{ label: "Add type", item: { name: "" } }}
+        add={{ label: t("Add type"), item: { name: "" } }}
         instead={prompt} onRemove={remove}
         row={(type, change) => {
           const id = savedId(type);
@@ -143,7 +159,7 @@ export const BoardTypesTab = (props: {
           return (
             <>
               <span className="tasks-settings-mark"><TypeIcon name={type.name} /></span>
-              <Input variant="ghost" aria-label="Type name" placeholder="Type name" value={type.name}
+              <Input variant="ghost" aria-label={t("Type name")} placeholder={t("Type name")} value={type.name}
                 onChange={(event) => change({ ...type, name: event.target.value })} />
               {count ? <span className="tasks-settings-note">{tasks(count)}</span> : null}
             </>
@@ -155,11 +171,21 @@ export const BoardTypesTab = (props: {
           <div key={type.id} className="tasks-settings-row tasks-settings-remove" data-testid="tasks-settings-type-unplaced">
             <span className="grow">
               {savedTargets.length
-                ? `“${type.name}” is the type of ${tasks(count)} now. Move ${count === 1 ? "it" : "them"} to`
-                : `“${type.name}” is the type of ${tasks(count)} now, and there is no other saved type to move ${count === 1 ? "it" : "them"} to: add “${type.name}” back, or Cancel to leave the board as it is.`}
+                ? t(
+                  count === 1
+                    ? "“{name}” is the type of {count} task now. Move it to"
+                    : "“{name}” is the type of {count} tasks now. Move them to",
+                  { name: type.name, count }
+                )
+                : t(
+                  count === 1
+                    ? "“{name}” is the type of {count} task now, and there is no other saved type to move it to: add “{name}” back, or Cancel to leave the board as it is."
+                    : "“{name}” is the type of {count} tasks now, and there is no other saved type to move them to: add “{name}” back, or Cancel to leave the board as it is.",
+                  { name: type.name, count }
+                )}
             </span>
             {savedTargets.length > 0 && (
-              <AppSelect size="sm" value="" ariaLabel="Move its tasks to" placeholder="Type" testId="tasks-settings-type-unplaced-target"
+              <AppSelect size="sm" value="" ariaLabel={t("Move its tasks to")} placeholder={t("Type")} testId="tasks-settings-type-unplaced-target"
                 options={savedTargets} onValueChange={(to) => props.onChange(props.types, { ...props.replacements, [type.id]: to })} />
             )}
           </div>
@@ -170,7 +196,14 @@ export const BoardTypesTab = (props: {
         if (count === 0) return null;
         return (
           <p key={from} className="task-muted" data-testid="tasks-settings-type-move">
-            {count === undefined ? `Tasks of ${name(from)} move` : `${tasks(count)} of ${name(from)} ${count === 1 ? "moves" : "move"}`} to {name(to)} on Save.
+            {count === undefined
+              ? t("Tasks of {from} move to {to} on Save.", { from: name(from), to: name(to) })
+              : t(
+                count === 1
+                  ? "{count} task of {from} moves to {to} on Save."
+                  : "{count} tasks of {from} move to {to} on Save.",
+                { count, from: name(from), to: name(to) }
+              )}
           </p>
         );
       })}

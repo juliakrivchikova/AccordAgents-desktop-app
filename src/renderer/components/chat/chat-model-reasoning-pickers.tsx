@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import {
   AppSelect
 } from "../primitives";
@@ -27,6 +28,7 @@ export function ChatModelPicker(props: {
   model?: string;
   onChange: (model?: string) => void;
 }): JSX.Element {
+  useLocale();
   const [manualMode, setManualMode] = useState(false);
   const model = savedModelId(props.kind, props.model);
   const host = props.host && props.host.cli === props.kind ? props.host : undefined;
@@ -55,14 +57,14 @@ export function ChatModelPicker(props: {
       <AppSelect
         value={selectValue}
         placeholder={cliSettingLabel}
-        ariaLabel="Member model"
+        ariaLabel={t("Member model")}
         options={[
           { value: MODEL_DEFAULT_VALUE, label: cliSettingLabel },
           ...models.map((item) => ({
             value: item.id,
             label: formatModelOption(item, catalog?.authoritative === true)
           })),
-          { value: MODEL_MANUAL_VALUE, label: model && !selectedDiscoveredModel ? `Manual: ${model}` : "Manual override" }
+          { value: MODEL_MANUAL_VALUE, label: model && !selectedDiscoveredModel ? t("Manual: {model}", { model }) : t("Manual override") }
         ]}
         onValueChange={(value) => {
           if (value === MODEL_DEFAULT_VALUE) {
@@ -87,7 +89,7 @@ export function ChatModelPicker(props: {
           placeholder={cliProviderHostDefaultModel(host) ? `${cliProviderHostDefaultModel(host)}...` : props.kind === "claude-code" ? "opus, sonnet, haiku..." : props.kind === "gemini-cli" ? "Gemini 3.5 Flash (Medium)..." : props.kind === "grok-cli" ? "grok-4.7..." : "gpt-5.5..."}
         />
       )}
-      {status && <small className="chat-model-picker-status">{status}</small>}
+      {status && <small className="chat-model-picker-status">{t(status)}</small>}
     </div>
   );
 }
@@ -99,6 +101,7 @@ export function ChatReasoningEffortPicker(props: {
   reasoningEffort?: ChatReasoningEffort;
   onChange: (reasoningEffort?: ChatReasoningEffort) => void;
 }): JSX.Element {
+  useLocale();
   const selectedModel = savedModelId(props.kind, props.model);
   const reasoningEffort = normalizeChatReasoningEffort(props.reasoningEffort, props.kind);
   const { catalog, loading, error } = useProviderModelCatalog(props.kind, props.host);
@@ -124,7 +127,7 @@ export function ChatReasoningEffortPicker(props: {
       <AppSelect
         value={reasoningEffort ?? REASONING_DEFAULT_VALUE}
         placeholder={cliSettingLabel}
-        ariaLabel="Member reasoning effort"
+        ariaLabel={t("Member reasoning effort")}
         options={[
           { value: REASONING_DEFAULT_VALUE, label: cliSettingLabel },
           ...options.map((item) => ({
@@ -140,7 +143,7 @@ export function ChatReasoningEffortPicker(props: {
           props.onChange(normalizeChatReasoningEffort(value, props.kind));
         }}
       />
-      {status && <small className="chat-model-picker-status">{status}</small>}
+      {status && <small className="chat-model-picker-status">{t(status)}</small>}
     </div>
   );
 }
@@ -149,15 +152,16 @@ export function ChatReasoningEffortPicker(props: {
 // (fixed) catalog has nothing to explain, so only "recommended" survives there.
 function formatModelOption(model: ProviderModel, authoritative = false): string {
   const tags = [
-    model.recommended ? "recommended" : "",
-    !authoritative && model.source === "configured" ? "configured" : "",
-    !authoritative && model.source === "builtin" ? "fallback" : ""
+    model.recommended ? t("recommended") : "",
+    !authoritative && model.source === "configured" ? t("configured") : "",
+    !authoritative && model.source === "builtin" ? t("fallback") : ""
   ].filter(Boolean);
   return `${model.label}${tags.length ? ` - ${tags.join(", ")}` : ""}`;
 }
 
 function formatReasoningOption(option: ProviderReasoningEffortOption): string {
-  return `${option.label}${option.recommended ? " - recommended" : ""}`;
+  const label = t(option.label);
+  return option.recommended ? t("{label} - recommended", { label }) : label;
 }
 
 function reasoningPickerStatus(
@@ -167,13 +171,13 @@ function reasoningPickerStatus(
   catalog: ProviderModelCatalog | undefined
 ): string | undefined {
   if (loading && selectedModel) {
-    return "Detecting model efforts...";
+    return t("Detecting model efforts...");
   }
   if (error && selectedModel) {
-    return "Using provider effort options.";
+    return t("Using provider effort options.");
   }
   if (selectedModel && catalog?.error) {
-    return "Using provider effort options.";
+    return t("Using provider effort options.");
   }
   return undefined;
 }

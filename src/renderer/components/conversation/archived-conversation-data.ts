@@ -1,3 +1,4 @@
+import { t } from "@/renderer/lib/i18n";
 import type { ChatMessage, Conversation, FindingSeverity, PlanDecisionOption } from "../../../shared/types";
 import { metadataString } from "../../app/conversation-helpers";
 import { isHiddenImplementationPlanInternalMessage } from "./archived-message-display";
@@ -77,9 +78,9 @@ const DISPUTED_STANCES = new Set(["rejected", "originator-rebuttal", "final-reso
 export function archivedResults(conversation: Conversation): ArchivedResult[] {
   const results: ArchivedResult[] = [];
   const finalPlan = metadataString(metadataOf(conversation).implementationPlanFinalMarkdown);
-  if (finalPlan) results.push({ label: "Final plan", content: finalPlan });
+  if (finalPlan) results.push({ label: t("Final plan"), content: finalPlan });
   const summary = metadataString(conversation.finalSummary);
-  if (summary && summary !== finalPlan) results.push({ label: "Summary", content: summary });
+  if (summary && summary !== finalPlan) results.push({ label: t("Summary"), content: summary });
   return results.map((result) => ({ ...result, ...resultByline(conversation, result.content) }));
 }
 
@@ -179,12 +180,12 @@ function storedDecision(item: unknown): StoredDecision | undefined {
   const labels = texts(item.sourceParticipantLabels);
   return {
     id,
-    title: title || "Decision",
+    title: title || t("Decision"),
     question,
     impact: text(item.impact)?.trim() ?? "",
     options: list(item.options).flatMap(storedOption),
     recommendedOptionId: text(item.recommendedOptionId),
-    author: labels.length ? labels.join(", ") : "Agent",
+    author: labels.length ? labels.join(", ") : t("Agent"),
     createdAt: text(item.createdAt)
   };
 }
@@ -213,8 +214,8 @@ function storedReply(item: unknown, index: number): StoredReply[] {
   return [{
     decisionId,
     key: text(item.id) || `reply-${index}`,
-    author: fromUser ? "You" : text(item.participantLabel) ?? "Member",
-    meta: item.status === "error" ? "Reply error" : item.answerSource === "automatic" ? "Automatic" : fromUser ? "Message" : "Reply",
+    author: fromUser ? t("You") : text(item.participantLabel) ?? t("Member"),
+    meta: t(item.status === "error" ? "Reply error" : item.answerSource === "automatic" ? "Automatic" : fromUser ? "Message" : "Reply"),
     createdAt: text(item.createdAt),
     content
   }];
@@ -229,10 +230,10 @@ function storedReview(item: unknown, index: number): StoredReview[] {
     findingId,
     note: {
       key: `review-${findingId}-${index}`,
-      author: "You",
-      meta: commented ? "Item comment" : "Item confirmation",
+      author: t("You"),
+      meta: t(commented ? "Item comment" : "Item confirmation"),
       createdAt: text(item.updatedAt) ?? text(item.createdAt),
-      content: commented ? text(item.comment) ?? "" : "Confirmed as-is."
+      content: commented ? text(item.comment) ?? "" : t("Confirmed as-is.")
     }
   }];
 }
@@ -279,12 +280,12 @@ function storedSourceItem(item: unknown, index: number): ArchivedNote[] {
   if (!isRecord(item)) return [];
   const raw = text(item.rawContent)?.trim();
   const content = raw || [
-    labelled("Title:", item.title),
-    labelled("Claim:", item.claim),
-    labelled("Evidence:", item.evidence),
-    labelled("Recommended action:", item.action)
+    labelled(t("Title:"), item.title),
+    labelled(t("Claim:"), item.claim),
+    labelled(t("Evidence:"), item.evidence),
+    labelled(t("Recommended action:"), item.action)
   ].filter(Boolean).join("\n\n");
-  return content ? [{ key: `source-${index}`, author: text(item.participantLabel), meta: "Original plan", content }] : [];
+  return content ? [{ key: `source-${index}`, author: text(item.participantLabel), meta: t("Original plan"), content }] : [];
 }
 
 /** An answer whose decision was not saved: its text says what it answered. */
@@ -300,44 +301,44 @@ function decisionFromAnswer(answer: StoredAnswer, createdAt: string | undefined,
     .find((line) => line && !/^(Decision|Question|Selected option|Thread transcript|Automatic answer|Reason):/i.test(line));
   return {
     id: answer.decisionId,
-    title: title || `Decision answer ${index + 1}`,
-    question: question || firstContentLine || "Saved decision answer",
+    title: title || t("Decision answer {index}", { index: index + 1 }),
+    question: question || firstContentLine || t("Saved decision answer"),
     impact: "",
     options: optionLabel ? [{ id: optionId || "answered", label: optionLabel }] : [],
-    author: "Agent",
+    author: t("Agent"),
     createdAt
   };
 }
 
 function decisionFromReply(reply: StoredReply): StoredDecision {
-  return { id: reply.decisionId, title: "Decision thread", question: "", impact: "", options: [], author: "Agent", createdAt: reply.createdAt };
+  return { id: reply.decisionId, title: t("Decision thread"), question: "", impact: "", options: [], author: t("Agent"), createdAt: reply.createdAt };
 }
 
 function answerNote(answer: StoredAnswer): ArchivedNote {
   return {
     key: "answer",
-    author: answer.automatic ? "Planner" : "You",
-    meta: answer.automatic ? "Automatic answer" : "Answer",
+    author: t(answer.automatic ? "Planner" : "You"),
+    meta: t(answer.automatic ? "Automatic answer" : "Answer"),
     content: answer.answer
   };
 }
 
 function findingStatusLabel(status: unknown, stances: (string | undefined)[]): string {
-  if (status === "Confirmed") return "confirmed";
-  if (status === "Rejected") return "filtered out";
-  return stances.some((stance) => stance !== undefined && DISPUTED_STANCES.has(stance)) ? "disputed" : "unresolved";
+  if (status === "Confirmed") return t("confirmed");
+  if (status === "Rejected") return t("filtered out");
+  return t(stances.some((stance) => stance !== undefined && DISPUTED_STANCES.has(stance)) ? "disputed" : "unresolved");
 }
 
 function findingContent(finding: Record<string, unknown>, hasSourceItems: boolean): string {
   const claim = text(finding.claim) || text(finding.description) || "";
   return (hasSourceItems
-    ? [claim && `**Decision:** ${claim}`, labelled("**Context:**", finding.evidence), labelled("**Next steps:**", finding.action)]
-    : [labelled("Claim:", finding.claim) || claim, labelled("Evidence:", finding.evidence), labelled("Recommended action:", finding.action)]
+    ? [claim && `${t("**Decision:**")} ${claim}`, labelled(t("**Context:**"), finding.evidence), labelled(t("**Next steps:**"), finding.action)]
+    : [labelled(t("Claim:"), finding.claim) || claim, labelled(t("Evidence:"), finding.evidence), labelled(t("Recommended action:"), finding.action)]
   ).filter(Boolean).join("\n\n");
 }
 
 function stanceLabel(stance: string): string {
-  return stance.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+  return t(stance.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" "));
 }
 
 function labelled(prefix: string, value: unknown): string {

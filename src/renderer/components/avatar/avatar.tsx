@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type {
   ChatParticipant,
   Conversation
@@ -18,10 +19,12 @@ export const USER_AVATAR: AvatarSpec = { kind: "user", label: "You", mediaMode: 
 export const ARBITER_AVATAR: AvatarSpec = { kind: "arbiter", label: "Arbiter", mediaMode: "glyph" };
 
 export function Avatar({ className, spec, tooltip }: { className: string; spec: AvatarSpec; tooltip?: string | null }): JSX.Element {
-  const title = tooltip === null ? undefined : tooltip ?? spec.label;
+  useLocale();
+  const rawTitle = tooltip === null ? undefined : tooltip ?? spec.label;
+  const title = rawTitle ? t(rawTitle) : undefined;
   const mediaMode = spec.mediaMode ?? (spec.kind === "custom" ? "photo" : "glyph");
   return (
-    <div className={`${className} avatar-icon avatar-${spec.kind}`} title={title} aria-label={spec.label}>
+    <div className={`${className} avatar-icon avatar-${spec.kind}`} title={title} aria-label={t(spec.label)}>
       {avatarGraphic(spec, mediaMode)}
     </div>
   );

@@ -1,4 +1,5 @@
 import { CopyIcon, ListChecksIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 import { IconButton } from "../../primitives";
 import type { UserSkillSummary } from "../../../../shared/types";
@@ -10,11 +11,12 @@ export function SkillCatalog(props: {
   onCopy: (label: string, text: string) => Promise<void>;
   showProviderMarks: boolean;
 }): JSX.Element {
+  useLocale();
   const grouped = groupSkills(props.skills);
   if (!props.loading && props.skills.length === 0) {
     return (
       <div className="plugins-empty-state" data-testid="skills-empty-state">
-        No skills match this view.
+        {t("No skills match this view.")}
       </div>
     );
   }
@@ -23,7 +25,7 @@ export function SkillCatalog(props: {
       {grouped.map((group) => (
         <section className="plugins-catalog-section" data-testid={`skills-${group.id}-section`} key={group.id}>
           <div className="plugins-catalog-heading">
-            <h2>{group.title}</h2>
+            <h2>{t(group.title)}</h2>
             <span>{group.skills.length}</span>
           </div>
           <div className="plugins-card-grid plugins-skill-list">
@@ -47,6 +49,7 @@ function SkillCard(props: {
   onCopy: (label: string, text: string) => Promise<void>;
   showProviderMarks: boolean;
 }): JSX.Element {
+  useLocale();
   return (
     <article className="plugins-card" data-testid="skill-card">
       <div className="plugins-card-main">
@@ -62,15 +65,15 @@ function SkillCard(props: {
               ))}
             </div>
           )}
-          <p>{props.skill.description ?? props.skill.statusMessage ?? "User skill"}</p>
+          <p>{props.skill.description ?? (props.skill.statusMessage ? t(props.skill.statusMessage) : t("User skill"))}</p>
           <div className="plugins-skill-meta">
-            <span>{skillScopeLabel(props.skill)}</span>
-            <span>{props.skill.capabilityState === "invocable" ? "Usable from /" : "Discovery only"}</span>
+            <span>{t(skillScopeLabel(props.skill))}</span>
+            <span>{t(props.skill.capabilityState === "invocable" ? "Usable from /" : "Discovery only")}</span>
           </div>
         </div>
       </div>
       <div className="plugins-row-actions">
-        <IconButton icon={CopyIcon} label={`Copy /${props.skill.frontmatterName}`} tooltip="Copy"
+        <IconButton icon={CopyIcon} label={t("Copy /{trigger}", { trigger: props.skill.frontmatterName })} tooltip="Copy"
           onClick={() => void props.onCopy(props.skill.displayName, `/${props.skill.frontmatterName}`)} />
       </div>
     </article>

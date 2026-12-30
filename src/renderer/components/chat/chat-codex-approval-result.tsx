@@ -1,5 +1,6 @@
 import { TerminalWindowIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval } from "../../../shared/types";
 import { acpApprovalCli } from "../../../shared/codexApproval";
 import { chatCodexApprovalRequest, chatCodexApprovalShowsCancel } from "./chat-codex-approval-presentation";
@@ -10,7 +11,7 @@ import { ChatUsedApprovalLine } from "./chat-used-card-row";
 function codexApprovalEnding(approval: ChatAppToolApproval): { preview: string; ended: string; detail?: string } {
   const closedDenial = approval.status === "cancelled" &&
     chatCodexApprovalShowsCancel(chatCodexApprovalRequest(approval));
-  const ended = approval.status === "approved"
+  const ended = t(approval.status === "approved"
     ? "Approved"
     : approval.status === "denied"
       ? "Denied"
@@ -18,16 +19,17 @@ function codexApprovalEnding(approval: ChatAppToolApproval): { preview: string; 
         ? "Cancelled"
         : approval.status === "expired"
           ? "Expired"
-          : "Completed";
+          : "Completed");
   return closedDenial
-    ? { preview: "Codex Auto Review denial", ended, detail: "Closed without retrying the denied action." }
-    : { preview: approval.summary, ended, ...(approval.error ? { detail: approval.error } : {}) };
+    ? { preview: t("Codex Auto Review denial"), ended, detail: t("Closed without retrying the denied action.") }
+    : { preview: approval.summary, ended, ...(approval.error ? { detail: t(approval.error) } : {}) };
 }
 
 /** A decided Codex approval: one line, the action it was about, then who
  *  asked, how it ended and when (the whole command on hover). */
 export function ChatCodexApprovalResult({ approval }: { approval: ChatAppToolApproval }): JSX.Element {
-  const kind = `${acpApprovalCli(chatCodexApprovalRequest(approval)?.method) ?? "Codex"} approval`;
+  useLocale();
+  const kind = t("{cli} approval", { cli: acpApprovalCli(chatCodexApprovalRequest(approval)?.method) ?? "Codex" });
   return <ChatUsedApprovalLine approval={approval} kind={kind} icon={TerminalWindowIcon} {...codexApprovalEnding(approval)} />;
 }
 
@@ -36,9 +38,10 @@ export function ChatCodexApprovalResult({ approval }: { approval: ChatAppToolApp
  *  denied in her member's name. One she answered herself leaves no line, as
  *  before. */
 export function ChatToolPermissionResult({ approval }: { approval: ChatAppToolApproval }): JSX.Element {
-  const ended = approval.status === "approved"
+  useLocale();
+  const ended = t(approval.status === "approved"
     ? approval.approvalScope === "chat" ? "Allowed for this chat" : "Allowed once"
-    : approval.status === "denied" ? "Denied" : approval.status === "expired" ? "Expired" : "Cancelled";
-  return <ChatUsedApprovalLine approval={approval} kind="Tool permission" icon={TerminalWindowIcon} preview={approval.summary} ended={ended}
-    {...(approval.error ? { detail: approval.error } : {})} />;
+    : approval.status === "denied" ? "Denied" : approval.status === "expired" ? "Expired" : "Cancelled");
+  return <ChatUsedApprovalLine approval={approval} kind={t("Tool permission")} icon={TerminalWindowIcon} preview={approval.summary} ended={ended}
+    {...(approval.error ? { detail: t(approval.error) } : {})} />;
 }

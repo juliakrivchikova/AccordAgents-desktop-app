@@ -4,6 +4,7 @@ import { FolderSimpleDashedIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import type { ProjectTreeGitStatus } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { EmptyState } from "../primitives";
 import type { ProjectFilter } from "./project-filter";
 import { flattenFilterMatches, type TreeEntryRow } from "./project-tree-rows";
@@ -27,10 +28,11 @@ const IGNORED_NOT_SEARCHED = "Ignored files (node_modules, dist and others git i
 
 /** The project folder could not be shown: no folder, or not on this computer. */
 const RootProblem = (props: { code: string; message: string; path: string; onRetry: () => void }): JSX.Element => {
+  useLocale();
   if (props.code === "no-project") {
     return (
       <EmptyState size="sm">
-        <EmptyState.Body>This chat has no project folder.</EmptyState.Body>
+        <EmptyState.Body>{t("This chat has no project folder.")}</EmptyState.Body>
       </EmptyState>
     );
   }
@@ -38,13 +40,13 @@ const RootProblem = (props: { code: string; message: string; path: string; onRet
   return (
     <EmptyState size="sm" data-testid="project-tree-root-problem">
       <EmptyState.Icon icon={FolderSimpleDashedIcon} />
-      <EmptyState.Title>{missing ? "Folder not found" : "Cannot open this folder"}</EmptyState.Title>
+      <EmptyState.Title>{missing ? t("Folder not found") : t("Cannot open this folder")}</EmptyState.Title>
       <EmptyState.Body className="pt-root-path">{props.path}</EmptyState.Body>
       <EmptyState.Body>
-        {missing ? "It may have been moved, renamed or deleted, or it is on a drive that is not connected now." : props.message}
+        {missing ? t("It may have been moved, renamed or deleted, or it is on a drive that is not connected now.") : t(props.message)}
       </EmptyState.Body>
       <EmptyState.Actions>
-        <Button variant="outline" size="sm" onClick={props.onRetry}>Try again</Button>
+        <Button variant="outline" size="sm" onClick={props.onRetry}>{t("Try again")}</Button>
       </EmptyState.Actions>
     </EmptyState>
   );
@@ -52,6 +54,7 @@ const RootProblem = (props: { code: string; message: string; path: string; onRet
 
 /** What the tree's area shows: the tree, the filter's results, or why there is nothing. */
 export const ProjectTreeBody = (props: ProjectTreeBodyProps): JSX.Element => {
+  useLocale();
   const { tree, filter } = props;
   const result = filter?.result;
   const filterRows = useMemo(
@@ -63,7 +66,7 @@ export const ProjectTreeBody = (props: ProjectTreeBodyProps): JSX.Element => {
     return <RootProblem code={rootError.code} message={rootError.message} path={props.projectPath} onRetry={tree.retry} />;
   }
   if (tree.rootLoading) {
-    return <div className="pt-body"><LoadingBar label="Loading project files" /></div>;
+    return <div className="pt-body"><LoadingBar label={t("Loading project files")} /></div>;
   }
 
   const onKeyDownRest = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -74,21 +77,23 @@ export const ProjectTreeBody = (props: ProjectTreeBodyProps): JSX.Element => {
   };
 
   if (filter && filter.query.trim()) {
-    if (filter.error) return <div className="pt-body"><p className="pt-message is-error">{filter.error}</p></div>;
+    if (filter.error) return <div className="pt-body"><p className="pt-message is-error">{t(filter.error)}</p></div>;
     if (!result || !filterRows) {
-      return <div className="pt-body">{filter.searching && <LoadingBar label="Searching the project" />}</div>;
+      return <div className="pt-body">{filter.searching && <LoadingBar label={t("Searching the project")} />}</div>;
     }
     const foot = result.walked
-      ? `This folder is not a git repository: ${result.capped ? "its first 50,000 files are" : "its files are"} searched, without node_modules and dist.`
-      : IGNORED_NOT_SEARCHED;
+      ? (result.capped
+          ? t("This folder is not a git repository: its first 50,000 files are searched, without node_modules and dist.")
+          : t("This folder is not a git repository: its files are searched, without node_modules and dist."))
+      : t(IGNORED_NOT_SEARCHED);
     return (
       <div className="pt-body">
-        {filter.searching && <LoadingBar label="Searching the project" />}
+        {filter.searching && <LoadingBar label={t("Searching the project")} />}
         {filterRows.length ? (
           <ProjectTreeList
             key="filter"
             rows={filterRows}
-            label={`Files matching ${filter.query.trim()}`}
+            label={t("Files matching {query}", { query: filter.query.trim() })}
             selected={tree.state.selected}
             onActivate={props.onActivate}
             onToggle={() => undefined}
@@ -99,7 +104,7 @@ export const ProjectTreeBody = (props: ProjectTreeBodyProps): JSX.Element => {
             focusRef={props.focusRef}
           />
         ) : (
-          <p className="pt-message">No files match “{filter.query.trim()}”.</p>
+          <p className="pt-message">{t("No files match “{query}”.", { query: filter.query.trim() })}</p>
         )}
         <p className="pt-foot">{foot}</p>
       </div>

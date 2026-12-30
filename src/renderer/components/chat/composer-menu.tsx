@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon, CaretDownIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 /**
  * One quiet control of a sessions-view composer and its own small menu, the
@@ -69,6 +70,7 @@ export function ComposerMenu(props: {
   onOpenChange?: (open: boolean) => void;
   children: (close: () => void) => ReactNode;
 }): JSX.Element {
+  useLocale();
   const [open, setOpenState] = useState(false);
   const setOpen = (next: boolean): void => {
     setOpenState(next);
@@ -207,13 +209,14 @@ export function ComposerMenu(props: {
 
   // Over a modal window: placed from its inside, whatever its own transform.
   const modal = open ? modalOf(triggerRef.current) : undefined;
+  const localizedTitle = t(props.title);
   const menu = open ? (
     <div
       ref={menuRef}
       tabIndex={-1}
       className="composer-menu ui-motion-popup"
       role="menu"
-      aria-label={props.title}
+      aria-label={localizedTitle}
       data-testid={`${props.testId}-menu`}
       data-side={place?.bottom === undefined ? "bottom" : "top"}
       style={{
@@ -245,7 +248,7 @@ export function ComposerMenu(props: {
         data-testid={props.testId}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={props.title}
+        aria-label={localizedTitle}
         disabled={props.disabled}
         onClick={() => setOpen(!open)}
         onKeyDown={(event) => {
@@ -266,9 +269,11 @@ export function ComposerMenu(props: {
 /** A titled group of a composer menu (the vendor's title: "Permission
  *  mode"). */
 export function ComposerMenuSection(props: { label?: string; children: ReactNode; testId?: string }): JSX.Element {
+  useLocale();
+  const label = props.label ? t(props.label) : undefined;
   return (
-    <div className="composer-menu-section" role="group" aria-label={props.label} data-testid={props.testId}>
-      {props.label && <div className="composer-menu-label">{props.label}</div>}
+    <div className="composer-menu-section" role="group" aria-label={label} data-testid={props.testId}>
+      {label && <div className="composer-menu-label">{label}</div>}
       {props.children}
     </div>
   );
@@ -290,6 +295,7 @@ export function ComposerMenuItem(props: {
   value?: string;
   onSelect: () => void;
 }): JSX.Element {
+  useLocale();
   const role = props.role ?? "menuitemradio";
   return (
     <button
@@ -304,8 +310,8 @@ export function ComposerMenuItem(props: {
     >
       {props.mark && <span className="composer-menu-item-mark">{props.mark}</span>}
       <span className="composer-menu-item-copy">
-        <span className="composer-menu-item-label">{props.label}</span>
-        {props.detail && <span className="composer-menu-item-detail">{props.detail}</span>}
+        <span className="composer-menu-item-label">{t(props.label)}</span>
+        {props.detail && <span className="composer-menu-item-detail">{t(props.detail)}</span>}
       </span>
       {role !== "menuitem" && (
         <span className="composer-menu-check" aria-hidden="true">{props.selected && <CheckIcon size={14} />}</span>
@@ -316,5 +322,6 @@ export function ComposerMenuItem(props: {
 
 /** A muted line in a menu (a stated limit, "Reading the models…"). */
 export function ComposerMenuNote(props: { children: ReactNode; testId?: string }): JSX.Element {
-  return <p className="composer-menu-note" data-testid={props.testId}>{props.children}</p>;
+  useLocale();
+  return <p className="composer-menu-note" data-testid={props.testId}>{typeof props.children === "string" ? t(props.children) : props.children}</p>;
 }

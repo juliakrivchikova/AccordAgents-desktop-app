@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { homeRelativePath, projectLabelForPath } from "../../../shared/newChat";
 import { opensAsFolder, sortsAsFolder } from "../../../shared/projectTree";
 import type { ChatParticipant, LocalFileOpenAction } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { requestComposerFocus } from "../../app/composer-focus-request";
 import { isMacPlatform } from "../../lib/platform";
 import { LocalFileLinkContext } from "../content/local-file-link";
@@ -49,8 +50,15 @@ export function remoteMemberHandles(participants: readonly ChatParticipant[], ru
 
 function cloudLine(handles: readonly string[]): string {
   const names = handles.map((handle) => `@${handle}`);
-  if (names.length === 1) return `Files on this computer. ${names[0]} works in its own copy; its changes reach you as a pull request.`;
-  return `Files on this computer. ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} work in their own copies; their changes reach you as pull requests.`;
+  if (names.length === 1) {
+    return t("Files on this computer. {member} works in its own copy; its changes reach you as a pull request.", {
+      member: names[0]
+    });
+  }
+  return t("Files on this computer. {members} and {lastMember} work in their own copies; their changes reach you as pull requests.", {
+    members: names.slice(0, -1).join(", "),
+    lastMember: names[names.length - 1]
+  });
 }
 
 /**
@@ -59,6 +67,7 @@ function cloudLine(handles: readonly string[]): string {
  * back brings the tree as it was: the tree's state lives here, above both.
  */
 export const ProjectFilesPanel = (props: ProjectFilesPanelProps): JSX.Element => {
+  useLocale();
   const { conversationId } = props;
   const tree = useProjectTree(conversationId);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -176,15 +185,15 @@ export const ProjectFilesPanel = (props: ProjectFilesPanelProps): JSX.Element =>
       subtitle={homeRelativePath(props.repoPath)}
       copyText={props.repoPath}
       subtitleEnd={branch ? <span className="pt-branch"><GitBranchIcon size={12} aria-hidden />{branch}</span> : undefined}
-      closeLabel="Close project files"
+      closeLabel={t("Close project files")}
       back={props.back}
       sharedResize={props.sharedResize}
       onClose={props.onClose}
       actions={(
         <>
           <IconButton
-            label="Filter"
-            tooltip={isMacPlatform() ? "Filter (⌥⌘F)" : "Filter (Ctrl+Alt+F)"}
+            label={t("Filter")}
+            tooltip={isMacPlatform() ? t("Filter (⌥⌘F)") : t("Filter (Ctrl+Alt+F)")}
             icon={MagnifyingGlassIcon}
             pressed={filterOpen}
             onClick={() => {
@@ -193,10 +202,10 @@ export const ProjectFilesPanel = (props: ProjectFilesPanelProps): JSX.Element =>
             }}
             data-testid="project-tree-filter-toggle"
           />
-          <IconButton label="Collapse all" tooltip="Collapse all" icon={ArrowsInLineVerticalIcon} onClick={tree.collapseAll} disabled={!tree.state.expanded.size} />
+          <IconButton label={t("Collapse all")} tooltip={t("Collapse all")} icon={ArrowsInLineVerticalIcon} onClick={tree.collapseAll} disabled={!tree.state.expanded.size} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <IconButton label={`Open ${projectName} in…`} tooltip="Open in…" icon={ArrowSquareOutIcon} />
+              <IconButton label={t("Open {name} in…", { name: projectName })} tooltip={t("Open in…")} icon={ArrowSquareOutIcon} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <ProjectMenuItems
@@ -229,7 +238,7 @@ export const ProjectFilesPanel = (props: ProjectFilesPanelProps): JSX.Element =>
           filter={filterOpen ? filter : undefined}
           changes={changes}
           projectPath={props.repoPath}
-          label={`${projectName} files`}
+          label={t("{project} files", { project: projectName })}
           focusRef={focusTree}
           onActivate={activate}
           renderMenu={renderMenu}

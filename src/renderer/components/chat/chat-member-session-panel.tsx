@@ -7,6 +7,7 @@ import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, type Sessi
 import type { AppSettings, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton, PanelBackButton } from "../primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
@@ -44,24 +45,27 @@ export interface ChatSessionMember {
 /** Its task's title on one line; its CLI, model and effort and a state other
  *  than running, in words, are in the card hovering the title shows, as a
  *  members panel row's card (the User, 2026-11-27). */
-const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: string }): JSX.Element => (
-  <HoverCard openDelay={500} closeDelay={60}>
-    <HoverCardTrigger asChild>
-      {/* Focusable, so the keyboard opens its card too. */}
-      <h2 className="chat-member-session-title" data-testid="chat-member-session-title" tabIndex={0}>
-        {props.title}
-        {props.detail && <span className="sr-only">, {props.detail}</span>}
-      </h2>
-    </HoverCardTrigger>
-    <HoverCardContent side="bottom" align="start" sideOffset={8} collisionPadding={8} className="chat-agent-card" data-testid="chat-member-session-card">
-      <span className="chat-agent-card-title">{props.title}</span>
-      {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
-      {props.status !== "idle" && props.status !== "running" && (
-        <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
-      )}
-    </HoverCardContent>
-  </HoverCard>
-);
+const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: string }): JSX.Element => {
+  useLocale();
+  return (
+    <HoverCard openDelay={500} closeDelay={60}>
+      <HoverCardTrigger asChild>
+        {/* Focusable, so the keyboard opens its card too. */}
+        <h2 className="chat-member-session-title" data-testid="chat-member-session-title" tabIndex={0}>
+          {props.title}
+          {props.detail && <span className="sr-only">, {props.detail}</span>}
+        </h2>
+      </HoverCardTrigger>
+      <HoverCardContent side="bottom" align="start" sideOffset={8} collisionPadding={8} className="chat-agent-card" data-testid="chat-member-session-card">
+        <span className="chat-agent-card-title">{props.title}</span>
+        {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
+        {props.status !== "idle" && props.status !== "running" && (
+          <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{t(props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status])}</span></span>
+        )}
+      </HoverCardContent>
+    </HoverCard>
+  );
+};
 
 const NO_MENTIONS: ChatParticipant[] = [];
 const NO_CARDS: readonly ChatAppToolApproval[] = [];
@@ -127,6 +131,7 @@ export function ChatMemberSessionPanel(props: {
   onBack?: () => void;
   onClose: () => void;
 }): JSX.Element {
+  useLocale();
   const { member } = props;
   const origin = useMemo(() => ({ memberId: member.id }), [member.id]);
   // Its unsent draft, kept across chat switches and app restarts.
@@ -135,13 +140,14 @@ export function ChatMemberSessionPanel(props: {
   // Stop is in the composer, as the main session's: the button becomes Stop while
   // a run of this member is live, and stops the runs the header's button did (its
   // accessible name too, so it is told apart from the main composer's).
+  const stopLabel = t("Stop {title}", { title: props.title });
   const stop = props.onStopRuns && props.runIds.length > 0
-    ? { label: `Stop ${props.title}`, onStop: () => props.onStopRuns?.(props.runIds) }
-    : props.onStopWaiting ? { label: `Stop ${props.title}`, onStop: props.onStopWaiting }
+    ? { label: stopLabel, onStop: () => props.onStopRuns?.(props.runIds) }
+    : props.onStopWaiting ? { label: stopLabel, onStop: props.onStopWaiting }
     : undefined;
   // Whom it waits for (or "Stopping…"), as the view names members.
   const appText = useSessionsViewText();
-  const waitLine = props.status === "waiting" && props.statusLabel ? appText(props.statusLabel) : undefined;
+  const waitLine = props.status === "waiting" && props.statusLabel ? t(appText(props.statusLabel)) : undefined;
   const listRef = useRef<ChatVirtualPanelListHandle | null>(null);
   const last = props.messages[props.messages.length - 1];
   const pendingMessages = useMemo(
@@ -262,7 +268,7 @@ export function ChatMemberSessionPanel(props: {
 
   return (
     <FilePanelOriginContext.Provider value={origin}>
-    <section className="chat-thread-panel chat-member-session-panel" aria-label={`${props.title} session`} data-testid="chat-member-session-panel" data-participant-id={member.id} data-read-only={props.readOnly || undefined}>
+    <section className="chat-thread-panel chat-member-session-panel" aria-label={t("{title} session", { title: props.title })} data-testid="chat-member-session-panel" data-participant-id={member.id} data-read-only={props.readOnly || undefined}>
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
         <div>
           <PanelBackButton onBack={props.onBack} />
@@ -273,14 +279,14 @@ export function ChatMemberSessionPanel(props: {
               its members panel row shows it; its card and accessible name say
               it in words. */}
           {props.status !== "idle" && props.status !== "running" && (
-            <span className={`chat-work-status is-${props.status}`} data-work-status={props.status} role="img" aria-label={props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}>
+            <span className={`chat-work-status is-${props.status}`} data-work-status={props.status} role="img" aria-label={t(props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status])}>
               <span className="chat-work-status-dot" aria-hidden="true" />
             </span>
           )}
         </div>
         <div className="thread-panel-actions">
           {props.settings}
-          <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
+          <IconButton icon={XIcon} label={t("Close")} tooltip={t("Close")} onClick={props.onClose} />
         </div>
       </header>
       <ChatVirtualPanelList
@@ -289,7 +295,7 @@ export function ChatMemberSessionPanel(props: {
         rows={rows}
         estimateSize={estimateRowSize}
         renderRow={renderRow}
-        empty={props.messages.length === 0 && !props.cards?.length ? <p className="chat-members-empty">Nothing in this session yet.</p> : undefined}
+        empty={props.messages.length === 0 && !props.cards?.length ? <p className="chat-members-empty">{t("Nothing in this session yet.")}</p> : undefined}
         focus={props.focus}
         restoreAnchor={props.restoreAnchor}
         followKey={followKey}
@@ -297,7 +303,7 @@ export function ChatMemberSessionPanel(props: {
       />
       {props.dock}
       {props.readOnly ? (
-        <p className="chat-member-session-gone" data-testid="chat-member-session-gone">{SESSIONS_REMOVED_MEMBER_DETAIL}. Its session stays here to read.</p>
+        <p className="chat-member-session-gone" data-testid="chat-member-session-gone">{t(`${SESSIONS_REMOVED_MEMBER_DETAIL}. Its session stays here to read.`)}</p>
       ) : (
         <ChatComposer
           className="chat-thread-composer chat-member-composer"
@@ -312,7 +318,7 @@ export function ChatMemberSessionPanel(props: {
           onSend={send}
           isRunning={props.busy}
           stop={stop}
-          placeholder={`Message ${props.title}...`}
+          placeholder={t("Message {title}...", { title: props.title })}
           sendNow={props.sendNow}
           footerChip={props.chip}
           below={<>

@@ -1,6 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon, CodeIcon, EyeIcon, GitDiffIcon } from "@phosphor-icons/react";
 
 import type { ChatFileChange } from "../../../shared/types";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import { IconButton, type IconButtonIcon } from "../primitives";
 import { FileChangeCounts } from "./file-change-parts";
 
@@ -33,31 +34,35 @@ export const FilePanelToolbar = (props: {
   onMode: (mode: FilePanelMode) => void;
   change?: FileChangeStep;
 }): JSX.Element | null => {
+  useLocale();
   const { change } = props;
   if (props.modes.length < 2 && !change) return null;
   return (
     <div className="file-panel-toolbar" data-testid="file-panel-toolbar">
       {props.modes.length > 1 && (
-        <div className="file-mode-switch" role="group" aria-label="Show as">
-          {props.modes.map((mode) => (
-            <IconButton
-              key={mode}
-              size="xs"
-              label={MODES[mode].label}
-              tooltip={MODES[mode].label}
-              icon={MODES[mode].icon}
-              pressed={props.mode === mode}
-              onClick={() => props.onMode(mode)}
-            />
-          ))}
+        <div className="file-mode-switch" role="group" aria-label={t("Show as")}>
+          {props.modes.map((mode) => {
+            const modeLabel = mode === "view" ? tc("file-mode", MODES[mode].label) : t(MODES[mode].label);
+            return (
+              <IconButton
+                key={mode}
+                size="xs"
+                label={modeLabel}
+                tooltip={modeLabel}
+                icon={MODES[mode].icon}
+                pressed={props.mode === mode}
+                onClick={() => props.onMode(mode)}
+              />
+            );
+          })}
         </div>
       )}
       {change && <FileChangeCounts additions={change.file.additions} deletions={change.file.deletions} />}
       {change && change.count > 1 && (
         <div className="file-panel-stepper">
-          <IconButton size="xs" label="Previous file" tooltip="Previous file" icon={CaretLeftIcon} disabled={change.index === 0} onClick={() => change.step(-1)} />
-          <span className="file-panel-stepper-count">{change.index + 1} of {change.count}</span>
-          <IconButton size="xs" label="Next file" tooltip="Next file" icon={CaretRightIcon} disabled={change.index === change.count - 1} onClick={() => change.step(1)} />
+          <IconButton size="xs" label={t("Previous file")} tooltip={t("Previous file")} icon={CaretLeftIcon} disabled={change.index === 0} onClick={() => change.step(-1)} />
+          <span className="file-panel-stepper-count">{t("{current} of {total}", { current: change.index + 1, total: change.count })}</span>
+          <IconButton size="xs" label={t("Next file")} tooltip={t("Next file")} icon={CaretRightIcon} disabled={change.index === change.count - 1} onClick={() => change.step(1)} />
         </div>
       )}
     </div>

@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { fileChangeTotals } from "../../../shared/fileChanges";
 import type { ChatFileChanges } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { FileChangeCounts, FileChangeIcon, FileChangeTag, fileChangeName } from "./file-change-parts";
 import { FileChangesPanelContext, FilePanelOriginContext } from "./file-panel-context";
 
 export function fileChangesLabel(count: number): string {
-  return count === 1 ? "1 file changed" : `${count} files changed`;
+  return count === 1 ? t("1 file changed") : t("{count} files changed", { count });
 }
 
 /**
@@ -19,6 +20,7 @@ export function fileChangesLabel(count: number): string {
  * Review opens all of them one under another.
  */
 export const FileChangesCard = (props: { messageId: string; changes: ChatFileChanges }): JSX.Element => {
+  useLocale();
   const { openFileChange, openChangesReview } = useContext(FileChangesPanelContext);
   const { threadRootId } = useContext(FilePanelOriginContext);
   const [open, setOpen] = useState(false);
@@ -34,7 +36,7 @@ export const FileChangesCard = (props: { messageId: string; changes: ChatFileCha
         {openChangesReview && (
           <Button variant="outline" size="sm" onClick={() => openChangesReview({ messageId: props.messageId, returnThreadRootId: threadRootId })}>
             <GitDiffIcon aria-hidden />
-            Review
+            {t("Review")}
           </Button>
         )}
       </div>
@@ -68,7 +70,7 @@ export const FileChangesCard = (props: { messageId: string; changes: ChatFileCha
               );
             })}
             {props.changes.omittedFiles ? (
-              <li className="file-changes-more">and {props.changes.omittedFiles} more</li>
+              <li className="file-changes-more">{t("and {count} more", { count: props.changes.omittedFiles })}</li>
             ) : null}
           </ul>
         )}

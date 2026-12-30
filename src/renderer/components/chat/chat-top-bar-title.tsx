@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { CheckIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton } from "../primitives";
 import type { Conversation } from "../../../shared/types";
 import { ChatViewTitleMenu } from "./chat-view-switch";
@@ -14,6 +15,7 @@ export function ChatTopBarTitle(props: {
   conversation: Pick<Conversation, "id" | "title">;
   onRenameTitle: (title: string) => Promise<boolean>;
 }): JSX.Element {
+  useLocale();
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(props.conversation.title);
   const [titleSaving, setTitleSaving] = useState(false);
@@ -88,7 +90,7 @@ export function ChatTopBarTitle(props: {
           <Input
             value={titleDraft}
             maxLength={80}
-            aria-label="Chat name"
+            aria-label={t("Chat name")}
             disabled={titleSaving}
             data-testid="chat-title-input"
             onChange={(event) => setTitleDraft(event.target.value)}
@@ -97,8 +99,8 @@ export function ChatTopBarTitle(props: {
           <IconButton
             size="xs"
             icon={CheckIcon}
-            label="Save chat name"
-            tooltip="Save chat name"
+            label={t("Save chat name")}
+            tooltip={t("Save chat name")}
             disabled={titleSaveDisabled}
             data-testid="chat-title-save"
             onClick={() => void saveTitleRename()}
@@ -106,8 +108,8 @@ export function ChatTopBarTitle(props: {
           <IconButton
             size="xs"
             icon={XIcon}
-            label="Cancel chat name edit"
-            tooltip="Cancel chat name edit"
+            label={t("Cancel chat name edit")}
+            tooltip={t("Cancel chat name edit")}
             disabled={titleSaving}
             data-testid="chat-title-cancel"
             onClick={cancelTitleRename}
@@ -120,8 +122,8 @@ export function ChatTopBarTitle(props: {
           <IconButton
             size="xs"
             icon={PencilSimpleIcon}
-            label="Edit chat name"
-            tooltip="Edit chat name"
+            label={t("Edit chat name")}
+            tooltip={t("Edit chat name")}
             data-testid="chat-title-edit"
             onClick={startTitleRename}
           />

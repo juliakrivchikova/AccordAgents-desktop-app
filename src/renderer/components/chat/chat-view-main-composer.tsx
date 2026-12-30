@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { sessionsComposerProps } from "./chat-sessions-composer";
 import { chatDraftKey, draftKey, isEmptyDraftText, useStoredDraft } from "../../app/composer-draft-store";
 import { useLatestComposerProgress } from "../../app/progress-store";
@@ -82,6 +83,7 @@ export interface ChatViewMainComposerProps {
 }
 
 export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: ChatViewMainComposerProps): JSX.Element {
+  const locale = useLocale();
   const {
     conversationId, repoPath, savedPrompts, chatRoleConfigs, composerPicks,
     accordDisabledReason, accordNeedsAgent, onOpenAccord, renderMemberChip, isRunning,
@@ -134,7 +136,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
   const mainRunIds = mainSessionId ? (activeRunSummary.runIdsByParticipantId.get(mainSessionId) ?? NO_RUN_IDS) : NO_RUN_IDS;
   const sessionsProps = useMemo(
     () => sessionsComposerProps(mainSessionId, undefined, { runIds: mainRunIds, onStopRun }),
-    [mainSessionId, mainRunIds, onStopRun]
+    [locale, mainSessionId, mainRunIds, onStopRun]
   );
   // Render the main session's settings chip directly on each render instead of
   // caching a ReactElement inside useMemo so model/effort/permission/context
@@ -152,7 +154,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
       repoPath={repoPath}
       repo={repo}
       onRepoChange={setRepo}
-      lockedReason={isRunning ? FOLDER_BUSY_REASON : undefined}
+      lockedReason={isRunning ? t(FOLDER_BUSY_REASON) : undefined}
     />
   ) : undefined;
   const below = mainSessionId ? <ChatBackgroundTasksLine participantId={mainSessionId} /> : undefined;
@@ -169,8 +171,8 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
       suggestions={suggestions}
       onDraftChange={onDraftChange}
       onSend={sendDraft}
-      accordDisabledReason={accordDisabledReason}
-      {...(accordNeedsAgent && mainSessionId ? { accordHint: ACCORD_NEEDS_AGENT_TOOLTIP, onOpenAccord: openAgentsToAdd } : { onOpenAccord })}
+      accordDisabledReason={accordDisabledReason ? t(accordDisabledReason) : undefined}
+      {...(accordNeedsAgent && mainSessionId ? { accordHint: t(ACCORD_NEEDS_AGENT_TOOLTIP), onOpenAccord: openAgentsToAdd } : { onOpenAccord })}
       isRunning={working}
       runsWaitForUser={heldAll}
       activeRunCount={activeRunSummary.runIds.length}
@@ -180,7 +182,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
       onStopAllRuns={handleStopAllRuns}
       onStopParticipantRuns={handleStopParticipantRuns}
       onJumpToParticipantLastMessage={onJumpToParticipantLastMessage}
-      placeholder="Message @name, /name, or #path..."
+      placeholder={t("Message @name, /name, or #path...")}
       {...sessionsProps}
       footerChip={footerChip}
       status={statusNode}

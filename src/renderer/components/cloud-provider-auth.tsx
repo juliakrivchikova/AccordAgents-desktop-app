@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { CodexDeviceAuth } from "./codex-device-auth";
 
 interface Props {
@@ -15,6 +16,7 @@ export function CloudProviderAuth(props: Props): JSX.Element {
 }
 
 function ClaudeSignIn({ authUrl, authRequestId }: Props): JSX.Element {
+  useLocale();
   const card = useRef<HTMLElement>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -51,25 +53,25 @@ function ClaudeSignIn({ authUrl, authRequestId }: Props): JSX.Element {
   };
 
   return (
-    <section ref={card} className="provider-device-auth" aria-label="Claude sign-in" data-testid="cloud-run-claude-auth">
-      <strong>Sign in to Claude</strong>
-      <p>Open the sign-in page and approve access. If Claude shows a code, paste it below to finish.</p>
+    <section ref={card} className="provider-device-auth" aria-label={t("Claude sign-in")} data-testid="cloud-run-claude-auth">
+      <strong>{t("Sign in to Claude")}</strong>
+      <p>{t("Open the sign-in page and approve access. If Claude shows a code, paste it below to finish.")}</p>
       <button type="button" className="provider-device-auth-open" disabled={!active}
-        onClick={() => { void window.consensus.openExternal(authUrl).catch(() => setError("Could not open the sign-in page. Try opening it again.")); }}>Open Claude sign-in</button>
+        onClick={() => { void window.consensus.openExternal(authUrl).catch(() => setError("Could not open the sign-in page. Try opening it again.")); }}>{t("Open Claude sign-in")}</button>
       <form className="provider-auth-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
-        <label>Code from Claude
-          <input type="password" autoComplete="off" spellCheck={false} aria-label="Code from Claude" maxLength={4096}
-            placeholder="Paste the complete code" value={code} disabled={!active || phase !== "input"}
+        <label>{t("Code from Claude")}
+          <input type="password" autoComplete="off" spellCheck={false} aria-label={t("Code from Claude")} maxLength={4096}
+            placeholder={t("Paste the complete code")} value={code} disabled={!active || phase !== "input"}
             onChange={event => setCode(event.currentTarget.value)} />
         </label>
         <div className="provider-auth-actions">
-          <button type="submit" className="provider-device-auth-open" disabled={!active || phase !== "input" || !code.trim()}>Complete sign-in</button>
-          <button type="button" className="provider-device-auth-open" disabled={!active || phase === "cancelling"} onClick={() => void cancel()}>Cancel sign-in</button>
+          <button type="submit" className="provider-device-auth-open" disabled={!active || phase !== "input" || !code.trim()}>{t("Complete sign-in")}</button>
+          <button type="button" className="provider-device-auth-open" disabled={!active || phase === "cancelling"} onClick={() => void cancel()}>{t("Cancel sign-in")}</button>
         </div>
       </form>
-      {active && phase !== "input" ? <p role="status">{phase === "cancelling" ? "Cancelling sign-in…" : "Waiting for Claude to confirm sign-in…"}</p> : null}
-      {checked && !active ? <p role="status">This sign-in is no longer active. Check the setup result or start setup again.</p> : null}
-      {error ? <p className="provider-device-auth-error" role="alert">{error}</p> : null}
+      {active && phase !== "input" ? <p role="status">{t(phase === "cancelling" ? "Cancelling sign-in…" : "Waiting for Claude to confirm sign-in…")}</p> : null}
+      {checked && !active ? <p role="status">{t("This sign-in is no longer active. Check the setup result or start setup again.")}</p> : null}
+      {error ? <p className="provider-device-auth-error" role="alert">{t(error)}</p> : null}
     </section>
   );
 }

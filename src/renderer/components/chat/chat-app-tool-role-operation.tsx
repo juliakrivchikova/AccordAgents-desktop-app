@@ -7,6 +7,7 @@ import {
   normalizeChatRoleManagementPermission
 } from "../../../shared/agentPermissions";
 import type { ChatParticipantConfig, ChatParticipantRequestPermission, ChatRoleChangeRequest, ChatRoleConfig, ChatRoleParticipantDefaults } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { displayChatRoleLabel } from "./chat-role-labels";
 import { ChatParticipantInlineAutoWatchRow, ChatParticipantSpecRow } from "./chat-participant-config-panel";
@@ -36,6 +37,7 @@ export function ChatAppToolRoleChangeOperation(props: {
   savedParticipants: ChatParticipantConfig[];
   onChange: (request: ChatRoleChangeRequest) => void;
 }): JSX.Element {
+  useLocale();
   function updateRole(index: number, patch: { label?: string; instructions?: string }): void {
     props.onChange({
       ...props.request,
@@ -74,16 +76,16 @@ export function ChatAppToolRoleChangeOperation(props: {
           return (
             <div className="chat-app-tool-review-block is-role-review" key={`archive_role-${index}`}>
               <div className="chat-app-tool-review-heading">
-                <strong>Deleting role</strong>
-                <span>{archivedRole?.builtIn ? "Built-in role" : "Custom role"}</span>
+                <strong>{t("Deleting role")}</strong>
+                <span>{t(archivedRole?.builtIn ? "Built-in role" : "Custom role")}</span>
               </div>
               <div className="chat-app-tool-review-field">
-                <span>Role</span>
+                <span>{t("Role")}</span>
                 <strong>{displayChatRoleLabel(archivedRole, operation.role.roleConfigId)}</strong>
               </div>
               <div className="chat-app-tool-review-warning">
                 <WarningIcon size={14} aria-hidden />
-                <span>This role will be deleted. Existing members keep working under it.</span>
+                <span>{t("This role will be deleted. Existing members keep working under it.")}</span>
               </div>
             </div>
           );
@@ -113,6 +115,7 @@ function EditableRoleReviewOperation(props: {
   savedPresetCount: number;
   onChange: (patch: { label: string; instructions: string }) => void;
 }): JSX.Element {
+  useLocale();
   const [previewInstructions, setPreviewInstructions] = useState(true);
   const [fields, setFields] = useState<RoleReviewFields>(() => roleFieldsFromOperation(props.operation));
   const instructionWordCount = roleWordCount(fields.instructions);
@@ -135,7 +138,7 @@ function EditableRoleReviewOperation(props: {
     <div className={`chat-app-tool-review-block is-role-review ${props.operation.type === "create_role" ? "is-new-role" : "is-edit-role"}`}>
       <label className="chat-app-tool-review-field is-role-name">
         <span className="chat-app-tool-review-field-head">
-          <span>Role name</span>
+          <span>{t("Role name")}</span>
           <em>{fields.label.length} / 60</em>
         </span>
         <input
@@ -145,7 +148,7 @@ function EditableRoleReviewOperation(props: {
         />
       </label>
       <label className="chat-app-tool-review-field is-description">
-        <span>Description</span>
+        <span>{t("Description")}</span>
         <textarea
           value={fields.description}
           rows={3}
@@ -154,10 +157,10 @@ function EditableRoleReviewOperation(props: {
       </label>
       <div className="chat-app-tool-review-field is-instructions">
         <span className="chat-app-tool-review-field-head">
-          <span>Instructions</span>
+          <span>{t("Instructions")}</span>
           <span className="chat-app-tool-review-instructions-meta">
-            <em>{instructionWordCount} {instructionWordCount === 1 ? "word" : "words"}</em>
-            <span className="chat-app-tool-review-preview-toggle" role="group" aria-label="Instructions view">
+            <em>{instructionWordCount === 1 ? t("{count} word", { count: instructionWordCount }) : t("{count} words", { count: instructionWordCount })}</em>
+            <span className="chat-app-tool-review-preview-toggle" role="group" aria-label={t("Instructions view")}>
               <button
                 type="button"
                 className={previewInstructions ? "is-active" : ""}
@@ -165,7 +168,7 @@ function EditableRoleReviewOperation(props: {
                 onClick={() => setPreviewInstructions(true)}
               >
                 <EyeIcon size={13} aria-hidden />
-                Preview
+                {t("Preview")}
               </button>
               <button
                 type="button"
@@ -174,14 +177,14 @@ function EditableRoleReviewOperation(props: {
                 onClick={() => setPreviewInstructions(false)}
               >
                 <PencilSimpleIcon size={13} aria-hidden />
-                Edit
+                {t("Edit")}
               </button>
             </span>
           </span>
         </span>
         {previewInstructions ? (
           <div className="chat-app-tool-review-instructions-preview">
-            {trimmedInstructions ? <MarkdownText content={trimmedInstructions} /> : <span>No instructions yet.</span>}
+            {trimmedInstructions ? <MarkdownText content={trimmedInstructions} /> : <span>{t("No instructions yet.")}</span>}
           </div>
         ) : (
           <textarea
@@ -195,13 +198,13 @@ function EditableRoleReviewOperation(props: {
       {roleManagementDefaultEscalates(props.operation, props.existingRole) && (
         <div className="chat-app-tool-review-warning">
           <WarningIcon size={14} aria-hidden />
-          <span>Management escalation: this role default grants or raises role/member management for inheriting members.</span>
+          <span>{t("Management escalation: this role default grants or raises role/member management for inheriting members.")}</span>
         </div>
       )}
       {props.operation.type === "edit_role" && props.savedPresetCount > 0 && (
         <div className="chat-app-tool-review-warning">
           <WarningIcon size={14} aria-hidden />
-          <span>Editing this role affects members already using it.</span>
+          <span>{t("Editing this role affects members already using it.")}</span>
         </div>
       )}
     </div>
@@ -228,6 +231,7 @@ function roleParticipantDefaultsForOperation(
 }
 
 function RoleParticipantDefaultsReview(props: { defaults?: ChatRoleParticipantDefaults }): JSX.Element {
+  useLocale();
   const autoWatch = props.defaults?.autoWatch === true;
   const requestParticipants = normalizeChatParticipantRequestPermission(props.defaults?.requestParticipants);
   const requestCompaction = normalizeChatParticipantRequestPermission(props.defaults?.requestCompaction);
@@ -238,15 +242,15 @@ function RoleParticipantDefaultsReview(props: { defaults?: ChatRoleParticipantDe
         checked={autoWatch}
         disabled
         onChange={() => {}}
-        description="Default for new members using this role."
+        description={t("Default for new members using this role.")}
       />
-      <ChatParticipantSpecRow label="Request members">
+      <ChatParticipantSpecRow label={t("Request members")}>
         <strong>{requestParticipantsLabel(requestParticipants)}</strong>
       </ChatParticipantSpecRow>
-      <ChatParticipantSpecRow label="Request compaction">
+      <ChatParticipantSpecRow label={t("Request compaction")}>
         <strong>{compactionRightLabel(requestCompaction, undefined, undefined)}</strong>
       </ChatParticipantSpecRow>
-      <ChatParticipantSpecRow label="Manage roles & members">
+      <ChatParticipantSpecRow label={t("Manage roles & members")}>
         <strong>{requestParticipantsLabel(manageRolesParticipants)}</strong>
       </ChatParticipantSpecRow>
     </div>
@@ -254,13 +258,9 @@ function RoleParticipantDefaultsReview(props: { defaults?: ChatRoleParticipantDe
 }
 
 function requestParticipantsLabel(value: ChatParticipantRequestPermission): string {
-  if (value === "allow") {
-    return "Allow without approval";
-  }
-  if (value === "deny") {
-    return "Deny";
-  }
-  return "Always ask approval";
+  if (value === "allow") return t("Allow without approval");
+  if (value === "deny") return t("Deny");
+  return t("Always ask approval");
 }
 
 function roleFieldsFromOperation(operation: EditableRoleOperation): RoleReviewFields {

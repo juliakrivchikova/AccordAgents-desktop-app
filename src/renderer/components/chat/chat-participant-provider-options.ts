@@ -1,3 +1,4 @@
+import { t } from "@/renderer/lib/i18n";
 import type { ChatAgentMode, ChatProviderKind, ChatShellPermissionAction, ChatShellPermissionMatch, CliProviderHost } from "../../../shared/types";
 import { normalizeChatAgentMode } from "../../../shared/agentPermissions";
 import { chatProviderKind } from "../../../shared/chatProviders";
@@ -9,17 +10,17 @@ import type { ChatParticipantDraft } from "./chat-participant-draft-types";
 export function chatAgentModeLabel(mode: ChatAgentMode | undefined, kind?: ChatProviderKind): string {
   switch (normalizeChatAgentMode(mode)) {
     case "plan":
-      return "Plan only";
+      return t("Plan only");
     case "auto":
-      return "Auto-run";
+      return t("Auto-run");
     case "full-access":
       // Set from the sessions view's menu (Codex's Full Access, Claude Code's
       // Bypass permissions, Grok's Always-approve, agy's Skip permissions);
       // the classic controls do not offer it.
-      return (kind && chatAccessModeSet(kind).options.find((option) => option.agentMode === "full-access")?.label) ?? "Full Access";
+      return t((kind && chatAccessModeSet(kind).options.find((option) => option.agentMode === "full-access")?.label) ?? "Full Access");
     case "default":
     default:
-      return "Custom access";
+      return t("Custom access");
   }
 }
 
@@ -46,7 +47,7 @@ export function chatCliProviderLabel(kind: ChatProviderKind | undefined, hostLab
 /** Label of the "leave it to the CLI" choice for a setting the CLI owns
  *  (reasoning effort, or the model of a plain member). */
 export function chatInheritedCliSettingLabel(kind: ChatProviderKind | undefined): string {
-  return `${chatCliProviderLabel(kind)} setting`;
+  return t("{cli} setting", { cli: chatCliProviderLabel(kind) });
 }
 
 /** Label of the model picker's default entry: the CLI's own setting for a
@@ -54,7 +55,7 @@ export function chatInheritedCliSettingLabel(kind: ChatProviderKind | undefined)
  *  provider (first-party vendors have no fixed default and keep the CLI's). */
 export function chatModelDefaultLabel(kind: ChatProviderKind | undefined, host?: Pick<CliProviderHost, "vendor" | "cli">): string {
   const hostDefault = kind && host && host.cli === kind ? cliProviderHostDefaultModelLabel(host) : undefined;
-  return hostDefault ? `${hostDefault} (default)` : chatInheritedCliSettingLabel(kind);
+  return hostDefault ? t("{model} (default)", { model: hostDefault }) : chatInheritedCliSettingLabel(kind);
 }
 
 /** The added provider a draft / member runs through, if it still exists and
@@ -78,7 +79,7 @@ export function chatConfigProviderLabel(
   if (host) {
     return host.label;
   }
-  return participant.hostId?.trim() ? REMOVED_PROVIDER_LABEL : chatCliProviderLabel(participant.kind);
+  return participant.hostId?.trim() ? t(REMOVED_PROVIDER_LABEL) : chatCliProviderLabel(participant.kind);
 }
 
 /** Composite id for the Provider / CLI picker: an added provider is its own

@@ -81,6 +81,8 @@ Scrollbars are hidden until their area is hovered (global rule in `app-foundatio
 
 UI text is English. No em dashes and no middle dots as separators: use commas, colons, parentheses or separate elements.
 
+Every user-visible string goes through `t()` (or `tc(context, text)` for a short word with several meanings) from `src/renderer/lib/i18n.tsx`, with its Simplified (`src/shared/i18n/zhCN/`) and Traditional (`src/shared/i18n/zhTW/`, Taiwan terms) entries added under the same key. A sentence built from values in `src/shared` gets a rule in `src/shared/i18n/patternsDynamic.ts`. CLI output, prompts to agents, model names and user data stay as they are.
+
 ## Before a kit change is done
 
 Exercise the affected kit variants and representative consumers. Select renderer checks, themes and window sizes using the closing guidance in `renderer-ui-code`. No tests that pin class names, copy or snapshots.

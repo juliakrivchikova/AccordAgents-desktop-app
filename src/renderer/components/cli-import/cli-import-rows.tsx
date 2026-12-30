@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { CliImportThread } from "../../../shared/types";
 import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { ChatProviderMark } from "../chat/chat-member-mark";
@@ -23,6 +24,7 @@ interface ProjectRowProps {
 /** A project in the left column, on one line: its box chooses all its
  *  threads not yet in a chat, its full path is in the tooltip. */
 export const CliImportProjectRow = ({ project, selected, chosen, onSelect, onToggleAll }: ProjectRowProps): JSX.Element => {
+  useLocale();
   const importable = project.threads.filter(isImportable).length;
   return (
     <div className={cn(ROW, selected && ACTIVE)} data-testid="cli-import-folder">
@@ -30,14 +32,14 @@ export const CliImportProjectRow = ({ project, selected, chosen, onSelect, onTog
         checked={importable > 0 && chosen === importable}
         indeterminate={chosen > 0 && chosen < importable}
         disabled={importable === 0}
-        aria-label={`Choose every thread in ${project.label}`}
+        aria-label={t("Choose every thread in {project}", { project: t(project.label) })}
         onChange={(event) => onToggleAll(project, event.target.checked)}
       />
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left outline-none" onClick={() => onSelect(project.key)}>
             {!project.exists && <FolderDashedIcon className="size-3.5 shrink-0 text-ui-text-3" aria-hidden />}
-            <span className="min-w-0 flex-1 truncate">{project.label}</span>
+            <span className="min-w-0 flex-1 truncate">{t(project.label)}</span>
             <span className="shrink-0 text-ui-12 tabular-nums text-ui-text-3">{project.threads.length}</span>
           </button>
         </TooltipTrigger>
@@ -59,6 +61,7 @@ interface ThreadRowProps {
 /** A thread: its box, its CLI, its title, its state, and its time. A side
  *  session sits one step in, under the thread it was started from. */
 export const CliImportThreadRow = ({ thread, nested, checked, now, onToggle, onOpen }: ThreadRowProps): JSX.Element => {
+  useLocale();
   const imported = thread.conversationId;
   const age = formatCompactRelativeTime(thread.updatedAt);
   return (
@@ -66,23 +69,23 @@ export const CliImportThreadRow = ({ thread, nested, checked, now, onToggle, onO
       <Checkbox
         checked={checked}
         disabled={!isImportable(thread)}
-        aria-label={`Import ${thread.title}`}
+        aria-label={t("Import {title}", { title: thread.title })}
         onChange={(event) => onToggle(thread, event.target.checked)}
       />
       <ChatProviderMark member={{ kind: thread.kind }} className="is-mini shrink-0" />
       <span className={cn("min-w-0 flex-1 truncate", imported ? "text-ui-text-3" : "text-ui-text")}>{thread.title}</span>
       {imported ? (
         <span className="flex shrink-0 items-center gap-1 text-ui-12 text-ui-text-3">
-          Imported
-          <Button variant="ghost" size="xs" onClick={() => onOpen(imported)}>Open</Button>
+          {t("Imported")}
+          <Button variant="ghost" size="xs" onClick={() => onOpen(imported)}>{t("Open")}</Button>
         </span>
       ) : isRecentlyUpdated(thread, now) ? (
         <span className="flex shrink-0 items-center gap-1.5 text-ui-12 text-ui-warning">
           <span className="size-1.5 rounded-full bg-ui-warning-dot" aria-hidden />
-          Updated {age === "now" ? "just now" : `${age} ago`}
+          {age === "now" ? t("Updated just now") : t("Updated {age} ago", { age: t(age) })}
         </span>
       ) : null}
-      <span className="w-8 shrink-0 text-right text-ui-12 tabular-nums text-ui-text-3">{age}</span>
+      <span className="w-8 shrink-0 text-right text-ui-12 tabular-nums text-ui-text-3">{t(age)}</span>
     </div>
   );
 };
