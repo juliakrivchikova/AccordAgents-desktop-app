@@ -20,9 +20,9 @@ const sqliteResourcePath = path.join(assetsDir, "sqlite");
 const machinePayloadPath = path.resolve(__dirname, "dist", "machine");
 // The User's own server program, installed on it over SSH the same way.
 const hubPayloadPath = path.resolve(__dirname, "dist", "hub");
-// The speech-to-text engine (scripts/build-whisper.mjs): a program the app
-// runs, so it ships as a real file beside the asar. macOS only.
-const whisperPayloadPath = path.resolve(__dirname, "dist", "whisper");
+// The speech-to-text engines (scripts/build-whisper.mjs, build-tinyasr.mjs):
+// programs the app runs, so they ship as real files beside the asar. macOS only.
+const speechPayloadPaths = ["whisper", "tinyasr"].map((name) => path.resolve(__dirname, "dist", name));
 // The native stdio<->HTTP MCP bridge Antigravity CLI (`agy`) starts for the
 // app's tools (scripts/build-gemini-mcp-proxy.mjs), so an agy run does not
 // start a whole Electron process. A program, so a real file beside the asar.
@@ -144,9 +144,9 @@ const config = {
       hubPayloadPath,
       path.resolve(__dirname, "THIRD-PARTY-THEMES.md"),
       path.resolve(__dirname, "THIRD-PARTY-CODEX.md"),
-      // A checkout without cmake builds no engine (and the release check
-      // refuses such an app); packaging it anyway must not fail here.
-      ...(process.platform === "darwin" && existsSync(whisperPayloadPath) ? [whisperPayloadPath] : []),
+      // A checkout without cmake or rustc builds no engine (and the release
+      // check refuses such an app); packaging it anyway must not fail here.
+      ...(process.platform === "darwin" ? speechPayloadPaths.filter((payload) => existsSync(payload)) : []),
       ...(geminiMcpProxyTarget ? [geminiMcpProxyPayloadPath] : [])
     ],
     extendInfo: {
@@ -177,7 +177,7 @@ const config = {
       // the asar as well would ship the same 6 MB twice and still be unusable.
       /^\/dist\/machine(?:\/|$)/,
       /^\/dist\/hub(?:\/|$)/,
-      /^\/dist\/whisper(?:\/|$)/,
+      /^\/dist\/(?:whisper|tinyasr)(?:\/|$)/,
       // The package step puts the bundle in as dist/main; its source map stays
       // outside the app (postPackage below).
       /^\/dist\/main-bundle(?:-sourcemaps)?(?:\/|$)/,

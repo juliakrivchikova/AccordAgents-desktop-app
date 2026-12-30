@@ -1,4 +1,4 @@
-import { SPEECH_PROMPT_MAX_CHARS, isSpeechLanguage } from "../../../shared/speechToText";
+import { SPEECH_PROMPT_MAX_CHARS, isSpeechLanguage, isSpeechModel } from "../../../shared/speechToText";
 import { app, ipcMain, systemPreferences } from "electron";
 import type { DesktopApp } from "../desktopApp";
 
@@ -12,6 +12,11 @@ export function registerSpeechIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("speech:prepare", () => desktopApp.speechToTextService.prepare());
   ipcMain.handle("speech:set-hold-key", (_event, holdKey: unknown) => desktopApp.speechToTextService.setHoldKey(holdKey));
+
+  ipcMain.handle("speech:set-model", async (_event, request: { model?: unknown; deletePrevious?: unknown } | undefined) => {
+    if (!isSpeechModel(request?.model)) throw new Error("That speech model does not exist.");
+    return desktopApp.speechToTextService.setModel({ model: request.model, deletePrevious: request.deletePrevious === true });
+  });
 
   ipcMain.handle("speech:transcribe", async (_event, request: { audio?: unknown; prompt?: unknown; language?: unknown } | undefined) => {
     const audio = request?.audio;

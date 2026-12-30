@@ -1,4 +1,5 @@
 import { browserSite } from "../../../shared/browser";
+import type { PageElsewhere } from "./chatBrowser";
 import type { TabRecords } from "./tabRecords";
 
 /** What the browser tools answer, in words. */
@@ -30,13 +31,31 @@ export function scriptValueText(value: unknown): string {
 }
 
 /** A page the member was not let at is named only by its site. */
-export function siteName(url: string): string {
-  return browserSite(url) ?? "this computer";
+export function siteName(url: string, device = "this computer"): string {
+  return browserSite(url) ?? device;
 }
 
-export function tabLine(tab: { id: string; url: string; title: string; known: boolean; front: boolean; opener: string }): string {
-  const page = !tab.url ? "empty" : tab.known ? `${tab.url}${tab.title ? ` ${JSON.stringify(tab.title)}` : ""}` : `a page of ${siteName(tab.url)}`;
-  return `- ${tab.id}: ${page} (opened by ${tab.opener}${tab.front ? ", in front" : ""})`;
+type LineOfTab = Pick<PageElsewhere, "id" | "url" | "title" | "front"> & { known: boolean };
+
+function pageOf({ url, title, known }: LineOfTab, device?: string): string {
+  return !url ? "empty" : known ? `${url}${title ? ` ${JSON.stringify(title)}` : ""}` : `a page of ${siteName(url, device)}`;
+}
+
+export function tabLine(tab: LineOfTab & { opener: string }): string {
+  return `- ${tab.id}: ${pageOf(tab)} (opened by ${tab.opener}${tab.front ? ", in front" : ""})`;
+}
+
+function deviceName({ device, connected }: Pick<PageElsewhere, "device" | "connected">): string {
+  return `${device}${connected ? "" : ", which is not connected now"}`;
+}
+
+export function elsewhereText(pages: ReadonlyArray<PageElsewhere & { known: boolean }>): string {
+  const lines = pages.map((page) => `- ${page.id}: ${pageOf(page, page.device)} (on ${deviceName(page)}; opened by a member there${page.front ? ", in front" : ""})`);
+  return ["User also sees these tabs in this chat's browser. They are open on another device, so you cannot use them from here:", ...lines].join("\n");
+}
+
+export function tabElsewhere(page: PageElsewhere): string {
+  return `Tab ${page.id} is open on ${deviceName(page)}. User sees it in this chat's browser, but you cannot use it from here.`;
 }
 
 interface LogFilter {
