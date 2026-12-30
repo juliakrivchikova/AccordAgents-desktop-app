@@ -240,7 +240,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
     capability: "connectors.sign-in",
     desktop: {
       "title": "Ask the User to Sign In to a Connector",
-      "description": "Ask the User to sign in to an MCP server or claude.ai connector your task needs that is not connected (it needs authentication, or it failed to connect). The User gets a sign-in card; the call waits until they finish, then the server is connected in your session, so once it returns connected the server's tools are available in this same reply (find them with your tool search). Pass the server's name as your CLI lists it, for example \"claude.ai Sentry\" in Claude Code or the name of its `[mcp_servers.<name>]` table in Codex. Returns connected, declined, not_found with similar names, or the CLI's own error.",
+      "description": "Ask the User to sign in to an MCP server or claude.ai connector your task needs that is not connected (it needs authentication, or it failed to connect). The User gets a sign-in card; the call waits until they finish, then the server is connected in your session, so once it returns connected the server's tools are available in this same reply (find them with your tool search). Pass the server's name as your CLI lists it, for example \"claude.ai Sentry\" in Claude Code or the name of its `[mcp_servers.<name>]` table in Codex. To connect a server your CLI does not have yet, also pass its url: the User sees the name and the address on a card and decides, the app adds it to your CLI, and they sign in if the server asks. Only a server reached by address and without an API key. Returns connected, declined, not_found with similar names, or the CLI's own error.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -248,7 +248,11 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
         "properties": {
           "connector": {
             "type": "string",
-            "description": "The MCP server's name as your CLI lists it, for example \"claude.ai Sentry\" in Claude Code."
+            "description": "The MCP server's name as your CLI lists it, for example \"claude.ai Sentry\" in Claude Code; with url, the name to give the new server (letters, digits, - and _)."
+          },
+          "url": {
+            "type": "string",
+            "description": "Only to connect a server your CLI does not have yet: its https address."
           },
           "reason": {
             "type": "string",
@@ -260,7 +264,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
-        "openWorldHint": true
+        "openWorldHint": false
       }
     },
   },

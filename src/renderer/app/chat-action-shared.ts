@@ -36,10 +36,13 @@ export function createChatActionShared(state: AppState): ChatActionShared {
   // another chat. It updates its own chat only
   // while that chat is still the one loaded, and never brings it back on
   // screen: answering a card and moving on used to throw the User back to the
-  // card's chat once the answer landed.
+  // card's chat once the answer landed. Nor does it undo what the chat's own
+  // updates brought meanwhile: a connector connected right after Done kept
+  // saying "Reconnecting" for good.
   function updateIfStillOpen(conversation: Conversation, runId?: string): void {
     state.setConversation((current) => {
       if (current?.id !== conversation.id) return current;
+      if (conversationTimeValue(current.updatedAt) > conversationTimeValue(conversation.updatedAt)) return current;
       return runId
         ? mergeProgressIntoConversation(conversation, state.progressLogRef.current.filter((item) => item.runId === runId))
         : conversation;

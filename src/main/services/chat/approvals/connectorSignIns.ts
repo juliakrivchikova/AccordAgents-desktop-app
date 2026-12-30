@@ -5,10 +5,11 @@ import { CliAgentRunner } from "../../cliAgents";
 import { APP_CONNECTOR_SIGN_IN_TOOL } from "../../appMcp";
 import {
   CONNECTOR_CONTROL_TIMEOUT_MS, CONNECTOR_PENDING_WAIT_MS, CONNECTOR_SIGN_IN_WAIT_MS, connectorSignInHost, connectorSignInSummary, isConnectorSignInRequest,
-  matchMcpServer, parseConnectorSignInInput, parseMcpServerStatuses, signInReturnAddress, signInReturnsToMemberComputer, type McpServerStatus
+  matchMcpServer, parseConnectorSignInInput, parseMcpServerStatuses, sameMcpServerAddress, signInReturnAddress, signInReturnsToMemberComputer, type McpServerStatus
 } from "../../../../shared/connectorSignIn";
 import { deliverSignInReturn } from "./signInReturn";
-import type { CodexMcpSignIn } from "../../cliAgents/types";
+import { addMcpServer, asSentence, savedWithKey, serverNameTaken, type McpSignInStart, type NewServerOutcome } from "./newMcpServers";
+import type { CodexMcpSignIn, MemberMcpServers } from "../../cliAgents/types";
 import { chatAppToolApprovals, newAppToolApproval, reconnectConnectorForMember, upsertAppToolApproval } from "./approvalRecords";
 import type { ToolPermissionDecision } from "./types";
 import { chatParticipants } from "../members/identity";
@@ -40,8 +41,10 @@ interface MemberMcpSignIn {
   /** A server by its exact name the list leaves out (Codex lists only the
    *  servers its thread started, not one turned off). */
   lookup?(name: string): Promise<McpServerStatus | undefined>;
+  /** Its CLI's servers, for adding one; undefined with no live process here. */
+  settings(): MemberMcpServers | undefined;
   /** Starts a sign-in. No address: it signed in without the User. */
-  authenticate(name: string): Promise<{ authUrl?: string; callbackOnMemberComputer?: boolean }>;
+  authenticate(name: string): Promise<McpSignInStart>;
   /** The browser's return of the sign-in, pasted on a card shown away from
    *  the member's computer: handed to the CLI waiting for it here. */
   takeReturn(name: string, address: string): Promise<void>;
@@ -49,6 +52,38 @@ interface MemberMcpSignIn {
    *  connected in the live process, or what came of it. `since`: when the
    *  sign-in the card shows was started. */
   finish(name: string, since: number): Promise<Record<string, unknown>>;
+}
+
+/** The call a card is raised for. */
+interface CardCaller {
+  actor: ChatAppMcpActor;
+  conversation: Conversation;
+  requesterId: string;
+  reason?: string;
+  /** Aborts when the member's CLI gives up on this call. */
+  abandoned?: AbortSignal;
+}
+
+/** A card the User agreed to. */
+interface AnsweredCard {
+  approval: ChatAppToolApproval;
+}
+
+/** `startedAt`: before its sign-in was started. */
+type AddedServer = Extract<NewServerOutcome, { added: true }> & { card: ChatAppToolApproval; startedAt: number };
+
+function isAnsweredCard(asked: AnsweredCard | Record<string, unknown>): asked is AnsweredCard {
+  return "approval" in asked;
+}
+
+function isAddedServer(added: AddedServer | Record<string, unknown>): added is AddedServer {
+  return added.added === true;
+}
+
+async function startSignIn(cli: MemberMcpSignIn, name: string): Promise<McpSignInStart> {
+  const auth = await cli.authenticate(name);
+  if (auth.authUrl && !connectorSignInHost(auth.authUrl)) throw new Error("it returned a sign-in address the app does not open.");
+  return auth;
 }
 
 /** Sign-in cards for connectors a member's CLI needs. */
@@ -59,6 +94,8 @@ export class ConnectorSignIns {
   private readonly connectorSignInWaiters = new Map<string, number>();
   /** Sign-in cards answered Done whose server is being reconnected. */
   private readonly connectorSignInReconnects = new Map<string, Promise<Record<string, unknown>>>();
+  /** Cards of new servers answered Connect whose server is being added. */
+  private readonly serverAdds = new Map<string, Promise<AddedServer | Record<string, unknown>>>();
   /** When the sign-in a card shows was started (Codex reports how it went,
    *  and only one started since then counts). */
   private readonly connectorSignInStarts = new Map<string, number>();
@@ -79,13 +116,14 @@ export class ConnectorSignIns {
   }
 
   /** A member asks the User to sign in to (or reconnect) an MCP server its
-   *  task needs (src/shared/connectorSignIn.ts). The call waits for the User
-   *  as a permission card does. The sign-in address comes from the member's
-   *  own CLI, and after "Done" the server is connected in the member's live
+   *  task needs, or to connect a new one by its address
+   *  (src/shared/connectorSignIn.ts). The call waits for the User as a
+   *  permission card does. The sign-in address comes from the member's own
+   *  CLI, and after "Done" the server is connected in the member's live
    *  process, so its tools are there for the rest of the same reply. The card
    *  stays open (its server card too) until what came of it is recorded. */
   async requestConnectorSignInFromTool(actor: ChatAppMcpActor, rawRequest: unknown, abandoned?: AbortSignal): Promise<Record<string, unknown>> {
-    let input: { connector: string; reason?: string };
+    let input: { connector: string; url?: string; reason?: string };
     try {
       input = parseConnectorSignInInput(rawRequest);
     } catch (error) {
@@ -96,14 +134,15 @@ export class ConnectorSignIns {
     if (!requester) {
       return { status: "error", message: "The requesting member is no longer in this chat." };
     }
-    // The member's turn stopping, or its CLI giving up on this call.
+    // The member's turn stopping, or its CLI giving up on this call. The CLI's
+    // requests end only with the turn: several calls may wait for one of them.
     const runSignal = actor.runId ? this.chat.activeRuns.firstChatRunController(actor.runId)?.signal : undefined;
     const signals = [runSignal, abandoned].filter((item): item is AbortSignal => Boolean(item));
     const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
     const cli = requester.kind === "claude-code"
-      ? this.claudeSignIn(actor.conversationId, actor.participantId, signal)
+      ? this.claudeSignIn(actor.conversationId, actor.participantId, runSignal)
       : requester.kind === "codex-cli"
-        ? this.codexSignIn(actor.conversationId, actor.participantId, signal)
+        ? this.codexSignIn(actor.conversationId, actor.participantId, runSignal)
         : undefined;
     if (!cli) {
       return {
@@ -111,36 +150,45 @@ export class ConnectorSignIns {
         message: "Signing in from the chat works for Claude Code and Codex members only. Tell the User which server needs signing in; they sign in through your CLI's own MCP settings."
       };
     }
-    const waitedCard = (chat: Conversation, connector: string): ChatAppToolApproval | undefined =>
-      chatAppToolApprovals(chat).find((item) =>
-        item.status === "pending" && item.toolName === APP_CONNECTOR_SIGN_IN_TOOL && item.requesterParticipantId === requester.id &&
-        isConnectorSignInRequest(item.request) && item.request.connector === connector && (this.connectorSignInWaiters.get(item.id) ?? 0) > 0);
-
-    let server: McpServerStatus;
-    let auth: { authUrl?: string; callbackOnMemberComputer?: boolean } = {};
-    let joined: ChatAppToolApproval | undefined;
-    const startedAt = Date.now();
+    const caller: CardCaller = { actor, conversation, requesterId: requester.id, reason: input.reason, abandoned };
     try {
       const servers = await cli.servers();
       if (!servers) {
         return { status: "unavailable", message: `This member has no live ${cli.name} process on this device to sign in from.${cli.noProcessHint}` };
       }
-      let match = matchMcpServer(servers, input.connector);
-      if (match.kind === "none" && cli.lookup) {
-        const exact = await cli.lookup(input.connector);
-        if (exact) match = { kind: "match", server: exact };
+      if (!input.url) {
+        const found = await this.findServer(cli, servers, input.connector);
+        return "name" in found ? await this.connectServer(caller, cli, found, signal) : found.result;
       }
-      if (match.kind === "ambiguous") {
-        return { status: "ambiguous", message: `Several MCP servers match "${input.connector}"; call again with one of these names.`, names: match.names };
+      // A new server's name or address the CLI knows already: that server.
+      const known = servers.find((item) => item.name.toLowerCase() === input.connector.toLowerCase()) ?? await cli.lookup?.(input.connector) ??
+        servers.find((item) => sameMcpServerAddress(item.url, input.url!));
+      if (known) {
+        const address = known.url ?? (await cli.settings()?.saved(known.name))?.url;
+        return sameMcpServerAddress(address, input.url) ? await this.connectServer(caller, cli, known, signal) : serverNameTaken(cli.name, known.name);
       }
-      if (match.kind === "none") {
-        return {
-          status: "not_found",
-          message: `${cli.name} has no MCP server named "${input.connector}".`,
-          ...(match.suggestions.length > 0 ? { similar: match.suggestions } : {})
-        };
-      }
-      server = match.server;
+      const added = await this.addNewServer(caller, cli, input.connector, input.url, runSignal);
+      if (!isAddedServer(added)) return added;
+      const result = await this.connectServer(caller, cli, added.server, signal, added);
+      // As after `codex mcp add`: a new server not signed in to stays, and waits.
+      return result.status === "connected" ? result : {
+        ...result,
+        message: `${asSentence(String(result.message))} ${added.server.name} stays added and waits for its sign-in; call again with its name when it is needed.`
+      };
+    } catch (error) {
+      return { status: "error", connector: input.connector, message: `${cli.name}: ${(error instanceof Error ? error.message : String(error))}` };
+    }
+  }
+
+  /** Gets a server its CLI has connected, with a card for what only the User
+   *  can do. `added`: it was new, and its sign-in is started already. */
+  private async connectServer(caller: CardCaller, cli: MemberMcpSignIn, from: McpServerStatus, signal?: AbortSignal, added?: AddedServer): Promise<Record<string, unknown>> {
+    const { actor, conversation } = caller;
+    const startedAt = added?.startedAt ?? Date.now();
+    let server = from;
+    let auth: McpSignInStart = added?.auth ?? {};
+    let joined: ChatAppToolApproval | undefined;
+    try {
       // Still connecting: given a moment, as the CLI's own list would show it settle.
       const pendingUntil = Date.now() + CONNECTOR_PENDING_WAIT_MS;
       while (server.status === "pending" && Date.now() < pendingUntil && !signal?.aborted) {
@@ -148,7 +196,7 @@ export class ConnectorSignIns {
         server = (await cli.servers())?.find((item) => item.name === server.name) ?? server;
       }
       if (server.status === "connected") {
-        return { status: "connected", connector: server.name, message: `Already connected; its tools are available${cli.findTools}.` };
+        return { status: "connected", connector: server.name, message: `${added ? "Added and connected" : "Already connected"}; its tools are available${cli.findTools}.` };
       }
       if (server.status === "disabled") {
         return { status: "disabled", connector: server.name, message: cli.disabledMessage };
@@ -165,19 +213,16 @@ export class ConnectorSignIns {
       }
       // Asked again while its card waits: the same card. Signing in again
       // would start a new sign-in and spoil the one the User may be in.
-      joined = waitedCard((await this.deps.storage.getConversation(conversation.id)) ?? conversation, server.name);
+      joined = this.waitedCard((await this.deps.storage.getConversation(conversation.id)) ?? conversation, caller.requesterId, server.name, "sign-in");
       if (!joined && server.status === "needs-auth") {
-        auth = await cli.authenticate(server.name);
-        if (auth.authUrl && !connectorSignInHost(auth.authUrl)) {
-          return { status: "error", connector: server.name, message: `${cli.name} returned a sign-in address the app does not open.` };
-        }
+        if (!added) auth = await startSignIn(cli, server.name);
         if (!auth.authUrl) {
           // Signed in without the User (a saved session was renewed).
           return await cli.finish(server.name, startedAt);
         }
       }
     } catch (error) {
-      return { status: "error", connector: input.connector, message: `${cli.name}: ${(error instanceof Error ? error.message : String(error))}` };
+      return { status: "error", connector: server.name, message: `${cli.name}: ${(error instanceof Error ? error.message : String(error))}` };
     }
 
     const authUrl = auth.authUrl;
@@ -188,87 +233,12 @@ export class ConnectorSignIns {
       ...(authUrl ? { authUrl } : {}),
       // The CLI takes the browser's return itself, on its own computer.
       ...(authUrl && auth.callbackOnMemberComputer === true ? { callbackOnMemberComputer: true } : {}),
-      ...(input.reason ? { reason: input.reason } : {})
+      ...(added ? { afterApprovalId: added.card.id } : {}),
+      ...(caller.reason ? { reason: caller.reason } : {})
     };
-    let approval: ChatAppToolApproval;
-    this.connectorSignInWaiterAdd(joined?.id ?? "");
-    let waitingOn = joined?.id ?? "";
-    try {
-      approval = joined ?? await this.chat.store.withChatMutation(conversation, async () => {
-        const current = chatParticipants(conversation).find((participant) => participant.id === requester.id);
-        if (!current) {
-          throw new Error("The requesting member is no longer in this chat.");
-        }
-        const now = new Date().toISOString();
-        const raced = waitedCard(conversation, request.connector);
-        // Raised by another call meanwhile: that card, with this sign-in's
-        // address, since the CLI's newest sign-in is the one that works.
-        const next: ChatAppToolApproval = raced
-          ? { ...raced, ...(authUrl ? { request: { ...(raced.request as ChatConnectorSignInRequest), ...request } } : {}), updatedAt: now }
-          : newAppToolApproval(conversation, current, APP_CONNECTOR_SIGN_IN_TOOL, "permissions.request", request, connectorSignInSummary(current.handle, request), "pending");
-        if (!raced) {
-          // A card for this server no call here waits on is left from a call
-          // that ended: closed, so only this one is open.
-          for (const stale of chatAppToolApprovals(conversation)) {
-            if (stale.status === "pending" && stale.toolName === APP_CONNECTOR_SIGN_IN_TOOL && stale.requesterParticipantId === current.id &&
-              isConnectorSignInRequest(stale.request) && stale.request.connector === request.connector) {
-              upsertAppToolApproval(conversation, { ...stale, status: "expired", error: CONNECTOR_SIGN_IN_ORPHANED, updatedAt: now });
-              this.connectorSignInStarts.delete(stale.id);
-            }
-          }
-          if (actor.runId && actor.triggerMessageId) {
-            next.resumeContext = {
-              runId: actor.runId,
-              triggerMessageId: actor.triggerMessageId,
-              participantRequestBatchId: actor.participantRequestBatchId
-            };
-          }
-        }
-        upsertAppToolApproval(conversation, next);
-        conversation.updatedAt = now;
-        if (authUrl && !this.connectorSignInStarts.has(next.id)) this.connectorSignInStarts.set(next.id, startedAt);
-        // Waited on from before its save, so nothing takes it for a card left
-        // by a call that ended.
-        this.connectorSignInWaiterAdd(next.id);
-        waitingOn = next.id;
-        await this.chat.store.saveConversation(conversation);
-        return next;
-      });
-    } catch (error) {
-      this.connectorSignInWaiterRelease(waitingOn);
-      return { status: "error", connector: request.connector, message: (error instanceof Error ? error.message : String(error)) };
-    }
-    void this.deps.debugLogs.write("chat.connector-sign-in.asked", {
-      conversationId: actor.conversationId,
-      participantId: actor.participantId,
-      runId: actor.runId,
-      approvalId: approval.id,
-      action: request.action,
-      joined: Boolean(joined),
-      authHost: connectorSignInHost(authUrl)
-    });
-
-    let decision: ToolPermissionDecision;
-    try {
-      decision = await this.chat.toolPermissions.waitForToolPermissionDecision(actor.conversationId, approval.id, actor.runId, abandoned);
-    } finally {
-      this.connectorSignInWaiterRelease(approval.id);
-    }
-    if (!decision.approve) {
-      const latest = await this.deps.storage.getConversation(actor.conversationId);
-      const stored = latest ? chatAppToolApprovals(latest).find((item) => item.id === approval.id) : undefined;
-      this.connectorSignInReturns.delete(approval.id);
-      if (decision.source === "user" && stored?.status === "denied") {
-        this.connectorSignInStarts.delete(approval.id);
-        return { status: "declined", connector: request.connector, message: "The User chose not to sign in now. Go on without it, or tell them what you need it for." };
-      }
-      // Another call still waits on the same card: it stays open for that one.
-      if ((this.connectorSignInWaiters.get(approval.id) ?? 0) === 0) {
-        this.connectorSignInStarts.delete(approval.id);
-        await this.closePendingConnectorSignIn(actor.conversationId, approval.id, decision.reason ?? "The sign-in card was not answered.");
-      }
-      return { status: "expired", connector: request.connector, message: "The sign-in card closed without the User's answer." };
-    }
+    const asked = await this.askOnCard(caller, request, joined, startedAt);
+    if (!isAnsweredCard(asked)) return asked;
+    const { approval } = asked;
     // Every call that waited on the card gets the same result: one reconnect.
     let reconnect = this.connectorSignInReconnects.get(approval.id);
     if (!reconnect) {
@@ -303,6 +273,156 @@ export class ConnectorSignIns {
     return reconnect;
   }
 
+  /** The server the member named among those its CLI has. */
+  private async findServer(cli: MemberMcpSignIn, servers: McpServerStatus[], name: string): Promise<McpServerStatus | { result: Record<string, unknown> }> {
+    const match = matchMcpServer(servers, name);
+    if (match.kind === "match") return match.server;
+    if (match.kind === "ambiguous") {
+      return { result: { status: "ambiguous", message: `Several MCP servers match "${name}"; call again with one of these names.`, names: match.names } };
+    }
+    return await cli.lookup?.(name) ?? { result: {
+      status: "not_found",
+      message: `${cli.name} has no MCP server named "${name}". To connect a new one, call again with its url.`,
+      ...(match.suggestions.length > 0 ? { similar: match.suggestions } : {})
+    } };
+  }
+
+  /** A server the CLI does not have: its card first, always, whatever the
+   *  member's access mode (its name and address come from the model), and
+   *  only after the User's Connect is anything written. */
+  private async addNewServer(caller: CardCaller, cli: MemberMcpSignIn, name: string, url: string, runSignal?: AbortSignal): Promise<AddedServer | Record<string, unknown>> {
+    const settings = cli.settings();
+    if (!settings) throw new Error("this member's process ended.");
+    const saved = await settings.saved(name);
+    if (saved && !sameMcpServerAddress(saved.url, url)) return serverNameTaken(cli.name, name);
+    if (saved?.ownHeaders) return savedWithKey(cli.name, name);
+    const asked = await this.askOnCard(caller, { kind: "connectorSignIn", connector: name, action: "add", serverUrl: url, cli: cli.name, ...(caller.reason ? { reason: caller.reason } : {}) });
+    if (!isAnsweredCard(asked)) return asked;
+    const { approval } = asked;
+    // Every call that waited on the card gets the same result: added once, at
+    // the address the User saw, until the turn stops (not one call of it).
+    let adding = this.serverAdds.get(approval.id);
+    if (!adding) {
+      const startedAt = Date.now();
+      const address = (approval.request as ChatConnectorSignInRequest).serverUrl ?? url;
+      adding = addMcpServer(cli.name, settings, (server) => startSignIn(cli, server), name, address, runSignal).then(async (outcome) => {
+        await this.recordConnectorSignInResult(caller.conversation.id, approval.id, outcome.added ? { status: "connected" } : outcome.result);
+        return outcome.added ? { ...outcome, card: approval, startedAt } : outcome.result;
+      }).finally(() => this.serverAdds.delete(approval.id));
+      this.serverAdds.set(approval.id, adding);
+    }
+    return adding;
+  }
+
+  /** The card for this server a call of this member waits on already. */
+  private waitedCard(chat: Conversation, requesterId: string, connector: string, action: "add" | "sign-in"): ChatAppToolApproval | undefined {
+    return chatAppToolApprovals(chat).find((item) =>
+      item.status === "pending" && item.toolName === APP_CONNECTOR_SIGN_IN_TOOL && item.requesterParticipantId === requesterId &&
+      isConnectorSignInRequest(item.request) && item.request.connector === connector && (item.request.action === "add") === (action === "add") &&
+      (this.connectorSignInWaiters.get(item.id) ?? 0) > 0);
+  }
+
+  /** Puts the request on a card (or waits on `joined`, the same one another
+   *  call raised) until the User answers it: the card when she agreed, else
+   *  what the member is told. */
+  private async askOnCard(caller: CardCaller, request: ChatConnectorSignInRequest, joined?: ChatAppToolApproval, startedAt = Date.now()): Promise<AnsweredCard | Record<string, unknown>> {
+    const { actor, conversation, abandoned } = caller;
+    const { authUrl } = request;
+    let approval: ChatAppToolApproval | undefined;
+    this.connectorSignInWaiterAdd(joined?.id ?? "");
+    let waitingOn = joined?.id ?? "";
+    try {
+      approval = joined ?? await this.chat.store.withChatMutation(conversation, async () => {
+        const current = chatParticipants(conversation).find((participant) => participant.id === caller.requesterId);
+        if (!current) {
+          throw new Error("The requesting member is no longer in this chat.");
+        }
+        const now = new Date().toISOString();
+        const raced = this.waitedCard(conversation, current.id, request.connector, request.action === "add" ? "add" : "sign-in");
+        // A new server's card stands for the address it shows, and no other.
+        if (raced && (raced.request as ChatConnectorSignInRequest).serverUrl !== request.serverUrl) return undefined;
+        // Raised by another call meanwhile: that card, with this sign-in's
+        // address, since the CLI's newest sign-in is the one that works.
+        const next: ChatAppToolApproval = raced
+          ? { ...raced, ...(authUrl ? { request: { ...(raced.request as ChatConnectorSignInRequest), ...request } } : {}), updatedAt: now }
+          : newAppToolApproval(conversation, current, APP_CONNECTOR_SIGN_IN_TOOL, "permissions.request", request, connectorSignInSummary(current.handle, request), "pending");
+        if (!raced) {
+          // A card for this server no call here waits on is left from a call
+          // that ended: closed, so only this one is open.
+          for (const stale of chatAppToolApprovals(conversation)) {
+            if (stale.status === "pending" && stale.toolName === APP_CONNECTOR_SIGN_IN_TOOL && stale.requesterParticipantId === current.id &&
+              isConnectorSignInRequest(stale.request) && stale.request.connector === request.connector && !this.connectorSignInWaiters.has(stale.id)) {
+              upsertAppToolApproval(conversation, { ...stale, status: "expired", error: CONNECTOR_SIGN_IN_ORPHANED, updatedAt: now });
+              this.connectorSignInStarts.delete(stale.id);
+            }
+          }
+          if (actor.runId && actor.triggerMessageId) {
+            next.resumeContext = {
+              runId: actor.runId,
+              triggerMessageId: actor.triggerMessageId,
+              participantRequestBatchId: actor.participantRequestBatchId
+            };
+          }
+        }
+        upsertAppToolApproval(conversation, next);
+        conversation.updatedAt = now;
+        if (authUrl && !this.connectorSignInStarts.has(next.id)) this.connectorSignInStarts.set(next.id, startedAt);
+        // Waited on from before its save, so nothing takes it for a card left
+        // by a call that ended.
+        this.connectorSignInWaiterAdd(next.id);
+        waitingOn = next.id;
+        await this.chat.store.saveConversation(conversation);
+        return next;
+      });
+    } catch (error) {
+      this.connectorSignInWaiterRelease(waitingOn);
+      return { status: "error", connector: request.connector, message: (error instanceof Error ? error.message : String(error)) };
+    }
+    if (!approval) {
+      return { status: "waiting", connector: request.connector, message: `The User is still looking at a card to connect ${request.connector} at another address. Wait for their answer.` };
+    }
+    void this.deps.debugLogs.write("chat.connector-sign-in.asked", {
+      conversationId: actor.conversationId,
+      participantId: actor.participantId,
+      runId: actor.runId,
+      approvalId: approval.id,
+      action: request.action,
+      joined: Boolean(joined),
+      authHost: connectorSignInHost(authUrl)
+    });
+
+    let decision: ToolPermissionDecision;
+    try {
+      decision = await this.chat.toolPermissions.waitForToolPermissionDecision(actor.conversationId, approval.id, actor.runId, abandoned);
+    } finally {
+      this.connectorSignInWaiterRelease(approval.id);
+    }
+    if (decision.approve) return { approval };
+    const latest = await this.deps.storage.getConversation(actor.conversationId);
+    const stored = latest ? chatAppToolApprovals(latest).find((item) => item.id === approval.id) : undefined;
+    this.connectorSignInReturns.delete(approval.id);
+    if (decision.source === "user" && stored?.status === "denied") {
+      this.connectorSignInStarts.delete(approval.id);
+      return {
+        status: "declined",
+        connector: request.connector,
+        message: request.action === "add"
+          ? "The User chose not to connect it. Nothing was added. Go on without it, or tell them what you need it for."
+          : "The User chose not to sign in now. Go on without it, or tell them what you need it for."
+      };
+    }
+    // Another call still waits on the same card: it stays open for that one.
+    if ((this.connectorSignInWaiters.get(approval.id) ?? 0) === 0) {
+      this.connectorSignInStarts.delete(approval.id);
+      await this.closePendingConnectorSignIn(actor.conversationId, approval.id, decision.reason ?? "The sign-in card was not answered.");
+    }
+    return {
+      status: "expired",
+      connector: request.connector,
+      message: request.action === "add" ? "The card closed without the User's answer. Nothing was added." : "The sign-in card closed without the User's answer."
+    };
+  }
+
   private connectorSignInWaiterAdd(approvalId: string): void {
     if (approvalId) this.connectorSignInWaiters.set(approvalId, (this.connectorSignInWaiters.get(approvalId) ?? 0) + 1);
   }
@@ -315,7 +435,7 @@ export class ConnectorSignIns {
 
   /** Claude Code: its control requests to the member's live process. */
   private claudeSignIn(conversationId: string, participantId: string, signal?: AbortSignal): MemberMcpSignIn {
-    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "memberClaudeControl">>;
+    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "memberClaudeControl" | "memberClaudeMcp">>;
     const control = (request: Record<string, unknown>): Promise<Record<string, unknown> | undefined> => runner.memberClaudeControl
       ? runner.memberClaudeControl.call(this.deps.cliRunner, conversationId, participantId, request, CONNECTOR_CONTROL_TIMEOUT_MS, signal)
       : Promise.resolve(undefined);
@@ -331,6 +451,7 @@ export class ConnectorSignIns {
         const status = await control({ subtype: "mcp_status" });
         return status ? parseMcpServerStatuses(status) : undefined;
       },
+      settings: () => runner.memberClaudeMcp?.call(this.deps.cliRunner, conversationId, participantId),
       authenticate: async (name) => {
         const auth = await control({ subtype: "mcp_authenticate", serverName: name }) ?? {};
         const authUrl = typeof auth.authUrl === "string" ? auth.authUrl : undefined;
@@ -366,6 +487,7 @@ export class ConnectorSignIns {
       findTools: "",
       noProcessHint: " Tell the User to run `codex mcp login <name>` in a terminal, then ask you again.",
       servers: async () => live()?.servers(),
+      settings: live,
       lookup: async (name) => live()?.server(name),
       authenticate: async (name) => {
         const codex = live();
@@ -517,9 +639,14 @@ export class ConnectorSignIns {
         this.connectorSignInStarts.delete(approval.id);
         return { ...approval, status: "expired" as const, error: CONNECTOR_SIGN_IN_ORPHANED, updatedAt: now };
       }
-      if (approval.status === "approved" && !approval.consumedAt && !this.connectorSignInReconnects.has(approval.id)) {
+      if (approval.status === "approved" && !approval.consumedAt && !this.connectorSignInReconnects.has(approval.id) && !this.serverAdds.has(approval.id)) {
         changed = true;
-        return { ...approval, consumedAt: now, error: "The app closed before it could reconnect the server. Ask the member again if it is still needed.", updatedAt: now };
+        // A new server may be in the CLI's settings by then: asked again, the member finds it there.
+        const adding = isConnectorSignInRequest(approval.request) && approval.request.action === "add" ? approval.request : undefined;
+        const closed = adding
+          ? `The app closed while it was connecting the server, so ${adding.cli ?? "the CLI"} may have it in its settings already.`
+          : "The app closed before it could connect the server.";
+        return { ...approval, consumedAt: now, error: `${closed} Ask the member again if it is still needed.`, updatedAt: now };
       }
       return approval;
     });

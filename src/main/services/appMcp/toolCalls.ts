@@ -12,6 +12,7 @@ import {
   APP_CHAT_CREATE_TOOL, APP_CROSS_CHAT_TOOL_NAMES,
   APP_ENVIRONMENT_SAVE_TOOL, isAppBrowserTool
 } from "../../../shared/appMcpToolContracts";
+import { CONNECTOR_CALL_WAIT_MS } from "../../../shared/connectorSignIn";
 import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolPartsResult, toolTextResult } from "./toolResults";
 import type { AppMcpActor } from "./types";
 import type { AppMcpModules } from "./modules";
@@ -22,14 +23,17 @@ import type { AppMcpDependencies } from "./dependencies";
  *  server was before question cards (a permission card's wait and five
  *  minutes more). */
 export const APP_TOOL_CALL_LIMIT_MS = APP_TOOL_PERMISSION_WAIT_MS + 5 * 60_000;
+/** Connecting a new server may wait on two cards, one after the other. */
+export const CONNECTOR_CALL_LIMIT_MS = CONNECTOR_CALL_WAIT_MS + 5 * 60_000;
 
 function withinAppToolLimit<T>(call: Promise<T>, toolName: string, onLimit: () => void): Promise<T> {
+  const limitMs = toolName === APP_CONNECTOR_SIGN_IN_TOOL ? CONNECTOR_CALL_LIMIT_MS : APP_TOOL_CALL_LIMIT_MS;
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       onLimit();
-      reject(new Error(`The app did not finish ${toolName} within ${Math.round(APP_TOOL_CALL_LIMIT_MS / 60_000)} minutes.`));
-    }, APP_TOOL_CALL_LIMIT_MS);
+      reject(new Error(`The app did not finish ${toolName} within ${Math.round(limitMs / 60_000)} minutes.`));
+    }, limitMs);
     timer.unref?.();
   });
   return Promise.race([call, limit]).finally(() => clearTimeout(timer));

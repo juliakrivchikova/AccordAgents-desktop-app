@@ -202,17 +202,27 @@ export interface ChatClaudePlanDecision {
 }
 
 /** A member asks the User to sign in to (or reconnect) an MCP server its task
- *  needs (src/shared/connectorSignIn.ts). The sign-in address comes from the
- *  member's CLI, never from the member. Answering it approves "Done" (the app
- *  reconnects the server) or declines "Not now". */
+ *  needs, or to connect a new one (src/shared/connectorSignIn.ts). The sign-in
+ *  address comes from the member's CLI, never from the member; a new server's
+ *  address comes from the member, so its card shows it whole. Answering it
+ *  approves "Done" (the app reconnects the server) or "Connect" (it adds the
+ *  server), or declines "Not now". */
 export interface ChatConnectorSignInRequest {
   kind: "connectorSignIn";
   /** The server's name as the CLI lists it, e.g. "claude.ai Sentry". */
   connector: string;
   /** sign-in: the CLI needs the User to authenticate; reconnect: the server
-   *  failed to connect, and the User fixes it, then reconnects. */
-  action: "sign-in" | "reconnect";
+   *  failed to connect, and the User fixes it, then reconnects; add: the CLI
+   *  does not have the server yet, and nothing is written before she says so. */
+  action: "sign-in" | "reconnect" | "add";
   authUrl?: string;
+  /** add: the server's address, exactly as its CLI would get it. */
+  serverUrl?: string;
+  /** add: the CLI it is added to, as the card names it. */
+  cli?: string;
+  /** sign-in right after an add: that card, so the window its Connect was
+   *  pressed in opens the sign-in page at once, as `codex mcp add` does. */
+  afterApprovalId?: string;
   /** The server's own sign-in, whose browser return the member's CLI takes on
    *  the computer it runs on. In a browser there it finishes by itself; a card
    *  shown elsewhere (a member on a cloud machine, any card on the phone) asks

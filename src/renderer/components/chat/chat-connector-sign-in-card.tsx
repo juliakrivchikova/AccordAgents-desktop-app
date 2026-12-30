@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { PlugChargingIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import type {
   ChatAppToolApproval, ChatConnectorSignInRequest, ChatParticipant
 } from "../../../shared/types";
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
-import { connectorSignInHost, signInReturnAddress, signInReturnTarget } from "../../../shared/connectorSignIn";
+import { connectorCardTitle, connectorSignInHost, newServerCardHint, signInReturnAddress, signInReturnTarget } from "../../../shared/connectorSignIn";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -16,23 +16,24 @@ import { ChatMemberMark } from "./chat-member-mark";
 import { ChatTime } from "./chat-time";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 
-function connectorSignInTitle(handle: string, request: ChatConnectorSignInRequest): string {
-  const who = chatParticipantReference(handle);
-  return request.action === "sign-in"
-    ? `${who} needs you to sign in to ${request.connector}`
-    : `${who} can't reach ${request.connector}`;
-}
-
 /** What came of an answered card: a word or two for its line, and the whole
  *  of it for its tooltip. */
 function connectorSignInEnding(approval: ChatAppToolApproval, request: ChatConnectorSignInRequest): { ended: string; detail: string } {
+  const adding = request.action === "add";
   if (approval.status === "approved") {
-    if (!approval.consumedAt) return { ended: "Reconnecting", detail: `Reconnecting ${request.connector}…` };
-    return approval.error
-      ? { ended: "Not connected", detail: approval.error }
+    if (!approval.consumedAt) {
+      return adding
+        ? { ended: "Connecting", detail: `Connecting ${request.connector}…` }
+        : { ended: "Reconnecting", detail: `Reconnecting ${request.connector}…` };
+    }
+    if (approval.error) return { ended: "Not connected", detail: approval.error };
+    return adding
+      ? { ended: "Added", detail: `Added ${request.connector} (${request.serverUrl}).` }
       : { ended: "Connected", detail: `Connected to ${request.connector}.` };
   }
-  if (approval.status === "denied") return { ended: "Not now", detail: `Not now. ${request.connector} stays as it was.` };
+  if (approval.status === "denied") {
+    return { ended: "Not now", detail: adding ? `Not now. ${request.connector} was not added.` : `Not now. ${request.connector} stays as it was.` };
+  }
   return { ended: "Closed", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };
 }
 
@@ -40,9 +41,23 @@ function connectorSignInEnding(approval: ChatAppToolApproval, request: ChatConne
  *  next, also after it was drawn again (another chat opened meanwhile). */
 const openedSignIns = new Set<string>();
 
+/** New servers' cards answered Connect in this window, and when: a sign-in
+ *  that follows one soon opens its page by itself, as `codex mcp add` does,
+ *  and only on the device she pressed Connect on. */
+const connectedHere = new Map<string, number>();
+const SIGN_IN_FOLLOWS_WITHIN_MS = 2 * 60_000;
+
+function takeFollowingSignIn(approval: ChatAppToolApproval, request: ChatConnectorSignInRequest): boolean {
+  const pressedAt = approval.status === "pending" && request.authUrl && request.afterApprovalId ? connectedHere.get(request.afterApprovalId) : undefined;
+  if (pressedAt === undefined) return false;
+  connectedHere.delete(request.afterApprovalId!);
+  return Date.now() - pressedAt < SIGN_IN_FOLLOWS_WITHIN_MS;
+}
+
 /** The card a member raises when its task needs an MCP server that is not
- *  connected (src/shared/connectorSignIn.ts). Sign in opens the address the
- *  member's CLI gave in the browser; Done tells the member's device to
+ *  connected, or one its CLI does not have (src/shared/connectorSignIn.ts):
+ *  that card shows the new server's whole address, and Connect adds it.
+ *  Sign in opens the address the member's CLI gave in the browser; Done tells the member's device to
  *  reconnect the server, Not now declines. A sign-in that returns to a cloud
  *  member's machine asks for the address the browser landed on, which Done
  *  hands to the member's CLI there. */
@@ -85,7 +100,9 @@ export function ChatConnectorSignInCard(props: {
   const returnAddress = elsewhere ? signInReturnAddress(request.authUrl, returnText) : undefined;
   const returnWrong = elsewhere && returnText.trim() !== "" && !returnAddress;
   const [openError, setOpenError] = useState<string | undefined>();
-  const title = appText(connectorSignInTitle(approval.requesterHandle, request));
+  const adding = request.action === "add";
+  const requesterReference = chatParticipantReference(approval.requesterHandle);
+  const title = appText(connectorCardTitle(requesterReference, request));
   const queuedDecision = approval.machineDecisionPending;
 
   async function openSignIn(): Promise<void> {
@@ -99,13 +116,25 @@ export function ChatConnectorSignInCard(props: {
     }
   }
 
+  // After Connect on this computer: the sign-in page at once. When it does
+  // not open, the card says why and Sign in is still there. One that cannot
+  // be finished from here is not opened.
+  useEffect(() => {
+    if (takeFollowingSignIn(approval, request) && !unreachable) void openSignIn();
+  }, [approval.id]);
+
+  function connect(): void {
+    connectedHere.set(approval.id, Date.now());
+    void props.onRespond(approval.id, true);
+  }
+
   if (queuedDecision) {
     return (
       <section className="chat-app-tool-approval-card is-compact-result" aria-label={title}
         data-app-tool-approval-id={approval.id} tabIndex={-1}>
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
-          <strong>{queuedDecision.approve ? (request.action === "sign-in" ? "Done" : "Reconnect") : "Not now"}</strong>
+          <strong>{queuedDecision.approve ? (adding ? "Connect" : request.action === "sign-in" ? "Done" : "Reconnect") : "Not now"}</strong>
           <p>Waiting for {queuedDecision.machineName} to confirm.</p>
         </div>
       </section>
@@ -144,9 +173,12 @@ export function ChatConnectorSignInCard(props: {
             {approval.cardRefusals?.length ? (
               <p className="chat-connector-sign-in-error">Your earlier answer was not applied: {appText(approval.cardRefusals[approval.cardRefusals.length - 1].reason)}</p>
             ) : null}
+            {adding && <p className="chat-connector-sign-in-address">{request.serverUrl}</p>}
             {request.reason && <p className="chat-connector-sign-in-reason">{request.reason}</p>}
             <p className="chat-connector-sign-in-hint">
-              {unreachable
+              {adding
+                ? appText(newServerCardHint(requesterReference, request, Boolean(approval.homeMachineId)))
+                : unreachable
                 ? appText(`Signing in to ${request.connector} finishes in a browser on the computer ${chatParticipantReference(approval.requesterHandle)} runs on, so it cannot be done from here.`)
                 : elsewhere
                 ? appText(opened
@@ -193,11 +225,11 @@ export function ChatConnectorSignInCard(props: {
               size="sm"
               className="chat-app-tool-review-submit"
               disabled={props.submitting || (elsewhere && opened && !returnAddress)}
-              onClick={() => signIn && !opened && !unreachable
+              onClick={() => adding ? connect() : signIn && !opened && !unreachable
                 ? void openSignIn()
                 : void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, undefined, returnAddress)}
             >
-              {signIn ? (opened || unreachable ? "Done" : "Sign in") : "Reconnect"}
+              {adding ? "Connect" : signIn ? (opened || unreachable ? "Done" : "Sign in") : "Reconnect"}
             </Button>
             {props.footerAction}
           </div>
