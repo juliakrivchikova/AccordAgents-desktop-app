@@ -3,24 +3,18 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ChatAppToolApproval, ChatParticipant, ChatRoleConfig, Conversation } from "../../shared/types";
-import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
-import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
+import type { ChatAppToolApproval, ChatParticipant, Conversation } from "../../shared/types";
+import { normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { connectorSignInHost, matchMcpServer, parseConnectorSignInInput, signInReturnAddress, signInReturnsToMemberComputer } from "../../shared/connectorSignIn";
-import type { CodexMcpSignIn } from "./cliAgents/types";
 import { approvalHasCard, controlCardFromApproval } from "../../shared/mobileControlCards";
 import { isHubApprovalCardAnswer, wantedHubCards } from "../../shared/hubCards";
 import { APP_CONNECTOR_SIGN_IN_TOOL } from "../../shared/appMcpToolContracts";
-import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
 import { isChatAppToolApproval } from "./chat/approvals/approvalRecords";
 import { appMcpToolNamesFor, appToolCapabilitiesForRun } from "./chat/turns/promptSections";
+import { actor, approvals, AUTH_URL, CHAT_ID, clone, CODEX_AUTH_URL, NOW, ROLE, testService, waitFor, waitForCard } from "./chat/test/connectorSignInFixtures";
 import { GENERIC_ROLE, mainSessionChat, member, sessionRecord } from "./chat/test/mainSessionFixtures";
 
-const NOW = "2026-01-01T00:00:00.000Z";
-const ROLE: ChatRoleConfig = { id: "engineer", label: "Engineer", instructions: "Answer directly.", version: 1, updatedAt: NOW };
-const AUTH_URL = "https://claude.ai/api/organizations/org/mcp/start-auth/sentry?state=abc";
-const CODEX_AUTH_URL = "https://mcp.notion.com/authorize?response_type=code&client_id=c1&redirect_uri=http%3A%2F%2F127.0.0.1%3A53123%2Fcallback&state=s1";
 /** A server's own sign-in whose return Claude Code takes on its computer. */
 const LOOPBACK_AUTH_URL = "https://github.com/login/oauth/authorize?client_id=c2&redirect_uri=http%3A%2F%2Flocalhost%3A4567%2Fcallback&state=st1";
 
@@ -485,7 +479,7 @@ test("a card no call waits on any more (the app restarted) is closed, never answ
   await stuck.service.hydrateContextUsage(clone(stuck.storage.current));
   const closedAfterQuit = approvals(stuck.storage)[0];
   assert.equal(typeof closedAfterQuit.consumedAt, "string", "a Done whose reconnect the app quit before is closed");
-  assert.match(String(closedAfterQuit.error), /closed before it could reconnect/);
+  assert.match(String(closedAfterQuit.error), /closed before it could connect/);
 
   const answered = testService({ "claude.ai Sentry": "needs-auth" });
   answered.storage.current = clone(storage.current);
@@ -541,151 +535,3 @@ test("the sign-in tool goes only to members whose CLI signs its live process in,
     assert.equal(tools.includes(APP_CONNECTOR_SIGN_IN_TOOL), kind === "claude-code" || kind === "codex-cli", kind);
   }
 });
-
-// --- helpers ------------------------------------------------------------------
-
-const CHAT_ID = "chat-connector";
-
-function actor(patch: Record<string, unknown> = {}): any {
-  return {
-    conversationId: CHAT_ID, participantId: "claude-admin", roleConfigId: ROLE.id, roleConfigVersion: 1,
-    capabilities: ["permissions.request"], triggerMessageId: "m1", ...patch
-  };
-}
-
-function approvals(storage: any): ChatAppToolApproval[] {
-  return (storage.current.metadata.pendingAppToolApprovals ?? []) as ChatAppToolApproval[];
-}
-
-async function waitFor(check: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (check()) return;
-    await delay(5);
-  }
-  throw new Error("timed out waiting");
-}
-
-async function waitForCard(storage: any): Promise<ChatAppToolApproval> {
-  await waitFor(() => approvals(storage).some((approval) => approval.status === "pending"));
-  return approvals(storage).find((approval) => approval.status === "pending")!;
-}
-
-/** The member's live Claude Code process, as its control requests see it. */
-function fakeCli(servers: Record<string, string>) {
-  const cli = {
-    servers,
-    sent: [] as Array<Record<string, unknown>>,
-    authUrl: AUTH_URL,
-    live: true,
-    refuse: undefined as string | undefined,
-    onReconnect: undefined as ((name: string) => void) | undefined,
-    reconnectGate: undefined as Promise<void> | undefined,
-    callbackExpected: false,
-    refuseCallback: undefined as string | undefined,
-    async memberClaudeControl(_conversationId: string, _participantId: string, request: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
-      if (!cli.live) return undefined;
-      cli.sent.push(request);
-      if (cli.refuse && request.subtype === "mcp_authenticate") throw new Error(cli.refuse);
-      if (request.subtype === "mcp_status") return { mcpServers: Object.entries(cli.servers).map(([name, status]) => ({ name, status })) };
-      if (request.subtype === "mcp_authenticate") return { authUrl: cli.authUrl, requiresUserAction: true, callbackExpected: cli.callbackExpected };
-      if (request.subtype === "mcp_oauth_callback_url") {
-        if (cli.refuseCallback) throw new Error(cli.refuseCallback);
-        return {};
-      }
-      if (request.subtype === "mcp_reconnect") {
-        await cli.reconnectGate;
-        cli.onReconnect?.(String(request.serverName));
-        return {};
-      }
-      throw new Error(`unexpected ${String(request.subtype)}`);
-    }
-  };
-  return cli;
-}
-
-/** The member's live Codex app-server, as its MCP sign-in requests see it. */
-function fakeCodex(servers: Record<string, string>) {
-  const completions: Array<{ name: string; success: boolean; error?: string; at: number; generation: number }> = [];
-  const codex = {
-    servers,
-    logins: [] as Array<{ name: string; timeoutSecs: number }>,
-    authUrl: CODEX_AUTH_URL,
-    live: true,
-    resultWait: 200,
-    /** Bumped when the member's process is replaced: each process hears only its own sign-ins. */
-    generation: 0,
-    statusOf: undefined as ((name: string) => string | undefined) | undefined,
-    complete(name: string, success: boolean, error?: string, at = Date.now()): void {
-      completions.push({ name, success, ...(error ? { error } : {}), at, generation: codex.generation });
-    },
-    memberCodexMcp(): CodexMcpSignIn | undefined {
-      if (!codex.live) return undefined;
-      const generation = codex.generation;
-      return {
-        // Codex lists the servers its thread started; one turned off only by its name.
-        servers: async () => Object.entries(codex.servers).filter(([, status]) => status !== "disabled").map(([name, status]) => ({ name, status })),
-        server: async (name) => {
-          const status = codex.statusOf?.(name) ?? codex.servers[name];
-          return status ? { name, status } : undefined;
-        },
-        login: async (name, timeoutSecs) => {
-          codex.logins.push({ name, timeoutSecs });
-          return { authUrl: codex.authUrl, loginId: "l1" };
-        },
-        loginResult: async (name, since, waitMs, signal) => {
-          const deadline = Date.now() + Math.min(waitMs, codex.resultWait);
-          for (;;) {
-            const mine = completions.filter((item) => item.name === name && item.at >= since && item.generation === generation);
-            const found = mine.find((item) => item.success) ?? mine.at(-1);
-            if (found || Date.now() >= deadline || signal?.aborted) return found ? { success: found.success, ...(found.error ? { error: found.error } : {}) } : undefined;
-            await delay(5);
-          }
-        }
-      };
-    }
-  };
-  return codex;
-}
-
-function testService(servers: Record<string, string>, participantPatch: Partial<ChatParticipant> = {}) {
-  const participant: ChatParticipant = {
-    id: "claude-admin", handle: "admin", roleConfigId: ROLE.id, kind: "claude-code", agentMode: "default",
-    permissions: normalizeChatAgentPermissions(defaultChatAgentPermissions()), ...participantPatch
-  };
-  const conversation: Conversation = {
-    id: CHAT_ID, title: "Connector test", kind: "chat", createdAt: NOW, updatedAt: NOW, findings: [],
-    messages: [{ id: "m1", role: "user", content: "Look at the crash in Sentry.", createdAt: NOW } as any],
-    metadata: { participants: [participant], participantSessions: [] }
-  };
-  const storage = {
-    current: clone(conversation),
-    async getConversation(id: string): Promise<Conversation | undefined> {
-      return this.current?.id === id ? clone(this.current) : undefined;
-    },
-    async saveConversation(saved: Conversation): Promise<void> {
-      this.current = clone(saved);
-    },
-    conversationTombstones() {
-      return { isDeleted: async () => false, mark: async () => undefined, pendingCopies: async () => [] };
-    }
-  };
-  const settings = {
-    async getPublicSettings(): Promise<Record<string, unknown>> {
-      return { chatRoleConfigs: [ROLE], chatPromptContext: DEFAULT_CHAT_PROMPT_CONTEXT };
-    }
-  };
-  const cli = fakeCli(servers);
-  const codex = fakeCodex(servers);
-  const cliRunner: any = {
-    async detectAgents(): Promise<[]> { return []; },
-    memberClaudeControl: cli.memberClaudeControl,
-    memberCodexMcp: codex.memberCodexMcp,
-    async run(): Promise<Record<string, unknown>> { throw new Error("No turn expected in this test."); }
-  };
-  const debugLogs = { async write(): Promise<void> { return undefined; } };
-  return { service: new ChatService(storage as never, settings as never, cliRunner as never, debugLogs as never), storage, cli, codex };
-}
-
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}

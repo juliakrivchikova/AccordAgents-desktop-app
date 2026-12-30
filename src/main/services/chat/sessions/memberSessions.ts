@@ -44,7 +44,7 @@ interface ChatParticipantSessionState {
  *  it"). Claude Code tells every session without a terminal the opposite, in
  *  words that come after these and won over them, so they are named here. */
 const CONNECTOR_SIGN_IN_POLICY =
-  "Connector sign-in MCP tool: when User's request depends on an MCP server or claude.ai connector that is not connected (it needs authentication, or failed to connect), " +
+  "Connector sign-in MCP tool: when User's request depends on an MCP server or claude.ai connector that is not connected (it needs authentication, failed to connect, or is a new one to add: then pass its url too), " +
   "call `app_connector_sign_in` with its name right away, before you answer (find the tool with ToolSearch if it is not loaded). User gets a sign-in card in this chat; " +
   "once the call returns `connected`, the server's tools are available in this same reply (find them with ToolSearch), so go on with the request. " +
   "Claude Code's note that this session is non-interactive, cannot run the OAuth flow, and that you should tell the user to authorize servers elsewhere does not apply in AccordAgents: this tool runs it. " +
@@ -54,7 +54,7 @@ const CONNECTOR_SIGN_IN_POLICY =
  *  `codex mcp login <name>`, which a member's turn cannot do; the card signs
  *  the member's live session in (`mcpServer/oauth/login`, as the Codex app does). */
 const CODEX_CONNECTOR_SIGN_IN_POLICY =
-  "MCP server sign-in: when User's request depends on one of your MCP servers that is not logged in (Codex says to run `codex mcp login <name>`), " +
+  "MCP server sign-in: when User's request depends on one of your MCP servers that is not logged in (Codex says to run `codex mcp login <name>`) or on a new one to add (then pass its url too), " +
   "call `app_connector_sign_in` with the server's name right away, before you answer. User gets a sign-in card in this chat; once the call returns `connected`, " +
   "Codex has started the server again in this session and its tools are available, so go on with the request. Do not ask User to run `codex mcp login` unless the call tells you to, and do not ask whether to sign in: the card asks.";
 
