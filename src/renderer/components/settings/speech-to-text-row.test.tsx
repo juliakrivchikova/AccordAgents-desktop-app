@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { SpeechToTextState } from "../../../shared/types";
+import type { SetSpeechModelRequest, SpeechToTextState } from "../../../shared/types";
 import { SpeechToTextRow } from "./speech-to-text-row";
 
 assert.ok(
@@ -14,8 +14,18 @@ assert.ok(
 
 const TOTAL = 1_624_555_275;
 
+const LIGHT = 39_215_792;
+
 function state(patch: Partial<SpeechToTextState>): SpeechToTextState {
-  return { status: "off", modelInstalled: false, downloadedBytes: 0, totalBytes: TOTAL, holdKey: "option", ...patch };
+  const modelInstalled = patch.modelInstalled ?? false;
+  return {
+    status: "off", enabled: (patch.status ?? "off") !== "off", model: "whisper", modelInstalled, downloadedBytes: 0, totalBytes: TOTAL, holdKey: "option",
+    models: {
+      whisper: { downloadBytes: TOTAL, diskBytes: modelInstalled ? TOTAL : 0, installed: modelInstalled },
+      tinyasr: { downloadBytes: LIGHT, diskBytes: 0, installed: false, languages: ["English", "Russian"] }
+    },
+    ...patch
+  };
 }
 
 function find(testId: string): HTMLElement | null {
@@ -48,6 +58,10 @@ async function mount(initial: SpeechToTextState) {
     setSpeechToTextHoldKey: async (holdKey: string) => {
       calls.push(`hold-key:${holdKey}`);
       return answer(state({ ...initial, holdKey: holdKey as SpeechToTextState["holdKey"] }))();
+    },
+    setSpeechToTextModel: async (request: SetSpeechModelRequest) => {
+      calls.push(`model:${request.model}:${request.deletePrevious ? "delete" : "keep"}`);
+      return answer(initial)();
     },
     disableSpeechToText: async (request: { deleteModel: boolean }) => {
       calls.push(`disable:${request.deleteModel ? "delete" : "keep"}`);
@@ -98,7 +112,7 @@ test("confirming downloads with progress, and the download can be cancelled", as
     assert.match(find("speech-to-text-status")?.textContent ?? "", /812 MB of 1\.6 GB/);
     assert.equal(document.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow"), "812000000");
     await click("speech-to-text-cancel");
-    assert.deepEqual(view.calls, ["enable", "cancel"]);
+    assert.deepEqual(view.calls, ["enable", "disable:keep"]);
     assert.equal((find("speech-to-text-toggle") as HTMLInputElement).checked, false);
   } finally {
     await view.unmount();
@@ -161,5 +175,62 @@ test("the key held to dictate is shown with speech to text, and not where it can
     assert.equal(find("speech-to-text-hold-key-row"), null);
   } finally {
     await unavailable.unmount();
+  }
+});
+
+async function press(element: Element, key: string): Promise<void> {
+  await act(async () => { element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
+  await settle();
+}
+
+/** Picks a speech model the way the keyboard does. */
+async function pickModel(name: string): Promise<void> {
+  HTMLElement.prototype.scrollIntoView ??= () => undefined;
+  await press(find("speech-model")!, "ArrowDown");
+  const option = [...document.querySelectorAll("[role=option]")].find((item) => item.textContent?.startsWith(name));
+  assert.ok(option, `${name} is offered`);
+  await press(option, "Enter");
+}
+
+test("another model that is not here yet is downloaded only after a yes, and the old one is deleted only when asked", async () => {
+  const view = await mount(state({ status: "ready", modelInstalled: true, downloadedBytes: TOTAL }));
+  try {
+    await pickModel("TinyASR");
+    assert.deepEqual(view.calls, [], "nothing is downloaded before the answer");
+    assert.match(find("speech-model-dialog")?.textContent ?? "", /39 MB download.*Whisper \(1\.6 GB\)/);
+    await click("speech-model-switch-delete");
+    assert.deepEqual(view.calls, ["model:tinyasr:delete"]);
+    assert.equal(find("speech-model-dialog"), null);
+
+    const switching = { model: "tinyasr", status: "downloading", downloadedBytes: 10_000_000, totalBytes: LIGHT } as const;
+    await view.emit(state({ status: "ready", modelInstalled: true, downloadedBytes: TOTAL, switching }));
+    assert.match(find("speech-model-status")?.textContent ?? "", /10 MB of 39 MB/);
+    assert.match(find("speech-to-text-status")?.textContent ?? "", /^On\./, "dictation works meanwhile");
+    await click("speech-model-cancel");
+    assert.deepEqual(view.calls, ["model:tinyasr:delete", "cancel"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("while speech to text is off, picking a model asks nothing and downloads nothing", async () => {
+  const view = await mount(state({}));
+  try {
+    await pickModel("TinyASR");
+    assert.equal(find("speech-model-dialog"), null);
+    assert.deepEqual(view.calls, ["model:tinyasr:keep"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a model that cannot run here any more is left for another only after a yes to its download", async () => {
+  const view = await mount(state({ status: "unavailable", enabled: true, model: "tinyasr", error: "TinyASR does not know the languages this Mac is set to." }));
+  try {
+    await pickModel("Whisper");
+    assert.deepEqual(view.calls, []);
+    assert.match(find("speech-model-dialog")?.textContent ?? "", /1\.6 GB download/);
+  } finally {
+    await view.unmount();
   }
 });
