@@ -9,7 +9,7 @@ import type { AgentHealth, AppSettings, SpeechToTextState } from "../../../share
 import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft } from "../../app/composer-draft-store";
 import { ChatComposer, type ChatComposerProps } from "./chat-composer";
 import { ChatMemberSessionPanel } from "./chat-member-session-panel";
-import { installFakes, type Fakes } from "./dictation-harness.test";
+import { READY, installFakes, type Fakes } from "./dictation-harness.test";
 import { NewChatScreen } from "./new-chat-screen";
 import type { PendingChatImage } from "./use-chat-composer-images";
 import { useDictation, type DictationStopResult } from "./use-dictation";
@@ -19,7 +19,6 @@ assert.ok(
   "this test needs a DOM installed before its imports; run via `npm run test:renderer-components`"
 );
 
-const READY: SpeechToTextState = { status: "ready", modelInstalled: true, downloadedBytes: 1, totalBytes: 1, holdKey: "option" };
 const noop = (): void => undefined;
 const settle = (): Promise<void> => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const sendButton = (host: HTMLElement): HTMLButtonElement | null => host.querySelector('button[aria-label="Send message"]');

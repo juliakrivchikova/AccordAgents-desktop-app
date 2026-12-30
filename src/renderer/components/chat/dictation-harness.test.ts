@@ -24,6 +24,14 @@ export interface Fakes {
 /** One second of speech-like sound, as the recorder hands it over. */
 const SECOND_OF_SOUND = new Float32Array(16_000).map((_, index) => 0.2 * Math.sin(index / 5));
 
+const SMALL_MODEL = { downloadBytes: 1, diskBytes: 1, installed: true };
+
+/** Speech to text turned on and ready. */
+export const READY: SpeechToTextState = {
+  status: "ready", model: "whisper", models: { whisper: SMALL_MODEL, tinyasr: SMALL_MODEL },
+  enabled: true, modelInstalled: true, downloadedBytes: 1, totalBytes: 1, holdKey: "option"
+};
+
 export function installFakes(state: SpeechToTextState): Fakes {
   let tap: FakeTapNode | undefined;
   const microphoneWaits: Array<() => void> = [];
