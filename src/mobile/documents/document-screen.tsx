@@ -1,6 +1,6 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useState } from "react";
-import { artifactTextPieces } from "../../shared/artifacts";
+import { linkedTextWords } from "../../shared/markdownInline";
 import { useNav, usePhone } from "../app/nav";
 import { ReadState } from "../app/read-state";
 import { Body, Header } from "../app/screen";
@@ -68,8 +68,6 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
   );
 };
 
-/** Documents it leads to by their names: a line that opens leads nowhere itself. */
-const withoutLinks = (text: string): string => artifactTextPieces(text).map((piece) => "artifactId" in piece ? piece.label ?? "paper" : piece.text).join("");
 const asWords = (text: string): string => text.trim().replace(/\s+/g, " ");
 /** A longer subject begins folded: the document itself is what she came for. */
 const SHORT_SUBJECT_CHARS = 160;
@@ -84,7 +82,7 @@ const About = ({ document: { reading: { name, subject = "", signers } }, chat }:
     <div className="flex flex-col gap-2 border-b border-ui-border pb-3">
       {hasSubject && (
         <div>
-          <Disclosure open={open} onToggle={() => setOpen(!open)} label={<><span className="shrink-0">Subject</span>{!open && <span dir="auto" className="min-w-0 truncate font-normal">{asWords(withoutLinks(subject))}</span>}</>}>
+          <Disclosure open={open} onToggle={() => setOpen(!open)} label={<><span className="shrink-0">Subject</span>{!open && <span dir="auto" className="min-w-0 truncate font-normal">{asWords(linkedTextWords(subject))}</span>}</>}>
             <p dir="auto" className="whitespace-pre-wrap text-note wrap-anywhere"><LinkedText text={subject} chatId={chat.id} /></p>
           </Disclosure>
         </div>

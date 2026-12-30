@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ACCORD_NEEDS_AGENT_LINE, ACCORD_NEEDS_AGENT_SETUP_LINE } from "../../../shared/accordCandidates";
 import { parseAccordLaunchCard } from "../../../shared/accordLaunchCard";
-import { accordProgressFromNotes, type DockedAccord } from "../../../shared/accordProgress";
+import { accordProgressFromNotes, accordsFrom, type DockedAccord } from "../../../shared/accordProgress";
 import type { AppSettings, ChatParticipant, Conversation } from "../../../shared/types";
 import { ArtifactsContext, type ArtifactFocus } from "../artifacts/artifacts-context";
 import { resetAccordDockStoreForTests } from "./accord-dock-store";
@@ -122,7 +122,7 @@ function rightPanelElement(panel: ChatRightPanel, calls: string[], latest?: Dock
     <ChatSessionsRightPanel
       rightPanel={rightPanel(panel, calls)}
       sessions={{ memberRows: { current: [], previous: [] } } as unknown as ChatSessionsView}
-      latestAccord={latest}
+      listedAccords={latest ? [latest] : []}
       onOpenAccord={(id) => calls.push(`open-accord:${id}`)}
       onBack={() => calls.push("back")}
       accordNeedsAgent={chat.accordNeedsAgent}
@@ -163,12 +163,13 @@ test("the Accord in the right panel is the whole card, members by provider logo;
   missing.unmount();
 });
 
-test("the members panel lists the chat's latest Accord first, as a row that opens it", () => {
+test("the members panel lists the chat's Accords first, a row each, which opens it, also before its document", () => {
   const opened: string[] = [];
   const latest = accord();
+  const [early] = accordsFrom([{ id: "launch-0", card: { ...latest.card, subject: "Which license?\nMIT or Apache" }, createdAt: NOW }], []);
   const panel = renderIn(true, (
     <ChatMembersPanel
-      accord={latest}
+      accords={[latest, early!]}
       onOpenAccord={(id) => opened.push(id)}
       rows={{ current: [], previous: [] }}
       activity={{ runningSince: new Map(), finishedAt: new Map() }}
@@ -179,12 +180,18 @@ test("the members panel lists the chat's latest Accord first, as a row that open
     />
   ));
   const body = panel.root.find(hasClass("chat-members-body"));
-  const first = body.findAll((node) => node.type === "button")[0];
+  const [first, second] = body.findAll((node) => node.type === "button");
   assert.equal(first?.props["data-testid"], "chat-members-accord", "the Accord comes first");
   assert.match(textOf(first!), /AccordShip or waitv1, 1\/2 signed/);
+  assert.equal(textOf(second!), "AccordWhich license?Drafts 0/2");
   act(() => first!.props.onClick());
-  assert.deepEqual(opened, ["launch-1"]);
+  act(() => second!.props.onClick());
+  assert.deepEqual(opened, ["launch-1", "launch-0"]);
   panel.unmount();
+  const opens = renderIn(true, rightPanelElement({ kind: "accord", launchId: "launch-0" }, [], early));
+  assert.equal(textOf(opens.root.find(hasClass("chat-accord-dock-title"))), "Which license?");
+  assert.equal(opens.root.find(hasClass("chat-accord-panel-body")).findAll((node) => node.type === "button").length, 0, "no document to open yet");
+  opens.unmount();
 
   const none = renderIn(true, (
     <ChatMembersPanel rows={{ current: [], previous: [] }} activity={{ runningSince: new Map(), finishedAt: new Map() }} runIdsByParticipantId={new Map()} memberTitle={() => ""} onOpenMember={noop} onClose={noop} />

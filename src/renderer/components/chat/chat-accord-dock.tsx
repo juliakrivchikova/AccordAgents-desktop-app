@@ -97,12 +97,13 @@ function Stage(props: { stage: AccordStage; participants?: ChatParticipant[]; ma
 }
 
 /** The Accord's name: its document's, as the artifacts know it now, or as
- *  its newest note gave it. */
+ *  its newest note gave it; before the document, what its launch asks. */
 export function accordDisplayTitle(
   artifacts: { byId: ReadonlyMap<string, { name: string }> } | undefined,
   progress: Pick<DockedAccord["progress"], "artifactId" | "title">
 ): string {
-  return artifacts?.byId.get(progress.artifactId)?.name ?? progress.title;
+  const document = progress.artifactId ? artifacts?.byId.get(progress.artifactId) : undefined;
+  return document?.name ?? progress.title;
 }
 
 /** The Accord's card: its head (which folds it into one line), its stages
@@ -120,16 +121,16 @@ export function ChatAccordCard(props: {
   const { progress } = props.launch;
   const artifacts = useContext(ArtifactsContext);
   const title = accordDisplayTitle(artifacts, progress);
-  const { version } = progress;
+  const { version, artifactId } = progress;
   const folded = props.folded;
   const appText = useSessionsViewText();
   const machines = useMachineList();
   // A member's draft and the published version open in the document's panel
   // (the User, 2026-11-26).
-  const open: StageOpeners = artifacts
+  const open: StageOpeners = artifacts && artifactId
     ? {
-        draft: (handle) => artifacts.openArtifact(progress.artifactId, { draftAuthor: handle }),
-        ...(version ? { version: () => artifacts.openArtifact(progress.artifactId, { version: version.number }) } : {})
+        draft: (handle) => artifacts.openArtifact(artifactId, { draftAuthor: handle }),
+        ...(version ? { version: () => artifacts.openArtifact(artifactId, { version: version.number }) } : {})
       }
     : {};
   return (
@@ -164,7 +165,7 @@ export function ChatAccordCard(props: {
           <ol className="chat-accord-progress-stages" aria-label="Accord progress">
             {accordProgressStages(progress).map((stage) => <Stage key={stage.key} stage={stage} participants={props.participants} machines={machines} open={open} />)}
           </ol>
-          {version && (
+          {version && artifactId && (
             <div className="chat-accord-progress-note">
               <span className="chat-accord-progress-note-text">
                 <span className="chat-accord-progress-note-head">{appText(accordProgressNoteHead(version))}</span>
@@ -174,7 +175,7 @@ export function ChatAccordCard(props: {
                 type="button"
                 className="chat-accord-progress-open"
                 title={`Open "${title}"`}
-                onClick={() => artifacts?.openArtifact(progress.artifactId)}
+                onClick={() => artifacts?.openArtifact(artifactId)}
               >
                 Open
               </button>

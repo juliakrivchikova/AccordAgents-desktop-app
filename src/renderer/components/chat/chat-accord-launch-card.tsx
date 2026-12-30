@@ -3,7 +3,7 @@ import type { MachineListResult } from "../../../shared/machineLink";
 import type { ChatParticipant } from "../../../shared/types";
 import { accordLaunchCardForMessage, accordLaunchTitleAndBody, type AccordLaunchCard } from "../../../shared/accordLaunchCard";
 import { avatarForParticipant } from "../avatar/avatar";
-import { ArtifactLinkedText } from "../content/markdown-links";
+import { LinkedText } from "../content/markdown-links";
 import { MemberChipName } from "../members/member-chips";
 import { AccordMergeIcon } from "./accord-merge-icon";
 import { avatarForChatParticipant } from "./chat-avatars";
@@ -55,8 +55,8 @@ export function ChatAccordLaunchCard(props: {
         <AccordMergeIcon className="chat-accord-launch-glyph" />
       </span>
       <span className="chat-accord-launch-text">
-        <span className="chat-accord-launch-title"><ArtifactLinkedText text={title} /></span>
-        {body && <span className="chat-accord-launch-body"><ArtifactLinkedText text={body} /></span>}
+        <span className="chat-accord-launch-title"><LinkedText text={title} /></span>
+        {body && <span className="chat-accord-launch-body"><LinkedText text={body} /></span>}
         <span className="chat-accord-launch-meta">
           <span className="chat-accord-launch-kind">Accord</span>
           <span className="chat-accord-launch-fact">

@@ -50,7 +50,7 @@ export const AccordSteps = ({ accord: { card, progress }, chat }: { accord: Acco
           {version.note && <p dir="auto" className="whitespace-pre-wrap text-note wrap-anywhere">{sessionsMentionText(version.note, names)}</p>}
         </div>
       )}
-      <Button className="self-start" onClick={() => nav.go({ kind: "document", chatId: chat.id, documentId: artifactId })}>Open paper</Button>
+      {artifactId && <Button className="self-start" onClick={() => nav.go({ kind: "document", chatId: chat.id, documentId: artifactId })}>Open paper</Button>}
     </div>
   );
 };
