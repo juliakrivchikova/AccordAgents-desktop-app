@@ -33,24 +33,30 @@ export function subscribeLocale(listener: () => void): () => void {
 export function interpolate(template: string, params?: Record<string, string | number>): string {
   if (!params) return template;
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key: string) => {
-    const value = params[key];
+    const value = lookup(params, key);
     return value === undefined ? match : String(value);
   });
 }
 
+function lookup<T>(dict: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined;
+}
+
 function translateRaw(source: string, locale: Exclude<ResolvedLocale, "en">): string {
   const dict = DICTIONARIES[locale];
-  const exact = dict[source];
+  const exact = lookup(dict, source);
   if (exact !== undefined) return exact;
 
-  const byPattern = translateByPattern(source, locale, (part) => dict[part] ?? translateByPattern(part, locale, (p) => dict[p] ?? p) ?? part);
+  const literal = (part: string) => lookup(dict, part) ?? part;
+  const translatePart = (part: string) => lookup(dict, part) ?? translateByPattern(part, locale, literal) ?? part;
+  const byPattern = translateByPattern(source, locale, translatePart);
   if (byPattern !== undefined) return byPattern;
 
   const trimmed = source.trim();
   if (trimmed && trimmed !== source) {
     const leading = source.slice(0, source.indexOf(trimmed));
     const trailing = source.slice(source.indexOf(trimmed) + trimmed.length);
-    const inner = dict[trimmed] ?? translateByPattern(trimmed, locale, (part) => dict[part] ?? part);
+    const inner = lookup(dict, trimmed) ?? translateByPattern(trimmed, locale, literal);
     if (inner !== undefined) {
       return `${leading}${inner}${trailing}`;
     }
@@ -73,7 +79,7 @@ export function tc(context: string, source: string, params?: Record<string, stri
     return interpolate(source, params);
   }
   const dict = DICTIONARIES[activeLocale];
-  const contextual = dict[`${context}\u0004${source}`];
+  const contextual = lookup(dict, `${context}\u0004${source}`);
   if (contextual !== undefined) {
     return interpolate(contextual, params);
   }

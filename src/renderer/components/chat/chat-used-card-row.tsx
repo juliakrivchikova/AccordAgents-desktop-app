@@ -42,7 +42,7 @@ export function ChatUsedApprovalLine(props: {
    *  command, a task's name) it is shown exactly as written. */
   appPreview?: boolean;
 }): JSX.Element {
-  useLocale();
+  const locale = useLocale();
   // The sessions view names who asked by its task, the main session by
   // nothing, and what the card was about without handles.
   const appText = useSessionsViewText();
@@ -61,10 +61,19 @@ export function ChatUsedApprovalLine(props: {
       ? t("{ended} by the main session for its request", { ended: baseEnded })
       : t("{ended} by the main session", { ended: baseEnded })
     : baseEnded;
-  const outcome = props.outcome ? t(props.outcome) : `${requester ? `${requester} · ` : ""}${appText(ended)}`;
+  const outcome = props.outcome ?? `${requester ? `${requester} · ` : ""}${appText(ended)}`;
   const [open, setOpen] = useState(false);
   const settleClass = useCardSettleClass(props.approval.id);
-  const view = useMemo(() => (open ? usedApprovalView(props.approval) : undefined), [open, props.approval]);
+  const view = useMemo(() => {
+    if (!open) return undefined;
+    const card = usedApprovalView(props.approval);
+    if (card.questions) return card;
+    return {
+      ...card,
+      summary: card.summary && t(appText(card.summary)),
+      options: card.options?.map((option) => ({ ...option, label: t(option.label), description: option.description && t(option.description) }))
+    };
+  }, [open, props.approval, appText, locale]);
   return (
     <section
       className={`chat-used-approval is-${props.approval.status}${open ? " is-open" : ""}${settleClass}`}

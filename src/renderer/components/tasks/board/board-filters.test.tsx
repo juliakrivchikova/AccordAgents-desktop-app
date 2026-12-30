@@ -4,10 +4,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { setActiveLocale } from "../../../../shared/i18n";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import { multiSelectLabel, multiSelectToggled } from "../../primitives";
 import { NOT_ASSIGNED, boardAssignees, filteredBoardTasks, keptFilters, liveFilters, NO_FILTERS } from "./board-filters-state";
-import { projectFilterQuery } from "./board-projects";
+import { boardProjectLabel, projectFilterQuery } from "./board-projects";
 import { TasksBoardApp } from "./tasks-board-app";
 
 /**
@@ -21,6 +22,18 @@ globalThis.cancelAnimationFrame ??= (handle: number): void => clearTimeout(handl
 
 const board = { ...defaultTaskBoard("/work/app"), fields: [{ id: "size", name: "Size", kind: "list" as const, values: ["S", "M"], onCards: true }] };
 const KEY = "accordagents.tasks.boardFilters.v1";
+
+test("project filters keep different folder names distinct in Chinese", () => {
+  try {
+    setActiveLocale("zh-CN");
+    const paths = ["/work/Settings", "/work/设置"];
+    const options = paths.map((value) => ({ value, label: boardProjectLabel(value) }));
+    assert.equal(multiSelectLabel(paths, options), "Settings, 设置");
+    assert.equal(multiSelectLabel(["1m"], []), "1m");
+  } finally {
+    setActiveLocale("en");
+  }
+});
 
 function task(id: string, patch: Partial<TaskSummary> = {}): TaskSummary {
   return {

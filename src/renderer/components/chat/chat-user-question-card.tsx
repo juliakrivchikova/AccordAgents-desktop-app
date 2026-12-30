@@ -96,8 +96,9 @@ export function ChatUserQuestionCard(props: {
   }
 
   if (approval.status !== "pending") {
-    const { answered, ended, ...line } = usedQuestionLine(approval, set);
-    return <ChatUsedApprovalLine approval={approval} kind={t("Question")} icon={ChatCircleDotsIcon} {...line} {...(answered ? { ended: t("Answered"), outcome: t(ended) } : { ended: t(ended) })} />;
+    const { answer, ended, ...line } = usedQuestionLine(approval, set);
+    const outcome = answer === undefined ? undefined : `${answer || t(ended)} · ${t(approval.answeredBy ? "main session" : "you")}`;
+    return <ChatUsedApprovalLine approval={approval} kind={t("Question")} icon={ChatCircleDotsIcon} {...line} ended={t(ended)} outcome={outcome} />;
   }
 
   const answers = userQuestionDraftAnswers(set, drafts);

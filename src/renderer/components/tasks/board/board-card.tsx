@@ -10,7 +10,7 @@ import { taskFieldChipText, type TaskStatusView } from "../../../../shared/taskV
 import type { TaskLive, TaskSummary } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
 import { ChatProviderMark } from "../../chat/chat-member-mark";
-import { PriorityIcon, TypeIcon } from "./board-icons";
+import { PriorityIcon, taskTypeLabel, TypeIcon } from "./board-icons";
 import type { BoardCardData } from "./board-lanes";
 import type { BoardView } from "./board-view";
 
@@ -128,13 +128,13 @@ export const BoardCard = forwardRef<HTMLButtonElement, BoardCardProps>(function 
       data-tone={status.tone} data-closed={done || undefined} {...rest}>
       <span className="tasks-board-line">
         {show.priority && labels.priority && <Hint label={t(labels.priority)}><PriorityIcon rank={priorityRank} red={labels.priorityRed} /></Hint>}
-        {show.project && projectName && <span className="truncate" data-testid="tasks-board-card-project">{t(projectName)}</span>}
+        {show.project && projectName && <span className="truncate" data-testid="tasks-board-card-project">{projectName}</span>}
         <CardOwner task={task} chat={chat} />
       </span>
       <span className="tasks-board-card-title">{task.title}</span>
       {(type || shownFields.length > 0 || plan || checklist || done) && (
         <span className="tasks-board-meta">
-          {type && <span className="tasks-board-type"><TypeIcon name={type} /><span className="truncate">{t(type)}</span></span>}
+          {type && <span className="tasks-board-type"><TypeIcon name={type} /><span className="truncate">{taskTypeLabel(type)}</span></span>}
           {shownFields.map((field) => {
             const text = t(taskFieldChipText(field, task.fields[field.id]!));
             return <Hint key={field.id} label={`${t(field.name)}: ${text}`} className="tasks-board-field"><span className="truncate">{text}</span></Hint>;

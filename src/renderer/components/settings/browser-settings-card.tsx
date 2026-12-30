@@ -98,7 +98,7 @@ export const BrowserSettingsCard = (): JSX.Element => {
           size="sm"
           value={preferences?.linkTarget ?? ""}
           // Once chosen, there is nothing left to ask.
-          options={LINK_TARGETS.filter(({ value }) => value !== "" || !preferences?.linkTarget)}
+          options={LINK_TARGETS.filter(({ value }) => value !== "" || !preferences?.linkTarget).map((option) => ({ ...option, label: t(option.label) }))}
           placeholder="Links in a chat"
           disabled={!preferences}
           testId="browser-link-target"

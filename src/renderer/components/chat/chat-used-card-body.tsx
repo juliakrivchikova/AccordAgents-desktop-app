@@ -34,7 +34,7 @@ export function ChatUsedCardBody(props: {
   const answered = view.questions?.some((question) => question.own || question.ownHidden || question.options.some((option) => option.picked));
   return (
     <div className="chat-used-card-body">
-      {view.summary && <p className="chat-used-card-summary">{t(appText(view.summary))}</p>}
+      {view.summary && <p className="chat-used-card-summary">{view.summary}</p>}
       {view.details && view.details.length > 0 && <pre className="chat-used-card-code">{view.details.join("\n")}</pre>}
       {view.plan && <UsedPlan plan={view.plan} />}
       {view.questions?.map((question) => (
@@ -73,10 +73,10 @@ function UsedOptions(props: { options: UsedCardOption[] }): JSX.Element {
           <span className="chat-used-card-option">
             <span className="chat-used-card-option-title">
               {option.picked && <span className="sr-only">{`${t("Picked:")} `}</span>}
-              <strong>{t(option.label)}</strong>
+              <strong>{option.label}</strong>
               {option.recommended && <small className="chat-used-card-chip">{t("Recommended")}</small>}
             </span>
-            {option.description && <span className="chat-used-card-muted">{t(option.description)}</span>}
+            {option.description && <span className="chat-used-card-muted">{option.description}</span>}
           </span>
         </li>
       ))}

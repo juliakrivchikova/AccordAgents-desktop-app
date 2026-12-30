@@ -2,13 +2,14 @@ import { ArrowUpRightIcon, PlayIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { t, tc, useLocale } from "@/renderer/lib/i18n";
-import { taskProjectName, type TaskChatTarget, type TaskLive, type TaskRecord } from "../../../../shared/tasks";
+import type { TaskChatTarget, TaskLive, TaskRecord } from "../../../../shared/tasks";
 import type { TaskStatusView } from "../../../../shared/taskView";
 import type { ConversationSummary } from "../../../../shared/types";
 import { ChatProviderMark } from "../../chat/chat-member-mark";
 import { IconButton, type AppSelectOption } from "../../primitives";
 import { TaskAnsweredCards } from "../task-answered-cards";
 import { TaskSelect, type TaskUpdate } from "../task-fields";
+import { boardProjectLabel } from "./board-projects";
 import { BoardTaskStatus, chatMember } from "./board-card";
 import { BoardTaskCards } from "./board-task-cards";
 import type { TaskStart } from "./start-task";
@@ -52,7 +53,7 @@ export const BoardTaskAgent = ({ task, chat, live, status, update, onOpenInChat,
       {toStart && (
         <div className="tasks-board-start">
           <Button size="sm" onClick={start.press} disabled={start.running} data-testid="tasks-board-start"><PlayIcon weight="fill" aria-hidden="true" />{tc("task", "Start")}</Button>
-          <p>{t("Opens a new chat in {project}; its main session takes the task and picks who does it.", { project: t(taskProjectName(task.project)) })}</p>
+          <p>{t("Opens a new chat in {project}; its main session takes the task and picks who does it.", { project: boardProjectLabel(task.project) })}</p>
         </div>
       )}
       {/* Its chat may be made and only its first message lost: Start is gone then, why it failed is not. */}

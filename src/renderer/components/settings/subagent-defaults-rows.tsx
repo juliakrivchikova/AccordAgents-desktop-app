@@ -136,7 +136,7 @@ function SubagentDefaultRow(props: {
   const configEffort = !model ? efforts.find((item) => item.id === start?.reasoningEffort) : undefined;
   const effortSelectOptions = [
     { value: CLI_OWN, label: configEffort ? t("Default ({effort})", { effort: t(configEffort.label) }) : t("Default") },
-    ...efforts.map((item) => ({ value: item.id, label: item.label })),
+    ...efforts.map((item) => ({ value: item.id, label: t(item.label) })),
     // A saved effort the model no longer lists is still shown, not hidden behind Default.
     ...(effort && !efforts.some((item) => item.id === effort) ? [{ value: effort, label: effort }] : [])
   ];
@@ -149,7 +149,7 @@ function SubagentDefaultRow(props: {
     { value: CLI_OWN, label: defaultAccessLabel },
     ...chatAccessMenuOptions(kind, access).map((option) => ({
       value: option.id,
-      label: option.label,
+      label: t(option.label),
       disabled: option.agentMode === "full-access" && option.id !== savedAccess?.id && Boolean(modesReason)
     }))
   ];

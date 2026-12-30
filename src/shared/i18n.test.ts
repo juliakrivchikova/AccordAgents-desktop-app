@@ -16,6 +16,19 @@ test("system languages resolve to Simplified, Traditional or English", () => {
   assert.equal(normalizeAppLanguage("bogus"), "system");
 });
 
+test("inherited properties are neither translations nor interpolation values", () => {
+  try {
+    setActiveLocale("zh-CN");
+    for (const name of ["__proto__", "constructor", "toString"]) {
+      assert.equal(t(name), name);
+      assert.equal(tc("field", ` ${name} `), ` ${name} `);
+      assert.equal(t(`{value} · {${name}}`, { value: name }), `${name} · {${name}}`);
+    }
+  } finally {
+    setActiveLocale("en");
+  }
+});
+
 test("t translates exact keys, contexts, patterns and leaves English as written", () => {
   try {
     setActiveLocale("en");

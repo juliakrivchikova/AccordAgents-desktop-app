@@ -5,9 +5,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { t, useLocale } from "@/renderer/lib/i18n";
-import { backlogColumn, defaultTaskPriority, TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, taskProjectName, type TaskBoard, type TaskRecord } from "../../../../shared/tasks";
+import { backlogColumn, defaultTaskPriority, TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskRecord } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
+import { boardProjectLabel } from "./board-projects";
 import { priorityOptions, typeOptions } from "./board-icons";
 
 /** New task (the User's concept, 2026-12-01): into the board's backlog with
@@ -52,14 +53,14 @@ export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: ()
     <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <DialogContent className="sm:max-w-[520px]" aria-describedby={undefined} data-testid="tasks-new-task">
         <DialogHeader>
-          <DialogTitle>{props.boards.length > 1 ? t("New task") : t("New task in {project}", { project: t(taskProjectName(board.project)) })}</DialogTitle>
+          <DialogTitle>{props.boards.length > 1 ? t("New task") : t("New task in {project}", { project: boardProjectLabel(board.project) })}</DialogTitle>
         </DialogHeader>
         <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void create(); }}>
           <Input autoFocus aria-label={t("Title")} placeholder={t("Title")} value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
           <div className="tasks-new-task-pickers">
             {props.boards.length > 1 && (
               <AppSelect size="sm" value={board.project} placeholder={t("Project")} ariaLabel={t("Project")} onValueChange={pickProject} testId="tasks-new-task-project"
-                options={props.boards.map((entry) => ({ value: entry.project, label: t(taskProjectName(entry.project)) }))} />
+                options={props.boards.map((entry) => ({ value: entry.project, label: boardProjectLabel(entry.project) }))} />
             )}
             <AppSelect size="sm" value={type} placeholder={t("Type")} ariaLabel={t("Type")}
               options={typeOptions(board)} onValueChange={setType} testId="tasks-new-task-type" />

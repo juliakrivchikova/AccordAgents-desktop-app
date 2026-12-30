@@ -28,7 +28,7 @@ export const AgentsAfterRestartRow = ({ choice, onChange }: AgentsAfterRestartRo
           placeholder=""
           ariaLabel="Agents after a restart"
           value={choice}
-          options={CHOICES}
+          options={CHOICES.map((option) => ({ ...option, label: t(option.label) }))}
           testId="agents-after-restart"
           onValueChange={(value) => void onChange(value as AgentsAfterRestart)}
         />

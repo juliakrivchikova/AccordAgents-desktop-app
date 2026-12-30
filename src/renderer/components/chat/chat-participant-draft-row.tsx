@@ -154,7 +154,7 @@ export function ChatParticipantDraftRow(props: {
           value={props.draft.agentMode}
           placeholder={t("Select mode")}
           ariaLabel={t("Member agent mode")}
-          options={CHAT_AGENT_MODE_OPTIONS}
+          options={CHAT_AGENT_MODE_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
           onValueChange={(value) => props.onChange(updateChatParticipantDraft(props.draft, props.settings, { agentMode: value as ChatAgentMode }))}
         />
       </FormRow>

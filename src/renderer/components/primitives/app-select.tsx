@@ -51,9 +51,7 @@ export function AppSelect(props: {
   const selectedValue = props.value === "" && hasEmptyOption ? EMPTY_VALUE : props.value || undefined;
   // The closed control names the option; its description stays in the list.
   const chosen = props.options.find((option) => option.value === props.value);
-  const valueLabel = typeof props.valueLabel === "string"
-    ? t(props.valueLabel)
-    : (props.valueLabel ?? (chosen?.description ? t(chosen.label) : undefined));
+  const valueLabel = props.valueLabel ?? (chosen?.description ? chosen.label : undefined);
   const placeholder = t(props.placeholder);
   const ariaLabel = t(props.ariaLabel ?? props.placeholder);
   const prefix = typeof props.prefix === "string" ? t(props.prefix) : props.prefix;
@@ -73,7 +71,7 @@ export function AppSelect(props: {
       <SelectContent>
         <SelectGroup>
           {props.options.map((option) => {
-            const optionLabel = t(option.label);
+            const optionLabel = option.label;
             const optionDescription = option.description ? t(option.description) : undefined;
             const optionHint = option.hint ? t(option.hint) : undefined;
             return (

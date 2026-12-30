@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t, useLocale } from "@/renderer/lib/i18n";
-import { taskProjectName, type TaskBoard, type TaskBoardChange } from "../../../../shared/tasks";
+import type { TaskBoard, TaskBoardChange } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
+import { boardProjectLabel } from "./board-projects";
 import { BoardColumnsTab } from "./board-settings-columns";
 import { addedField, BoardFieldsTab, NEW_FIELD, type NewFieldDraft } from "./board-settings-fields";
 import { BoardTypesTab, removedTypes, sentReplacements, unplacedTypes, type TypeUse } from "./board-settings-types";
@@ -62,8 +63,8 @@ export const BoardSettingsDialog = (props: { boards: readonly TaskBoard[]; onClo
             <DialogTitle>{t("Board settings")}</DialogTitle>
             {props.boards.length > 1
               ? <AppSelect size="sm" className="w-auto" disabled={saving} value={board.project} placeholder={t("Project")} ariaLabel={t("Project")} onValueChange={setProject} testId="tasks-settings-project"
-                  options={props.boards.map((entry) => ({ value: entry.project, label: t(taskProjectName(entry.project)) }))} />
-              : <span className="tasks-settings-project">{t(taskProjectName(board.project))}</span>}
+                  options={props.boards.map((entry) => ({ value: entry.project, label: boardProjectLabel(entry.project) }))} />
+              : <span className="tasks-settings-project">{boardProjectLabel(board.project)}</span>}
             <TabsList variant="nav" aria-label={t("Board settings")}>
               <TabsTrigger value="columns"><KanbanIcon aria-hidden="true" />{t("Columns")}</TabsTrigger>
               <TabsTrigger value="types"><TagIcon aria-hidden="true" />{t("Types")}</TabsTrigger>

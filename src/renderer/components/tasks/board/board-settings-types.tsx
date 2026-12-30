@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { TASK_BOARD_NAME_MAX_CHARS, type TaskBoardChange, type TaskType } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
-import { TypeIcon } from "./board-icons";
+import { taskTypeLabel, TypeIcon } from "./board-icons";
 import { Entries } from "./board-settings-entries";
 
 type Draft = Required<TaskBoardChange>;
@@ -82,7 +82,7 @@ export const BoardTypesTab = (props: {
   /** The types tasks can move to: those the board has already. */
   const targetsBut = (removed?: string) => props.types.flatMap((type) => {
     const id = savedId(type);
-    return id === undefined || id === removed ? [] : [{ value: id, label: type.name.trim() || name(id) }];
+    return id === undefined || id === removed ? [] : [{ value: id, label: taskTypeLabel(type.name.trim() || name(id)) }];
   });
   // The type chosen for the tasks of the one being removed, while it is there itself.
   const target = targetsBut(removing?.id).find((type) => type.value === removing?.to)?.value;

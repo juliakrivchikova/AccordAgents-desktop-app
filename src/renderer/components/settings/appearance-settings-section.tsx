@@ -89,7 +89,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
   const presetOptions: AppSelectOption[] = presets.map((preset) => ({
     value: preset.id,
-    label: preset.name,
+    label: t(preset.name),
     icon: <PresetSwatch preset={preset} />
   }));
 

@@ -14,12 +14,11 @@ export interface MenuCheckProps {
 
 /** One thing a menu of the board turns on or off. */
 export const MenuCheck = ({ label, icon, checked, onChange }: MenuCheckProps): JSX.Element => {
-  useLocale();
   return (
     <label className="tasks-board-check">
       <Checkbox tone="neutral" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       {icon}
-      <span>{t(label)}</span>
+      <span>{label}</span>
     </label>
   );
 };

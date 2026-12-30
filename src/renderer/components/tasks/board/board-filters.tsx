@@ -45,7 +45,7 @@ export function boardFilters({ board, filters, onFilters, chats, chatOptions, on
   return [
     { key: "priority", name: "Priority", icon: CellSignalHighIcon, values: filters.priorities, options: priorityOptions(board), set: (priorities) => set({ priorities }) },
     { key: "assignee", name: "Assignee", icon: UserCircleIcon, values: filters.assignees, searched: true,
-      options: [...assignees.map((handle) => ({ value: handle, label: handle })), { value: NOT_ASSIGNED, label: "Not assigned" }],
+      options: [...assignees.map((handle) => ({ value: handle, label: handle })), { value: NOT_ASSIGNED, label: t("Not assigned") }],
       set: (values) => set({ assignees: values }) },
     { key: "column-filter", name: "Column", icon: CircleHalfIcon, values: filters.columns, options: columnOptions(board), set: (columns) => set({ columns }) },
     { key: "type", name: "Type", icon: DiamondsFourIcon, values: filters.types, options: typeOptions(board), set: (types) => set({ types }) },
@@ -64,7 +64,7 @@ const FilterValues = ({ filter }: { filter: BoardFilter }): JSX.Element => {
   const { name, options, values } = filter;
   const words = query.trim().toLocaleLowerCase();
   const found = words
-    ? options.filter((option) => option.label.toLocaleLowerCase().includes(words) || t(option.label).toLocaleLowerCase().includes(words))
+    ? options.filter((option) => option.label.toLocaleLowerCase().includes(words))
     : options;
   return (
     <>
@@ -73,7 +73,7 @@ const FilterValues = ({ filter }: { filter: BoardFilter }): JSX.Element => {
       )}
       <div className="tasks-board-filter-values">
         {found.map((option) => (
-          <MenuCheck key={option.value} label={t(option.label)} icon={option.icon} checked={values.includes(option.value)}
+          <MenuCheck key={option.value} label={option.label} icon={option.icon} checked={values.includes(option.value)}
             onChange={(on) => filter.set(multiSelectToggled(values, options, option.value, on))} />
         ))}
         {found.length === 0 && <p className="tasks-board-menu-note">{t(words ? "No matches" : "No values")}</p>}

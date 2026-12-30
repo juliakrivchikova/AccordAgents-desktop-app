@@ -196,15 +196,15 @@ function askingReply(approval: ChatAppToolApproval, messages: readonly ChatMessa
 
 /** A question's or a proposal's line: what was asked, the answer and who
  *  gave it (the User, 2026-12-26), else how it closed without one. */
-export function usedQuestionLine(approval: ChatAppToolApproval, set: ChatUserQuestionSet): { preview: string; ended: string; answered?: true; detail?: string } {
+export function usedQuestionLine(approval: ChatAppToolApproval, set: ChatUserQuestionSet): { preview: string; ended: string; answer?: string; detail?: string } {
   const preview = userQuestionSummary(set);
   if (approval.status === "approved") {
     // Recorded, but its call ended and it could not be sent on (the chat
     // archived, the member gone): the card says so, as the chat does.
     const undelivered = approval.questionDetachedAt ? approval.error : undefined;
     return {
-      preview, answered: true, ...(undelivered ? { detail: undelivered } : {}),
-      ended: `${userQuestionAnswerLine(set, approval.questionAnswers) || "Answered"} · ${approval.answeredBy ? "main session" : "you"}`
+      preview, ended: "Answered", answer: userQuestionAnswerLine(set, approval.questionAnswers),
+      ...(undelivered ? { detail: undelivered } : {})
     };
   }
   // She wrote to the member instead (the User, 2026-12-01).
@@ -221,8 +221,10 @@ export function usedApprovalLine(approval: ChatAppToolApproval): { preview: stri
   const byMain = approval.answeredBy ? " by the main session" : "";
   const question = chatUserQuestionSet(approval.request);
   if (question) {
-    const { preview, ended, answered } = usedQuestionLine(approval, question);
-    return { preview, ended: ended + (answered || ended === "Not answered" ? "" : byMain), icon: "question" };
+    const { preview, ended, answer } = usedQuestionLine(approval, question);
+    const outcome = answer !== undefined ? `${answer || ended} · ${approval.answeredBy ? "main session" : "you"}`
+      : ended + (ended === "Not answered" ? "" : byMain);
+    return { preview, ended: outcome, icon: "question" };
   }
   if (isClaudePlanApprovalRequest(approval.request)) {
     const picked = claudePlanApprovalOption(approval.request.planApproval, approval.planDecision?.optionId);

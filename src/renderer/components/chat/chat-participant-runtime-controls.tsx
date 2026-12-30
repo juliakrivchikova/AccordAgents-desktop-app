@@ -90,13 +90,12 @@ export function ParticipantRuntimeControls(props: {
   // requestParticipants is independent of agent mode, so it gets its own
   // always-visible control below rather than living only in the Custom-access panel.
   const requestPermission = normalizedPermissions.requestParticipants;
-  const requestPermissionLabel = t(PARTICIPANT_REQUEST_PERMISSION_OPTIONS
-    .find((option) => option.value === requestPermission)?.label ?? "Always ask");
+  const permissionOptions = PARTICIPANT_REQUEST_PERMISSION_OPTIONS.map((option) => ({ ...option, label: t(option.label) }));
+  const requestPermissionLabel = permissionOptions.find((option) => option.value === requestPermission)?.label ?? t("Always ask");
   const roleManageDefault = normalizeChatRoleManagementPermission(props.roleParticipantDefaults?.manageRolesParticipants);
   const explicitManagePermission = normalizeOptionalChatParticipantRequestPermission(normalizedPermissions.manageRolesParticipants);
   const managePermission = explicitManagePermission ?? roleManageDefault;
-  const managePermissionLabel = t(PARTICIPANT_REQUEST_PERMISSION_OPTIONS
-    .find((option) => option.value === managePermission)?.label ?? "Deny");
+  const managePermissionLabel = permissionOptions.find((option) => option.value === managePermission)?.label ?? t("Deny");
   const autoWatchOn = participant.autoWatch === true;
   const autoWatchPausedTooltip = props.autoWatchPausedReason ? AUTO_WATCH_PAUSED_TOOLTIPS[props.autoWatchPausedReason] : undefined;
   const autoWatchTooltip = t(props.autoWatchDisabledReason
@@ -149,9 +148,9 @@ export function ParticipantRuntimeControls(props: {
             value={mode}
             disabled={controlsDisabled}
             // A never-asking mode, set from the sessions view, is shown as it is.
-            options={CHAT_AGENT_MODE_OPTIONS.some((option) => option.value === mode)
+            options={(CHAT_AGENT_MODE_OPTIONS.some((option) => option.value === mode)
               ? CHAT_AGENT_MODE_OPTIONS
-              : [...CHAT_AGENT_MODE_OPTIONS, { value: mode, label: chatAgentModeLabel(mode, participant.kind) }]}
+              : [...CHAT_AGENT_MODE_OPTIONS, { value: mode, label: chatAgentModeLabel(mode, participant.kind) }]).map((option) => ({ ...option, label: t(option.label) }))}
             onChange={(value) => update({ agentMode: value as ChatAgentMode })}
           />
         </div>
@@ -175,7 +174,7 @@ export function ParticipantRuntimeControls(props: {
             tooltip={t("Controls whether this member can ask other chat members for help.")}
             muted={requestPermission === "ask"}
             disabled={controlsDisabled}
-            options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
+            options={permissionOptions}
             onChange={(value) => update({
               permissions: { ...normalizedPermissions, requestParticipants: value as ChatParticipantRequestPermission }
             })}
@@ -189,7 +188,7 @@ export function ParticipantRuntimeControls(props: {
             tooltip={t("Controls whether this member can add, remove or change roles and chat members.")}
             muted={managePermission === "deny"}
             disabled={controlsDisabled}
-            options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
+            options={permissionOptions}
             onChange={(value) => {
               update({
                 permissions: {

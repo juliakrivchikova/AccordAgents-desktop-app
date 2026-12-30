@@ -11,7 +11,7 @@ import type { AppSelectOption } from "./app-select";
  *  names for one or two, how many for more. */
 export function multiSelectLabel(values: readonly string[], options: readonly AppSelectOption[], allLabel = "All"): string {
   if (values.length === 0) return t(allLabel);
-  const names = values.map((value) => t(options.find((option) => option.value === value)?.label ?? value));
+  const names = values.map((value) => options.find((option) => option.value === value)?.label ?? value);
   return names.length <= 2 ? names.join(", ") : t(`${names.length} selected`);
 }
 
@@ -78,10 +78,10 @@ export function AppMultiSelect(props: {
           </DropdownMenuCheckboxItem>
           {props.options.length > 0 && <DropdownMenuSeparator />}
           {props.options.map((option) => (
-            <DropdownMenuCheckboxItem key={option.value} checked={chosen.has(option.value)} disabled={option.disabled} textValue={t(option.label)}
+            <DropdownMenuCheckboxItem key={option.value} checked={chosen.has(option.value)} disabled={option.disabled} textValue={option.label}
               onSelect={stayOpen} onCheckedChange={(on) => toggle(option.value, on === true)}>
               {option.icon && <span aria-hidden="true" className="inline-flex shrink-0 text-ui-text-3">{option.icon}</span>}
-              <span className="min-w-0 truncate">{t(option.label)}</span>
+              <span className="min-w-0 truncate">{option.label}</span>
             </DropdownMenuCheckboxItem>
           ))}
         </DropdownMenuContent>

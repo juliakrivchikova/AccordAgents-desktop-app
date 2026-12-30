@@ -8,7 +8,7 @@ import { LoadingBar } from "@/components/ui/loading-bar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { taskStatus } from "../../../../shared/taskView";
-import { taskProjectName, type TaskBoard, type TaskChatTarget, type TaskRecord } from "../../../../shared/tasks";
+import type { TaskBoard, TaskChatTarget, TaskRecord } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
 import { IconButton } from "../../primitives";
 import { TaskChecklist } from "../task-checklist";
@@ -17,6 +17,7 @@ import { TaskFieldRow, TaskSelect, taskColumnOptions, type TaskUpdate } from "..
 import { TaskMembers } from "../task-members";
 import { TaskHistoryList, TaskLinks, TaskPlan } from "../task-sections";
 import { useTaskRecord, type TaskRecordState } from "../use-tasks";
+import { boardProjectLabel } from "./board-projects";
 import { chatMember } from "./board-card";
 import { ColumnIcon, priorityOptions, typeOptions } from "./board-icons";
 import { BoardTaskAgent, type TaskStartControls } from "./board-task-agent";
@@ -57,7 +58,7 @@ export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Ele
             data-testid="tasks-board-open-in-chat" {...(pending ? { inert: "" } : {})}>
             <ChatCircleIcon aria-hidden="true" /><span className="truncate">{chat?.title || shown?.chatTitle || t("Open in chat")}</span><ArrowUpRightIcon aria-hidden="true" />
           </Button>
-        ) : shown && <span className="tasks-board-drawer-project"><FolderSimpleIcon size={14} aria-hidden="true" /><span className="truncate">{t(taskProjectName(shown.project))}</span></span>}
+        ) : shown && <span className="tasks-board-drawer-project"><FolderSimpleIcon size={14} aria-hidden="true" /><span className="truncate">{boardProjectLabel(shown.project)}</span></span>}
         <span className="grow" />
         <IconButton icon={CaretUpIcon} label={t("Previous task")} tooltip={t("Previous task")} disabled={index <= 0} onClick={() => board.openTask(ids[index - 1]!)} />
         <IconButton icon={CaretDownIcon} label={t("Next task")} tooltip={t("Next task")} disabled={index < 0 || index === ids.length - 1} onClick={() => board.openTask(ids[index + 1]!)} />
@@ -146,7 +147,7 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
         </TabsContent>
         <TabsContent value="properties" forceMount className="tasks-board-tab">
           <dl className="task-fields">
-            <dt>{t("Project")}</dt><dd className="tasks-board-project-value">{t(taskProjectName(task.project))}</dd>
+            <dt>{t("Project")}</dt><dd className="tasks-board-project-value">{boardProjectLabel(task.project)}</dd>
             {board.fields.map((field) => <TaskFieldRow key={field.id} field={field} value={task.fields[field.id]} update={change} />)}
           </dl>
           <TaskSubscribers task={task} onChanged={reload} />

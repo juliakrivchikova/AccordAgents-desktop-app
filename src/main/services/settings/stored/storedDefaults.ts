@@ -1,4 +1,5 @@
 import { normalizeNewChatDefaults } from "../../../../shared/newChatDefaults";
+import { normalizeAppLanguage } from "../../../../shared/language";
 import { normalizeSubagentProviderEntries } from "../../../../shared/subagentProviders";
 import { isTrustedDeviceRecord } from "../../../../shared/machineTrust";
 import { normalizeMachinePowerHandoffRecords } from "../../../../shared/machinePowerHandoff";
@@ -44,6 +45,7 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
   const chatRoleConfigs = mergeDefaultRoles(settings.chatRoleConfigs);
   return {
     settingsVersion: 1,
+    language: normalizeAppLanguage(settings.language),
     roundLimitDefault: defaultRoundLimit(settings),
     betaUpdates: normalizeBetaUpdates(settings.betaUpdates),
     ...(settings.agentsAfterRestart ? { agentsAfterRestart: normalizeAgentsAfterRestart(settings.agentsAfterRestart) } : {}),

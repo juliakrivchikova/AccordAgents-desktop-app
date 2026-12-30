@@ -1,5 +1,4 @@
 import { claudeSilentTurnReminderEveryMinute } from "../../../../shared/claudeSilentTurnReminder";
-import { normalizeAppLanguage } from "../../../../shared/language";
 import { normalizeNewChatDefaults } from "../../../../shared/newChatDefaults";
 import { normalizeSubagentProviderEntries } from "../../../../shared/subagentProviders";
 import { userDataPath } from "../../../platform";
@@ -29,7 +28,7 @@ export class PublicSettings {
   async getPublicSettings(): Promise<AppSettings> {
     const stored = await this.settings.settingsStore.readStored();
     return {
-      language: normalizeAppLanguage(stored.language),
+      language: stored.language ?? "system",
       roundLimitDefault: stored.roundLimitDefault,
       betaUpdates: normalizeBetaUpdates(stored.betaUpdates),
       agentsAfterRestart: normalizeAgentsAfterRestart(stored.agentsAfterRestart),

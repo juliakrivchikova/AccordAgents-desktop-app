@@ -1,5 +1,5 @@
 import { userDataPath } from "../../../platform";
-import { normalizeAppLanguage, type AppLanguage } from "../../../../shared/language";
+import type { AppLanguage } from "../../../../shared/language";
 import type { AppSettings, ChatPromptContextSettings, RepoFileOpenAction } from "../../../../shared/types";
 import {
   normalizeChatParticipantRequestMaxDepth, normalizeChatParticipantRequestPromptMaxChars
@@ -44,12 +44,12 @@ export class AppPreferences {
 
   async getLanguage(): Promise<AppLanguage> {
     const stored = await this.settings.settingsStore.readStored();
-    return normalizeAppLanguage(stored.language);
+    return stored.language ?? "system";
   }
 
   async setLanguage(language: AppLanguage): Promise<AppSettings> {
     const stored = await this.settings.settingsStore.readStored();
-    stored.language = normalizeAppLanguage(language);
+    stored.language = language;
     await this.settings.settingsStore.writeStored(stored);
     return this.settings.publicSettings.getPublicSettings();
   }

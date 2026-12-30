@@ -115,7 +115,7 @@ export function SpeechToTextRow(): JSX.Element | null {
             </div>
             <AppSelect
               value={state.holdKey}
-              options={HOLD_KEY_OPTIONS}
+              options={HOLD_KEY_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
               placeholder="Key"
               ariaLabel="Key to hold to dictate"
               testId="speech-to-text-hold-key"

@@ -6,6 +6,7 @@ import { t, useLocale } from "@/renderer/lib/i18n";
 import { checklistHold } from "../../../shared/taskChecklist";
 import type { TaskBoard, TaskColumn, TaskField, TaskFieldValue, TaskRecord, TaskSummary } from "../../../shared/tasks";
 import { AppSelect, type AppSelectOption } from "../primitives";
+import { taskTypeLabel } from "./board/board-icons";
 import type { TaskChange } from "./use-tasks";
 
 /** Sends a change; resolves with why it was refused, if it was. */
@@ -64,7 +65,7 @@ export const TaskPickers = (props: { task: TaskRecord; board: TaskBoard; update:
       <TaskSelect
         value={props.task.type ?? ""}
         // Every task has a type; one made before that shows the picker empty.
-        options={props.board.types.map((type) => ({ value: type.id, label: t(type.name) }))}
+        options={props.board.types.map((type) => ({ value: type.id, label: taskTypeLabel(type.name) }))}
         placeholder={t("Type")}
         ariaLabel={t("Type")}
         testId="task-type"

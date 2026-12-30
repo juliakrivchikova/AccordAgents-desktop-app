@@ -1,8 +1,8 @@
 import { checklistHold } from "../../../../shared/taskChecklist";
 import { TASK_TONE_ORDER, taskStatus, type TaskStatusView } from "../../../../shared/taskView";
-import { taskProjectName, type TaskBoard, type TaskColumn, type TaskField, type TaskLive, type TaskSummary } from "../../../../shared/tasks";
+import type { TaskBoard, TaskColumn, TaskField, TaskLive, TaskSummary } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
-import { nameKey, type JoinedBoard } from "./board-projects";
+import { boardProjectLabel, nameKey, type JoinedBoard } from "./board-projects";
 import type { BoardOrder, BoardView } from "./board-view";
 import { boardTaskLive } from "./use-board";
 
@@ -95,7 +95,7 @@ export function boardLanes({ joined, tasks, columns, summaries, view, doneLimit,
       task, live, chat, status: taskStatus(task, live, now, "board"),
       priorityRank: (task.priority === undefined ? undefined : ranks.get(task.priority)) ?? ranks.size,
       fields: fields.get(task.project) ?? [],
-      ...(joined.boards.size > 1 ? { projectName: taskProjectName(task.project) } : {})
+      ...(joined.boards.size > 1 ? { projectName: boardProjectLabel(task.project) } : {})
     };
   });
   return columns.map((column): BoardLane => {
@@ -119,7 +119,7 @@ export function boardMove(joined: JoinedBoard, task: TaskSummary, columnId: stri
   const target = joined.boards.get(task.project)?.columns.find((column) => (ids?.get(column.id) ?? column.id) === columnId);
   if (!target) {
     const name = joined.board.columns.find((column) => column.id === columnId)?.name ?? "such";
-    return { refusal: `${taskProjectName(task.project)} has no ${name} column` };
+    return { refusal: `${boardProjectLabel(task.project)} has no ${name} column` };
   }
   const held = checklistHold(task.checklistProgress, task.labels.columnKind, target.kind);
   return { target, ...(held ? { refusal: `Cannot move to ${target.name}: ${held}` } : {}) };

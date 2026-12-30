@@ -4,8 +4,23 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { SettingsService } from "./settings";
+import { createSettingsModules } from "./settings/modules";
 import { settingsDependencies, settingsParts, settingsWithoutFile } from "./settings/test/settingsParts";
 import { normalizeAwsWorkerOperation } from "./settings/aws/storedAws";
+
+test("the chosen language survives a restart and a later settings write", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-language-"));
+  try {
+    const open = () => createSettingsModules({ options: { profileHome: dir }, settingsPath: path.join(dir, "settings.json") });
+    await open().appPreferences.setLanguage("zh-TW");
+    const restarted = open();
+    assert.equal(await restarted.appPreferences.getLanguage(), "zh-TW");
+    await restarted.appPreferences.setBetaUpdates(true);
+    assert.equal((await open().publicSettings.getPublicSettings()).language, "zh-TW");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("concurrent AWS progress and settings updates persist one merged state", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-settings-atomic-"));
