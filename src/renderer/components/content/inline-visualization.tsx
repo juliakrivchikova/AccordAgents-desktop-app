@@ -69,7 +69,8 @@ const VisualizationFrame = ({ html, stateKey }: FrameProps): JSX.Element => {
       if (data?.type === "visualization-height" && Number.isFinite(data.height)) {
         // A resize posted from the expanded frame can arrive after collapse.
         // Applying that stale height makes the timeline jump to the bottom.
-        if (!data.width || data.width !== frame.current.clientWidth) return;
+        // On a display scaled to 150% the two round one width differently.
+        if (!data.width || Math.abs(data.width - frame.current.clientWidth) > 1) return;
         const next = Math.min(1200, Math.max(64, Math.ceil(data.height)));
         if (!panel.current!.popover) remember(stateKey, { height: next });
         flushSync(() => setHeight(next));

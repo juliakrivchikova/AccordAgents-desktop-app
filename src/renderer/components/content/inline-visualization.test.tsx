@@ -47,7 +47,8 @@ test("a visualization scrolled away and back starts at the height it had, and te
   assert.equal(first.frame.style.height, "240px");
   let resized = 0;
   first.host.addEventListener(ROW_RESIZED, () => { resized += Number(first.frame.style.height === "410px"); });
-  first.says({ type: "visualization-height", width: 700, height: 410 });
+  // On a display scaled to 150% the frame rounds its own width up.
+  first.says({ type: "visualization-height", width: 701, height: 410 });
   first.says({ type: "visualization-height", width: 1200, height: 300 });
   assert.equal(resized, 1, "told once the frame has its height, not for a report of another width");
   first.unmount();
