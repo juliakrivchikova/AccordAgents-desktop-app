@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parseFileLinkTarget, parseMarkdownInline, type MarkdownInlineNode, type MarkdownInlineOptions } from "./markdownInline";
+import { linkedTextPieces, linkedTextWords, parseFileLinkTarget, parseMarkdownInline, type MarkdownInlineNode, type MarkdownInlineOptions } from "./markdownInline";
 
 // ---- The oracle: the parser as it was before (beta 9c8aa25e). ----
 
@@ -109,7 +109,8 @@ function oracleSplitUrl(value: string): { url: string; suffix: string } {
   let suffix = "";
   while (url) {
     const last = url[url.length - 1]!;
-    const trim = ".,;:!?\"'>".includes(last)
+    // The stars, the backtick, the ellipsis and the quotes of other languages end an address since 2026-12-30.
+    const trim = ".,;:!?\"'>*`…«»“”‘’".includes(last)
       || (last === ")" && count(url, ")") > count(url, "("))
       || (last === "]" && count(url, "]") > count(url, "["))
       || (last === "}" && count(url, "}") > count(url, "{"));
@@ -137,7 +138,7 @@ const PIECES = [
   "the ", "handler ", "reads ", ", ", ". ", "(", ")", "[", "]", "**", "**bold**", "`", "`src/main/chat.ts:12`", "`npm test`", "@codex", "@gemini-2", "user@example.com",
   " @main,", "#msg:abc-1", "#msg:", "#artifact:4c86-a", "[the plan](#artifact:4c86)", "[see](#msg:m_1)", "[doc](artifact://A1)", "[file](src/a.ts:3:2)",
   "[file](<docs/My File.md>)", "[site](https://example.com/a?b=1)", "[x](mailto:a@b.c)", "https://example.com/path).", "HTTPS://EXAMPLE.COM/A", "http://a.b/c,",
-  "https://x.y/(a)", "https://x.y/{a}}", "/goal", " /goal ", "/goals", "İstanbul ", "ǅ", "\n", "\t", "**[link](https://a.b)**"
+  "https://x.y/(a)", "https://x.y/{a}}", "«https://x.y/a»,", "“https://x.y/b”", "/goal", " /goal ", "/goals", "İstanbul ", "ǅ", "\n", "\t", "**[link](https://a.b)**"
 ];
 
 function randomLine(next: () => number, pieces: number): string {
@@ -187,4 +188,30 @@ test("a bare address and a link to a file stay as written where that is asked fo
   assert.deepEqual(read("[`chat.ts`](/chat.ts)"), [{ type: "text", text: "[" }, { type: "code", text: "chat.ts" }, { type: "text", text: "](/chat.ts)" }]);
   assert.deepEqual(read("[docs](https://example.com)"), [{ type: "externalLink", url: "https://example.com", label: "docs" }]);
   assert.deepEqual(read("https://a.com/[x][1](https://b.com)"), [{ type: "text", text: "https://a.com/[x]" }, { type: "externalLink", url: "https://b.com", label: "1" }]);
+});
+
+test("quotes of any language around an address, and marks left open, are not part of it", () => {
+  const address = { type: "externalLink", url: "https://a.com/41", label: "https://a.com/41" };
+  for (const [before, after] of [["«", "»?"], ["“", "”."], ["„", "“"], ["", "…"], ["*", "*"], ["", "**"], ["", "`"]]) {
+    assert.deepEqual(parseMarkdownInline(`${before}https://a.com/41${after}`).filter(({ type }) => type !== "text"), [address], after);
+  }
+});
+
+test("a plain text has a message's links to documents and web addresses, and everything else as it was written", () => {
+  const drawn = (text: string): string =>
+    linkedTextPieces(text).map((piece) => piece.type === "text" ? piece.text : `<${piece.type === "artifactLink" ? piece.artifactId : piece.url}|${piece.label ?? ""}>`).join("");
+  const bare = (url: string): string => `<${url}|${url}>`;
+  const cases: Record<string, string> = {
+    "Merge it? https://a.com/pull/41": `Merge it? ${bare("https://a.com/pull/41")}`,
+    "(https://a.com/x_(y)), https://a.com/b, HTTP://c.com.": `(${bare("https://a.com/x_(y)")}), ${bare("https://a.com/b")}, ${bare("HTTP://c.com")}.`,
+    "https://a.com https://b.com\nhttps://c.com": `${bare("https://a.com")} ${bare("https://b.com")}\n${bare("https://c.com")}`,
+    "[the plan](#artifact:p1) https://a.com #artifact:p2": `<p1|the plan> ${bare("https://a.com")} <p2|>`,
+    "https://a.com/[the plan](artifact://p1)": `${bare("https://a.com/")}<p1|the plan>`,
+    "[PR 41](https://a.com/41) [https://a.com](mailto:a@b.com)": `<https://a.com/41|PR 41> [${bare("https://a.com")}](mailto:a@b.com)`,
+    "**Merge\nhttps://a.com** `https://b.com`, `[the plan](#artifact:p1)`": `**Merge\n${bare("https://a.com")}** \`${bare("https://b.com")}\`, \`<p1|the plan>\``
+  };
+  for (const [text, expected] of Object.entries(cases)) assert.equal(drawn(text), expected, text);
+  const written = "**bold** *own* `code` @ana [c](/chat.ts:12) [m](#msg:m1) #msg:m2 [t](#chat:c1) javascript:alert(1) www.a.com 2 * 3";
+  assert.deepEqual(linkedTextPieces(written), [{ type: "text", text: written }]);
+  assert.equal(linkedTextWords("[PR 41](https://a.com/41), [the plan](#artifact:p1), #artifact:p2, https://a.com"), "PR 41, the plan, document, https://a.com");
 });

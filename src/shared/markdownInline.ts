@@ -44,6 +44,8 @@ const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
 const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
 // One that stays as written ends where a link with words begins.
 const WRITTEN_URL_RE = /https?:\/\/(?:(?!\[[^\]\n]+\]\((?:https?:\/\/|artifact:\/\/|#(?:msg|artifact|chat):))[^\s<>])+/iy;
+// In a plain text a link with words of any kind ends it, before its words or after them.
+const PLAIN_TEXT_URL_RE = /https?:\/\/(?:(?!(?:\[[^\]\n]+)?\]\()[^\s<>])+/iy;
 const FILE_LINE_SUFFIX_RE = /:(\d+)(?::(\d+))?$/;
 const FILE_HASH_LINE_RE = /^#L?(\d+)(?:(?:C|:)(\d+))?(?:-L?\d+(?:(?:C|:)\d+)?)?$/i;
 const INLINE_CODE_GLOB_RE = /[*?]/;
@@ -173,16 +175,10 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
         index += link[0].length;
         continue;
       }
-      const artifactLink = matchAt(ARTIFACT_LINK_RE, text, index);
-      if (artifactLink) {
-        nodes.push({ type: "artifactLink", artifactId: artifactLink[2], label: artifactLink[1] });
-        index += artifactLink[0].length;
-        continue;
-      }
-      const artifactUriLink = matchAt(ARTIFACT_URI_LINK_RE, text, index);
-      if (artifactUriLink) {
-        nodes.push({ type: "artifactLink", artifactId: artifactUriLink[2], label: artifactUriLink[1] });
-        index += artifactUriLink[0].length;
+      const linkWithWords = linkWithWordsAt(text, index);
+      if (linkWithWords) {
+        nodes.push(linkWithWords.link);
+        index += linkWithWords.length;
         continue;
       }
       const chatLink = matchAt(CHAT_LINK_RE, text, index);
@@ -200,12 +196,6 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
           index += fileLink[0].length;
           continue;
         }
-      }
-      const externalLink = matchAt(MARKDOWN_EXTERNAL_LINK_RE, text, index);
-      if (externalLink) {
-        nodes.push({ type: "externalLink", url: externalLink[2], label: externalLink[1] });
-        index += externalLink[0].length;
-        continue;
       }
     }
 
@@ -257,6 +247,51 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
   }
 
   return mergeAdjacentTextNodes(nodes);
+}
+
+/** A piece of a plain text (an Accord's subject): words as written, or a link. */
+export type LinkedTextPiece = Extract<MarkdownInlineNode, { type: "text" | "artifactLink" | "externalLink" }>;
+
+/** The link with words that stands at `index`, to a document or a web address, and how long it is written. */
+function linkWithWordsAt(text: string, index: number): { link: LinkedTextPiece; length: number } | undefined {
+  const artifact = matchAt(ARTIFACT_LINK_RE, text, index) ?? matchAt(ARTIFACT_URI_LINK_RE, text, index);
+  if (artifact) return { link: { type: "artifactLink", artifactId: artifact[2], label: artifact[1] }, length: artifact[0].length };
+  const external = matchAt(MARKDOWN_EXTERNAL_LINK_RE, text, index);
+  return external ? { link: { type: "externalLink", url: external[2], label: external[1] }, length: external[0].length } : undefined;
+}
+
+/** A plain text cut at the documents and the web addresses it names, as a
+ *  message links them; its other markdown is not read and stays as written. */
+export function linkedTextPieces(text: string): LinkedTextPiece[] {
+  const pieces: LinkedTextPiece[] = [];
+  const nextLinkStart = tokenStartFinder(text, ["[", "#artifact:", "http://", "https://"]);
+  let index = 0;
+  while (index < text.length) {
+    const withWords = linkWithWordsAt(text, index);
+    const artifact = matchAt(BARE_ARTIFACT_RE, text, index);
+    const address = matchAt(PLAIN_TEXT_URL_RE, text, index);
+    if (withWords) {
+      pieces.push(withWords.link);
+      index += withWords.length;
+    } else if (artifact) {
+      pieces.push({ type: "artifactLink", artifactId: artifact[1] });
+      index += artifact[0].length;
+    } else if (address) {
+      const { url } = splitBareExternalUrl(address[0]);
+      pieces.push({ type: "externalLink", url, label: url });
+      index += url.length;
+    } else {
+      const next = nextLinkStart(index + 1);
+      pieces.push({ type: "text", text: text.slice(index, next) });
+      index = next;
+    }
+  }
+  return mergeAdjacentTextNodes(pieces);
+}
+
+/** The same text in words alone: for a line that opens something itself, so there are no links in it. */
+export function linkedTextWords(text: string): string {
+  return linkedTextPieces(text).map((piece) => (piece.type === "text" ? piece.text : piece.label ?? "document")).join("");
 }
 
 /** What a line of markdown shows, as text: a link by its label, code and
@@ -472,11 +507,14 @@ function splitBareExternalUrl(value: string): { url: string; suffix: string } {
   return { url, suffix };
 }
 
+/** What ends the words around an address, never the address: marks, quotes of any language, markdown's stars and backticks. */
+const AFTER_URL_RE = /[.,;:!?"'>*`…\p{Pi}\p{Pf}]$/u;
+
 function shouldTrimBareExternalUrlSuffix(url: string): boolean {
-  const last = url[url.length - 1];
-  if (".,;:!?\"'>".includes(last)) {
+  if (AFTER_URL_RE.test(url)) {
     return true;
   }
+  const last = url[url.length - 1];
   if (last === ")" && countCharacter(url, ")") > countCharacter(url, "(")) {
     return true;
   }
@@ -496,8 +534,8 @@ function countCharacter(value: string, character: string): number {
   return count;
 }
 
-function mergeAdjacentTextNodes(nodes: MarkdownInlineNode[]): MarkdownInlineNode[] {
-  return nodes.reduce<MarkdownInlineNode[]>((merged, node) => {
+function mergeAdjacentTextNodes<Node extends MarkdownInlineNode>(nodes: Node[]): Node[] {
+  return nodes.reduce<Node[]>((merged, node) => {
     const previous = merged[merged.length - 1];
     if (previous?.type === "text" && node.type === "text") {
       previous.text += node.text;

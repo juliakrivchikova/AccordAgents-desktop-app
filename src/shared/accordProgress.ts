@@ -1,6 +1,7 @@
 import { accordLaunchCardForMessage, accordLaunchTitleAndBody, type AccordLaunchCard } from "./accordLaunchCard";
 import { parseArtifactNoteCard, type ArtifactNoteCard } from "./artifactNoteCard";
-import { ARTIFACT_NOTE_MESSAGE_SOURCE, artifactTextWords } from "./artifacts";
+import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
+import { linkedTextWords } from "./markdownInline";
 
 // One card per Accord (the User, 2026-11-08): the launch card shows where the
 // Accord stands, worked out from the artifact notes of its document, and
@@ -153,7 +154,7 @@ export function accordProgressFromNotes(
 /** `notes`: those of its document alone. Without one it is as its launch leaves it: nobody's draft is in. */
 function progressOf(card: AccordLaunchCard, artifactId: string | undefined, notes: readonly ArtifactNoteCard[]): AccordProgress {
   const people = uniqueHandles([card.facilitator, ...card.members]);
-  let title = artifactTextWords(accordLaunchTitleAndBody(card.subject).title);
+  let title = linkedTextWords(accordLaunchTitleAndBody(card.subject).title);
   const submitted: string[] = [];
   let version: AccordProgress["version"];
   let signed: string[] = [];
