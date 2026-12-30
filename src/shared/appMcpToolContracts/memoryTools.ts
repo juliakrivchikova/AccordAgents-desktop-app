@@ -141,7 +141,7 @@ const MEMORY_TOOL_CONTRACTS: readonly AppMcpToolContract[] = [
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": true
+        "openWorldHint": false
       }
     },
   },

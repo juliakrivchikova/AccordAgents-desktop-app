@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
-import { APP_CONNECTOR_SIGN_IN_TOOL, APP_TOOL_PERMISSION_TOOL, AppMcpService } from "./appMcp";
+import { APP_CHAT_GET_CONTEXT_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_TOOL_PERMISSION_TOOL, AppMcpService } from "./appMcp";
 import { appMcpParts } from "./appMcp/test/appMcpParts";
-import { APP_TOOL_CALL_LIMIT_MS } from "./appMcp/toolCalls";
+import { APP_TOOL_CALL_LIMIT_MS, CONNECTOR_CALL_LIMIT_MS } from "./appMcp/toolCalls";
 
 const GRANT = {
   conversationId: "c1", participantId: "p1", roleConfigId: "r1", roleConfigVersion: 1, capabilities: ["permissions.request" as const, "permissions.prompt" as const, "connectors.sign-in" as const]
@@ -195,13 +195,20 @@ test("Claude Code's permission prompt waits as long as a question card; every ot
   const parts = appMcpParts(service) as unknown as { toolCalls: { callTool(actor: unknown, params: unknown): Promise<unknown> } };
   service.setConnectorSignInHandler(() => new Promise(() => undefined));
   service.setToolPermissionHandler(() => new Promise(() => undefined));
+  service.setChatContextHandler(() => new Promise(() => undefined));
   const actor = { ...GRANT, capabilities: ["permissions.request", "permissions.prompt", "connectors.sign-in"] };
   const signIn = parts.toolCalls.callTool(actor, { name: APP_CONNECTOR_SIGN_IN_TOOL, arguments: { connector: "x" } });
   const prompt = parts.toolCalls.callTool(actor, { name: APP_TOOL_PERMISSION_TOOL, arguments: { tool_name: "AskUserQuestion", input: {} } });
   let promptSettled = false;
   void prompt.then(() => { promptSettled = true; }, () => { promptSettled = true; });
+  const context = parts.toolCalls.callTool(actor, { name: APP_CHAT_GET_CONTEXT_TOOL, arguments: {} });
+  let signInSettled = false;
+  void signIn.catch(() => { signInSettled = true; });
   t.mock.timers.tick(APP_TOOL_CALL_LIMIT_MS);
-  await assert.rejects(signIn, /did not finish app_connector_sign_in within 35 minutes/);
+  await assert.rejects(context, /did not finish app_chat_get_context within 35 minutes/);
+  assert.equal(signInSettled, false, "a new server's card, then its sign-in's: two waits");
+  t.mock.timers.tick(CONNECTOR_CALL_LIMIT_MS - APP_TOOL_CALL_LIMIT_MS);
+  await assert.rejects(signIn, /did not finish app_connector_sign_in within 65 minutes/);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(promptSettled, false, "the permission prompt is not cut: a question waits as long as the turn may run");
 });

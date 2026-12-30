@@ -66,7 +66,7 @@ const Piece = ({ piece, chatId }: { piece: MarkdownPiece; chatId: string }): JSX
 };
 
 /** Its arrow never starts a line: it holds on to the last letter. */
-const WebLink = ({ url, label }: { url: string; label: string }): JSX.Element => {
+export const WebLink = ({ url, label }: { url: string; label: string }): JSX.Element => {
   const last = [...label].at(-1) ?? "";
   return (
     <a href={url} target="_blank" rel="noreferrer" className="font-medium text-ui-link active:opacity-60">

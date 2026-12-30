@@ -174,8 +174,8 @@ export function useChatViewModel(props: ChatConversationViewProps) {
       return summary ? { signers: summary.approval.requiredSigners.length, drafters: summary.requiredDraftCount || undefined } : undefined;
     });
   }, [artifactNotesKey, artifacts.context.byId]);
-  const { docked: dockedAccord, latest: latestAccord, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants,
-    props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS);
+  const { docked: dockedAccord, listed: listedAccords, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants,
+    props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS, sessions?.waitingSince);
   const rightPanel = useChatRightPanel(props.conversation.id);
   const { selectedThreadRootId, selectThread: setSelectedThreadRootId } = rightPanel;
   // A thread's unsent draft, kept across chat switches and app restarts.
@@ -378,7 +378,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     waitingTaskRows, memberWaitLabels, view, sessions, held, working,
     repo, setRepo, topLevelMessages, threadSummaries, inferredParticipantRequestsByTrigger, continuedMentionRequestIds,
     contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts, artifactNoteProgress,
-    dockedAccord, latestAccord, accordLines, rightPanel, selectedThreadRootId, setSelectedThreadRootId,
+    dockedAccord, listedAccords, accordLines, rightPanel, selectedThreadRootId, setSelectedThreadRootId,
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
     chatMessageActions, chatRoot, panelBack, sidePanel, pictureViewer, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,

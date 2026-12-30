@@ -16,7 +16,7 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
   sendThreadDraft: ReturnType<typeof createChatViewSends>["sendThreadDraft"];
 }): JSX.Element {
   const {
-    activeRunSummary, waitingStops, sessions, artifacts, latestAccord, rightPanel, selectedThreadDraft,
+    activeRunSummary, waitingStops, sessions, artifacts, listedAccords, rightPanel, selectedThreadDraft,
     setSelectedThreadDraft, panelBack, localFileOpen, selectedThreadRoot, loadingRestoredThread,
     selectedThreadSummary, panel, sessionsPanelOpen, sideFiles, sideLatestChanges, sidePullRequests,
     hasThread, sessionsChrome, viewport
@@ -54,7 +54,7 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
           onStopRuns: props.onStopRun ? stopRuns : undefined,
           onStopWaitingTask: props.onStopRun ? (participantId) => waitingStops.stop({ participantId }) : undefined,
           stoppingWaits: waitingStops.stopping,
-          latestAccord,
+          listedAccords,
           onOpenAccord: sessionsChrome.openAccord ?? rightPanel.openAccord,
           accordNeedsAgent: props.accordNeedsAgent,
           artifacts: {

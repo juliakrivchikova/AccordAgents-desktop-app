@@ -6,7 +6,8 @@ import { spawnNativeProcess } from "../../nativeProcess";
 import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
 import type { ParticipantRunResult } from "../../providers";
-import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, MemberRunArgs, WarmAgentEntry } from "../types";
+import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, MemberMcpServers, MemberRunArgs, WarmAgentEntry } from "../types";
+import { ClaudeMcpServers } from "../claude/claudeMcpServers";
 import { canTakeTurns, claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
@@ -42,7 +43,7 @@ export class WarmAgents {
   private pluginsGeneration = 0;
 
   constructor(
-    private readonly cli: Pick<CliModules, "cliRuns" | "warmAgentClose">,
+    private readonly cli: Pick<CliModules, "claudeSettings" | "cliRuns" | "warmAgentClose">,
     private readonly deps: Pick<CliDependencies, "nativeProcessDbPath" | "manualReadinessEnvironment">
   ) {
     this.environment = new WarmEnvironment({
@@ -400,10 +401,7 @@ export class WarmAgents {
    *  memberClaudeControl talks to), as far as the app knows; undefined with
    *  none live here. */
   memberClaudePermissionMode(conversationId: string, participantId: string): ClaudePermissionMode | undefined {
-    const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
-    const live = Array.from(this.entries.values())
-      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && !processExited(entry.process) && entry.control);
-    const mode = (live.find((item) => item.isReplyIdle?.() === false) ?? live[0])?.permissionMode?.();
+    const mode = this.liveClaude(conversationId, participantId)?.permissionMode?.();
     return mode && isClaudePermissionMode(mode) ? mode : undefined;
   }
 
@@ -425,11 +423,23 @@ export class WarmAgents {
     timeoutMs: number,
     signal?: AbortSignal
   ): Promise<Record<string, unknown> | undefined> {
+    return this.liveClaude(conversationId, participantId)?.control?.(request, timeoutMs, signal);
+  }
+
+  /** The MCP servers of the member's live Claude Code process, for adding one
+   *  (claude/claudeMcpServers.ts); undefined with none live on this device. */
+  memberClaudeMcp(conversationId: string, participantId: string): MemberMcpServers | undefined {
+    const entry = this.liveClaude(conversationId, participantId);
+    if (!entry) return undefined;
+    entry.claudeMcp ??= new ClaudeMcpServers(entry, (...command) => this.cli.claudeSettings.runClaude(...command));
+    return entry.claudeMcp;
+  }
+
+  private liveClaude(conversationId: string, participantId: string): WarmAgentEntry | undefined {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     const live = Array.from(this.entries.values())
       .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && !processExited(entry.process) && entry.control);
-    const entry = live.find((item) => item.isReplyIdle?.() === false) ?? live[0];
-    return entry?.control ? entry.control(request, timeoutMs, signal) : undefined;
+    return live.find((item) => item.isReplyIdle?.() === false) ?? live[0];
   }
 
   /** The member's live Codex app-server, for signing its thread in to an MCP

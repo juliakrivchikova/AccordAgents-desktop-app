@@ -74,7 +74,7 @@ import type {
   UserSkillListResult, UserSkillSearchRequest, UserSkillSearchResult
 } from "./skills";
 import type { AppUpdateState } from "./appUpdate";
-import type { DisableSpeechToTextRequest, SpeechToTextState, TranscribeSpeechRequest, TranscribeSpeechResult } from "./speechToText";
+import type { DisableSpeechToTextRequest, SetSpeechModelRequest, SpeechToTextState, TranscribeSpeechRequest, TranscribeSpeechResult } from "./speechToText";
 
 export interface CancelReviewOptions {
   /** True when stopping the member (composer Stop, member panel Stop, Stop all)
@@ -375,13 +375,16 @@ export interface AppBridge {
   installHub(request: import("../hubSetup").HubInstallRequest): Promise<import("../hubSetup").HubSetupState>;
   onHubSetupProgress(callback: (state: import("../hubSetup").HubSetupState) => void): () => void;
   /** Speech to text: dictation recognized on this computer by a downloaded
-   *  Whisper model. Off until the User turns it on in General settings. */
+   *  speech model. Off until the User turns it on in General settings. */
   getSpeechToTextState(): Promise<SpeechToTextState>;
   /** Turns it on and downloads the model, or resumes an interrupted download. */
   enableSpeechToText(): Promise<SpeechToTextState>;
-  /** Stops a download in progress, removes what was downloaded, turns it off. */
+  /** Stops a download in progress and removes what was downloaded; turns it
+   *  off unless another model was working meanwhile. */
   cancelSpeechToTextDownload(): Promise<SpeechToTextState>;
   disableSpeechToText(request: DisableSpeechToTextRequest): Promise<SpeechToTextState>;
+  /** Changes the speech model; the one in use works until the other is here. */
+  setSpeechToTextModel(request: SetSpeechModelRequest): Promise<SpeechToTextState>;
   /** The key held to dictate while the app is in front. */
   setSpeechToTextHoldKey(holdKey: import("../speechToText").SpeechHoldKey): Promise<SpeechToTextState>;
   /** Starts loading the speech model as she begins to dictate; returns at once. */

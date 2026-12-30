@@ -1,5 +1,5 @@
 import type { ConversationKind, GitDiffMode, ParticipantConfig } from "../../../../shared/types";
-import { commandEnvironment } from "../../command";
+import { commandEnvironment, runCommand } from "../../command";
 import { CodexAppServerProcess } from "./codexAppServerProcess";
 import { agentRunEnv } from "../runs/runEnvironment";
 import { codexLaunchConfigOverrides } from "../../codexBrowserSockets";
@@ -29,14 +29,16 @@ export class CodexAppServer {
     // every thread it hosts, which is how a member on an added provider reaches
     // that provider's Responses endpoint, and its node_repl reaches Chrome.
     const configArgs = [...(participant.codexConfigOverrides ?? []), ...await codexLaunchConfigOverrides(agentRunEnv(options))].flatMap((override) => ["-c", override]);
+    const env = commandEnvironment(agentRunEnv(options));
     const child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, codexExecutable, ["app-server", ...configArgs, "--listen", "stdio://"], {
       cwd: repoPath,
-      env: commandEnvironment(agentRunEnv(options)),
+      env,
       detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"]
     });
     return new CodexAppServerProcess({
-      cli: this.cli, debugLogs: this.deps.debugLogs, child, key, scopeKey, participant, repoPath, diffMode, kind, options
+      cli: this.cli, debugLogs: this.deps.debugLogs, child, key, scopeKey, participant, repoPath, diffMode, kind, options,
+      runCodex: (args, timeoutMs) => runCommand(codexExecutable, args, { cwd: repoPath, env, exactEnv: true, timeoutMs })
     }).start();
   }
 }

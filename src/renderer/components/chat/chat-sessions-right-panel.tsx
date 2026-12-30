@@ -76,8 +76,8 @@ export function ChatSessionsRightPanel(props: {
   /** What the panel showed before; none where it has nowhere to go. */
   onBack?: () => void;
   sessions: ChatSessionsView;
-  /** The chat's latest Accord (open, else the newest closed one). */
-  latestAccord?: DockedAccord;
+  /** The Accords listed with the members (listedAccordsOf), the newest first. */
+  listedAccords: DockedAccord[];
   onOpenAccord: (launchId: string) => void;
   /** The chat has too few for an Accord: the Agents list, opened from the
    *  Accord button, says so above its Add. */
@@ -248,11 +248,10 @@ export function ChatSessionsRightPanel(props: {
     );
   }
   if (panel?.kind === "accord") {
-    const latest = props.latestAccord;
     return (
       <ChatAccordPanel
         launchId={panel.launchId}
-        accord={latest?.launchId === panel.launchId ? latest : accordLines?.accordOf(panel.launchId)}
+        accord={props.listedAccords.find(({ launchId }) => launchId === panel.launchId) ?? accordLines?.accordOf(panel.launchId)}
         participants={props.participants}
         onBack={props.onBack}
         onClose={rightPanel.close}
@@ -273,7 +272,7 @@ export function ChatSessionsRightPanel(props: {
             memberKind: (participantId: string) => props.participants.find((member) => member.id === participantId)?.kind,
             onOpenMember: rightPanel.openMember }
           : undefined}
-        accord={props.latestAccord}
+        accords={props.listedAccords}
         onOpenAccord={props.onOpenAccord}
         rows={sessions.memberRows}
         subagents={{

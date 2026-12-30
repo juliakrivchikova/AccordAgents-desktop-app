@@ -225,14 +225,16 @@ async function verifyPackagedApp(appArgument) {
     pass(`not a release tag build (stamp: ${JSON.stringify(readBuildInfo(asarPath) ?? null)}): the packaged app reports as a team device`);
   }
 
-  // Speech to text runs this program from the app's resources; a Mac app
-  // built without it would offer the feature and fail when it is turned on.
+  // Speech to text runs these programs from the app's resources; a Mac app
+  // built without one would offer its model and fail when it is picked.
   if (process.platform === "darwin") {
-    const engine = path.join(appPath, "Contents", "Resources", "whisper", "whisper-server");
-    if (!existsSync(engine)) {
-      fail(`Packaged app is missing the speech-to-text engine: ${engine}`);
+    for (const program of [["whisper", "whisper-server"], ["tinyasr", "accordagents-tinyasr"]]) {
+      const engine = path.join(appPath, "Contents", "Resources", ...program);
+      if (!existsSync(engine)) {
+        fail(`Packaged app is missing the speech-to-text engine: ${engine}`);
+      }
     }
-    pass("speech-to-text engine is packaged");
+    pass("speech-to-text engines are packaged");
   }
 
   verifyGeminiMcpProxy(appPath);

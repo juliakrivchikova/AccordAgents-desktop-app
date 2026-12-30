@@ -47,7 +47,7 @@ Prefer the Makefile aliases when working locally:
 - `make install`: install Node dependencies with `npm install`.
 - `make dev`: run the Vite dev server and launch Electron. It builds main first (`npm run build:main`), because Electron loads the compiled main and preload from `dist/main` even in dev.
 - `make start`: build the app and run Electron from `dist`.
-- `make build`: `npm run build` (main process and its esbuild bundle, the native Antigravity MCP proxy, renderer, phone app, machine, hub and whisper bundles). The proxy needs `rustc` and whisper needs `cmake`; without them a local build skips them, while CI and release builds fail (`scripts/build-gemini-mcp-proxy.mjs`, `scripts/build-whisper.mjs`).
+- `make build`: `npm run build` (main process and its esbuild bundle, the native Antigravity MCP proxy, renderer, phone app, machine and hub bundles, and the speech programs for Whisper and TinyASR). The proxy and TinyASR need `rustc`, Whisper needs `cmake`; without them a local build skips them, while CI and release builds fail (`scripts/build-gemini-mcp-proxy.mjs`, `scripts/build-tinyasr.mjs`, `scripts/build-whisper.mjs`).
 - `make typecheck`: run strict TypeScript checks.
 - `make check`: `npm run check`, the type checks and every lint guardrail. Through a pull request into `beta` or `main`, `.github/workflows/pr-checks.yml` runs it; work merged without one has no CI, so run it locally before the merge.
 - `make clean`: remove `dist`.

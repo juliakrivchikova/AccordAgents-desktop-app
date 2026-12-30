@@ -7,7 +7,7 @@ import type { MachinePageAsk, MachinePageEvent } from "../shared/pageView";
 import type { WindowAppearanceSync } from "../shared/appearance";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
-import type { AppUpdateState, CancelReviewOptions, CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
+import type { AppUpdateState, CancelReviewOptions, CliImportRequest, DisableSpeechToTextRequest, SetSpeechModelRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
 import type { SpeechHoldKey } from "../shared/speechToText";
 import type {
   CreateMachineRequest,
@@ -613,6 +613,7 @@ const bridge: AppBridge = {
   cancelSpeechToTextDownload: () => ipcRenderer.invoke("speech:cancel-download"),
   disableSpeechToText: (request: DisableSpeechToTextRequest) => ipcRenderer.invoke("speech:disable", request),
   setSpeechToTextHoldKey: (holdKey: SpeechHoldKey) => ipcRenderer.invoke("speech:set-hold-key", holdKey),
+  setSpeechToTextModel: (request: SetSpeechModelRequest) => ipcRenderer.invoke("speech:set-model", request),
   prepareSpeechToText: () => ipcRenderer.invoke("speech:prepare"),
   transcribeSpeech: (request: TranscribeSpeechRequest) => ipcRenderer.invoke("speech:transcribe", request),
   requestMicrophoneAccess: () => ipcRenderer.invoke("speech:request-microphone"),

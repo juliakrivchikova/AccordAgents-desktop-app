@@ -15,4 +15,6 @@ export interface AppServerLaunch {
   readonly diffMode: GitDiffMode | undefined;
   readonly kind: ConversationKind;
   readonly options: CliAgentRunOptions;
+  /** One of Codex's own commands, in a process of its own with this one's settings. */
+  readonly runCodex: (args: string[], timeoutMs: number) => Promise<unknown>;
 }

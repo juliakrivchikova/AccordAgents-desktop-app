@@ -12,6 +12,8 @@ export interface StoredTab {
   title: string;
   /** Of a machine's tab, on both sides: MachineBrowserTab.openedAt. */
   openedAt?: number;
+  /** The same: MachineBrowserTab.membersPage. */
+  membersPage?: boolean;
 }
 
 /** One of a machine's Chrome. */
@@ -55,8 +57,8 @@ function storedPreferences(value: unknown): BrowserPreferences {
 
 function storedTab(value: unknown): StoredTab | undefined {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.url !== "string" || value.url !== "" && !isBrowserPageUrl(value.url)) return undefined;
-  const { id, url, title, openedAt } = value;
-  return { id, url, title: typeof title === "string" ? title : "", ...(typeof openedAt === "number" ? { openedAt } : {}) };
+  const { id, url, title, openedAt, membersPage } = value;
+  return { id, url, title: typeof title === "string" ? title : "", ...(typeof openedAt === "number" ? { openedAt } : {}), ...(membersPage === true ? { membersPage } : {}) };
 }
 
 function storedChat(value: unknown): StoredChatTabs | undefined {

@@ -32,7 +32,7 @@ import {
   compactionMeterLabel,
   selfCompactionRequestOf
 } from "./compactionCard";
-import { connectorSignInHost, isConnectorSignInRequest, signInReturnTarget } from "./connectorSignIn";
+import { connectorCardTitle, connectorSignInHost, isConnectorSignInRequest, newServerCardHint, signInReturnTarget } from "./connectorSignIn";
 import {
   CLAUDE_PLAN_APPROVAL_INTRO, CLAUDE_PLAN_APPROVAL_QUESTION, CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_FEEDBACK_PLACEHOLDER, CLAUDE_PLAN_KEEP_PLANNING_ID,
   claudePlanApprovalOption, claudePlanApprovalOptions, claudePlanShown, isClaudePlanApprovalRequest
@@ -297,7 +297,8 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
     const returnTarget = remote ? signInReturnTarget(request.authUrl) : undefined;
     // Where it returns is not in its address (a pushed request): nothing to paste.
     const unreachable = remote && !returnTarget;
-    const title = request.action === "sign-in" ? `${requester} needs you to sign in to ${request.connector}` : `${requester} can't reach ${request.connector}`;
+    const adding = request.action === "add";
+    const title = connectorCardTitle(requester, request);
     const base = {
       id: approval.id,
       kind: "permission" as const,
@@ -310,7 +311,16 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       createdAt: approval.createdAt
     };
     if (approval.status === "approved") {
-      return { ...base, summary: "", options: [], status: "answered", waiting: true, outcome: `Reconnecting ${request.connector}…` };
+      return { ...base, summary: "", options: [], status: "answered", waiting: true, outcome: `${adding ? "Connecting" : "Reconnecting"} ${request.connector}…` };
+    }
+    if (adding) {
+      return {
+        ...base,
+        summary: [request.reason, newServerCardHint(requester, request, Boolean(approval.homeMachineId))].filter(Boolean).join(" "),
+        details: request.serverUrl,
+        options: [{ id: "allow", label: "Connect" }, { id: "deny", label: "Not now" }],
+        status: "pending"
+      };
     }
     return {
       ...base,

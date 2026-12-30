@@ -24,6 +24,7 @@ import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } f
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { timelinePlacedAt } from "../../shared/timelineBottom";
+import { isGoingOnCompacted } from "../../shared/accordLaunchGoesOn";
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
 import {
   chatMessageHiddenFromTimeline,
@@ -242,6 +243,9 @@ export interface MobileTimelineEvent {
   /** A part of a turn the User's next message joined: no "Worked for" of its
    *  own, its steps open (ChatMessageMetadata.turnContinues). */
   turnContinues?: true;
+  /** A member's reply that ended for its member's own compaction, after
+   *  which it goes on (ChatMessageMetadata.selfCompaction). */
+  goesOnCompacted?: true;
   /** A member's reply its member took after it was made (it waited in the
    *  queue): where it stands in the timeline, and the User's message it
    *  answers with it (shared/timelineBottom.ts timelinePlacedAt). */
@@ -391,7 +395,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     // Activity shows the text: no pictures, no task card or addressees, no
     // posts made during the turn (the chat's page carries them), and no
     // Accord launch mark or working time.
-    const { attachments: _attachments, participantRequest: _request, addressees: _addressees, interimPosts: _posts, accordLaunchByMainSession: _launch, workedMs: _worked, turnContinues: _continues,
+    const { attachments: _attachments, participantRequest: _request, addressees: _addressees, interimPosts: _posts, accordLaunchByMainSession: _launch, workedMs: _worked, turnContinues: _continues, goesOnCompacted: _compacted,
       activity: _activity, activityMore: _activityMore, activitySteps: _activitySteps, activityLiveSummary: _activityLiveSummary, activityOrder: _order, workedOrder: _workedOrder, ...event } =
       timelineEventFromMessage(message, message.id, conversation, threadRoots);
     const short = { ...event, content: event.content.slice(0, PHONE_ACTIVITY_CONTENT_CHARS) };
@@ -613,6 +617,7 @@ function timelineEventFromMessage(
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&
       Number.isFinite(message.metadata.workedMs) && message.metadata.workedMs >= 0 ? { workedMs: Math.round(message.metadata.workedMs) } : {}),
     ...(message.role === "participant" && message.status === "done" && message.metadata?.turnContinues === true ? { turnContinues: true as const } : {}),
+    ...(message.role === "participant" && isGoingOnCompacted(message) ? { goesOnCompacted: true as const } : {}),
     ...(message.role === "participant" && timelinePlacedAt(message) !== message.createdAt ? { placedAt: timelinePlacedAt(message) } : {}),
     ...(message.role === "participant" && message.metadata?.requestAnswer ? { requestAnswer: mobileRequestAnswer(message.metadata.requestAnswer) } : {}),
     // A scheduled script's message is not the User's: the phone has no script
