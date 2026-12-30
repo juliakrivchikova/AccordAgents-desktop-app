@@ -5,7 +5,7 @@ import {
 } from "./appMcpToolContracts/toolNames";
 import { CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_KEEP_PLANNING_ID, claudePlanApprovalOption, isClaudePlanApprovalRequest } from "./claudePlanApproval";
 import { compactionCardEnding, selfCompactionRequestOf } from "./compactionCard";
-import { isConnectorSignInRequest } from "./connectorSignIn";
+import { connectorSignInEnding, isConnectorSignInRequest } from "./connectorSignIn";
 import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalChoices } from "./memberApprovalChoices";
 import { controlCardFromApproval, type MobileControlCard } from "./mobileControlCards";
 import { usedQuestions, type UsedCardView } from "./usedCards";
@@ -109,6 +109,8 @@ export function usedApprovalView(approval: ChatAppToolApproval): UsedCardView {
  *  its turn or the app closed it). */
 function answerer(approval: ChatAppToolApproval): "you" | "main" | undefined {
   if (approval.answeredBy) return "main";
+  // A server that did not connect: the line says that, which nobody chose.
+  if (approval.status === "approved" && approval.error && isConnectorSignInRequest(approval.request)) return undefined;
   if (approval.status === "approved" || approval.status === "denied") return "you";
   if (approval.status === "cancelled" && (approval.declinedByMessageId || !approval.error)) return "you";
   return undefined;
@@ -156,7 +158,9 @@ export function usedApprovalCard(approval: ChatAppToolApproval, messages: readon
   const plan = view.plan?.text && view.plan.text.length > PHONE_USED_PLAN_CHARS
     ? { ...view.plan, text: view.plan.text.slice(0, PHONE_USED_PLAN_CHARS), cut: true as const }
     : view.plan;
-  const details = view.details?.slice(0, PHONE_USED_DETAIL_LINES)
+  // Why a server is not connected: the desktop's opened card says it below.
+  const failed = isConnectorSignInRequest(approval.request) && approval.status === "approved" ? approval.error : undefined;
+  const details = (failed ? [...(view.details ?? []), failed] : view.details)?.slice(0, PHONE_USED_DETAIL_LINES)
     .map((detail) => detail.length > PHONE_USED_DETAIL_CHARS ? `${detail.slice(0, PHONE_USED_DETAIL_CHARS)}…` : detail);
   const line = usedApprovalLine(approval);
   return {
@@ -242,6 +246,8 @@ export function usedApprovalLine(approval: ChatAppToolApproval): { preview: stri
   if (approval.toolName === MEMBER_CLI_CODEX_APPROVAL_TOOL && (approval.request as { kind?: unknown }).kind === "codexApproval") {
     return { preview: approval.summary, ended: status + byMain, icon: "terminal" };
   }
-  const preview = isConnectorSignInRequest(approval.request) ? approval.request.connector : approval.summary;
-  return { preview, ended: status + byMain, icon: "card" };
+  if (isConnectorSignInRequest(approval.request)) {
+    return { preview: approval.request.connector, ended: connectorSignInEnding(approval, approval.request).ended + byMain, icon: "card" };
+  }
+  return { preview: approval.summary, ended: status + byMain, icon: "card" };
 }
