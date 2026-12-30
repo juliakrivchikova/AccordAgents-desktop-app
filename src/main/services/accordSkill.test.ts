@@ -85,7 +85,7 @@ test("Accord treats a signature with document-directed findings as a correction,
   assert.match(body, /`Subject` is the Accord's subject word for word/);
   assert.doesNotMatch(body, /complete proposal|Reasoning \/ Dispositions|substantive concern/);
   assert.match(body, /Sign only if you request no changes: a signature states the resolution is correct\s+and complete/);
-  // Findings are artifact content, not chat content.
-  assert.match(body, /Review findings follow the same rule as drafts: they live in the artifact, never\s+only in chat/);
+  // Findings are paper content, not chat content.
+  assert.match(body, /Review findings follow the same rule as drafts: they live in the paper, never\s+only in chat/);
   assert.match(body, /A finding that\s+exists only in a chat reply is an unfinished round/);
 });

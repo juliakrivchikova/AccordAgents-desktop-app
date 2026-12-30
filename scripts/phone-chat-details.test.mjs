@@ -45,7 +45,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
     await eventually(async () => assert.match((await phone.chat.message("Pick the launch shape.")).replies, /1 reply/));
     assert.deepEqual(await phone.accord.starts(), starts);
     await phone.chat.openChip("Pick the launch shape.", "the notes");
-    await phone.shows("document");
+    await phone.shows("paper");
     await phone.back();
     await page.tap((see) => see.one("h2", see.message("Old wording")));
     await phone.shows("inside a chat");
@@ -71,7 +71,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
       step("n-3", `@drew submitted a draft to ${SHAPE} · Submitted`, 47, null), step("n-4", `@gera submitted a draft to ${SHAPE} · Submitted`, 46),
       step("n-5", `@taylor published ${SHAPE} · v1 — One short round, then ship.`, 45), step("n-6", `@taylor signed ${SHAPE} v1 (1/3 signed)`, 44)
     ]);
-    await eventually(async () => assert.match((await phone.accord.pinned()).says, /v1, 1\/3 signed .*One short round, then ship\. Open document$/));
+    await eventually(async () => assert.match((await phone.accord.pinned()).says, /v1, 1\/3 signed .*One short round, then ship\. Open paper$/));
     assert.deepEqual(await stages(), [["Drafts", "done"], ["v1 published", "done"], ["Signatures", "active"], ["Accord reached", "todo"]]);
     await onlyTheOther();
     await phone.accord.fold();
@@ -177,7 +177,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await phone.openChat("Docs");
   await phone.chat.says("Then Second round");
   await phone.chat.openChip("See the plan", "the plan");
-  await phone.shows("document");
+  await phone.shows("paper");
   await reads(now, "the current version, not the signed one before it");
   assert.equal(await phone.documents.detailsNotSigned(), true, "what is signed is the document, not what goes with it");
   await phone.back();
@@ -192,10 +192,10 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await reads({ ...approved, details: "Checked again." }, "no note is written of this, the open document follows it all the same");
   await phone.back();
 
-  await phone.chat.openChip("See the plan", "Document");
+  await phone.chat.openChip("See the plan", "Paper");
   await eventually(async () => {
     const { words, details } = await phone.documents.read();
-    assert.deepEqual([words, details], ["This document is no longer on your server.", ""]);
+    assert.deepEqual([words, details], ["This paper is no longer on your server.", ""]);
   });
   await phone.back();
   await phone.documents.open("Also Notes");

@@ -13,7 +13,7 @@ export function ArtifactsList(props: {
   if (props.artifacts.length === 0) {
     return (
       <div className="artifacts-empty">
-        {props.emptyMessage ?? "No artifacts in this chat yet. Members and agents can create durable, versioned, signable documents here — plans, QA case lists, decisions, todo lists, anything."}
+        {props.emptyMessage ?? "No papers in this chat yet. Members and agents can create durable, versioned, signable documents here — plans, QA case lists, decisions, todo lists, anything."}
       </div>
     );
   }

@@ -53,7 +53,7 @@ const Piece = ({ piece, chatId }: { piece: MarkdownPiece; chatId: string }): JSX
     case "messageLink":
       return <Way to={{ kind: "chat", chatId, messageId: piece.messageId }}>{piece.label ?? "a message"}</Way>;
     case "artifactLink":
-      return <Way to={{ kind: "document", chatId, documentId: piece.artifactId }} icon={FileTextIcon}>{piece.label ?? "Document"}</Way>;
+      return <Way to={{ kind: "document", chatId, documentId: piece.artifactId }} icon={FileTextIcon}>{piece.label ?? "Paper"}</Way>;
     // It lies on the computer: there is nothing here to open, and INLINE leaves it as written.
     case "fileLink":
       return <>{piece.label}</>;

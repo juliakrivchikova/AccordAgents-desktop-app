@@ -309,10 +309,10 @@ export class ServerChatLink {
     const status = await this.ops?.status().catch(() => undefined);
     const why = status?.lastError ? ` (${status.lastError})` : "";
     if (attempted) {
-      return `Your server did not confirm this change${why}. It may still have reached it: read the document again before trying again.`;
+      return `Your server did not confirm this change${why}. It may still have reached it: read the paper again before trying again.`;
     }
     if (!this.ready) {
-      return "Your server is not ready on this device yet (chats and documents are still moving to it), so nothing was changed. Try again in a minute.";
+      return "Your server is not ready on this device yet (chats and papers are still moving to it), so nothing was changed. Try again in a minute.";
     }
     return `Your server could not be reached${why}, so nothing was changed. Try again when it is back.`;
   }
@@ -935,7 +935,7 @@ export class ServerChatLink {
     for (let index = 0; index < pages.length; index += 1) {
       const answer = await client.writeOps([{ opId: newOpId(), kind: "artifact.import", conversationId, rows: pages[index] }]);
       const result = answer.results[0];
-      if (!result) throw new Error(`The server did not answer for the documents of chat ${conversationId}.`);
+      if (!result) throw new Error(`The server did not answer for the papers of chat ${conversationId}.`);
       if (result.status === "rejected") return { pages: index, refusal: result.reason };
       const kept = result.artifact?.result;
       const refused = kept?.ok ? (kept.value as { refused?: string[] }).refused ?? [] : [];

@@ -244,7 +244,7 @@ test("documents: drafts follow the roster and the readers' policy, and an operat
   const forbidden = answerOf(await h.write(h.machine, artifactOp("artifact.draft.save", chat, "box",
     { artifactId, expectedEditRevision: 0, content: "Box idea", readers: ["desk"], operationId: "box-save-1" })));
   assert.equal(forbidden.error?.code, "invalid_request");
-  assert.match(forbidden.error?.message ?? "", /forbidden by the artifact audience policy/);
+  assert.match(forbidden.error?.message ?? "", /forbidden by the paper audience policy/);
   const saved = answerOf(await h.write(h.machine, artifactOp("artifact.draft.save", chat, "box",
     { artifactId, expectedEditRevision: 0, content: "Box idea", readers: [], operationId: "box-save-2" })));
   assert.equal(saved.ok, true, JSON.stringify(saved));

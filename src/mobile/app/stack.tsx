@@ -77,9 +77,9 @@ const Failed = ({ onRetry, root }: { onRetry: () => void; root: boolean }): JSX.
   </>
 );
 
-/** What a screen reader says a screen is; its title is a chat's or a document's own. */
+/** What a screen reader says a screen is; its title is a chat's or a paper's own. */
 const NAMES: Record<Place["kind"], string> = {
-  chats: "Chats", search: "Search", settings: "Settings", "new-chat": "New chat", chat: "Chat", thread: "Thread", session: "Session", document: "Document", accord: "Accord"
+  chats: "Chats", search: "Search", settings: "Settings", "new-chat": "New chat", chat: "Chat", thread: "Thread", session: "Session", document: "Paper", accord: "Accord"
 };
 
 /**
