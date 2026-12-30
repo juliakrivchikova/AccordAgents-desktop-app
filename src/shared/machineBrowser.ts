@@ -25,6 +25,8 @@ export interface MachineBrowserSettings {
 export interface MachineBrowserTab extends BrowserTabState {
   /** A member opened it, not the User. */
   byMember?: boolean;
+  /** A member led it to the page it shows, not the User. */
+  membersPage?: boolean;
   /** When a member last opened a page in it for the User to see. One the
    *  computer has not seen yet brings the chat's panel up, also of a page
    *  opened while the two were apart. */
