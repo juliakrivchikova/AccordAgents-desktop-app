@@ -1,4 +1,4 @@
-import { type ArtifactDraftRow, type ArtifactRow, parseAudiencePolicy, parseStringArray } from "./artifactRows";
+import { type ArtifactDraftRow, type ArtifactRow, parseAudiencePolicy, parseLocks, parseStringArray } from "./artifactRows";
 import { sqlString } from "./sqlText";
 import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord } from "./types";
 
@@ -29,6 +29,7 @@ export function deleteByConversationSql(conversationId: string, deletedAt: strin
 }
 
 export function recordFromRow(row: ArtifactRow): ArtifactRecord {
+  const locks = parseLocks(row.locksJson);
   return {
     id: row.id,
     conversationId: row.conversationId,
@@ -50,7 +51,8 @@ export function recordFromRow(row: ArtifactRow): ArtifactRecord {
     archivedAt: row.archivedAt ?? undefined,
     ...(row.originMessageId ? { originMessageId: row.originMessageId } : {}),
     ...(row.rationale ? { rationale: row.rationale } : {}),
-    ...(row.subject ? { subject: row.subject } : {})
+    ...(row.subject ? { subject: row.subject } : {}),
+    ...(locks.length ? { locks } : {})
   };
 }
 

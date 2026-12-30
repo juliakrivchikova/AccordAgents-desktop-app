@@ -1,5 +1,6 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
-import { ARTIFACT_SELECT, type ArtifactRow } from "./artifactRows";
+import type { ArtifactLock } from "../../../shared/types";
+import { ARTIFACT_SELECT, type ArtifactRow, locksText } from "./artifactRows";
 import {
   deletePendingOperationSql, insertEventSql, insertOperationSql, operationAppliedSql, operationIdentitySql, operationPendingSql,
   recordFromRow
@@ -206,6 +207,17 @@ export class ArtifactRecords {
     await this.store.artifactDatabase.runSql(`
       begin immediate;
       update artifacts set rationale = ${sqlString(rationale)}, updated_at = ${sqlString(updatedAt)} where id = ${sqlString(id)};
+      ${alsoCommitSql ?? ""}
+      commit;
+    `);
+  }
+
+  /** The locked text is the document's own field too, measured on its head version. */
+  async updateLocks(id: string, locks: readonly ArtifactLock[], alsoCommitSql?: string): Promise<void> {
+    await this.store.artifactDatabase.init();
+    await this.store.artifactDatabase.runSql(`
+      begin immediate;
+      update artifacts set locks_json = ${sqlString(locksText(locks))} where id = ${sqlString(id)};
       ${alsoCommitSql ?? ""}
       commit;
     `);

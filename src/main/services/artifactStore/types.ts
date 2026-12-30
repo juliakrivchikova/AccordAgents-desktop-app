@@ -1,3 +1,5 @@
+import type { ArtifactLock } from "../../../shared/types";
+
 /** Runs this store's SQL through another connection (the server's own
  *  database session) instead of a sqlite3 process per statement. */
 export interface ArtifactSqlExecutor {
@@ -29,6 +31,8 @@ export interface ArtifactRecord {
   rationale?: string;
   /** What the document answers or is about, fixed at creation (HubArtifactRecord). */
   subject?: string;
+  /** The locked text of the head version. */
+  locks?: ArtifactLock[];
 }
 
 export interface ArtifactDraftRecord {

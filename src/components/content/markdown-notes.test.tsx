@@ -22,7 +22,7 @@ async function draw(notes: Partial<MarkdownNotes> = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<NotedMarkdown content={CONTENT} parts={PARTS} notes={{ marks: [], under: [], drawUnder: (id) => <aside>{id}</aside>, ...notes }} />));
+  await act(async () => root.render(<NotedMarkdown content={CONTENT} parts={PARTS} notes={{ marks: [], boxes: [], removed: [], under: [], drawUnder: (id) => <aside>{id}</aside>, drawIn: (id) => <i>{id}</i>, ...notes }} />));
   return { host, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
@@ -68,5 +68,31 @@ test("a mark covers its words across bold and code, and what stands under them i
   assert.deepEqual([first.length, first[0]!.textContent, last.length, last[0]!.textContent], [1, "two *stars* ", 1, "x"]);
   assert.deepEqual([...host.querySelectorAll("aside")].map((item) => [item.textContent, item.parentElement!.tagName, item.previousElementSibling?.tagName]),
     [["b", "DIV", "P"], ["a", "LI", "STRONG"], ["c", "DIV", "PRE"]]);
+  await unmount();
+});
+
+test("a frame goes around whole blocks and never around what stands under them; a mark's sign follows its last word", async () => {
+  const { text, blocks } = documentText(CONTENT);
+  const box = { id: "box", from: blocks[0]!.at, to: blocks[3]!.end, className: "box" };
+  const sign = { id: "sign", from: text.indexOf("*stars*"), to: text.indexOf("bold x") + 4, className: "m", ends: true };
+  const { host, unmount } = await draw({ boxes: [box], marks: [sign], under: [{ id: "note", at: blocks[1]!.end }] });
+  const frames = [...host.querySelectorAll(".box")];
+  assert.deepEqual(frames.map((frame) => [...frame.children].map(({ tagName }) => tagName)), [["H4", "P", "I"], ["UL", "DIV", "I"]]);
+  assert.equal(frames[0]!.nextElementSibling?.textContent, "note");
+  assert.deepEqual([...host.querySelectorAll('[data-mark="sign"] i')].map((drawn) => drawn.previousSibling?.textContent), ["bold"]);
+  await unmount();
+});
+
+test("words taken out stand where they were, once, and are no part of the text on screen", async () => {
+  const { text } = documentText(CONTENT);
+  const after = (words: string) => text.indexOf(words) + words.length;
+  const taken = (id: string, at: number, opens = false) => ({ id, text: id, at, opens, gap: true, className: "r" });
+  const { host, unmount } = await draw({ removed: [
+    taken("word", after("A plan")), taken("line", text.indexOf("A second"), true), taken("chip", after("(@ann")), taken("item", text.indexOf("two"), true), taken("code", text.indexOf("const b"), true)
+  ] });
+  assert.deepEqual([...host.querySelectorAll("del")].map((item) => [item.dataset.removed, item.parentElement!.textContent, item.previousSibling?.textContent ?? "", item.dataset.gap]), [
+    ["word", "plan", "plan", "before"], ["chip", "Member ann", "Member ann", "before"], ["line", "A second line.", "", "after"], ["item", "two *stars* ", "", "after"],
+    ["code", "const a = 1;\nconst b = 2;", "const a = 1;\n", "after"]
+  ]);
   await unmount();
 });

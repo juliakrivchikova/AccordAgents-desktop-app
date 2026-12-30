@@ -2,9 +2,9 @@ import { type CSSProperties, useCallback, useEffect, useRef, useState } from "re
 import type {
   ArtifactError,
   ArtifactDraftView,
-  ArtifactReadResult,
   ArtifactVersionContent
 } from "../../../shared/types";
+import type { OpenedArtifact } from "./artifact-changes";
 import { ArtifactDetailView, type ArtifactCompareState } from "./artifact-detail";
 import { deriveArtifactPanelView } from "./artifact-panel-view";
 import { useArtifactFocus } from "./use-artifact-focus";
@@ -33,7 +33,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   const resizeWithKeyboard = props.sharedResize?.resizeWithKeyboard ?? ownResize.resizeWithKeyboard;
   const resetWidth = props.sharedResize?.resetWidth ?? ownResize.resetWidth;
   const [mode, setMode] = useState<PanelMode>("view");
-  const [detail, setDetail] = useState<ArtifactReadResult | undefined>(undefined);
+  const [detail, setDetail] = useState<OpenedArtifact | undefined>(undefined);
   const [drafts, setDrafts] = useState<ArtifactDraftView[]>([]);
   const [draftError, setDraftError] = useState<ArtifactError | undefined>(undefined);
   const [viewVersion, setViewVersion] = useState<number | undefined>(undefined);
@@ -63,7 +63,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     setError(undefined);
     setStaleCurrent(undefined);
   }, []);
-  const loadDetail = useCallback(async (artifactId: string, version?: number): Promise<ArtifactReadResult | undefined> => {
+  const loadDetail = useCallback(async (artifactId: string, version?: number): Promise<OpenedArtifact | undefined> => {
     const generation = ++loadGeneration.current;
     return loadArtifactDetail({
       bridge: window.consensus,
@@ -177,7 +177,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
       if (props.selectedId) void loadDetail(props.selectedId, version);
     }
   });
-  const { run, startRevise, submitRevise, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
+  const { run, startRevise, submitRevise, locking, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
     conversationId: props.conversationId,
     detail,
     viewVersion,
@@ -372,6 +372,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           reviseBase={reviseBase}
           compare={compare}
           showDiff={showDiff}
+          locking={locking}
           onStartRevise={() => void startRevise()}
           onSubmitRevise={(content, note) => void submitRevise(content, note)}
           onCancelForm={() => { setMode("view"); clearTransient(); }}

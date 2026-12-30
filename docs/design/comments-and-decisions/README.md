@@ -50,6 +50,8 @@ Agents have tools for all of it (the User, 2026-12-30: «на все это аг
 | Artifact on a task | `app_tasks_create`, `app_tasks_update` and `app_chat_delegate_task` attach one, `app_tasks_update` takes it off, `app_tasks_read` lists it. Its open cards then block the task by themselves, without `app_tasks_block` |
 | What changed | `app_artifact_diff`, as today |
 
+The app's own instructions, which every user's agents get, say when to use one (the User, 2026-12-30: «если надо что-то согласовать с пользователем, зафиксировать решения, например план реализации задачи, hld, AC, то использовать papers, если пользователь явно не попросил иное, и подвязывать под задачу»): whatever has to be agreed with the User or kept as a decision, such as an implementation plan, an HLD or acceptance criteria, goes into a paper unless the User explicitly asked for something else, and the paper is attached to the task it belongs to. One short question stays an ordinary card in the chat.
+
 ## How they are drawn
 
 `screens.cjs` drives a running isolated copy of the desktop app (see `docs/inspecting-the-desktop-app.md`) and adds only what is new, styled by `mock.css`; `phone.mjs` does the same over the built phone app (`node scripts/build-phone.mjs`). The copy needs a chat «Экспорт чата в файл» whose artifact holds `artifact.md`, and for `13` its task blocked with the two open questions (`HubTasks`, action `block`).

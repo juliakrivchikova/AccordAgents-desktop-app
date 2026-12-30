@@ -23,10 +23,12 @@ export function artifactNoteCardForMessage(message: Pick<ChatMessage, "role" | "
 /** The marks each artifact note shows, by message id, for the chat on screen. */
 export const ArtifactNoteProgressContext = createContext<ReadonlyMap<string, ArtifactNoteProgress> | undefined>(undefined);
 
-/** The version a note announces, shown as a tag: "published v1", "revised v2". */
-function versionTagOf(card: ArtifactNoteCard): string | undefined {
-  return card.action === "published" || card.action === "revised" ? card.details.find((detail) => /^v\d+$/.test(detail)) : undefined;
-}
+/** The version a note is the entry of. */
+const versionOf = ({ action, details }: ArtifactNoteCard): string | undefined =>
+  action === "created" || action === "published" || action === "revised" ? details.find((detail) => /^v\d+$/.test(detail)) : undefined;
+
+/** Shown as a tag: "published v1", "revised v2". */
+const versionTagOf = (card: ArtifactNoteCard): string | undefined => (card.action === "created" ? undefined : versionOf(card));
 
 /** What the card's delayed tooltip says: the artifact as it is now, and who
  *  has given a draft or a signature so far. */
@@ -116,6 +118,7 @@ export function ChatArtifactNoteCard(props: {
               </span>
               {card.note && <span className="chat-artifact-note-body">{card.note}</span>}
             </span>
+            {summary?.restored && versionOf(card) === `v${summary.restored.version}` && <span className="chat-artifact-note-badge is-danger">Locked text restored</span>}
             {progress && <ArtifactNoteMarks progress={progress} />}
           </button>
         </TooltipTrigger>

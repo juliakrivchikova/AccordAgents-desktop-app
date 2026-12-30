@@ -85,7 +85,7 @@ test("the batch waits with the chat; sent, each member gets its comments as one 
   const { prompt } = h.runs.find(({ id }) => id === ann.id)!;
   assert.match(prompt, /<<<QUOTE (\w{8})>>>\nComment c1 is on line 8 of src\/hub\.ts \(\/p\/src\/hub\.ts\)[^]+8 {2}await all\(\);[^]+<<<END QUOTE \1>>>\nIn parts, please\n/);
   assert.match(prompt, /ids c1, c3/);
-  assert.match(h.runs.find(({ id }) => id === bob.id)!.prompt, /version 2 of the artifact "Plan" \(artifactId a1\)[^]+The \[\[whole\]\] chat[^]+\nAll\?\n/);
+  assert.match(h.runs.find(({ id }) => id === bob.id)!.prompt, /version 2 of the paper "Plan" \(artifactId a1\)[^]+The \[\[whole\]\] chat[^]+\nAll\?\n/);
   await assert.rejects(h.change({ action: "save", comment: comment("c1", ann.id, "Late edit") }), /already been sent/);
 });
 

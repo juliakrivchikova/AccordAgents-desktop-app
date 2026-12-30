@@ -5,7 +5,7 @@ import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 /** What a comment is on, as its member can find it. */
 function placeSentence(place: CommentPlace): string {
   if (place.kind === "artifact") {
-    return `text of version ${place.version} of the artifact "${place.name}" (artifactId ${place.artifactId}). ` +
+    return `text of version ${place.version} of the paper "${place.name}" (artifactId ${place.artifactId}). ` +
       "Her words are on what stands between [[ and ]], here as it reads, without its markdown:";
   }
   const file = place.displayPath === place.path ? place.path : `${place.displayPath} (${place.path})`;

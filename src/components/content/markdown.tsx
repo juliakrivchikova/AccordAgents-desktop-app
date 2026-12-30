@@ -28,24 +28,33 @@ export const Markdown = ({ content, parts }: { content: string; parts: MarkdownP
   return <div className="markdown-text">{blocks.map((block, index) => <Block key={index} block={block} parts={parts} />)}</div>;
 };
 
-/** A document's markdown with notes on it: marks on its words, and what stands
- *  under a block or a list item. Every word knows its place in the document's
- *  text (`data-at`), so a selection can be read back (markdown-notes.tsx). */
+/** A document's markdown with notes on it: marks on its words, frames around
+ *  its blocks, and what stands under a block or a list item. Every word knows
+ *  its place in the document's text (`data-at`), so a selection can be read
+ *  back (markdown-notes.tsx). */
 export const NotedMarkdown = ({ content, parts, notes }: { content: string; parts: MarkdownParts; notes: MarkdownNotes }): JSX.Element => {
   const { blocks } = useMemo(() => documentText(content), [content]);
-  return (
-    <div className="markdown-text">
-      {blocks.map((placed, index) => {
-        const here = notesWithin(notes, placed.at, placed.end);
-        return (
-          <Fragment key={index}>
-            <Block block={placed.block} parts={parts} placed={placed} notes={here} />
-            {!isList(placed.block) && here.under.map(({ id }) => <Fragment key={id}>{notes.drawUnder(id)}</Fragment>)}
-          </Fragment>
-        );
-      })}
-    </div>
-  );
+  const drawn: ReactNode[] = [];
+  for (let index = 0; index < blocks.length; index += 1) {
+    const box = notes.boxes.find(({ from, to }) => from <= blocks[index]!.at && to >= blocks[index]!.end);
+    const [first, inBox] = [index, [] as ReactNode[]];
+    let under: ReactNode[];
+    // What stands under a framed block is never inside the frame: it goes on below.
+    for (;; index += 1) {
+      const placed = blocks[index]!;
+      const here = notesWithin(notes, placed.at, placed.end);
+      inBox.push(<Block key={index} block={placed.block} parts={parts} placed={placed} notes={here} />);
+      under = isList(placed.block) ? [] : here.under.map(({ id }) => <Fragment key={id}>{notes.drawUnder(id)}</Fragment>);
+      if (under.length || !box || !blocks[index + 1] || blocks[index + 1]!.end > box.to) break;
+    }
+    drawn.push(
+      <Fragment key={first}>
+        {box ? <div className={box.className} data-mark={box.id}>{inBox}{notes.drawIn(box.id)}</div> : inBox}
+        {under}
+      </Fragment>
+    );
+  }
+  return <div className="markdown-text">{drawn}</div>;
 };
 
 const isList = ({ type }: MarkdownBlock): boolean => type === "ol" || type === "ul";

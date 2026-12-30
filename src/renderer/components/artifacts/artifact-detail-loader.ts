@@ -1,13 +1,30 @@
-import type { AppBridge, ArtifactDraftView, ArtifactError, ArtifactReadResult } from "../../../shared/types";
+import type { AppBridge, ArtifactDraftView, ArtifactError, ArtifactReadResult, ArtifactVersionContent } from "../../../shared/types";
+import { markArtifactSeen, seenArtifactVersion, type OpenedArtifact } from "./artifact-changes";
 
 interface ArtifactDetailLoadCallbacks {
   onReadError: (error: ArtifactError) => void;
-  onDetail: (detail: ArtifactReadResult) => void;
+  onDetail: (detail: OpenedArtifact) => void;
   onDrafts: (drafts: ArtifactDraftView[], error?: ArtifactError) => void;
 }
 
+type ReadBridge = Pick<AppBridge, "readArtifact" | "listArtifactDrafts">;
+
+/** The version the User read last, when the current one is newer: what is new
+ *  in it is marked. The first one she opens is read as it is. */
+async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promise<ArtifactVersionContent | undefined> {
+  const { id, conversationId, headVersion } = detail.summary;
+  if (detail.lifecycle !== "published" || detail.version.version !== headVersion) return undefined;
+  const seen = seenArtifactVersion(id);
+  if (seen === undefined || seen >= headVersion) {
+    markArtifactSeen(id, headVersion);
+    return undefined;
+  }
+  const before = await bridge.readArtifact({ conversationId, artifactId: id, version: seen });
+  return before.ok && before.value.lifecycle === "published" ? before.value.version : undefined;
+}
+
 export async function loadArtifactDetail(options: {
-  bridge: Pick<AppBridge, "readArtifact" | "listArtifactDrafts">;
+  bridge: ReadBridge;
   conversationId: string;
   artifactId: string;
   version?: number;
@@ -25,7 +42,9 @@ export async function loadArtifactDetail(options: {
     options.callbacks.onReadError(result.error);
     return undefined;
   }
-  options.callbacks.onDetail(result.value);
+  const read = await readBefore(options.bridge, result.value);
+  if (!options.isCurrent()) return undefined;
+  options.callbacks.onDetail(read ? { ...result.value, read } : result.value);
   if (result.value.lifecycle === "collecting_drafts") {
     options.callbacks.onDrafts(result.value.drafts);
     return result.value;

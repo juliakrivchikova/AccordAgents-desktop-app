@@ -1,15 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
-import type { PublishedArtifactReadResult } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives/icon-button";
-import { ArtifactText } from "./artifact-text";
 
 export function ArtifactContentSurface(props: {
   content: string;
-  /** The version whose content it is, where the User comments on it. */
-  detail?: PublishedArtifactReadResult;
+  /** The content drawn with what stands on it (ArtifactText); without it, as plain markdown. */
+  children?: ReactNode;
   testId: string;
   note?: string;
   /** The document's unsigned rationale, shown apart from what was signed. */
@@ -72,7 +70,7 @@ export function ArtifactContentSurface(props: {
         />
       </div>
       <div className="artifact-content-markdown">
-        {props.detail ? <ArtifactText detail={props.detail} /> : <MarkdownText content={props.content} />}
+        {props.children ?? <MarkdownText content={props.content} />}
         {props.note ? (
           <div className="artifact-version-note">
             <InfoIcon size={14} aria-hidden />

@@ -1,11 +1,16 @@
-import { useState } from "react";
-import { CheckIcon, EyeIcon, ClockCounterClockwiseIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { useRef, useState } from "react";
+import { ArrowDownIcon, CheckIcon, EyeIcon, ClockCounterClockwiseIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
 import { artifactMemberLabel } from "../../../shared/artifacts";
+import { useArtifactChanges, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
 import { ArtifactContentSurface } from "./artifact-content-surface";
+import type { ArtifactLocking } from "./artifact-locks";
+import { ArtifactText } from "./artifact-text";
+import { TextHint } from "./text-actions";
 import { IconButton } from "../primitives";
 import { MarkdownText } from "../content/markdown-text";
+import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { useTabSlide } from "@/components/ui/use-tab-slide";
 
@@ -14,6 +19,8 @@ export interface ArtifactCompareState {
   toVersion: number;
   diff?: string;
 }
+
+const NO_CHANGES: ArtifactChanges["list"] = [];
 
 export function formatArtifactRelativeTimestamp(value: string): string {
   const time = Date.parse(value);
@@ -36,8 +43,17 @@ export function formatArtifactRelativeTimestamp(value: string): string {
   return "just now";
 }
 
+/** What is new in the text under it, and the way through it. */
+const TextStrip = ({ changes, onNext }: { changes: ArtifactChanges; onNext: () => void }): JSX.Element => (
+  <div className="artifact-text-strip">
+    <span role="status">{changes.label}</span>
+    <Button type="button" variant="ghost" size="xs" onClick={changes.hide}>Hide changes</Button>
+    <Button type="button" variant="ghost" size="xs" onClick={onNext}><ArrowDownIcon size={14} aria-hidden /> Next</Button>
+  </div>
+);
+
 export function ArtifactDetailView(props: {
-  detail: PublishedArtifactReadResult;
+  detail: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">;
   drafts: ArtifactDraftView[];
   selectedDraftId?: string;
   draftError?: ArtifactError;
@@ -49,6 +65,7 @@ export function ArtifactDetailView(props: {
   reviseBase: number;
   compare?: ArtifactCompareState;
   showDiff: boolean;
+  locking?: ArtifactLocking;
   onStartRevise: () => void;
   onSubmitRevise: (content: string, note: string | undefined) => void;
   onCancelForm: () => void;
@@ -70,9 +87,16 @@ export function ArtifactDetailView(props: {
   // until the panel's recompute lands.
   const staleDiff = props.compare !== undefined && props.compare.toVersion !== detail.version.version;
   const diffPair = staleDiff ? undefined : props.compare;
+  // The current version is on screen as it is read.
+  const reading = !selectedDraft && !viewingOlder && props.mode !== "revise" && !props.showDiff;
+  const changes = useArtifactChanges(detail);
+  const body = useRef<HTMLDivElement>(null);
+  const stops = useTextStops(body);
 
   return (
-    <div className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Artifact details">
+    <>
+    {reading && changes && <TextStrip changes={changes} onNext={stops.next} />}
+    <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Artifact details">
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
           <ClockCounterClockwiseIcon size={14} aria-hidden />
@@ -146,7 +170,6 @@ export function ArtifactDetailView(props: {
           ) : (
             <ArtifactContentSurface
               content={detail.version.content}
-              detail={detail}
               testId="artifact-version-content"
               note={detail.version.note}
               rationale={viewingOlder ? undefined : detail.rationale}
@@ -155,11 +178,20 @@ export function ArtifactDetailView(props: {
               reviseDisabled={props.busy}
               signLabel={`Sign v${detail.version.version}`}
               onSign={needsSignature ? props.onSign : undefined}
-            />
+            >
+              <ArtifactText
+                detail={detail}
+                changes={changes?.list ?? NO_CHANGES}
+                currentChange={stops.current}
+                locking={viewingOlder ? undefined : props.locking}
+              />
+            </ArtifactContentSurface>
           )}
         </>
       )}
     </div>
+    {reading && props.locking?.lock && <TextHint />}
+    </>
   );
 }
 

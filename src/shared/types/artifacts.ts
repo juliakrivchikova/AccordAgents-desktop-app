@@ -1,3 +1,5 @@
+import type { Passage } from "./chatComments";
+
 // --- Artifacts -------------------------------------------------------------
 // Named, versioned, signable work products scoped to one chat. Artifacts live
 // in their own SQLite tables (not in conversation payloads) so they survive
@@ -51,6 +53,15 @@ export interface ArtifactVersionSource {
   exclusionRationale?: string;
 }
 
+/** Text of the current version only the User lets change: every new version
+ *  must keep it as it is (lockedText.ts). The User sets and removes it. */
+export interface ArtifactLock {
+  id: string;
+  setAt: string;
+  /** Where it stands in the current version. */
+  passage: Passage;
+}
+
 export type ArtifactApprovalState = "none-required" | "unsigned" | "partially-signed" | "approved";
 
 export interface ArtifactApproval {
@@ -58,6 +69,27 @@ export interface ArtifactApproval {
   requiredSigners: string[];
   // Required signers who have signed the CURRENT (head) version.
   signedCurrent: string[];
+}
+
+/** One piece of a changed text: as it was and stays, taken out, or put in. */
+export interface ChangedPiece {
+  kind?: "removed" | "added";
+  text: string;
+}
+
+/** What was done to one locked text around the app; no pieces when only its lock was taken off. */
+export interface UndoneChange {
+  lockId: string;
+  pieces: ChangedPiece[];
+}
+
+/** Something changed the User's locked text around the app, and the app put
+ *  it back. Shown until she says OK. */
+export interface RestoredLockedText {
+  at: string;
+  /** The version that is the current one again. */
+  version: number;
+  changes: UndoneChange[];
 }
 
 export interface ArtifactSummary {
@@ -79,6 +111,8 @@ export interface ArtifactSummary {
    *  one: that message's card in the chat shows the document's progress. */
   originMessageId?: string;
   approval: ArtifactApproval;
+  /** On the User's computer only. */
+  restored?: RestoredLockedText;
 }
 
 export interface PublishedArtifactReadResult {
@@ -93,6 +127,8 @@ export interface PublishedArtifactReadResult {
   rationale?: string;
   history?: ArtifactVersionMeta[];
   sources?: ArtifactVersionSource[];
+  /** The locked text; only with the current version. */
+  locks?: ArtifactLock[];
 }
 
 export interface ArtifactDraftSummary {
@@ -145,6 +181,11 @@ export type ArtifactErrorCode =
   | "stale_version"
   | "name_taken"
   | "invalid_request"
+  // The version changes text the User locked.
+  | "text_locked"
+  // The system asked for the User's finger or password and did not get it. An
+  // empty message: she said no herself.
+  | "not_confirmed"
   // The User's server, which owns documents, did not confirm the change
   // (unreachable, or no answer in time): nothing is shown as done.
   | "server_unavailable";
@@ -228,6 +269,17 @@ export interface ReviseArtifactRequest {
   baseContentHash?: string;
   content: string;
   note?: string;
+}
+
+/** Locks `from`..`to` of a version's text as it reads. */
+export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
+  versionEventId: string;
+  from: number;
+  to: number;
+}
+
+export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
+  lockId: string;
 }
 
 export interface RenameArtifactRequest {

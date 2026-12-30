@@ -1,5 +1,6 @@
+import type { ArtifactLock } from "../../shared/types";
 import type { ArtifactRevision } from "./artifactRevisions";
-import type { HubArtifactImportRows, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
+import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
 import { deleteByConversationSql, operationCommittedSql } from "./artifactStore/artifactSql";
 import type {
   ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactSignatureRecord, ArtifactSqlExecutor,
@@ -111,9 +112,18 @@ export class ArtifactStore {
     /** Statements committed with this change, so the two are one transaction.
      *  A caller uses it for the chat event that makes the change visible to
      *  other peers: a failure here loses both, never one. */
-    alsoCommitSql?: string
+    alsoCommitSql?: string,
+    locks?: readonly ArtifactLock[]
   ): Promise<boolean> {
-    return this.modules.artifactVersions.appendVersion(record, expectedHeadVersion, event, alsoCommitSql);
+    return this.modules.artifactVersions.appendVersion(record, expectedHeadVersion, event, alsoCommitSql, locks);
+  }
+
+  restoreVersion(restore: HubArtifactRestore, updatedAt: string, alsoCommitSql?: string): Promise<void> {
+    return this.modules.artifactVersions.restoreVersion(restore, updatedAt, alsoCommitSql);
+  }
+
+  updateLocks(id: string, locks: readonly ArtifactLock[], alsoCommitSql?: string): Promise<void> {
+    return this.modules.artifactRecords.updateLocks(id, locks, alsoCommitSql);
   }
 
   updateName(
@@ -276,6 +286,11 @@ export class ArtifactStore {
   /** Every document of a chat, without revision bodies. */
   serverStates(conversationId: string): Promise<HubArtifactState[]> {
     return this.modules.artifactServerCopies.serverStates(conversationId);
+  }
+
+  /** The current versions of the documents with locked text and of `ids`, as the tables hold them. */
+  heldHeads(ids: readonly string[], conversationId?: string): Promise<HubArtifactHead[]> {
+    return this.modules.artifactServerCopies.heldHeads(ids, conversationId);
   }
 
   /** One revision with its body, whether or not it shows a number now. */

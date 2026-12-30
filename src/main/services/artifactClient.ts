@@ -7,6 +7,7 @@ import {
   type HubArtifactImportRows,
   type HubArtifactNote,
   type HubArtifactOpKind,
+  type HubArtifactRestore,
   type HubArtifactRevision,
   type HubArtifactState,
   type HubFeedEntry,
@@ -26,6 +27,7 @@ import type {
   CreateArtifactRequest,
   DiffArtifactRequest,
   ListArtifactDraftsRequest,
+  LockArtifactTextRequest,
   PublishArtifactRequest,
   PublishedArtifactReadResult,
   ReadArtifactDraftRequest,
@@ -38,13 +40,16 @@ import type {
   SetArtifactRationaleRequest,
   SignArtifactRequest,
   SubmitArtifactDraftRequest,
+  UnlockArtifactTextRequest,
   UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest,
   WithdrawArtifactDraftRequest
 } from "../../shared/types";
+import { ARTIFACT_USER_MEMBER } from "../../shared/types";
 import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
 import { newOpId } from "./chatServerOps";
+import { type AgreedTextFile, LockedTextGuard } from "./lockedTextGuard";
 import type { HubOpOutcome } from "./hubOpsClient";
 
 /** How long a document action waits for the server's answer before it is
@@ -80,7 +85,7 @@ export interface ArtifactServerLink {
 /** The document actions the tools and the window call. The same on the
  *  computer and on every machine (parity requirement 1). */
 export type ArtifactOperations = Pick<ArtifactService,
-  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" |
+  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" | "lock" | "unlock" |
   "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish">;
 
 /** What a document's chat note is filed under besides its own text. */
@@ -101,6 +106,9 @@ export interface ArtifactClientDeps {
   /** This chat's documents changed here. */
   onChanged?(conversationId: string): void;
   logger?(event: string, payload: Record<string, unknown>): void;
+  /** The User's computer: where the text she locked is kept, to be put back
+   *  when something changes it around the app (LockedTextGuard). */
+  agreedText?: AgreedTextFile;
   /** Tests: how long an action waits for the server (ARTIFACT_SERVER_WAIT_MS). */
   serverWaitMs?: number;
 }
@@ -124,6 +132,7 @@ export class ArtifactClient implements ArtifactOperations {
    *  database refused it): read again with the next feed entries, so one
    *  document never holds back the chats' feed. */
   private readonly uncopied = new Map<string, string>();
+  private readonly guard?: LockedTextGuard;
 
   constructor(private readonly deps: ArtifactClientDeps) {
     this.reader = new ArtifactService({
@@ -132,21 +141,62 @@ export class ArtifactClient implements ArtifactOperations {
       postNote: (conversationId, eventId, content) => deps.postNote(conversationId, eventId, content),
       ...(deps.logger ? { logger: deps.logger } : {})
     });
+    if (deps.agreedText) {
+      this.guard = new LockedTextGuard({
+        file: deps.agreedText,
+        store: deps.store,
+        link: () => this.link,
+        hasChat: (conversationId) => deps.hasChat(conversationId),
+        refresh: (conversationId, artifactId) => this.refresh(conversationId, artifactId),
+        restore: (request) => this.restore(ARTIFACT_USER_MEMBER, request),
+        changed: (conversationId) => this.notify(conversationId),
+        log: (event, payload) => this.log(event, payload)
+      });
+    }
   }
 
   /** The link to the server (undefined while there is none). */
   setServerLink(link: ArtifactServerLink | undefined): void {
     this.link = link;
+    if (link) void this.checkLockedText();
+  }
+
+  /** Whether the text the User locked is still as she agreed, here and on the
+   *  server: at start, and after a turn (its member had a terminal). */
+  async checkLockedText(): Promise<void> {
+    await this.settleLocks();
+    await this.guard?.checkServer();
+  }
+
+  /** The User read what was undone. */
+  seenRestored(request: { conversationId: string; artifactId: string }): Promise<void> {
+    return this.guard?.seen(request.conversationId, request.artifactId) ?? Promise.resolve();
+  }
+
+  private async settleLocks(conversationId?: string): Promise<void> {
+    await this.guard?.settle(conversationId).catch((error: unknown) => {
+      this.log("artifact.locks.unchecked", { message: error instanceof Error ? error.message : String(error) });
+    });
+  }
+
+  /** What was undone in a document, for the User alone. */
+  private withRestored(actor: string, summary: ArtifactSummary): ArtifactSummary {
+    const restored = normalizeArtifactMember(actor) === ARTIFACT_USER_MEMBER ? this.guard?.undone(summary.id) : undefined;
+    return restored ? { ...summary, restored } : summary;
   }
 
   // --- reading (this device's copy) ----------------------------------------
 
-  list(actor: string, conversationId: string): Promise<ArtifactResult<ArtifactSummary[]>> {
-    return this.reader.list(actor, conversationId);
+  async list(actor: string, conversationId: string): Promise<ArtifactResult<ArtifactSummary[]>> {
+    await this.settleLocks(conversationId);
+    const listed = await this.reader.list(actor, conversationId);
+    return listed.ok ? { ok: true, value: listed.value.map((summary) => this.withRestored(actor, summary)) } : listed;
   }
 
-  read(actor: string, request: ReadArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.reader.read(actor, request);
+  async read(actor: string, request: ReadArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    await this.settleLocks(request.conversationId);
+    const read = await this.reader.read(actor, request);
+    return read.ok ? { ok: true, value: { ...read.value, summary: this.withRestored(actor, read.value.summary) } } : read;
   }
 
   diff(actor: string, request: DiffArtifactRequest): Promise<ArtifactResult<ArtifactDiffResult>> {
@@ -193,6 +243,22 @@ export class ArtifactClient implements ArtifactOperations {
 
   setRationale(actor: string, request: SetArtifactRationaleRequest): Promise<ArtifactResult<ArtifactReadResult>> {
     return this.write("artifact.rationale", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  lock(actor: string, request: LockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.lock", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  async unlock(actor: string, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    if (request.artifactId) await this.guard?.release(request.lockId, request.artifactId);
+    const answer = await this.write("artifact.unlock", actor, request, (kept, member) => this.readBack(member, request, kept));
+    // Not confirmed is not refused: the server may still take the lock off.
+    if (!answer.ok && answer.error.code !== "server_unavailable") await this.guard?.hold(request.lockId, request.conversationId);
+    return answer;
+  }
+
+  private restore(actor: string, request: HubArtifactRestore): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.restore", actor, request, (answer, member) => this.readBack(member, request, answer));
   }
 
   saveDraft(actor: string, request: SaveArtifactDraftRequest): Promise<ArtifactResult<ArtifactDraftContent>> {
@@ -307,7 +373,8 @@ export class ArtifactClient implements ArtifactOperations {
   // --- the copy ------------------------------------------------------------
 
   /** A chat deleted here: its documents go, and stay gone. */
-  deleteConversationArtifacts(conversationId: string): Promise<void> {
+  async deleteConversationArtifacts(conversationId: string): Promise<void> {
+    await this.guard?.forget(conversationId);
     return this.deps.store.deleteByConversation(conversationId);
   }
 
@@ -371,6 +438,7 @@ export class ArtifactClient implements ArtifactOperations {
         this.log("artifact.server.copy-failed", { conversationId, artifactId, message: error instanceof Error ? error.message : String(error) });
         return;
       }
+      void this.settleLocks(conversationId);
       this.notify(state?.record.conversationId ?? conversationId);
     });
   }
@@ -390,6 +458,7 @@ export class ArtifactClient implements ArtifactOperations {
       }
       const bodies = await this.bodiesFor(link, held);
       await this.deps.store.applyServerStates(conversationId, held, bodies, { replaceConversation: true, keep: kept });
+      void this.settleLocks(conversationId);
       this.notify(conversationId);
     });
   }

@@ -1,3 +1,5 @@
+import { isArtifactLock } from "../../../shared/hubOps";
+import type { ArtifactLock } from "../../../shared/types";
 import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactRecord, ArtifactVersionSourceRecord } from "./types";
 
 export interface ArtifactRow {
@@ -20,6 +22,7 @@ export interface ArtifactRow {
   originMessageId: string | null;
   rationale: string | null;
   subject: string | null;
+  locksJson: string | null;
 }
 
 export interface ArtifactDraftRow {
@@ -52,6 +55,18 @@ export function parseStringArray(json: string): string[] {
     return [];
   }
 }
+
+export function parseLocks(json: string | null): ArtifactLock[] {
+  try {
+    const parsed: unknown = JSON.parse(json ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter(isArtifactLock) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The column's value: nothing where nothing is locked. */
+export const locksText = (locks: readonly ArtifactLock[] | undefined): string | undefined => (locks?.length ? JSON.stringify(locks) : undefined);
 
 export function parseAudiencePolicy(json: string): ArtifactRecord["audiencePolicyByAuthor"] {
   try {
@@ -100,7 +115,8 @@ export const ARTIFACT_SELECT = `
     archived_at as archivedAt,
     origin_message_id as originMessageId,
     rationale,
-    subject
+    subject,
+    locks_json as locksJson
   from artifacts
 `;
 

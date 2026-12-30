@@ -9,7 +9,7 @@ export function ArtifactErrorBanner(props: {
   const { error, staleCurrent } = props;
   return (
     <div className="artifact-error" role="alert">
-      <strong>{errorTitle(error)}:</strong> {error.message}
+      <strong>{errorTitle(error)}:</strong> <span className="whitespace-pre-line">{error.message}</span>
       {error.code === "stale_version" && staleCurrent && (
         <div className="artifact-stale-actions">
           <button
@@ -38,6 +38,8 @@ function errorTitle(error: ArtifactError): string {
     case "name_taken": return "Name taken";
     case "not_found": return "Not found";
     case "server_unavailable": return "Server not reachable";
+    case "text_locked": return "Locked text";
+    case "not_confirmed": return "Not unlocked";
     default: return "Invalid request";
   }
 }

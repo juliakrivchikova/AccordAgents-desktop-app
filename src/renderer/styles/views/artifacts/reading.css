@@ -141,7 +141,7 @@
   line-height: 1.6;
 }
 
-.artifact-content-markdown .markdown-text > * + * {
+.artifact-content-markdown :is(.markdown-text, .locked-box) > * + * {
   margin-top: 12px;
 }
 
@@ -183,30 +183,42 @@
   line-height: 1.35;
 }
 
-.artifact-content-markdown .markdown-text > .markdown-heading-1 + *,
-.artifact-content-markdown .markdown-text > .markdown-heading-2 + * {
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-1 + *,
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-2 + * {
   margin-top: 8px;
 }
 
-.artifact-content-markdown .markdown-text > .markdown-heading-3 + * {
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-3 + * {
   margin-top: 6px;
 }
 
-.artifact-content-markdown .markdown-text > .markdown-heading-1:not(:first-child) {
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-1:not(:first-child) {
   margin-top: 32px;
 }
 
-.artifact-content-markdown .markdown-text > .markdown-heading-2:not(:first-child) {
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-2:not(:first-child) {
   margin-top: 28px;
 }
 
-.artifact-content-markdown .markdown-text > .markdown-heading-3:not(:first-child) {
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-3:not(:first-child) {
   margin-top: 20px;
 }
 
-.artifact-content-markdown .markdown-text > .markdown-heading-1 + .markdown-heading-2,
-.artifact-content-markdown .markdown-text > .markdown-heading-1 + .markdown-heading-3,
-.artifact-content-markdown .markdown-text > .markdown-heading-2 + .markdown-heading-3 {
+.artifact-content-markdown .markdown-text > .locked-box:not(:first-child):has(> .markdown-heading-1:first-child) {
+  margin-top: 32px;
+}
+
+.artifact-content-markdown .markdown-text > .locked-box:not(:first-child):has(> .markdown-heading-2:first-child) {
+  margin-top: 28px;
+}
+
+.artifact-content-markdown .markdown-text > .locked-box:not(:first-child):has(> .markdown-heading-3:first-child) {
+  margin-top: 20px;
+}
+
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-1 + .markdown-heading-2,
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-1 + .markdown-heading-3,
+.artifact-content-markdown :is(.markdown-text, .locked-box) > .markdown-heading-2 + .markdown-heading-3 {
   margin-top: 12px;
 }
 

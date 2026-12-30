@@ -1,0 +1,69 @@
+import { useState } from "react";
+import { LockIcon, ShieldWarningIcon } from "@phosphor-icons/react";
+
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { ChangedPiece, RestoredLockedText } from "../../../shared/types";
+import { ChatTime } from "../chat/chat-time";
+
+/** What the User does with the locks of an artifact; an archived one only shows them. */
+export interface ArtifactLocking {
+  /** False when it was not locked. */
+  lock?: (piece: { from: number; to: number }) => Promise<boolean>;
+  /** After her finger or password. */
+  unlock?: (lockId: string) => Promise<void>;
+  /** She read what was undone in her locked text. */
+  seen: () => void;
+}
+
+/** The lock on a locked text: a press takes it off. */
+export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<void> }): JSX.Element => {
+  const [asking, setAsking] = useState(false);
+  const lock = <LockIcon size={12} weight="fill" aria-hidden />;
+  if (!onUnlock) return <span className="text-lock"><span role="img" aria-label="Locked">{lock}</span></span>;
+  const unlock = (): void => {
+    setAsking(true);
+    void onUnlock().finally(() => setAsking(false));
+  };
+  return (
+    <span className="text-lock">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" aria-label="Unlock" aria-busy={asking || undefined} disabled={asking} onClick={unlock}>{lock}</button>
+        </TooltipTrigger>
+        <TooltipContent>Unlock</TooltipContent>
+      </Tooltip>
+    </span>
+  );
+};
+
+const Piece = ({ kind, text, next }: ChangedPiece & { next?: ChangedPiece }): JSX.Element => {
+  if (kind === "added") return <ins>{text}</ins>;
+  if (kind === "removed") return <><del>{text}</del>{next?.kind === "added" ? " " : null}</>;
+  return <>{text}</>;
+};
+
+/** Locked text, or its lock, was changed around the app: it is back, and this is what stood there. */
+export const RestoredText = ({ restored: { at, changes }, onSeen }: { restored: RestoredLockedText; onSeen: () => void }): JSX.Element => {
+  const reworded = changes.filter(({ pieces }) => pieces.length > 0);
+  const [title, back] = reworded.length ? ["Locked text was changed outside the app", "The text you locked is back. AccordAgents can't tell which program changed it."]
+    : changes.length === 1 ? ["A lock was removed outside the app", "The lock is back. AccordAgents can't tell which program removed it."]
+      : ["Locks were removed outside the app", "The locks are back. AccordAgents can't tell which program removed them."];
+  return (
+    <div className="restored-text" role="status">
+      <ShieldWarningIcon size={18} aria-hidden />
+      <div>
+        <div className="restored-text-head">
+          <strong>{title}</strong>
+          <ChatTime at={at} />
+        </div>
+        <p>{back}</p>
+        {reworded.length > 0 && <small>{reworded.length === 1 ? "Undone change" : "Undone changes"}</small>}
+        {reworded.map(({ lockId, pieces }, index) => (
+          <p key={`${lockId}-${index}`} className="restored-text-change">{pieces.map((piece, place) => <Piece key={place} {...piece} next={pieces[place + 1]} />)}</p>
+        ))}
+      </div>
+      <Button type="button" variant="outline" size="xs" onClick={onSeen}>OK</Button>
+    </div>
+  );
+};

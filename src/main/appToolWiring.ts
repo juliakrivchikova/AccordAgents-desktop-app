@@ -8,9 +8,13 @@
 
 import { UrgentAlertOutbox, type UrgentAlertCardHost, type UrgentAlertOutboxStore, type UrgentAlertServerAccess } from "./services/urgentAlertTools";
 import type { UrgentAlertView } from "../shared/urgentAlerts";
+import { documentWords } from "../shared/documentWords";
+import { lockedTextOf } from "../shared/lockedText";
 import type {
   ArtifactDraftAudiencePolicyByAuthor,
-  PublishArtifactSourceRequest
+  ArtifactResult,
+  PublishArtifactSourceRequest,
+  PublishedArtifactReadResult
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
@@ -206,7 +210,7 @@ export function wireArtifactToolHandler(
     const other = otherChatArtifactRead(toolName, request, actor.conversationId);
     if (other) {
       try {
-        return { ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) };
+        return withLockedText({ ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) });
       } catch (error) {
         const code = error instanceof OtherChatReadError ? error.code : "server_unavailable";
         return { ok: false, error: { code: code === "not_found" || code === "access_denied" || code === "invalid_request" ? code : "server_unavailable", message: error instanceof Error ? error.message : String(error) } };
@@ -254,7 +258,21 @@ function isCollectingCreate(request: unknown): boolean {
   return Boolean(request) && typeof request === "object" && (request as Record<string, unknown>).initialState === "collecting_drafts";
 }
 
+/** What a member gets of a document's locks: the locked text itself. */
+function withLockedText(answer: unknown): unknown {
+  const read = answer as ArtifactResult<Partial<PublishedArtifactReadResult> | undefined>;
+  if (!read.ok || !read.value?.locks || !read.value.version) return answer;
+  const { locks, ...value } = read.value;
+  const document = documentWords(read.value.version.content);
+  return { ok: true, value: { ...value, lockedText: locks.map(({ passage }) => lockedTextOf(document, passage)) } };
+}
+
 export function createArtifactToolDispatcher(artifactService: ArtifactOperations): ArtifactToolDispatcher {
+  const dispatch = artifactToolCalls(artifactService);
+  return async (...call) => withLockedText(await dispatch(...call));
+}
+
+function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDispatcher {
   return async (member, conversationId, toolName, rawRequest, context) => {
     const args = rawRequest && typeof rawRequest === "object" && !Array.isArray(rawRequest)
       ? rawRequest as Record<string, unknown>

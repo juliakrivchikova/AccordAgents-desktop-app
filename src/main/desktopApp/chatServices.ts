@@ -1,3 +1,5 @@
+import { agreedTextFile } from "./agreedTextFile";
+import { systemSealer } from "./serverChat";
 import { diskSpace } from "../services/diskFree";
 import { machineFirstChoiceSteps } from "./machineFirstChoice";
 import { machineToolsScope } from "./machineToolsScope";
@@ -33,6 +35,7 @@ export function publishDesktopProgress(desktopApp: DesktopApp, progress: ReviewP
   if (progress.agentProgress?.state === "finished") {
     const chatId = desktopApp.chatService.conversationIdForRun(progress.runId);
     if (chatId) desktopApp.chatWindowUpdates.flush(chatId);
+    void desktopApp.artifactService?.checkLockedText();
   }
   progressPublishers.get(desktopApp)?.publish(progress);
 }
@@ -125,6 +128,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
 
   desktopApp.artifactService = new ArtifactClient({
     store: desktopApp.artifactStore,
+    agreedText: agreedTextFile(systemSealer()),
     getMembers: async (conversationId) => {
       const opened = await desktopApp.storageService.openConversation(conversationId, 1);
       return opened?.conversation.kind === "chat" ? artifactMembersForConversation(opened.conversation) : undefined;

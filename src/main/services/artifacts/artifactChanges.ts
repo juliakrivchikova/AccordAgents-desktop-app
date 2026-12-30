@@ -19,7 +19,7 @@ import type { ArtifactServiceDeps } from "./dependencies";
 /** Changes a published document. */
 export class ArtifactChanges {
   constructor(
-    private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads">,
+    private readonly artifacts: Pick<ArtifactModules, "artifactLocks" | "artifactLookups" | "artifactMutations" | "artifactReads">,
     private readonly deps: Pick<ArtifactServiceDeps, "store">
   ) {}
 
@@ -66,6 +66,10 @@ export class ArtifactChanges {
           (request.baseContentHash !== undefined && request.baseContentHash !== baseRevision.contentHash)) {
         return this.artifacts.artifactLookups.staleVersionError(record, baseVersion);
       }
+      const locks = this.artifacts.artifactLocks.carried(record, actor, baseRevision.content, request.content);
+      if (!locks.ok) {
+        return locks;
+      }
       const now = this.artifacts.artifactMutations.now();
       const note = normalizeNote(request.note);
       const nextVersion = record.headVersion + 1;
@@ -92,7 +96,7 @@ export class ArtifactChanges {
       const accepted = await this.artifacts.artifactMutations.commit(
         { conversationId: request.conversationId, artifactId: record.id, event },
         artifactRevisionExistsSql(record.id, versionEventId),
-        (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql)
+        (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql, locks.value)
       );
       if (!accepted) {
         // Another writer advanced the head between our read and the guarded

@@ -165,8 +165,8 @@ export async function startServerChatLinkOnce(desktopApp: DesktopApp): Promise<v
   });
 }
 
-/** The system's secret store, for the copy of the server's keys. */
-function systemSealer(): Sealer {
+/** The system's secret store. */
+export function systemSealer(): Sealer {
   const secrets = () => hostPlatform().secrets;
   return {
     available: () => secrets().isEncryptionAvailable(),

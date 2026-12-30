@@ -17,9 +17,9 @@ import type { AgentDetectionRequest, AgentHealth, CliSignInKind, CliSignInState 
 import type {
   ArtifactDiffResult, ArtifactDraftContent, ArtifactDraftSummary, ArtifactDraftView, ArtifactReadResult, ArtifactResult,
   ArtifactSummary, ArtifactsUpdatedEvent, CollectingArtifactReadResult, CreateArtifactRequest, DiffArtifactRequest,
-  ListArtifactDraftsRequest, ListArtifactsRequest, PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest,
+  ListArtifactDraftsRequest, ListArtifactsRequest, LockArtifactTextRequest, PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest,
   ReadArtifactRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest,
-  SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest, UpdateArtifactAccessRequest,
+  SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest
 } from "./artifacts";
 import type {
@@ -405,6 +405,11 @@ export interface AppBridge {
   signArtifact(request: SignArtifactRequest): Promise<ArtifactResult<ArtifactSummary>>;
   updateArtifactAccess(request: UpdateArtifactAccessRequest): Promise<ArtifactResult<ArtifactSummary>>;
   setArtifactArchived(request: SetArtifactArchivedRequest): Promise<ArtifactResult<ArtifactSummary>>;
+  lockArtifactText(request: LockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** After the User's finger or password; error "not_confirmed" without it. */
+  unlockArtifactText(request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** The User read what was undone in her locked text (ArtifactSummary.restored). */
+  artifactRestoredSeen(request: { conversationId: string; artifactId: string }): Promise<void>;
   listArtifactDrafts(request: ListArtifactDraftsRequest): Promise<ArtifactResult<ArtifactDraftView[]>>;
   readArtifactDraft(request: ReadArtifactDraftRequest): Promise<ArtifactResult<ArtifactDraftContent>>;
   saveArtifactDraft(request: SaveArtifactDraftRequest): Promise<ArtifactResult<ArtifactDraftContent>>;
