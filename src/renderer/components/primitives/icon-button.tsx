@@ -4,7 +4,7 @@ import type { IconWeight } from "@phosphor-icons/react";
 import { usePopupsDeferred } from "@/components/ui/deferred-popups";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { t, useLocale } from "../../lib/i18n";
+import { useLocale } from "../../lib/i18n";
 
 // "xs" is the compact size for rows and toolbars (24px); "sm" and "md" are the
 // header and panel size (28px). Both names stay so existing call sites keep
@@ -60,8 +60,8 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
 ) {
   useLocale();
   const tooltipDeferred = usePopupsDeferred();
-  const localizedLabel = t(label);
-  const localizedTooltip = typeof tooltip === "string" ? t(tooltip) : tooltip;
+  const localizedLabel = label;
+  const localizedTooltip = typeof tooltip === "string" ? tooltip : tooltip;
   const button = (
     <button
       ref={ref}

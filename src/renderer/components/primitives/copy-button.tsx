@@ -49,12 +49,12 @@ export function CopyButton(props: {
     props.onCopied?.(next);
   };
   const tooltip = t(result === "copied" ? "Copied" : result === "failed" ? "Copy failed" : "Copy");
-  const baseLabel = t(props.label);
+
   return (
     <>
       <IconButton
         icon={result === "copied" ? CheckIcon : CopyIcon}
-        label={result === "failed" ? `${baseLabel}: ${t("Copy failed")}` : baseLabel}
+        label={result === "failed" ? t("{label}: copy failed", { label: props.label }) : props.label}
         tooltip={tooltip}
         size={props.size}
         className={props.className}

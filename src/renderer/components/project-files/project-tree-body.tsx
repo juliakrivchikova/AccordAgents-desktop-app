@@ -4,7 +4,7 @@ import { FolderSimpleDashedIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import type { ProjectTreeGitStatus } from "../../../shared/types";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { EmptyState } from "../primitives";
 import type { ProjectFilter } from "./project-filter";
 import { flattenFilterMatches, type TreeEntryRow } from "./project-tree-rows";
@@ -43,7 +43,7 @@ const RootProblem = (props: { code: string; message: string; path: string; onRet
       <EmptyState.Title>{missing ? t("Folder not found") : t("Cannot open this folder")}</EmptyState.Title>
       <EmptyState.Body className="pt-root-path">{props.path}</EmptyState.Body>
       <EmptyState.Body>
-        {missing ? t("It may have been moved, renamed or deleted, or it is on a drive that is not connected now.") : t(props.message)}
+        {missing ? t("It may have been moved, renamed or deleted, or it is on a drive that is not connected now.") : tMessage(props.message)}
       </EmptyState.Body>
       <EmptyState.Actions>
         <Button variant="outline" size="sm" onClick={props.onRetry}>{t("Try again")}</Button>
@@ -77,7 +77,7 @@ export const ProjectTreeBody = (props: ProjectTreeBodyProps): JSX.Element => {
   };
 
   if (filter && filter.query.trim()) {
-    if (filter.error) return <div className="pt-body"><p className="pt-message is-error">{t(filter.error)}</p></div>;
+    if (filter.error) return <div className="pt-body"><p className="pt-message is-error">{tMessage(filter.error)}</p></div>;
     if (!result || !filterRows) {
       return <div className="pt-body">{filter.searching && <LoadingBar label={t("Searching the project")} />}</div>;
     }

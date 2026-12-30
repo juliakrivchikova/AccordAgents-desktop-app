@@ -63,7 +63,7 @@ export const ProjectMenuItems = (props: ProjectMenuItemsProps): JSX.Element => {
       </Item>
       <Item disabled={props.missing} onSelect={() => props.onOpen("open")}>
         <FolderOpenIcon size={14} aria-hidden />
-        <span>{t(folderOpenLabel(targets.revealLabel))}</span>
+        <span>{folderOpenLabel(targets.revealLabel)}</span>
       </Item>
       <Separator />
       <Item onSelect={props.onCopyPath}>

@@ -3,7 +3,7 @@ import { PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskRecord } from "../../../../shared/tasks";
 import { MarkdownText } from "../../content/markdown-text";
 import { CopyButton, IconButton } from "../../primitives";
@@ -17,7 +17,7 @@ export interface BoardTaskTextProps {
 
 interface TextFormProps extends BoardTaskTextProps {
   field: "title" | "notes";
-  label: string;
+  label: "Title" | "Description";
   /** Closed, and whether with the keyboard. */
   onDone: (keyed: boolean) => void;
 }
@@ -76,7 +76,7 @@ const TextForm = ({ task, rewrite, field, label, onDone }: TextFormProps): JSX.E
           if (title || text === seen) done();
           else setError(t("Not saved yet. Save it, or press Cancel to leave the description as it was."));
         }} />
-      {error && <p className="task-error" role="alert">{t(error)}</p>}
+      {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
       <div className="task-form-actions">
         <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={done}>{t("Cancel")}</Button>
         <Button type="submit" size="sm" disabled={empty || saving}>{t("Save")}</Button>

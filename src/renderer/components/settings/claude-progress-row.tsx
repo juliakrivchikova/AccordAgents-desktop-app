@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 
 import { cleanIpcError } from "../../lib/ipc-error";
 
-export const CLAUDE_PROGRESS_DESCRIPTION =
-  "Members on Claude say in a few words what they are doing after a minute without a word from them, on this computer and on your machines (Claude Code’s own reminder). Off: as Claude Code does in the terminal. " +
-  "Members get it with their next message; a member still answering or running background tasks gets it once those finish. " +
-  "CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS in Settings → Environment or on this computer decides instead.";
+export const CLAUDE_PROGRESS_DESCRIPTION: AppText =
+  "Members on Claude say in a few words what they are doing after a minute without a word from them, on this computer and on your machines (Claude Code’s own reminder). Off: as Claude Code does in the terminal. Members get it with their next message; a member still answering or running background tasks gets it once those finish. CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS in Settings → Environment or on this computer decides instead.";
 
 /**
  * Claude Code's silent-turn reminder every minute for members on Claude

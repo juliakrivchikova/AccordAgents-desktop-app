@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 import type { MemoryNoteSummary, MemoryScope, MemorySettingsListRequest, MemorySettingsListResult, MemoryWrittenKind } from "../../../shared/memory";
 import { errorText } from "../../app/conversation-helpers";
@@ -93,14 +93,14 @@ export function MemorySettingsSection(): JSX.Element {
         </label>
         <span className="roles-count" data-testid="memory-settings-count">{count}</span>
         <div className="roles-toolbar-spacer" />
-        <SettingsFilterTabs label="Note kinds" tabs={KIND_TABS} selected={kind} onSelect={setKind} testId="memory-settings-kind" />
+        <SettingsFilterTabs label={t("Note kinds")} tabs={KIND_TABS} selected={kind} onSelect={setKind} testId="memory-settings-kind" />
       </div>
       <div className="roles-toolbar memory-settings-filters">
-        <SettingsFilterTabs label="Where notes are kept" tabs={SCOPE_TABS} selected={scope} onSelect={setScope} testId="memory-settings-scope" />
+        <SettingsFilterTabs label={t("Where notes are kept")} tabs={SCOPE_TABS} selected={scope} onSelect={setScope} testId="memory-settings-scope" />
         <div className="roles-toolbar-spacer" />
         <SettingsFilterTabs
-          label="Archived notes"
-          tabs={[{ key: "active", label: "Active" }, { key: "archived", label: "Archived" }]}
+          label={t("Archived notes")}
+          tabs={[{ key: "active", label: t("Active") }, { key: t("archived"), label: t("Archived") }]}
           selected={archived ? "archived" : "active"}
           onSelect={(key) => setArchived(key === "archived")}
           testId="memory-settings-state"
@@ -109,7 +109,7 @@ export function MemorySettingsSection(): JSX.Element {
       {error && <div className="inline-error memory-settings-error">{error}</div>}
       {result?.status === "unavailable" ? (
         <div className="roles-empty-state" data-testid="memory-settings-unavailable">
-          {result.message ? t(result.message) : t("Your server cannot be reached right now.")}
+          {result.message ? tMessage(result.message) : t("Your server cannot be reached right now.")}
         </div>
       ) : result && notes.length === 0 ? (
         <div className="roles-empty-state" data-testid="memory-settings-empty">

@@ -79,8 +79,8 @@ export function PluginsSettingsSection(props: {
       <IconButton
         size="sm"
         icon={ArrowsClockwiseIcon}
-        label="Refresh plugins and skills"
-        tooltip="Refresh"
+        label={t("Refresh plugins and skills")}
+        tooltip={t("Refresh")}
         disabled={state.loading}
         data-testid="plugins-refresh"
         onClick={() => void load(true)}

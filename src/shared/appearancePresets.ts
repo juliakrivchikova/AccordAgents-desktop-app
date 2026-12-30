@@ -1,6 +1,7 @@
 import type { ResolvedThemeMode } from "./appearance";
 import { DARK_THEME_PRESETS } from "./appearanceDarkPresets";
 import { LIGHT_THEME_PRESETS } from "./appearanceLightPresets";
+import type { AppText } from "./i18n/appText";
 
 export { DARK_THEME_PRESETS, LIGHT_THEME_PRESETS };
 
@@ -69,7 +70,7 @@ export interface AppearanceThemePreset {
 
 export interface AccentSwatch {
   id: string;
-  label: string;
+  label: AppText;
   light: string;
   dark: string;
 }

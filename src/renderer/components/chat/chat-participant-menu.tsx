@@ -1,5 +1,5 @@
 import type React from "react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, appSentence } from "@/renderer/lib/i18n";
 import type { MemberRestartInProgress } from "../../../shared/memberRestart";
 import { chatReasoningEffortLabel } from "../../../shared/reasoningEffort";
 import type {
@@ -63,7 +63,7 @@ export function ChatParticipantMenu(props: {
   /** Fork to new chat: a new chat whose main session is a copy of the member. */
   onForkToNewChat?: (participantId: string) => void;
   /** Why a member cannot be forked to a new chat now. */
-  forkToNewChatReason?: (participant: ChatParticipant) => string | undefined;
+  forkToNewChatReason?: (participant: ChatParticipant) => AppText | undefined;
   onJumpToParticipantLastMessage: (participantId: string) => void;
   /** One member's settings only, opened by this trigger (a gear by default). */
   memberId?: string;
@@ -81,7 +81,7 @@ export function ChatParticipantMenu(props: {
   const savedParticipants = addableSavedParticipantConfigs(props.settings, props.agents, existingHandles);
   const activeWatcher = props.participants.find((participant) => participant.autoWatch === true);
   const autoWatchConflictReason = activeWatcher
-    ? t("Only one member can watch a chat. Turn off @{handle} first.", { handle: activeWatcher.handle })
+    ? appSentence(`Only one member can watch a chat. Turn off @${activeWatcher.handle} first.`)
     : undefined;
 
   return (

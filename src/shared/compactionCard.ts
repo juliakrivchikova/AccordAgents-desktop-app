@@ -1,5 +1,6 @@
 import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "./appMcpToolContracts/toolNames";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatSelfCompactionRequest } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /**
  * The card a member raises when it asks to compact its own conversation
@@ -39,31 +40,31 @@ export function compactionCardTarget(request: Pick<ChatSelfCompactionRequest, "t
 }
 
 /** The card's title: whose conversation it compacts. */
-export function compactionCardTitle(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): string {
+export function compactionCardTitle(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): AppText {
   const target = compactionCardTarget(request);
-  return target ? `Compact @${target.handle}'s conversation?` : COMPACTION_CARD_TITLE;
+  return target ? appSentence(`Compact @${target.handle}'s conversation?`) : COMPACTION_CARD_TITLE;
 }
 
 /** The card's sentence: another member's card says the summary replaces that
  *  member's older conversation, with no reply of its asker to wait for. */
-export function compactionCardSentence(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): string {
+export function compactionCardSentence(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): AppText {
   const target = compactionCardTarget(request);
   return target
-    ? `The older part of @${target.handle}'s conversation is replaced by a short summary, and its work continues from it.`
+    ? appSentence(`The older part of @${target.handle}'s conversation is replaced by a short summary, and its work continues from it.`)
     : COMPACTION_CARD_SENTENCE;
 }
 
 /** The folded card's preview. */
-export function compactionCardPreview(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): string {
+export function compactionCardPreview(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): AppText {
   const target = compactionCardTarget(request);
-  return target ? `Compact @${target.handle}'s conversation` : COMPACTION_CARD_USED_PREVIEW;
+  return target ? appSentence(`Compact @${target.handle}'s conversation`) : COMPACTION_CARD_USED_PREVIEW;
 }
 
 /** An answer given with the box ticked, as the folded card says it on the
  *  desktop and the phone: "Not now, don't ask again in this chat" (no
  *  middle dot, the User's writing rule; 2026-12-02). */
-export function compactionAnswerForChat(answer: string): string {
-  return `${answer}, ${COMPACTION_CARD_CHAT_SCOPE.charAt(0).toLowerCase()}${COMPACTION_CARD_CHAT_SCOPE.slice(1)}`;
+export function compactionAnswerForChat(answer: string): AppText {
+  return appSentence(`${answer}, ${COMPACTION_CARD_CHAT_SCOPE.charAt(0).toLowerCase()}${COMPACTION_CARD_CHAT_SCOPE.slice(1)}`);
 }
 
 /** The meter's name for a screen reader; its value is the meter's words. */
@@ -104,9 +105,9 @@ export function selfCompactionRequestOf(approval: Pick<ChatAppToolApproval, "too
 /** How an answered compaction card ends, in the folded line's words. */
 export function compactionCardEnding(
   approval: Pick<ChatAppToolApproval, "status" | "error"> & { approvalScope?: ChatAppToolApprovalScope }
-): { ended: string; detail?: string } {
+): { ended: AppText; detail?: string } {
   const detail = approval.error?.trim() || undefined;
-  const withScope = (answer: string): string => approval.approvalScope === "chat" ? compactionAnswerForChat(answer) : answer;
+  const withScope = (answer: AppText): AppText => approval.approvalScope === "chat" ? compactionAnswerForChat(answer) : answer;
   if (approval.status === "approved" || approval.status === "auto-applied") {
     return { ended: withScope(COMPACTION_CARD_COMPACT), ...(detail ? { detail } : {}) };
   }

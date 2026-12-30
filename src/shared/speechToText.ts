@@ -1,3 +1,5 @@
+import type { AppText } from "./i18n/appText";
+
 /**
  * Speech to text: what the desktop records, what it sends to the engine, and
  * how the recognized text goes into the message being written.
@@ -35,7 +37,7 @@ export type SpeechHoldKey = "option" | "right-option" | "off";
 export const SPEECH_HOLD_KEYS: readonly SpeechHoldKey[] = ["option", "right-option", "off"];
 export const DEFAULT_SPEECH_HOLD_KEY: SpeechHoldKey = "option";
 /** How each choice reads in Settings and in the recording status. */
-export const SPEECH_HOLD_KEY_LABELS: Record<SpeechHoldKey, string> = {
+export const SPEECH_HOLD_KEY_LABELS: Record<SpeechHoldKey, AppText> = {
   option: "Option",
   "right-option": "Right Option",
   off: "Off"

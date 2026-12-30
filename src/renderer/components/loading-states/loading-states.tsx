@@ -1,25 +1,20 @@
 import { ChartBarIcon, ClockIcon } from "@phosphor-icons/react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import "./loading-states.css";
 import { Spinner } from "@/components/ui/spinner";
 import { useDelayedFlag } from "@/components/ui/delayed";
-import { t, useLocale } from "../../lib/i18n";
+import { t, useLocale, type AppText } from "../../lib/i18n";
 
 export interface AppLoadingStateProps {
-  title?: string;
-  description?: ReactNode;
+
   /** The wait before it shows (LOADING_DELAY_MS); 0 when the wait has
    *  already been sat through elsewhere. */
   delayMs?: number;
 }
 
-export function AppLoadingState({
-  title = "Preparing workspace",
-  description = "Loading settings, agents, and recent consensus history.",
-  delayMs
-}: AppLoadingStateProps): JSX.Element {
+export function AppLoadingState({ delayMs }: AppLoadingStateProps): JSX.Element {
   useLocale();
   // A quick load shows an empty area, not a loader that flashes.
   if (!useDelayedFlag(true, delayMs)) return <div className="app-loading-state" aria-busy="true" />;
@@ -30,8 +25,8 @@ export function AppLoadingState({
           <Spinner />
         </div>
         <div className="app-loading-state__copy">
-          <h2>{t(title)}</h2>
-          <p>{typeof description === "string" ? t(description) : description}</p>
+          <h2>{t("Preparing workspace")}</h2>
+          <p>{t("Loading settings, agents, and recent consensus history.")}</p>
         </div>
         <div className="app-loading-state__skeleton" aria-hidden>
           <Skeleton className="h-3 w-2/5" />
@@ -63,8 +58,8 @@ export function HistoryLoadingState(): JSX.Element | null {
 }
 
 export interface ChartLoadingStateProps {
-  title?: string;
-  description?: string;
+  title?: AppText;
+  description?: AppText;
 }
 
 export function ChartLoadingState({

@@ -20,7 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 import { CopyButton } from "../primitives";
 import { CliSignInStep, useCliSignIns } from "./cli-sign-in-step";
 import { ProviderIcon } from "./provider-icon";
@@ -90,7 +90,7 @@ export function CliReadinessSetupPanel(props: {
           );
         })}
       </ul>
-      {actionError && <p className="inline-error cli-readiness-error">{t(actionError)}</p>}
+      {actionError && <p className="inline-error cli-readiness-error">{tMessage(actionError)}</p>}
       <p className="cli-readiness-note">
         <KeyIcon aria-hidden />
         <span>
@@ -198,7 +198,7 @@ const RowFrame = (props: { kind: ChatProviderKind; label: string; status: ReactN
   </li>
 );
 
-const STATUS: Record<AgentReadinessState, { tone: "ok" | "warning" | "danger" | "muted"; label: string }> = {
+const STATUS: Record<AgentReadinessState, { tone: "ok" | "warning" | "danger" | "muted"; label: AppText }> = {
   "ready": { tone: "ok", label: "Ready" },
   "sign-in-required": { tone: "warning", label: "Not signed in" },
   "could-not-verify": { tone: "warning", label: "Could not verify sign-in" },
@@ -263,7 +263,7 @@ const GuideButton = (props: { look: Look; url: string; onError: OnError }): JSX.
   );
 };
 
-function postInstallStep(kind: ChatProviderKind): string {
+function postInstallStep(kind: ChatProviderKind): AppText {
   if (kind === "gemini-cli") return "Then open Antigravity and sign in; it is found by itself.";
   if (kind === "codex-cli") return "Then sign in with codex; it is found by itself.";
   if (kind === "grok-cli") return "Then sign in with grok login; it is found by itself.";

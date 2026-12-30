@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { SealCheckIcon, CheckIcon, CaretRightIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, appSentence, tOwn } from "@/renderer/lib/i18n";
 import type { ArtifactDraftView, ArtifactVersionMeta } from "../../../shared/types";
 import { artifactMemberLabel } from "../../../shared/artifacts";
 
@@ -39,11 +39,11 @@ function formatWhen(value: string): string {
 }
 
 export function artifactDraftLabel(draft: ArtifactDraftView): string {
-  return t("Draft by {author}", { author: t(artifactMemberLabel(draft.author)) });
+  return t("Draft by {author}", { author: tOwn(artifactMemberLabel(draft.author), "User") });
 }
 
 function draftStateLabel(draft: ArtifactDraftView): string {
-  return t(`${draft.state.charAt(0).toUpperCase()}${draft.state.slice(1)}`);
+  return t(appSentence(`${draft.state.charAt(0).toUpperCase()}${draft.state.slice(1)}`));
 }
 
 // Rows of the header's version picker: every version (newest first) and every draft.
@@ -57,7 +57,7 @@ export function artifactPickerEntries(props: {
   const versions = [...props.history].sort((left, right) => right.version - left.version).map((version) => ({
     value: artifactVersionEntryValue(version.version),
     title: version.version === props.headVersion ? t("v{version} · Current", { version: version.version }) : `v${version.version}`,
-    meta: `${t(artifactMemberLabel(version.author))} · ${formatWhen(version.createdAt)}`,
+    meta: `${tOwn(artifactMemberLabel(version.author), "User")} · ${formatWhen(version.createdAt)}`,
     note: version.note,
     signed: required.length > 0
       ? { count: version.signatures.filter((signature) => required.includes(signature.signer)).length, required: required.length }
@@ -99,7 +99,7 @@ export function artifactSubtitleParts(input: {
   draft?: ArtifactDraftView;
   submittedDraftCount: number;
   requiredDraftCount: number;
-  updatedLabel: string;
+  updatedLabel: AppText;
 }): ArtifactSubtitleParts {
   const archived = input.archived ? `${t("Archived")} · ` : "";
   const draftLabel = input.draft ? artifactDraftLabel(input.draft) : "";
@@ -119,7 +119,7 @@ export function artifactSubtitleParts(input: {
   return {
     prefix: archived,
     strong: version ? `v${version.version}` : "",
-    suffix: version ? ` ${t("by {author}", { author: t(artifactMemberLabel(version.author)) })} · ${t(input.updatedLabel)}` : t(input.updatedLabel)
+    suffix: version ? ` ${t("by {author}", { author: tOwn(artifactMemberLabel(version.author), "User") })} · ${t(input.updatedLabel)}` : t(input.updatedLabel)
   };
 }
 

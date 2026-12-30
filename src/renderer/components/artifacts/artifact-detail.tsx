@@ -8,13 +8,16 @@ import { IconButton } from "../primitives";
 import { MarkdownText } from "../content/markdown-text";
 import { Delayed } from "@/components/ui/delayed";
 import { useTabSlide } from "@/components/ui/use-tab-slide";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, appSentence, tOwn } from "@/renderer/lib/i18n";
 
 export interface ArtifactCompareState {
   fromVersion: number;
   toVersion: number;
   diff?: string;
 }
+
+/** A document's member as its screens name it: "User" or a handle. */
+export const artifactMemberText = (member: string): string => tOwn(artifactMemberLabel(member), "User");
 
 export function formatArtifactRelativeTimestamp(value: string): string {
   const time = Date.parse(value);
@@ -31,7 +34,7 @@ export function formatArtifactRelativeTimestamp(value: string): string {
   ];
   for (const [unitSeconds, label] of units) {
     if (seconds >= unitSeconds) {
-      return t(`{count}${label} ago`, { count: Math.floor(seconds / unitSeconds) });
+      return t(appSentence(`${Math.floor(seconds / unitSeconds)}${label} ago`));
     }
   }
   return t("just now");
@@ -85,7 +88,7 @@ export function ArtifactDetailView(props: {
           <ClockCounterClockwiseIcon size={14} aria-hidden />
           <span>
             {selectedDraft
-              ? withStrong(t("Viewing a draft by {author}"), "{author}", t(artifactMemberLabel(selectedDraft.author)))
+              ? withStrong(t("Viewing a draft by {author}"), "{author}", artifactMemberText(selectedDraft.author))
               : withStrong(t("Viewing {version} · not the current version"), "{version}", `v${detail.version.version}`)}
           </span>
           <button type="button" className="artifact-link-button" onClick={() => props.onShowVersion(headVersion)}>

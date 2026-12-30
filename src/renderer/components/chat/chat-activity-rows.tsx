@@ -6,7 +6,7 @@ import { Fold } from "@/components/ui/fold";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
 import { isReplyCardEvent } from "../../../shared/replyCards";
-import { isEmptyThought, sessionsActivityRow, stepRunLabel, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
+import { isEmptyThought, ownStepText, sessionsActivityRow, stepRun, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatReplyCard } from "./chat-reply-cards";
 
@@ -40,7 +40,8 @@ export const ChatSessionsActivityRow = memo(function ChatSessionsActivityRow(pro
   useLocale();
   const row = sessionsActivityRow(props.event);
   const Icon = SESSIONS_ACTIVITY_ICONS[row.kind];
-  const text = t(row.text);
+  const own = ownStepText(row);
+  const text = own ? t(own) : row.text;
   if (props.event.detail && THOUGHT_LABEL.test(row.text)) return <ChatThoughtRow text={text} thought={props.event.detail} />;
   return (
     <div
@@ -142,9 +143,11 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
   useLocale();
   const [open, setOpen] = useState(false);
   const newest = props.events[props.events.length - 1]!;
-  const rawText = props.live ? sessionsActivityRow(newest).text : claudeStepSummary(props.events);
-  if (!rawText) return null;
-  const text = t(rawText);
+  // Live: the step itself, in its CLI's words. Finished: the app's count.
+  const row = props.live ? sessionsActivityRow(newest) : undefined;
+  const own = row ? ownStepText(row) : claudeStepSummary(props.events);
+  const text = own ? t(own) : row?.text;
+  if (!text) return null;
   return (
     <>
       <button
@@ -168,8 +171,10 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
 export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element {
   useLocale();
   const [open, setOpen] = useState(false);
-  const rawLabel = useMemo(() => stepRunLabel(props.events, props.foldSteps), [props.events, props.foldSteps]);
-  const rows = useMemo(() => (THOUGHT_LABEL.test(rawLabel) ? props.events.filter((event) => !isEmptyThought(event)) : props.events), [rawLabel, props.events]);
+  const line = useMemo(() => stepRun(props.events, props.foldSteps), [props.events, props.foldSteps]);
+  const words = typeof line === "string" ? line : line.text;
+  const own = typeof line === "string" ? line : ownStepText(line);
+  const rows = useMemo(() => (THOUGHT_LABEL.test(words) ? props.events.filter((event) => !isEmptyThought(event)) : props.events), [words, props.events]);
   if (rows.length === 0) return <ChatSessionsActivityRows events={props.events} foldSteps={props.foldSteps} />;
   return (
     <>
@@ -180,7 +185,7 @@ export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityE
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className="chat-sessions-activity-text">{t(rawLabel)}</span>
+        <span className="chat-sessions-activity-text">{own ? t(own) : words}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
       <Fold open={open} motion="fade" className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={rows} /></Fold>

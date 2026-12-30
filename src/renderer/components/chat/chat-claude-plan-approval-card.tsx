@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon, ClipboardTextIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type {
   ChatAppToolApproval,
   ChatParticipant
@@ -34,7 +34,7 @@ function planApprovalEnding(approval: ChatAppToolApproval, request: ChatClaudePl
   if (picked && (approval.status === "approved" || approval.status === "denied")) {
     return { ended: t(picked.label), ...(approval.planDecision?.feedback ? { detail: approval.planDecision.feedback } : {}) };
   }
-  return { ended: t("Closed"), detail: approval.error ? t("Closed: {error}", { error: t(approval.error) }) : t("Closed without an answer.") };
+  return { ended: t("Closed"), detail: approval.error ? t("Closed: {error}", { error: tMessage(approval.error) }) : t("Closed without an answer.") };
 }
 
 /**
@@ -123,10 +123,10 @@ export function ChatClaudePlanApprovalCard(props: {
         </div>
         <div className="chat-app-tool-approval-panel">
           <h3>{t(CLAUDE_PLAN_APPROVAL_TITLE)}</h3>
-          {lastRefusal && <div className="chat-app-tool-approval-reason">{t("Your earlier answer was not applied:")} {t(appText(lastRefusal.reason))}</div>}
+          {lastRefusal && <div className="chat-app-tool-approval-reason">{t("Your earlier answer was not applied:")} {appText(tMessage(lastRefusal.reason))}</div>}
           <p className="chat-plan-approval-intro">{t(CLAUDE_PLAN_APPROVAL_INTRO)}</p>
           <div className="chat-plan-approval-plan">
-            {isPlan ? <MarkdownText content={shown} /> : <p className="chat-plan-approval-placeholder">{t(shown)}</p>}
+            {isPlan ? <MarkdownText content={shown} /> : <p className="chat-plan-approval-placeholder">{tMessage(shown)}</p>}
           </div>
           <p className="chat-plan-approval-question">{t(CLAUDE_PLAN_APPROVAL_QUESTION)}</p>
           <div className="chat-approval-options" role="listbox" tabIndex={0} aria-label={t("Approval options")} data-in-use={selectedIndex !== 0 || undefined} onKeyDown={handleOptionsKeyDown}>

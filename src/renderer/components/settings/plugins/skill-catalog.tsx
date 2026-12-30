@@ -1,5 +1,5 @@
 import { CopyIcon, ListChecksIcon } from "@phosphor-icons/react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 
 import { IconButton } from "../../primitives";
 import type { UserSkillSummary } from "../../../../shared/types";
@@ -65,7 +65,7 @@ function SkillCard(props: {
               ))}
             </div>
           )}
-          <p>{props.skill.description ?? (props.skill.statusMessage ? t(props.skill.statusMessage) : t("User skill"))}</p>
+          <p>{props.skill.description ?? (props.skill.statusMessage ? tMessage(props.skill.statusMessage) : t("User skill"))}</p>
           <div className="plugins-skill-meta">
             <span>{t(skillScopeLabel(props.skill))}</span>
             <span>{t(props.skill.capabilityState === "invocable" ? "Usable from /" : "Discovery only")}</span>
@@ -73,22 +73,22 @@ function SkillCard(props: {
         </div>
       </div>
       <div className="plugins-row-actions">
-        <IconButton icon={CopyIcon} label={t("Copy /{trigger}", { trigger: props.skill.frontmatterName })} tooltip="Copy"
+        <IconButton icon={CopyIcon} label={t("Copy /{trigger}", { trigger: props.skill.frontmatterName })} tooltip={t("Copy")}
           onClick={() => void props.onCopy(props.skill.displayName, `/${props.skill.frontmatterName}`)} />
       </div>
     </article>
   );
 }
 
-function groupSkills(skills: UserSkillSummary[]): Array<{ id: "project" | "personal"; title: string; skills: UserSkillSummary[] }> {
+function groupSkills(skills: UserSkillSummary[]): Array<{ id: "project" | "personal"; title: AppText; skills: UserSkillSummary[] }> {
   const projectSkills = skills.filter((skill) => skill.scopeKinds.includes("repo"));
   const personalSkills = skills.filter((skill) => !skill.scopeKinds.includes("repo"));
   return [
-    { id: "project" as const, title: "Project skills", skills: projectSkills },
-    { id: "personal" as const, title: "Personal skills", skills: personalSkills }
+    { id: "project" as const, title: "Project skills" as const, skills: projectSkills },
+    { id: "personal" as const, title: "Personal skills" as const, skills: personalSkills }
   ].filter((group) => group.skills.length > 0);
 }
 
-function skillScopeLabel(skill: UserSkillSummary): string {
+function skillScopeLabel(skill: UserSkillSummary): AppText {
   return skill.scopeKinds.includes("repo") ? "Project skill" : "Personal skill";
 }

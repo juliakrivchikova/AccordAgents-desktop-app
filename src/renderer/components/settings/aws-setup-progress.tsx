@@ -1,11 +1,11 @@
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { AwsSetupStep, AwsWorkerOperationSnapshot } from "../../../shared/types";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { SetupSteps, useSetupWindow } from "./setup-steps";
 import { isLiveAwsPhase, type AwsWorkerControl } from "./use-aws-worker-control";
 
-const STEP_LABEL: Record<AwsSetupStep["id"], string> = {
+const STEP_LABEL: Record<AwsSetupStep["id"], AppText> = {
   "instance": "AWS instance",
   "tools": "Tools the agents use",
   "sign-in-codex": "Sign in to Codex",
@@ -42,7 +42,7 @@ export function AwsSetupProgressLine(props: { view: AwsSetupView }): JSX.Element
   const current = operation.setupSteps?.find((step) => step.state === "current");
   return (
     <div className="gen-row-desc gen-aws-setup-line" data-testid="aws-setup-progress-line" role="status">
-      <AwsWaiting>{current ? t("{step}: {detail}", { step: t(STEP_LABEL[current.id]), detail: t(current.detail ?? operation.message) }) : t(operation.message)}</AwsWaiting>
+      <AwsWaiting>{current ? t("{step}: {detail}", { step: t(STEP_LABEL[current.id]), detail: tMessage(current.detail ?? operation.message) }) : tMessage(operation.message)}</AwsWaiting>
       <button type="button" className="gen-aws-setup-link" data-testid="aws-setup-progress-show" onClick={props.view.show}>{t("Show steps")}</button>
     </div>
   );
@@ -65,7 +65,7 @@ export function AwsSetupProgressDialog(props: { control: AwsWorkerControl; view:
     : failed ? change ? t("The change stopped") : t("The setup stopped") : t("The AWS instance is ready");
   const description = live
     ? t("Each step shows here as it runs. Hiding this window does not stop the setup.")
-    : t(operation.message);
+    : tMessage(operation.message);
   const retry = failed && (operation.intent ?? "setup") === "setup";
   return (
     <AwsDialog

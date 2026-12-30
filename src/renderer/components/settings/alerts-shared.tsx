@@ -75,7 +75,7 @@ export function AlertsWizard(props: {
     return () => clearTimeout(timer);
   }, [open, focusKey]);
   const stepWords = current < steps.length
-    ? t("Step {current} of {total}: {step}", { current: current + 1, total: steps.length, step: t(steps[current]) })
+    ? t("Step {current} of {total}: {step}", { current: current + 1, total: steps.length, step: steps[current] })
     : t("All steps done");
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !props.busy) props.onClose(); }}>
@@ -93,7 +93,7 @@ export function AlertsWizard(props: {
         } : undefined}
       >
         <DialogHeader>
-          <DialogTitle>{t(props.title)}</DialogTitle>
+          <DialogTitle>{props.title}</DialogTitle>
           <DialogDescription className="sr-only" aria-live="polite">{stepWords}</DialogDescription>
           <ol className="alerts-wizard-steps" aria-hidden>
             {steps.map((label, index) => (
@@ -101,7 +101,7 @@ export function AlertsWizard(props: {
                 {index > 0 ? <li className="alerts-wizard-sep" /> : null}
                 <li className={`alerts-wizard-step is-${index < current ? "done" : index === current ? "now" : "later"}`}>
                   <span className="alerts-wizard-dot">{index < current ? <CheckIcon size={11} /> : index + 1}</span>
-                  {t(label)}
+                  {label}
                 </li>
               </Fragment>
             ))}
@@ -112,7 +112,7 @@ export function AlertsWizard(props: {
           {props.onBack || props.note ? (
             <span className="alerts-wizard-left">
               {props.onBack ? <Button type="button" variant="outline" size="sm" disabled={props.backDisabled} onClick={props.onBack} data-testid="alerts-wizard-back">{t("Back")}</Button> : null}
-              {props.note ? <span className="gen-aws-dialog-note">{typeof props.note === "string" ? t(props.note) : props.note}</span> : null}
+              {props.note ? <span className="gen-aws-dialog-note">{typeof props.note === "string" ? props.note : props.note}</span> : null}
             </span>
           ) : null}
           {props.actions}

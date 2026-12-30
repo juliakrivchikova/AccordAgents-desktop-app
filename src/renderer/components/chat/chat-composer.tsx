@@ -118,7 +118,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     images.pendingImages.length === 0 &&
     mentions.selectedSkillMentions.length === 0;
   const hasLeadingPluginToken = draftStartsWithPluginMention(props.draft, mentions.selectedPluginMentions);
-  const accordTooltip = t(props.accordDisabledReason ?? props.accordHint ?? "Start an Accord: reach agreement among chat members");
+  const accordTooltip = props.accordDisabledReason ?? props.accordHint ?? t("Start an Accord: reach agreement among chat members");
   const activeRunCount = props.activeRunCount ?? 0;
   const activeRunParticipantRows = props.activeRunParticipantRows ?? [];
 

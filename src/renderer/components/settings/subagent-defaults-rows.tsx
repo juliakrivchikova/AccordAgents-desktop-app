@@ -25,6 +25,7 @@ import { ChatProviderMark } from "../chat/chat-member-mark";
 import { chipModelLabel, memberDefaultModelName, useMemberModelCatalog } from "../chat/chat-member-model-name";
 import { defaultModelOf, effortOptions, explicitModels } from "../chat/chat-model-access-picker";
 import { machineOf, useCliStartDefaults, useMachineList } from "../chat/use-cli-start-defaults";
+import { effortText } from "../chat/use-model-effort-choices";
 
 /** New chats' select, filling its column so every CLI's pickers line up. */
 const SELECT_CLASS_NAME = "assistant-provider-select min-h-7 w-full border-ui-border bg-ui-bg text-ui-13";
@@ -135,8 +136,8 @@ function SubagentDefaultRow(props: {
   const effort = entry?.reasoningEffort;
   const configEffort = !model ? efforts.find((item) => item.id === start?.reasoningEffort) : undefined;
   const effortSelectOptions = [
-    { value: CLI_OWN, label: configEffort ? t("Default ({effort})", { effort: t(configEffort.label) }) : t("Default") },
-    ...efforts.map((item) => ({ value: item.id, label: t(item.label) })),
+    { value: CLI_OWN, label: configEffort ? t("Default ({effort})", { effort: effortText(configEffort.label) }) : t("Default") },
+    ...efforts.map((item) => ({ value: item.id, label: effortText(item.label) })),
     // A saved effort the model no longer lists is still shown, not hidden behind Default.
     ...(effort && !efforts.some((item) => item.id === effort) ? [{ value: effort, label: effort }] : [])
   ];
@@ -164,7 +165,7 @@ function SubagentDefaultRow(props: {
         <AppSelect
           value={model ?? CLI_OWN}
           options={modelOptions}
-          placeholder="Choose model"
+          placeholder={t("Choose model")}
           ariaLabel={t("{provider} model", { provider: label })}
           testId="subagent-default-model"
           size="sm"
@@ -184,7 +185,7 @@ function SubagentDefaultRow(props: {
           <AppSelect
             value={effort ?? CLI_OWN}
             options={effortSelectOptions}
-            placeholder="Choose effort"
+            placeholder={t("Choose effort")}
             ariaLabel={t("{provider} effort", { provider: label })}
             testId="subagent-default-effort"
             size="sm"
@@ -198,8 +199,8 @@ function SubagentDefaultRow(props: {
         <AppSelect
           value={savedAccess?.id ?? CLI_OWN}
           options={accessSelectOptions}
-          placeholder="Choose mode"
-          ariaLabel={t("{provider} {modeTitle}", { provider: label, modeTitle: t(chatAccessModeSet(kind).title.toLowerCase()) })}
+          placeholder={t("Choose mode")}
+          ariaLabel={t("{provider} {modeTitle}", { provider: label, modeTitle: t(chatAccessModeSet(kind).title).toLowerCase() })}
           testId="subagent-default-mode"
           size="sm"
           className={MODE_SELECT_CLASS_NAME}

@@ -111,7 +111,7 @@ export function ChatParticipantInlineRequestCompactionRow(props: {
   return (
     <ChatParticipantInlineSelectRow
       label={t("Request compaction")}
-      value={t(compactionRightLabel(stored, undefined, right))}
+      value={compactionRightLabel(stored, undefined, right)}
       current={compactionRightOption(stored)}
       options={[...COMPACTION_RIGHT_OPTIONS]}
       onSelect={(requestCompaction) => props.onChange({
@@ -173,7 +173,7 @@ export function rosterPermissionGrantLabels(participant: ChatRosterChangePartici
   } else if (permissions.requestParticipants === "deny") {
     labels.push(t("member requests denied"));
   }
-  if (permissions.requestCompaction === "deny") labels.push(t(compactionRightSummary("deny", undefined, undefined)));
+  if (permissions.requestCompaction === "deny") labels.push(compactionRightSummary("deny", undefined, undefined));
   if (permissions.manageRolesParticipants === "allow") {
     labels.push(t("manage members"));
   } else if (permissions.manageRolesParticipants === "ask") {

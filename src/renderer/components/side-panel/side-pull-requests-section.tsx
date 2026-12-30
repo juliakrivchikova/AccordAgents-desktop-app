@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowSquareOutIcon, ArrowsClockwiseIcon, GithubLogoIcon, GitPullRequestIcon, WarningCircleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { ChatPullRequestItem, ListChatPullRequestsResult, PullRequestReviewState, PullRequestSource } from "../../../shared/types";
 import { formatArtifactRelativeTimestamp } from "../artifacts/artifact-detail";
 import { IconButton } from "../primitives";
@@ -18,7 +18,7 @@ export interface SidePullRequestsSectionProps {
   fold: SidePanelFoldState;
 }
 
-const PR_STATUS: Record<ChatPullRequestItem["state"], SideStatus> = {
+const PR_STATUS: Record<ChatPullRequestItem["state"], { label: AppText; tone: SideStatus["tone"] }> = {
   open: { label: "Open", tone: "success" },
   draft: { label: "Draft", tone: "muted" },
   merged: { label: "Merged", tone: "link" },
@@ -26,13 +26,13 @@ const PR_STATUS: Record<ChatPullRequestItem["state"], SideStatus> = {
   unavailable: { label: "Unavailable", tone: "muted" }
 };
 
-const REVIEW_LABEL: Record<Exclude<PullRequestReviewState, "none">, string> = {
+const REVIEW_LABEL: Record<Exclude<PullRequestReviewState, "none">, AppText> = {
   approved: "Approved",
   changes_requested: "Changes requested",
   review_required: "Required"
 };
 
-const SOURCE_LABEL: Record<PullRequestSource, string> = {
+const SOURCE_LABEL: Record<PullRequestSource, AppText> = {
   branch: "Current branch",
   chat: "Linked in this chat",
   task: "Linked on a task"
@@ -52,14 +52,14 @@ export function pullRequestSideStatus(item: Pick<ChatPullRequestItem, "state" | 
     return { label: t("In progress"), tone: "info" };
   }
   const raw = PR_STATUS[item.state];
-  return { label: item.state === "open" ? tc("pr", raw.label) : t(raw.label), tone: raw.tone };
+  return { label: item.state === "open" ? tc("pr", "Open") : t(raw.label), tone: raw.tone };
 }
 
 const PullRequestRow = ({ item, multiRepo }: PullRequestRowProps): JSX.Element => {
   useLocale();
   const status = pullRequestSideStatus(item);
   const checks = item.checksSummary ?? (item.checks !== "none" ? item.checks : undefined);
-  const localizedChecks = checks ? t(checks) : undefined;
+  const localizedChecks = checks ? tMessage(checks) : undefined;
   const failed = item.checks === "failing";
 
   return (
@@ -157,7 +157,7 @@ export const SidePullRequestsSection = ({
         )}
         {hasError && (
           <div className="chat-side-setup-row" data-testid="chat-side-prs-error">
-            <span className="chat-side-setup-text">{error ? t(error) : t("Could not load pull requests")}</span>
+            <span className="chat-side-setup-text">{error ? tMessage(error) : t("Could not load pull requests")}</span>
             <Button size="xs" variant="ghost" onClick={onRefresh} data-testid="chat-side-prs-retry">
               {t("Retry")}
             </Button>

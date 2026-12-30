@@ -1,7 +1,7 @@
 import path from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { app, Notification } from "electron";
-import { t } from "../../shared/i18n";
+import { t, type AppText } from "../../shared/i18n";
 import { HubClient } from "../services/hubClient";
 import { PlanUsageLink } from "../services/planUsageLink";
 import { MachineStartsWatch } from "../services/machineStartsWatch";
@@ -60,7 +60,7 @@ const shownNotices = new Set<Notification>();
 /** A system notification that opens the app's window when clicked. A test
  *  copy started in the background never shows one on the User's screen: it
  *  writes it to its debug log instead. */
-function showSystemNotice(desktopApp: DesktopApp, notice: { title: string; body: string }): void {
+function showSystemNotice(desktopApp: DesktopApp, notice: { title: AppText; body: AppText }): void {
   if (backgroundTestCopy() || !Notification.isSupported()) {
     void desktopApp.debugLogService.write("system-notice.skipped", { title: notice.title, body: notice.body });
     return;

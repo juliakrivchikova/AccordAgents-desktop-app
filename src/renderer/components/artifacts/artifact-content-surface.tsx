@@ -42,8 +42,8 @@ export function ArtifactContentSurface(props: {
         {props.onSign && (
           <IconButton
             icon={SealCheckIcon}
-            label={t(props.signLabel ?? "Sign")}
-            tooltip={t(props.signLabel ?? "Sign")}
+            label={props.signLabel ?? t("Sign")}
+            tooltip={props.signLabel ?? t("Sign")}
             floating
             disabled={props.reviseDisabled}
             data-testid="artifact-sign-shortcut"

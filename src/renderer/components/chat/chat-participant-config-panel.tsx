@@ -40,7 +40,7 @@ export function ChatParticipantInlineAutoWatchRow(props: {
         </span>
         <span className="chat-app-tool-review-toggle-text">
           <strong>{t(props.checked ? "On" : "Off")}</strong>
-          <span>{props.description ? t(props.description) : t("Watch new chat activity.")}</span>
+          <span>{props.description ? props.description : t("Watch new chat activity.")}</span>
         </span>
       </label>
     </ChatParticipantSpecRow>

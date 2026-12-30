@@ -2,7 +2,7 @@ import { useCallback, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { Delayed } from "@/components/ui/delayed";
 import { LoadingBar } from "@/components/ui/loading-bar";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { DEFAULT_FONT_SIZE } from "../../../../shared/appearance";
 import { isMacPlatform } from "../../../lib/platform";
 import { useSidePanelMotion } from "../../../lib/use-panel-motion";
@@ -75,7 +75,7 @@ export const TasksBoardApp = (): JSX.Element => {
   return (
     <div ref={root} className="app-shell-root tasks-board-root" data-platform={isMacPlatform() && !fullScreen ? "mac" : undefined} data-testid="tasks-board">
       <BoardToolbar board={board} root={root} onCloseTask={escapeTask} view={view} changeView={changeView} />
-      {board.error && <p className="tasks-board-notice" role="alert">{t(board.error)}</p>}
+      {board.error && <p className="tasks-board-notice" role="alert">{tMessage(board.error)}</p>}
       <BoardStage scope={joined ? board.scope : undefined}
         panel={joined && openTaskId ? <BoardPanel taskId={openTaskId} board={board} onClose={closeTask} /> : null}>
         {(board.loading || board.reading) && <LoadingBar label={t("Loading tasks")} />}

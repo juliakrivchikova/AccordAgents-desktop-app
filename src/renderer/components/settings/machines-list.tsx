@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import { AwsWaiting } from "./aws-dialog";
 import { AwsInstanceLines, awsInstanceLines } from "./aws-connect-section";
@@ -100,7 +100,7 @@ function AwsMachine(props: RemoteMachinesProps): JSX.Element {
   const c = props.control;
   const status = c.status;
   if (!status) {
-    return <Row title={t("AWS instance")} desc={c.monitor.error ? undefined : <AwsWaiting>{t("Checking the instance…")}</AwsWaiting>} error={c.monitor.error ? t(c.monitor.error) : undefined} />;
+    return <Row title={t("AWS instance")} desc={c.monitor.error ? undefined : <AwsWaiting>{t("Checking the instance…")}</AwsWaiting>} error={c.monitor.error ? tMessage(c.monitor.error) : undefined} />;
   }
   if (c.configured) {
     const actual = c.actual;
@@ -162,7 +162,7 @@ function StartRow(props: { request: MachineStartRequestView }): JSX.Element {
   const testId = `machines-start-${props.request.requestId}`;
   const { error, action } = useMachineAnswer(testId, props.request);
   return <MachineLinkRow title={props.request.machineName} testId={testId} attention action={action}
-    specs={<><span>{t("Waiting for start confirmation")}</span><span>{startSpecs(props.request)}</span>{error ? <span className="gen-row-error" role="alert">{t(error)}</span> : null}</>} />;
+    specs={<><span>{t("Waiting for start confirmation")}</span><span>{startSpecs(props.request)}</span>{error ? <span className="gen-row-error" role="alert">{tMessage(error)}</span> : null}</>} />;
 }
 
 /** A remote VM in Remote: its name, whether it is connected now, and what
@@ -187,9 +187,9 @@ function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; waitin
         <span>{t("Remote VM")}</span>
         <span data-testid={`${testId}-state`}>{moving ? t("Still on the old server") : <RemoteVmState machine={machine} connected={props.connected} waitingStart={Boolean(start)} place="row" />}</span>
         {start ? <span data-testid={`${testId}-start`}>{startSpecs(start)}</span> : null}
-        {running ? <span><AwsWaiting>{progress ? t(progress) : t("Setting up…")}</AwsWaiting></span>
+        {running ? <span><AwsWaiting>{progress ? tMessage(progress) : t("Setting up…")}</AwsWaiting></span>
           : need ? <span data-testid={`${testId}-need`}>{need === "sign-ins" ? t("sign-ins needed") : t("setup needed")}</span> : null}
-        {error ? <span className="gen-row-error" role="alert">{t(error)}</span> : null}
+        {error ? <span className="gen-row-error" role="alert">{tMessage(error)}</span> : null}
       </>} />
   );
 }

@@ -81,7 +81,7 @@ export function ChatAppToolRosterPermissionEnvelope({ operations }: { operations
         {labels.map((label) => (
           <span className="chat-app-tool-roster-grant" key={label}>
             <ShieldCheckIcon size={12} aria-hidden />
-            {t(label)}
+            {label}
           </span>
         ))}
       </div>
@@ -96,7 +96,7 @@ export function roleLabelForRosterParticipant(participant: ChatRosterChangeParti
   );
 }
 
-export function uniqueLabels(labels: string[]): string[] {
+export function uniqueLabels<Label extends string>(labels: Label[]): Label[] {
   const seen = new Set<string>();
   return labels.filter((label) => {
     if (seen.has(label)) {

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { t, useLocale } from "../../lib/i18n";
+import { useLocale } from "../../lib/i18n";
 
 export interface SearchPickerOption {
   value: string;
@@ -37,8 +37,8 @@ export function SearchPicker(props: {
   const [query, setQuery] = useState("");
   const shown = searchPickerMatches(props.options, query);
   const toggle = (next: boolean): void => { setOpen(next); if (!next) setQuery(""); };
-  const placeholder = t(props.placeholder);
-  const empty = t(props.empty);
+  const placeholder = props.placeholder;
+  const empty = props.empty;
   return (
     <Popover open={open} onOpenChange={toggle}>
       <PopoverTrigger asChild disabled={props.disabled}>
@@ -53,7 +53,7 @@ export function SearchPicker(props: {
             <button key={option.value} type="button" role="option" aria-selected={false}
               className="flex w-full flex-col items-start rounded-ui-8 px-2 py-1.5 text-left transition-colors duration-120 ease-ui-out hover:bg-ui-row-hover focus-visible:bg-ui-row-hover focus-visible:outline-none"
               onClick={() => { props.onPick(option.value); toggle(false); }}>
-              <span className="max-w-full truncate text-ui-13 text-ui-text">{t(option.label)}</span>
+              <span className="max-w-full truncate text-ui-13 text-ui-text">{option.label}</span>
               {option.detail ? <span className="max-w-full truncate text-ui-12 text-ui-text-3">{option.detail}</span> : null}
             </button>
           )) : <div className="px-2 py-1.5 text-ui-12 text-ui-text-3">{empty}</div>}

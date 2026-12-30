@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
+  appSentence,
   getActiveLocale,
   LANGUAGE_STORAGE_KEY,
   normalizeAppLanguage,
@@ -8,12 +9,15 @@ import {
   subscribeLocale,
   t,
   tc,
+  tMessage,
+  tOwn,
   type AppLanguage,
+  type AppText,
   type ResolvedLocale
 } from "../../shared/i18n";
 import type { AppSettings } from "../../shared/types";
 
-export { t, tc, type AppLanguage, type ResolvedLocale };
+export { appSentence, t, tc, tMessage, tOwn, type AppLanguage, type AppText, type ResolvedLocale };
 
 function readBrowserSystemLanguages(): readonly string[] {
   if (typeof navigator === "undefined") return ["en"];

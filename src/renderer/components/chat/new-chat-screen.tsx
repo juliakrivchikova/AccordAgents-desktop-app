@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type UIEvent } from "react";
 import { XCircleIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { GitRepoInfo } from "../../../shared/types";
 import { validateChatStartupDrafts } from "./chat-participant-drafts";
 import { isNewChatMainSessionOption } from "./chat-main-session-draft";
@@ -201,7 +201,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
         {props.repoInfo && !props.repoInfo.isRepo && props.repoInfo.error && (
           <div className="repo-status new-chat-repo-status bad">
             <XCircleIcon size={16} aria-hidden />
-            {t(props.repoInfo.error)}
+            {tMessage(props.repoInfo.error)}
           </div>
         )}
 

@@ -1,3 +1,5 @@
+import { type AppText, appSentence } from "./i18n/appText";
+
 export const AGENT_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export type AgentEnvironmentValueMap = Record<string, string | undefined>;
@@ -19,7 +21,7 @@ export function normalizeAgentEnvironmentKey(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-export function agentEnvironmentKeyValidationError(value: unknown): string | undefined {
+export function agentEnvironmentKeyValidationError(value: unknown): AppText | undefined {
   const key = normalizeAgentEnvironmentKey(value);
   if (!key) {
     return "Environment variable key is required.";
@@ -28,7 +30,7 @@ export function agentEnvironmentKeyValidationError(value: unknown): string | und
     return "Environment variable keys must start with a letter or underscore and contain only letters, numbers, and underscores.";
   }
   if (AGENT_ENV_BLOCKED_EXACT.has(key) || AGENT_ENV_BLOCKED_PREFIXES.some((prefix) => key.startsWith(prefix))) {
-    return `${key} is managed by AccordAgents or the operating system and cannot be configured manually.`;
+    return appSentence(`${key} is managed by AccordAgents or the operating system and cannot be configured manually.`);
   }
   return undefined;
 }

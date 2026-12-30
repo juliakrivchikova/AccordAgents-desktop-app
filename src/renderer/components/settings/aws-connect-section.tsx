@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { AwsCommandBox, AwsDialog } from "./aws-dialog";
 import { adminCommandShell, AwsPasteField } from "./aws-shared";
 import { AwsSetupProgressLine, type AwsSetupView } from "./aws-setup-progress";
@@ -74,7 +74,7 @@ export function AwsConnectDialog(props: { control: AwsWorkerControl; setupView: 
           {t("Set up the server first (Settings → Server): the program on the instance connects through it, so the setup stops before creating anything without it.")}
         </div>
       ) : null}
-      {failed ? <div className="gen-row-error" role="alert">{t(failed)}</div> : null}
+      {failed ? <div className="gen-row-error" role="alert">{tMessage(failed)}</div> : null}
     </AwsDialog>
   );
 }
@@ -95,10 +95,10 @@ export function AwsInstanceLines(props: { control: AwsWorkerControl; setupView: 
   if (!any) return null;
   return (
     <>
-      {deleted ? <div className="gen-row-desc" role="status" data-testid="aws-delete-message">{t(deleted)}</div> : null}
+      {deleted ? <div className="gen-row-desc" role="status" data-testid="aws-delete-message">{tMessage(deleted)}</div> : null}
       {notices.length ? (
         <div role="status" data-testid="aws-instance-gone-notice">
-          {notices.map((line) => <div className="gen-row-desc" key={line}>{t(line)}</div>)}
+          {notices.map((line) => <div className="gen-row-desc" key={line}>{tMessage(line)}</div>)}
         </div>
       ) : null}
       {failed ? <div className="gen-row-error" role="alert">{t("Connecting failed: {reason}", { reason: failed })}</div> : null}

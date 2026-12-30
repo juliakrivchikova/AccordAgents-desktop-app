@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, t
 import { InfoIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { queuedBeforeReply } from "../../../shared/timelineBottom";
 import { splitPickedElements, withPickedElements } from "../../../shared/pickedElements";
 import { userQueueOf, waitingMessagesOfAll } from "../../../shared/waitingMessages";
@@ -159,7 +159,7 @@ export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; o
       <div className="chat-queued-editor-actions">
         {edit.phase === "refused" ? (
           <>
-            <span className="chat-queued-editor-reason" data-testid="chat-queued-editor-reason">{edit.reason ? t(edit.reason) : undefined}</span>
+            <span className="chat-queued-editor-reason" data-testid="chat-queued-editor-reason">{edit.reason ? tMessage(edit.reason) : undefined}</span>
             <Button variant="ghost" size="xs" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>{t(copied ? "Copied" : "Copy")}</Button>
             <Button variant="ghost" size="xs" data-testid="chat-queued-editor-close" onClick={() => editor?.cancel()}>{t("Close")}</Button>
           </>

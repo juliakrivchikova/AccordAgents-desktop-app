@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import type React from "react";
 import { AtIcon, CaretDownIcon, GitForkIcon, ArrowsInSimpleIcon, ArrowCounterClockwiseIcon, TrashIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import { canCompactParticipant, canRestartParticipant, memberProcessRestartable } from "../../../shared/chatParticipantStatus";
 import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL } from "../../../shared/forkToNewChat";
 import type {
@@ -22,11 +22,11 @@ import { Spinner } from "@/components/ui/spinner";
 
 export function ChatParticipantRosterRow(props: {
   participant: ChatParticipant;
-  removeDisabledReason: string | undefined;
+  removeDisabledReason: AppText | undefined;
   /** Its own turn or compaction runs: its settings wait for it to end. */
   busy: boolean;
   status: ChatParticipantRosterStatus;
-  autoWatchDisabledReason?: string;
+  autoWatchDisabledReason?: AppText;
   autoWatchPausedReason?: ChatParticipantWatcherPausedReason;
   roleParticipantDefaults?: ChatRoleParticipantDefaults;
   runLocationLocked: boolean;
@@ -52,7 +52,7 @@ export function ChatParticipantRosterRow(props: {
   /** Makes a new chat whose main session is a copy of it (Fork to new chat). */
   onForkToNewChat?: (participantId: string) => void;
   /** Why it cannot be forked to a new chat now. */
-  forkToNewChatDisabledReason?: string;
+  forkToNewChatDisabledReason?: AppText;
   /** Opened at its settings (one member's settings, the sessions view). */
   defaultExpanded?: boolean;
 }): JSX.Element {
@@ -197,7 +197,7 @@ export function ChatParticipantRosterRow(props: {
           </div>
         </div>
         {restartWait && (
-          <div className="chat-participant-restart-note" role="status">{t(restartWait.message)}</div>
+          <div className="chat-participant-restart-note" role="status">{tMessage(restartWait.message)}</div>
         )}
         {/* Work that ended while asking needs no question any more. */}
         {confirmingRestart && backgroundTasks.length > 0 && (

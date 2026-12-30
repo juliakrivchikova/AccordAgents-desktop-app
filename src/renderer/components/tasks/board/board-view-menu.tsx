@@ -49,7 +49,7 @@ export const BoardViewMenu = ({ view, changeView, fields }: BoardViewMenuProps):
             <MenuCheck key={id} label={t(CARD_PROPERTIES[id])} checked={view.show[id]} onChange={(on) => changeView({ show: { ...view.show, [id]: on } })} />
           ))}
           {[...fields].map(([key, name]) => (
-            <MenuCheck key={key} label={t(name)} checked={!hidden.includes(key)}
+            <MenuCheck key={key} label={name} checked={!hidden.includes(key)}
               onChange={(on) => changeView({ hiddenFields: on ? hidden.filter((field) => field !== key) : [...hidden, key] })} />
           ))}
         </fieldset>

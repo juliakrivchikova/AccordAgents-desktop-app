@@ -1,4 +1,4 @@
-export const zhCNSettingsGeneral: Record<string, string> = {
+export const zhCNSettingsGeneral = {
   // Settings navigation & titles
   "General": "通用",
   "Appearance": "外观",
@@ -728,5 +728,13 @@ export const zhCNSettingsGeneral: Record<string, string> = {
   "1 task": "1 个任务",
   "{count} tasks": "{count} 个任务",
   "Small programs a chat member wrote for you and you approved. They run on a schedule and wake members only when they find something. To add one, ask a member in a chat, for example: “check #alerts every minute and wake @taylor when something fires”.": "由对话成员为你编写并经你批准的小程序。它们按计划定时运行，仅在发现需要处理的事项时才唤醒成员。如需新增定时任务，可直接在对话中告诉成员，例如：「每分钟检查一次 #alerts，有告警时唤醒 @taylor」。",
-  "No scheduled tasks yet.": "暂无定时任务。"
+  "No scheduled tasks yet.": "暂无定时任务。",
+  "{label} prompt context mode": "{label}的提示词上下文模式",
+  "{label} prompt context limit": "{label}的提示词上下文上限",
+  "this Mac": "当前 Mac",
+  "drawn by": "绘制者",
+  "model": "模型",
+  "reasoning": "推理强度",
+  "{label}: copy failed": "{label}：复制失败",
+  "{mode} preset": "{mode}配色预设"
 };

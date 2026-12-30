@@ -8,7 +8,7 @@ import type { TaskLive, TaskMember, TaskSummary } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "../chat/chat-member-mark";
 import { IconButton } from "../primitives";
-import { taskStatusParts } from "./task-status-parts";
+import { sayTask, taskStatusParts } from "./task-status-parts";
 import { TaskPlanSteps, TaskSectionHead } from "./task-sections";
 
 export interface TaskMembersProps {
@@ -39,7 +39,7 @@ export const TaskMembers = (props: TaskMembersProps): JSX.Element => {
       <ul className="task-members">
         {props.members.map((member) => {
           const live = props.liveOf(member.participantId);
-          const status = taskMemberStatus(member, live, now, props.cards);
+          const status = taskMemberStatus(member, live, now, props.cards, sayTask);
           const plan = member.plan ?? [];
           const open = plan.length > 0 && (toggled.get(member.participantId) ?? live?.state === "running");
           const kind = props.kindOf(member.participantId);
@@ -65,7 +65,7 @@ export const TaskMembers = (props: TaskMembersProps): JSX.Element => {
                   : <span className="task-member-handle">{member.handle}</span>}
                 <span className="chat-task-meta">{taskStatusParts(status)}</span>
                 {/* Its step shows once, in its plan (mockup v7, 13). */}
-                {status.detail && (status.tone !== "run" || !open) && <span className="chat-task-detail">{t(status.detail)}</span>}
+                {status.detail && (status.tone !== "run" || !open) && <span className="chat-task-detail">{status.detail}</span>}
                 <span className="grow" />
                 {progress && <span className="task-member-progress tabular-nums">{progress.done}/{progress.total}</span>}
                 {openSession && (

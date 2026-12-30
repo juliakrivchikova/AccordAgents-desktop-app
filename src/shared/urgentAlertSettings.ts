@@ -15,19 +15,20 @@ import {
   type UrgentAlertPhoneTest,
   type UrgentAlertSettingsView
 } from "./urgentAlerts";
+import { type AppText, appSentence } from "./i18n/appText";
 
 export type AlertsBandKind = "ok" | "bad" | "warn" | "off" | "partial";
 
 export interface AlertsBand {
   kind: AlertsBandKind;
-  title: string;
-  detail: string;
+  title: AppText;
+  detail: AppText;
   action?: "reconnect-telegram" | "reconnect-phone" | "change-phone" | "set-up-server";
 }
 
 export type AlertsChannelStatus = "ready" | "attention" | "not-finished" | "not-set-up" | "not-tested";
 
-export const ALERTS_STATUS_LABEL: Record<AlertsChannelStatus, string> = {
+export const ALERTS_STATUS_LABEL: Record<AlertsChannelStatus, AppText> = {
   ready: "Ready",
   attention: "Needs attention",
   "not-finished": "Not finished",
@@ -73,7 +74,7 @@ export function alertsBand(view: UrgentAlertSettingsView): AlertsBand {
     return {
       kind: "bad",
       title: "Telegram isn't delivering alerts",
-      detail: `${sentence(telegram.error)}${phoneWorks ? " Calls still work." : ""}`,
+      detail: appSentence(`${sentence(telegram.error)}${phoneWorks ? " Calls still work." : ""}`),
       action: "reconnect-telegram"
     };
   }
@@ -81,7 +82,7 @@ export function alertsBand(view: UrgentAlertSettingsView): AlertsBand {
     return {
       kind: "bad",
       title: "Calls aren't going out",
-      detail: `${sentence(phoneProblem)}${telegramWorks ? " Telegram still works." : ""}`,
+      detail: appSentence(`${sentence(phoneProblem)}${telegramWorks ? " Telegram still works." : ""}`),
       // Refused keys need new ones; a failed test, another number or phone.
       action: phone?.error ? "reconnect-phone" : "change-phone"
     };
@@ -104,7 +105,7 @@ export function alertsBand(view: UrgentAlertSettingsView): AlertsBand {
     return {
       kind: "partial",
       title: "Alerts come only as a call",
-      detail: `The first call comes ${view.waitMinutes} min after an alert. Connect Telegram to get the message at once.`
+      detail: appSentence(`The first call comes ${view.waitMinutes} min after an alert. Connect Telegram to get the message at once.`)
     };
   }
   return { kind: "ok", title: "Alerts will get through", detail: "Telegram at once, then a call if Got it isn't pressed. Works with this computer asleep." };
@@ -121,24 +122,24 @@ export function alertsFlowChannels(view: Pick<UrgentAlertSettingsView, "telegram
   };
 }
 
-export const ALERTS_FLOW_CHANNEL_WORD: Record<Exclude<AlertsFlowChannel, "ready">, string> = {
+export const ALERTS_FLOW_CHANNEL_WORD: Record<Exclude<AlertsFlowChannel, "ready">, AppText> = {
   broken: "not working",
   "not-finished": "not finished",
   none: "not set up"
 };
 
 /** A test call in the connect dialog, in words (none before the first). */
-export function alertsDialogTestLine(test: UrgentAlertPhoneTest | undefined, to: string): string {
+export function alertsDialogTestLine(test: UrgentAlertPhoneTest | undefined, to: string): AppText {
   if (!test) return "The phone rings; press 1 after the message.";
   const at = new Date(test.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   switch (test.state) {
-    case "calling": return `Calling ${to}… Press 1 after the message.`;
-    case "pressed": return `1 pressed at ${at}. Calls work.`;
-    case "answered": return `Answered at ${at}, but calls now ask for 1. Call again?`;
+    case "calling": return appSentence(`Calling ${to}… Press 1 after the message.`);
+    case "pressed": return appSentence(`1 pressed at ${at}. Calls work.`);
+    case "answered": return appSentence(`Answered at ${at}, but calls now ask for 1. Call again?`);
     case "not-pressed": return "Answered, but 1 wasn't pressed. Call again?";
     case "no-answer": return "Nobody answered. Call again?";
     case "busy": return "The line was busy. Call again?";
-    default: return test.lost ? "Its result never came. Call again?" : `The call didn't go through${test.error ? `: ${sentence(test.error)}` : "."} Call again?`;
+    default: return test.lost ? "Its result never came. Call again?" : appSentence(`The call didn't go through${test.error ? `: ${sentence(test.error)}` : "."} Call again?`);
   }
 }
 
@@ -166,11 +167,11 @@ export function alertsWhen(iso: string, now: Date = new Date()): string {
   return `${at.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
 }
 
-export function alertsTelegramTestLine(view: Pick<UrgentAlertSettingsView, "telegram">, now?: Date): string | undefined {
+export function alertsTelegramTestLine(view: Pick<UrgentAlertSettingsView, "telegram">, now?: Date): AppText | undefined {
   const test = view.telegram?.connected ? view.telegram.lastTest : undefined;
   if (!test) return undefined;
   const when = alertsWhen(test.at, now);
-  return test.gotIt ? `Tested ${when} · Got it pressed` : `Test message sent ${when} · press Got it on it`;
+  return test.gotIt ? appSentence(`Tested ${when} · Got it pressed`) : appSentence(`Test message sent ${when} · press Got it on it`);
 }
 
 /** A test call still under way (not one whose answer never came). */
@@ -179,18 +180,18 @@ export function alertsPhoneTesting(view: Pick<UrgentAlertSettingsView, "phone">,
   return test?.state === "calling" && now.getTime() - Date.parse(test.at) < URGENT_ALERT_TEST_STALE_MS;
 }
 
-export function alertsPhoneTestLine(view: Pick<UrgentAlertSettingsView, "phone">, now?: Date): string | undefined {
+export function alertsPhoneTestLine(view: Pick<UrgentAlertSettingsView, "phone">, now?: Date): AppText | undefined {
   const test = view.phone?.lastTest;
   if (!test) return view.phone && !view.phone.error ? "Not tested yet" : undefined;
   const when = alertsWhen(test.at, now);
   switch (test.state) {
-    case "calling": return alertsPhoneTesting(view, now) ? "Calling now…" : `Test ${when}: its result never came. Call again`;
-    case "pressed": return `Tested ${when} · 1 pressed`;
-    case "answered": return `Tested ${when} by answering · calls now ask for 1, so test again`;
-    case "not-pressed": return `Test ${when}: answered, but 1 wasn't pressed`;
-    case "no-answer": return `Test ${when}: no answer`;
-    case "busy": return `Test ${when}: the line was busy`;
-    default: return test.lost ? `Test ${when}: its result never came. Call again` : `Test ${when} failed${test.error ? `: ${test.error}` : ""}`;
+    case "calling": return alertsPhoneTesting(view, now) ? "Calling now…" : appSentence(`Test ${when}: its result never came. Call again`);
+    case "pressed": return appSentence(`Tested ${when} · 1 pressed`);
+    case "answered": return appSentence(`Tested ${when} by answering · calls now ask for 1, so test again`);
+    case "not-pressed": return appSentence(`Test ${when}: answered, but 1 wasn't pressed`);
+    case "no-answer": return appSentence(`Test ${when}: no answer`);
+    case "busy": return appSentence(`Test ${when}: the line was busy`);
+    default: return test.lost ? appSentence(`Test ${when}: its result never came. Call again`) : appSentence(`Test ${when} failed${test.error ? `: ${test.error}` : ""}`);
   }
 }
 

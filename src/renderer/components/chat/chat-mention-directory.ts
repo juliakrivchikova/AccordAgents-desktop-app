@@ -41,7 +41,7 @@ export function chatMentionDirectory(
     const rows: ParticipantProfile["rows"] = [
       { label: t("Role"), value: chatRoleLabel(roles, participant) },
       { label: t("Provider"), value: providerValue },
-      { label: t("Mode"), value: t(chatParticipantPermissionSummary(participant, compaction)) }
+      { label: t("Mode"), value: chatParticipantPermissionSummary(participant, compaction) }
     ];
     const usage = contextUsage.get(participant.id);
     if (usage) {

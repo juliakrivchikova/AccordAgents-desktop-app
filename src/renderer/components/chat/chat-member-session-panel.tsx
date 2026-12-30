@@ -7,7 +7,7 @@ import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, type Sessi
 import type { AppSettings, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton, PanelBackButton } from "../primitives";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
@@ -45,7 +45,7 @@ export interface ChatSessionMember {
 /** Its task's title on one line; its CLI, model and effort and a state other
  *  than running, in words, are in the card hovering the title shows, as a
  *  members panel row's card (the User, 2026-11-27). */
-const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: string }): JSX.Element => {
+const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: AppText }): JSX.Element => {
   useLocale();
   return (
     <HoverCard openDelay={500} closeDelay={60}>
@@ -95,7 +95,7 @@ export function ChatMemberSessionPanel(props: {
   /** Said in place of its state's name, and under its composer: whom its
    *  waiting task waits for ("Waiting for @y"), "Stopping…" once the User
    *  stopped it, until the wait is gone. */
-  statusLabel?: string;
+  statusLabel?: AppText;
   runIds: readonly string[];
   messages: readonly ChatMessage[];
   /** Its answered cards no reply here holds, drawn by `renderCard` where
@@ -147,7 +147,7 @@ export function ChatMemberSessionPanel(props: {
     : undefined;
   // Whom it waits for (or "Stopping…"), as the view names members.
   const appText = useSessionsViewText();
-  const waitLine = props.status === "waiting" && props.statusLabel ? t(appText(props.statusLabel)) : undefined;
+  const waitLine = props.status === "waiting" && props.statusLabel ? appText(t(props.statusLabel)) : undefined;
   const listRef = useRef<ChatVirtualPanelListHandle | null>(null);
   const last = props.messages[props.messages.length - 1];
   const pendingMessages = useMemo(

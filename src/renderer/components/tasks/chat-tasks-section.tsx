@@ -9,7 +9,8 @@ import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "../chat/chat-member-mark";
 import { IconButton } from "../primitives";
 import { SidePanelSection, SidePanelSubfold } from "../side-panel/side-panel-section";
-import { sidePanelTaskDetail, taskStatusParts } from "./task-status-parts";
+import { boardName } from "./board/board-icons";
+import { sayTask, sidePanelTaskDetail, taskStatusParts } from "./task-status-parts";
 
 export interface ChatTasksSectionProps {
   tasks: readonly TaskSummary[];
@@ -41,7 +42,7 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
   useLocale();
   const [closedOpen, setClosedOpen] = useState(false);
   const now = Date.now();
-  const statusOf = (task: TaskSummary): TaskStatusView => taskStatus(task, props.lives.get(task.id), now, "panel");
+  const statusOf = (task: TaskSummary): TaskStatusView => taskStatus(task, props.lives.get(task.id), now, "panel", sayTask);
   const { open, closed } = chatTaskGroups(props.tasks, props.board, (task) => statusOf(task).tone);
   const waiting = open.filter((task) => statusOf(task).tone === "wait").length;
   return (
@@ -90,7 +91,7 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
             <li key={task.id}>
               <button type="button" className="chat-task-row is-closed" aria-pressed={task.id === props.openTaskId} onClick={() => props.onOpenTask(task.id)}>
                 <span className="chat-task-title">
-                  {task.labels.type && <span className="chat-task-type">{t(task.labels.type)}</span>}
+                  {task.labels.type && <span className="chat-task-type">{boardName(task.labels.type)}</span>}
                   {task.title}
                 </span>
                 <span className="chat-task-aside">{t(taskDayLabel(task.columnAt, now))}</span>
@@ -119,8 +120,8 @@ const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed
     ? t(task.members.length === 1 ? "{count} member" : "{count} members", { count: task.members.length })
     : task.progress && status.tone !== "wait" ? `${task.progress.done}/${task.progress.total}` : undefined;
   const parts: JSX.Element[] = [];
-  if (task.labels.type) parts.push(<span key="type">{t(task.labels.type)}</span>);
-  if (task.labels.priority && task.labels.priorityRed) parts.push(<span key="priority" className="is-red">{t(task.labels.priority)}</span>);
+  if (task.labels.type) parts.push(<span key="type">{boardName(task.labels.type)}</span>);
+  if (task.labels.priority && task.labels.priorityRed) parts.push(<span key="priority" className="is-red">{boardName(task.labels.priority)}</span>);
   // A split task's line is its column: each member's row says its own state (mockup v7, 16).
   parts.push(...taskStatusParts(task.members?.length ? { tone: "quiet", label: status.label } : status));
   if (progress) parts.push(<span key="progress" className="tabular-nums">{progress}</span>);
@@ -154,7 +155,7 @@ const ChatTaskMembers = (props: {
     <ul className="chat-task-members" data-testid="chat-task-members">
     {(props.task.members ?? []).map((member) => {
       const live = props.lives.get(memberLiveKey(props.task.id, member.participantId));
-      const status = taskMemberStatus(member, live, props.now, props.task.cards);
+      const status = taskMemberStatus(member, live, props.now, props.task.cards, sayTask);
       const kind = props.kindOf?.(member.participantId);
       const parts = taskStatusParts(status);
       if (member.progress && status.tone !== "wait") parts.push(<span key="progress" className="tabular-nums">{member.progress.done}/{member.progress.total}</span>);

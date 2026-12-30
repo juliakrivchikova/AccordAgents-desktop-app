@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef } from "react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import type {
   ChatSearchHighlightRange,
   ChatSearchMessageMatch,
@@ -238,7 +238,7 @@ function HighlightedText({ text, ranges }: { text: string; ranges: ChatSearchHig
   return <>{nodes}</>;
 }
 
-function unavailableCause(response: Extract<ChatSearchResponse, { status: "unavailable" }>): string {
+function unavailableCause(response: Extract<ChatSearchResponse, { status: "unavailable" }>): AppText {
   if (response.failure?.stage === "source-snapshot" || response.failure?.stage === "source-read") {
     return "A saved chat could not be read. Search stopped to avoid incomplete results.";
   }

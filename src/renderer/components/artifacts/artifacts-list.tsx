@@ -2,9 +2,8 @@ import { FileTextIcon } from "@phosphor-icons/react";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ArtifactSummary } from "../../../shared/types";
-import { artifactMemberLabel } from "../../../shared/artifacts";
 import { ArtifactApprovedMark } from "./artifact-approval-badge";
-import { formatArtifactRelativeTimestamp } from "./artifact-detail";
+import { artifactMemberText, formatArtifactRelativeTimestamp } from "./artifact-detail";
 
 export function ArtifactsList(props: {
   artifacts: ArtifactSummary[];
@@ -15,7 +14,7 @@ export function ArtifactsList(props: {
   if (props.artifacts.length === 0) {
     return (
       <div className="artifacts-empty">
-        {t(props.emptyMessage ?? "No artifacts in this chat yet. Members and agents can create durable, versioned, signable documents here — plans, QA case lists, decisions, todo lists, anything.")}
+        {props.emptyMessage ?? t("No artifacts in this chat yet. Members and agents can create durable, versioned, signable documents here — plans, QA case lists, decisions, todo lists, anything.")}
       </div>
     );
   }
@@ -36,7 +35,7 @@ export function ArtifactsList(props: {
                 {artifact.lifecycle === "collecting_drafts" ? (
                   <>{t("Drafts {submitted}/{required}", { submitted: artifact.submittedDraftCount, required: artifact.requiredDraftCount })}</>
                 ) : (
-                  <>v{artifact.headVersion} · {t(artifactMemberLabel(artifact.owner))} · {t("Updated {when}", { when: formatArtifactRelativeTimestamp(artifact.updatedAt) })}</>
+                  <>v{artifact.headVersion} · {artifactMemberText(artifact.owner)} · {t("Updated {when}", { when: formatArtifactRelativeTimestamp(artifact.updatedAt) })}</>
                 )}
               </span>
               {artifact.labels.length > 0 && (

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { AWS_WORKER_INSTANCE_TYPE_OPTIONS } from "../../../shared/cloudRuns";
 import type { AwsWorkerOperationSnapshot } from "../../../shared/types";
 import { AwsCommandBox, AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
@@ -64,7 +64,7 @@ export function AwsInstanceSection(props: { control: AwsWorkerControl }): JSX.El
         ) : checking ? (
           <Row title={t("AWS access")} testId="aws-instance-access" desc={<AwsWaiting>{t("Checking AWS access…")}</AwsWaiting>} />
         ) : checkFailed ? (
-          <Row title={t("AWS access")} testId="aws-instance-access" error={t(checkFailed)} />
+          <Row title={t("AWS access")} testId="aws-instance-access" error={tMessage(checkFailed)} />
         ) : (
           <Row title={t("AWS access")} testId="aws-instance-access" desc={c.statusUnavailable ? t("AWS is not answering right now; checking again by itself.") : t("This app's keys work.")} />
         )}
@@ -179,7 +179,7 @@ function AwsAccessDialog(props: { open: boolean; control: AwsWorkerControl; onCl
     >
       <AwsCommandBox command={c.command} error={c.commandError} label={t("Copy AWS access command")} testId="aws-worker-command" />
       {updatesPolicy ? null : <AwsPasteField value={c.blob} disabled={c.locked} onChange={c.setBlob} />}
-      {c.feedback?.failed && c.feedback.action !== "check" ? <div className="gen-row-error" role="alert">{t(c.feedback.message)}</div> : null}
+      {c.feedback?.failed && c.feedback.action !== "check" ? <div className="gen-row-error" role="alert">{tMessage(c.feedback.message)}</div> : null}
     </AwsDialog>
   );
 }

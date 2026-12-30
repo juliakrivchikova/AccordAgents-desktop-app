@@ -1,4 +1,4 @@
-export const zhCNChatApprovalsAndCards: Record<string, string> = {
+export const zhCNChatApprovalsAndCards = {
   // Contextual keys
   "accord\u0004Sessions": "会话",
   "chat\u0004Agents": "代理",
@@ -133,7 +133,6 @@ export const zhCNChatApprovalsAndCards: Record<string, string> = {
   "Waiting": "等待中",
   "Stopping…": "正在停止…",
   "Removed from the chat": "已从对话中移除",
-  "Removed from the chat. Its session stays here to read.": "已从当前对话中移除，其会话记录仍保留在此供查阅。",
 
   // Generic app tool approval cards & review
   "{requester} wants to retry an action denied by Codex Auto Review": "{requester} 想要重试被 Codex 自动审核拒绝的操作",
@@ -213,7 +212,6 @@ export const zhCNChatApprovalsAndCards: Record<string, string> = {
   "Yes, allow {requester} to ask {target}": "是，允许 {requester} 询问 {target}",
   "Yes, allow {requester} to ask these members": "是，允许 {requester} 询问这些成员",
   "Yes, allow for this chat": "是，在当前对话中始终允许",
-  "Do you want to allow {requester} {right}?": "是否允许 {requester} 获得{right}权限？",
   "Do you want to allow {requester} to run this matching shell command?": "是否允许 {requester} 运行此匹配的 Shell 命令？",
   "Do you want to allow {requester} to run these matching shell commands?": "是否允许 {requester} 运行这些匹配的 Shell 命令？",
   "Do you want to allow {requester} to use this provider-native tool?": "是否允许 {requester} 使用此提供方原生工具？",
@@ -231,7 +229,6 @@ export const zhCNChatApprovalsAndCards: Record<string, string> = {
   "{requester} wants to start a chat": "{requester} 想要发起新对话",
   "{requester} wants to add a member": "{requester} 想要添加成员",
   "{requester} wants to add members": "{requester} 想要添加多名成员",
-  "Do you want to allow {requester} to {action}?": "是否允许 {requester} 执行“{action}”？",
   "Pending app tool approvals": "待处理的应用工具审批",
   "Member handle": "成员标识名",
 
@@ -301,8 +298,6 @@ export const zhCNChatApprovalsAndCards: Record<string, string> = {
   "Management escalation: role default {roleDefault}, member override {override}.": "管理权限提升：角色默认为“{roleDefault}”，成员覆盖为“{override}”。",
   "Management escalation: role default {roleDefault}, previous {previous}.": "管理权限提升：角色默认为“{roleDefault}”，原为“{previous}”。",
   "Management escalation: role default {roleDefault}.": "管理权限提升：角色默认为“{roleDefault}”。",
-  "Shell allow": "Shell 允许",
-  "Shell ask": "Shell 询问",
   "Shell deny": "Shell 拒绝",
   "exact": "精确匹配",
   "prefix": "前缀匹配",
@@ -752,5 +747,17 @@ export const zhCNChatApprovalsAndCards: Record<string, string> = {
   "Restart agents?": "恢复运行代理？",
   "They were working when the app closed.": "这些代理在应用上次关闭时正在运行。",
   "Remember my choice": "记住我的选择",
-  "Don’t restart": "不恢复"
+  "Don’t restart": "不恢复",
+  "Added": "已添加",
+  "No call was made": "未拨打电话",
+  "Telegram didn't take it": "Telegram 发送失败",
+  "No longer waiting: your answer goes as a message.": "已不再等待：你的回复将作为消息发送。",
+  "No longer waiting: your answer goes as a message. A secret answer is not passed on.": "已不再等待：你的回复将作为消息发送，机密内容不会转发。",
+  "Open a chat to start Accord.": "打开一个对话即可发起 Accord。",
+  "{sentence}.": "{sentence}。",
+  "No, tell it what to do differently": "否，告诉它换一种做法",
+  "Answer the questions": "回答问题",
+  "Removed from the chat. Its session stays here to read.": "已从当前对话中移除，其会话记录仍保留在此供查阅。",
+  "Shell allow": "Shell 允许",
+  "Shell ask": "Shell 询问"
 };

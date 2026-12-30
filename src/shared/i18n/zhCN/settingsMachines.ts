@@ -1,8 +1,7 @@
-export const zhCNSettingsMachines: Record<string, string> = {
+export const zhCNSettingsMachines = {
   "This computer": "当前电脑",
   "Add machine": "添加机器",
   "Remote VM": "远程虚拟机",
-  "Hosted VM": "本地托管虚拟机",
   "AWS instance": "AWS 实例",
   "Online": "在线",
   "Offline": "离线",
@@ -342,10 +341,6 @@ export const zhCNSettingsMachines: Record<string, string> = {
   "Only {size} free. Below about 2 GB, updates and agents start to fail.": "仅剩 {size} 可用空间。低于约 2 GB 时，程序更新与代理运行将开始失败。",
   "All files": "全部文件",
   "Everything in the home folder on the {place}, largest first.": "{place}主文件夹下的全部内容，按大小降序排列。",
-  "Clean up program logs?": "确定清理程序日志？",
-  "Clean up caches?": "确定清理缓存？",
-  "Clean up old program versions?": "确定清理旧版程序？",
-  "Clean up system logs?": "确定清理系统日志？",
   "Clean up {size}": "清理 {size}",
   "The {place} has no trash, so this cannot be undone.": "{place}没有回收站，此操作无法撤销。",
   "Grow the disk": "扩容磁盘",
@@ -630,5 +625,15 @@ export const zhCNSettingsMachines: Record<string, string> = {
   "Device name": "设备名称",
   "Device id": "设备 ID",
   "Public key": "公钥",
-  "Allow device": "授权设备"
+  "Allow device": "授权设备",
+  "Clean up {what}?": "清理{what}？",
+  "{count} item stayed: {reasons}.": "{count} 项保留：{reasons}。",
+  "{count} items stayed: {reasons}.": "{count} 项保留：{reasons}。",
+  "could not be removed": "无法移除",
+  "{count} item could not be removed: {messages}.": "{count} 项无法移除：{messages}。",
+  "{count} items could not be removed: {messages}.": "{count} 项无法移除：{messages}。",
+  "Remote VM. Start to be confirmed in Settings → Machines. Requested from a new network.": "远程虚拟机。请在「设置 → 机器」中确认启动。请求来自新的网络。",
+  "Remote VM. Start to be confirmed in Settings → Machines.": "远程虚拟机。请在「设置 → 机器」中确认启动。",
+  "Remote VM. Start to be confirmed. Requested from a new network.": "远程虚拟机，待确认启动。请求来自新的网络。",
+  "Remote VM. Start to be confirmed.": "远程虚拟机，待确认启动。"
 };

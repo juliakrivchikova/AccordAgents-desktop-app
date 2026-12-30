@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { modelDetectionFailureText, useProviderModelCatalog, type ProviderModelCatalogHost } from "./use-provider-model-catalog";
 import { savedModelId } from "../../../shared/geminiModels";
 import type { ChatProviderKind } from "../../../shared/types";
@@ -15,7 +15,7 @@ export function PopoverSwitch(props: {
   disabled: boolean;
   paused?: boolean;
   ariaLabel: string;
-  tooltip: string;
+  tooltip: AppText;
   onChange: (checked: boolean) => void;
 }): JSX.Element {
   useLocale();
@@ -25,7 +25,7 @@ export function PopoverSwitch(props: {
       className={`chat-rt-switch${props.checked ? " is-on" : ""}${props.paused ? " is-paused" : ""}`}
       role="switch"
       aria-checked={props.checked}
-      aria-label={t(props.ariaLabel)}
+      aria-label={props.ariaLabel}
       disabled={props.disabled}
       onClick={() => props.onChange(!props.checked)}
     >
@@ -53,7 +53,7 @@ export function GhostSelect(props: {
 }): JSX.Element {
   useLocale();
   const selected = props.options.find((option) => option.value === props.value);
-  const localizedLabel = t(props.ariaLabel);
+  const localizedLabel = props.ariaLabel;
   // The kit select in its inline (ghost) form: the same list as every other
   // choice of a value, not the system menu.
   const control = (
@@ -77,7 +77,7 @@ export function GhostSelect(props: {
   return (
     <Tooltip>
       <TooltipTrigger asChild>{control}</TooltipTrigger>
-      {props.tooltip && <TooltipContent side="top">{t(props.tooltip)}</TooltipContent>}
+      {props.tooltip && <TooltipContent side="top">{props.tooltip}</TooltipContent>}
     </Tooltip>
   );
 }
@@ -94,7 +94,7 @@ export function GhostModelSelect(props: {
   const [manual, setManual] = useState(false);
   const model = savedModelId(props.kind, props.model);
   const { catalog } = useProviderModelCatalog(props.kind, props.host);
-  const defaultLabel = t(props.defaultLabel);
+  const { defaultLabel } = props;
 
   const models = catalog?.models ?? [];
   const known = model ? models.find((item) => item.id === model) : undefined;

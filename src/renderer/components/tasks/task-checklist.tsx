@@ -3,7 +3,7 @@ import { DotsSixVerticalIcon, PencilSimpleIcon, PlusIcon, XIcon } from "@phospho
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import {
   TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS, TASK_CHECKLIST_MAX, checklistDropMove, checklistItemWithText, checklistOrderAfterDrop, checklistShownText, checklistText,
   checklistTextRefusal, type TaskChecklistItem
@@ -256,7 +256,7 @@ const TaskChecklistInput = (props: {
     <div className="task-checklist-input">
       <Input
         autoFocus
-        aria-label={t(props.label)}
+        aria-label={props.label}
         className="h-6.5 px-1.5"
         value={draft}
         maxLength={TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS}
@@ -279,7 +279,7 @@ const TaskChecklistInput = (props: {
           }
         }}
       />
-      {error && <p className="task-error" role="alert">{t(error)}</p>}
+      {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
     </div>
   );
 };

@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import { SealCheckIcon, FilesIcon, FileTextIcon } from "@phosphor-icons/react";
 import { ARTIFACT_USER_MEMBER, type ChatMessage } from "../../../shared/types";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE, artifactSummaryStatusLabel } from "../../../shared/artifacts";
-import { artifactNoteActorLabel, artifactNoteVerb, parseArtifactNoteCard, type ArtifactNoteCard } from "../../../shared/artifactNoteCard";
+import { artifactNoteActorLabel, artifactNoteVerb, artifactNoteVerbAlone, parseArtifactNoteCard, type ArtifactNoteCard } from "../../../shared/artifactNoteCard";
 import type { ArtifactNoteProgress } from "../../../shared/artifactNoteProgress";
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
@@ -11,7 +11,7 @@ import { formatChatTime } from "./chat-format";
 import { ChatFullMoment } from "./chat-time";
 import { useSessionsViewLabel } from "./chat-sessions-links";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, appSentence } from "@/renderer/lib/i18n";
 
 /** The card for a message that is an artifact note; anything else keeps the message row. */
 export function artifactNoteCardForMessage(message: Pick<ChatMessage, "role" | "content" | "metadata">): ArtifactNoteCard | undefined {
@@ -33,8 +33,8 @@ function versionTagOf(card: ArtifactNoteCard): string | undefined {
  *  has given a draft or a signature so far. */
 function artifactNoteHint(name: string, status: string | undefined, progress: ArtifactNoteProgress | undefined,
   nameOf: (label: string) => string): string[] {
-  const statusText = status ? t(status) : undefined;
-  const lines = [statusText ? t("Open “{name}”: {status}", { name, status: statusText }) : t("Open “{name}”", { name })];
+
+  const lines = [status ? t("Open “{name}”: {status}", { name, status }) : t("Open “{name}”", { name })];
   if (progress) {
     const given = progress.done.map((actor) => {
       const label = nameOf(artifactNoteActorLabel(actor));
@@ -95,7 +95,7 @@ export function ChatArtifactNoteCard(props: {
   const nameOf = useSessionsViewLabel();
   const rawActorName = nameOf(artifactNoteActorLabel(card.actor));
   const actorName = rawActorName === "You" || rawActorName === "Chat Assistant" ? t(rawActorName) : rawActorName;
-  const hint = artifactNoteHint(name, summary ? artifactSummaryStatusLabel(summary) : undefined, progress, nameOf);
+  const hint = artifactNoteHint(name, summary ? t(artifactSummaryStatusLabel(summary)) : undefined, progress, nameOf);
   const verb = artifactNoteVerb(card.action);
   const details = versionTag ? card.details.filter((detail) => detail !== versionTag) : card.details;
   const reactions = CHAT_REACTION_EMOJIS
@@ -115,9 +115,9 @@ export function ChatArtifactNoteCard(props: {
             </span>
             <span className="chat-artifact-note-text">
               <span className="chat-artifact-note-title">
-                {actorName ? <><span className={actorClass}>{actorName}</span> {t(verb)}</> : t(`${verb.charAt(0).toUpperCase()}${verb.slice(1)}`)}
+                {actorName ? <><span className={actorClass}>{actorName}</span> {t(verb)}</> : t(artifactNoteVerbAlone(card.action))}
                 {versionTag && <span className="chat-artifact-note-version">{versionTag}</span>}
-                {details.map((detail) => <span key={detail}>{` · ${t(detail)}`}</span>)}
+                {details.map((detail) => <span key={detail}>{` · ${t(appSentence(detail))}`}</span>)}
               </span>
               <span className="chat-artifact-note-meta">
                 {name}

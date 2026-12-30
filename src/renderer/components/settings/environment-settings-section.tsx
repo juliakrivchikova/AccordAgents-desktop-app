@@ -76,8 +76,8 @@ export function EnvironmentSettingsSection(props: {
       <IconButton
         size="sm"
         icon={ArrowsClockwiseIcon}
-        label="Read this computer's variables again"
-        tooltip="Read this computer's variables again"
+        label={t("Read this computer's variables again")}
+        tooltip={t("Read this computer's variables again")}
         disabled={loading}
         data-testid="env-refresh"
         onClick={() => void load(true)}
@@ -143,7 +143,7 @@ export function EnvironmentSettingsSection(props: {
         </label>
         <span className="roles-count" data-testid="env-count">{snapshot ? t("{count} shown", { count: visible.length }) : loading ? <Delayed>{t("Loading")}</Delayed> : ""}</span>
         <div className="roles-toolbar-spacer" />
-        <SettingsFilterTabs label="Variable filters" tabs={FILTER_TABS} selected={filter} onSelect={setFilter} testId="env-filter" />
+        <SettingsFilterTabs label={t("Variable filters")} tabs={FILTER_TABS} selected={filter} onSelect={setFilter} testId="env-filter" />
         <Button type="button" className="roles-new-button" data-testid="env-new" onClick={() => setCreating(true)}>
           <PlusIcon size={15} aria-hidden />
           {t("New variable")}
@@ -176,9 +176,9 @@ export function EnvironmentSettingsSection(props: {
         open={Boolean(deleting)}
         title={deleting ? t("Delete {key}?", { key: deleting.key }) : t("Delete variable?")}
         description={deleting?.source === "automatic"
-          ? "Members stop getting it. It stays on this computer, and reading the computer again will not bring it back."
-          : "Members stop getting it. Its value can't be shown again, so you would have to enter it anew."}
-        confirmLabel="Delete"
+          ? t("Members stop getting it. It stays on this computer, and reading the computer again will not bring it back.")
+          : t("Members stop getting it. Its value can't be shown again, so you would have to enter it anew.")}
+        confirmLabel={t("Delete")}
         pending={deletePending}
         onOpenChange={(open) => { if (!open) setDeleting(undefined); }}
         onConfirm={confirmDelete}
@@ -256,7 +256,7 @@ function EnvironmentRow(props: {
           size="sm"
           icon={TrashIcon}
           label={t("Delete {key}", { key: variable.key })}
-          tooltip="Delete"
+          tooltip={t("Delete")}
           data-testid={`env-delete-${variable.key}`}
           onClick={props.onDelete}
         />

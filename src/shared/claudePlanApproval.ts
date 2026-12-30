@@ -29,6 +29,7 @@
  */
 
 import type { ChatAgentMode, ChatClaudePlanApproval, ChatToolPermissionRequest } from "./types";
+import type { AppText } from "./i18n/appText";
 
 /** The tool Claude Code calls when its plan is ready. */
 export const CLAUDE_EXIT_PLAN_MODE_TOOL = "ExitPlanMode";
@@ -59,11 +60,11 @@ export const CLAUDE_PLAN_KEEP_PLANNING_ID: ClaudePlanApprovalOptionId = "no";
 export interface ClaudePlanApprovalOption {
   /** The CLI's own value for the row. */
   id: ClaudePlanApprovalOptionId;
-  label: string;
+  label: AppText;
   /** The mode the CLI moves to on this Yes; none for "No, keep planning". */
   mode?: ClaudePlanApprovalMode;
   /** The row takes the User's words ("No, keep planning"). */
-  placeholder?: string;
+  placeholder?: AppText;
 }
 
 const RESUME_AUTO: ClaudePlanApprovalOption = { id: "yes-resume-auto-mode", label: "Yes, and use auto mode", mode: "auto" };

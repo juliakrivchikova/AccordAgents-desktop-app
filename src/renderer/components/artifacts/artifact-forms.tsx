@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { SealCheckIcon, EyeIcon, FileTextIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
-import { artifactMemberLabel, normalizeArtifactMember } from "../../../shared/artifacts";
+import { normalizeArtifactMember } from "../../../shared/artifacts";
+import { artifactMemberText } from "./artifact-detail";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactDraftView, ArtifactSummary } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
@@ -42,7 +43,7 @@ function ArtifactMarkdownEditor(props: {
   return (
     <div className="artifact-content-editor">
       <div className="artifact-content-editor-head">
-        <label className="artifact-content-editor-label" htmlFor={props.id}>{t(props.label)}</label>
+        <label className="artifact-content-editor-label" htmlFor={props.id}>{props.label}</label>
         <span className="artifact-content-preview-toggle" aria-label={t("Artifact content editor mode")}>
           <button type="button" className={preview ? "is-selected" : ""} onClick={() => setPreview(true)}>
             <EyeIcon size={14} aria-hidden /> {t("Preview")}
@@ -64,7 +65,7 @@ function ArtifactMarkdownEditor(props: {
         value={props.value}
         rows={props.rows}
         maxHeight={420}
-        placeholder={props.placeholder ? t(props.placeholder) : undefined}
+        placeholder={props.placeholder ? props.placeholder : undefined}
         onChange={(event) => props.onChange(event.target.value)}
       />
     </div>
@@ -270,7 +271,7 @@ export function AccessArtifactForm(props: {
           return (
             <div className="aap-row" key={member}>
               <span className="aap-name">
-                {t(artifactMemberLabel(member))}
+                {artifactMemberText(member)}
                 <span className="aap-tag">{isFormer ? t("Not in this chat") : tags.join(" · ") || t("Viewer")}</span>
                 {statuses.length > 0 && (
                   <span className="aap-status" data-testid={`artifact-access-status-${member}`}>
@@ -325,7 +326,7 @@ export function AccessArtifactForm(props: {
             testId="artifact-access-owner"
             placeholder={t("Owner")}
             ariaLabel={t("Owner")}
-            options={accessRows.map((member) => ({ value: member, label: t(artifactMemberLabel(member)) }))}
+            options={accessRows.map((member) => ({ value: member, label: artifactMemberText(member) }))}
             onValueChange={setOwner}
           />
         </label>

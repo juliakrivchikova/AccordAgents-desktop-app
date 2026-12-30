@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { TASK_BOARD_NAME_MAX_CHARS, type TaskBoardChange, type TaskType } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
-import { taskTypeLabel, TypeIcon } from "./board-icons";
+import { boardName, TypeIcon } from "./board-icons";
 import { Entries } from "./board-settings-entries";
 
 type Draft = Required<TaskBoardChange>;
@@ -31,7 +31,7 @@ function tasksOf(id: string, use: TypeUse, replacements: Replacements): number |
 }
 
 /** A name as the server compares it (oneLine, lower case). */
-function boardName(name: string): string {
+function comparedName(name: string): string {
   const flat = name.replace(/\s+/g, " ").trim();
   return (flat.length > TASK_BOARD_NAME_MAX_CHARS ? `${flat.slice(0, TASK_BOARD_NAME_MAX_CHARS - 1)}…` : flat).toLowerCase();
 }
@@ -40,8 +40,8 @@ function boardName(name: string): string {
  *  the id, and no new entry (one without an id) takes it back by its name. */
 export function removedTypes(types: readonly TypeDraft[], saved: readonly TaskType[]): TaskType[] {
   const kept = new Set(types.map((type) => type.id).filter(Boolean));
-  const added = new Set(types.filter((type) => !type.id).map((type) => boardName(type.name)));
-  return saved.filter((type) => !kept.has(type.id) && !added.has(boardName(type.name)));
+  const added = new Set(types.filter((type) => !type.id).map((type) => comparedName(type.name)));
+  return saved.filter((type) => !kept.has(type.id) && !added.has(comparedName(type.name)));
 }
 
 /** Removed types that tasks have (now) with no type to move them to. */
@@ -78,11 +78,11 @@ export const BoardTypesTab = (props: {
   const active = sentReplacements(props.types, props.replacements, props.saved);
   // One added under the name of a type taken off is that type, with its tasks.
   const savedId = (type: TypeDraft): string | undefined => type.id
-    ?? props.saved.find((entry) => boardName(entry.name) === boardName(type.name) && !props.types.some((kept) => kept.id === entry.id))?.id;
+    ?? props.saved.find((entry) => comparedName(entry.name) === comparedName(type.name) && !props.types.some((kept) => kept.id === entry.id))?.id;
   /** The types tasks can move to: those the board has already. */
   const targetsBut = (removed?: string) => props.types.flatMap((type) => {
     const id = savedId(type);
-    return id === undefined || id === removed ? [] : [{ value: id, label: taskTypeLabel(type.name.trim() || name(id)) }];
+    return id === undefined || id === removed ? [] : [{ value: id, label: boardName(type.name.trim() || name(id)) }];
   });
   // The type chosen for the tasks of the one being removed, while it is there itself.
   const target = targetsBut(removing?.id).find((type) => type.value === removing?.to)?.value;

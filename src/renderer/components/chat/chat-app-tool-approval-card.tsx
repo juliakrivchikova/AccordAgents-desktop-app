@@ -12,7 +12,7 @@ import type {
   ChatRoleParticipantChangeRequest
 } from "../../../shared/types";
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { MarkdownText } from "../content/markdown-text";
@@ -124,8 +124,8 @@ function GenericChatAppToolApprovalCard(props: {
   const options: ChatApprovalOption[] = codexRequest
     ? codexRequest.options.map((option) => ({
         key: option.id,
-        label: t(option.label),
-        detail: option.detail ? t(option.detail) : undefined,
+        label: tMessage(option.label),
+        detail: option.detail ? tMessage(option.detail) : undefined,
         approve: option.outcome === "approve",
         codexDecisionId: option.id
       }))
@@ -261,7 +261,7 @@ function GenericChatAppToolApprovalCard(props: {
             </div>
           )}
           {!reviewChange && <h3>{rosterApproval ? <RosterApprovalTitle requesterHandle={props.approval.requesterHandle} added={added} /> : displayPrompt}</h3>}
-          {lastRefusal && <div className="chat-app-tool-approval-reason">{t("Your earlier answer was not applied:")} {t(appText(lastRefusal.reason))}</div>}
+          {lastRefusal && <div className="chat-app-tool-approval-reason">{t("Your earlier answer was not applied:")} {appText(tMessage(lastRefusal.reason))}</div>}
           {readOnly && <ChatAppToolReviewStatus approval={props.approval} />}
           <fieldset className="chat-app-tool-review-fieldset" disabled={props.submitting}>
           {codexRequest ? (

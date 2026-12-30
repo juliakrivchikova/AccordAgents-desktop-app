@@ -1,4 +1,4 @@
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, type AppText } from "@/renderer/lib/i18n";
 import {
   normalizeChatAgentMode,
   normalizeChatAgentPermissions,
@@ -29,11 +29,11 @@ import { GhostModelSelect, GhostSelect, PopoverSwitch } from "./chat-runtime-gho
 import { PermissionsToggleRow } from "./chat-runtime-permissions-row";
 
 const REASONING_DEFAULT_VALUE = "__default__";
-const AUTO_WATCH_PAUSED_TOOLTIPS: Record<ChatParticipantWatcherPausedReason, string> = {
+const AUTO_WATCH_PAUSED_TOOLTIPS: Record<ChatParticipantWatcherPausedReason, AppText> = {
   "wake-limit": "Paused after too many automatic runs. Turn off and on to resume.",
   error: "Paused after an auto-watch error. Turn off and on to resume."
 };
-const PARTICIPANT_REQUEST_PERMISSION_OPTIONS = [
+const PARTICIPANT_REQUEST_PERMISSION_OPTIONS: ReadonlyArray<{ value: string; label: AppText }> = [
   { value: "ask", label: "Always ask" },
   { value: "allow", label: "Auto-allow" },
   { value: "deny", label: "Deny" }
@@ -43,7 +43,7 @@ export function ParticipantRuntimeControls(props: {
   participant: ChatParticipant;
   disabled: boolean;
   readOnly?: boolean;
-  autoWatchDisabledReason?: string;
+  autoWatchDisabledReason?: AppText;
   autoWatchPausedReason?: ChatParticipantWatcherPausedReason;
   roleParticipantDefaults?: ChatRoleParticipantDefaults;
   runLocationLocked: boolean;
@@ -98,9 +98,9 @@ export function ParticipantRuntimeControls(props: {
   const managePermissionLabel = permissionOptions.find((option) => option.value === managePermission)?.label ?? t("Deny");
   const autoWatchOn = participant.autoWatch === true;
   const autoWatchPausedTooltip = props.autoWatchPausedReason ? AUTO_WATCH_PAUSED_TOOLTIPS[props.autoWatchPausedReason] : undefined;
-  const autoWatchTooltip = t(props.autoWatchDisabledReason
+  const autoWatchTooltip = props.autoWatchDisabledReason
     ?? autoWatchPausedTooltip
-    ?? (autoWatchOn ? "Auto-watch is enabled for this member." : "Let this member watch new chat messages and decide whether to act."));
+    ?? (autoWatchOn ? "Auto-watch is enabled for this member." : "Let this member watch new chat messages and decide whether to act.");
   const autoWatchDisabled = props.disabled || Boolean(props.autoWatchDisabledReason);
 
   return (
@@ -150,7 +150,7 @@ export function ParticipantRuntimeControls(props: {
             // A never-asking mode, set from the sessions view, is shown as it is.
             options={(CHAT_AGENT_MODE_OPTIONS.some((option) => option.value === mode)
               ? CHAT_AGENT_MODE_OPTIONS
-              : [...CHAT_AGENT_MODE_OPTIONS, { value: mode, label: chatAgentModeLabel(mode, participant.kind) }]).map((option) => ({ ...option, label: t(option.label) }))}
+              : [...CHAT_AGENT_MODE_OPTIONS, { value: mode, label: chatAgentModeLabel(mode, participant.kind) }]).map((option) => ({ ...option, label: option.label }))}
             onChange={(value) => update({ agentMode: value as ChatAgentMode })}
           />
         </div>

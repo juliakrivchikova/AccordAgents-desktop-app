@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { CodexDeviceAuth } from "./codex-device-auth";
 
 interface Props {
@@ -71,7 +71,7 @@ function ClaudeSignIn({ authUrl, authRequestId }: Props): JSX.Element {
       </form>
       {active && phase !== "input" ? <p role="status">{t(phase === "cancelling" ? "Cancelling sign-in…" : "Waiting for Claude to confirm sign-in…")}</p> : null}
       {checked && !active ? <p role="status">{t("This sign-in is no longer active. Check the setup result or start setup again.")}</p> : null}
-      {error ? <p className="provider-device-auth-error" role="alert">{t(error)}</p> : null}
+      {error ? <p className="provider-device-auth-error" role="alert">{tMessage(error)}</p> : null}
     </section>
   );
 }

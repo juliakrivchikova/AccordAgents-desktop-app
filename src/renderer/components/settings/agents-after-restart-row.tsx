@@ -1,13 +1,13 @@
 import type { AgentsAfterRestart } from "../../../shared/cutMembers";
 import { AppSelect } from "../primitives";
-import { t, useLocale } from "../../lib/i18n";
+import { t, useLocale, type AppText } from "../../lib/i18n";
 
 interface AgentsAfterRestartRowProps {
   choice: AgentsAfterRestart;
   onChange: (choice: AgentsAfterRestart) => Promise<void>;
 }
 
-const CHOICES: Array<{ value: AgentsAfterRestart; label: string }> = [
+const CHOICES: Array<{ value: AgentsAfterRestart; label: AppText }> = [
   { value: "ask", label: "Ask" },
   { value: "always", label: "Restart them" },
   { value: "never", label: "Leave them stopped" }
@@ -26,7 +26,7 @@ export const AgentsAfterRestartRow = ({ choice, onChange }: AgentsAfterRestartRo
         <AppSelect
           size="sm"
           placeholder=""
-          ariaLabel="Agents after a restart"
+          ariaLabel={t("Agents after a restart")}
           value={choice}
           options={CHOICES.map((option) => ({ ...option, label: t(option.label) }))}
           testId="agents-after-restart"

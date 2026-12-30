@@ -1,7 +1,7 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { HardDrivesIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces, finishedTurnBlocks } from "../../../shared/liveReplyOrder";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
@@ -83,7 +83,7 @@ export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(p
   }
   return (
     <div className="chat-sessions-activity is-finished" data-testid="chat-sessions-finished-turn">
-      {notices.map((notice) => <div className="chat-sessions-activity-notice" key={notice}>{t(notice)}</div>)}
+      {notices.map((notice) => <div className="chat-sessions-activity-notice" key={notice}>{tMessage(notice)}</div>)}
       {blocks.map((block, index) => {
         if (block.kind === "text") {
           // Keyed by the block before it, so a block opening does not redraw every paragraph.
@@ -130,7 +130,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
    *  the live line until the first step of its own. */
   statusLabel?: string;
   /** Its machine has not taken its turn yet (machineWaitOf): the live line. */
-  machineWait?: string;
+  machineWait?: AppText;
   posts: ChatInterimPost[];
   attachments: ChatImageAttachment[];
   conversationId: string;
@@ -153,8 +153,8 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
       {props.plan && props.plan.length > 0 && <ChatPlanCard plan={props.plan} live />}
       <div className="chat-sessions-activity">
         {props.machineWait
-          ? <ChatLiveSteps events={NO_EVENTS} fallback={props.machineWait} fallbackIcon={HardDrivesIcon} />
-          : showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status} />}
+          ? <ChatLiveSteps events={NO_EVENTS} fallback={t(props.machineWait)} fallbackIcon={HardDrivesIcon} />
+          : showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status ? tMessage(status) : undefined} />}
         <ChatLiveReplyPieces
           pieces={pieces}
           foldSteps={props.foldSteps}

@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { AwsWorkerStatus } from "../../../shared/types";
 import { AwsWaiting } from "./aws-dialog";
-import type { AwsMachineRuntime } from "./use-aws-machine-runtime";
+import { machineRuntimeText, type AwsMachineRuntime } from "./use-aws-machine-runtime";
 import { cleanError } from "./aws-shared";
 import { Card, Row } from "./aws-row";
 import { MachineProgramRow } from "./machine-program-row";
@@ -58,21 +58,21 @@ export function AwsProgramSection(props: {
   } else if (!running) {
     versionRow = <Row title={title} desc={runtime.machine ? t("Starts with the instance.") : t("Setting the instance up installs it.")} />;
   } else if (retrying || runtime.runtime?.state === "updating") {
-    versionRow = <Row title={title} desc={<AwsWaiting>{runtime.runtime?.state === "updating" ? t(runtime.runtime.text) : runtime.machine ? t("Retrying the update…") : t("Installing the cloud program…")}</AwsWaiting>} />;
+    versionRow = <Row title={title} desc={<AwsWaiting>{runtime.runtime?.state === "updating" ? machineRuntimeText(runtime.runtime) : runtime.machine ? t("Retrying the update…") : t("Installing the cloud program…")}</AwsWaiting>} />;
   } else if (runtime.runtime?.state === "failed") {
     versionRow = (
       <Row title={title} testId="aws-program-version"
-        error={[updateFailureText(runtime.desktopVersion, runtime.failure ?? runtime.runtime.text), retryError ? t(retryError) : undefined].filter(Boolean).join(" ")}
+        error={[updateFailureText(runtime.desktopVersion, runtime.failure ?? machineRuntimeText(runtime.runtime)), retryError ? tMessage(retryError) : undefined].filter(Boolean).join(" ")}
         action={runtime.machine ? { label: t("Retry update"), onClick: () => void retry(), testId: "aws-program-retry" } : undefined} />
     );
   } else if (runtime.runtime?.state === "pending") {
     versionRow = <Row title={title} testId="aws-program-version"
-      desc={runtime.desktopVersion ? t("Update to {version} waits until no agent is working; it installs by itself.", { version: runtime.desktopVersion }) : t(runtime.runtime.text)} />;
+      desc={runtime.desktopVersion ? t("Update to {version} waits until no agent is working; it installs by itself.", { version: runtime.desktopVersion }) : machineRuntimeText(runtime.runtime)} />;
   } else if (!runtime.machine) {
     // Setup installs it; this is for an instance it could not finish on.
     versionRow = <Row title={title} testId="aws-program-version"
       desc={retryError ? undefined : t("Members cannot work in the cloud and automatic stop does not work until it is installed.")}
-      error={retryError ? t(retryError) : undefined}
+      error={retryError ? tMessage(retryError) : undefined}
       action={runtime.loaded ? { label: t("Install"), disabled: props.locked, onClick: () => void retry(), testId: "aws-program-install" } : undefined} />;
   } else {
     versionRow = <Row title={title} testId="aws-program-version"

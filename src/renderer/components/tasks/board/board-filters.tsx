@@ -18,6 +18,7 @@ import { BoardMenuContent, MenuCheck } from "./board-menu-parts";
 export interface BoardFilter {
   /** Its chip's test id is "tasks-board-<key>". */
   key: string;
+  /** As it is shown: a field's own name, or the app's word. */
   name: string;
   icon: Icon;
   values: readonly string[];
@@ -43,13 +44,13 @@ export interface BoardFiltersInput {
 export function boardFilters({ board, filters, onFilters, chats, chatOptions, onChats, assignees }: BoardFiltersInput): BoardFilter[] {
   const set = (patch: Partial<BoardFilterValues>): void => onFilters({ ...filters, ...patch });
   return [
-    { key: "priority", name: "Priority", icon: CellSignalHighIcon, values: filters.priorities, options: priorityOptions(board), set: (priorities) => set({ priorities }) },
-    { key: "assignee", name: "Assignee", icon: UserCircleIcon, values: filters.assignees, searched: true,
+    { key: "priority", name: t("Priority"), icon: CellSignalHighIcon, values: filters.priorities, options: priorityOptions(board), set: (priorities) => set({ priorities }) },
+    { key: "assignee", name: t("Assignee"), icon: UserCircleIcon, values: filters.assignees, searched: true,
       options: [...assignees.map((handle) => ({ value: handle, label: handle })), { value: NOT_ASSIGNED, label: t("Not assigned") }],
       set: (values) => set({ assignees: values }) },
-    { key: "column-filter", name: "Column", icon: CircleHalfIcon, values: filters.columns, options: columnOptions(board), set: (columns) => set({ columns }) },
-    { key: "type", name: "Type", icon: DiamondsFourIcon, values: filters.types, options: typeOptions(board), set: (types) => set({ types }) },
-    { key: "chat", name: "Chat", icon: ChatCircleIcon, values: chats, searched: true, clearLabel: "Show all chats", options: chatOptions, set: onChats },
+    { key: "column-filter", name: t("Column"), icon: CircleHalfIcon, values: filters.columns, options: columnOptions(board), set: (columns) => set({ columns }) },
+    { key: "type", name: t("Type"), icon: DiamondsFourIcon, values: filters.types, options: typeOptions(board), set: (types) => set({ types }) },
+    { key: "chat", name: t("Chat"), icon: ChatCircleIcon, values: chats, searched: true, clearLabel: t("Show all chats"), options: chatOptions, set: onChats },
     ...board.fields.filter((field) => field.kind === "list" && field.values?.length).map((field): BoardFilter => ({
       key: `field-${field.id}`, name: field.name, icon: ListBulletsIcon, searched: true, values: filters.fields[field.id] ?? [],
       options: (field.values ?? []).map((value) => ({ value, label: value })),
@@ -69,7 +70,7 @@ const FilterValues = ({ filter }: { filter: BoardFilter }): JSX.Element => {
   return (
     <>
       {filter.searched && options.length > 1 && (
-        <Input className="h-7 shrink-0" aria-label={t("Search {name}", { name: t(name) })} placeholder={t("Find a value")} value={query} onChange={(event) => setQuery(event.target.value)} />
+        <Input className="h-7 shrink-0" aria-label={t("Search {name}", { name })} placeholder={t("Find a value")} value={query} onChange={(event) => setQuery(event.target.value)} />
       )}
       <div className="tasks-board-filter-values">
         {found.map((option) => (
@@ -106,7 +107,7 @@ export const BoardFilterMenu = ({ filters, open, onOpenChange, onReset }: BoardF
             <TabsList variant="nav" aria-label={t("Filter by")}>
               {filters.map(({ key, name, icon: Mark, values }) => (
                 <TabsTrigger key={key} value={key}>
-                  <Mark size={14} aria-hidden="true" /><span className="truncate">{t(name)}</span>
+                  <Mark size={14} aria-hidden="true" /><span className="truncate">{name}</span>
                   {values.length > 0 && <span className="tasks-board-filter-count">{values.length}</span>}
                 </TabsTrigger>
               ))}
@@ -132,7 +133,7 @@ export const ActiveBoardFilters = ({ filters, onReset }: { filters: readonly Boa
   return (
     <div className="tasks-board-filters" data-testid="tasks-board-filters">
       {active.map(({ key, name, values, options, clearLabel, set }) => (
-        <AppMultiSelect key={key} prefix={<span className="text-ui-text-3">{t(name)}:</span>} ariaLabel={t(name)} clearLabel={clearLabel ? t(clearLabel) : undefined} testId={`tasks-board-${key}`}
+        <AppMultiSelect key={key} prefix={<span className="text-ui-text-3">{name}:</span>} ariaLabel={name} clearLabel={clearLabel} testId={`tasks-board-${key}`}
           values={values} options={options} onValuesChange={set} onOpenChange={(open) => setOpenKey((now) => open ? key : now === key ? undefined : now)} />
       ))}
       {onReset && <Button size="xs" variant="ghost" className="text-ui-text-2" onClick={onReset} data-testid="tasks-board-filters-reset">{t("Reset")}</Button>}

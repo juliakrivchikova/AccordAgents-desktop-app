@@ -2,7 +2,7 @@ import { useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode }
 import { ArrowElbowDownLeftIcon, ArrowsInSimpleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant, ChatSelfCompactionRequest } from "../../../shared/types";
 import {
   COMPACTION_CARD_CHAT_SCOPE,
@@ -93,7 +93,7 @@ export function ChatCompactionApprovalCard(props: {
         icon={ArrowsInSimpleIcon}
         preview={target ? t("Compact @{handle}'s conversation", { handle: target.handle }) : t(compactionCardPreview(request))}
         ended={t(ending.ended)}
-        {...(ending.detail ? { detail: t(ending.detail) } : {})}
+        {...(ending.detail ? { detail: tMessage(ending.detail) } : {})}
       />
     );
   }
@@ -148,7 +148,7 @@ export function ChatCompactionApprovalCard(props: {
           <div className="chat-compaction-card-text">
             <h3 className="chat-compaction-card-title">{title}</h3>
             <p className="chat-compaction-card-desc">{sentence}</p>
-            {lastRefusal && <p className="chat-compaction-card-refusal">{t("Your earlier answer was not applied:")} {t(appText(lastRefusal.reason))}</p>}
+            {lastRefusal && <p className="chat-compaction-card-refusal">{t("Your earlier answer was not applied:")} {appText(tMessage(lastRefusal.reason))}</p>}
             {percentage !== undefined && (
               <div className="chat-compaction-card-meter">
                 <div className="chat-compaction-card-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}

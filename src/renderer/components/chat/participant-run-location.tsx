@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatProviderKind } from "../../../shared/types";
 import type { MachineRecord } from "../../../shared/machineLink";
 import { runsOnThisComputerOnly, THIS_COMPUTER_ONLY_REASON } from "../../../shared/chatParticipantHome";
@@ -117,12 +117,12 @@ export function ParticipantRunLocation(props: {
           placeholder={t("Run on")} ariaLabel={t("Run on")} testId="participant-run-on"
           disabled={props.disabled || props.locked || Boolean(moving)} onValueChange={select} />
       </div>
-      {selectionError && <p role="alert" className="text-destructive text-xs">{t(selectionError)}</p>}
+      {selectionError && <p role="alert" className="text-destructive text-xs">{tMessage(selectionError)}</p>}
       {props.locked && <p className="text-muted-foreground text-xs">{lockedReason}</p>}
       {moving && <p className="text-muted-foreground text-xs" role="status">{moving}</p>}
-      {props.cloudRun && preparing && <p className="text-muted-foreground text-xs" role="status">{t(progress.message)} {t("This window can be closed.")}</p>}
+      {props.cloudRun && preparing && <p className="text-muted-foreground text-xs" role="status">{tMessage(progress.message)} {t("This window can be closed.")}</p>}
       {props.cloudRun && preparing && progress.authUrl && <CloudProviderAuth authUrl={progress.authUrl} authCode={progress.authCode} authProvider={progress.authProvider} authRequestId={progress.authRequestId} />}
-      {props.cloudRun && progress?.phase === "error" && <div className="text-xs"><p className="text-destructive" role="alert">{progress?.message ? t(progress.message) : undefined}</p>
+      {props.cloudRun && progress?.phase === "error" && <div className="text-xs"><p className="text-destructive" role="alert">{progress.message ? tMessage(progress.message) : undefined}</p>
         <button type="button" className="gen-doctor-auth-link" disabled={preparing || props.disabled} onClick={() => prepare(props.cloudRun!)}>{t("Retry Cloud setup")}</button></div>}
     </div>
   );

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { TASK_FIELD_KINDS, type TaskBoardChange, type TaskFieldKind } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { PriorityIcon } from "./board-icons";
@@ -15,7 +15,7 @@ type Draft = Required<TaskBoardChange>;
 type FieldDraft = Draft["fields"][number];
 type PriorityDraft = Draft["priorities"][number];
 
-const FIELD_KIND_LABELS: Record<TaskFieldKind, string> = { list: "List of values", number: "Number", text: "Text" };
+const FIELD_KIND_LABELS: Record<TaskFieldKind, AppText> = { list: "List of values", number: "Number", text: "Text" };
 const FIELD_KINDS = TASK_FIELD_KINDS.map((kind) => ({ value: kind, label: FIELD_KIND_LABELS[kind] }));
 
 // A quote after a comma and a space opens the next value: it does not close this one.
@@ -106,7 +106,7 @@ export const BoardFieldsTab = (props: {
 const KindSelect = (props: { label: string; kind: TaskFieldKind; onChange: (kind: TaskFieldKind) => void }): JSX.Element => {
   useLocale();
   return (
-    <AppSelect size="sm" variant="ghost" value={props.kind} ariaLabel={t(props.label)} placeholder={t("Kind")}
+    <AppSelect size="sm" variant="ghost" value={props.kind} ariaLabel={props.label} placeholder={t("Kind")}
       options={FIELD_KINDS.map((option) => ({ ...option, label: t(option.label) }))}
       onValueChange={(kind) => props.onChange(kind as TaskFieldKind)} />
   );

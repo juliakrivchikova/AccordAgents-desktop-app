@@ -42,7 +42,7 @@ const keepNewFocus = (event: Event): void => {
 export const BoardMenuContent = ({ title, className, onReset, children }: BoardMenuContentProps): JSX.Element => {
   useLocale();
   const parts = useRef<HTMLDivElement>(null);
-  const localizedTitle = t(title);
+  const localizedTitle = title;
   const focusParts = (event: Event): void => {
     const first = parts.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]') ?? parts.current?.querySelector("button");
     if (!first) return;

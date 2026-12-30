@@ -3,7 +3,7 @@ import { ArrowBendUpLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { taskDayLabel } from "../../../shared/taskView";
 import { TASK_COMMENT_MAX_CHARS, taskFollowLabel, type TaskComment, type TaskRecord, type TaskSubscriber } from "../../../shared/tasks";
 import { MarkdownText } from "../content/markdown-text";
@@ -44,7 +44,7 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
           <div key={key(subscriber)} className="task-subscriber" data-testid="task-subscriber">
             <span className="task-subscriber-handle">@{subscriber.handle}</span>
             {subscriber.chatTitle && <span className="task-muted task-subscriber-chat" title={subscriber.chatTitle}>{subscriber.chatTitle}</span>}
-            {Array.isArray(subscriber.columns) && <span className="task-muted task-subscriber-wakes" data-testid="task-subscriber-wakes">{t(taskFollowLabel(subscriber))}</span>}
+            {Array.isArray(subscriber.columns) && <span className="task-muted task-subscriber-wakes" data-testid="task-subscriber-wakes">{taskFollowLabel(subscriber, t)}</span>}
             <IconButton icon={XIcon} size="xs" label={t("Unsubscribe @{handle}", { handle: subscriber.handle })} tooltip={t("Unsubscribe")} disabled={busy}
               onClick={() => void change(subscriber, false)} />
           </div>
@@ -66,7 +66,7 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
           />
         )}
       </div>
-      {error && <p className="task-error" role="alert">{t(error)}</p>}
+      {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
     </div>
   );
 };
@@ -99,7 +99,7 @@ export const TaskComments = (props: {
       {hasOlder && comments.length > 0 && (
         <button type="button" className="task-add" onClick={() => loadBefore(comments[0]!.seq)} data-testid="task-older-comments">{t("Show older comments")}</button>
       )}
-      {olderError && <p className="task-error" role="alert">{t(olderError)}</p>}
+      {olderError && <p className="task-error" role="alert">{tMessage(olderError)}</p>}
       {comments.length > 0 && (
         <ol className="task-comments">
           {comments.map((comment) => (
@@ -155,8 +155,8 @@ export function commentProblems(comment: Pick<TaskComment, "deliveries" | "quiet
   // The hourly limit is said once, for the comment, not again per member.
   const limited = (reason: string | undefined) => Boolean(comment.quiet) && reason?.startsWith("the task already woke") === true;
   const problems = comment.deliveries.filter((item) => item.outcome !== "delivered" && !limited(item.reason))
-    .map((item) => t("Did not reach @{handle}: {reason}.", { handle: item.handle, reason: t(item.reason ?? "not delivered") }));
-  return comment.quiet ? [t(comment.quiet), ...problems] : problems;
+    .map((item) => t("Did not reach @{handle}: {reason}.", { handle: item.handle, reason: item.reason ? tMessage(item.reason) : t("not delivered") }));
+  return comment.quiet ? [tMessage(comment.quiet), ...problems] : problems;
 }
 
 const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCancelReply: () => void; onSent: () => void }): JSX.Element => {
@@ -194,7 +194,7 @@ const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCance
       <Textarea aria-label={t("Comment")} value={text} rows={3} maxLength={TASK_COMMENT_MAX_CHARS} placeholder={t("Comment for whoever works on or follows this task")}
         data-unsaved={Boolean(text.trim()) || undefined}
         onChange={(event) => { setText(event.target.value); setError(undefined); }} onKeyDown={onKeyDown} />
-      {error && <p className="task-error" role="alert">{t(error)}</p>}
+      {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
       <div className="task-form-actions">
         <Button type="submit" size="sm" disabled={!text.trim() || sending} data-testid="task-comment-send">{t("Comment")}</Button>
       </div>

@@ -6,6 +6,7 @@ import { NO_READY_CLI_MESSAGE, readyProviderKinds } from "../../../shared/cliRea
 import { validateChatCliAgents } from "./chat-cli-readiness";
 import { isChatAvatarIdForKind, normalizedChatAvatarId } from "./chat-avatars";
 import type { ChatParticipantDraft } from "./chat-participant-draft-types";
+import { type AppText, appSentence } from "../../lib/i18n";
 
 export function normalizedChatDrafts(drafts: ChatParticipantDraft[]): ChatParticipantDraft[] {
   return drafts.map((draft) => ({
@@ -33,7 +34,7 @@ export function validateChatParticipantDrafts(
   roles: ChatRoleConfig[],
   existingHandles: Set<string> = new Set(),
   behaviorRules: ChatBehaviorRuleConfig[] = []
-): string | undefined {
+): AppText | undefined {
   if (drafts.length === 0) {
     return "Add at least one member.";
   }
@@ -44,7 +45,7 @@ export function validateChatParticipantDrafts(
     }
     const normalized = draft.handle.toLowerCase();
     if (handles.has(normalized)) {
-      return `Duplicate member name: @${draft.handle}.`;
+      return appSentence(`Duplicate member name: @${draft.handle}.`);
     }
     handles.add(normalized);
     if (!roles.some((role) => role.id === draft.roleConfigId)) {
@@ -80,7 +81,7 @@ export function validateChatStartupDrafts(
   behaviorRules: ChatBehaviorRuleConfig[] = [],
   providers: Array<Pick<ProviderSettings, "kind" | "enabled">> = [],
   hosts: ReadonlyArray<CliProviderHost> = []
-): string | undefined {
+): AppText | undefined {
   if (drafts.length === 0) {
     if (!roles.some((role) => role.id === MAIN_SESSION_ROLE_ID)) {
       return MAIN_SESSION_ROLE_MISSING_MESSAGE;

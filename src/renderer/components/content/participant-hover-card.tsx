@@ -142,8 +142,8 @@ export function ParticipantHoverCard(props: {
       </div>
       {profile.rows.map((row) => (
         <div className="chat-mention-card-row" key={row.label}>
-          <span>{t(row.label)}</span>
-          <strong title={t(row.value)}>{t(row.value)}</strong>
+          <span>{row.label}</span>
+          <strong title={row.value}>{row.value}</strong>
         </div>
       ))}
       <div className="chat-mention-card-row session">
@@ -186,7 +186,7 @@ export function AgentAvatarWithDetails(props: {
         <button
           type="button"
           className="agent-avatar-wrap"
-          aria-label={t("{label} avatar details", { label: t(props.spec.label) })}
+          aria-label={t("{label} avatar details", { label: props.spec.label })}
           onMouseEnter={openCard}
           onMouseLeave={scheduleClose}
           onFocus={openCard}

@@ -20,7 +20,7 @@ import { AlertsBandPlaceholder, AlertsCallContactRow, AlertsChannelRow, AlertsFl
 import { AwsConfirmDialog } from "./aws-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 type Confirm = "remove-telegram" | "different-bot" | "remove-phone";
 
@@ -160,7 +160,7 @@ export function AlertsSettingsSection(): JSX.Element {
           busy={Boolean(busy)}
           onWait={(minutes) => void act("wait", "wait", () => alertRequest({ action: "wait", minutes }))}
         />
-        {rowError?.row === "wait" ? <div className="gen-row-error" role="alert">{t(rowError.text)}</div> : null}
+        {rowError?.row === "wait" ? <div className="gen-row-error" role="alert">{tMessage(rowError.text)}</div> : null}
 
         <section className="gen-section">
           <div className="gen-section-head"><h2 className="gen-section-title">{t("Where alerts go")}</h2></div>
@@ -174,7 +174,7 @@ export function AlertsSettingsSection(): JSX.Element {
                 : telegramStatus === "not-finished" ? [{ text: telegram?.step === "test" ? t("Waiting for Got it on the test message from {bot}", { bot }) : t("Waiting for Start in {bot}", { bot }) }, errorFor("telegram")]
                 : [
                   { text: `${bot}${telegram?.chatName ? ` → ${telegram.chatName}` : ""}` },
-                  telegram?.error ? { text: t(telegram.error), tone: "error" } : { text: telegramTestLine ? t(telegramTestLine) : "" },
+                  telegram?.error ? { text: tMessage(telegram.error), tone: "error" } : { text: telegramTestLine ? t(telegramTestLine) : "" },
                   errorFor("telegram")
                 ]}
               action={telegramStatus === "ready"
@@ -186,7 +186,7 @@ export function AlertsSettingsSection(): JSX.Element {
                   {t(telegramStatus === "attention" ? "Reconnect" : telegramStatus === "not-finished" ? "Continue" : "Connect Telegram")}
                 </Button>}
               menu={telegram ? [
-                ...(telegramStatus === "ready" || telegramStatus === "not-finished" ? [{ label: "Use a different bot", onSelect: () => { setConfirmError(undefined); setConfirm("different-bot"); } }] : []),
+                ...(telegramStatus === "ready" || telegramStatus === "not-finished" ? [{ label: "Use a different bot" as const, onSelect: () => { setConfirmError(undefined); setConfirm("different-bot"); } }] : []),
                 { label: "Remove", danger: true, onSelect: () => { setConfirmError(undefined); setConfirm("remove-telegram"); } }
               ] : undefined}
             />
@@ -199,7 +199,7 @@ export function AlertsSettingsSection(): JSX.Element {
               lines={!phone ? [{ text: t("Calls if Got it isn't pressed in Telegram.") }, { text: t("Needs a Twilio account · optional") }]
                 : [
                   { text: t("Calls {to} from {from}", { to: phone.to, from: phone.from }) },
-                  phone.error ? { text: t(phone.error), tone: "error" }
+                  phone.error ? { text: tMessage(phone.error), tone: "error" }
                     : { text: [t("On the call, press 1 for Got it"), phoneTestLine ? t(phoneTestLine) : undefined].filter(Boolean).join(" · "), ...(alertsPhoneProblem(phone) ? { tone: "error" as const } : {}) },
                   phone.trial ? { text: t("Twilio trial: calls reach only numbers verified in Twilio and start with Twilio's notice."), tone: "warn" } : undefined,
                   errorFor("phone")
@@ -213,7 +213,7 @@ export function AlertsSettingsSection(): JSX.Element {
                     {busy === "phone.test" || testing ? <Delayed><Spinner size={13} /></Delayed> : null}{t("Test call")}
                   </Button>}
               menu={phone ? [
-                ...(phone.error ? [] : [{ label: "Change", onSelect: () => setDialog("phone") }]),
+                ...(phone.error ? [] : [{ label: "Change" as const, onSelect: () => setDialog("phone") }]),
                 { label: "Remove", danger: true, onSelect: () => { setConfirmError(undefined); setConfirm("remove-phone"); } }
               ] : undefined}
             />

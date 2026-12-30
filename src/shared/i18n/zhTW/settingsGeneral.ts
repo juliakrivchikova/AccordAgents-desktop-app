@@ -1,4 +1,4 @@
-export const zhTWSettingsGeneral: Record<string, string> = {
+export const zhTWSettingsGeneral = {
   // Settings navigation & titles
   "General": "一般",
   "Appearance": "外觀",
@@ -728,5 +728,13 @@ export const zhTWSettingsGeneral: Record<string, string> = {
   "1 task": "1 項工作",
   "{count} tasks": "{count} 項工作",
   "Small programs a chat member wrote for you and you approved. They run on a schedule and wake members only when they find something. To add one, ask a member in a chat, for example: “check #alerts every minute and wake @taylor when something fires”.": "由對話成員為你撰寫並經你核准的小程式。它們會依排程定期執行，且僅在發現需要處理的事項時才喚醒成員。若要新增排程工作，可直接在對話中請成員協助，例如：「每分鐘檢查一次 #alerts，有狀況時喚醒 @taylor」。",
-  "No scheduled tasks yet.": "尚無排程工作。"
+  "No scheduled tasks yet.": "尚無排程工作。",
+  "{label} prompt context mode": "{label}的提示詞上下文模式",
+  "{label} prompt context limit": "{label}的提示詞上下文上限",
+  "this Mac": "這台 Mac",
+  "drawn by": "繪製者",
+  "model": "模型",
+  "reasoning": "推理強度",
+  "{label}: copy failed": "{label}：複製失敗",
+  "{mode} preset": "{mode}配色方案"
 };

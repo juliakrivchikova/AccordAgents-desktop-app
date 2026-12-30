@@ -14,5 +14,9 @@ export {
   setActiveLocale,
   subscribeLocale,
   t,
-  tc
+  tc,
+  tMessage,
+  tOwn
 } from "./i18n/runtime";
+
+export { appSentence, type AppText } from "./i18n/appText";

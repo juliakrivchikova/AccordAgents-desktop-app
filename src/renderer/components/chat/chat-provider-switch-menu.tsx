@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Delayed } from "@/components/ui/delayed";
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 import { mainSessionProviderKey, type MainSessionProviderOption } from "../../../shared/mainSessionProviders";
 import { providerSwitchReasonText } from "../../../shared/providerSwitch";
@@ -67,13 +67,13 @@ export function ProviderSwitchModels(props: {
     <>
       <DropdownMenuLabel>{t("{provider} models", { provider: provider.label })}</DropdownMenuLabel>
       {sourceReason && <p className={NOTE_CLASS}>{t(sourceReason)}</p>}
-      {current?.error && <p className={NOTE_CLASS}>{t(current.error)}</p>}
+      {current?.error && <p className={NOTE_CLASS}>{tMessage(current.error)}</p>}
       <DropdownMenuGroup>
         {models.map((model) => {
           const verdict = verdictOf(model.id);
           const reason = verdict && !verdict.available ? providerSwitchReasonText(verdict) : undefined;
           const restores = verdict?.available && entryOf(model.id)?.restore ? t("Continues its {provider} session from before the move", { provider: provider.label }) : undefined;
-          const detail = reason ? t(reason) : restores ?? (model.description ? t(model.description) : undefined);
+          const detail = reason ? t(reason) : restores ?? (model.description ? model.description : undefined);
           return (
             <DropdownMenuItem key={model.id} data-testid="chat-provider-switch-model" data-value={model.id}
               disabled={props.disabled || !verdict?.available || !current?.result}

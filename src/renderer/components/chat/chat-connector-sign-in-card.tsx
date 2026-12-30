@@ -3,7 +3,7 @@ import { PlugChargingIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type {
   ChatAppToolApproval, ChatConnectorSignInRequest, ChatParticipant
 } from "../../../shared/types";
@@ -125,7 +125,9 @@ export function ChatConnectorSignInCard(props: {
   // Used: one line, like a folded urgent alert (the User, 2026-11-18); its
   // full outcome on hover.
   if (!pending) {
-    return <ChatUsedApprovalLine approval={approval} kind={t("Connector sign-in")} icon={PlugChargingIcon} preview={request.connector} {...connectorSignInEnding(approval, request)} />;
+    const ending = connectorSignInEnding(approval, request);
+    return <ChatUsedApprovalLine approval={approval} kind={t("Connector sign-in")} icon={PlugChargingIcon} preview={request.connector}
+      ended={t(ending.ended)} detail={"error" in ending ? tMessage(ending.error) : t(ending.detail)} />;
   }
 
   const targetHost = host ?? t("the sign-in page");
@@ -153,7 +155,7 @@ export function ChatConnectorSignInCard(props: {
           <div className="chat-connector-sign-in-content">
             <h3 className="chat-connector-sign-in-title">{title}</h3>
             {approval.cardRefusals?.length ? (
-              <p className="chat-connector-sign-in-error">{t("Your earlier answer was not applied:")} {t(appText(approval.cardRefusals[approval.cardRefusals.length - 1].reason))}</p>
+              <p className="chat-connector-sign-in-error">{t("Your earlier answer was not applied:")} {appText(tMessage(approval.cardRefusals[approval.cardRefusals.length - 1].reason))}</p>
             ) : null}
             {adding && <p className="chat-connector-sign-in-address">{request.serverUrl}</p>}
             {request.reason && <p className="chat-connector-sign-in-reason">{request.reason}</p>}

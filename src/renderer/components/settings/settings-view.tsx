@@ -89,7 +89,7 @@ export function SettingsView(props: {
       : props.section === "saved-prompts"
         ? "Prompts"
         : props.section === "plugins" ? "Plugins & Skills" : "Memory";
-  const title = t(rawTitle);
+  const title = rawTitle;
   const sectionClass = props.section === "memory" ? "settings-view-roles" : "";
   return (
     <section className={`settings-view ${sectionClass}`}>
@@ -98,7 +98,7 @@ export function SettingsView(props: {
           <div className="settings-view-head-lead">
             {props.sidebarCollapsed && <span className="settings-view-sidebar-toggle"><TitleRowControls sidebarExpanded={false} onToggleSidebar={props.onExpandSidebar} /></span>}
             {machinePage ? (
-              <IconButton size="sm" icon={ArrowLeftIcon} label="Back to machines" tooltip="Back to machines"
+              <IconButton size="sm" icon={ArrowLeftIcon} label={t("Back to machines")} tooltip={t("Back to machines")}
                 data-testid="machines-page-back" onClick={() => setMachinePage(undefined)} />
             ) : null}
             <h1>{title}</h1>
@@ -109,8 +109,8 @@ export function SettingsView(props: {
             <IconButton
               size="sm"
               icon={XIcon}
-              label="Close settings"
-              tooltip="Close settings"
+              label={t("Close settings")}
+              tooltip={t("Close settings")}
               onClick={props.onClose}
             />
           </div>

@@ -3,7 +3,7 @@ import { DotsThreeIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 import { canRestartParticipant, memberProcessRestartable } from "../../../shared/chatParticipantStatus";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { writeClipboardText } from "../../../shared/clipboard";
 import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL } from "../../../shared/forkToNewChat";
 import type { MemberRestartInProgress } from "../../../shared/memberRestart";
@@ -97,9 +97,9 @@ export function ChatMemberActionsMenu(props: {
   onStopRestart?: (runId: string) => void;
   restartStatus?: MemberRestartInProgress;
   onRemove?: () => void;
-  removeDisabledReason?: string;
+  removeDisabledReason?: AppText;
   onForkToNewChat?: () => void;
-  forkToNewChatDisabledReason?: string;
+  forkToNewChatDisabledReason?: AppText;
   /** Its CLI session's id, to copy here: only for a member with no plan
    *  usage ring, whose card has it. */
   sessionId?: string;
@@ -143,7 +143,7 @@ export function ChatMemberActionItems(props: { actions: readonly ChatModelAccess
   return (
     <ComposerMenuSection>
       {props.actions.map((action) => (
-        <ComposerMenuItem key={action.label} role="menuitem" testId="chat-member-action" label={t(action.label)} detail={action.detail ? t(action.detail) : undefined}
+        <ComposerMenuItem key={action.label} role="menuitem" testId="chat-member-action" label={action.label} detail={action.detail ? action.detail : undefined}
           disabled={action.disabled} tone={action.tone} onSelect={action.onSelect} />
       ))}
     </ComposerMenuSection>
@@ -163,9 +163,9 @@ export function memberSettingsActions(input: {
   onRestart?: (participantId: string, stopBackgroundTasks: boolean) => unknown;
   onStopRestart?: (runId: string) => void;
   onRemove?: () => void;
-  removeDisabledReason?: string;
+  removeDisabledReason?: AppText;
   onForkToNewChat?: () => void;
-  forkToNewChatDisabledReason?: string;
+  forkToNewChatDisabledReason?: AppText;
   sessionId?: string;
   close: () => void;
 }): ChatModelAccessAction[] {
@@ -186,7 +186,7 @@ export function memberSettingsActions(input: {
           : tasks > 0
             ? tasks === 1
               ? t("Restart (stops its background task)")
-              : t("Restart (stops {tasks})", { tasks: t(backgroundTasksStatusLabel(tasks)) })
+              : t("Restart (stops {tasks})", { tasks: backgroundTasksStatusLabel(tasks) })
             : t("Restart");
       actions.push({
         label,

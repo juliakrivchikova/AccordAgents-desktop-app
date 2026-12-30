@@ -4,9 +4,10 @@ import { ClockCounterClockwiseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { scriptHealthLabel, type ScheduledScriptSummary, type ScriptRunRow } from "../../../shared/scripts";
 import { errorText } from "../../app/conversation-helpers";
+import { scriptHostText } from "../chat/chat-script-approval-details";
 
 function when(value: string | undefined): string {
   if (!value) return "—";
@@ -15,7 +16,7 @@ function when(value: string | undefined): string {
 }
 
 function runLabel(row: ScriptRunRow): string {
-  const status = row.status === "ok" ? tc("scriptStatus", "OK") : t(row.status.charAt(0).toUpperCase() + row.status.slice(1));
+  const status = row.status === "ok" ? tc("scriptStatus", "OK") : tMessage(row.status.charAt(0).toUpperCase() + row.status.slice(1));
   const count = row.count > 1 ? ` ×${row.count}` : "";
   const sent = row.messagesSent > 0 ? ` · ${t("{count} sent", { count: row.messagesSent })}` : "";
   const range = row.count > 1 ? `${when(row.firstAt)} – ${when(row.lastAt)}` : when(row.lastAt);
@@ -91,7 +92,7 @@ export function ScriptSettingsItem(props: {
       <div className="gen-row">
         <div className="gen-row-text">
           <div className="gen-row-desc">
-            {t(script.hostLabel)} · {t(script.scheduleText)} · {t("next run {time}", { time: when(script.nextRunAt) })} · {t("last run {time}", { time: when(script.lastRunAt) })}
+            {scriptHostText(script.hostLabel)} · {t(script.scheduleText)} · {t("next run {time}", { time: when(script.nextRunAt) })} · {t("last run {time}", { time: when(script.lastRunAt) })}
             {script.lastRunStatus ? ` (${tc("scriptRunStatus", script.lastRunStatus)})` : ""}
           </div>
           <div className="gen-row-desc">
@@ -100,7 +101,7 @@ export function ScriptSettingsItem(props: {
           </div>
           {script.lastError && <div className="scripts-settings-error">{script.lastError}</div>}
           {movingText && <div className="gen-row-desc" data-testid="script-moves">{movingText}</div>}
-          {away && <div className="gen-row-desc" data-testid="script-host-away">{t("{host} is not connected; this is what it last reported.", { host: t(script.hostLabel) })}</div>}
+          {away && <div className="gen-row-desc" data-testid="script-host-away">{t("{host} is not connected; this is what it last reported.", { host: scriptHostText(script.hostLabel) })}</div>}
         </div>
       </div>
       {script.secretNames.length > 0 && (

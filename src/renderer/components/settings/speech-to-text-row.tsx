@@ -11,7 +11,7 @@ import { AppSelect } from "../primitives";
 import { AwsDialog } from "./aws-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 const HOLD_KEY_OPTIONS = SPEECH_HOLD_KEYS.map((value) => ({ value, label: SPEECH_HOLD_KEY_LABELS[value] }));
 
@@ -77,7 +77,7 @@ export function SpeechToTextRow(): JSX.Element | null {
             </div>
           ) : null}
           {state.status === "interrupted" && state.error ? (
-            <div className="gen-row-error" role="alert" data-testid="speech-to-text-error">{t(state.error)}</div>
+            <div className="gen-row-error" role="alert" data-testid="speech-to-text-error">{tMessage(state.error)}</div>
           ) : null}
           {error ? <div className="gen-row-error" role="alert">{error}</div> : null}
           {state.status === "downloading" || state.status === "interrupted" ? (
@@ -116,8 +116,8 @@ export function SpeechToTextRow(): JSX.Element | null {
             <AppSelect
               value={state.holdKey}
               options={HOLD_KEY_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
-              placeholder="Key"
-              ariaLabel="Key to hold to dictate"
+              placeholder={t("Key")}
+              ariaLabel={t("Key to hold to dictate")}
               testId="speech-to-text-hold-key"
               size="sm"
               disabled={pending}
@@ -175,7 +175,7 @@ function percent(state: SpeechToTextState): number {
 function describe(state: SpeechToTextState, size: string): string {
   switch (state.status) {
     case "unavailable":
-      return state.error ? t(state.error) : t("Speech to text is not available on this computer.");
+      return state.error ? tMessage(state.error) : t("Speech to text is not available on this computer.");
     case "downloading":
       return t("Downloading the speech model: {downloaded} of {total}.", { downloaded: formatSpeechBytes(state.downloadedBytes), total: size });
     case "verifying":

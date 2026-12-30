@@ -3,6 +3,7 @@ import { ArrowsLeftRightIcon, ChatTextIcon } from "@phosphor-icons/react";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { taskNoticeFrom, type TaskNotice } from "../../../shared/tasks";
 import type { ChatMessage } from "../../../shared/types";
+import { boardName } from "../tasks/board/board-icons";
 import { ChatNoticeCard, ChatNoticeWaitingActions, type ChatNoticeWaiting } from "./chat-notice-card";
 
 interface ChatTaskNoticeCardProps extends ChatNoticeWaiting {
@@ -24,7 +25,7 @@ export const ChatTaskNoticeCard = ({ notice, ...props }: ChatTaskNoticeCardProps
     return (
       <div data-message-id={props.message.id} className="chat-task-notice-line" data-testid="chat-task-notice">
         <ArrowsLeftRightIcon size={14} aria-hidden="true" />
-        <span>{t("Task “{title}” moved to {column} by {from}", { title: notice.taskTitle, column: t(notice.column), from })}</span>
+        <span>{t("Task “{title}” moved to {column} by {from}", { title: notice.taskTitle, column: boardName(notice.column), from })}</span>
         <button type="button" className="message-link" onClick={openTask}>{t("Open task")}</button>
         <ChatNoticeWaitingActions {...props} />
       </div>

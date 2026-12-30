@@ -1,4 +1,4 @@
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import { AWS_WORKER_INSTANCE_TYPE_SPECS } from "../../../shared/cloudRuns";
 import { isWindowsPlatform } from "../../lib/platform";
 import type { AwsWorkerActualSpec, AwsWorkerOperationSnapshot } from "../../../shared/types";
@@ -24,12 +24,14 @@ export const adminCommandShell = (): string => isWindowsPlatform() ? "PowerShell
 
 /** How every AWS dialog that needs the setup command asks for it. On Windows
  *  the command is a PowerShell one, which Command Prompt cannot run. */
-export const ADMIN_COMMAND_TEXT = `Run this command once in ${isWindowsPlatform() ? "PowerShell" : "Terminal"} with an AWS administrator account`;
+export const ADMIN_COMMAND_TEXT: AppText = isWindowsPlatform()
+  ? "Run this command once in PowerShell with an AWS administrator account"
+  : "Run this command once in Terminal with an AWS administrator account";
 
 /** An instance type's processors and memory, the way AWS lists them. */
 export function instanceTypeSpecs(instanceType: string, actual?: AwsWorkerActualSpec): string {
   const known = (AWS_WORKER_INSTANCE_TYPE_SPECS as Record<string, string | undefined>)[instanceType];
-  if (known) return t(known);
+  if (known) return tMessage(known);
   return [
     actual?.vCpu ? t("{count} vCPU", { count: actual.vCpu }) : "",
     actual?.memoryMiB ? t("{size} GB RAM", { size: Math.round(actual.memoryMiB / 1024) }) : ""

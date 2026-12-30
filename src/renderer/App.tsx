@@ -63,7 +63,7 @@ import { useProjectFiles } from "./app/use-project-files";
 import { useBrowserPanel } from "./app/use-browser-panel";
 import { ExternalLinkContext } from "./components/browser/external-link-context";
 import { ProjectFilesAppContext } from "./components/project-files/project-files-actions";
-import { AppLanguageSync, I18nProvider, t, useLocale } from "./lib/i18n";
+import { AppLanguageSync, I18nProvider, t, useLocale, type AppText } from "./lib/i18n";
 import "./styles/app.css";
 function App(): JSX.Element {
   useLocale();
@@ -147,12 +147,12 @@ function App(): JSX.Element {
   const handleSidebarDelete = React.useCallback((id: string) => sidebarHandlersRef.current.deleteChatConversation(id), []);
   const handleSidebarSetPinned = React.useCallback((id: string, pinned: boolean) => void sidebarHandlersRef.current.setChatPinned(id, pinned), []);
   const handleSidebarToggle = React.useCallback(() => sidebarHandlersRef.current.collapseSidebar(), []);
-  const terminalToggle = <IconButton label="Terminal" icon={TerminalWindowIcon} data-testid="terminal-toggle" pressed={terminal.open} onClick={terminal.toggle} tooltip="Terminal (Ctrl+`)" />;
+  const terminalToggle = <IconButton label={t("Terminal")} icon={TerminalWindowIcon} data-testid="terminal-toggle" pressed={terminal.open} onClick={terminal.toggle} tooltip={t("Terminal (Ctrl+`)")} />;
   // Fork to new chat (src/shared/forkToNewChat.ts): why a member of the open
   // chat cannot be copied into a new chat's main session now.
-  const forkToNewChatReason = (participant: ChatParticipant): string | undefined => view.activeChatConversation
+  const forkToNewChatReason = (participant: ChatParticipant): AppText | undefined => view.activeChatConversation
     ? forkToNewChatReasonFor(participant, view.activeChatConversation, state.agents, state.settings, machineForkSupport)
-    : t("Open its chat first.");
+    : "Open its chat first.";
   const rosterMenu = (memberId?: string, trigger?: React.ReactNode): JSX.Element | null => (
     <AppRosterMenu state={state} view={view} conversationActions={conversationActions} chatActions={chatActions} forkToNewChat={forkToNewChat} forkToNewChatReason={forkToNewChatReason} memberId={memberId} trigger={trigger} />
   );
@@ -187,13 +187,13 @@ function App(): JSX.Element {
         // The sessions view unifies Artifacts and Files inside its Side panel.
         <ChatClassicOnly>
           <IconButton
-            label="Artifacts"
+            label={t("Artifacts")}
             icon={FilesIcon}
             data-artifacts-trigger="true"
             pressed={artifacts.panelOpen && !artifacts.fileTarget}
             // While a file is shown, the button switches the panel to artifacts.
             onClick={() => (artifacts.panelOpen && !artifacts.fileTarget ? artifacts.closePanel() : artifacts.openPanel())}
-            tooltip="Artifacts: durable shared documents (plans, QA cases, decisions) with versions and sign-off"
+            tooltip={t("Artifacts: durable shared documents (plans, QA cases, decisions) with versions and sign-off")}
           />
           {rosterMenu()}
         </ChatClassicOnly>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { HostedMachinesView, HostedSizeLimits, HostedVm } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { useAsyncAction } from "../../lib/use-async-action";
@@ -39,7 +39,7 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
       <Card>
         <Summary stateTestId="hosted-vm-state" state={vm.state === "running" ? t("Running") : removed ? t("Removed on the server") : <HostedVmState vm={vm} />}
           specs={<><span>{vm.system}</span><span>{t("{count} cores", { count: vm.cpus })}</span><span>{t("{size} GB RAM", { size: memory })}</span><span>{t("{size} GB disk", { size: disk })}</span></>} />
-        {vm.detail && vm.state !== "running" ? <><div className="gen-card-divider" /><Row title={t("What it says")} desc={t(vm.detail)} testId="hosted-vm-detail" /></> : null}
+        {vm.detail && vm.state !== "running" ? <><div className="gen-card-divider" /><Row title={t("What it says")} desc={tMessage(vm.detail)} testId="hosted-vm-detail" /></> : null}
       </Card>
       <Card title={t("Server")}>
         <Row testId="hosted-vm-owner" title={removed ? t("Removed on the server") : t("The server from its link")}
@@ -101,7 +101,7 @@ function HostedResizeDialog(props: { vm: HostedVm; open: boolean; onClose: () =>
           })}
         </p>
       </div> : null}
-      {saving.error ? <div className="gen-row-error" role="alert" data-testid="hosted-resize-error">{t(saving.error)}</div> : null}
+      {saving.error ? <div className="gen-row-error" role="alert" data-testid="hosted-resize-error">{tMessage(saving.error)}</div> : null}
     </AwsDialog>
   );
 }

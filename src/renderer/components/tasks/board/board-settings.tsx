@@ -4,7 +4,7 @@ import { KanbanIcon, ListChecksIcon, TagIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { TaskBoard, TaskBoardChange } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
@@ -80,7 +80,7 @@ export const BoardSettingsDialog = (props: { boards: readonly TaskBoard[]; onClo
 };
 
 /** One of the settings' sections: what it is for, then its list, which scrolls under it. */
-const Section = (props: { value: string; title: string; about: string; children: ReactNode }): JSX.Element => {
+const Section = (props: { value: string; title: AppText; about: AppText; children: ReactNode }): JSX.Element => {
   useLocale();
   return (
     <TabsContent value={props.value} className="tasks-settings-section">
@@ -177,7 +177,7 @@ const BoardSettingsBody = ({ saving, onSaving: setSaving, ...props }: BoardSetti
         </Section>
       </div>
       <DialogFooter className="tasks-settings-foot mx-0 mb-0 rounded-bl-none">
-        {alert && <p className="task-error" role="alert">{t(alert)}</p>}
+        {alert && <p className="task-error" role="alert">{tMessage(alert)}</p>}
         <Button variant="ghost" onClick={props.onClose}>{t("Cancel")}</Button>
         <Button onClick={() => void save()} disabled={saving || !changed} data-testid="tasks-settings-save">{t("Save")}</Button>
       </DialogFooter>

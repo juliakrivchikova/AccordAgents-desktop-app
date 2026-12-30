@@ -1,4 +1,5 @@
 import type { AgentContextUsage, AgentContextUsageSource, ProviderKind } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 const OPENAI_MODEL_CONTEXT_WINDOWS: Record<string, number> = {
   "gpt-5.2": 400_000,
@@ -195,9 +196,9 @@ export function contextUsedPercentage(source: AgentContextUsageSource, usedToken
   return Math.max(0, Math.min(100, Math.round((usedTokens / contextWindowTokens) * 100)));
 }
 
-export function formatContextUsageLabel(usage: AgentContextUsage): string {
+export function formatContextUsageLabel(usage: AgentContextUsage): AppText {
   const remainingPercentage = Math.max(0, Math.min(100, 100 - usage.percentage));
-  return `${remainingPercentage}% left (${formatContextTokenCount(usage.usedTokens)} used / ${formatContextTokenCount(usage.contextWindowTokens)} tokens)`;
+  return appSentence(`${remainingPercentage}% left (${formatContextTokenCount(usage.usedTokens)} used / ${formatContextTokenCount(usage.contextWindowTokens)} tokens)`);
 }
 
 function formatContextTokenCount(tokens: number): string {

@@ -2,7 +2,7 @@ import * as React from "react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
-import { t, useLocale } from "../../lib/i18n";
+import { useLocale } from "../../lib/i18n";
 
 interface EmptyStateRootProps extends React.ComponentProps<"div"> {
   size?: "sm" | "md";
@@ -41,7 +41,7 @@ const EmptyStateTitle = ({ className, children, ...rest }: React.ComponentProps<
   useLocale();
   return (
     <div className={cn("text-sm font-medium text-foreground", className)} {...rest}>
-      {typeof children === "string" ? t(children) : children}
+      {typeof children === "string" ? children : children}
     </div>
   );
 };
@@ -53,7 +53,7 @@ const EmptyStateBody = ({ className, children, ...rest }: React.ComponentProps<"
       className={cn("max-w-sm text-xs leading-relaxed text-muted-foreground", className)}
       {...rest}
     >
-      {typeof children === "string" ? t(children) : children}
+      {typeof children === "string" ? children : children}
     </p>
   );
 };

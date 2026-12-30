@@ -1,4 +1,4 @@
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { HostedMachinesView, HostedVm } from "../../../shared/types";
 import { AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
@@ -57,12 +57,12 @@ export function HostedMachines(props: {
 }): JSX.Element {
   useLocale();
   const { view } = props;
-  if (!view) return props.error ? <Row title={t("Machines on this Mac")} error={t(props.error)} /> : <Row title={<AwsWaiting>{t("Reading this Mac…")}</AwsWaiting>} />;
+  if (!view) return props.error ? <Row title={t("Machines on this Mac")} error={tMessage(props.error)} /> : <Row title={<AwsWaiting>{t("Reading this Mac…")}</AwsWaiting>} />;
   if (view.host.otherAccount) {
     return <Row testId="machines-hosted-other-account" title={t("Prepared for another account")}
       desc={t("Another account of this Mac manages its machines. Create machine prepares this Mac for machines of this account, with an administrator's password.")} />;
   }
-  if (view.error && view.vms.length === 0) return <Row title={t("Machines on this Mac")} error={t(view.error)} />;
+  if (view.error && view.vms.length === 0) return <Row title={t("Machines on this Mac")} error={tMessage(view.error)} />;
   if (view.vms.length === 0) return <HostedEmpty />;
   return <>
     {view.vms.map((vm, index) => (
@@ -73,7 +73,7 @@ export function HostedMachines(props: {
           specs={<><span>{hostedSpecs(vm)}</span><span><HostedVmState vm={vm} /></span></>} />
       </div>
     ))}
-    {view.error ? <Row title={t("Machines on this Mac")} error={t(view.error)} /> : null}
+    {view.error ? <Row title={t("Machines on this Mac")} error={tMessage(view.error)} /> : null}
   </>;
 }
 

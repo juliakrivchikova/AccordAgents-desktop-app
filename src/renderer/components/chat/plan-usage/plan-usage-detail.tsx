@@ -1,7 +1,7 @@
 import { ArrowClockwiseIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { CopyButton } from "../../primitives";
 import {
   PLAN_USAGE_CLI_NAMES, planUsageAgeText, planUsagePercentText, planUsageResetText, type MemberPlanUsage
@@ -69,7 +69,7 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
               ? windows.map((window) => <PlanUsageWindowRow key={window.id} window={window} now={props.now} />)
               : windows.map((window) => (
                 <div key={window.id} className="plan-usage-detail-fact is-idle">
-                  <span className="plan-usage-detail-fact-name">{t(window.label)}</span>
+                  <span className="plan-usage-detail-fact-name">{tMessage(window.label)}</span>
                   <span className="plan-usage-detail-fact-value">{t("Not used yet")}</span>
                 </div>
               ))}
@@ -80,8 +80,8 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
         <div className="plan-usage-detail-facts">
           {facts.map((fact) => (
             <div key={fact.label} className="plan-usage-detail-fact">
-              <span className="plan-usage-detail-fact-name">{t(fact.label)}</span>
-              <span className="plan-usage-detail-fact-value">{t(fact.value)}</span>
+              <span className="plan-usage-detail-fact-name">{tMessage(fact.label)}</span>
+              <span className="plan-usage-detail-fact-value">{tMessage(fact.value)}</span>
             </div>
           ))}
           {props.sessionId && (
@@ -112,10 +112,9 @@ function shortSessionId(id: string): string {
 /** "This computer, 1 min ago"; "build-box (cloud) is offline, read 2 h ago";
  *  "Your server is not reachable, read 2 h ago". */
 function placeText(place: string, failed: PlanUsageRefreshResult["failed"], age: string | undefined): string {
-  const localizedPlace = t(place);
-  const why = failed === "machine-offline" ? t("{place} is offline", { place: localizedPlace }) : failed ? failureText(failed) : undefined;
+  const why = failed === "machine-offline" ? t("{place} is offline", { place }) : failed ? failureText(failed) : undefined;
   if (why) return age ? t("{why}, read {age}", { why, age }) : why;
-  return age ? t("{place}, {age}", { place: localizedPlace, age }) : localizedPlace;
+  return age ? t("{place}, {age}", { place, age }) : place;
 }
 
 const PlanUsageWindowRow = ({ window, now }: { window: PlanUsageWindow; now: number }): JSX.Element => {
@@ -124,7 +123,7 @@ const PlanUsageWindowRow = ({ window, now }: { window: PlanUsageWindow; now: num
   return (
     <div className="plan-usage-detail-window">
       <div className="plan-usage-detail-window-top">
-        <span className="plan-usage-detail-window-name">{t(window.label)}</span>
+        <span className="plan-usage-detail-window-name">{tMessage(window.label)}</span>
         <span className="plan-usage-detail-window-value"><PlanUsageStatus tone={window.tone}>{t(planUsagePercentText(window, true))}</PlanUsageStatus></span>
       </div>
       <ProgressBar value={window.usedPercent ?? 0} tone={PLAN_USAGE_KIT_TONE[window.tone]} />

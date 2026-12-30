@@ -1,6 +1,6 @@
 import { TerminalWindowIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval } from "../../../shared/types";
 import { acpApprovalCli } from "../../../shared/codexApproval";
 import { chatCodexApprovalRequest, chatCodexApprovalShowsCancel } from "./chat-codex-approval-presentation";
@@ -22,7 +22,7 @@ function codexApprovalEnding(approval: ChatAppToolApproval): { preview: string; 
           : "Completed");
   return closedDenial
     ? { preview: t("Codex Auto Review denial"), ended, detail: t("Closed without retrying the denied action.") }
-    : { preview: approval.summary, ended, ...(approval.error ? { detail: t(approval.error) } : {}) };
+    : { preview: approval.summary, ended, ...(approval.error ? { detail: tMessage(approval.error) } : {}) };
 }
 
 /** A decided Codex approval: one line, the action it was about, then who
@@ -43,5 +43,5 @@ export function ChatToolPermissionResult({ approval }: { approval: ChatAppToolAp
     ? approval.approvalScope === "chat" ? "Allowed for this chat" : "Allowed once"
     : approval.status === "denied" ? "Denied" : approval.status === "expired" ? "Expired" : "Cancelled");
   return <ChatUsedApprovalLine approval={approval} kind={t("Tool permission")} icon={TerminalWindowIcon} preview={approval.summary} ended={ended}
-    {...(approval.error ? { detail: t(approval.error) } : {})} />;
+    {...(approval.error ? { detail: tMessage(approval.error) } : {})} />;
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { AwsWorkerStatus } from "../../../shared/types";
+import type { AwsWorkerLifecycleState, AwsWorkerStatus } from "../../../shared/types";
+import type { AppText } from "../../lib/i18n";
 
 export const AWS_TRANSITION_POLL_MS = 3_000;
 // Observation only: survives Settings navigation and never replays Stop.
@@ -114,13 +115,17 @@ export function isAwsTransition(status: AwsWorkerStatus | null): boolean {
   return status?.state === "stopping" || status?.state === "pending";
 }
 
+const OTHER_STATES: Record<Exclude<AwsWorkerLifecycleState, "running" | "pending">, AppText> = {
+  absent: "Absent", stopping: "Stopping", stopped: "Stopped", terminated: "Terminated"
+};
+
 /** The one-line instance state at the top of the AWS panel. */
-export function awsWorkerStateLabel(status: AwsWorkerStatus | null, unavailable: boolean): string {
+export function awsWorkerStateLabel(status: AwsWorkerStatus | null, unavailable: boolean): AppText {
   return !status
     ? unavailable ? "Status unavailable" : "Checking status…"
     : !status.configured ? "Not connected"
       : !status.state ? "Status unavailable"
         : status.state === "running" ? "Running · billable"
           : status.state === "pending" ? "Starting · billable"
-            : status.state[0].toUpperCase() + status.state.slice(1);
+            : OTHER_STATES[status.state];
 }

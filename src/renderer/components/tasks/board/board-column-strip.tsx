@@ -3,10 +3,10 @@ import { CaretLeftIcon, CaretRightIcon, KeyboardIcon } from "@phosphor-icons/rea
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { prefersReducedMotion } from "../../../lib/use-panel-motion";
 import { IconButton } from "../../primitives";
-import { ColumnIcon } from "./board-icons";
+import { boardName, ColumnIcon } from "./board-icons";
 import type { BoardLane } from "./board-lanes";
 
 /** Which columns the board shows now, by the middle of each. */
@@ -53,7 +53,7 @@ function useColumnsInSight(scroller: RefObject<HTMLElement>): ColumnsInSight {
   return sight;
 }
 
-const SHORTCUTS: ReadonlyArray<[what: string, keys: string]> = [
+const SHORTCUTS: ReadonlyArray<[what: AppText, keys: string]> = [
   ["Move between tasks", "← ↑ ↓ →"], ["Open the task", "Enter"], ["Close the task", "Esc"], ["New task", "N"], ["Search", "/"], ["Filter", "F"]
 ];
 
@@ -100,7 +100,7 @@ export const BoardColumnStrip = ({ lanes, targets, scroller, dropOn }: BoardColu
       <IconButton icon={CaretLeftIcon} label={t("Previous column")} tooltip={t("Previous column")} tooltipSide="top" disabled={atStart} onClick={() => goTo(first - 1)} />
       <div className="tasks-board-strip-columns">
         {targets.map((lane) => ({ ...lane, index: lanes.indexOf(lane) })).map(({ column, count, index }) => {
-          const columnName = t(column.name);
+          const columnName = boardName(column.name);
           return (
             <Tooltip key={column.id}>
               <TooltipTrigger asChild>

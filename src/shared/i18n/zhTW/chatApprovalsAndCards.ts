@@ -1,4 +1,4 @@
-export const zhTWChatApprovalsAndCards: Record<string, string> = {
+export const zhTWChatApprovalsAndCards = {
   // Contextual keys
   "accord\u0004Sessions": "工作階段",
   "chat\u0004Agents": "代理",
@@ -133,7 +133,6 @@ export const zhTWChatApprovalsAndCards: Record<string, string> = {
   "Waiting": "等待中",
   "Stopping…": "正在停止…",
   "Removed from the chat": "已從對話中移除",
-  "Removed from the chat. Its session stays here to read.": "已從目前對話中移除，其工作階段紀錄仍保留在此供查閱。",
 
   // Generic app tool approval cards & review
   "{requester} wants to retry an action denied by Codex Auto Review": "{requester} 想要重試遭 Codex 自動審核拒絕的操作",
@@ -213,7 +212,6 @@ export const zhTWChatApprovalsAndCards: Record<string, string> = {
   "Yes, allow {requester} to ask {target}": "是，允許 {requester} 詢問 {target}",
   "Yes, allow {requester} to ask these members": "是，允許 {requester} 詢問這些成員",
   "Yes, allow for this chat": "是，在目前對話中一律允許",
-  "Do you want to allow {requester} {right}?": "是否允許 {requester} 取得{right}權限？",
   "Do you want to allow {requester} to run this matching shell command?": "是否允許 {requester} 執行此符合規則的 Shell 指令？",
   "Do you want to allow {requester} to run these matching shell commands?": "是否允許 {requester} 執行這些符合規則的 Shell 指令？",
   "Do you want to allow {requester} to use this provider-native tool?": "是否允許 {requester} 使用此供應商原生工具？",
@@ -231,7 +229,6 @@ export const zhTWChatApprovalsAndCards: Record<string, string> = {
   "{requester} wants to start a chat": "{requester} 想要發起新對話",
   "{requester} wants to add a member": "{requester} 想要新增成員",
   "{requester} wants to add members": "{requester} 想要新增多名成員",
-  "Do you want to allow {requester} to {action}?": "是否允許 {requester} 執行「{action}」？",
   "Pending app tool approvals": "待處理的應用程式工具核准",
   "Member handle": "成員識別名稱",
 
@@ -301,8 +298,6 @@ export const zhTWChatApprovalsAndCards: Record<string, string> = {
   "Management escalation: role default {roleDefault}, member override {override}.": "管理權限提升：角色預設為「{roleDefault}」，成員覆寫為「{override}」。",
   "Management escalation: role default {roleDefault}, previous {previous}.": "管理權限提升：角色預設為「{roleDefault}」，原為「{previous}」。",
   "Management escalation: role default {roleDefault}.": "管理權限提升：角色預設為「{roleDefault}」。",
-  "Shell allow": "Shell 允許",
-  "Shell ask": "Shell 詢問",
   "Shell deny": "Shell 拒絕",
   "exact": "完全符合",
   "prefix": "前綴符合",
@@ -752,5 +747,17 @@ export const zhTWChatApprovalsAndCards: Record<string, string> = {
   "Restart agents?": "恢復執行代理？",
   "They were working when the app closed.": "這些代理在應用程式上次關閉時正在執行。",
   "Remember my choice": "記住我的選擇",
-  "Don’t restart": "不恢復"
+  "Don’t restart": "不恢復",
+  "Added": "已新增",
+  "No call was made": "未撥打電話",
+  "Telegram didn't take it": "Telegram 傳送失敗",
+  "No longer waiting: your answer goes as a message.": "已不再等待：你的回覆將以訊息傳送。",
+  "No longer waiting: your answer goes as a message. A secret answer is not passed on.": "已不再等待：你的回覆將以訊息傳送，機密內容不會轉發。",
+  "Open a chat to start Accord.": "開啟一個對話即可發起 Accord。",
+  "{sentence}.": "{sentence}。",
+  "No, tell it what to do differently": "否，告訴它改用其他做法",
+  "Answer the questions": "回答問題",
+  "Removed from the chat. Its session stays here to read.": "已從目前對話中移除，其工作階段紀錄仍保留在此供查閱。",
+  "Shell allow": "Shell 允許",
+  "Shell ask": "Shell 詢問"
 };

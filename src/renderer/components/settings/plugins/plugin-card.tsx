@@ -4,7 +4,7 @@ import { PlugIcon, TrashIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 import { IconButton } from "../../primitives";
 import type { PluginCatalogItem, PluginChangeResult } from "../../../../shared/types";
 import { ProviderMark } from "./plugin-provider-mark";
@@ -54,7 +54,7 @@ export const PluginCard = (props: {
             <h2>{plugin.displayName}</h2>
             {props.showProviderChip && <ProviderMark providerKind={plugin.providerKind} />}
           </div>
-          <p>{plugin.description ?? (plugin.statusMessage ? t(plugin.statusMessage) : t("Local plugin manifest"))}</p>
+          <p>{plugin.description ?? (plugin.statusMessage ? tMessage(plugin.statusMessage) : t("Local plugin manifest"))}</p>
         </div>
       </div>
       <div className="plugins-row-actions">
@@ -69,7 +69,7 @@ export const PluginCard = (props: {
             <IconButton
               icon={TrashIcon}
               label={t("Remove {name}", { name: plugin.displayName })}
-              tooltip={plugin.places ? "Remove here and on cloud machines" : "Remove"}
+              tooltip={plugin.places ? t("Remove here and on cloud machines") : t("Remove")}
               tone="danger"
               disabled={Boolean(busy)}
               onClick={() => void change("remove")}
@@ -122,7 +122,7 @@ const PluginIcon = ({ plugin }: { plugin: PluginCatalogItem }): JSX.Element => {
   );
 };
 
-function pluginAction(plugin: PluginCatalogItem): { button: string } | undefined {
+function pluginAction(plugin: PluginCatalogItem): { button: AppText } | undefined {
   if (plugin.invocation.kind === "skill-mention" || plugin.invocation.kind === "prompt-insert") return { button: "Try in chat" };
   if (plugin.invocation.kind === "mcp-passive" && plugin.installedProviderKinds.length > 0) return { button: "Try in chat" };
   return undefined;

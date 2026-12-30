@@ -4,7 +4,7 @@ import {
 } from "@phosphor-icons/react";
 
 import { t } from "@/renderer/lib/i18n";
-import { defaultTaskBoard, type TaskBoard, type TaskColumnKind } from "../../../../shared/tasks";
+import { boardNameText, type TaskBoard, type TaskColumnKind } from "../../../../shared/tasks";
 import type { AppSelectOption } from "../../primitives";
 
 const COLUMN_MARKS: Record<TaskColumnKind, { icon: Icon; tone: string; filled?: boolean }> = {
@@ -25,11 +25,9 @@ export const ColumnIcon = ({ kind }: { kind: TaskColumnKind }): JSX.Element => {
 
 // A type is the project's own word: the default ones have their marks, any other a tag.
 const TYPE_MARKS = new Map<string, Icon>([["bug", BugIcon], ["feature", DiamondIcon], ["analysis", MagnifyingGlassIcon]]);
-const DEFAULT_TYPE_NAMES = new Set(defaultTaskBoard("").types.map((type) => type.name));
 
-export function taskTypeLabel(name: string): string {
-  return DEFAULT_TYPE_NAMES.has(name) ? t(name) : name;
-}
+/** A column's, type's or priority's name: the board's own words as they are, the ones the app gave it in its language. */
+export const boardName = (name: string): string => boardNameText(name, t);
 
 export const TypeIcon = ({ name }: { name: string }): JSX.Element => {
   const Mark = TYPE_MARKS.get(name.trim().toLowerCase()) ?? TagIcon;
@@ -45,13 +43,13 @@ export const PriorityIcon = ({ rank, red }: { rank: number; red?: boolean }): JS
 };
 
 export function priorityOptions(board: Pick<TaskBoard, "priorities">): AppSelectOption[] {
-  return board.priorities.map(({ id, name, red }, rank) => ({ value: id, label: t(name), icon: <PriorityIcon rank={rank} red={red} /> }));
+  return board.priorities.map(({ id, name, red }, rank) => ({ value: id, label: boardName(name), icon: <PriorityIcon rank={rank} red={red} /> }));
 }
 
 export function typeOptions(board: Pick<TaskBoard, "types">): AppSelectOption[] {
-  return board.types.map(({ id, name }) => ({ value: id, label: taskTypeLabel(name), icon: <TypeIcon name={name} /> }));
+  return board.types.map(({ id, name }) => ({ value: id, label: boardName(name), icon: <TypeIcon name={name} /> }));
 }
 
 export function columnOptions(board: Pick<TaskBoard, "columns">): AppSelectOption[] {
-  return board.columns.map(({ id, name, kind }) => ({ value: id, label: t(name), icon: <ColumnIcon kind={kind} /> }));
+  return board.columns.map(({ id, name, kind }) => ({ value: id, label: boardName(name), icon: <ColumnIcon kind={kind} /> }));
 }

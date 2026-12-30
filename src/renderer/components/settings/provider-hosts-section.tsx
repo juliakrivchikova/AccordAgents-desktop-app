@@ -82,7 +82,7 @@ function hostStatusLine(host: CliProviderHost, agents: AgentHealth[], providers:
     case "sign-in-required":
       return t("API key missing · {via}", { via });
     case "ready":
-      return `${t("Ready")} · ${t(cliProviderHostVendorLabel(host.vendor))} · ${via}`;
+      return `${t("Ready")} · ${cliProviderHostVendorLabel(host.vendor)} · ${via}`;
   }
 }
 
@@ -235,30 +235,30 @@ export function ProviderHostEditorDialog(props: {
                 </DialogDescription>
               </span>
               <DialogClose asChild>
-                <IconButton label="Close provider editor" icon={XIcon} />
+                <IconButton label={t("Close provider editor")} icon={XIcon} />
               </DialogClose>
             </div>
           </DialogHeader>
           <div className="participants-editor-body provider-host-form">
-            <FormRow label="Runs through">
+            <FormRow label={t("Runs through")}>
               <AppSelect
                 value={draft.cli}
-                placeholder="Select CLI"
-                ariaLabel="Provider CLI"
+                placeholder={t("Select CLI")}
+                ariaLabel={t("Provider CLI")}
                 options={CLI_PROVIDER_HOST_CLIS.map((cli) => ({ value: cli, label: CLI_LABELS[cli] }))}
                 onValueChange={(value) => selectCli(value as CliProviderHostCli)}
               />
             </FormRow>
-            <FormRow label="Vendor">
+            <FormRow label={t("Vendor")}>
               <AppSelect
                 value={draft.vendor}
-                placeholder="Select vendor"
-                ariaLabel="Provider vendor"
+                placeholder={t("Select vendor")}
+                ariaLabel={t("Provider vendor")}
                 options={vendors.map((vendor) => ({ value: vendor, label: cliProviderHostVendorLabel(vendor) }))}
                 onValueChange={(value) => selectVendor(value as CliProviderHostVendor)}
               />
             </FormRow>
-            <FormRow label="Name">
+            <FormRow label={t("Name")}>
               <Input
                 value={draft.label}
                 aria-label={t("Provider name")}
@@ -266,7 +266,7 @@ export function ProviderHostEditorDialog(props: {
                 onChange={(event) => setDraft((current) => ({ ...current, label: event.target.value }))}
               />
             </FormRow>
-            <FormRow label="Endpoint URL" hint={draft.vendor === "custom" ? (draft.cli === "codex-cli" ? "Must speak the OpenAI Responses API." : "Must speak the Anthropic Messages API.") : undefined}>
+            <FormRow label={t("Endpoint URL")} hint={draft.vendor === "custom" ? (draft.cli === "codex-cli" ? t("Must speak the OpenAI Responses API.") : t("Must speak the Anthropic Messages API.")) : undefined}>
               <Input
                 value={draft.baseUrl}
                 aria-label={t("Provider endpoint URL")}
@@ -275,7 +275,7 @@ export function ProviderHostEditorDialog(props: {
                 onChange={(event) => setDraft((current) => ({ ...current, baseUrl: event.target.value }))}
               />
             </FormRow>
-            <FormRow label="API key" hint={host?.hasApiKey && draft.apiKey === undefined ? "A key is stored. Paste a new one to replace it." : "Stored encrypted on this computer; never shown again."}>
+            <FormRow label={t("API key")} hint={host?.hasApiKey && draft.apiKey === undefined ? t("A key is stored. Paste a new one to replace it.") : t("Stored encrypted on this computer; never shown again.")}>
               <Input
                 type="password"
                 value={draft.apiKey ?? ""}
@@ -321,8 +321,8 @@ export function ProviderHostEditorDialog(props: {
         <DeleteConfirmationDialog
           open={deleteConfirmOpen}
           title={t("Remove {name}?", { name: host.label })}
-          description="Members bound to this provider stop running until you bind them to another provider. The stored API key is deleted."
-          confirmLabel="Remove"
+          description={t("Members bound to this provider stop running until you bind them to another provider. The stored API key is deleted.")}
+          confirmLabel={t("Remove")}
           pending={deleting}
           onOpenChange={setDeleteConfirmOpen}
           onConfirm={deleteHost}

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { cn } from "@/lib/utils";
 import { isLocalHost, type BrowserDevServers, type BrowserTabState } from "../../../shared/browser";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { PanelFrame, type PanelBackAction } from "../files/file-panel";
 import type { SharedSidePanelResize } from "../primitives";
 import { browserCommand } from "./browser-commands";
@@ -41,7 +41,7 @@ const ProblemPage = ({ conversationId, machineId, servers, tab }: PageTextProps 
   useLocale();
   return (
     <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-3 px-4 pt-12 text-center" role="alert">
-      <p className="text-ui-13 text-ui-text-2">{tab.problem ? t(tab.problem) : ""}</p>
+      <p className="text-ui-13 text-ui-text-2">{tab.problem ? tMessage(tab.problem) : ""}</p>
       <Button size="sm" variant="outline" onClick={() => void browserCommand(conversationId, { type: "reload" })}>{t("Try again")}</Button>
       {servers && isLocalPage(tab.url) && <div className="w-full text-left"><DevServerList conversationId={conversationId} machineId={machineId} servers={servers} /></div>}
     </div>

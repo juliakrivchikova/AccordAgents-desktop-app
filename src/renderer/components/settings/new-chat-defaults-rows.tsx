@@ -5,7 +5,7 @@
 // permission mode defaults live in the Agents section right below so every CLI
 // (not only the default one) keeps its own settings.
 import { Fragment, type ReactNode } from "react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 
 import type {
   AgentHealth,
@@ -43,7 +43,7 @@ export function providerDisplayLabel(provider: Pick<ProviderSettings, "kind" | "
   return isChatProviderKind(provider.kind) ? cliProviderMetadata(provider.kind).label : provider.label;
 }
 
-function Row(props: { title: string; description?: string; children: ReactNode }): JSX.Element {
+function Row(props: { title: AppText; description?: AppText; children: ReactNode }): JSX.Element {
   useLocale();
   return (
     <div className="gen-row">
@@ -87,8 +87,8 @@ export function NewChatDefaultsRows(props: {
           disabled: readiness !== "ready"
         };
       })}
-      placeholder="Choose provider"
-      ariaLabel="Provider"
+      placeholder={t("Choose provider")}
+      ariaLabel={t("Provider")}
       testId="assistant-provider-select"
       size="sm"
       className={SELECT_CLASS_NAME}
@@ -129,8 +129,8 @@ export function NewChatDefaultsRows(props: {
             { value: THIS_COMPUTER, label: thisComputer },
             ...machines.map((machine) => ({ value: machine.id, label: machine.name }))
           ]}
-          placeholder="Choose where it runs"
-          ariaLabel="Runs on"
+          placeholder={t("Choose where it runs")}
+          ariaLabel={t("Runs on")}
           testId="new-chat-runs-on-select"
           size="sm"
           className={SELECT_CLASS_NAME}

@@ -5,12 +5,13 @@ import {
 
 import { usePopupsDeferred } from "@/components/ui/deferred-popups";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
-import { taskFieldChipText, type TaskStatusView } from "../../../../shared/taskView";
+import { t, useLocale } from "@/renderer/lib/i18n";
+import { taskFieldChipText, taskNoteText, type TaskStatusView } from "../../../../shared/taskView";
 import type { TaskLive, TaskSummary } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
 import { ChatProviderMark } from "../../chat/chat-member-mark";
-import { PriorityIcon, taskTypeLabel, TypeIcon } from "./board-icons";
+import { sayTask } from "../task-status-parts";
+import { boardName, PriorityIcon, TypeIcon } from "./board-icons";
 import type { BoardCardData } from "./board-lanes";
 import type { BoardView } from "./board-view";
 
@@ -78,20 +79,20 @@ export const BoardTaskStatus = ({ status, live, task, withoutNote }: { status: T
   const backgroundLabel = background
     ? t(background === 1 ? "{count} background task" : "{count} background tasks", { count: background })
     : undefined;
-  const why = status.question ?? task.columnNote;
+  const why = status.question ?? (task.columnNote && taskNoteText(task.columnNote, sayTask));
   const note = !withoutNote && why && why !== label && why !== detail ? why : undefined;
   return (
     <span className="tasks-board-status" data-tone={tone}>
       <span className="tasks-board-state-row">
-        <span className="tasks-board-state">{STATUS_MARKS[tone]}{tc("task", label)}</span>
+        <span className="tasks-board-state">{STATUS_MARKS[tone]}{label}</span>
         {backgroundLabel ? (
           <Hint label={live?.backgroundLabels?.join(", ") || backgroundLabel}>
             <StackIcon size={14} aria-hidden="true" />{backgroundLabel}
           </Hint>
         ) : null}
-        {tone !== "run" && detail && <span>{t(detail)}</span>}
+        {tone !== "run" && detail && <span>{detail}</span>}
       </span>
-      {note && <span>{t(note)}</span>}
+      {note && <span>{note}</span>}
       {status.working && <span className="tasks-board-working">{STATUS_MARKS.run}{t("Running")}</span>}
       {step && <span className="tasks-board-step">{step}</span>}
     </span>
@@ -127,17 +128,17 @@ export const BoardCard = forwardRef<HTMLButtonElement, BoardCardProps>(function 
     <button ref={ref} type="button" className="tasks-board-card" data-testid="tasks-board-card" data-task-id={task.id}
       data-tone={status.tone} data-closed={done || undefined} {...rest}>
       <span className="tasks-board-line">
-        {show.priority && labels.priority && <Hint label={t(labels.priority)}><PriorityIcon rank={priorityRank} red={labels.priorityRed} /></Hint>}
+        {show.priority && labels.priority && <Hint label={boardName(labels.priority)}><PriorityIcon rank={priorityRank} red={labels.priorityRed} /></Hint>}
         {show.project && projectName && <span className="truncate" data-testid="tasks-board-card-project">{projectName}</span>}
         <CardOwner task={task} chat={chat} />
       </span>
       <span className="tasks-board-card-title">{task.title}</span>
       {(type || shownFields.length > 0 || plan || checklist || done) && (
         <span className="tasks-board-meta">
-          {type && <span className="tasks-board-type"><TypeIcon name={type} /><span className="truncate">{taskTypeLabel(type)}</span></span>}
+          {type && <span className="tasks-board-type"><TypeIcon name={type} /><span className="truncate">{boardName(type)}</span></span>}
           {shownFields.map((field) => {
-            const text = t(taskFieldChipText(field, task.fields[field.id]!));
-            return <Hint key={field.id} label={`${t(field.name)}: ${text}`} className="tasks-board-field"><span className="truncate">{text}</span></Hint>;
+            const text = taskFieldChipText(field, task.fields[field.id]!);
+            return <Hint key={field.id} label={`${field.name}: ${text}`} className="tasks-board-field"><span className="truncate">{text}</span></Hint>;
           })}
           <span className="tasks-board-counts">
             {plan && <Hint label={t("Plan: {done} of {total} steps done", { done: plan.done, total: plan.total })}><ListBulletsIcon size={14} aria-hidden="true" />{plan.done}/{plan.total}</Hint>}
@@ -146,7 +147,7 @@ export const BoardCard = forwardRef<HTMLButtonElement, BoardCardProps>(function 
                 <CheckSquareIcon size={14} aria-hidden="true" />{checklist.done}/{checklist.total}
               </Hint>
             )}
-            {done && status.detail && t(status.detail)}
+            {done && status.detail}
           </span>
         </span>
       )}

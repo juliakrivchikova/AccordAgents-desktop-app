@@ -15,7 +15,6 @@ import type {
   ProjectTreeListError,
   ProjectTreeListing
 } from "../../../shared/types";
-import { t } from "@/renderer/lib/i18n";
 
 /** One folder as the window holds it: its first entries in order, out of `total`. */
 export interface DirListing {
@@ -135,7 +134,7 @@ function changed(state: ProjectTreeState, event: ProjectTreeChangedEvent): Proje
   const current = state.dirs.get(event.dir);
   if (!current || current.status !== "ok" || event.root !== state.root) return state;
   if (event.gone) {
-    if (event.dir === "") return { ...state, dirs: new Map(), ignoreChecked: new Set(), rootError: { code: "root-missing", message: t("Folder not found.") } };
+    if (event.dir === "") return { ...state, dirs: new Map(), ignoreChecked: new Set(), rootError: { code: "root-missing", message: "Folder not found." } };
     // The parent's own change removes its row; nothing under it is kept.
     return { ...state, ...withoutListingsUnder(state, event.dir, false) };
   }

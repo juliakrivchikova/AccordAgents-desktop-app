@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { FolderSimpleIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { AwsInstanceProject, AwsInstanceProjects } from "../../../shared/types";
 import { AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
 import { homeRelativePath } from "../../../shared/newChat";
 import { useMachineFiles } from "./machine-files-api";
+import type { MachinePlace } from "./machine-sign-in-dialog";
 
 function workText(copy: AwsInstanceProject): string | undefined {
   return copy.work?.length ? copy.work.map((kind) => t(WORK_TEXT[kind])).join(" · ") : undefined;
@@ -61,7 +62,7 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
         {!props.running ? (
           <Row title={t("Projects")} desc={t("Shown while the {place} runs.", { place: t(place) })} />
         ) : !projects ? (
-          <Row title={t("Projects")} desc={error ? undefined : <AwsWaiting>{t("Reading the projects on the {place}…", { place: t(place) })}</AwsWaiting>} error={error ? t(error) : undefined} />
+          <Row title={t("Projects")} desc={error ? undefined : <AwsWaiting>{t("Reading the projects on the {place}…", { place: t(place) })}</AwsWaiting>} error={error ? tMessage(error) : undefined} />
         ) : (
           <>
             {copies.map((copy) => {
@@ -82,10 +83,10 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
               );
             })}
             <Row title={t("Add a project")} testId="aws-project-add-row"
-              desc={projects.addUnavailable ? t(projects.addUnavailable) : (available.length
+              desc={projects.addUnavailable ? tMessage(projects.addUnavailable) : (available.length
                 ? t("Copies a project from this computer to the {place}, so its members can work in it. The copy is theirs from then on and is never overwritten.", { place: t(place) })
                 : t("Every project on this computer is on the {place}.", { place: t(place) }))}
-              error={error ? t(error) : undefined}
+              error={error ? tMessage(error) : undefined}
               action={{ label: t("Add project…"), onClick: () => setAdding(true), disabled: Boolean(projects.addUnavailable) || !available.length || props.locked, testId: "aws-project-add" }} />
           </>
         )}
@@ -98,7 +99,7 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
   );
 }
 
-function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDiskControl; place: string; onClose: () => void; onDeleted: () => void }): JSX.Element {
+function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDiskControl; place: MachinePlace; onClose: () => void; onDeleted: () => void }): JSX.Element {
   useLocale();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -112,7 +113,7 @@ function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDis
     try {
       const result = await props.disk.remove([copy.path], copy.work?.length ? { [copy.path]: copy.work } : {});
       const kept = keptText(result.failed);
-      if (kept) setError(t(kept));
+      if (kept) setError(kept);
       else props.onDeleted();
     } catch (cause) {
       setError(cleanError(cause));
@@ -144,7 +145,7 @@ function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDis
       description={description}
       confirmLabel={t("Delete")}
       pending={pending}
-      error={error ? t(error) : undefined}
+      error={error ? error : undefined}
       onConfirm={() => void confirm()}
       onClose={props.onClose}
     />
@@ -206,7 +207,7 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
       busy={Boolean(copying)}
       onClose={props.onClose}
       description={t("Projects on this computer that are not on the {place} yet. The project is copied as it is on this computer now. Members there then work in that copy and hand changes back as pull requests.", { place: t(place) })}
-      note={copying ? (copying.message ? t(copying.message) : t("Starting the copy…")) : free !== undefined ? t("{size} free on the {place}", { size: formatBytes(free), place: t(place) }) : undefined}
+      note={copying ? (copying.message ? tMessage(copying.message) : t("Starting the copy…")) : free !== undefined ? t("{size} free on the {place}", { size: formatBytes(free), place: t(place) }) : undefined}
       actions={<>
         <Button type="button" variant="outline" size="sm" data-testid="aws-project-add-cancel" onClick={cancel}>{t("Cancel")}</Button>
         <Button type="button" size="sm" data-testid="aws-project-add-confirm" disabled={Boolean(copying) || !chosen} onClick={() => void add()}>
@@ -227,7 +228,7 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
           </label>
         ))}
       </div>
-      {error ? <div className="gen-row-error" role="alert" data-testid="aws-project-add-error">{t(error)}</div> : null}
+      {error ? <div className="gen-row-error" role="alert" data-testid="aws-project-add-error">{tMessage(error)}</div> : null}
     </AwsDialog>
   );
 }

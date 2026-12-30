@@ -3,7 +3,7 @@ import { lazy, Suspense, useContext, useMemo } from "react";
 import { fileBasename } from "../../../shared/filePreview";
 import { isAnchoredFilePath } from "../../../shared/localFilePath";
 import type { ChatFileChange } from "../../../shared/types";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { LocalFileLinkContext, type FileLinkRef } from "../content/local-file-link";
 import { CsvTable } from "./csv-table";
@@ -67,7 +67,7 @@ export const RecordedChange = (props: { change: ChatFileChange; note?: string; r
   const { change } = props;
   return (
     <div className="file-recorded-change">
-      {props.note && <p className="file-panel-note">{t(props.note)}</p>}
+      {props.note && <p className="file-panel-note">{props.note}</p>}
       {change.patch
         ? <RecordedPatchView patch={change.patch} filename={change.displayPath} rowLimit={props.rowLimit} />
         : <p className="file-panel-message">{change.patchOmitted === "too-large" ? t("This change is too large to keep with the reply.") : t("This change has no lines to show.")}</p>}
@@ -96,7 +96,7 @@ export function FilePanelBody(props: {
     return <Delayed><p className="file-panel-message">{t("Loading…")}</p></Delayed>;
   }
   if (document.status === "error" || !preview) {
-    return <p className="file-panel-message" role="alert">{document.error ? t(document.error) : t("This file could not be opened.")}</p>;
+    return <p className="file-panel-message" role="alert">{document.error ? tMessage(document.error) : t("This file could not be opened.")}</p>;
   }
   if (preview.kind === "unsupported") {
     return <p className="file-panel-message">{t("This kind of file is not shown in the panel. Use “Open in…” at the top.")}</p>;

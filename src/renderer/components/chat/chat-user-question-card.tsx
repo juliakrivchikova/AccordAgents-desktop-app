@@ -3,7 +3,7 @@ import { ArrowElbowDownLeftIcon, ChatCircleDotsIcon, PencilLineIcon } from "@pho
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type {
   ChatAppToolApproval,
   ChatParticipant,
@@ -96,9 +96,10 @@ export function ChatUserQuestionCard(props: {
   }
 
   if (approval.status !== "pending") {
-    const { answer, ended, ...line } = usedQuestionLine(approval, set);
-    const outcome = answer === undefined ? undefined : `${answer || t(ended)} · ${t(approval.answeredBy ? "main session" : "you")}`;
-    return <ChatUsedApprovalLine approval={approval} kind={t("Question")} icon={ChatCircleDotsIcon} {...line} ended={t(ended)} outcome={outcome} />;
+    const { preview, answer, ended, detail, error } = usedQuestionLine(approval, set);
+    const outcome = answer === undefined ? undefined : `${answer || tMessage(ended)} · ${t(approval.answeredBy ? "main session" : "you")}`;
+    return <ChatUsedApprovalLine approval={approval} kind={t("Question")} icon={ChatCircleDotsIcon} preview={preview}
+      ended={tMessage(ended)} detail={detail ? t(detail) : error && tMessage(error)} outcome={outcome} />;
   }
 
   const answers = userQuestionDraftAnswers(set, drafts);
@@ -134,7 +135,7 @@ export function ChatUserQuestionCard(props: {
         </div>
         <div className="chat-app-tool-approval-panel">
           {!set.proposal && <h3>{title}</h3>}
-          {lastRefusal && <div className="chat-app-tool-approval-reason">{t("Your earlier answer was not applied:")} {t(appText(lastRefusal.reason))}</div>}
+          {lastRefusal && <div className="chat-app-tool-approval-reason">{t("Your earlier answer was not applied:")} {appText(tMessage(lastRefusal.reason))}</div>}
           {approval.questionDetachedAt && (
             <p className="chat-question-detached">
               {appText(set.questions.some((question) => question.secret === true)

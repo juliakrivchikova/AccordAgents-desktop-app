@@ -7,7 +7,7 @@ import type {
   ChatParticipantRemoveOperation
 } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 import { useSessionsViewText } from "./chat-sessions-links";
 
@@ -108,7 +108,7 @@ export function memberRemovalResultSummary(
   }
   return {
     title: t("Removal not applied"),
-    detail: approval.error ? t(approval.error) : stayed,
+    detail: approval.error ? tMessage(approval.error) : stayed,
     tone: "refused"
   };
 }

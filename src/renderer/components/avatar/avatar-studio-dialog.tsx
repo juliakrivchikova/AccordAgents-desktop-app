@@ -69,7 +69,10 @@ export function AvatarStudioDialog(props: {
   const selected = candidates.find((candidate) => candidate.id === selectedId) ?? candidates[candidates.length - 1];
   // The same per-provider list the member settings use, so Codex keeps Extra
   // High / Max / Ultra instead of a shorter list invented here.
-  const reasoningOptions = useMemo(() => avatarStudioReasoningOptions(providerKind), [providerKind]);
+  const reasoningOptions = useMemo(
+    () => avatarStudioReasoningOptions(providerKind).map((option) => ({ ...option, label: t(option.label) })),
+    [locale, providerKind]
+  );
   const modelOptions = useMemo(
     () => [{ value: "", label: t("CLI default") }, ...models.map((entry) => ({ value: entry.id, label: entry.label ?? entry.id }))],
     [locale, models]
@@ -221,7 +224,7 @@ export function AvatarStudioDialog(props: {
               <DialogTitle>{t("Draw an avatar")}</DialogTitle>
               <DialogDescription>
                 {t("For @{handle}", { handle: props.member.handle })}
-                {props.member.roleLabel ? ` · ${t(props.member.roleLabel)}` : ""}
+                {props.member.roleLabel ? ` · ${props.member.roleLabel}` : ""}
               </DialogDescription>
             </span>
             <DialogClose asChild>
@@ -307,7 +310,7 @@ export function AvatarStudioDialog(props: {
               <StudioSelect
                 label="reasoning"
                 value={reasoning}
-                display={t(reasoningOptions.find((option) => option.value === reasoning)?.label ?? "CLI default")}
+                display={reasoningOptions.find((option) => option.value === reasoning)?.label ?? t("CLI default")}
                 options={reasoningOptions}
                 disabled={noDrawingProvider || reasoningOptions.length <= 1}
                 onSelect={setReasoning}

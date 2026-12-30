@@ -52,8 +52,8 @@ export const SideChangesSection = ({
         icon={GitDiffIcon}
         category={t("Changes")}
         status={{ label: t("Latest"), tone: "muted" }}
-        title={t(label)}
-        fields={{ By: t(author), Time: when, Diff: diff }}
+        title={label}
+        fields={{ By: author, Time: when, Diff: diff }}
       >
         <button
           type="button"
@@ -65,7 +65,7 @@ export const SideChangesSection = ({
           <span className="chat-side-row-icon" aria-hidden>
             <GitDiffIcon size={14} />
           </span>
-          <span className="chat-side-row-title">{t(label)}</span>
+          <span className="chat-side-row-title">{label}</span>
           {diff}
         </button>
       </SidePanelHoverCard>

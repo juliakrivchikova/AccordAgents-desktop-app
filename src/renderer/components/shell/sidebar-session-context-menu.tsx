@@ -135,7 +135,7 @@ const SidebarForkItem = ({ conversationId, chatFork }: { conversationId: string;
       <GitForkIcon aria-hidden />
       <span className="flex min-w-0 max-w-60 flex-col">
         <span>{t("Fork")}</span>
-        <span className="whitespace-normal text-ui-12 leading-snug text-ui-text-3">{t(check?.reason ?? FORK_TO_NEW_CHAT_DETAIL)}</span>
+        <span className="whitespace-normal text-ui-12 leading-snug text-ui-text-3">{check?.reason ?? t(FORK_TO_NEW_CHAT_DETAIL)}</span>
       </span>
     </ContextMenuItem>
   );

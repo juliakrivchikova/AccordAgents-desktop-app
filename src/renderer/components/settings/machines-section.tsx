@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CopyIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { CreateMachineResult, MachineLinkStatus, MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import type { MachineInstallRecord, MachineInstallSnapshot } from "../../../shared/machineInstall";
 import type { MachineTrustedDevicesResult } from "../../../shared/machineLink";
@@ -242,7 +242,7 @@ export function MachinesSection(): JSX.Element {
             </div>
           </>
         ) : null}
-        {error ? <div className="device-pairing-error" data-testid="machines-error">{t(error)}</div> : null}
+        {error ? <div className="device-pairing-error" data-testid="machines-error">{tMessage(error)}</div> : null}
       </div>
       <div className="gen-card" data-testid="machines-trust">
         <div className="gen-row">
@@ -326,7 +326,7 @@ export function MachinesSection(): JSX.Element {
             </button>
           </div>
         </div>
-        {trustError ? <div className="device-pairing-error" data-testid="machines-trust-error">{t(trustError)}</div> : null}
+        {trustError ? <div className="device-pairing-error" data-testid="machines-trust-error">{tMessage(trustError)}</div> : null}
       </div>
     </section>
   );

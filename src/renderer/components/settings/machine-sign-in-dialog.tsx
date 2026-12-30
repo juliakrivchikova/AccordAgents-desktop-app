@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { CLOUD_CLI_NAME } from "../../../shared/machineAccounts";
 import type { CloudCliKind } from "../../../shared/types";
 import { CopyButton, useCopyFeedback } from "../primitives";
@@ -100,9 +100,9 @@ export function MachineSignInDialog(props: {
   };
 
   const over = phase === "cancelling" || Boolean(props.checking);
-  const waiting = props.checking ? (prompt?.message ? t(prompt.message) : undefined)
+  const waiting = props.checking ? (prompt?.message ? tMessage(prompt.message) : undefined)
     : phase === "cancelling" ? t("Cancelling the sign-in…")
-    : !url ? (prompt?.message ? t(prompt.message) : t("Preparing the sign-in…"))
+    : !url ? (prompt?.message ? tMessage(prompt.message) : t("Preparing the sign-in…"))
     : deviceCode || phase === "submitted" ? t("Waiting for {name} to confirm…", { name: CLOUD_CLI_NAME[provider] }) : undefined;
   const openButton = (
     <Button type="button" variant={deviceCode ? "default" : "outline"} size="sm" data-testid="machine-sign-in-open" disabled={!url || over}
@@ -152,7 +152,7 @@ export function MachineSignInDialog(props: {
           </label>
         </>
       )}
-      {error ? <div className="gen-row-error" role="alert">{t(error)}</div> : null}
+      {error ? <div className="gen-row-error" role="alert">{tMessage(error)}</div> : null}
     </AwsDialog>
   );
 }

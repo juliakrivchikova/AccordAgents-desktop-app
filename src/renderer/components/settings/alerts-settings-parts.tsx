@@ -15,7 +15,7 @@ import {
 import { AppSelect } from "../primitives";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 
 const BAND_ICONS: Record<AlertsBand["kind"], typeof BellIcon> = {
   ok: CheckCircleIcon,
@@ -60,7 +60,7 @@ export function AlertsBandPlaceholder(props: { loading: boolean; error?: { code:
       <span className="alerts-band-icon" aria-hidden><HardDrivesIcon size={18} /></span>
       <div className="alerts-band-text">
         <div className="alerts-band-title">{t(notOwner ? "Alerts are set up on another computer" : older ? "The server hasn't updated yet" : "Can't reach the server")}</div>
-        <div className="alerts-band-detail">{props.error ? `${t(props.error.message)} ` : ""}{notOwner || older ? "" : t("Alerts may not go out either.")}</div>
+        <div className="alerts-band-detail">{props.error ? `${tMessage(props.error.message)} ` : ""}{notOwner || older ? "" : t("Alerts may not go out either.")}</div>
       </div>
       <Button type="button" size="sm" onClick={props.onRetry}>{t("Try again")}</Button>
     </div>
@@ -85,8 +85,8 @@ export function AlertsFlow(props: {
         <AppSelect
           size="sm"
           value={String(props.waitMinutes)}
-          ariaLabel="Call if Got it isn't pressed within"
-          placeholder="Call after"
+          ariaLabel={t("Call if Got it isn't pressed within")}
+          placeholder={t("Call after")}
           disabled={props.busy}
           testId="alerts-wait"
           options={alertsWaitChoices(props.waitMinutes).map((minutes) => ({ value: String(minutes), label: t("Call after {minutes} min", { minutes }) }))}
@@ -153,7 +153,7 @@ export function AlertsStatusPill(props: { status: AlertsChannelStatus }): JSX.El
 }
 
 export interface AlertsMenuItem {
-  label: string;
+  label: AppText;
   danger?: boolean;
   onSelect: () => void;
 }
@@ -162,7 +162,7 @@ export interface AlertsMenuItem {
  *  does and its last test, the action that comes next, and the rest in ⋯. */
 export function AlertsChannelRow(props: {
   icon: ReactNode;
-  name: string;
+  name: AppText;
   status: AlertsChannelStatus;
   lines: Array<{ text: string; tone?: "error" | "warn" } | undefined>;
   action?: ReactNode;
@@ -180,7 +180,7 @@ export function AlertsChannelRow(props: {
       <span className="alerts-tile" aria-hidden>{props.icon}</span>
       <div className="gen-row-text">
         <div className="alerts-name">{channelName} <AlertsStatusPill status={props.status} /></div>
-        {props.lines.filter((line): line is { text: string; tone?: "error" | "warn" } => Boolean(line?.text)).map((line, index) => (
+        {props.lines.filter((line): line is { text: AppText; tone?: "error" | "warn" } => Boolean(line?.text)).map((line, index) => (
           <div key={line.text} className={`gen-row-desc${index === 0 && !line.tone ? " alerts-line-main" : ""}${line.tone ? ` alerts-line-${line.tone}` : ""}`} role={line.tone === "error" ? "alert" : undefined}>{t(line.text)}</div>
         ))}
       </div>
@@ -230,7 +230,7 @@ export const AlertsCallContactRow = (): JSX.Element => {
       <span className="alerts-tile-space" aria-hidden />
       <div className="gen-row-text">
         <div className="gen-row-desc">{t(ALERT_CALL_CONTACT_HINT)}</div>
-        {error ? <div className="gen-row-desc alerts-line-error" role="alert">{t(error)}</div> : null}
+        {error ? <div className="gen-row-desc alerts-line-error" role="alert">{tMessage(error)}</div> : null}
       </div>
       <div className="alerts-actions">
         <Button type="button" variant="outline" size="sm" disabled={Boolean(pending)} data-testid="alerts-call-logo-save" onClick={() => void run("logo")}>

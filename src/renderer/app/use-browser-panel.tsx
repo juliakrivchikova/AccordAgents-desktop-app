@@ -15,6 +15,7 @@ import { getChatSlotPanel, setChatSlotPanel } from "../components/chat/chat-righ
 import { IconButton } from "../components/primitives";
 import { isMacPlatform } from "../lib/platform";
 import { sidePanelInUse } from "../lib/unsaved-text";
+import { t } from "../lib/i18n";
 
 /** The machine whose browser has the link of a member there: its local
  *  address is that machine's own, and a page opened there is there still.
@@ -181,7 +182,7 @@ export function useBrowserPanel(args: {
     toggle: activeChat ? (
       <span className="chat-side-panel-toggle">
         <IconButton
-          label="Browser"
+          label={t("Browser")}
           icon={GlobeSimpleIcon}
           data-testid="browser-toggle"
           pressed={open}

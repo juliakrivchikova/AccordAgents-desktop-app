@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { CLOUD_CLI_NAME, type MachineAccountEnding } from "../../../shared/machineAccounts";
 import type { CloudCliKind } from "../../../shared/types";
 import { AwsDialog } from "./aws-dialog";
@@ -30,7 +30,7 @@ export function MachineAccountResultDialog(props: {
         <Button type="button" variant="outline" size="sm" onClick={props.onClose}>{t("Close")}</Button>
         <Button type="button" size="sm" data-testid="machine-account-retry" onClick={props.onRetry}>{t("Try again")}</Button>
       </>}>
-      {"reason" in ending ? <div className="gen-row-error" role="alert">{t(ending.reason)}</div> : null}
+      {"reason" in ending ? <div className="gen-row-error" role="alert">{tMessage(ending.reason)}</div> : null}
     </AwsDialog>
   );
 }

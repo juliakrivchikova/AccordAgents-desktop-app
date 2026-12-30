@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 import { HardDrivesIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
 import { StreamingMessageContent } from "./chat-streaming";
@@ -95,7 +95,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
   activityEvents?: ChatAgentActivityEvent[];
   statusLabel?: string;
   /** Its machine has not taken its turn yet (machineWaitOf): the live line. */
-  machineWait?: string;
+  machineWait?: AppText;
   conversationId: string;
   posts: ChatInterimPost[];
   attachments: ChatImageAttachment[];
@@ -110,7 +110,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
   const placed = pieces.some((piece) => piece.kind === "text" || piece.kind === "steps");
   // A CLI that reports no events: the step its progress names is the live
   // line at the bottom, unless it only says where the run stands.
-  const activity = events.length === 0 && props.activity && props.activity !== (props.statusLabel || "Thinking") && props.activity !== (props.statusLabel || t("Thinking")) ? props.activity : undefined;
+  const activity = events.length === 0 && props.activity && props.activity !== (props.statusLabel || "Thinking") ? props.activity : undefined;
   return (
     <>
       {props.plan && props.plan.length > 0 && <ChatPlanCard plan={props.plan} live />}
@@ -131,7 +131,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
       )}
       {!placed && (
         <>
-          <ChatLiveSteps events={NO_EVENTS} fallback={props.machineWait ?? activity} fallbackIcon={props.machineWait ? HardDrivesIcon : undefined} />
+          <ChatLiveSteps events={NO_EVENTS} fallback={props.machineWait ? t(props.machineWait) : activity} fallbackIcon={props.machineWait ? HardDrivesIcon : undefined} />
           <StreamingMessageContent activityDisclosure={props.activityDisclosure} statusLabel={props.statusLabel} stepShown={Boolean(props.machineWait || activity)} />
         </>
       )}

@@ -3,7 +3,7 @@ import { MicrophoneIcon, SquareIcon } from "@phosphor-icons/react";
 
 import { IconButton } from "@/renderer/components/primitives";
 import { Spinner } from "@/components/ui/spinner";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { formatSpeechElapsed, insertDictatedText } from "../../../shared/speechToText";
 import { useSpeechToTextState } from "../../app/use-speech-to-text";
 import {
@@ -190,7 +190,7 @@ export function SpeechToTextButton(props: { dictation: ComposerDictation }): JSX
       data-testid="composer-dictation-notice"
       onClick={dictation.dismissNotice}
     >
-      {t(dictation.notice.text)}
+      {tMessage(dictation.notice.text)}
     </button>
   ) : null;
   if (dictation.phase === "recording") {

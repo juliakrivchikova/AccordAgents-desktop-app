@@ -1,4 +1,4 @@
-export const zhCNPanelsBrowserAndFiles: Record<string, string> = {
+export const zhCNPanelsBrowserAndFiles = {
   // Files panel, code editor & viewers
   "This table is empty.": "此表格为空。",
   "Showing the first {rows} rows.": "仅显示前 {rows} 行。",
@@ -26,8 +26,6 @@ export const zhCNPanelsBrowserAndFiles: Record<string, string> = {
   "Show in File Explorer": "在文件资源管理器中显示",
   "Open in Finder": "在访达中打开",
   "Open in File Explorer": "在文件资源管理器中打开",
-  "Open in Explorer": "在文件资源管理器中打开",
-  "Open in File Manager": "在文件管理器中打开",
   "Open in file manager": "在文件管理器中打开",
   "This change deleted the file.": "此次变更已删除该文件。",
   "The file is no longer on disk. This is the change as the reply recorded it.": "磁盘上已不存在该文件，此处显示回复中记录的变更。",
@@ -118,7 +116,6 @@ export const zhCNPanelsBrowserAndFiles: Record<string, string> = {
   "The page crashed.": "页面已崩溃。",
   "Nothing answers at this address. If it is a dev server, start it.": "该地址无响应。如果是开发服务器，请先将其启动。",
   "This site could not be found.": "找不到此网站。",
-  "This computer is offline.": "当前电脑处于离线状态。",
   "This page asks for a name and a password.": "此页面需要输入用户名和密码。",
   "This file does not exist.": "此文件不存在。",
   "New tab": "新建标签页",
@@ -207,5 +204,9 @@ export const zhCNPanelsBrowserAndFiles: Record<string, string> = {
   "That folder is outside the project.": "该文件夹位于项目外部。",
   "This folder is no longer there.": "此文件夹已不存在。",
   "Cannot open: permission denied.": "无法打开：权限不足。",
-  "This is not a folder.": "该路径不是文件夹。"
+  "This is not a folder.": "该路径不是文件夹。",
+  "Could not read this folder.": "无法读取此文件夹。",
+  "That folder path is not valid.": "文件夹路径无效。",
+  "This computer is offline.": "当前电脑处于离线状态。",
+  "The machine is offline.": "该机器处于离线状态。"
 };

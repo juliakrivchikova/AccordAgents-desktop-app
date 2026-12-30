@@ -178,9 +178,9 @@ export function ChatAppToolParticipantChangeOperation(props: {
               />
               <ChatAppToolInlineSelectRow
                 label={t("Mode")}
-                value={t(chatAgentModeLabel(participant.agentMode, participant.kind))}
+                value={chatAgentModeLabel(participant.agentMode, participant.kind)}
                 current={normalizeChatAgentMode(participant.agentMode)}
-                options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: t(item.label) }))}
+                options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
                 onSelect={(value) => patchParticipant({ agentMode: value as ChatAgentMode })}
               />
               {customAccess && <ChatAppToolInlinePermissionsRow participant={participant} onChange={(permissions) => patchParticipant({ permissions })} />}
@@ -251,9 +251,9 @@ export function ChatAppToolExistingParticipantSpec(props: {
       />
       <ChatAppToolInlineSelectRow
         label={t("Mode")}
-        value={t(chatAgentModeLabel(mode))}
+        value={chatAgentModeLabel(mode)}
         current={mode}
-        options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: t(item.label) }))}
+        options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
         onSelect={(value) => props.onOverride({ agentMode: value as ChatAgentMode })}
       />
       {mode === "default" && <ChatAppToolInlinePermissionsRow participant={permissionParticipant} onChange={(next) => props.onOverride({ permissions: next })} />}
@@ -284,9 +284,9 @@ function ParticipantManagementReview(props: {
       );
   const raisesPrevious = previous ? chatParticipantRequestPermissionExceeds(resolution.effective, previous.effective) : false;
   const showWarning = resolution.exceedsRoleDefault || raisesPrevious;
-  const roleDefault = t(participantRequestPermissionLabel(resolution.roleDefault));
-  const override = resolution.participantExplicit ? t(participantRequestPermissionLabel(resolution.participantExplicit)) : undefined;
-  const prev = previous && raisesPrevious ? t(participantRequestPermissionLabel(previous.effective)) : undefined;
+  const roleDefault = participantRequestPermissionLabel(resolution.roleDefault);
+  const override = resolution.participantExplicit ? participantRequestPermissionLabel(resolution.participantExplicit) : undefined;
+  const prev = previous && raisesPrevious ? participantRequestPermissionLabel(previous.effective) : undefined;
   const warningText = override && prev
     ? t("Management escalation: role default {roleDefault}, member override {override}, previous {previous}.", { roleDefault, override, previous: prev })
     : override
@@ -298,7 +298,7 @@ function ParticipantManagementReview(props: {
     <>
       <div className="chat-app-tool-review-spec-row">
         <span>{t("Management effective")}</span>
-        <strong>{t(participantRequestPermissionLabel(resolution.effective))}</strong>
+        <strong>{participantRequestPermissionLabel(resolution.effective)}</strong>
       </div>
       {showWarning && (
         <div className="chat-app-tool-review-warning">

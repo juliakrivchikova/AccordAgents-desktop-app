@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { CLOUD_CLI_NAME, machineAccountEnding, machineAccounts, signInSignsOutFirst, type MachineAccount } from "../../../shared/machineAccounts";
 import type { CloudCliKind, CloudRunWorkerDoctorReport, MachineAccountSignIn, MachineAccountState } from "../../../shared/types";
 import { AwsConfirmDialog, AwsWaiting } from "./aws-dialog";
@@ -50,8 +50,8 @@ export function MachineAccountsSection(props: {
             <Fragment key={account.provider}>
               {index ? <div className="gen-card-divider" /> : null}
               <Row testId={`machine-account-${account.provider}`} title={name}
-                desc={account.signedIn ? (account.byKey ? t(account.byKey) : (account.email ? t("Signed in as {email}", { email: account.email }) : t("Signed in"))) : undefined}
-                error={control.error?.provider === account.provider ? t(control.error.message)
+                desc={account.signedIn ? (account.byKey ? tMessage(account.byKey) : (account.email ? t("Signed in as {email}", { email: account.email }) : t("Signed in"))) : undefined}
+                error={control.error?.provider === account.provider ? tMessage(control.error.message)
                   : account.signedIn ? undefined : t("Not signed in: {name} members cannot run on the {place}.", { name, place: t(place) })}
                 action={account.byKey ? undefined : {
                   label: account.signedIn ? t("Switch account…") : t("Sign in…"),
@@ -64,7 +64,7 @@ export function MachineAccountsSection(props: {
                 }} />
             </Fragment>
           );
-        }) : <Row title={problem ? t("Checks") : <Delayed><AwsWaiting>{t("Checking the accounts…")}</AwsWaiting></Delayed>} error={problem ? t(problem) : undefined} />}
+        }) : <Row title={problem ? t("Checks") : <Delayed><AwsWaiting>{t("Checking the accounts…")}</AwsWaiting></Delayed>} error={problem ? tMessage(problem) : undefined} />}
       </Card>
       {confirming ? <AwsConfirmDialog open title={t("{title}?", { title: machineSignInTitle(confirming.provider, place, true) })} testId="machine-account-confirm"
         description={t("As with codex login, {account} is signed out as soon as the new sign-in starts. {name} members on the {place} cannot work until it is finished.", {

@@ -5,6 +5,7 @@ import {
   readinessForParticipant
 } from "../../../shared/cliReadiness";
 import { cliProviderHostForParticipant } from "../../../shared/cliProviderHosts";
+import { appSentence, type AppText } from "@/renderer/lib/i18n";
 
 export interface ChatRunLocation {
   remoteExecution?: "local" | "remote" | "inherit";
@@ -21,9 +22,9 @@ export function runsOnThisComputer(location: ChatRunLocation): boolean {
 /** Why a saved member cannot be added where it would run now: `runtime` is
  *  what the picker chose, over what the member was saved with. */
 export function participantOptionInvalidReason(
-  option: { configReason?: string; localCliReason?: string; config: ChatRunLocation },
+  option: { configReason?: AppText; localCliReason?: AppText; config: ChatRunLocation },
   runtime?: ChatRunLocation
-): string | undefined {
+): AppText | undefined {
   if (option.configReason) return option.configReason;
   return runsOnThisComputer({ ...option.config, ...runtime }) ? option.localCliReason : undefined;
 }
@@ -33,7 +34,7 @@ export function validateChatCliAgents(
   agents: AgentHealth[],
   providers: Array<Pick<ProviderSettings, "kind" | "enabled">> = [],
   hosts: ReadonlyArray<CliProviderHost> = []
-): string | undefined {
+): AppText | undefined {
   for (const draft of drafts) {
     if (!runsOnThisComputer(draft)) {
       continue;
@@ -44,11 +45,11 @@ export function validateChatCliAgents(
     }
     const readiness = readinessForParticipant({ kind: draft.kind, host }, agents, providers);
     if (readiness === "sign-in-required" && host) {
-      return `${host.label} has no API key. Add one under Local CLI setup in Settings.`;
+      return appSentence(`${host.label} has no API key. Add one under Local CLI setup in Settings.`);
     }
     if (readiness !== "ready") {
       const label = cliProviderMetadata(draft.kind).label;
-      return agentReadinessReason(readiness, label) ?? `${label} is not ready.`;
+      return agentReadinessReason(readiness, label) ?? appSentence(`${label} is not ready.`);
     }
   }
   return undefined;

@@ -1,8 +1,7 @@
-export const zhTWSettingsMachines: Record<string, string> = {
+export const zhTWSettingsMachines = {
   "This computer": "此電腦",
   "Add machine": "新增機器",
   "Remote VM": "遠端虛擬機器",
-  "Hosted VM": "本機託管虛擬機器",
   "AWS instance": "AWS 執行個體",
   "Online": "在線",
   "Offline": "離線",
@@ -342,10 +341,6 @@ export const zhTWSettingsMachines: Record<string, string> = {
   "Only {size} free. Below about 2 GB, updates and agents start to fail.": "僅剩 {size} 可用空間。低於約 2 GB 時，程式更新與代理程式運作將開始失敗。",
   "All files": "所有檔案",
   "Everything in the home folder on the {place}, largest first.": "{place}家目錄下的所有內容，依大小降冪排列。",
-  "Clean up program logs?": "確定清理程式日誌？",
-  "Clean up caches?": "確定清理快取？",
-  "Clean up old program versions?": "確定清理舊版程式？",
-  "Clean up system logs?": "確定清理系統日誌？",
   "Clean up {size}": "清理 {size}",
   "The {place} has no trash, so this cannot be undone.": "{place}沒有垃圾桶，此操作無法復原。",
   "Grow the disk": "擴充磁碟",
@@ -630,5 +625,15 @@ export const zhTWSettingsMachines: Record<string, string> = {
   "Device name": "裝置名稱",
   "Device id": "裝置 ID",
   "Public key": "公鑰",
-  "Allow device": "授權裝置"
+  "Allow device": "授權裝置",
+  "Clean up {what}?": "清理{what}？",
+  "{count} item stayed: {reasons}.": "{count} 項保留：{reasons}。",
+  "{count} items stayed: {reasons}.": "{count} 項保留：{reasons}。",
+  "could not be removed": "無法移除",
+  "{count} item could not be removed: {messages}.": "{count} 項無法移除：{messages}。",
+  "{count} items could not be removed: {messages}.": "{count} 項無法移除：{messages}。",
+  "Remote VM. Start to be confirmed in Settings → Machines. Requested from a new network.": "遠端虛擬機器。請於「設定 → 機器」中確認啟動。請求來自新的網路。",
+  "Remote VM. Start to be confirmed in Settings → Machines.": "遠端虛擬機器。請於「設定 → 機器」中確認啟動。",
+  "Remote VM. Start to be confirmed. Requested from a new network.": "遠端虛擬機器，待確認啟動。請求來自新的網路。",
+  "Remote VM. Start to be confirmed.": "遠端虛擬機器，待確認啟動。"
 };

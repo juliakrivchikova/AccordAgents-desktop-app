@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { AwsWorkerAutoStop, AwsWorkerAutoStopProblem, AwsWorkerStatus } from "../../../shared/types";
 import { AwsCommandBox, AwsDialog } from "./aws-dialog";
 import { adminCommandShell, AwsPasteField, cleanError } from "./aws-shared";
@@ -161,7 +161,7 @@ export function AwsAutoStopSetupDialog(props: {
     >
       <AwsCommandBox command={command} error={commandError} label={t("Copy AWS setup command")} testId="aws-worker-auto-stop-command" />
       <AwsPasteField value={blob} disabled={applying} onChange={setBlob} />
-      {error ? <div className="gen-row-error" role="alert" data-testid="aws-worker-auto-stop-error">{t(error)}</div> : null}
+      {error ? <div className="gen-row-error" role="alert" data-testid="aws-worker-auto-stop-error">{tMessage(error)}</div> : null}
     </AwsDialog>
   );
 }

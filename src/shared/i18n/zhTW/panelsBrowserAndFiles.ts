@@ -1,4 +1,4 @@
-export const zhTWPanelsBrowserAndFiles: Record<string, string> = {
+export const zhTWPanelsBrowserAndFiles = {
   // Files panel, code editor & viewers (Taiwan Traditional Chinese terminology)
   "This table is empty.": "此表格為空。",
   "Showing the first {rows} rows.": "僅顯示前 {rows} 列。",
@@ -26,8 +26,6 @@ export const zhTWPanelsBrowserAndFiles: Record<string, string> = {
   "Show in File Explorer": "在檔案總管中顯示",
   "Open in Finder": "在 Finder 中開啟",
   "Open in File Explorer": "在檔案總管中開啟",
-  "Open in Explorer": "在檔案總管中開啟",
-  "Open in File Manager": "在檔案管理員中開啟",
   "Open in file manager": "在檔案管理員中開啟",
   "This change deleted the file.": "此次變更已刪除該檔案。",
   "The file is no longer on disk. This is the change as the reply recorded it.": "磁碟上已無此檔案，此處顯示回覆中記錄的變更。",
@@ -118,7 +116,6 @@ export const zhTWPanelsBrowserAndFiles: Record<string, string> = {
   "The page crashed.": "頁面已當機。",
   "Nothing answers at this address. If it is a dev server, start it.": "該位址無回應。如果是開發伺服器，請先將其啟動。",
   "This site could not be found.": "找不到此網站。",
-  "This computer is offline.": "目前電腦處於離線狀態。",
   "This page asks for a name and a password.": "此頁面需要輸入名稱與密碼。",
   "This file does not exist.": "此檔案不存在。",
   "New tab": "新增分頁",
@@ -207,5 +204,9 @@ export const zhTWPanelsBrowserAndFiles: Record<string, string> = {
   "That folder is outside the project.": "該資料夾位於專案外部。",
   "This folder is no longer there.": "此資料夾已不存在。",
   "Cannot open: permission denied.": "無法開啟：權限不足。",
-  "This is not a folder.": "該路徑並非資料夾。"
+  "This is not a folder.": "該路徑並非資料夾。",
+  "Could not read this folder.": "無法讀取此資料夾。",
+  "That folder path is not valid.": "資料夾路徑無效。",
+  "This computer is offline.": "目前電腦處於離線狀態。",
+  "The machine is offline.": "該機器處於離線狀態。"
 };

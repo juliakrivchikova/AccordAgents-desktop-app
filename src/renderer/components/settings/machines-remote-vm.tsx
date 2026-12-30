@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { CreateMachineInviteResult, MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { useCopyFeedback } from "../primitives";
@@ -55,7 +55,7 @@ export function RemoteVmLinkDialog(props: { link: RemoteVmLink | undefined; onCl
           {feedback.result === "copied" ? t("Copied") : feedback.result === "failed" ? t("Copy failed") : t("Copy")}
         </Button>
       </div>
-      {error ? <div className="gen-row-error" role="alert">{t(error)}</div>
+      {error ? <div className="gen-row-error" role="alert">{tMessage(error)}</div>
         : <div className="text-ui-12 text-ui-text-2">{t("The link works once and expires in 24 hours. It lets only one machine connect to the server.")}</div>}
     </AwsDialog>
   );

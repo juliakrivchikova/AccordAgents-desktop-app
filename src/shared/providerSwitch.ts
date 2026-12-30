@@ -2,6 +2,7 @@ import type {
   ChatParticipant, ChatProviderKind, ProviderSwitchTargetLimits, ProviderSwitchUnavailableReason, ProviderSwitchVerdict, SessionInsertKind,
   SessionInsertsSummary, SessionPictureSize, SessionSnapshotMeasure
 } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /*
  * Which provider-and-model pairs a member's session can move to
@@ -83,12 +84,12 @@ function thousands(tokens: number): string {
 }
 
 /** The reason the menu shows next to a model it does not offer. */
-export function providerSwitchReasonText(verdict: Pick<ProviderSwitchVerdict, "reason" | "neededTokens" | "limitTokens">): string | undefined {
+export function providerSwitchReasonText(verdict: Pick<ProviderSwitchVerdict, "reason" | "neededTokens" | "limitTokens">): AppText | undefined {
   switch (verdict.reason) {
     case undefined:
       return undefined;
     case "too-large":
-      return `Needs up to ~${thousands(verdict.neededTokens)} tokens; ${verdict.limitTokens !== undefined ? thousands(verdict.limitTokens) : "unknown"} fit before it compacts`;
+      return appSentence(`Needs up to ~${thousands(verdict.neededTokens)} tokens; ${verdict.limitTokens !== undefined ? thousands(verdict.limitTokens) : "unknown"} fit before it compacts`);
     case "limit-unknown":
       return "Its context limit is not known";
     case "images-not-accepted":
@@ -143,11 +144,11 @@ const INSERT_KIND_LABELS: Record<SessionInsertKind, [string, string]> = {
 };
 
 /** "2 messages sent while it worked · 1 skill · 5 notes" */
-export function insertsPartsLine(counts: Partial<Record<SessionInsertKind, number>>): string {
-  return INSERT_KIND_ORDER.flatMap((kind) => {
+export function insertsPartsLine(counts: Partial<Record<SessionInsertKind, number>>): AppText {
+  return appSentence(INSERT_KIND_ORDER.flatMap((kind) => {
     const count = counts[kind] ?? 0;
     return count > 0 ? [`${count} ${INSERT_KIND_LABELS[kind][count === 1 ? 0 : 1]}`] : [];
-  }).join(" · ");
+  }).join(" · "));
 }
 
 /** Kinds of which the record keeps only a part: what goes without the rest. */
@@ -158,17 +159,17 @@ const PARTIAL_INSERT_PHRASES: Partial<Record<SessionInsertKind, [string, string]
 };
 
 /** What goes not word for word when the inserts move as text (decisions-for-review.md item 26), or undefined when all go in their words. */
-export function insertsApproximateText(inserts: Pick<SessionInsertsSummary, "counts" | "approximate">, from: string): string | undefined {
+export function insertsApproximateText(inserts: Pick<SessionInsertsSummary, "counts" | "approximate">, from: string): AppText | undefined {
   const phrases = INSERT_KIND_ORDER.filter((kind) => inserts.approximate.includes(kind)).map((kind) => {
     const one = (inserts.counts[kind] ?? 0) === 1;
     const [label, labels] = INSERT_KIND_LABELS[kind];
     return PARTIAL_INSERT_PHRASES[kind]?.[one ? 0 : 1] ?? (one ? `the ${label} as ${from}'s record keeps it` : `${labels} as ${from}'s record keeps them`);
   });
-  return phrases.length > 0 ? `Not word for word: ${phrases.join(", ")}.` : undefined;
+  return phrases.length > 0 ? appSentence(`Not word for word: ${phrases.join(", ")}.`) : undefined;
 }
 
 /** How much text moved, about 4 bytes a token: roughly, not a limit; the switch's dialog and its chat line say the same. */
-export const movedTokensText = (movedBytes: number): string => `~${Math.max(1, Math.round(movedBytes / 4000))}k tokens`;
+export const movedTokensText = (movedBytes: number): AppText => appSentence(`~${Math.max(1, Math.round(movedBytes / 4000))}k tokens`);
 
 /** The provider a member ran on at `at` (an ISO time): its provider then, as
  *  its switches left it (providerHistory), so a reply keeps the provider

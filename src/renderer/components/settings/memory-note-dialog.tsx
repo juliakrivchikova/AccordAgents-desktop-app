@@ -153,7 +153,7 @@ export function MemoryNoteDialog(props: {
               </span>
               {shown && <span className="roles-kind-badge is-built-in">{memoryKindLabel(shown.kind)}</span>}
               <DialogClose asChild>
-                <IconButton className="roles-editor-close" label="Close note" icon={XIcon} data-testid="memory-note-close" />
+                <IconButton className="roles-editor-close" label={t("Close note")} icon={XIcon} data-testid="memory-note-close" />
               </DialogClose>
             </div>
           </DialogHeader>
@@ -166,11 +166,11 @@ export function MemoryNoteDialog(props: {
                 <AppSelect
                   value={scopeValue}
                   options={scopeOptions}
-                  placeholder="Visibility"
-                  prefix="Visibility:"
+                  placeholder={t("Visibility")}
+                  prefix={t("Visibility:")}
                   size="sm"
                   disabled={savingScope || deleting}
-                  ariaLabel="Note visibility scope"
+                  ariaLabel={t("Note visibility scope")}
                   testId="memory-note-scope-select"
                   onValueChange={(nextValue) => { void changeScope(nextValue); }}
                 />
@@ -203,9 +203,9 @@ export function MemoryNoteDialog(props: {
       </Dialog>
       <DeleteConfirmationDialog
         open={confirmOpen}
-        title="Delete this note?"
-        description="Members will no longer find it. This cannot be undone."
-        confirmLabel="Delete note"
+        title={t("Delete this note?")}
+        description={t("Members will no longer find it. This cannot be undone.")}
+        confirmLabel={t("Delete note")}
         pending={deleting}
         onOpenChange={setConfirmOpen}
         onConfirm={remove}

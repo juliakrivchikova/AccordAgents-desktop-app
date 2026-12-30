@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo } from "react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { sessionsComposerProps } from "./chat-sessions-composer";
 import { chatDraftKey, draftKey, isEmptyDraftText, useStoredDraft } from "../../app/composer-draft-store";
 import { useLatestComposerProgress } from "../../app/progress-store";
@@ -54,7 +54,7 @@ export interface ChatViewMainComposerProps {
   draft?: string;
   onDraftChange?: (value: string) => void;
   composerPicks?: ChatComposerPicks;
-  accordDisabledReason?: string;
+  accordDisabledReason?: AppText;
   accordNeedsAgent?: boolean;
   onOpenAccord?: () => void;
   renderMemberChip?: ChatConversationViewProps["renderMemberChip"];

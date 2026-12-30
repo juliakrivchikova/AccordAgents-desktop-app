@@ -17,7 +17,7 @@ export function ChatParticipantSpecRow(props: {
   useLocale();
   return (
     <div className="chat-app-tool-review-spec-row">
-      <span>{t(props.label)}</span>
+      <span>{props.label}</span>
       {props.children}
     </div>
   );
@@ -33,7 +33,7 @@ export function ChatParticipantInlineSelectRow(props: {
   emptyLabel?: string;
   onSelect: (value: string) => void;
 }): JSX.Element {
-  const locale = useLocale();
+  useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
@@ -42,9 +42,9 @@ export function ChatParticipantInlineSelectRow(props: {
       return props.options;
     }
     return props.options.filter(
-      (option) => option.label.toLowerCase().includes(normalizedQuery) || t(option.label).toLowerCase().includes(normalizedQuery)
+      (option) => option.label.toLowerCase().includes(normalizedQuery)
     );
-  }, [locale, normalizedQuery, props.options, props.searchable]);
+  }, [normalizedQuery, props.options, props.searchable]);
   const contentClassName = props.searchable
     ? "chat-app-tool-inline-menu is-searchable"
     : "chat-app-tool-inline-menu";
@@ -60,12 +60,12 @@ export function ChatParticipantInlineSelectRow(props: {
           setQuery("");
         }}
       >
-        <span>{t(option.label)}</span>
+        <span>{option.label}</span>
         {option.value === props.current && <CheckIcon size={14} aria-hidden />}
       </button>
     ))
   ) : (
-    <span className="chat-app-tool-inline-empty">{t(props.emptyLabel ?? "No options found")}</span>
+    <span className="chat-app-tool-inline-empty">{props.emptyLabel ?? t("No options found")}</span>
   );
   const usePersistentScrollArea = props.searchable && visibleOptions.length > 7;
   function scrollPersistentOptions(event: React.WheelEvent<HTMLDivElement>): void {
@@ -87,7 +87,7 @@ export function ChatParticipantInlineSelectRow(props: {
     event.stopPropagation();
   }
 
-  const loweredLabel = t(props.label).toLowerCase();
+  const loweredLabel = props.label.toLowerCase();
   const filterLabel = t("Filter {label}", { label: loweredLabel });
   return (
     <ChatParticipantSpecRow label={props.label}>
@@ -102,7 +102,7 @@ export function ChatParticipantInlineSelectRow(props: {
       >
         <PopoverTrigger asChild>
           <button type="button" className="chat-app-tool-inline-edit" aria-label={t("Change {label}", { label: loweredLabel })}>
-            <span>{t(props.value)}</span>
+            <span>{props.value}</span>
             <CaretDownIcon size={14} aria-hidden />
           </button>
         </PopoverTrigger>
@@ -113,7 +113,7 @@ export function ChatParticipantInlineSelectRow(props: {
                 value={query}
                 autoFocus
                 aria-label={filterLabel}
-                placeholder={props.searchPlaceholder ? t(props.searchPlaceholder) : filterLabel}
+                placeholder={props.searchPlaceholder ? props.searchPlaceholder : filterLabel}
                 onChange={(event) => setQuery(event.currentTarget.value)}
               />
             </div>

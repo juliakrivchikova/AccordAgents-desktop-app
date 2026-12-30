@@ -1,4 +1,4 @@
-export const zhCNShellAndCommon: Record<string, string> = {
+export const zhCNShellAndCommon = {
   // Common actions & buttons
   "OK": "确定",
   "Cancel": "取消",
@@ -55,7 +55,6 @@ export const zhCNShellAndCommon: Record<string, string> = {
   "Ready": "已就绪",
   "Disabled": "已禁用",
   "Enabled": "已启用",
-  "Learn more": "了解更多",
   "Show more": "展开更多",
   "Show less": "收起",
   "Search": "搜索",
@@ -83,7 +82,6 @@ export const zhCNShellAndCommon: Record<string, string> = {
   "Window": "窗口",
   "Help": "帮助",
   "About AccordAgents": "关于 AccordAgents",
-  "Settings…": "设置…",
   "Services": "服务",
   "Hide AccordAgents": "隐藏 AccordAgents",
   "Hide Others": "隐藏其他",
@@ -174,7 +172,6 @@ export const zhCNShellAndCommon: Record<string, string> = {
   "Server does not let you in": "服务器拒绝当前连接",
   "Allow this address…": "允许此地址…",
   "View tabs": "视图切换",
-  "Toggle theme": "切换主题",
   "Switch to light theme": "切换为浅色主题",
   "Switch to dark theme": "切换为深色主题",
   "Light theme": "浅色主题",
@@ -202,10 +199,18 @@ export const zhCNShellAndCommon: Record<string, string> = {
   "All unseen": "全部未读",
   "Latest unseen": "最近未读",
   "It has not been active for {days} days. While it is kept, this computer keeps every chat change for it until it comes back. Removing it takes it out of AccordAgents; a cloud instance is not deleted.": "该机器已连续 {days} 天未活动。保留期间，本机会为其暂存所有对话变更，直至其重新上线。移除后该机器将从 AccordAgents 中删除，云端实例本身不会被删除。",
-  "Loading workspace": "正在加载工作区",
   "Loading history": "正在加载历史记录",
   "Loading chat": "正在加载对话",
   "Loading tasks": "正在加载任务",
   "Resize task panel": "调整任务面板宽度",
-  "No projects yet. Tasks appear here once a chat gives one.": "暂无项目。对话中创建任务后将显示在此处。"
+  "No projects yet. Tasks appear here once a chat gives one.": "暂无项目。对话中创建任务后将显示在此处。",
+  "“{title}” and its saved messages will be permanently deleted. This cannot be undone.": "“{title}”及其保存的消息将被永久删除，此操作无法撤销。",
+  "Update to {version} (restarts AccordAgents)": "更新至 {version}（将重启 AccordAgents）",
+  "{address} is not an allowed address": "{address} 不在允许访问的地址列表中",
+  "Clear {label}": "清除{label}",
+  "{name} folder": "{name} 文件夹菜单",
+  "New chat in {name}": "在 {name} 中新建对话",
+  "now": "刚刚",
+  "The server could not be updated: {reason} AccordAgents will try again later.": "服务器更新失败：{reason} AccordAgents 将在稍后重试。",
+  "The server could not be updated. AccordAgents will try again later.": "服务器更新失败。AccordAgents 将在稍后重试。"
 };

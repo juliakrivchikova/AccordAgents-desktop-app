@@ -208,7 +208,7 @@ function SavedPromptEditorDialog(props: {
                 <DialogDescription>{prompt ? t("v{version} saved prompt", { version: prompt.version }) : t("Reusable composer prompt")}</DialogDescription>
               </span>
               <DialogClose asChild>
-                <IconButton label="Close prompt editor" icon={XIcon} />
+                <IconButton label={t("Close prompt editor")} icon={XIcon} />
               </DialogClose>
             </div>
           </DialogHeader>
@@ -281,8 +281,8 @@ function SavedPromptEditorDialog(props: {
         <DeleteConfirmationDialog
           open={deleteOpen}
           title={t("Delete {name}?", { name: prompt.label })}
-          description="This saved prompt will be removed from the slash picker."
-          confirmLabel="Delete prompt"
+          description={t("This saved prompt will be removed from the slash picker.")}
+          confirmLabel={t("Delete prompt")}
           pending={deleting}
           onOpenChange={setDeleteOpen}
           onConfirm={deletePrompt}

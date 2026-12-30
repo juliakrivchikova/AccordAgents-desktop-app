@@ -175,7 +175,11 @@ export function ChatUrgentAlertCard(props: {
               {status.countdown && <strong className="chat-urgent-alert-countdown">{status.countdown.text}</strong>}
               {status.tail ? t(status.tail) : undefined}
             </div>
-            {status.detail && <div className="chat-urgent-alert-status-detail">{t(appText(status.detail))}</div>}
+            {status.detail && (
+              <div className="chat-urgent-alert-status-detail">
+                {status.history ? status.history.map((part) => t("{sentence}.", { sentence: t(part) })).join(" ") : appText(t(status.detail))}
+              </div>
+            )}
             {error && <div className="chat-urgent-alert-error" role="alert">{t(urgentAlertFailureText(alert, error))}</div>}
           </div>
           {status.action === "got-it" && (

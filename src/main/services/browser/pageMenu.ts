@@ -1,6 +1,6 @@
 import { clipboard, Menu, type BrowserWindow, type MenuItemConstructorOptions } from "electron";
 import { browserSite, isBrowserPageUrl, isLocalHost } from "../../../shared/browser";
-import { t } from "../../../shared/i18n";
+import { t, type AppText } from "../../../shared/i18n";
 
 type EditItem = "cut" | "copy" | "paste" | "selectAll";
 
@@ -30,7 +30,7 @@ export interface PageMenuActions {
   inspect?(): void;
 }
 
-const EDIT_ITEMS: Record<EditItem, { label: string; accelerator: string }> = {
+const EDIT_ITEMS: Record<EditItem, { label: AppText; accelerator: string }> = {
   cut: { label: "Cut", accelerator: "CommandOrControl+X" }, copy: { label: "Copy", accelerator: "CommandOrControl+C" },
   paste: { label: "Paste", accelerator: "CommandOrControl+V" }, selectAll: { label: "Select All", accelerator: "CommandOrControl+A" }
 };

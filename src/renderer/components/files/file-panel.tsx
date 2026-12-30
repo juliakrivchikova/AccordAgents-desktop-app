@@ -3,7 +3,7 @@ import { XIcon } from "@phosphor-icons/react";
 
 import { fileBasename } from "../../../shared/filePreview";
 import type { LocalFileOpenAction } from "../../../shared/types";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { PanelFileTarget } from "../artifacts/use-artifacts";
 import { useArtifactsPanelResize } from "../artifacts/use-artifacts-panel-resize";
 import { CopyButton, IconButton, PanelBackButton, type SharedSidePanelResize } from "../primitives";
@@ -80,7 +80,7 @@ export function PanelFrame(props: {
         )}
         {props.status && <span className="file-panel-status">{props.status}</span>}
         {props.actions}
-        <IconButton label={props.closeLabel ? t(props.closeLabel) : t("Close file")} icon={XIcon} onClick={props.onClose} />
+        <IconButton label={props.closeLabel ? props.closeLabel : t("Close file")} icon={XIcon} onClick={props.onClose} />
       </div>
       {props.pathBar ?? (props.subtitle && (
         // The header row has the app's fixed title height, so the path gets its own line.
@@ -146,7 +146,7 @@ function FileNotices(props: { document: FileDocument; isAttachment?: boolean }):
       <p key="readonly" className="file-panel-note">
         {isAttachment
           ? (preview.truncated ? t("Attached file, read-only. Only its start is shown.") : t("Attached file, read-only."))
-          : t(preview.readOnlyReason)}
+          : tMessage(preview.readOnlyReason)}
       </p>
     );
   }

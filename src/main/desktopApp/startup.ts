@@ -4,7 +4,7 @@ import { ipcMain } from "electron";
 import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
 import { app, BrowserWindow, dialog, powerMonitor, protocol } from "electron";
-import { t } from "../../shared/i18n";
+import { t, tMessage } from "../../shared/i18n";
 import { createBackgroundTray } from "../backgroundTray";
 import { applyMainProcessLanguage } from "./i18nMain";
 import { HubClient } from "../services/hubClient";
@@ -532,7 +532,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     if (serverUpdate && serverUpdateLoader) {
       const offProgress = desktopApp.hubInstaller.onProgress((state) => {
-        if (state.status === "installing" && state.message) serverUpdateLoader.status(state.message);
+        if (state.status === "installing" && state.message) serverUpdateLoader.status(tMessage(state.message));
       });
       try {
         let installing: Promise<{ status: string; message?: string }> | undefined;

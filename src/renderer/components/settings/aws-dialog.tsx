@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { CopyButton } from "../primitives";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
@@ -90,7 +90,7 @@ export function AwsConfirmDialog(props: {
         </Button>
       </>}
     >
-      {props.error ? <div className="gen-row-error" role="alert">{t(props.error)}</div> : null}
+      {props.error ? <div className="gen-row-error" role="alert">{tMessage(props.error)}</div> : null}
     </AwsDialog>
   );
 }
@@ -104,7 +104,7 @@ export function AwsCommandBox(props: { command: string; error?: string; label: s
         <pre className="gen-aws-command" data-testid={props.testId}>{props.command || (props.error ? "" : t("Preparing the command…"))}</pre>
         <CopyButton text={props.command || undefined} label={props.label} />
       </div>
-      {props.error ? <div className="gen-row-error" role="alert">{t(props.error)}</div> : null}
+      {props.error ? <div className="gen-row-error" role="alert">{tMessage(props.error)}</div> : null}
     </>
   );
 }

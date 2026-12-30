@@ -24,6 +24,7 @@ import { chipModelLabel, useMemberModelCatalog } from "./chat-member-model-name"
 
 import { defaultModelOf } from "./chat-model-access-picker";
 import { MemberPlanUsageRing } from "./plan-usage/plan-usage-ring";
+import { labelOf } from "./use-model-effort-choices";
 
 export type SubagentMainSession = Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "hostId" | "homeMachineId" | "cloudRun">;
 
@@ -247,7 +248,7 @@ function SubagentValues(props: { provider: SubagentPanelProvider; main?: Subagen
   const found = modelId ? catalog?.models.find((item) => item.id === modelId) : undefined;
   const model = found ? chipModelLabel(found) : modelId ?? t("Default");
   const effortId = runtime.reasoningEffort;
-  const effort = effortId ? t(reasoningEffortOptionsForProvider(provider.kind).find((item) => item.id === effortId)?.label ?? effortId) : undefined;
+  const effort = effortId ? labelOf(reasoningEffortOptionsForProvider(provider.kind), effortId) : undefined;
   return (
     <>
       <MemberPlanUsageRing participant={account} hoverSide="left" machines={props.machines} defaultModel={defaultModelOf(catalog, catalog?.startDefaults?.model)?.id} />
@@ -278,7 +279,7 @@ function ChatSubagentAdd(props: {
         <IconButton size="xs" icon={PlusIcon} label={t("Add agent")} tooltip={t("Add agent")} data-testid="chat-subagent-add" />
       </PopoverTrigger>
       <PopoverContent align="end" className="chat-subagent-pop w-[300px] gap-0 p-0">
-        {props.note && <p className="chat-subagent-pick-note" data-testid="chat-subagents-note">{t(props.note)}</p>}
+        {props.note && <p className="chat-subagent-pick-note" data-testid="chat-subagents-note">{props.note}</p>}
         <SubagentPickList addable={props.addable} onAdded={() => change(false)} />
       </PopoverContent>
     </Popover>

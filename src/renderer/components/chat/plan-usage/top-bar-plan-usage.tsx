@@ -9,13 +9,12 @@ import {
   isPlanUsageProvider,
   memberPlanUsage,
   planUsageHeadline,
-  planUsageHeadlineText,
   type MemberPlanUsage
 } from "../../../../shared/planUsage";
 import type { AgentHealth, PlanUsageProvider, PlanUsageSnapshot, ProviderSettings } from "../../../../shared/types";
 import { ChatProviderMark } from "../chat-member-mark";
 import { ComposerMenu } from "../composer-menu";
-import { PlanUsageCard } from "./plan-usage-card";
+import { PlanUsageCard, planUsageShown } from "./plan-usage-card";
 import { PLAN_USAGE_KIT_TONE, PlanUsageDetail } from "./plan-usage-detail";
 import { usePlanUsageCheck, usePlanUsageView } from "./use-plan-usage";
 
@@ -119,7 +118,7 @@ const TopBarPlanUsageItem = ({ provider, localSnapshots }: TopBarPlanUsageItemPr
     : usage.accountBlocked
       ? t("{cli}: account limit reached", { cli })
       : headline
-        ? t("{cli}: {headline}", { cli, headline: t(planUsageHeadlineText(usage.provider, headline)) })
+        ? t("{cli}: {headline}", { cli, headline: planUsageShown(usage.provider, headline) })
         : t("{cli} plan usage", { cli });
   const summary = topBarPlanUsageSummary(usage);
 

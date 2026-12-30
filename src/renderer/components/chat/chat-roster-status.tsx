@@ -1,11 +1,11 @@
 import { createContext, useContext } from "react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import type { ChatParticipantRosterStatus } from "../../../shared/chatParticipantStatus";
 import type { ChatBackgroundTask } from "../../../shared/types";
 
 export type { ChatParticipantRosterStatus };
 
-const ROSTER_STATUS_LABELS: Record<ChatParticipantRosterStatus, string> = {
+const ROSTER_STATUS_LABELS: Record<ChatParticipantRosterStatus, AppText> = {
   idle: "Idle",
   running: "Running",
   pending: "Pending",
@@ -24,7 +24,7 @@ export const ChatBackgroundTasksContext = createContext<ReadonlyMap<string, read
 /** Members whose turn is over while their task waits on requests they made,
  *  by member: whom they wait for in words ("Waiting for @y", "Stopping…"),
  *  said wherever the member's state is (the User, 2026-11-28). */
-export const ChatMemberWaitLabelsContext = createContext<ReadonlyMap<string, string>>(new Map());
+export const ChatMemberWaitLabelsContext = createContext<ReadonlyMap<string, AppText>>(new Map());
 
 export function backgroundTasksStatusLabel(count: number): string {
   return count <= 1 ? t("1 background task") : t("{count} background tasks", { count });
@@ -39,7 +39,7 @@ export function RosterStatusIndicator({
   status: ChatParticipantRosterStatus;
   runningRemotely?: boolean;
   participantId?: string;
-  /** The state in words, when its name says too little (whom it waits for). */
+  /** The state in words to show, when its name says too little (whom it waits for). */
   statusLabel?: string;
 }): JSX.Element {
   useLocale();
@@ -48,7 +48,7 @@ export function RosterStatusIndicator({
   const waits = useContext(ChatMemberWaitLabelsContext);
   const wait = status === "idle" && !statusLabel ? waits.get(participantId ?? "") : undefined;
   if (wait) status = "pending";
-  const label = statusLabel ? t(statusLabel) : wait ? t(wait) : status === "running" && runningRemotely
+  const label = statusLabel ? statusLabel : wait ? t(wait) : status === "running" && runningRemotely
     ? t("Running remotely")
     : status === "background"
       ? backgroundTasksStatusLabel(backgroundTasks.length)

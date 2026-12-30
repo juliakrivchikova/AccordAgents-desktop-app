@@ -1,8 +1,8 @@
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import {
-  PLAN_USAGE_CLI_NAMES, planUsageAgeText, planUsageHeadlineText, planUsagePercentText, planUsageResetText, planUsageWindowTitle, type MemberPlanUsage
+  PLAN_USAGE_CLI_NAMES, planUsageAgeText, planUsagePercentText, planUsageResetText, planUsageResetTime, planUsageWindowTitle, type MemberPlanUsage
 } from "../../../../shared/planUsage";
-import type { PlanUsageRefreshResult, PlanUsageTone } from "../../../../shared/types";
+import type { PlanUsageProvider, PlanUsageRefreshResult, PlanUsageTone, PlanUsageWindow } from "../../../../shared/types";
 
 type ShownPlanUsage = Exclude<MemberPlanUsage, { state: "none" }>;
 
@@ -42,21 +42,40 @@ export const PlanUsageCard = ({ usage, contextLabel, now, reading, failed }: Pla
         <div className="plan-usage-card-rows">
           {usage.others.map((window) => (
             <div key={window.id} className="plan-usage-card-line">
-              <span className="plan-usage-card-name">{t(planUsageWindowTitle(window))}</span>
+              <span className="plan-usage-card-name">{planUsageWindowText(window)}</span>
               <span className="plan-usage-card-value">{t(planUsagePercentText(window))}</span>
             </div>
           ))}
         </div>
       )}
-      {contextLabel && <div className="plan-usage-card-foot">{t("Context: {context}", { context: t(contextLabel) })}</div>}
+      {contextLabel && <div className="plan-usage-card-foot">{t("Context: {context}", { context: contextLabel })}</div>}
     </>
   );
 };
 
-export function failureText(failed: NonNullable<PlanUsageRefreshResult["failed"]>): string {
-  return t(({ "machine-offline": "Machine offline", "server-unreachable": "Server unreachable", timeout: "Machine did not confirm the read",
-    unconfirmed: "This version cannot confirm remote checks",
-    "signed-out": "CLI signed out", "read-failed": "CLI usage unavailable" })[failed]);
+const FAILURE_TEXTS: Record<NonNullable<PlanUsageRefreshResult["failed"]>, AppText> = {
+  "machine-offline": "Machine offline", "server-unreachable": "Server unreachable", timeout: "Machine did not confirm the read",
+  unconfirmed: "This version cannot confirm remote checks",
+  "signed-out": "CLI signed out", "read-failed": "CLI usage unavailable"
+};
+
+export const failureText = (failed: NonNullable<PlanUsageRefreshResult["failed"]>): string => t(FAILURE_TEXTS[failed]);
+
+/** A window by its name ("Weekly limit", an app word), after the name of the
+ *  models' group its CLI gives it ("Gemini Models, weekly"). */
+export function planUsageWindowText(window: PlanUsageWindow): string {
+  return window.group ? planUsageWindowTitle({ ...window, label: tMessage(window.label) }) : tMessage(window.label);
+}
+
+/** The headline as each CLI words it: Claude Code's ring "Current week (all
+ *  models): 87%", Codex's "Weekly limit: 82% used", Antigravity's group
+ *  "Gemini Models, weekly: 39% used". */
+export function planUsageShown(provider: PlanUsageProvider, window: PlanUsageWindow): string {
+  const unused = !window.resetPending && window.usedPercent === undefined;
+  return t("{window}: {used}", {
+    window: planUsageWindowText(window),
+    used: unused ? t("not used yet") : t(planUsagePercentText(window, provider !== "claude-code"))
+  });
 }
 
 const PlanUsageCardLead = ({ usage, cli, now }: { usage: Extract<ShownPlanUsage, { state: "read" }>; cli: string; now: number }): JSX.Element => {
@@ -73,11 +92,11 @@ const PlanUsageCardLead = ({ usage, cli, now }: { usage: Extract<ShownPlanUsage,
   }
   const reset = planUsageResetText(headline.resetsAt, now);
   if (headline.tone === "reached") {
-    const until = reset ? t(reset.replace(/^Resets /, "")) : t("the limit resets");
+    const until = t(planUsageResetTime(headline.resetsAt, now) ?? "the limit resets");
     const extraOff = usage.snapshot.facts.some((fact) => fact.label === "Extra usage" && fact.value === "Off");
     return (
       <>
-        <span className="plan-usage-card-lead"><PlanUsageStatus tone="reached">{t("Limit reached: {window}", { window: t(planUsageWindowTitle(headline)) })}</PlanUsageStatus></span>
+        <span className="plan-usage-card-lead"><PlanUsageStatus tone="reached">{t("Limit reached: {window}", { window: planUsageWindowText(headline) })}</PlanUsageStatus></span>
         <span className="plan-usage-card-sub">
           {extraOff
             ? t("{cli} refuses requests until {until}. Extra usage is off.", { cli, until })
@@ -88,7 +107,7 @@ const PlanUsageCardLead = ({ usage, cli, now }: { usage: Extract<ShownPlanUsage,
   }
   return (
     <>
-      <span className="plan-usage-card-lead"><PlanUsageStatus tone={headline.tone}>{t(planUsageHeadlineText(usage.provider, headline))}</PlanUsageStatus></span>
+      <span className="plan-usage-card-lead"><PlanUsageStatus tone={headline.tone}>{planUsageShown(usage.provider, headline)}</PlanUsageStatus></span>
       {reset && <span className="plan-usage-card-sub">{t(reset)}</span>}
     </>
   );

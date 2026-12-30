@@ -5,6 +5,7 @@ import { useDelayedFlag } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
 import { IconButton } from "../primitives";
 import { useAppUpdateState } from "../../app/use-app-update-state";
+import { t } from "../../lib/i18n";
 
 const SpinnerIcon = ({ className }: { className?: string }) => <Spinner size={14} className={className} />;
 
@@ -19,7 +20,7 @@ export const UpdateButton = () => {
   const [requesting, setRequesting] = useState(false);
   const spinning = useDelayedFlag(preparing);
   if (!version) return null;
-  const label = `Update to ${version} (restarts AccordAgents)`;
+  const label = t("Update to {version} (restarts AccordAgents)", { version });
   return (
     <IconButton
       data-testid="sidebar-update"

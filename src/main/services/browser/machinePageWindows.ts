@@ -1,6 +1,6 @@
 import { clipboard, ClipboardItem, dialog, nativeImage, screen, type BrowserWindow } from "electron";
 import { acceptedExtensions } from "../../../shared/chatAttachments";
-import { t } from "../../../shared/i18n";
+import { t, type AppText } from "../../../shared/i18n";
 import { CLIPBOARD_BYTES_MAX, type PageViewNews } from "../../../shared/pageView";
 
 /** What a page of a machine opens outside its picture, and the clipboard:
@@ -31,7 +31,7 @@ export async function askPageDialog(window: BrowserWindow | undefined, kind: "al
 type WantedFiles = Omit<Extract<PageViewNews, { type: "files" }>, "type" | "id">;
 
 /** As Electron names them for a page that is here. */
-const KIND_NAMES: Record<string, string> = { "image/*": "Image Files", "audio/*": "Audio Files", "video/*": "Video Files" };
+const KIND_NAMES: Record<string, AppText> = { "image/*": "Image Files", "audio/*": "Audio Files", "video/*": "Video Files" };
 
 /** The files or the folder she chose; none when she did not. */
 export async function choosePageFiles(window: BrowserWindow | undefined, { multiple, folder, accept = "" }: WantedFiles): Promise<string[]> {

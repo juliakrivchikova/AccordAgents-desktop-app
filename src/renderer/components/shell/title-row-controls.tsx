@@ -4,6 +4,7 @@ import { ArrowLeftIcon, ArrowRightIcon } from "@phosphor-icons/react";
 import { isMacPlatform } from "../../lib/platform";
 import { IconButton } from "../primitives";
 import { SidebarToggleButton } from "./sidebar-toggle-button";
+import { t } from "../../lib/i18n";
 
 /** Back and Forward through the window's screens; one that has nowhere to go is absent. */
 export interface ScreenNavigation {
@@ -20,9 +21,9 @@ export const TitleRowControls = ({ sidebarExpanded, onToggleSidebar }: { sidebar
   return (
     <div className="flex shrink-0 items-center gap-0.5">
       <SidebarToggleButton expanded={sidebarExpanded} onToggle={onToggleSidebar} />
-      <IconButton label="Back" tooltip={mac ? "Back (⌘[)" : "Back (Alt+Left)"} icon={ArrowLeftIcon}
+      <IconButton label={t("Back")} tooltip={mac ? t("Back (⌘[)") : t("Back (Alt+Left)")} icon={ArrowLeftIcon}
         aria-keyshortcuts={mac ? "Meta+[" : "Alt+ArrowLeft"} disabled={!back} data-testid="screen-back" onClick={back} />
-      <IconButton label="Forward" tooltip={mac ? "Forward (⌘])" : "Forward (Alt+Right)"} icon={ArrowRightIcon}
+      <IconButton label={t("Forward")} tooltip={mac ? t("Forward (⌘])") : t("Forward (Alt+Right)")} icon={ArrowRightIcon}
         aria-keyshortcuts={mac ? "Meta+]" : "Alt+ArrowRight"} disabled={!forward} data-testid="screen-forward" onClick={forward} />
     </div>
   );

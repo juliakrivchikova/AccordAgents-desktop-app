@@ -10,6 +10,7 @@ import { useMinuteNow } from "../../lib/use-minute-now";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { IconButton } from "../primitives";
 import { t, useLocale } from "@/renderer/lib/i18n";
+import { approvalPreviewText } from "./chat-approval-texts";
 import { ChatCardRow } from "./chat-card-row";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 
@@ -60,7 +61,7 @@ const ChatAwaitingLine = ({ item, participants, onOpen }: { item: FoldingItem; p
   const who = useSessionsViewLabel()(handle ? chatParticipantReference(handle) : "");
   const asks = item.kind === "choice" ? item.choice.question : usedApprovalLine(item.approval).preview;
   // A question is a member's own words; the rest are the app's about members.
-  const preview = item.kind === "choice" || chatUserQuestionSet(item.approval.request) ? asks : t(appText(asks));
+  const preview = item.kind === "choice" || chatUserQuestionSet(item.approval.request) ? asks : approvalPreviewText(item.approval, asks, appText);
   const waits = t("waits {age}", { age: t(taskAge(Math.max(0, now - Date.parse(item.askedAt)))) });
   return <ChatCardRow icon={WaitingIcon as typeof ChatCircleDotsIcon} preview={preview} outcome={who} outcomeEnd={who ? ` · ${waits}` : waits} open={false} onToggle={onOpen} />;
 };

@@ -11,6 +11,7 @@ import { effortOptions } from "./chat-model-access-picker";
 import { ProviderIcon } from "./provider-icon";
 import type { SubagentPanelProvider } from "./subagent-panel";
 import { useSubagentProvidersActions } from "./subagent-providers-context";
+import { effortText, labelOf } from "./use-model-effort-choices";
 
 /** The settings of one of the chat's agents (variant B), for this chat only:
  *  its model and effort and an explicit Apply; Reset takes back what this chat
@@ -56,7 +57,7 @@ function SubagentSettingsForm(props: { provider: SubagentPanelProvider; onDone: 
     const found = id ? catalog?.models.find((item) => item.id === id) : undefined;
     return found ? chipModelLabel(found) : id;
   };
-  const effortLabel = (id: string | undefined): string | undefined => id ? t(efforts.find((item) => item.id === id)?.label ?? id) : undefined;
+  const effortLabel = (id: string | undefined): string | undefined => id ? labelOf(efforts, id) : undefined;
   const defaultLabel = (value: string | undefined): string => value ? t("Default ({value})", { value }) : t("Default");
   const listed = (catalog?.models ?? []).filter((item) => !item.hidden).map((item) => ({ value: item.id, label: chipModelLabel(item) }));
   const modelOptions = [
@@ -68,7 +69,7 @@ function SubagentSettingsForm(props: { provider: SubagentPanelProvider; onDone: 
   const inheritedEffort = model ? undefined : inherited?.reasoningEffort;
   const effortChoices = [
     { value: "", label: defaultLabel(effortLabel(inheritedEffort)) },
-    ...efforts.map((item) => ({ value: item.id, label: t(item.label) })),
+    ...efforts.map((item) => ({ value: item.id, label: effortText(item.label) })),
     // A saved effort the model no longer lists is still shown, not hidden behind Default.
     ...(effort && !efforts.some((item) => item.id === effort) ? [{ value: effort, label: effortLabel(effort) ?? effort }] : [])
   ];

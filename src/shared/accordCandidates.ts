@@ -1,6 +1,7 @@
 import { chatViewFor, isMainSessionChat, mainSessionParticipantId } from "./mainSession";
 import { chatSubagentProvidersOf, effectiveSubagentProviders, type SubagentListInput } from "./subagentProviders";
 import type { ChatParticipant, ConversationMetadata, EffectiveSubagentProvider } from "./types";
+import type { AppText } from "./i18n/appText";
 
 // Who an Accord the User starts can include (the User, 2026-11-26): the
 // chat's members and, in a chat with a main session, each CLI of its Agents
@@ -33,7 +34,7 @@ export type AccordLaunch =
   /** The sessions view of a chat with a main session, with too few: the
    *  button opens the side panel's Agents list to add one. */
   | { kind: "add-agent" }
-  | { kind: "disabled"; reason: string };
+  | { kind: "disabled"; reason: AppText };
 
 export function accordCandidates<T extends AccordMember>(
   members: readonly T[],

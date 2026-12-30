@@ -2,7 +2,7 @@ import { useContext, useMemo } from "react";
 import { KanbanIcon, XIcon } from "@phosphor-icons/react";
 
 import { mainSessionParticipantId } from "../../../shared/mainSession";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { TaskBoard, TaskLive } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { useFocusChatMessage } from "../content/markdown-text";
@@ -83,7 +83,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             }}
           />
         ) : error ? (
-          <p className="chat-members-empty" role="alert">{t(error)}</p>
+          <p className="chat-members-empty" role="alert">{tMessage(error)}</p>
         ) : null}
       </div>
     </section>

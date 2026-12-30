@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { SparkleIcon, UserPlusIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, appSentence } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipantChangeRequest, ChatParticipantConfig, ChatParticipantRequestApprovalRequest, ChatPermissionChangeRequest, ChatRoleChangeRequest, ChatRoleConfig, ChatRoleParticipantChangeRequest, ChatRosterChangeOperation, ChatToolPermissionRequest } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { chatToolPermissionAllowsChatScope } from "./chat-app-tool-data";
@@ -89,7 +89,7 @@ export function ChatAppToolReviewStatus({ approval }: { approval: ChatAppToolApp
             : "Pending");
   return (
     <div className={`chat-app-tool-review-status is-${approval.status}`}>
-      {label}{approval.error ? `: ${t(appText(approval.error))}` : ""}
+      {label}{approval.error ? `: ${appText(tMessage(approval.error))}` : ""}
     </div>
   );
 }
@@ -112,7 +112,7 @@ export function ChatAppToolReviewResult(props: {
       preview={reviewResultPreview(props.approval, props.roleRequest, props.participantChange, sessions)}
       appPreview
       ended={summary.title}
-      detail={props.approval.error ? `${summary.detail.replace(/[。.]$/, "")}: ${t(props.approval.error)}` : summary.detail}
+      detail={props.approval.error ? `${summary.detail.replace(/[。.]$/, "")}: ${tMessage(props.approval.error)}` : summary.detail}
     />
   );
 }
@@ -224,11 +224,11 @@ export function ChatAppToolReviewFooter(props: {
   return (
     <div className="chat-app-tool-review-footer">
       <button type="button" className="chat-app-tool-review-cancel" disabled={props.submitting} onClick={props.onCancel}>
-        {t(props.cancelLabel ?? "Cancel")}
+        {props.cancelLabel ?? t("Cancel")}
       </button>
       <Button type="button" variant="default" size="sm" className="chat-app-tool-review-submit"
         disabled={props.submitting || props.approveDisabled === true} onClick={props.onApprove}>
-        {t(props.primaryLabel)}
+        {props.primaryLabel}
       </Button>
       {props.extra}
     </div>
@@ -303,7 +303,7 @@ export function approvalQuestion(
   const requester = chatParticipantReference(approval.requesterHandle);
   if (permissionRequest?.kind === "portable") {
     const right = approval.summary.replace(/^Grant @\S+\s+/, "");
-    return t("Do you want to allow {requester} {right}?", { requester, right: t(right) });
+    return t(appSentence(`Do you want to allow ${requester} ${right}?`));
   }
   if (permissionRequest?.kind === "shellRules") {
     return permissionRequest.rules.length === 1
@@ -351,5 +351,5 @@ export function approvalQuestion(
       : t("{requester} wants to add members", { requester });
   }
   const action = approval.summary.replace(/^Add\s+/, "add ");
-  return t("Do you want to allow {requester} to {action}?", { requester, action: t(action) });
+  return t(appSentence(`Do you want to allow ${requester} to ${action}?`));
 }

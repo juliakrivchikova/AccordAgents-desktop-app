@@ -6,7 +6,7 @@ import { SESSIONS_WORK_STATUS_LABELS, sessionsCompactDuration, type SessionsWork
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { ChatParticipant } from "../../../shared/types";
 import { IconButton } from "../primitives";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { ChatBackgroundTasksContext } from "./chat-roster-status";
 import { ChatEnvironmentPendingContext, ENVIRONMENT_PENDING_TITLE, environmentPendingText } from "./chat-environment-pending";
 import { formatWorkedDuration } from "../../../shared/timeWords";
@@ -48,7 +48,7 @@ export interface ChatAgentRowData {
   result?: string;
   /** Its state in words, when the state's own name says too little: whom a
    *  member waiting on its own requests waits for. */
-  statusLabel?: string;
+  statusLabel?: AppText;
   stop?: () => void;
   onOpen: () => void;
 }

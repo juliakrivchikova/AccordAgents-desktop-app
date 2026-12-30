@@ -25,7 +25,7 @@ export const MachineRemoveDialog = (props: {
     props.onClose();
   };
   return (
-    <AwsConfirmDialog open={props.open} title={t(machineRemoveTitle(props.name))} danger pending={removal.pending} error={removal.error ? t(removal.error) : undefined}
+    <AwsConfirmDialog open={props.open} title={t(machineRemoveTitle(props.name))} danger pending={removal.pending} error={removal.error ? removal.error : undefined}
       description={t(machineRemoveDescription(props.encrypted, props.online))}
       confirmLabel={t("Remove")} testId={props.testId} onConfirm={() => void removal.run(async () => { await props.remove(); close(); props.onRemoved?.(); })} onClose={close} />
   );

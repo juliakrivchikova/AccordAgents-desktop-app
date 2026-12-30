@@ -3,7 +3,7 @@ import type React from "react";
 import { SparkleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Input } from "@/components/ui/input";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, type AppText } from "@/renderer/lib/i18n";
 import {
   AppSelect,
   FormRow,
@@ -56,7 +56,7 @@ export function ChatParticipantDraftRow(props: {
   agents: AgentHealth[];
   removable?: boolean;
   renderAvatarOption: (option: ChatAvatarOption) => React.ReactNode;
-  autoWatchDisabledReason?: string;
+  autoWatchDisabledReason?: AppText;
   onChange: (draft: ChatParticipantDraft) => void;
   onRemove?: () => void;
 }): JSX.Element {
@@ -154,7 +154,7 @@ export function ChatParticipantDraftRow(props: {
           value={props.draft.agentMode}
           placeholder={t("Select mode")}
           ariaLabel={t("Member agent mode")}
-          options={CHAT_AGENT_MODE_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
+          options={CHAT_AGENT_MODE_OPTIONS.map((option) => ({ ...option, label: option.label }))}
           onValueChange={(value) => props.onChange(updateChatParticipantDraft(props.draft, props.settings, { agentMode: value as ChatAgentMode }))}
         />
       </FormRow>

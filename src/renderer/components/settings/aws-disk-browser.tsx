@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { CaretDownIcon, CaretRightIcon, FileIcon, FolderSimpleIcon, FolderOpenIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { AwsDiskEntry, AwsDiskEntryRole, AwsDiskWorkReason } from "../../../shared/types";
 import { AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
 import { cleanError } from "./aws-shared";
@@ -9,16 +9,17 @@ import { formatBytes, keptText, LOCK_TEXT, WORK_TEXT, type AwsDiskControl } from
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
 import { useMachineFiles } from "./machine-files-api";
+import type { MachinePlace } from "./machine-sign-in-dialog";
 
 export type AwsDiskBrowseStart = "" | "@runs";
 
-const title = (start: AwsDiskBrowseStart, place: string): string =>
+const title = (start: AwsDiskBrowseStart, place: MachinePlace): string =>
   start === "@runs" ? t("Cloud run working files") : t("Files on the {place}", { place: t(place) });
 /** Project copies are added and deleted in Projects, nowhere else. */
 const MANAGED_IN_PROJECTS = "added and deleted in Projects above";
 
 /** What a folder is to the User, when its name alone does not say. */
-const ROLE_TEXT: Record<AwsDiskEntryRole, string> = {
+const ROLE_TEXT: Record<AwsDiskEntryRole, AppText> = {
   "program": "This computer's program",
   "other-program": "Another computer's program",
   "idle-program": "Older install of the program",
@@ -42,7 +43,7 @@ interface Chosen { name: string; bytes: number; work: AwsDiskWorkReason[] }
 const NAMED_IN_QUESTION = 3;
 
 /** The delete question: what goes, how much, and whose work goes with it. */
-export function deleteQuestion(chosen: Chosen[], total: number, place = "instance"): { title: string; description: string } {
+export function deleteQuestion(chosen: Chosen[], total: number, place: MachinePlace = "instance"): { title: string; description: string } {
   const names = chosen.map((item) => item.name);
   const listed = names.length > NAMED_IN_QUESTION
     ? t("{names} and {more} more", { names: names.slice(0, NAMED_IN_QUESTION).join(", "), more: names.length - NAMED_IN_QUESTION })
@@ -162,7 +163,7 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
     const folder = folders[path];
     if (!folder) return [];
     if (folder.loading) return [<div key={`${path}:loading`} className="gen-aws-tree-row is-note" style={indent(depth)}><AwsWaiting>{t("Measuring…")}</AwsWaiting></div>];
-    if (folder.error) return [<div key={`${path}:error`} className="gen-aws-tree-row is-note" style={indent(depth)}><span className="gen-row-error">{t(folder.error)}</span></div>];
+    if (folder.error) return [<div key={`${path}:error`} className="gen-aws-tree-row is-note" style={indent(depth)}><span className="gen-row-error">{tMessage(folder.error)}</span></div>];
     const list = (folder.entries ?? []).map((entry) => {
       const open = expanded.has(entry.path);
       const Chevron = entry.dir ? (open ? CaretDownIcon : CaretRightIcon) : null;
@@ -235,12 +236,12 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
       </>}
     >
       <div className="gen-aws-tree" data-testid="aws-disk-tree">
-        {root ? rows(root, 0) : rootError ? <div className="gen-aws-tree-row is-note"><span className="gen-row-error">{t(rootError)}</span></div>
+        {root ? rows(root, 0) : rootError ? <div className="gen-aws-tree-row is-note"><span className="gen-row-error">{tMessage(rootError)}</span></div>
           : <div className="gen-aws-tree-row is-note"><AwsWaiting>{t("Measuring the folders… On a small {place} this takes up to a minute.", { place: t(api.place) })}</AwsWaiting></div>}
       </div>
       {tooMany ? <div className="gen-row-error" role="alert">{t("Choose at most {max} items at once, or the folder that holds them.", { max: MAX_SELECTED })}</div> : null}
-      {outcome?.kept ? <div className="gen-row-error" role="alert" data-testid="aws-disk-kept">{t(outcome.kept)}</div> : null}
-      {outcome?.error ? <div className="gen-row-error" role="alert">{t(outcome.error)}</div> : null}
+      {outcome?.kept ? <div className="gen-row-error" role="alert" data-testid="aws-disk-kept">{outcome.kept}</div> : null}
+      {outcome?.error ? <div className="gen-row-error" role="alert">{tMessage(outcome.error)}</div> : null}
       <AwsConfirmDialog
         open={confirming && selected.size > 0}
         title={question.title}

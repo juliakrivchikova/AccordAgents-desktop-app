@@ -122,7 +122,7 @@ export const ComposerBranchMenu = ({ repo, lockedReason, onRepoChange, onSwitche
   return (
     <Tooltip>
       <TooltipTrigger asChild><span className="inline-flex">{menu}</span></TooltipTrigger>
-      <TooltipContent side="top">{t(lockedReason)}</TooltipContent>
+      <TooltipContent side="top">{lockedReason}</TooltipContent>
     </Tooltip>
   );
 };

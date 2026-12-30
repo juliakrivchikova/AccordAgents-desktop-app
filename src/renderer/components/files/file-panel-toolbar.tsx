@@ -1,7 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon, CodeIcon, EyeIcon, GitDiffIcon } from "@phosphor-icons/react";
 
 import type { ChatFileChange } from "../../../shared/types";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { IconButton, type IconButtonIcon } from "../primitives";
 import { FileChangeCounts } from "./file-change-parts";
 
@@ -9,7 +9,7 @@ import { FileChangeCounts } from "./file-change-parts";
  *  it reads (Markdown, a page, a table), or its text to edit. */
 export type FilePanelMode = "changes" | "view" | "edit";
 
-const MODES: Record<FilePanelMode, { label: string; icon: IconButtonIcon }> = {
+const MODES: Record<FilePanelMode, { label: AppText; icon: IconButtonIcon }> = {
   changes: { label: "Changes", icon: GitDiffIcon },
   view: { label: "View", icon: EyeIcon },
   edit: { label: "Edit", icon: CodeIcon }

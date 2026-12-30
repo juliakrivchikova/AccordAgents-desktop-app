@@ -5,7 +5,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { chatActivityStandsAlone } from "../../../shared/processingTranscript";
-import { sessionsActivityRow, type SessionsActivityRow } from "../../../shared/sessionsActivity";
+import { ownStepText, sessionsActivityRow, type SessionsActivityRow } from "../../../shared/sessionsActivity";
 import type { ChatLiveReplyPiece } from "../../../shared/liveReplyOrder";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "../../../shared/types";
 import { ChatSessionsCappedRows, SESSIONS_ACTIVITY_ICONS } from "./chat-activity-rows";
@@ -18,8 +18,8 @@ import { ChatElapsed } from "./chat-task-card";
  * the same words its row has, shimmering; the newest step replaces it.
  * Pressed, it opens to every step of the run, which keeps growing while
  * open; pressed again, it folds. Without a step yet it says where the run
- * stands (`fallback`, with `fallbackIcon` when not the status one), as a
- * line that does not open. `open`/`onToggle`: kept by the run (ChatStepRun),
+ * stands (`fallback`, shown as given; `fallbackIcon` when not the status
+ * one), as a line that does not open. `open`/`onToggle`: kept by the run (ChatStepRun),
  * so the run stays open once words follow it.
  */
 export function ChatLiveSteps(props: {
@@ -39,12 +39,13 @@ export function ChatLiveSteps(props: {
   if (!line) {
     return null;
   }
+  const own = steps.length > 0 ? ownStepText(line) : undefined;
   const Icon = steps.length === 0 && props.fallbackIcon ? props.fallbackIcon : SESSIONS_ACTIVITY_ICONS[line.kind];
   const newest = steps[steps.length - 1];
   const words = (
     <>
       <Icon className="chat-sessions-activity-icon" size={14} aria-hidden />
-      <span className="chat-sessions-activity-text">{t(line.text)}</span>
+      <span className="chat-sessions-activity-text">{own ? t(own) : line.text}</span>
       {/* How long it has run once it is long, as Claude Code's "Running… (45s)" (the User, 2026-12-18). */}
       {newest?.status === "started" && <ChatElapsed since={newest.createdAt} minSeconds={10} className="chat-step-time" />}
     </>

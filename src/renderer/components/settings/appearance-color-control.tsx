@@ -53,7 +53,7 @@ export const AppearanceColorControl = ({
           size="xs"
           icon={ArrowCounterClockwiseIcon}
           label={t("Reset {label} color", { label: label.toLowerCase() })}
-          tooltip="Reset to preset"
+          tooltip={t("Reset to preset")}
           data-testid={`${testId}-reset`}
           onClick={onReset}
         />

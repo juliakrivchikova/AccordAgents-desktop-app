@@ -1,7 +1,7 @@
 import { ChatsCircleIcon } from "@phosphor-icons/react";
 
 import type { ChatAppToolApproval, ChatPendingNewChat } from "../../../shared/types";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 
@@ -28,7 +28,7 @@ export const ChatAppToolNewChatResult = (props: { approval: ChatAppToolApproval 
       icon={ChatsCircleIcon}
       preview={props.approval.summary}
       ended={ended}
-      detail={approved ? undefined : error ? t("No chat was started: {error}", { error: t(error) }) : t("No chat was started.")}
+      detail={approved ? undefined : error ? t("No chat was started: {error}", { error: tMessage(error) }) : t("No chat was started.")}
     />
   );
 };

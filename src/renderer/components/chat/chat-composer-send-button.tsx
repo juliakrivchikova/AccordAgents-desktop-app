@@ -33,7 +33,7 @@ export function ChatComposerSendButton(props: {
     <button
       type="button"
       className={props.draftEmpty ? "composer-send-button is-stop" : "composer-send-button is-stop is-beside-send"}
-      aria-label={t(props.stop.label)}
+      aria-label={props.stop.label}
       data-testid="chat-composer-stop"
       onClick={props.stop.onStop}
     >
@@ -47,7 +47,7 @@ export function ChatComposerSendButton(props: {
     <button
       type="button"
       className="composer-send-button"
-      aria-label={props.label ? t(props.label) : t("Send message")}
+      aria-label={props.label ? props.label : t("Send message")}
       disabled={!props.canSend}
       onClick={props.onSend}
     >

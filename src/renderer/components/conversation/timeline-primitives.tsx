@@ -1,7 +1,7 @@
 import { ChatIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ReviewProgress } from "../../../shared/types";
 import { useSessionsViewText } from "../chat/chat-sessions-links";
 import { Spinner } from "@/components/ui/spinner";
@@ -12,7 +12,7 @@ export function RunStatusLine({ progress }: { progress?: ReviewProgress }): JSX.
   const appText = useSessionsViewText();
   return (
     <div className="run-status-line" aria-live="polite">
-      <span className="run-status-text">{progress?.message ? t(appText(progress.message)) : t("Thinking")}</span>
+      <span className="run-status-text">{progress?.message ? appText(tMessage(progress.message)) : t("Thinking")}</span>
       <Spinner size={14} label={t("In progress")} />
     </div>
   );

@@ -60,7 +60,7 @@ export function ArtifactsPanelHeader(props: {
           <h3 className="artifacts-panel-title">
             <ArtifactActionsMenu
               title={detail.summary.name}
-              tag={props.titleTag ? t(props.titleTag) : undefined}
+              tag={props.titleTag}
               approved={detail.summary.approval.state === "approved"}
               meta={props.menuMeta}
               versionMenu={(
@@ -96,7 +96,7 @@ export function ArtifactsPanelHeader(props: {
         </>
       ) : (
         <h3 className="artifacts-panel-title">
-          <span>{mode === "create" ? t("New artifact") : selectedId ? t(props.detailTitle) : t("Artifacts")}</span>
+          <span>{mode === "create" ? t("New artifact") : selectedId ? props.detailTitle : t("Artifacts")}</span>
         </h3>
       )}
     </div>

@@ -1,10 +1,10 @@
-import { t } from "@/renderer/lib/i18n";
+import { t, type AppText, tMessage, tOwn } from "@/renderer/lib/i18n";
 import type { CloudRunWorkerCheck } from "../../../shared/types";
 
 type Fix = "install" | "fix";
 export interface SetupItem { key: string; label: string; ok: boolean; required: boolean; detail: string; fix?: Fix }
 
-const TOOLS: Record<string, { label: string; missing: string }> = {
+const TOOLS: Record<string, { label: string; missing: AppText }> = {
   "gh": { label: "GitHub CLI", missing: "Missing: agents cannot open pull requests." },
   "git": { label: "git", missing: "Missing: agents cannot commit." },
   "node": { label: "Node.js", missing: "Missing: the program on the instance needs it." },
@@ -29,7 +29,7 @@ export function setupItems(checks: CloudRunWorkerCheck[]): SetupItem[] {
       label: t("Connection to the instance"),
       ok: connect.status === "pass",
       required: connect.status === "fail",
-      detail: connect.status === "pass" ? t("Reached from this computer.") : connect.detail ? t(connect.detail) : t("Not reachable.")
+      detail: connect.status === "pass" ? t("Reached from this computer.") : connect.detail ? tMessage(connect.detail) : t("Not reachable.")
     });
   }
   for (const [cli, label] of [["claude", "Claude Code"], ["codex", "Codex"], ["grok", "Grok"]] as const) {
@@ -49,7 +49,7 @@ export function setupItems(checks: CloudRunWorkerCheck[]): SetupItem[] {
     const ok = check.status === "pass";
     const tool = TOOLS[check.id];
     if (tool) {
-      add({ key: check.id, label: t(tool.label), ok, required: check.status === "fail", detail: ok ? t("Installed.") : t(tool.missing), fix: !ok && check.fixable ? "install" : undefined });
+      add({ key: check.id, label: tOwn(tool.label, "Build tools", "Browser for QA", "Screen for Electron QA"), ok, required: check.status === "fail", detail: ok ? t("Installed.") : t(tool.missing), fix: !ok && check.fixable ? "install" : undefined });
       continue;
     }
     if (check.id === "git-identity") {
@@ -96,10 +96,10 @@ export function setupItems(checks: CloudRunWorkerCheck[]): SetupItem[] {
     }
     add({
       key: check.id,
-      label: t(check.label),
+      label: tMessage(check.label),
       ok,
       required: check.status === "fail",
-      detail: check.detail ? t(check.detail) : (ok ? t("Ready.") : t("Needs attention.")),
+      detail: check.detail ? tMessage(check.detail) : (ok ? t("Ready.") : t("Needs attention.")),
       fix: !ok && check.fixable ? "fix" : undefined
     });
   }

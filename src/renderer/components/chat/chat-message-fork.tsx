@@ -32,7 +32,7 @@ export function ChatMessageForkButton({ message }: { message: ChatMessage }): JS
   if (!fork || !check) return null;
   const label = t(FORK_FROM_HERE_LABEL);
   const tooltip = check.reason
-    ? t("{label}. {reason}", { label, reason: t(check.reason) })
+    ? t("{label}. {reason}", { label, reason: check.reason })
     : t(check.kind === "user" ? FORK_FROM_HERE_USER : FORK_FROM_HERE_REPLY);
   return (
     <IconButton

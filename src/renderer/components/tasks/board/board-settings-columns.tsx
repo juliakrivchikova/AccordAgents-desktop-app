@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { Input } from "@/components/ui/input";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { lostColumnKind, TASK_COLUMN_KINDS, TASK_COLUMN_KIND_NAMES, type TaskBoardChange, type TaskColumnKind } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { ColumnIcon } from "./board-icons";
@@ -10,7 +10,7 @@ import { Entries } from "./board-settings-entries";
 type ColumnDraft = Required<TaskBoardChange>["columns"][number];
 
 /** What a kind tells agents and the app, beside its name in the list. */
-const KIND_MEANING: Record<TaskColumnKind, string> = {
+const KIND_MEANING: Record<TaskColumnKind, AppText> = {
   backlog: "New tasks wait here. One per board.",
   working: "An agent is on the task. When it cannot go on, the app moves the task out. One per board.",
   paused: "The agent has put the task aside. At most one per board.",

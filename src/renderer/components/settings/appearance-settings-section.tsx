@@ -17,14 +17,14 @@ import {
 import { presetFor, presetsForMode, type AppearanceThemePreset } from "../../../shared/appearancePresets";
 import { computeAppearanceTokens, contrastRatio } from "../../../shared/appearanceTokens";
 import { AppSelect, type AppSelectOption } from "../primitives";
-import { t, tc, useLocale } from "../../lib/i18n";
+import { t, tc, useLocale, type AppText, appSentence } from "../../lib/i18n";
 import { useTheme } from "../theme-provider";
 import { AppearanceCodePreview } from "./appearance-code-preview";
 import { AccentSwatchRow, AppearanceColorControl } from "./appearance-color-control";
 
 const THEME_MODE_OPTIONS: ReadonlyArray<{
   value: AppearanceThemeMode;
-  label: string;
+  label: AppText;
   icon: PhosphorIcon;
 }> = [
   { value: "system", label: "System", icon: MonitorIcon },
@@ -32,12 +32,12 @@ const THEME_MODE_OPTIONS: ReadonlyArray<{
   { value: "dark", label: "Dark", icon: MoonIcon }
 ];
 
-const CONTRAST_OPTIONS: ReadonlyArray<{ value: AppearanceContrast; label: string }> = [
+const CONTRAST_OPTIONS: ReadonlyArray<{ value: AppearanceContrast; label: AppText }> = [
   { value: "default", label: "Default" },
   { value: "strong", label: "Strong" }
 ];
 
-const PALETTE_MODE_OPTIONS: ReadonlyArray<{ value: ResolvedThemeMode; label: string }> = [
+const PALETTE_MODE_OPTIONS: ReadonlyArray<{ value: ResolvedThemeMode; label: AppText }> = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" }
 ];
@@ -89,7 +89,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
 
   const presetOptions: AppSelectOption[] = presets.map((preset) => ({
     value: preset.id,
-    label: t(preset.name),
+    label: preset.name,
     icon: <PresetSwatch preset={preset} />
   }));
 
@@ -203,8 +203,8 @@ export const AppearanceSettingsSection = (): JSX.Element => {
               size="sm"
               value={appearance.font}
               options={fontOptions}
-              placeholder="Font"
-              ariaLabel="Font"
+              placeholder={t("Font")}
+              ariaLabel={t("Font")}
               testId="appearance-font-select"
               onValueChange={(value) => setFont(value as AppearanceFontId)}
             />
@@ -221,8 +221,8 @@ export const AppearanceSettingsSection = (): JSX.Element => {
               size="sm"
               value={String(appearance.fontSize)}
               options={fontSizeOptions}
-              placeholder="Font size"
-              ariaLabel="Font size"
+              placeholder={t("Font size")}
+              ariaLabel={t("Font size")}
               testId="appearance-font-size-select"
               onValueChange={(value) => {
                 const parsed = Number(value) as AppearanceFontSize;
@@ -288,8 +288,8 @@ export const AppearanceSettingsSection = (): JSX.Element => {
               size="sm"
               value={activePreset.id}
               options={presetOptions}
-              placeholder="Preset"
-              ariaLabel={`${modeTitle} ${t("Preset")}`}
+              placeholder={t("Preset")}
+              ariaLabel={t("{mode} preset", { mode: modeTitle })}
               testId="appearance-preset-select"
               onValueChange={(presetId) => {
                 updateModePalette(editingMode, {
@@ -327,7 +327,7 @@ export const AppearanceSettingsSection = (): JSX.Element => {
               <div className="gen-row-desc">{t("Primary text color; secondary text and borders adapt automatically.")}</div>
               {lowTextContrast && (
                 <div className="appearance-contrast-warning" data-testid="appearance-contrast-warning">
-                  {t(`Low contrast (${textContrast.toFixed(1)}:1, recommended 4.5:1 or higher)`)}
+                  {t(appSentence(`Low contrast (${textContrast.toFixed(1)}:1, recommended 4.5:1 or higher)`))}
                 </div>
               )}
             </div>

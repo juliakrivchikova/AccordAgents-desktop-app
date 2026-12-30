@@ -4,7 +4,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
-import { t, useLocale } from "../../lib/i18n";
+import { t, useLocale, type AppText } from "../../lib/i18n";
 import { TitleRowControls } from "../shell/title-row-controls";
 import type { SettingsSection } from "./settings-view";
 import { SETTINGS_STATUS_POLL_MS, useMachinesAttention } from "../../app/use-machines-attention";
@@ -16,7 +16,7 @@ const ROW = cn(
 );
 
 
-const SETTINGS_NAV: Array<{ section: SettingsSection; label: string; icon: PhosphorIcon }> = [
+const SETTINGS_NAV: Array<{ section: SettingsSection; label: AppText; icon: PhosphorIcon }> = [
   { section: "general", label: "General", icon: SlidersHorizontalIcon },
   { section: "appearance", label: "Appearance", icon: PaletteIcon },
   { section: "machines", label: "Machines", icon: HardDrivesIcon },

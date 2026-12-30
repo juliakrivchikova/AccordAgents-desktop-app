@@ -3,7 +3,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { t, useLocale } from "../../lib/i18n";
+import { useLocale } from "../../lib/i18n";
 import "./segmented-tabs.css";
 
 export interface SegmentedTabItem<TValue extends string> {
@@ -39,7 +39,7 @@ export function SegmentedTabs<TValue extends string>({
     >
       <TabsList
         variant="line"
-        aria-label={t(ariaLabel)}
+        aria-label={ariaLabel}
         className="segmented-tabs__list"
         style={{
           "--segmented-tabs-count": items.length,
@@ -57,7 +57,7 @@ export function SegmentedTabs<TValue extends string>({
               data-testid={item.testId}
             >
               {Icon ? <Icon aria-hidden /> : null}
-              <span>{t(item.label)}</span>
+              <span>{item.label}</span>
             </TabsTrigger>
           );
         })}

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { browserAddressLabel, browserSite, isLocalHost } from "../../../shared/browser";
 import type { ChatOpenedSite } from "../../../shared/types";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { FileLinkAuthorContext } from "../files/file-panel-context";
 import { IconButton } from "../primitives";
 import { ExternalLinkContext, openInDefaultBrowser } from "./external-link-context";
@@ -13,7 +13,7 @@ import { ExternalLinkContext, openInDefaultBrowser } from "./external-link-conte
 /** The cards shown before "Show N more". */
 const SHOWN_AT_ONCE = 3;
 
-const OPENED_WITH: Record<Exclude<ChatOpenedSite["via"], "pane">, string> = {
+const OPENED_WITH: Record<Exclude<ChatOpenedSite["via"], "pane">, AppText> = {
   chrome: "Chrome on your computer",
   browser: "The member’s own browser"
 };

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, tOwn } from "@/renderer/lib/i18n";
 import type { CliImportThread } from "../../../shared/types";
 import { cliProviderMetadata } from "../../../shared/cliReadiness";
 import { normalizeProjectPath } from "../../../shared/newChat";
@@ -156,7 +156,7 @@ export const CliImportDialog = ({ onOpenConversation }: CliImportDialogProps): J
             <TabsList aria-label={t("CLI")}>
               {KIND_TABS.map((tab) => (
                 <TabsTrigger key={tab.value} value={tab.value} className="px-2.5">
-                  {t(tab.label)}
+                  {tOwn(tab.label, "All")}
                   <span className="text-ui-12 tabular-nums text-ui-text-3">{counts.get(tab.value) ?? 0}</span>
                 </TabsTrigger>
               ))}
@@ -174,13 +174,13 @@ export const CliImportDialog = ({ onOpenConversation }: CliImportDialogProps): J
           </div>
           <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-1.5" data-testid="cli-import-threads">
             {(list?.unavailable ?? []).map((item) => (
-              <p key={item.kind} className="px-2 py-1 text-ui-12 text-ui-text-3">{cliProviderMetadata(item.kind).label}: {t(item.reason)}</p>
+              <p key={item.kind} className="px-2 py-1 text-ui-12 text-ui-text-3">{cliProviderMetadata(item.kind).label}: {tMessage(item.reason)}</p>
             ))}
-            {error && <p className="px-2 py-1 text-ui-12 text-ui-danger">{t(error)}</p>}
+            {error && <p className="px-2 py-1 text-ui-12 text-ui-danger">{tMessage(error)}</p>}
             {project && (
               <div className="flex min-h-11 shrink-0 items-center gap-3 px-2 pb-1.5" data-testid="cli-import-project-head">
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-ui-14 font-semibold">{t(project.label)}</span>
+                  <span className="truncate text-ui-14 font-semibold">{tOwn(project.label, "No folder")}</span>
                   {project.path && <span className="truncate text-ui-12 text-ui-text-3">{project.path}</span>}
                 </div>
                 {goneHere > 0 && (
@@ -224,7 +224,7 @@ export const CliImportDialog = ({ onOpenConversation }: CliImportDialogProps): J
               <span className="truncate">{t("{count} updated in its CLI minutes ago: going on in both places mixes their turns", { count: recent })}</span>
             </span>
           )}
-          {failures.length > 0 && <span className="min-w-0 truncate text-ui-12 text-ui-danger" title={failures.map((item) => t(item)).join("\n")}>{t(failures[0]!)}</span>}
+          {failures.length > 0 && <span className="min-w-0 truncate text-ui-12 text-ui-danger" title={failures.map((item) => tMessage(item)).join("\n")}>{tMessage(failures[0]!)}</span>}
           <div className="ml-auto flex shrink-0 gap-2">
             <Button variant="ghost" onClick={close}>{t("Cancel")}</Button>
             <Button disabled={picked.length === 0 || needsFolder > 0 || importing} onClick={() => void runImport()} data-testid="cli-import-submit">

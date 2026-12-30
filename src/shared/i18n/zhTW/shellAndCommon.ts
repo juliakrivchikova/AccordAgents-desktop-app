@@ -1,4 +1,4 @@
-export const zhTWShellAndCommon: Record<string, string> = {
+export const zhTWShellAndCommon = {
   // Common actions & buttons (Taiwan Traditional Chinese standard terminology)
   "OK": "確定",
   "Cancel": "取消",
@@ -55,7 +55,6 @@ export const zhTWShellAndCommon: Record<string, string> = {
   "Ready": "已就緒",
   "Disabled": "已停用",
   "Enabled": "已啟用",
-  "Learn more": "進一步瞭解",
   "Show more": "顯示更多",
   "Show less": "顯示較少",
   "Search": "搜尋",
@@ -83,7 +82,6 @@ export const zhTWShellAndCommon: Record<string, string> = {
   "Window": "視窗",
   "Help": "說明",
   "About AccordAgents": "關於 AccordAgents",
-  "Settings…": "設定…",
   "Services": "服務",
   "Hide AccordAgents": "隱藏 AccordAgents",
   "Hide Others": "隱藏其他",
@@ -174,7 +172,6 @@ export const zhTWShellAndCommon: Record<string, string> = {
   "Server does not let you in": "伺服器拒絕目前連線",
   "Allow this address…": "允許此位址…",
   "View tabs": "檢視切換",
-  "Toggle theme": "切換主題",
   "Switch to light theme": "切換為淺色主題",
   "Switch to dark theme": "切換為深色主題",
   "Light theme": "淺色主題",
@@ -202,10 +199,18 @@ export const zhTWShellAndCommon: Record<string, string> = {
   "All unseen": "全部未讀",
   "Latest unseen": "最近未讀",
   "It has not been active for {days} days. While it is kept, this computer keeps every chat change for it until it comes back. Removing it takes it out of AccordAgents; a cloud instance is not deleted.": "該機器已連續 {days} 天未活動。保留期間，此電腦會為其暫存所有對話變更，直到其重新上線。移除後該機器將自 AccordAgents 中刪除，雲端執行個體本身不會被刪除。",
-  "Loading workspace": "正在載入工作區",
   "Loading history": "正在載入歷史紀錄",
   "Loading chat": "正在載入對話",
   "Loading tasks": "正在載入工作",
   "Resize task panel": "調整工作面板寬度",
-  "No projects yet. Tasks appear here once a chat gives one.": "尚無專案。對話中建立工作後將顯示於此。"
+  "No projects yet. Tasks appear here once a chat gives one.": "尚無專案。對話中建立工作後將顯示於此。",
+  "“{title}” and its saved messages will be permanently deleted. This cannot be undone.": "「{title}」及其儲存的訊息將被永久刪除，此操作無法復原。",
+  "Update to {version} (restarts AccordAgents)": "更新至 {version}（將重新啟動 AccordAgents）",
+  "{address} is not an allowed address": "{address} 不在允許存取的位址清單中",
+  "Clear {label}": "清除{label}",
+  "{name} folder": "{name} 資料夾選單",
+  "New chat in {name}": "在 {name} 中新增對話",
+  "now": "剛剛",
+  "The server could not be updated: {reason} AccordAgents will try again later.": "伺服器更新失敗：{reason} AccordAgents 將於稍後重試。",
+  "The server could not be updated. AccordAgents will try again later.": "伺服器更新失敗。AccordAgents 將於稍後重試。"
 };

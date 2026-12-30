@@ -23,7 +23,7 @@ import {
   normalizeChatPromptContextSettings
 } from "../../../shared/chatPromptContext";
 import { AppSelect } from "../primitives";
-import { t, useLocale } from "../../lib/i18n";
+import { t, useLocale, type AppText, appSentence } from "../../lib/i18n";
 
 export const PARTICIPANT_REQUEST_DEPTH_HELP = "Limits transitive member-to-member request nesting, not repeated rounds by the same requester.";
 export const PARTICIPANT_REQUEST_PROMPT_MAX_HELP = "Maximum characters accepted for each member request prompt. Longer prompts are rejected, not truncated.";
@@ -40,12 +40,12 @@ export function CliAgentRunTimeoutControl(props: {
   const maxHours = CLI_AGENT_RUN_TIMEOUT_MAX_MS / (60 * 60_000);
   const trimmed = hours.trim();
   const parsed = Number(trimmed);
-  const validation = trimmed === ""
+  const validation: AppText | undefined = trimmed === ""
     ? undefined
     : !Number.isFinite(parsed) || !Number.isInteger(parsed)
       ? "Use a whole number of hours."
       : parsed < minHours || parsed > maxHours
-        ? `Use ${minHours} to ${maxHours} hours.`
+        ? appSentence(`Use ${minHours} to ${maxHours} hours.`)
         : undefined;
   const timeoutMs = parsed * 60 * 60_000;
   const canSave = trimmed !== "" && !validation && timeoutMs !== props.timeoutMs;
@@ -137,10 +137,10 @@ export function PromptContextControl(props: {
 }
 
 function PromptContextScopeControl(props: {
-  label: string;
+  label: AppText;
   mode: ChatPromptContextMode;
   limit: string;
-  validation?: string;
+  validation?: AppText;
   onModeChange: (mode: ChatPromptContextMode) => void;
   onLimitChange: (limit: string) => void;
 }): JSX.Element {
@@ -152,7 +152,7 @@ function PromptContextScopeControl(props: {
         size="sm"
         value={props.mode}
         placeholder={`${scopeLabel}: ${t("Off")}`}
-        ariaLabel={`${scopeLabel} ${t("Prompt context")}`}
+        ariaLabel={t("{label} prompt context mode", { label: scopeLabel })}
         options={[
           { value: "off", label: `${scopeLabel}: ${t("Off")}` },
           { value: "all_unseen", label: `${scopeLabel}: ${t("All unseen")}` },
@@ -166,7 +166,7 @@ function PromptContextScopeControl(props: {
           inputMode="numeric"
           value={latest ? props.limit : "0"}
           disabled={!latest}
-          aria-label={`${scopeLabel} ${t("Prompt context")}`}
+          aria-label={t("{label} prompt context limit", { label: scopeLabel })}
           onChange={(event) => props.onLimitChange(event.target.value)}
         />
         <span className="gen-timeout-unit">{t("Msgs")}</span>
@@ -186,7 +186,7 @@ function promptContextScopeDraft(mode: ChatPromptContextMode, limit: string): Ch
   return { mode: "latest_unseen", limit: Number(limit.trim()) };
 }
 
-function promptContextLimitValidation(mode: ChatPromptContextMode, limit: string): string | undefined {
+function promptContextLimitValidation(mode: ChatPromptContextMode, limit: string): AppText | undefined {
   if (mode !== "latest_unseen") {
     return undefined;
   }
@@ -196,7 +196,7 @@ function promptContextLimitValidation(mode: ChatPromptContextMode, limit: string
     return "Use a whole number.";
   }
   if (parsed < 0 || parsed > CHAT_PROMPT_CONTEXT_LIMIT_MAX) {
-    return `Use 0 to ${CHAT_PROMPT_CONTEXT_LIMIT_MAX} messages.`;
+    return appSentence(`Use 0 to ${CHAT_PROMPT_CONTEXT_LIMIT_MAX} messages.`);
   }
   return undefined;
 }
@@ -209,12 +209,12 @@ export function ParticipantRequestDepthControl(props: {
   const [depth, setDepth] = useState(String(props.maxDepth));
   const trimmed = depth.trim();
   const parsed = Number(trimmed);
-  const validation = trimmed === ""
+  const validation: AppText | undefined = trimmed === ""
     ? undefined
     : !Number.isFinite(parsed) || !Number.isInteger(parsed)
       ? "Use a whole number."
       : parsed < CHAT_PARTICIPANT_REQUEST_MAX_DEPTH_MIN || parsed > CHAT_PARTICIPANT_REQUEST_MAX_DEPTH_MAX
-        ? `Use ${CHAT_PARTICIPANT_REQUEST_MAX_DEPTH_MIN} to ${CHAT_PARTICIPANT_REQUEST_MAX_DEPTH_MAX} levels.`
+        ? appSentence(`Use ${CHAT_PARTICIPANT_REQUEST_MAX_DEPTH_MIN} to ${CHAT_PARTICIPANT_REQUEST_MAX_DEPTH_MAX} levels.`)
         : undefined;
   const canSave = trimmed !== "" && !validation && parsed !== props.maxDepth;
 
@@ -258,12 +258,12 @@ export function AutoWatchWakeLimitControl(props: {
   const [limit, setLimit] = useState(String(props.limit));
   const trimmed = limit.trim();
   const parsed = Number(trimmed);
-  const validation = trimmed === ""
+  const validation: AppText | undefined = trimmed === ""
     ? undefined
     : !Number.isFinite(parsed) || !Number.isInteger(parsed)
       ? "Use a whole number."
       : parsed < CHAT_AUTO_WATCH_WAKE_LIMIT_MIN || parsed > CHAT_AUTO_WATCH_WAKE_LIMIT_MAX
-        ? `Use ${CHAT_AUTO_WATCH_WAKE_LIMIT_MIN} to ${CHAT_AUTO_WATCH_WAKE_LIMIT_MAX} runs.`
+        ? appSentence(`Use ${CHAT_AUTO_WATCH_WAKE_LIMIT_MIN} to ${CHAT_AUTO_WATCH_WAKE_LIMIT_MAX} runs.`)
         : undefined;
   const canSave = trimmed !== "" && !validation && parsed !== props.limit;
 
@@ -307,12 +307,12 @@ export function ParticipantRequestPromptMaxControl(props: {
   const [maxChars, setMaxChars] = useState(String(props.maxChars));
   const trimmed = maxChars.trim();
   const parsed = Number(trimmed);
-  const validation = trimmed === ""
+  const validation: AppText | undefined = trimmed === ""
     ? undefined
     : !Number.isFinite(parsed) || !Number.isInteger(parsed)
       ? "Use a whole number."
       : parsed < CHAT_PARTICIPANT_REQUEST_PROMPT_MAX_CHARS_MIN || parsed > CHAT_PARTICIPANT_REQUEST_PROMPT_MAX_CHARS_MAX
-        ? `Use ${CHAT_PARTICIPANT_REQUEST_PROMPT_MAX_CHARS_MIN.toLocaleString()} to ${CHAT_PARTICIPANT_REQUEST_PROMPT_MAX_CHARS_MAX.toLocaleString()} characters.`
+        ? appSentence(`Use ${CHAT_PARTICIPANT_REQUEST_PROMPT_MAX_CHARS_MIN.toLocaleString()} to ${CHAT_PARTICIPANT_REQUEST_PROMPT_MAX_CHARS_MAX.toLocaleString()} characters.`)
         : undefined;
   const canSave = trimmed !== "" && !validation && parsed !== props.maxChars;
 

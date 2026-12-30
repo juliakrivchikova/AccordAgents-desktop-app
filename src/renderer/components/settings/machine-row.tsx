@@ -1,7 +1,8 @@
 import { HardDrivesIcon, TrashIcon } from "@phosphor-icons/react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { MachineLinkStatus, MachineRecord } from "../../../shared/machineLink";
 import { machineRuntimeStatus, type MachineInstallRecord, type MachineInstallSnapshot } from "../../../shared/machineInstall";
+import { machineRuntimeText } from "./use-aws-machine-runtime";
 
 /** One enrolled machine in Settings → Machines: its connection, its runtime
  *  and what the desktop is doing to that runtime right now. */
@@ -29,7 +30,7 @@ export function MachineRow(props: {
           <HardDrivesIcon size={14} aria-hidden />
           <span>{machine.name}</span>
           <span className={`machines-state${connected ? " is-connected" : ""}`}>{connected ? t("Connected") : t("Not connected")}</span>
-          {live?.warning && <span className="machines-warning" role="status">{t(live.warning)}</span>}
+          {live?.warning && <span className="machines-warning" role="status">{tMessage(live.warning)}</span>}
         </div>
         <div className="gen-row-desc">
           {live?.lastHello
@@ -48,7 +49,7 @@ export function MachineRow(props: {
         </div>
         {runtimeStatus ? (
           <div className="gen-row-desc machines-runtime-status" data-testid="machine-runtime-status" data-state={runtimeStatus.state} role="status">
-            {t(runtimeStatus.text)}
+            {machineRuntimeText(runtimeStatus)}
           </div>
         ) : null}
       </div>

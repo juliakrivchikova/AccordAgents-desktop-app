@@ -2,7 +2,7 @@ import { CheckIcon, ClockIcon, MinusCircleIcon, WarningIcon } from "@phosphor-ic
 
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, tOwn } from "@/renderer/lib/i18n";
 import type { PluginPlace } from "../../../../shared/pluginMirror";
 
 /** Where an installed plugin stands on each of the User's computers: this
@@ -15,14 +15,14 @@ export const PluginPlaces = ({ places }: { places: PluginPlace[] }): JSX.Element
         const mark = (
           <span className={`plugins-card-place is-${place.state}`} data-state={place.state} key={place.machineId ?? "local"}>
             <PlaceMark state={place.state} />
-            {t(place.name)}
+            {tOwn(place.name, "This Mac", "This computer")}
           </span>
         );
         if (!place.message) return mark;
         return (
           <Tooltip key={place.machineId ?? "local"}>
             <TooltipTrigger asChild>{mark}</TooltipTrigger>
-            <TooltipContent side="bottom" className="max-w-80">{t(place.message)}</TooltipContent>
+            <TooltipContent side="bottom" className="max-w-80">{tMessage(place.message)}</TooltipContent>
           </Tooltip>
         );
       })}

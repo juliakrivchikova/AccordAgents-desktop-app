@@ -1,4 +1,4 @@
-import { t } from "@/renderer/lib/i18n";
+import { t, tMessage } from "@/renderer/lib/i18n";
 import type { ChatMessage, Conversation, FindingSeverity, PlanDecisionOption } from "../../../shared/types";
 import { metadataString } from "../../app/conversation-helpers";
 import { isHiddenImplementationPlanInternalMessage } from "./archived-message-display";
@@ -338,7 +338,7 @@ function findingContent(finding: Record<string, unknown>, hasSourceItems: boolea
 }
 
 function stanceLabel(stance: string): string {
-  return t(stance.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" "));
+  return tMessage(stance.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" "));
 }
 
 function labelled(prefix: string, value: unknown): string {

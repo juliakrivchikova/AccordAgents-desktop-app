@@ -1,4 +1,5 @@
 import type { ChatAgentActivityEvent } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /**
  * Claude Code's way of showing steps (the User, 2026-11-25: "Claude Code shows
@@ -117,7 +118,7 @@ function counted(count: number, one: string, many: string): string {
 
 /** What folded steps say once they ran, in Claude Code's words and order;
  *  "" when they are nothing it counts (looking for a tool, thinking now). */
-export function claudeStepSummary(events: readonly StepEvent[]): string {
+export function claudeStepSummary(events: readonly StepEvent[]): AppText {
   const tally = { search: 0, list: 0, shell: 0, reads: 0, mcp: 0, thoughtMs: 0 };
   const paths = new Set<string>();
   const servers = new Set<string>();
@@ -144,5 +145,5 @@ export function claudeStepSummary(events: readonly StepEvent[]): string {
     tally.shell > 0 && `ran ${counted(tally.shell, "shell command", "shell commands")}`
   ].filter((part): part is string => Boolean(part));
   const text = parts.join(", ");
-  return text ? text[0]!.toUpperCase() + text.slice(1) : "";
+  return text ? appSentence(text[0]!.toUpperCase() + text.slice(1)) : "";
 }

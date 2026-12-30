@@ -48,7 +48,7 @@ export const ComposerPopupList = (props: ComposerPopupListProps) => {
   }, [props.activeIndex, props.count]);
 
   return (
-    <div ref={listRef} className="slash-menu-list" role="listbox" aria-label={t(props.label)}>
+    <div ref={listRef} className="slash-menu-list" role="listbox" aria-label={props.label}>
       {props.children(onHover)}
     </div>
   );
@@ -58,7 +58,7 @@ export const ComposerPopupGroup = (props: { title: string; count?: number }) => 
   useLocale();
   return (
     <div className="slash-menu-group" role="presentation">
-      <span>{t(props.title)}</span>
+      <span>{props.title}</span>
       {props.count !== undefined && <span className="slash-menu-group-count">{props.count}</span>}
     </div>
   );

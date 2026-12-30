@@ -2,9 +2,9 @@ import { memo, useState, type ReactNode } from "react";
 import { ArrowBendUpLeftIcon, CaretRightIcon, HammerIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { appSentence, t, tMessage, useLocale } from "@/renderer/lib/i18n";
 import {
-  SESSIONS_REPLIED_SUMMARY, SESSIONS_WORK_STATUS_LABELS, type SessionsReplyEntry, type SessionsTaskEntry, type SessionsWorkStatus
+  SESSIONS_FOLLOW_UP_PREFIX, SESSIONS_REPLIED_SUMMARY, SESSIONS_WORK_STATUS_LABELS, type SessionsReplyEntry, type SessionsTaskEntry, type SessionsWorkStatus
 } from "../../../shared/mainSessionView";
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "./chat-member-mark";
@@ -149,10 +149,9 @@ function ChatWorkRow(props: {
 }): JSX.Element {
   useLocale();
   const { row, participant } = props;
-  const lineText = row.line ? (row.lineMuted || row.status === "waiting" ? t(row.line) : row.line) : undefined;
-  const followUpText = row.followUpLine
-    ? (row.followUpLine.startsWith("Follow-up: ") ? t("Follow-up: {text}", { text: row.followUpLine.slice(11) }) : row.followUpLine)
-    : undefined;
+  // A state is the app's own words; a line of a member's reply stays as it wrote it.
+  const lineText = row.line && (row.lineMuted || row.status === "waiting" ? t(appSentence(row.line)) : row.status === "failed" ? tMessage(row.line) : row.line);
+  const followUpText = row.followUpLine && t("Follow-up: {text}", { text: row.followUpLine.slice(SESSIONS_FOLLOW_UP_PREFIX.length) });
   return (
     <button
       type="button"

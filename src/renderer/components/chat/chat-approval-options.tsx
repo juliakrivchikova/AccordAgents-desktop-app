@@ -54,8 +54,8 @@ export function ChatApprovalOptions(props: {
       >
         <span className="chat-approval-option-num">{index + 1}.</span>
         <span className="chat-approval-option-copy">
-          <span className="chat-approval-option-label">{appText(t(option.label))}</span>
-          {option.detail && <span className="chat-approval-option-detail">{t(option.detail)}</span>}
+          <span className="chat-approval-option-label">{appText(option.label)}</span>
+          {option.detail && <span className="chat-approval-option-detail">{option.detail}</span>}
         </span>
         {index === selectedIndex && (
           <span className="chat-approval-option-keys" aria-hidden>
@@ -74,7 +74,7 @@ export function ChatApprovalOptions(props: {
             disabled={props.submitting}
             onClick={props.onSkip}
           >
-            {t(props.skipLabel)}
+            {props.skipLabel}
           </button>
         )}
         <Button variant="default" size="sm" className="chat-approval-submit" disabled={props.submitting} onClick={props.onSubmit}>

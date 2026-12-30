@@ -1,6 +1,6 @@
 import { memo, useContext, useMemo } from "react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatTime, ChatTimeHint } from "./chat-time";
 import { formatWorkedDuration } from "../../../shared/timeWords";
@@ -44,6 +44,7 @@ export const StreamingMessageContent = memo(function StreamingMessageContent(pro
   content?: string;
   activity?: string;
   activityEvents?: ChatAgentActivityEvent[];
+  /** Where a run on a machine stands, as the machine reported it. */
   statusLabel?: string;
   /** The reply's live step line is above (ChatLiveSteps): it says what the
    *  member is doing, so no status line here. */
@@ -51,9 +52,7 @@ export const StreamingMessageContent = memo(function StreamingMessageContent(pro
 }): JSX.Element {
   useLocale();
   const hasContent = Boolean(props.content?.trim());
-  const rawStatusLabel = props.statusLabel || "Thinking";
-  const statusLabel = t(rawStatusLabel);
-  const activity = props.activity && props.activity !== rawStatusLabel && props.activity !== statusLabel && !props.stepShown ? props.activity : undefined;
+  const activity = props.activity && props.activity !== (props.statusLabel || "Thinking") && !props.stepShown ? props.activity : undefined;
   // Once the member is writing, its text and live command line show the work, so the status line
   // goes. The reply's running time is in the message header, next to the member's status.
   const showStatus = !hasContent && !props.stepShown;
@@ -61,7 +60,7 @@ export const StreamingMessageContent = memo(function StreamingMessageContent(pro
     <div className="streaming-message-content" aria-live="polite">
       {showStatus && (
         <div className={`streaming-message-thinking ${hasContent ? "is-compact" : ""}`}>
-          <span className="streaming-status-label">{statusLabel}</span>
+          <span className="streaming-status-label">{props.statusLabel ? tMessage(props.statusLabel) : t("Thinking")}</span>
         </div>
       )}
       {hasContent && (
@@ -79,7 +78,7 @@ export const StreamingMessageContent = memo(function StreamingMessageContent(pro
           liveTail
         />
       )}
-      {!hasContent && activity && !props.activityEvents?.length && <div className="streaming-message-activity">{t(activity)}</div>}
+      {!hasContent && activity && !props.activityEvents?.length && <div className="streaming-message-activity">{activity}</div>}
     </div>
   );
 });
@@ -125,7 +124,7 @@ export const ChatExpandedProcessingTranscript = memo(function ChatExpandedProces
     <>
       {props.view.notices.length > 0 && (
         <div className="chat-processing-transcript-notices">
-          {props.view.notices.map((notice) => <span key={notice}>{t(notice)}</span>)}
+          {props.view.notices.map((notice) => <span key={notice}>{tMessage(notice)}</span>)}
         </div>
       )}
       {props.view.leadingSegments.length > 0 && (

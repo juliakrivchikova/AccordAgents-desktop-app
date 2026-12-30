@@ -4,7 +4,7 @@ import { ArrowUpRightIcon, CaretRightIcon, CheckCircleIcon, CircleIcon, DotsThre
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { taskDayLabel, taskLinkPlace } from "../../../shared/taskView";
 import type { TaskHistoryEntry, TaskLink, TaskPlanStep } from "../../../shared/tasks";
 import { ExternalLink } from "../content/markdown-text";
@@ -15,7 +15,7 @@ export const TaskSectionHead = (props: { title: string; children?: ReactNode }):
   useLocale();
   return (
     <div className="task-section-head">
-      <h4>{t(props.title)}</h4>
+      <h4>{props.title}</h4>
       {props.children}
     </div>
   );
@@ -125,7 +125,7 @@ const TaskLinkForm = (props: { onAdd: (link: TaskLink) => Promise<string | undef
     <form className="task-link-form" onSubmit={(event) => void submit(event)} data-testid="task-link-form">
       <Input autoFocus aria-label={t("Link label")} placeholder={t("Label")} value={label} data-unsaved={Boolean(label.trim()) || undefined} onChange={(event) => setLabel(event.target.value)} />
       <Input aria-label={t("Link address")} placeholder="https://" value={url} data-unsaved={Boolean(url.trim()) || undefined} onChange={(event) => { setUrl(event.target.value); setError(undefined); }} />
-      {error && <p className="task-error" role="alert">{t(error)}</p>}
+      {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
       <div className="task-form-actions">
         <Button type="button" size="sm" variant="ghost" onClick={props.onDone}>{t("Cancel")}</Button>
         <Button type="submit" size="sm" disabled={!url.trim() || sending}>{t("Add")}</Button>
@@ -159,7 +159,7 @@ export const TaskHistoryList = (props: { history: readonly TaskHistoryEntry[] })
     <ol className="task-history">
       {[...props.history].reverse().map((entry, index) => (
         <li key={`${index}:${entry.at}`}>
-          <span className="task-history-text"><b>{entry.by === "User" ? t("User") : entry.by}</b> {t(entry.text)}</span>
+          <span className="task-history-text"><b>{entry.by === "User" ? t("User") : entry.by}</b> {tMessage(entry.text)}</span>
           <time dateTime={entry.at} className="task-history-at">{historyTime(entry.at, now)}</time>
         </li>
       ))}

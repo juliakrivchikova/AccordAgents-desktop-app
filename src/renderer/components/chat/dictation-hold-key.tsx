@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CopyIcon, XIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import { writeClipboardText } from "../../../shared/clipboard";
 import {
   SPEECH_HOLD_KEY_LABELS,
@@ -23,7 +23,7 @@ const RESULT_VISIBLE_MS = 8_000;
 /** Why the text is in the window instead of in a field. */
 type ResultReason = "no-field" | "field-gone" | "interrupted";
 
-const RESULT_REASONS: Record<ResultReason, string> = {
+const RESULT_REASONS: Record<ResultReason, AppText> = {
   "no-field": "No text field was selected. Copy the text, or click a field before you dictate.",
   "field-gone": "The text could not go back where you dictated it. Copy it from here.",
   interrupted: "Dictation was interrupted, so the text was not typed in. Copy it from here."
@@ -178,7 +178,7 @@ export function DictationHoldKey(): JSX.Element | null {
             </>
           ) : dictation.notice ? (
             <>
-              <span className={dictation.notice.kind === "error" ? "dictation-hold-error" : undefined}>{t(dictation.notice.text)}</span>
+              <span className={dictation.notice.kind === "error" ? "dictation-hold-error" : undefined}>{tMessage(dictation.notice.text)}</span>
               <button type="button" className="dictation-hold-close" aria-label={t("Dismiss")} onClick={dictation.dismissNotice}>
                 <XIcon size={13} aria-hidden />
               </button>

@@ -81,7 +81,15 @@ Scrollbars are hidden until their area is hovered (global rule in `app-foundatio
 
 UI text is English. No em dashes and no middle dots as separators: use commas, colons, parentheses or separate elements.
 
-Every user-visible string goes through `t()` (or `tc(context, text)` for a short word with several meanings) from `src/renderer/lib/i18n.tsx`, with its Simplified (`src/shared/i18n/zhCN/`) and Traditional (`src/shared/i18n/zhTW/`, Taiwan terms) entries added under the same key. A sentence built from values in `src/shared` gets a rule in `src/shared/i18n/patternsDynamic.ts`. CLI output, prompts to agents, model names and user data stay as they are.
+The app is shown in English, Simplified and Traditional Chinese. It translates its own words and nothing else: what a CLI, an agent or the User wrote (output, commands, step descriptions, titles, names, paths, model names) is shown exactly as it came, in the row and in its tooltip alike. The type `AppText` keeps the two apart: `t()` takes only that, and a plain `string` does not compile.
+
+- `t("Delete {name}?", { name })` from `src/renderer/lib/i18n.tsx`: a text of the app. The English text is the key, and it compiles only with its entries in `src/shared/i18n/zhCN/` and `src/shared/i18n/zhTW/` (Taiwan terms), added in the same change. Foreign text goes in as a value. `tc(context, text)` is for a short word with several meanings.
+- `appSentence(...)`: a sentence that `src/shared` or the main process builds from values and a screen translates later. It needs its template in `src/shared/i18n/sentences.ts` and both dictionaries. Never mark a text from elsewhere with it.
+- `tOwn(text, "This Mac", ...)`: a value that is either one of the named words of the app or somebody's own name.
+- `tMessage(text)`: an error or a status that arrives as plain text and may be the app's or somebody else's.
+- A prop or a field that holds a text already in the User's language, or a foreign one, is a `string` and is rendered as it is; one typed `AppText` is translated where it is rendered.
+
+Prompts to agents, logs and what is stored or sent to other devices stay English.
 
 ## Before a kit change is done
 

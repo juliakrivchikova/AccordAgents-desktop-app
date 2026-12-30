@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { ImageIcon } from "@phosphor-icons/react";
 
 import { pairElementPictures, type PickedElement } from "../../../shared/pickedElements";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatImageAttachment } from "../../../shared/types";
 import { AttachmentPanelContext, FilePanelOriginContext, pictureFeedOf } from "../files/file-panel-context";
 import { formatBytes } from "./chat-format";
@@ -91,7 +91,7 @@ export function ChatImageAttachmentStrip(props: {
               className={`chat-image-attachment ${imageData?.error ? "error" : ""}`}
               disabled={!imageData?.dataUrl}
               onClick={() => open(attachment)}
-              title={imageData?.error ? t(imageData.error) : attachment.filename}
+              title={imageData?.error ? tMessage(imageData.error) : attachment.filename}
               key={attachment.id}
             >
               {imageData?.dataUrl ? (

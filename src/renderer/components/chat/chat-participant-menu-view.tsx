@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { CaretLeftIcon, CaretRightIcon, PlusIcon, GearSixIcon, UsersIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { IconButton } from "../primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type {
@@ -24,7 +24,7 @@ export interface ChatParticipantMenuViewProps {
   participants: ChatParticipant[];
   participantHasRunById: ReadonlyMap<string, boolean>;
   draft: string;
-  addValidation?: string;
+  addValidation?: AppText;
   /** Members whose own work is live (chatMemberIdsWithLiveWork): they cannot
    *  be removed until it ends. */
   busyParticipantIds: ReadonlySet<string>;
@@ -57,7 +57,7 @@ export interface ChatParticipantMenuViewProps {
   /** Fork to new chat: a new chat whose main session is a copy of the member. */
   onForkToNewChat?: (participantId: string) => void;
   /** Why a member cannot be forked to a new chat now. */
-  forkToNewChatReason?: (participant: ChatParticipant) => string | undefined;
+  forkToNewChatReason?: (participant: ChatParticipant) => AppText | undefined;
   onJumpToParticipantLastMessage: (participantId: string) => void;
   /** One member's settings only (the sessions view, from its session or its
    *  model chip), opened by this trigger (a gear by default). */
@@ -101,17 +101,17 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
     return status === "running" || status === "compacting";
   }
 
-  function participantRemoveDisabledReason(participant: ChatParticipant): string | undefined {
+  function participantRemoveDisabledReason(participant: ChatParticipant): AppText | undefined {
     if (props.busyParticipantIds.has(participant.id)) {
-      return t(memberWorking(participant)
+      return memberWorking(participant)
         ? "This member is busy."
-        : "This member is waiting for answers from other members.");
+        : "This member is waiting for answers from other members.";
     }
     if (participant.id === props.participants.find((item) => item.roleConfigId === CHAT_ASSISTANT_ROLE_ID)?.id) {
-      return t("Chat Assistant cannot be removed");
+      return "Chat Assistant cannot be removed";
     }
     if (props.participants.length <= 1) {
-      return t("The last member cannot be removed");
+      return "The last member cannot be removed";
     }
     return undefined;
   }
@@ -127,7 +127,7 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
         status={props.participantStatusById.get(participant.id) ?? "idle"}
         autoWatchDisabledReason={
           activeWatcher && activeWatcher.id !== participant.id
-            ? t("Only one member can watch a chat. Turn off the current watcher first.")
+            ? "Only one member can watch a chat. Turn off the current watcher first."
             : undefined
         }
         autoWatchPausedReason={props.participantWatchers?.[participant.id]?.pausedReason}

@@ -7,7 +7,7 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select";
-import { t, useLocale } from "../../lib/i18n";
+import { useLocale } from "../../lib/i18n";
 
 export interface AppSelectOption {
   value: string;
@@ -52,9 +52,9 @@ export function AppSelect(props: {
   // The closed control names the option; its description stays in the list.
   const chosen = props.options.find((option) => option.value === props.value);
   const valueLabel = props.valueLabel ?? (chosen?.description ? chosen.label : undefined);
-  const placeholder = t(props.placeholder);
-  const ariaLabel = t(props.ariaLabel ?? props.placeholder);
-  const prefix = typeof props.prefix === "string" ? t(props.prefix) : props.prefix;
+  const placeholder = props.placeholder;
+  const ariaLabel = props.ariaLabel ?? props.placeholder;
+  const prefix = typeof props.prefix === "string" ? props.prefix : props.prefix;
   return (
     <Select
       value={selectedValue}
@@ -72,8 +72,8 @@ export function AppSelect(props: {
         <SelectGroup>
           {props.options.map((option) => {
             const optionLabel = option.label;
-            const optionDescription = option.description ? t(option.description) : undefined;
-            const optionHint = option.hint ? t(option.hint) : undefined;
+            const optionDescription = option.description ? option.description : undefined;
+            const optionHint = option.hint ? option.hint : undefined;
             return (
               <SelectItem value={option.value || EMPTY_VALUE} textValue={optionLabel} disabled={props.disabled || option.disabled} key={option.value || EMPTY_VALUE}
                 // Its hint is read at full strength; only the label is dimmed.

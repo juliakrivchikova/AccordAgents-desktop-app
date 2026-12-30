@@ -41,7 +41,7 @@ export const SidePanelSection = ({
 }: SidePanelSectionProps): JSX.Element => {
   useLocale();
   const open = staticHeader ? false : (fold?.open ?? true);
-  const localizedTitle = t(title);
+  const localizedTitle = title;
   return (
     <div className={className ? `chat-side-section ${className}` : "chat-side-section"} data-testid={testId}>
       {loading && <LoadingBar label={t("Loading {section}", { section: localizedTitle.toLowerCase() })} />}
@@ -107,7 +107,7 @@ export const SidePanelSubfold = ({
         data-testid={toggleTestId}
       >
         <CaretRightIcon className="chat-side-fold-caret" size={12} aria-hidden />
-        <span className="chat-side-fold-title">{t(title)}</span>
+        <span className="chat-side-fold-title">{title}</span>
         <span className="chat-side-fold-count">{count}</span>
       </button>
       <Fold open={open} className="chat-side-fold-body">{children}</Fold>

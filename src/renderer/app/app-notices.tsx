@@ -92,7 +92,7 @@ export function AppNotices(props: {
           <Notice
             tone="error"
             role="alert"
-            action={<IconButton label="Dismiss error" icon={XIcon} size="xs" onClick={() => props.setError(undefined)} />}
+            action={<IconButton label={t("Dismiss error")} icon={XIcon} size="xs" onClick={() => props.setError(undefined)} />}
           >
             {props.noticeText ? props.noticeText(displayNoticeText(props.error)) : displayNoticeText(props.error)}
           </Notice>
@@ -122,7 +122,7 @@ export function AppNotices(props: {
           <Notice
             tone="info"
             icon={HardDrivesIcon}
-            title={t(`Is ${question.name} still in use?`)}
+            title={t("Is {name} still in use?", { name: question.name })}
           >
             <p>
               {t("It has not been active for {days} days. While it is kept, this computer keeps every chat change for it until it comes back. Removing it takes it out of AccordAgents; a cloud instance is not deleted.", { days: question.inactiveDays })}
@@ -146,7 +146,7 @@ export function AppNotices(props: {
             tone="warning"
             action={
               <IconButton
-                label="Dismiss warning"
+                label={t("Dismiss warning")}
                 icon={XIcon}
                 size="xs"
                 onClick={() => dismissWarnings([warning.key])}

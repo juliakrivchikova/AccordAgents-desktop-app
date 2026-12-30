@@ -26,7 +26,7 @@ import {
   readAccordLauncherPreferences
 } from "../../app/storage";
 import { AppSelect, FormRow } from "../primitives";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { chatParticipantDisplayName, isChatAssistantParticipant } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { ChatMemberMark, ChatProviderMark, ChatSessionsPresentationContext } from "./chat-member-mark";
@@ -338,7 +338,7 @@ const SUBJECT_REQUIRED = "Enter a subject.";
 
 const NO_PROVIDERS: readonly EffectiveSubagentProvider[] = [];
 
-function validationMessage(facilitatorId: string, targetCount: number, subject: string): string | undefined {
+function validationMessage(facilitatorId: string, targetCount: number, subject: string): AppText | undefined {
   if (!facilitatorId) {
     return "Choose who leads.";
   }

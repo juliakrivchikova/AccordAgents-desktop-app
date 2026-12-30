@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowElbowDownLeftIcon, KeyIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant } from "../../../shared/types";
 import {
   ENVIRONMENT_SAVE_CARD_TITLE, environmentSaveReplaces, type ChatEnvironmentSaveRequest
@@ -83,7 +83,7 @@ export function ChatEnvironmentApprovalCard(props: {
         : approval.status === "expired" ? "Expired" : "Cancelled");
     return (
       <ChatUsedApprovalLine approval={approval} kind={cardTitle} icon={KeyIcon} preview={request.name} ended={ended}
-        {...(detail ? { detail: t(detail) } : {})} />
+        {...(detail ? { detail: tMessage(detail) } : {})} />
     );
   }
 
@@ -110,7 +110,7 @@ export function ChatEnvironmentApprovalCard(props: {
             <p className="chat-compaction-card-desc">{environmentSaveDescription(request)}</p>
             {request.reason && <p className="chat-compaction-card-desc">{request.reason}</p>}
             <p className="chat-compaction-card-keeps" title={request.fromFile}><b>{t("From")}</b> {request.fromFile}</p>
-            {lastRefusal && <p className="chat-compaction-card-refusal">{t("Your earlier answer was not applied:")} {t(appText(lastRefusal.reason))}</p>}
+            {lastRefusal && <p className="chat-compaction-card-refusal">{t("Your earlier answer was not applied:")} {appText(tMessage(lastRefusal.reason))}</p>}
           </div>
         </div>
         <div className="chat-compaction-card-foot">

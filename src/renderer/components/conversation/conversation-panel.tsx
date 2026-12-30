@@ -5,7 +5,7 @@ import type { MainSessionActions } from "../chat/chat-view-switch";
 import { EmptyState } from "../primitives";
 import { ArchivedConversationView } from "./archived-conversation-view";
 import { LoadingBar } from "@/components/ui/loading-bar";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import type { CancelReviewOptions } from "../../../shared/types";
 import type { AppState } from "../../app/app-state";
 import type { ConversationActions } from "../../app/use-conversation-actions";
@@ -27,7 +27,7 @@ export interface ConversationPanelProps {
   conversationActions: ConversationActions;
   chatActions: ChatActions;
   settingsActions: SettingsActions;
-  accordDisabledReason?: string;
+  accordDisabledReason?: AppText;
   /** Accord needs one more agent: its button opens the Agents list. */
   accordNeedsAgent?: boolean;
   onOpenAccord: () => void;

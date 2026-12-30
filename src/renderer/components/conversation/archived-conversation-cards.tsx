@@ -106,7 +106,7 @@ export const ArchivedFindingCard = ({ item }: ArchivedFindingCardProps): JSX.Ele
       badges={(
         <>
           {item.severity && <SeverityBadge severity={item.severity} />}
-          <StatusBadge tone="neutral">{t(item.statusLabel)}</StatusBadge>
+          <StatusBadge tone="neutral">{item.statusLabel}</StatusBadge>
         </>
       )}
       author={item.author}
@@ -123,8 +123,8 @@ export const ArchivedMeta = ({ author, meta, createdAt, badges }: ArchivedMetaPr
   const time = formatArchivedTime(createdAt);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui-12 text-ui-text-3">
-      {author && <strong className="font-medium text-ui-text">{t(author)}</strong>}
-      {meta && <span>{t(meta)}</span>}
+      {author && <strong className="font-medium text-ui-text">{author}</strong>}
+      {meta && <span>{meta}</span>}
       {time && <time dateTime={createdAt}>{time}</time>}
       {badges}
     </div>

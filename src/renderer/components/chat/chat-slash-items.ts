@@ -1,4 +1,4 @@
-import { t, tc } from "@/renderer/lib/i18n";
+import { t, tc, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type {
   ChatParticipant,
   ChatProviderKind,
@@ -94,12 +94,12 @@ export function chatSlashUnavailable(skill: UserSkillSummary, hasTarget: boolean
     return undefined;
   }
   if (skill.ambiguous) {
-    return { short: t("Ambiguous"), reason: t(skill.statusMessage ?? "Duplicate skill variants are ambiguous.") };
+    return { short: t("Ambiguous"), reason: skill.statusMessage ? tMessage(skill.statusMessage) : t("Duplicate skill variants are ambiguous.") };
   }
   if (!hasTarget) {
-    return { reason: t(skill.statusMessage ?? "Mention a member before selecting a skill.") };
+    return { reason: skill.statusMessage ? tMessage(skill.statusMessage) : t("Mention a member before selecting a skill.") };
   }
-  return { short: t("Unavailable"), reason: t(skill.statusMessage ?? "This skill is not selectable for the current target.") };
+  return { short: t("Unavailable"), reason: skill.statusMessage ? tMessage(skill.statusMessage) : t("This skill is not selectable for the current target.") };
 }
 
 export function chatSlashTarget(target: UserSkillTargetSummary | undefined, participants: readonly ChatParticipant[]): ChatSlashTarget | undefined {
@@ -120,7 +120,7 @@ export function chatSlashProviderKinds(option: ChatSlashSuggestion): ChatProvide
   return option.kind === "plugin" ? pluginSlashProviderKinds(option.item) : [];
 }
 
-export const SLASH_KIND_TITLES: Record<SlashKind, string> = {
+export const SLASH_KIND_TITLES: Record<SlashKind, AppText> = {
   command: "Commands",
   prompt: "Prompts",
   skill: "Skills",

@@ -52,7 +52,7 @@ export function ChatChoiceCard(props: {
   // ended; a click opens the card as it asked, read-only, with the answer.
   const outcome = choiceOutcome(choice);
   if (outcome) {
-    const outcomeText = choice.status === "selected" ? outcome.text : t(outcome.text);
+    const outcomeText = outcome.own ? t(outcome.own) : outcome.text;
     return (
       <section className={`chat-choice-card is-folded${open ? " is-open" : ""}${settleClass}`} aria-label={t("{title}: {outcome}", { title: choice.title, outcome: outcomeText })}>
         <ChatCardRow icon={ListChecksIcon} preview={choice.title} open={open} onToggle={() => setOpen((current) => !current)}

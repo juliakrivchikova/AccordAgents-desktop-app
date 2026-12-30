@@ -22,7 +22,7 @@ export function ChatUsedCardBody(props: {
   useLocale();
   const { view } = props;
   const appText = useSessionsViewText();
-  const endedBase = t(view.ended ?? props.ended);
+  const endedBase = view.ended ? t(view.ended) : props.ended;
   const endedLine = view.by === "main"
     ? t("{ended} by the main session", { ended: endedBase })
     : view.by === "you"
@@ -34,7 +34,7 @@ export function ChatUsedCardBody(props: {
   const answered = view.questions?.some((question) => question.own || question.ownHidden || question.options.some((option) => option.picked));
   return (
     <div className="chat-used-card-body">
-      {view.summary && <p className="chat-used-card-summary">{view.summary}</p>}
+      {view.summary && <p className="chat-used-card-summary">{appText(view.summary)}</p>}
       {view.details && view.details.length > 0 && <pre className="chat-used-card-code">{view.details.join("\n")}</pre>}
       {view.plan && <UsedPlan plan={view.plan} />}
       {view.questions?.map((question) => (
@@ -56,7 +56,7 @@ export function ChatUsedCardBody(props: {
         {appText(endedLine)}
         {view.at && <> · <ChatTime at={view.at} /></>}
       </p>
-      {reason && <p className="chat-used-card-muted">{t(appText(reason))}</p>}
+      {reason && <p className="chat-used-card-muted">{appText(reason)}</p>}
     </div>
   );
 }

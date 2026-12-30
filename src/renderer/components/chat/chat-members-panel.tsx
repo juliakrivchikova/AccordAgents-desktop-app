@@ -153,7 +153,7 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
           ...(durationMs !== undefined ? { durationMs } : {}),
           ...(step ? { step } : {}),
           ...(result ? { result } : {}),
-          ...(ownWait ? { statusLabel: t(stoppingWait ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait)) } : row.statusLabel ? { statusLabel: t(row.statusLabel) } : {}),
+          ...(ownWait ? { statusLabel: stoppingWait ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : row.statusLabel ? { statusLabel: row.statusLabel } : {}),
           ...(props.onStopRuns && status === "running" && runIds.length > 0 ? { stop: () => props.onStopRuns?.(runIds) } : {}),
           ...(ownWait && props.onStopWaitingTask && !stoppingWait ? { stop: () => props.onStopWaitingTask?.(participant.id) } : {}),
           onOpen: () => props.onOpenMember(participant.id)

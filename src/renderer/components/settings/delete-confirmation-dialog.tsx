@@ -32,8 +32,8 @@ export function DeleteConfirmationDialog(props: {
     }}>
       <DialogContent className="settings-delete-dialog" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{t(props.title)}</DialogTitle>
-          <DialogDescription>{t(props.description)}</DialogDescription>
+          <DialogTitle>{props.title}</DialogTitle>
+          <DialogDescription>{props.description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>
@@ -43,7 +43,7 @@ export function DeleteConfirmationDialog(props: {
           </DialogClose>
           <Button type="button" variant="destructive" size="sm" disabled={props.pending} onClick={() => void confirm()}>
             <TrashIcon size={14} aria-hidden />
-            {props.pending ? t("Deleting...") : t(props.confirmLabel)}
+            {props.pending ? t("Deleting...") : props.confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

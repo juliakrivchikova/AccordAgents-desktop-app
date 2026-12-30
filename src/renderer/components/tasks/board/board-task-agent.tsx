@@ -1,7 +1,7 @@
 import { ArrowUpRightIcon, PlayIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { TaskChatTarget, TaskLive, TaskRecord } from "../../../../shared/tasks";
 import type { TaskStatusView } from "../../../../shared/taskView";
 import type { ConversationSummary } from "../../../../shared/types";
@@ -57,7 +57,7 @@ export const BoardTaskAgent = ({ task, chat, live, status, update, onOpenInChat,
         </div>
       )}
       {/* Its chat may be made and only its first message lost: Start is gone then, why it failed is not. */}
-      {start.failed && status.tone === "quiet" && <p className="task-error" role="alert">{t(start.failed)}</p>}
+      {start.failed && status.tone === "quiet" && <p className="task-error" role="alert">{tMessage(start.failed)}</p>}
       <div className="tasks-board-agent-row">
         <span className="tasks-board-agent-name" data-testid="task-assignee">
           {members.length > 0 ? (

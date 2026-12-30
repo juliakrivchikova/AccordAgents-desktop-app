@@ -21,7 +21,7 @@ import type { ChatParticipant } from "../../../shared/types";
 import type { ChatModelAccessPatch, ChatModelAccessValue } from "./chat-model-access-picker";
 import { ComposerMenu, ComposerMenuItem, ComposerMenuNote, ComposerMenuSection } from "./composer-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { useComposerFooterSlot } from "./composer-context";
 
 // The permission mode control under a sessions-view composer and Codex's
@@ -34,7 +34,7 @@ export function ChatAccessControl(props: {
   value: ChatModelAccessValue;
   mainSession?: ChatParticipant;
   disabled?: boolean;
-  modesReason?: string;
+  modesReason?: AppText;
   onChange: (patch: ChatModelAccessPatch) => unknown;
   testId: string;
   /** A narrow composer: the mode's icon, its name in the tooltip and menu. */
@@ -100,7 +100,7 @@ export function ChatAccessMenu(props: {
   disabled?: boolean;
   /** Why Codex's Full Access cannot be chosen where it runs (and, while it
    *  is the member's own mode, why its turns are refused there). */
-  modesReason?: string;
+  modesReason?: AppText;
   onSelect: (option: ChatAccessOption) => void;
 }): JSX.Element {
   useLocale();
@@ -130,10 +130,10 @@ export function ChatAccessMenu(props: {
       )}
       {chatAccessMenuOptions(value.kind, access).map((option) => {
         const held = accessHeldReason(value, option, props.mainSession) ??
-          (option.agentMode === "full-access" && option.id !== access?.id ? props.modesReason : undefined);
+          (option.agentMode === "full-access" && option.id !== access?.id && props.modesReason ? t(props.modesReason) : undefined);
         return (
           <ComposerMenuItem key={option.id} testId="chat-access-option" value={option.id} selected={option.id === access?.id}
-            disabled={props.disabled || Boolean(held)} label={t(option.label)} detail={held ? t(held) : option.detail ? t(option.detail) : undefined}
+            disabled={props.disabled || Boolean(held)} label={t(option.label)} detail={held ?? (option.detail ? t(option.detail) : undefined)}
             onSelect={() => confirmsBeforeChoosing(value.kind, option) && option.id !== access?.id ? setConfirming(option) : props.onSelect(option)} />
         );
       })}
@@ -179,7 +179,7 @@ export function ChatCodexPlanToggle(props: {
   value: ChatModelAccessValue;
   disabled?: boolean;
   /** Why it cannot be turned on where it runs (it can always be turned off). */
-  modesReason?: string;
+  modesReason?: AppText;
   onChange: (patch: ChatModelAccessPatch) => unknown;
   testId: string;
   /** A narrow composer: its icon, its name in the tooltip. */

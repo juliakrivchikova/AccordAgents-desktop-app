@@ -4,14 +4,14 @@ import { XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { browserSiteFromInput, type BrowserLinkTarget } from "../../../shared/browser";
 import { updateBrowserPreferences } from "../browser/browser-commands";
 import { useBrowserPreferences } from "../browser/use-browser-data";
 import { AppSelect, IconButton } from "../primitives";
 import { Card } from "./aws-row";
 
-const LINK_TARGETS: Array<{ value: BrowserLinkTarget | ""; label: string }> = [
+const LINK_TARGETS: Array<{ value: BrowserLinkTarget | ""; label: AppText }> = [
   { value: "", label: "Ask the first time" },
   { value: "pane", label: "Built-in browser" },
   { value: "browser", label: "Default browser" }
@@ -99,7 +99,7 @@ export const BrowserSettingsCard = (): JSX.Element => {
           value={preferences?.linkTarget ?? ""}
           // Once chosen, there is nothing left to ask.
           options={LINK_TARGETS.filter(({ value }) => value !== "" || !preferences?.linkTarget).map((option) => ({ ...option, label: t(option.label) }))}
-          placeholder="Links in a chat"
+          placeholder={t("Links in a chat")}
           disabled={!preferences}
           testId="browser-link-target"
           onValueChange={(value) => { if (value) void updateBrowserPreferences({ linkTarget: value as BrowserLinkTarget }); }}

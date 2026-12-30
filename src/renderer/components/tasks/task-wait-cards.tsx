@@ -1,7 +1,7 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
 import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
 import { chatUserQuestionSet, detachedQuestionLine } from "../../../shared/userQuestions";
@@ -137,7 +137,7 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
   const notes = (
     <>
       {approval.questionDetachedAt && <p className="task-card-note" data-testid="task-card-detached">{t(detachedQuestionLine(set))}</p>}
-      {refusal && <p className="task-card-note is-refused">{t("Your earlier answer was not applied: {reason}", { reason: t(appText(refusal.reason)) })}</p>}
+      {refusal && <p className="task-card-note is-refused">{t("Your earlier answer was not applied: {reason}", { reason: appText(tMessage(refusal.reason)) })}</p>}
     </>
   );
   if (set.proposal) return <>{notes}<ChatProposalBlock set={set} submitting={props.submitting} onAnswer={answer} /></>;
@@ -196,12 +196,10 @@ const TaskMentions = (props: { message: ChatMessage; participants: ChatParticipa
   const pending = (props.message.metadata?.pendingMentions ?? []).filter((mention) => mention.status === "pending");
   const ids = pending.map((mention) => mention.targetParticipantId);
   const names = pending.map((mention) => chatParticipantReference(mention.targetHandle)).join(", ");
-  const target = pending.length === 1 ? appText(names) : t("{count} members", { count: pending.length });
+  const target = pending.length === 1 ? names : t("{count} members", { count: pending.length });
   const continueRequester = Boolean(props.message.metadata?.requesterContinuationRequested);
   const handle = props.participants.find((member) => member.id === props.message.participantId)?.handle;
-  const rawAuthor = handle ? chatParticipantReference(handle) : props.message.participantLabel ?? "it";
-  const resolvedAuthor = appText(`to ${rawAuthor}`).replace(/^to\s+/, "");
-  const author = resolvedAuthor === "it" ? t("it") : resolvedAuthor;
+  const author = handle ? chatParticipantReference(handle) : props.message.participantLabel ?? t("it");
   const { mentions } = props;
   return (
     <>
@@ -212,7 +210,7 @@ const TaskMentions = (props: { message: ChatMessage; participants: ChatParticipa
           <>
             <Button type="button" size="sm" variant="ghost" onClick={() => mentions.reject(props.message.id, ids)}>{t("Reject")}</Button>
             <Button type="button" size="sm" onClick={() => mentions.approve(props.message.id, ids, continueRequester)}>
-              {continueRequester ? t("Ask {target}, then return to {author}", { target, author }) : t("Ask {target}", { target })}
+              {appText(continueRequester ? t("Ask {target}, then return to {author}", { target, author }) : t("Ask {target}", { target }))}
             </Button>
           </>
         )}

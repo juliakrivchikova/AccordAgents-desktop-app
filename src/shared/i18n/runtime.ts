@@ -1,5 +1,6 @@
 import type { ResolvedLocale } from "../language";
-import { translateByPattern } from "./patterns";
+import type { AppText } from "./appText";
+import { translateMessage, translateSentence } from "./translateSentence";
 import { zhCNDictionary } from "./zhCN";
 import { zhTWDictionary } from "./zhTW";
 
@@ -42,46 +43,44 @@ function lookup<T>(dict: Record<string, T>, key: string): T | undefined {
   return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined;
 }
 
-function translateRaw(source: string, locale: Exclude<ResolvedLocale, "en">): string {
+function translated(source: string, locale: Exclude<ResolvedLocale, "en">): string {
   const dict = DICTIONARIES[locale];
-  const exact = lookup(dict, source);
-  if (exact !== undefined) return exact;
-
-  const literal = (part: string) => lookup(dict, part) ?? part;
-  const translatePart = (part: string) => lookup(dict, part) ?? translateByPattern(part, locale, literal) ?? part;
-  const byPattern = translateByPattern(source, locale, translatePart);
-  if (byPattern !== undefined) return byPattern;
-
-  const trimmed = source.trim();
-  if (trimmed && trimmed !== source) {
-    const leading = source.slice(0, source.indexOf(trimmed));
-    const trailing = source.slice(source.indexOf(trimmed) + trimmed.length);
-    const inner = lookup(dict, trimmed) ?? translateByPattern(trimmed, locale, literal);
-    if (inner !== undefined) {
-      return `${leading}${inner}${trailing}`;
-    }
-  }
-  return source;
+  return lookup(dict, source) ?? translateSentence(source, (template) => dict[template] ?? template, (part) => translated(part, locale)) ?? source;
 }
 
-export function t(source: string, params?: Record<string, string | number>): string {
+/** The app's own words in the chosen language. Text from a CLI, an agent or
+ *  the User is no AppText: show it as it is, or give it as a value in `params`. */
+export function t(source: AppText, params?: Record<string, string | number>): string {
   if (!source) return source;
-  if (activeLocale === "en") {
-    return interpolate(source, params);
-  }
-  const translated = translateRaw(source, activeLocale);
-  return interpolate(translated, params);
+  return interpolate(activeLocale === "en" ? source : translated(source, activeLocale), params);
 }
 
-export function tc(context: string, source: string, params?: Record<string, string | number>): string {
+/** `t` for a word whose translation depends on where it stands: the word has a
+ *  translation of its own, or one for this context. */
+export function tc<C extends string, S extends string>(
+  context: C,
+  source: S & ([`${C}\u0004${Exclude<S, AppText>}`] extends [keyof typeof zhCNDictionary] ? unknown : never),
+  params?: Record<string, string | number>
+): string {
   if (!source) return source;
-  if (activeLocale === "en") {
-    return interpolate(source, params);
-  }
+  const contextual = activeLocale === "en" ? undefined : lookup(DICTIONARIES[activeLocale], `${context}\u0004${source}`);
+  return contextual === undefined ? t(source as string as AppText, params) : interpolate(contextual, params);
+}
+
+/** A value that is one of the app's own words, all of them named here ("This
+ *  Mac"), or somebody's text or name ("Build box"), which stays as it is. */
+export function tOwn(text: string, ...own: readonly AppText[]): string {
+  return (own as readonly string[]).includes(text) ? t(text as AppText) : text;
+}
+
+/** An error or a status that reached this place as plain text: the app's own
+ *  message or somebody else's (a CLI's, the system's). Translated only when the
+ *  whole of it is a message of the app, in which only a number, a version or an
+ *  error code varies ("Copying the project to the cloud · 42%"), or one of
+ *  APP_MESSAGES; anything else stays word for word. Not for what an agent did or
+ *  wrote, nor for names. */
+export function tMessage(text: string): string {
+  if (activeLocale === "en") return text;
   const dict = DICTIONARIES[activeLocale];
-  const contextual = lookup(dict, `${context}\u0004${source}`);
-  if (contextual !== undefined) {
-    return interpolate(contextual, params);
-  }
-  return t(source, params);
+  return lookup(dict, text) ?? translateMessage(text, (template) => dict[template] ?? template) ?? text;
 }

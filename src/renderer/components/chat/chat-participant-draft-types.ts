@@ -5,6 +5,7 @@ import type {
   ChatProviderKind,
   ChatReasoningEffort
 } from "../../../shared/types";
+import type { AppText } from "../../lib/i18n";
 
 export interface ChatParticipantDraft {
   participantConfigId?: string;
@@ -34,9 +35,9 @@ export type ChatParticipantRuntimeOverride = Partial<Pick<
 
 export interface AddableSavedParticipantConfig {
   config: ChatParticipantConfig;
-  invalidReason?: string;
+  invalidReason?: AppText;
   /** What keeps the member from being added wherever it runs (its role, rules or handle). */
-  configReason?: string;
+  configReason?: AppText;
   /** What keeps it from running on this computer: its CLI here is not ready. */
-  localCliReason?: string;
+  localCliReason?: AppText;
 }

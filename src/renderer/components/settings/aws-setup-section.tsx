@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { CheckIcon, XIcon } from "@phosphor-icons/react";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { CloudRunWorkerSetupProgress } from "../../../shared/types";
 import { AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
@@ -49,7 +49,7 @@ export function AwsSetupSection(props: { running: boolean; checks: AwsSetupCheck
   const required = failing.filter((item) => item.required).length;
   if (!props.running) return null;
   const ordered = [...failing, ...items.filter((item) => item.ok)];
-  const meta = setupRunning ? <AwsWaiting>{progress?.message ? t(progress.message) : t("Setting up…")}</AwsWaiting>
+  const meta = setupRunning ? <AwsWaiting>{progress?.message ? tMessage(progress.message) : t("Setting up…")}</AwsWaiting>
     : checking ? <Delayed><AwsWaiting>{t("Checking…")}</AwsWaiting></Delayed>
     : report ? required
       ? t("{required} of {total} need attention", { required, total: items.length })
@@ -64,10 +64,10 @@ export function AwsSetupSection(props: { running: boolean; checks: AwsSetupCheck
       </div>
       <div className="gen-card">
         {!report ? (
-          <Row title={t("Checks")} desc={error ? undefined : <AwsWaiting>{t("Checking what the agents need on the instance…")}</AwsWaiting>} error={error ? t(error) : undefined} />
+          <Row title={t("Checks")} desc={error ? undefined : <AwsWaiting>{t("Checking what the agents need on the instance…")}</AwsWaiting>} error={error ? tMessage(error) : undefined} />
         ) : (
           <>
-            {error ? <div className="gen-row gen-row-stack"><div className="gen-row-error">{t(error)}</div></div> : null}
+            {error ? <div className="gen-row gen-row-stack"><div className="gen-row-error">{tMessage(error)}</div></div> : null}
             {ordered.map((item, index) => (
               <Fragment key={item.key}>
                 {index || error ? <div className="gen-card-divider" /> : null}

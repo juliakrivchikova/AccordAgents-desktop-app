@@ -37,7 +37,7 @@ export const FormRow = ({
           htmlFor={htmlFor}
           className="text-ui-11 font-semibold leading-none tracking-[0.01em] text-muted-foreground"
         >
-          <span>{typeof label === "string" ? t(label) : label}</span>
+          <span>{typeof label === "string" ? label : label}</span>
           {optional ? (
             <span className="ml-1 text-ui-11 font-normal normal-case tracking-normal text-muted-foreground/70">
               {t("optional")}
@@ -47,7 +47,7 @@ export const FormRow = ({
       )}
       {children}
       {hint !== undefined && (
-        <p className="text-xs leading-relaxed text-muted-foreground">{typeof hint === "string" ? t(hint) : hint}</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">{typeof hint === "string" ? hint : hint}</p>
       )}
     </div>
   );

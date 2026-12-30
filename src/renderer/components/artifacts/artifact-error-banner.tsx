@@ -1,4 +1,4 @@
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 import type { ArtifactError, ArtifactVersionContent } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 
@@ -11,7 +11,7 @@ export function ArtifactErrorBanner(props: {
   const { error, staleCurrent } = props;
   return (
     <div className="artifact-error" role="alert">
-      <strong>{t(errorTitle(error))}:</strong> {t(error.message)}
+      <strong>{t(errorTitle(error))}:</strong> {tMessage(error.message)}
       {error.code === "stale_version" && staleCurrent && (
         <div className="artifact-stale-actions">
           <button
@@ -33,7 +33,7 @@ export function ArtifactErrorBanner(props: {
   );
 }
 
-function errorTitle(error: ArtifactError): string {
+function errorTitle(error: ArtifactError): AppText {
   switch (error.code) {
     case "stale_version": return "Out-of-date edit";
     case "access_denied": return "Not allowed";

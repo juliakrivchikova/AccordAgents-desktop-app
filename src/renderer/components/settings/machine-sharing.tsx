@@ -3,7 +3,7 @@ import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import {
   MACHINE_SHARING_ITEMS, MACHINE_SHARING_LABEL, SHARE_EVERYTHING,
   type MachineFirstChoice, type MachineSharing, type MachineSharingItem, type MachineSharingSources, type MachineSharingState
@@ -14,6 +14,7 @@ import { IconButton, SearchPicker } from "../primitives";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { Card } from "./aws-row";
 import { cleanError } from "./aws-shared";
+import type { MachinePlace } from "./machine-sign-in-dialog";
 import { formatBytes } from "./use-aws-disk";
 
 /** What this computer has of an item, under its name. */
@@ -164,7 +165,7 @@ export function MachineChoiceDialog(props: {
  * "before its next turn" was not true); a machine from before the choice
  * existed shows everything on, which is what it gets.
  */
-export function MachineSharingSection(props: { machineId: string | undefined; place: string }): JSX.Element | null {
+export function MachineSharingSection(props: { machineId: string | undefined; place: MachinePlace }): JSX.Element | null {
   useLocale();
   const { machineId } = props;
   const { sources } = useSharingSources(Boolean(machineId));
@@ -205,7 +206,7 @@ export function MachineSharingSection(props: { machineId: string | undefined; pl
       <div className="gen-card">
         {sharing ? <SharingRows sharing={sharing} sources={sources} disabled={saving} onChange={(item, on) => void change(item, on)} />
           : <div className="gen-row"><Delayed><AwsWaiting>{t("Reading what the {place} gets…", { place: t(props.place) })}</AwsWaiting></Delayed></div>}
-        {error ? <div className="gen-row"><div className="gen-row-error">{t(error)}</div></div> : null}
+        {error ? <div className="gen-row"><div className="gen-row-error">{tMessage(error)}</div></div> : null}
       </div>
     </section>
   );

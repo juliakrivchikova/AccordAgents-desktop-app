@@ -4,7 +4,7 @@ import { ArrowUpRightIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 import { taskStatus } from "../../../shared/taskView";
 import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskFieldValue, type TaskLive, type TaskRecord } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
@@ -17,6 +17,7 @@ import { TaskComments, TaskSubscribers } from "./task-comments";
 import { TaskAnsweredCards } from "./task-answered-cards";
 import { TaskMembers, type TaskMembersProps } from "./task-members";
 import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
+import { sayTask } from "./task-status-parts";
 import { textChangedMeanwhile, type TaskRecordState } from "./use-tasks";
 
 export interface TaskViewProps {
@@ -49,7 +50,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
   useLocale();
   const { task, board } = props;
   const [editing, setEditing] = useState(false);
-  const status = taskStatus(task, props.live, Date.now(), "board");
+  const status = taskStatus(task, props.live, Date.now(), "board", sayTask);
   const notStarted = task.labels.columnKind === "backlog" && !task.assignee;
   // Split among members: the main session leads it; how it goes is theirs.
   const split = Boolean(task.members?.length);
@@ -82,7 +83,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
           </div>
         )}
       <TaskPickers task={task} board={board} update={update} />
-      {error && <p className="task-error" role="alert" data-testid="task-error">{t(error)}</p>}
+      {error && <p className="task-error" role="alert" data-testid="task-error">{tMessage(error)}</p>}
       {/* The fields with no value are left out (mockup v5, 02). */}
       <TaskFieldGrid task={task} board={{ ...board, fields: board.fields.filter((field) => hasValue(task.fields[field.id])) }} update={update} />
       {/* Her answer it waits for, in one amber box with how long (mockup v5, 02). */}
@@ -90,7 +91,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         <section className="task-waitbox" data-testid="task-waiting">
           <p className="task-waitbox-title">
             {t("Waits for answer")}
-            {status.tone === "wait" && status.detail && <span className="task-waitbox-age"> · {t(status.detail)}</span>}
+            {status.tone === "wait" && status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}
           </p>
           {props.cards}
         </section>
@@ -99,7 +100,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       {/* Its background work stopped without finishing: what it was, as its CLI described it. */}
       {status.tone === "stopped" && (
         <section className="task-stoppedbox" data-testid="task-background-stopped">
-          <p className="task-stoppedbox-title">{t("Background stopped")}{status.detail && <span className="task-waitbox-age"> · {t(status.detail)}</span>}</p>
+          <p className="task-stoppedbox-title">{t("Background stopped")}{status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}</p>
           {props.live?.backgroundLabels?.length ? (
             <ul className="task-stoppedbox-list">{props.live.backgroundLabels.map((label, index) => <li key={index}>{label}</li>)}</ul>
           ) : <p className="task-muted">{t("Its background tasks ended with its process before they finished.")}</p>}
@@ -154,7 +155,7 @@ function assigneeState(tone: string, live: string | undefined): AssigneeState | 
 }
 
 interface AssigneeState {
-  label: string;
+  label: AppText;
   /** At work: the purple of a running task's status. */
   run?: boolean;
 }
@@ -252,7 +253,7 @@ const TaskTextForm = ({ task, rewrite, onDone }: { task: TaskRecord; rewrite: Ta
     <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="task-text-form">
       <Input autoFocus aria-label={t("Title")} value={title} data-unsaved={title !== seen.title || undefined} readOnly={saving} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
       <Textarea aria-label={t("Description")} value={notes} data-unsaved={notes !== seen.notes || undefined} readOnly={saving} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder={t("Description")} onChange={(event) => setNotes(event.target.value)} />
-      {error && <p className="task-error" role="alert">{t(error)}</p>}
+      {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
       <div className="task-form-actions">
         <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDone}>{t("Cancel")}</Button>
         <Button type="submit" size="sm" disabled={!title.trim() || saving}>{t("Save")}</Button>

@@ -1,6 +1,6 @@
 import { FileTextIcon, ImageIcon, ListChecksIcon, XIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { formatFileExtensionLabel } from "../../../shared/chatAttachments";
 import type {
   ChatSkillMention,
@@ -66,7 +66,7 @@ export const ChatComposerAttachmentChips = ({
             }
             const size = formatBytes(item.sizeBytes);
             const ext = formatFileExtensionLabel(item.filename, item.mimeType);
-            const detail = item.error ? t(item.error) : (
+            const detail = item.error ? tMessage(item.error) : (
               isImage
                 ? (item.status === "loading" ? t("{size}, reading", { size }) : size)
                 : (item.status === "loading" ? t("{ext}, {size}, reading", { ext, size }) : `${ext}, ${size}`)

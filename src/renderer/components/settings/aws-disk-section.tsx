@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import { AWS_DISK_JOURNAL_KEEP_BYTES, AWS_WORKER_ROOT_VOLUME_SIZE_GB_MAX } from "../../../shared/cloudRuns";
 import type { AwsDiskCategory, AwsDiskCategoryId, AwsDiskCleanCategory } from "../../../shared/types";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
@@ -12,11 +12,12 @@ import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
 import { useMachineFiles } from "./machine-files-api";
+import type { MachinePlace } from "./machine-sign-in-dialog";
 
 interface CategoryText {
-  label: string;
+  label: AppText;
   tone: string;
-  describe: (category: AwsDiskCategory, place: string) => string;
+  describe: (category: AwsDiskCategory, place: MachinePlace) => string;
   clean?: AwsDiskCleanCategory;
   browse?: AwsDiskBrowseStart;
   /** The clean-up dialog's description. */
@@ -122,7 +123,7 @@ export function MachineDiskSection(props: { running: boolean; disk: AwsDiskContr
         {!running ? (
           <Row title={t("Usage")} desc={t("Shown while the {place} runs.", { place: t(place) })} />
         ) : !report ? (
-          <Row title={t("Usage")} desc={disk.error ? undefined : <AwsWaiting>{t("Measuring the disk… On a small {place} this takes about a minute.", { place: t(place) })}</AwsWaiting>} error={disk.error ? t(disk.error) : undefined} />
+          <Row title={t("Usage")} desc={disk.error ? undefined : <AwsWaiting>{t("Measuring the disk… On a small {place} this takes about a minute.", { place: t(place) })}</AwsWaiting>} error={disk.error ? tMessage(disk.error) : undefined} />
         ) : (
           <>
             <div className="gen-row gen-row-stack">
@@ -137,7 +138,7 @@ export function MachineDiskSection(props: { running: boolean; disk: AwsDiskContr
                   {t("Only {size} free. Below about 2 GB, updates and agents start to fail.", { size: formatBytes(report.availableBytes) })}
                 </div>
               ) : null}
-              {disk.error ? <div className="gen-row-error">{t(disk.error)}</div> : null}
+              {disk.error ? <div className="gen-row-error">{tMessage(disk.error)}</div> : null}
             </div>
             {categories.map((item) => {
               const text = CATEGORY[item.id];
@@ -179,7 +180,7 @@ function AwsCleanDialog(props: { category?: AwsDiskCategory; disk: AwsDiskContro
     try {
       const result = await props.disk.clean(text.clean);
       const kept = keptText(result.failed);
-      if (kept) setError(t(kept));
+      if (kept) setError(kept);
       else props.onClose();
     } catch (cause) {
       setError(cleanError(cause));
@@ -190,7 +191,7 @@ function AwsCleanDialog(props: { category?: AwsDiskCategory; disk: AwsDiskContro
   return (
     <AwsDialog
       open={Boolean(category)}
-      title={text ? t(`Clean up ${text.label.toLowerCase()}?`) : ""}
+      title={text ? t("Clean up {what}?", { what: t(text.label).toLowerCase() }) : ""}
       testId="aws-disk-clean-dialog"
       busy={pending}
       onClose={props.onClose}
@@ -203,7 +204,7 @@ function AwsCleanDialog(props: { category?: AwsDiskCategory; disk: AwsDiskContro
         </Button>
       </>}
     >
-      {error ? <div className="gen-row-error" role="alert">{t(error)}</div> : null}
+      {error ? <div className="gen-row-error" role="alert">{tMessage(error)}</div> : null}
     </AwsDialog>
   );
 }

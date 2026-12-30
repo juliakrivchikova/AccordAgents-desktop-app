@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { SemanticSettingsView } from "../../../shared/memory";
 import { useSemanticSearchSettings } from "../../app/use-semantic-search-settings";
 import { cleanIpcError } from "../../lib/ipc-error";
@@ -32,7 +32,7 @@ export const SemanticSearchRow = (): JSX.Element => {
   const [error, setError] = useState<string>();
   const view = result?.status === "ok" ? result.view : undefined;
   const unavailable = result?.status === "unavailable"
-    ? (result.message ? t(result.message) : t("Your server could not be reached."))
+    ? (result.message ? tMessage(result.message) : t("Your server could not be reached."))
     : undefined;
   const entering = !view?.keySet || Boolean(view.keyError);
 

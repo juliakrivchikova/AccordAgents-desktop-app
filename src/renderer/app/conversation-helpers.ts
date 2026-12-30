@@ -4,6 +4,7 @@ import type {
   ReviewProgress
 } from "../../shared/types";
 import { DEFAULT_NOTICE_CHARS, sanitizeWarningText } from "../../shared/warnings";
+import type { AppText } from "../lib/i18n";
 
 export function displayNoticeText(content: string): string {
   return sanitizeWarningText(content, DEFAULT_NOTICE_CHARS);
@@ -50,7 +51,7 @@ export function conversationMatchesSnapshot(current: Conversation | undefined, u
   );
 }
 
-export function labelForKind(kind: ConversationKind): string {
+export function labelForKind(kind: ConversationKind): AppText {
   if (kind === "code-review") {
     return "Code review";
   }

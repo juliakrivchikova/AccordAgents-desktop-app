@@ -4,7 +4,7 @@ import type React from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { IconButton } from "../primitives";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 import type { ChatParticipant } from "../../../shared/types";
 import { chatParticipantDisplayName } from "../conversation/conversation-display";
@@ -17,7 +17,7 @@ export interface ChatActiveRunParticipantRow {
   runIds: string[];
   status: ChatParticipantRosterStatus;
   /** A member with no run waiting on its own requests: whom it waits for. */
-  statusLabel?: string;
+  statusLabel?: AppText;
   /** Its waiting task's Stop is on its way: no Stop again. */
   stopping?: boolean;
 }

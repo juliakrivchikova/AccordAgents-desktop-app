@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tOwn } from "@/renderer/lib/i18n";
 import type { CliImportThread } from "../../../shared/types";
 import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { ChatProviderMark } from "../chat/chat-member-mark";
@@ -32,14 +32,14 @@ export const CliImportProjectRow = ({ project, selected, chosen, onSelect, onTog
         checked={importable > 0 && chosen === importable}
         indeterminate={chosen > 0 && chosen < importable}
         disabled={importable === 0}
-        aria-label={t("Choose every thread in {project}", { project: t(project.label) })}
+        aria-label={t("Choose every thread in {project}", { project: tOwn(project.label, "No folder") })}
         onChange={(event) => onToggleAll(project, event.target.checked)}
       />
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left outline-none" onClick={() => onSelect(project.key)}>
             {!project.exists && <FolderDashedIcon className="size-3.5 shrink-0 text-ui-text-3" aria-hidden />}
-            <span className="min-w-0 flex-1 truncate">{t(project.label)}</span>
+            <span className="min-w-0 flex-1 truncate">{tOwn(project.label, "No folder")}</span>
             <span className="shrink-0 text-ui-12 tabular-nums text-ui-text-3">{project.threads.length}</span>
           </button>
         </TooltipTrigger>

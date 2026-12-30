@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { taskStatus } from "../../../../shared/taskView";
 import type { TaskBoard, TaskChatTarget, TaskRecord } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
@@ -16,6 +16,7 @@ import { TaskComments, TaskSubscribers } from "../task-comments";
 import { TaskFieldRow, TaskSelect, taskColumnOptions, type TaskUpdate } from "../task-fields";
 import { TaskMembers } from "../task-members";
 import { TaskHistoryList, TaskLinks, TaskPlan } from "../task-sections";
+import { sayTask } from "../task-status-parts";
 import { useTaskRecord, type TaskRecordState } from "../use-tasks";
 import { boardProjectLabel } from "./board-projects";
 import { chatMember } from "./board-card";
@@ -64,7 +65,7 @@ export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Ele
         <IconButton icon={CaretDownIcon} label={t("Next task")} tooltip={t("Next task")} disabled={index < 0 || index === ids.length - 1} onClick={() => board.openTask(ids[index + 1]!)} />
         <IconButton icon={XIcon} label={t("Close")} tooltip={t("Close (Esc)")} onClick={onClose} />
       </header>
-      {record.error && <p className="task-error tasks-board-drawer-error" role="alert">{t(record.error)}</p>}
+      {record.error && <p className="task-error tasks-board-drawer-error" role="alert">{tMessage(record.error)}</p>}
       {pending && !record.error && <LoadingBar label={t("Loading task")} />}
       {shown && own && (
         <div key={shown.id} className="tasks-board-drawer-body" aria-busy={dimmed || undefined} data-testid="task-view" data-task-id={shown.id} {...(pending ? { inert: "" } : {})}>
@@ -98,11 +99,11 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
   // Where nothing else can say why a change was refused.
   const change: TaskUpdate = async (delta) => {
     const refused = await update(delta);
-    if (refused) toast.error(t(refused));
+    if (refused) toast.error(tMessage(refused));
     return refused;
   };
   const live = boardTaskLive(task, chat);
-  const status = taskStatus(task, live, Date.now(), "board");
+  const status = taskStatus(task, live, Date.now(), "board", sayTask);
   const notStarted = task.labels.columnKind === "backlog" && !task.assignee;
   const { members } = task;
   // Above the plan (the User, 2026-12-03), but an empty one, or one of a task

@@ -11,6 +11,7 @@ import type { TaskChecklistChange, TaskChecklistItem, TaskChecklistProgress } fr
 import type { TaskCopyRow } from "./serverMove";
 import type { TaskCard } from "./taskCards";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /** Where the server keeps tasks (protocol v3, signed requests). */
 export const HUB_TASKS_PATH = "/v3/tasks";
@@ -79,7 +80,7 @@ export const TASK_SINGLE_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "
  *  Done column, removing it would put its tasks back among the open ones. */
 export const TASK_REQUIRED_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "working", "done"];
 /** Each kind's name, as Board settings shows it. */
-export const TASK_COLUMN_KIND_NAMES: Record<TaskColumnKind, string> = {
+export const TASK_COLUMN_KIND_NAMES: Record<TaskColumnKind, AppText> = {
   backlog: "Backlog", working: "Working", paused: "Paused", blocked: "Blocked", done: "Done", other: "Other"
 };
 const REQUIRED_KIND_PLACE: Partial<Record<TaskColumnKind, string>> = {
@@ -87,14 +88,14 @@ const REQUIRED_KIND_PLACE: Partial<Record<TaskColumnKind, string>> = {
 };
 
 /** The same words in Board settings and to agents. */
-function keptKindText(kind: TaskColumnKind): string {
-  return `A board keeps a ${TASK_COLUMN_KIND_NAMES[kind]} column (${REQUIRED_KIND_PLACE[kind]}): keep one, or give another column that kind.`;
+function keptKindText(kind: TaskColumnKind): AppText {
+  return appSentence(`A board keeps a ${TASK_COLUMN_KIND_NAMES[kind]} column (${REQUIRED_KIND_PLACE[kind]}): keep one, or give another column that kind.`);
 }
 
 /** Why a change of a board's columns is refused: it takes away the last
  *  column of a kind the board keeps and had (its only Done column, say). A
  *  board stored without one before this rule is taken as it is. */
-export function lostColumnKind(before: Iterable<unknown>, after: Iterable<unknown>): string | undefined {
+export function lostColumnKind(before: Iterable<unknown>, after: Iterable<unknown>): AppText | undefined {
   const had = new Set(before);
   const has = new Set(after);
   const lost = TASK_REQUIRED_COLUMN_KINDS.find((kind) => had.has(kind) && !has.has(kind));
@@ -403,9 +404,9 @@ export interface TaskSubscriber {
 }
 
 /** What a follower is woken by, in words: "Done, In review · all comments". */
-export function taskFollowLabel(subscriber: Pick<TaskSubscriber, "columns" | "comments">): string {
-  const comments = subscriber.comments === "all" ? "all comments" : subscriber.comments === "replies" ? "replies to its comments" : "";
-  return [subscriber.columns.join(", "), comments].filter(Boolean).join(" · ") || "nothing";
+export function taskFollowLabel(subscriber: Pick<TaskSubscriber, "columns" | "comments">, say: (text: AppText) => string = (text) => text): string {
+  const comments = subscriber.comments === "all" ? say("all comments") : subscriber.comments === "replies" ? say("replies to its comments") : "";
+  return [subscriber.columns.map((name) => boardNameText(name, say)).join(", "), comments].filter(Boolean).join(" · ") || say("nothing");
 }
 
 /** Where a comment (or a move) went: woken in its chat, or why not. */
@@ -813,6 +814,16 @@ export function defaultTaskBoard(project: string): TaskBoard {
     fields: [],
     version: 0
   };
+}
+
+/** The columns, types and priorities by the names the app gave them: any
+ *  other name is the User's own, and nobody translates it. */
+const OWN_BOARD_NAMES: ReadonlySet<string> = (({ columns, types, priorities }) =>
+  new Set([...columns, ...types, ...priorities].map((entry) => entry.name)))(defaultTaskBoard(""));
+
+/** A column's, type's or priority's name as a screen says it: `say` puts the app's own words in its language. */
+export function boardNameText(name: string, say: (text: AppText) => string): string {
+  return OWN_BOARD_NAMES.has(name) ? say(appSentence(name)) : name;
 }
 
 /** The priority a new task gets when none is named (the User, 2026-12-02:

@@ -3,7 +3,7 @@ import { CalendarDotsIcon, CheckIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant } from "../../../shared/types";
 import type { ChatScriptChangeRequest } from "../../../shared/scripts";
 import { avatarForParticipant } from "../avatar/avatar";
@@ -13,7 +13,7 @@ import { ChatMemberMark } from "./chat-member-mark";
 import { ChatTime } from "./chat-time";
 import { ChatAppToolReviewFooter } from "./chat-app-tool-approval-review";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
-import { ChatScriptApprovalDetails } from "./chat-script-approval-details";
+import { ChatScriptApprovalDetails, scriptHostText } from "./chat-script-approval-details";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { useScriptApprovalKeys, type ScriptApprovalKeys } from "./use-script-approval-keys";
 
@@ -28,7 +28,7 @@ function scriptApprovalTitle(handle: string, request: ChatScriptChangeRequest): 
   }
 }
 
-function scriptApprovedEnding(request: ChatScriptChangeRequest, schedule: string | undefined, withoutCard: boolean): string {
+function scriptApprovedEnding(request: ChatScriptChangeRequest, schedule: AppText | undefined, withoutCard: boolean): string {
   const done = t(request.op === "delete" ? "Deleted" : request.op === "disable" ? "Switched off" : request.op === "enable" ? "Switched on"
     : !withoutCard ? "Approved" : request.op === "create" ? "Created" : "Updated");
   return schedule ? `${done} · ${t(schedule)}` : done;
@@ -135,7 +135,7 @@ export function ChatScriptApprovalCard(props: {
       : t(approval.status === "denied" ? "Declined" : approval.status === "cancelled" ? "Cancelled" : "Expired");
     return (
       <ChatUsedApprovalLine approval={approval} kind={t("Scheduled task")} icon={CalendarDotsIcon} preview={request.name} ended={ended}
-        withoutTime={Boolean(schedule)} detail={approval.error ? t(approval.error) : undefined} />
+        withoutTime={Boolean(schedule)} detail={approval.error ? tMessage(approval.error) : undefined} />
     );
   }
 
@@ -158,13 +158,13 @@ export function ChatScriptApprovalCard(props: {
             <div className="chat-script-approval-head">
               <CalendarDotsIcon size={14} aria-hidden />
               <strong className="chat-script-approval-name">{request.name}</strong>
-              <span className="chat-script-approval-schedule">{t("{schedule} on {host}", { schedule: t(request.scheduleText), host: t(request.hostPhrase) })}</span>
+              <span className="chat-script-approval-schedule">{t("{schedule} on {host}", { schedule: t(request.scheduleText), host: scriptHostText(request.hostPhrase) })}</span>
             </div>
             {approval.cardRefusals?.length ? (
-              <p className="chat-script-approval-error">{t("Your earlier answer was not applied:")} {t(appText(approval.cardRefusals[approval.cardRefusals.length - 1].reason))}</p>
+              <p className="chat-script-approval-error">{t("Your earlier answer was not applied:")} {appText(tMessage(approval.cardRefusals[approval.cardRefusals.length - 1].reason))}</p>
             ) : null}
             {keys.names.map((name) => <ChatScriptApprovalKey key={name} name={name} keys={keys} />)}
-            {keys.error && <p className="chat-script-approval-error">{t(keys.error)}</p>}
+            {keys.error && <p className="chat-script-approval-error">{tMessage(keys.error)}</p>}
             <button type="button" className="chat-script-approval-toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
               <FoldCaret />
               {t("Details")}

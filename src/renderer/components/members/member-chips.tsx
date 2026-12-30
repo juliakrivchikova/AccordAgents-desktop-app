@@ -7,6 +7,7 @@ import { avatarForParticipant } from "../avatar/avatar";
 import { avatarForChatParticipant } from "../chat/chat-avatars";
 import { ChatMemberMark } from "../chat/chat-member-mark";
 import { useChatSessionsLinks } from "../chat/chat-sessions-links";
+import { effortText } from "../chat/use-model-effort-choices";
 import { useMemberModelSummary } from "../chat/use-member-model-summary";
 
 // Members as chips (each one's mark, name, and a check once it has done its
@@ -19,7 +20,7 @@ export const memberHandleKey = (handle: string): string => handle.replace(/^@/, 
 function MemberModelLabel(props: { member: ChatParticipant; machines: MachineListResult }): JSX.Element {
   useLocale();
   const { model, effort } = useMemberModelSummary(props.member, props.machines);
-  return <>{effort ? `${model} ${t(effort)}` : model}</>;
+  return <>{effort ? `${model} ${effortText(effort)}` : model}</>;
 }
 
 /** A member's name on a card: its handle in the classic view; in the

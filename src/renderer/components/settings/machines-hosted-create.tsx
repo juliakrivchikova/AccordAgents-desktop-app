@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CheckIcon } from "@phosphor-icons/react";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type {
   HostedCreateSnapshot, HostedCreateStepId, HostedLinkCheck, HostedPrepareSnapshot, HostedPrepareStepId, HostedSizeLimits
 } from "../../../shared/types";
@@ -15,7 +15,7 @@ import { HostedSizeFields, sizeChoice, type HostedSize } from "./machines-hosted
 
 const STEPS_DESC = "Each step shows here as it runs. Hiding this window does not stop the setup.";
 
-const PREPARE_LABEL: Record<HostedPrepareStepId, string> = {
+const PREPARE_LABEL: Record<HostedPrepareStepId, AppText> = {
   check: "Check this Mac",
   virtualization: "Virtualization",
   service: "Background service",
@@ -32,7 +32,7 @@ export function HostedPrepareDialog(props: { snapshot: HostedPrepareSnapshot | u
   return (
     <AwsDialog open={props.open} title={failed ? t("This Mac is not prepared") : t("Preparing this Mac")} testId="hosted-prepare"
       dismissible={!live} onClose={props.onClose}
-      description={failed ? t(snapshot.message) : t("Once, before the first machine. Then the new machine’s system and size are chosen.")}
+      description={failed ? tMessage(snapshot.message) : t("Once, before the first machine. Then the new machine’s system and size are chosen.")}
       actions={live ? <Button type="button" variant="outline" size="sm" onClick={props.onClose}>{t("Hide")}</Button> : failed ? <>
         <Button type="button" variant="outline" size="sm" onClick={props.onClose}>{t("Close")}</Button>
         <Button type="button" size="sm" data-testid="hosted-prepare-retry" onClick={props.onRetry}>{t("Try again")}</Button>
@@ -128,7 +128,7 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
         {check === "checking" ? <p className="text-xs text-muted-foreground"><AwsWaiting>{t("Checking the link…")}</AwsWaiting></p>
           : checked ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="hosted-create-link-ok">
             <CheckIcon className="size-3.5 shrink-0" aria-hidden />{t("Link checked")} · {linkLife(checked.expiresAt)}</p>
-          : check && !check.ok ? <div className="gen-row-error" data-testid="hosted-create-link-error">{t(check.error)}</div> : null}
+          : check && !check.ok ? <div className="gen-row-error" data-testid="hosted-create-link-error">{tMessage(check.error)}</div> : null}
         <FormRow label={t("Name")} htmlFor="hosted-create-name">
           <Input id="hosted-create-name" value={name} maxLength={60} data-testid="hosted-create-name"
             onChange={(event) => setName(event.target.value)} />
@@ -141,13 +141,13 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
         {limits && !room ? <p className="text-xs leading-relaxed text-muted-foreground" data-testid="hosted-create-free">
           {t("Free on this Mac: {memory} GB memory · {disk} GB disk.", { memory: limits.maxMemoryGiB, disk: limits.maxDiskGiB })}</p> : null}
         {room ? <div className="gen-row-error">{room}</div> : null}
-        {creation.error ? <div className="gen-row-error" role="alert" data-testid="hosted-create-error">{t(creation.error)}</div> : null}
+        {creation.error ? <div className="gen-row-error" role="alert" data-testid="hosted-create-error">{tMessage(creation.error)}</div> : null}
       </div>
     </AwsDialog>
   );
 }
 
-const CREATE_LABEL: Record<HostedCreateStepId, string> = {
+const CREATE_LABEL: Record<HostedCreateStepId, AppText> = {
   create: "Create the machine",
   system: "Install Ubuntu 24.04",
   encrypt: "Encrypt the disk",
@@ -167,7 +167,7 @@ export function HostedCreatingDialog(props: { snapshot: HostedCreateSnapshot | u
   return (
     <AwsDialog open={props.open} title={failed ? t("The machine was not created") : live ? t("Creating “{name}”", { name: snapshot.name }) : t("“{name}” is ready", { name: snapshot.name })}
       testId="hosted-creating" dismissible={!live} onClose={props.onClose}
-      description={live ? t("Linux · {memory} GB · {cpus} cores · {disk} GB", { memory: snapshot.memoryGiB, cpus: snapshot.cpus, disk: snapshot.diskGiB }) : <span data-testid="hosted-creating-message">{t(snapshot.message)}</span>}
+      description={live ? t("Linux · {memory} GB · {cpus} cores · {disk} GB", { memory: snapshot.memoryGiB, cpus: snapshot.cpus, disk: snapshot.diskGiB }) : <span data-testid="hosted-creating-message">{tMessage(snapshot.message)}</span>}
       note={live ? t(STEPS_DESC) : undefined}
       actions={<Button type="button" variant={live ? "outline" : "default"} size="sm" data-testid="hosted-creating-close" onClick={props.onClose}>
         {live ? t("Hide") : failed ? t("Close") : t("Done")}

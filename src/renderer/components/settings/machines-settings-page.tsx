@@ -3,7 +3,7 @@ import { cleanIpcError } from "../../lib/ipc-error";
 import { PlusIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { LoadingBar } from "@/components/ui/loading-bar";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { CloudRunsSettings } from "../../../shared/types";
 import { AwsConnectDialog } from "./aws-connect-section";
 import { AwsInstancePage } from "./aws-settings-page";
@@ -150,7 +150,7 @@ export function MachinesSettingsPage(props: {
             {shown === "hosted" ? t("Create machine") : t("Add machine")}
           </Button>
         </div>
-        {prepareError && shown === "hosted" ? <div className="gen-row-error" role="alert" data-testid="machines-create-error">{t(prepareError)}</div> : null}
+        {prepareError && shown === "hosted" ? <div className="gen-row-error" role="alert" data-testid="machines-create-error">{tMessage(prepareError)}</div> : null}
         <div className="gen-card machines-list">
           {shown === "hosted" ? <HostedMachines view={hosted.view} error={hosted.error} onOpen={(item) => {
             // A machine still being created opens its steps, not its page.

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { AwsDialog } from "./aws-dialog";
 
 /** Machines → Remote → Add machine: where the new machine runs. On AWS
@@ -32,7 +32,7 @@ export function AddMachineDialog(props: {
           title={t("On AWS")}
           desc={props.awsInstance === "ready" ? t("An AWS instance is already set up. It is in Remote.")
             : props.awsInstance === "setting-up" ? t("The AWS instance is being set up. Its progress is in Remote.")
-            : props.awsInstance === "checking" ? (props.awsError ? t(props.awsError) : <Delayed>{t("Checking for an AWS instance…")}</Delayed>)
+            : props.awsInstance === "checking" ? (props.awsError ? tMessage(props.awsError) : <Delayed>{t("Checking for an AWS instance…")}</Delayed>)
             : t("AccordAgents creates an instance in the AWS account. AWS bills it while it runs.")}
           action={t("Set up…")}
           disabled={props.awsInstance !== "none"}

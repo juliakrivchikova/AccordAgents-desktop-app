@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage, appSentence } from "@/renderer/lib/i18n";
 import { AwsAutoStopRow, AwsAutoStopSetupDialog } from "./aws-worker-auto-stop";
 import { AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
 import { cleanError, CONFIRM_TEXT, WorkerProgress } from "./aws-shared";
@@ -10,7 +10,7 @@ import { awsWorkerStateLabel, isAwsTransition } from "./use-aws-worker-status";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { Spinner } from "@/components/ui/spinner";
 
-const FAILED_PREFIX: Record<string, string> = {
+const FAILED_PREFIX: Record<string, AppText> = {
   setup: "Start failed", resize: "The change failed", stop: "Stop failed", delete: "Delete failed"
 };
 
@@ -34,7 +34,7 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
   // the instance bills while it runs.
   const showStart = !transition && (c.stoppedLike || tryAgain);
   const failure = c.feedback?.failed && c.feedback.action && c.feedback.action !== "check" && c.feedback.action !== "command"
-    ? t("{prefix}: {reason}", { prefix: t(FAILED_PREFIX[c.feedback.action] ?? "Failed"), reason: t(c.feedback.message) }) : undefined;
+    ? t("{prefix}: {reason}", { prefix: t(FAILED_PREFIX[c.feedback.action] ?? "Failed"), reason: tMessage(c.feedback.message) }) : undefined;
   const operation = c.currentOperation;
   const [closedSignIn, setClosedSignIn] = useState<string>();
   // A setup with steps shows its sign-ins in its own window.
@@ -92,7 +92,7 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
             {failure ? <div className="gen-row-error" role="alert" data-testid="aws-worker-message">{failure}</div> : null}
             {status?.notices?.length ? (
               <div role="status" data-testid="aws-instance-notice">
-                {status.notices.map((line) => <div className="gen-row-desc" key={line}>{t(line)}</div>)}
+                {status.notices.map((line) => <div className="gen-row-desc" key={line}>{tMessage(line)}</div>)}
               </div>
             ) : null}
           </div>
@@ -103,8 +103,8 @@ export function AwsStatusSection(props: { control: AwsWorkerControl; setupView: 
               autoStop={status.autoStop}
               busy={c.autoStopControl.busy || c.locked}
               onToggle={c.autoStopControl.toggle}
-              error={[problem?.message ? t(problem.message) : undefined, fixError ? t(fixError) : undefined, c.autoStopError ? t(c.autoStopError) : undefined].filter(Boolean).join(" ") || undefined}
-              fix={problem?.action ? { label: problem.actionLabel ? t(problem.actionLabel) : t("Fix"), busy: fixing, onClick: () => void fixProblem() } : undefined}
+              error={[problem?.message ? tMessage(problem.message) : undefined, fixError ? tMessage(fixError) : undefined, c.autoStopError ? tMessage(c.autoStopError) : undefined].filter(Boolean).join(" ") || undefined}
+              fix={problem?.action ? { label: problem.actionLabel ? tMessage(problem.actionLabel) : t("Fix"), busy: fixing, onClick: () => void fixProblem() } : undefined}
             />
           ) : null}
         </div>
@@ -135,7 +135,7 @@ function AwsTransitionLine(props: { control: AwsWorkerControl }): JSX.Element {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1_000); return () => clearInterval(timer); }, []);
   const seconds = Math.max(0, Math.floor((now - began) / 1_000));
-  const elapsed = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const elapsed = appSentence(seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
   return (
     <div className="gen-row-desc" data-testid="aws-worker-transition" role="status">
       <AwsWaiting>{stopping ? t("Waiting for AWS to confirm the stop") : t("Waiting for AWS to confirm the start")} · {t(elapsed)}</AwsWaiting>

@@ -28,7 +28,7 @@ import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-
 import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { chatActivityIso } from "../../../shared/chatLastMessage";
 import { isMacPlatform } from "../../lib/platform";
-import { t, useLocale } from "../../lib/i18n";
+import { t, useLocale, appSentence } from "../../lib/i18n";
 import { useMinuteNow } from "../../lib/use-minute-now";
 
 const INITIAL_PROJECT_SESSION_LIMIT = 5;
@@ -198,7 +198,7 @@ export const Sidebar = memo(function Sidebar({
       </div>
 
       <nav className="flex flex-col gap-px px-2 pt-1.5 pb-1" aria-label={t("Primary")}>
-        <SidebarNavItem icon={NotePencilIcon} label="New chat" onClick={onNewSession} disabled={busy} testId="new-chat" />
+        <SidebarNavItem icon={NotePencilIcon} label={t("New chat")} onClick={onNewSession} disabled={busy} testId="new-chat" />
         <SidebarTasksItem />
       </nav>
 
@@ -228,8 +228,8 @@ export const Sidebar = memo(function Sidebar({
             <IconButton
               size="xs"
               icon={ArrowSquareInIcon}
-              label="Import threads"
-              tooltip="Import threads from Claude Code, Codex and Antigravity"
+              label={t("Import threads")}
+              tooltip={t("Import threads from Claude Code, Codex and Antigravity")}
               onClick={() => openCliImport()}
               data-testid="cli-import-open"
             />
@@ -273,7 +273,7 @@ export const Sidebar = memo(function Sidebar({
                             data-testid={expanded ? "project-show-less" : "project-show-more"}
                             className={cn(ROW, "pl-7 text-ui-12 text-ui-text-3 hover:text-ui-text-2")}
                           >
-                            {expanded ? t("Show less") : t(`Show ${extraCount} more`)}
+                            {expanded ? t("Show less") : t(appSentence(`Show ${extraCount} more`))}
                           </button>
                         )}
                       </>
@@ -301,7 +301,7 @@ export const Sidebar = memo(function Sidebar({
 
       <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-ui-border-subtle px-2">
         <div className="min-w-0 flex-1">
-          <SidebarNavItem icon={GearSixIcon} label="Settings" onClick={() => onOpenSettings()} testId="sidebar-settings" />
+          <SidebarNavItem icon={GearSixIcon} label={t("Settings")} onClick={() => onOpenSettings()} testId="sidebar-settings" />
         </div>
         <MachinesMark onOpen={() => onOpenSettings("machines")} />
         {footerActions}
@@ -311,7 +311,7 @@ export const Sidebar = memo(function Sidebar({
         open={Boolean(deleteTarget)}
         title={t("Delete chat permanently?")}
         description={deleteTarget
-          ? t(`“${deleteTarget.title}” and its saved messages will be permanently deleted. This cannot be undone.`)
+          ? t("“{title}” and its saved messages will be permanently deleted. This cannot be undone.", { title: deleteTarget.title })
           : t("This chat and its saved messages will be permanently deleted.")}
         confirmLabel={t("Delete permanently")}
         pending={deletePending}

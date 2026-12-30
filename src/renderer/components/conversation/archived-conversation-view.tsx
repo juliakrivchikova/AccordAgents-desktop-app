@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tOwn } from "@/renderer/lib/i18n";
 import type { Conversation, ConversationKind } from "../../../shared/types";
 import { labelForKind } from "../../app/conversation-helpers";
 import { StatusBadge } from "../primitives";
@@ -58,7 +58,7 @@ export const ArchivedConversationView = ({
           </header>
 
           {results.map((result) => (
-            <ArchivedSection key={result.label} title={t(result.label)}>
+            <ArchivedSection key={result.label} title={result.label}>
               <div className="flex flex-col gap-2 rounded-ui-8 border border-ui-border bg-ui-panel p-4">
                 {(result.author || result.createdAt) && <ArchivedMeta author={result.author} createdAt={result.createdAt} />}
                 <ArchivedText content={result.content} markdown />
@@ -94,7 +94,7 @@ export const ArchivedConversationView = ({
                 return (
                   <article key={message.id} className="rounded-ui-8 border border-ui-border bg-ui-panel p-4">
                     <ArchivedEntry
-                      author={t(authorForMessage(message, kind))}
+                      author={tOwn(authorForMessage(message, kind), "You", "Planner", "Arbiter", "Consensus engine", "Final summary")}
                       createdAt={message.createdAt}
                       badges={message.status === "error" ? <StatusBadge tone="danger">{t("error")}</StatusBadge> : undefined}
                       content={display.content}

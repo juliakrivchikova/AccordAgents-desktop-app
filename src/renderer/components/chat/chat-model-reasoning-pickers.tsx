@@ -15,6 +15,7 @@ import type {
 import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffort";
 import { cliProviderHostDefaultModel } from "../../../shared/cliProviderHosts";
 import { chatInheritedCliSettingLabel, chatModelDefaultLabel } from "./chat-participant-drafts";
+import { effortText } from "./use-model-effort-choices";
 import { modelCatalogStatus, useProviderModelCatalog, type ProviderModelCatalogHost } from "./use-provider-model-catalog";
 import { savedModelId } from "../../../shared/geminiModels";
 
@@ -143,7 +144,7 @@ export function ChatReasoningEffortPicker(props: {
           props.onChange(normalizeChatReasoningEffort(value, props.kind));
         }}
       />
-      {status && <small className="chat-model-picker-status">{t(status)}</small>}
+      {status && <small className="chat-model-picker-status">{status}</small>}
     </div>
   );
 }
@@ -160,7 +161,7 @@ function formatModelOption(model: ProviderModel, authoritative = false): string 
 }
 
 function formatReasoningOption(option: ProviderReasoningEffortOption): string {
-  const label = t(option.label);
+  const label = effortText(option.label);
   return option.recommended ? t("{label} - recommended", { label }) : label;
 }
 

@@ -6,7 +6,7 @@ import type { CliSignInKind, CliSignInState } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 export interface CliSignInsView {
   signIns: Partial<Record<CliSignInKind, CliSignInState>>;
@@ -138,7 +138,7 @@ export function CliSignInStep(props: {
       ),
       progress: failed || props.checkingAfterSignIn ? (
         <>
-          {failed && <p className="inline-error cli-sign-in-error" role="alert">{t(failed)}</p>}
+          {failed && <p className="inline-error cli-sign-in-error" role="alert">{tMessage(failed)}</p>}
           {props.checkingAfterSignIn && <p className="cli-sign-in-status" role="status">{t("Signed in. Checking {label}…", { label: props.label })}</p>}
         </>
       ) : undefined

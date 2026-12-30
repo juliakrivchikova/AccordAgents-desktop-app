@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { t } from "@/renderer/lib/i18n";
+import { t, type AppText } from "@/renderer/lib/i18n";
 import {
   forkFromMessageMember, forkFromMessagePoint, forkFromMessageRefusal, forkToNewChatReasonInChat, forkToNewChatSupportFromHello
 } from "../../../shared/forkToNewChat";
@@ -46,8 +46,8 @@ export function forkToNewChatReasonFor(
   settings: Pick<AppSettings, "providers" | "cliProviderHosts">,
   machineSupport: ReadonlyMap<string, MachineForkHello>,
   clean = false
-): string | undefined {
-  const reason = forkToNewChatReasonInChat({
+): AppText | undefined {
+  return forkToNewChatReasonInChat({
     participant,
     conversation,
     agents,
@@ -56,7 +56,6 @@ export function forkToNewChatReasonFor(
     machineSupport: (machineId, kind) => forkToNewChatSupportFromHello(machineSupport.get(machineId), kind),
     clean
   });
-  return reason ? t(reason) : undefined;
 }
 
 /** Fork from here under a message (forkFromMessagePoint): the member it
@@ -94,6 +93,7 @@ export function messageForkCheck(
  *  copied into a new chat now (undefined when it can). */
 export interface ChatForkCheck {
   participantId?: string;
+  /** In the User's language already, as MessageForkCheck's. */
   reason?: string;
 }
 
@@ -111,5 +111,6 @@ export function chatForkCheck(
   const mainId = mainSessionParticipantId(conversation.metadata);
   const main = chatParticipants(conversation).find((participant) => participant.id === mainId);
   if (!main) return { reason: t(CHAT_FORK_NO_MAIN_SESSION) };
-  return { participantId: main.id, reason: forkToNewChatReasonFor(main, conversation, agents, settings, machineSupport) };
+  const reason = forkToNewChatReasonFor(main, conversation, agents, settings, machineSupport);
+  return { participantId: main.id, ...(reason ? { reason: t(reason) } : {}) };
 }

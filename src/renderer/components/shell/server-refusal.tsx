@@ -39,7 +39,7 @@ export const ServerRefusal = ({ onOpen }: ServerRefusalProps): JSX.Element | nul
           <WarningIcon className="mt-0.5 size-4 shrink-0 text-ui-warning" aria-hidden />
           <div className="min-w-0">
             <div className="font-medium text-ui-text">{t("Server does not let you in")}</div>
-            <div className="text-ui-12 text-ui-text-2">{t(`${address} is not an allowed address`)}</div>
+            <div className="text-ui-12 text-ui-text-2">{t("{address} is not an allowed address", { address })}</div>
           </div>
         </div>
         <Button variant="outline" size="sm" data-testid="sidebar-allow-address" onClick={() => { requestServerSetup(); onOpen(); }}>

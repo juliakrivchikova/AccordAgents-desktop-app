@@ -5,10 +5,10 @@ import { AwsCommandBox, AwsDialog } from "./aws-dialog";
 import { ADMIN_COMMAND_TEXT, AwsPasteField, cleanError } from "./aws-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import { takeServerSetupRequest } from "../../app/server-setup-request";
 
-const STEP_LABELS: Record<HubSetupStep, string> = {
+const STEP_LABELS: Record<HubSetupStep, AppText> = {
   connecting: "Connect",
   preparing: "Packages",
   uploading: "Program",
@@ -153,7 +153,7 @@ export function HubServerSection(): JSX.Element {
     ? `${t("Running at {url}{version}. The text of the chats and their search are kept there.", { url: state.url, version: versionPart })}${onlyFrom}`
     : undefined;
   const description = installing
-    ? (state?.message ? t(state.message) : t("Setting up…"))
+    ? (state?.message ? tMessage(state.message) : t("Setting up…"))
     : running ?? t("Keep the text of the chats and their search on a small server in an AWS account, about $12 a month.");
   const refused = installing ? undefined : state?.refusedAddress;
   const unreachable = ready && !refused && state?.reachable === false;
@@ -169,11 +169,11 @@ export function HubServerSection(): JSX.Element {
           <div className="gen-row-text">
             <div className="gen-row-title">{t("Lightsail server")}</div>
             <div className="gen-row-desc" data-testid="hub-server-status">{description}</div>
-            {!open && (error || failed) ? <div className="gen-row-error" role="alert">{error ?? t("Setup stopped: {reason}", { reason: t(failed ?? "") })}</div> : null}
+            {!open && (error || failed) ? <div className="gen-row-error" role="alert">{error ?? t("Setup stopped: {reason}", { reason: tMessage(failed ?? "") })}</div> : null}
             {refused ? <div className="gen-row-error" data-testid="hub-server-refused">{t("The server does not let this computer in: this network's address, {address}, is not among the allowed ones.", { address: refused })}</div> : null}
             {unreachable ? <div className="gen-row-error" data-testid="hub-server-unreachable">{t("This computer is not reaching the server right now; it keeps trying.")}</div> : null}
             {ready && !installing ? (state?.notices ?? []).map((notice) => (
-              <div key={notice} className="gen-row-desc" data-testid="hub-server-notice">{t(notice)}</div>
+              <div key={notice} className="gen-row-desc" data-testid="hub-server-notice">{tMessage(notice)}</div>
             )) : null}
           </div>
           <Button type="button" variant="outline" size="sm" data-testid="hub-server-setup"
@@ -231,7 +231,7 @@ export function HubServerSection(): JSX.Element {
             })}
           </ol>
         ) : null}
-        {installing ? <div className="gen-row-desc" data-testid="hub-server-message">{state?.message ? t(state.message) : undefined}</div> : null}
+        {installing ? <div className="gen-row-desc" data-testid="hub-server-message">{state?.message ? tMessage(state.message) : undefined}</div> : null}
         {error || failed ? <div className="gen-row-error" role="alert" data-testid="hub-server-error">{error ?? failed}</div> : null}
       </AwsDialog>
     </section>

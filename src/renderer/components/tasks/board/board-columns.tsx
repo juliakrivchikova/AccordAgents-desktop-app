@@ -10,7 +10,7 @@ import { t, useLocale } from "@/renderer/lib/i18n";
 import type { TaskColumn, TaskSummary } from "../../../../shared/tasks";
 import { BoardCard } from "./board-card";
 import { BoardColumnStrip } from "./board-column-strip";
-import { ColumnIcon } from "./board-icons";
+import { boardName, ColumnIcon } from "./board-icons";
 import type { BoardLane, BoardMove } from "./board-lanes";
 import type { BoardView } from "./board-view";
 import { useCardGlide, useOpenTaskInSight } from "./card-motion";
@@ -52,7 +52,7 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
     land(taskId, from);
     if (!task || !columnId || columnId === task.column) return;
     const { target, refusal } = moveTo(task, columnId);
-    if (refusal) toast.error(t(refusal));
+    if (refusal) toast.error(refusal);
     else if (target) props.onMove(task, columnId, target);
   });
   const dimmed = useDelayedFlag(props.reading === true);
@@ -67,8 +67,8 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
     <div className="tasks-board-work" data-compact={view.compact || undefined} data-dragging={drag ? "" : undefined} data-board-steps {...areaProps}>
       <div ref={scroller} className="tasks-board-columns" aria-busy={dimmed || undefined} data-testid="tasks-board-columns">
         {lanes.map(({ column, cards: shown, count }) => (
-          <section key={column.id} className="tasks-board-column" aria-label={t(column.name)} data-testid="tasks-board-column" data-column-id={column.id} data-drop={dropOn(column.id)}>
-            <h2 className="tasks-board-column-head"><ColumnIcon kind={column.kind} /><span>{t(column.name)}</span><span className="tasks-board-count">{count}</span></h2>
+          <section key={column.id} className="tasks-board-column" aria-label={boardName(column.name)} data-testid="tasks-board-column" data-column-id={column.id} data-drop={dropOn(column.id)}>
+            <h2 className="tasks-board-column-head"><ColumnIcon kind={column.kind} /><span>{boardName(column.name)}</span><span className="tasks-board-count">{count}</span></h2>
             {count === 0 && <p className="tasks-board-column-empty">{t("No tasks")}</p>}
             {shown.map((card) => (
               <DeferredPopups key={card.task.id}>
@@ -92,7 +92,7 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
       )}
       <BoardColumnStrip lanes={lanes} targets={drag ? props.lanes : lanes} scroller={scroller} dropOn={dropOn} />
       <p className="tasks-board-drop-hint" role="status" data-drop={move ? (move.refusal ? "refused" : "ready") : undefined}>
-        {move && (move.refusal ? t(move.refusal) : t("Move to {column}", { column: move.target ? t(move.target.name) : "undefined" }))}
+        {move && (move.refusal ?? (move.target && t("Move to {column}", { column: boardName(move.target.name) })))}
       </p>
       {heldCard && createPortal(
         <div ref={held} className="tasks-board-held" data-compact={view.compact || undefined} style={{ width: drag.width }} {...{ inert: "" }}>

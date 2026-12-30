@@ -6,7 +6,7 @@ import { CopyButton } from "../primitives";
 import { AlertsWizard, alertRequest, useSettingsWatch } from "./alerts-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-import { t, tc, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 /** How long Start may take before "Nothing yet?" offers the link again. */
 const START_HELP_MS = 30_000;
@@ -121,7 +121,7 @@ export function TelegramConnectDialog(props: {
           </Button>
         </div>
         <ol className="alerts-howto">
-          <li>{t("Send")} <code>/newbot</code> <CopyButton text="/newbot" label="Copy /newbot" size="xs" /></li>
+          <li>{t("Send")} <code>/newbot</code> <CopyButton text="/newbot" label={t("Copy /newbot")} size="xs" /></li>
           <li>{t("Name: anything. Username: must end in")} <b>bot</b>{t(", like alerts_for_me_bot.")}</li>
           <li>{t("Copy the token it sends.")}</li>
         </ol>
@@ -150,7 +150,7 @@ export function TelegramConnectDialog(props: {
           </span>
         </div>
         {fieldError
-          ? <div className="gen-row-error" role="alert" id="alerts-telegram-token-hint">{t(fieldError)}</div>
+          ? <div className="gen-row-error" role="alert" id="alerts-telegram-token-hint">{tMessage(fieldError)}</div>
           : <div className="alerts-hint" id="alerts-telegram-token-hint">{t("Kept on the server only.")}</div>}
       </> : step === 1 ? <>
         <p className="alerts-wizard-text">{t("Bot")} <b>{bot}</b></p>
@@ -169,7 +169,7 @@ export function TelegramConnectDialog(props: {
           <p className="alerts-wizard-text">{t("Alerts come to the chat with {bot}.", { bot })}</p>
         </div>
       )}
-      {step !== 0 && error ? <div className="gen-row-error" role="alert">{t(error)}</div> : null}
+      {step !== 0 && error ? <div className="gen-row-error" role="alert">{tMessage(error)}</div> : null}
     </AlertsWizard>
   );
 }

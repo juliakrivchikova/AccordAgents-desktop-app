@@ -73,7 +73,7 @@ export const Entries = <T,>(props: {
       {add && (
         <button type="button" className="task-add tasks-settings-add"
           onClick={() => { next.current = { row: items.length, part: "input" }; onChange([...items, add.item]); }}>
-          <PlusIcon size={14} aria-hidden="true" />{t(add.label)}
+          <PlusIcon size={14} aria-hidden="true" />{add.label}
         </button>
       )}
       {props.foot}

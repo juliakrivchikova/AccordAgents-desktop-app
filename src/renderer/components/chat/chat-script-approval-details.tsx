@@ -3,7 +3,7 @@ import { ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { Delayed } from "@/components/ui/delayed";
 import { Fold, FoldCaret } from "@/components/ui/fold";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tOwn } from "@/renderer/lib/i18n";
 import type { ChatScriptChangeRequest, ScriptRevisionContent } from "../../../shared/scripts";
 
 function formatBytes(bytes: number): string {
@@ -21,18 +21,21 @@ interface ChatScriptApprovalDetailsProps {
   asksKeys: boolean;
 }
 
+/** Where a scheduled task runs: this computer, or a machine by its name. */
+export const scriptHostText = (host: string): string => tOwn(host, "This Mac", "this Mac", "This computer", "this computer");
+
 /** What a scheduled task's card opens to: all the member said of it, where it
  *  runs and what it may do, and its code. */
 export const ChatScriptApprovalDetails = ({ request, hostId, chats, members, installs, asksKeys }: ChatScriptApprovalDetailsProps): JSX.Element => {
   useLocale();
-  const hostPhrase = t(request.hostPhrase);
+  const hostPhrase = scriptHostText(request.hostPhrase);
   return (
     <div className="chat-script-approval-details">
       {request.description && <p className="chat-script-approval-description">{request.description}</p>}
       {request.reason && <p className="chat-script-approval-reason">{request.reason}</p>}
       <dl className="chat-script-approval-facts">
         <dt>{t("Runs on")}</dt>
-        <dd>{t(request.hostLabel)}</dd>
+        <dd>{scriptHostText(request.hostLabel)}</dd>
         <dt>{t("Schedule")}</dt>
         <dd>{t(request.scheduleText)}</dd>
         <dt>{t("Posts to")}</dt>

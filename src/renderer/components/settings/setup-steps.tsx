@@ -3,7 +3,7 @@ import { CheckIcon, MinusIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, appSentence, tMessage } from "@/renderer/lib/i18n";
 import type { AwsSetupStep, CloudCliKind } from "../../../shared/types";
 import { CopyButton } from "../primitives";
 import { AwsWaiting } from "./aws-dialog";
@@ -71,7 +71,7 @@ export function SetupSteps(props: {
             <span className="gen-aws-step-mark" aria-hidden><StepMark state={step.state} /></span>
             <div className="gen-aws-step-text">
               <div className="gen-aws-step-title">
-                {t(props.label(step.id))}
+                {props.label(step.id)}
                 {step.state === "current" && step.startedAt ? <span className="gen-aws-step-time">{t(elapsed(now, step.startedAt))}</span> : null}
               </div>
               {/* A sign-in on screen says itself what to do. */}
@@ -100,12 +100,12 @@ function stepDetail(step: SetupStep, later: string): string | undefined {
   const provider = (Object.keys(SIGN_IN_STEP) as CloudCliKind[]).find((kind) => SIGN_IN_STEP[kind] === step.id);
   if (step.state === "skipped" && provider) {
     return t("{detail} {later}; until then {provider} members cannot run in the cloud.", {
-      detail: step.detail ? t(step.detail) : t("Not signed in."),
-      later: t(later),
+      detail: step.detail ? tMessage(step.detail) : t("Not signed in."),
+      later,
       provider: CLI_NAME[provider]
     });
   }
-  return step.detail ? t(step.detail) : undefined;
+  return step.detail ? tMessage(step.detail) : undefined;
 }
 
 /**
@@ -166,7 +166,7 @@ function SignInPanel(props: { signIn: SignInPrompt; testId: string }): JSX.Eleme
           <div className="gen-aws-step-detail">{t("The same sign-in as {command}: open the sign-in page and enter this code there.", { command: signIn.authProvider === "grok-cli" ? "grok login" : "codex login" })}</div>
           <div className="gen-aws-code">
             <code data-testid={`${testId}-code`}>{signIn.authCode}</code>
-            <CopyButton text={signIn.authCode} label="Copy sign-in code" />
+            <CopyButton text={signIn.authCode} label={t("Copy sign-in code")} />
           </div>
         </>
       ) : null}
@@ -198,7 +198,7 @@ function useNow(running: boolean): number {
   return now;
 }
 
-function elapsed(now: number, since: string): string {
+function elapsed(now: number, since: string): AppText {
   const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1_000));
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+  return seconds < 60 ? appSentence(`${seconds}s`) : appSentence(`${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`);
 }

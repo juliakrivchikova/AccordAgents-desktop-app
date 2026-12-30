@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { MachineProgramReport } from "../../../shared/machineProgram";
 import { compareVersions } from "../../../shared/machineInstall";
 import { useAsyncAction } from "../../lib/use-async-action";
@@ -92,7 +92,7 @@ export const MachineProgramRow = (props: { machineId: string; report: MachinePro
   const [logOpen, setLogOpen] = useState(false);
   const view = machineProgramView(props.report, props.place, retried);
   const target = props.report.rolledBack?.version ?? props.report.failed?.version;
-  const error = [view.error, retrying.error ? t(retrying.error) : undefined].filter(Boolean).join(" ");
+  const error = [view.error, retrying.error ? tMessage(retrying.error) : undefined].filter(Boolean).join(" ");
   return (
     <Row testId={props.testId} title={view.title}
       desc={view.desc ? view.waiting ? <AwsWaiting>{view.desc}</AwsWaiting> : view.desc : undefined}

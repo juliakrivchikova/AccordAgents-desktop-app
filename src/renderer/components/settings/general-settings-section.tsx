@@ -20,7 +20,7 @@ import type { AgentsAfterRestart } from "../../../shared/cutMembers";
 import { AgentsAfterRestartRow } from "./agents-after-restart-row";
 import { BetaUpdatesRow } from "./beta-updates-row";
 import { LanguageSettingsRow } from "./language-settings-row";
-import { t, useLocale } from "../../lib/i18n";
+import { t, useLocale, type AppText, appSentence, tMessage } from "../../lib/i18n";
 import { SpeechToTextRow } from "./speech-to-text-row";
 import { SemanticSearchRow } from "./semantic-search-row";
 import { BrowserSettingsCard } from "./browser-settings-card";
@@ -105,7 +105,7 @@ export function GeneralSettingsSection(props: {
       <section className="gen-section">
         <div className="gen-section-head">
           <h2 className="gen-section-title">{t("Local CLI setup")}</h2>
-          <span className="gen-section-meta">{t(`${readyCount} of ${totalCount} ready`)}</span>
+          <span className="gen-section-meta">{t(appSentence(`${readyCount} of ${totalCount} ready`))}</span>
         </div>
         <div className="gen-card">
           <ProviderHostEditorDialog
@@ -128,7 +128,7 @@ export function GeneralSettingsSection(props: {
                   </span>
                   <div className="gen-cli-text">
                     <div className="gen-cli-name">{displayLabel}</div>
-                    <div className="gen-cli-sub">{t(healthLine(provider.enabled, health))}</div>
+                    <div className="gen-cli-sub">{healthLine(provider.enabled, health)}</div>
                   </div>
                   <Switch
                     data-testid={`provider-toggle-${provider.kind}`}
@@ -281,7 +281,7 @@ export function GeneralSettingsSection(props: {
 
 function healthLine(enabled: boolean, health: AgentHealth | undefined): string {
   const readiness = deriveAgentReadiness(health, enabled);
-  const status = readiness === "not-detected"
+  const status: AppText = readiness === "not-detected"
     ? "Not detected"
     : readiness === "failed-to-run"
       ? "Failed to run"
@@ -294,10 +294,13 @@ function healthLine(enabled: boolean, health: AgentHealth | undefined): string {
             : readiness === "checking"
               ? "Checking"
               : "Ready";
-  const stable = health?.version && readiness === "ready" ? `${status} · ${health.version}` : status;
-  const base = health?.checking && readiness !== "checking" ? `${stable} · Checking` : stable;
   const syncIssue = appSkillSyncIssueLine(health?.appSkillSync);
-  return syncIssue ? `${base} · ${syncIssue}` : base;
+  return [
+    t(status),
+    readiness === "ready" ? health?.version : undefined,
+    health?.checking && readiness !== "checking" ? t("Checking") : undefined,
+    syncIssue ? tMessage(syncIssue) : undefined
+  ].filter(Boolean).join(" · ");
 }
 
 function appSkillSyncIssueLine(sync: AgentHealth["appSkillSync"]): string | undefined {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { CliImportThread } from "../../../shared/types";
 import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { ChatProviderMark } from "../chat/chat-member-mark";
@@ -72,7 +72,7 @@ export const NewChatFromClis = ({ repoPath, onOpen }: NewChatFromClisProps): JSX
           <span className="new-chat-recent-time">{t(formatCompactRelativeTime(thread.updatedAt))}</span>
         </div>
       ))}
-      {failure && <p className="px-2 text-ui-12 text-ui-danger">{t(failure)}</p>}
+      {failure && <p className="px-2 text-ui-12 text-ui-danger">{tMessage(failure)}</p>}
     </div>
   );
 };

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { PlugsConnectedIcon, PuzzlePieceIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, type AppText, tOwn } from "@/renderer/lib/i18n";
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { formatChatTime } from "../chat/chat-format";
@@ -30,24 +30,27 @@ const MCP_TONE: Record<SidePanelMcpStatus, SideStatus["tone"]> = {
   unknown: "muted"
 };
 
-const MCP_KINDS: ReadonlyArray<{ kind: SidePanelMcpKind; title: string; category: string }> = [
+const MCP_KINDS: ReadonlyArray<{ kind: SidePanelMcpKind; title: AppText; category: AppText }> = [
   { kind: "connector", title: "Connectors", category: "Connector" },
   { kind: "server", title: "Servers", category: "MCP server" },
   { kind: "plugin", title: "From plugins", category: "Plugin server" }
 ];
 
+/** The app's own word for a status, or the CLI's where the app has none. */
+const statusText = (label: string): string => tOwn(label, "Reported", "Connected", "Pending", "Needs auth", "Disabled", "Cancelled", "Failed", "Mixed");
+
 /** A working server needs no word: its row says what it gives. */
 function rowNote(server: SidePanelMcpServerRow): string {
-  if (server.status !== "connected") return t(server.statusLabel);
+  if (server.status !== "connected") return statusText(server.statusLabel);
   const counts = server.members.flatMap((member) => member.toolCount ?? []);
-  if (counts.length === 0) return t(server.statusLabel);
+  if (counts.length === 0) return statusText(server.statusLabel);
   const most = Math.max(...counts);
   return t(most === 1 ? "{count} tool" : "{count} tools", { count: most });
 }
 
 interface McpServerRowProps {
   server: SidePanelMcpServerRow;
-  category: string;
+  category: AppText;
   /** Whose CLI has it: only where the chat has more than one kind of CLI. */
   showProviders: boolean;
 }
@@ -62,7 +65,7 @@ const McpServerRow = ({ server, category, showProviders }: McpServerRowProps): J
         testId="chat-side-mcp-card"
         icon={PlugsConnectedIcon}
         category={t(category)}
-        status={{ label: t(server.statusLabel), tone }}
+        status={{ label: statusText(server.statusLabel), tone }}
         title={server.name}
         comparison={
           <table className="chat-side-mcp-members">
@@ -78,7 +81,7 @@ const McpServerRow = ({ server, category, showProviders }: McpServerRowProps): J
                       <span>{member.label}</span>
                     </span>
                   </th>
-                  <td className={`chat-side-status is-${MCP_TONE[member.normalizedStatus]}`}>{t(member.statusLabel)}</td>
+                  <td className={`chat-side-status is-${MCP_TONE[member.normalizedStatus]}`}>{statusText(member.statusLabel)}</td>
                   <td>{member.toolCount ?? t("N/A")}</td>
                   <td>{member.updatedAt && formatChatTime(member.updatedAt)}</td>
                 </tr>
@@ -105,8 +108,8 @@ const McpServerRow = ({ server, category, showProviders }: McpServerRowProps): J
 };
 
 interface McpGroupProps {
-  title: string;
-  category: string;
+  title: AppText;
+  category: AppText;
   servers: readonly SidePanelMcpServerRow[];
   showProviders: boolean;
 }

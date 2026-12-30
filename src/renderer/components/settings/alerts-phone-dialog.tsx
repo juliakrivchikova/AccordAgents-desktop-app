@@ -16,7 +16,7 @@ import {
 import { AlertsWizard, alertRequest } from "./alerts-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 const TWILIO_CONSOLE = "https://console.twilio.com/";
 const TWILIO_VERIFIED = "https://console.twilio.com/us1/develop/phone-numbers/manage/verified";
@@ -240,7 +240,7 @@ export function PhoneConnectDialog(props: {
     <AlertsWizard
       open={props.open}
       title={t(saved ? "Change phone call" : "Connect phone call")}
-      steps={PHONE_STEPS}
+      steps={PHONE_STEPS.map((step) => t(step))}
       current={step}
       busy={busy === "save" || busy === "buy"}
       testId="alerts-phone-dialog"
@@ -306,7 +306,7 @@ export function PhoneConnectDialog(props: {
           </div>
         ) : <>
           <p className="alerts-wizard-text">{t("The Twilio account has no phone number yet. Buy one for alerts to call from.")}</p>
-          <div className="alerts-hint">{t("{price}, billed by Twilio from the account balance.", { price: t(US_NUMBER_PRICE.replace(" / ", " a ")) })}</div>
+          <div className="alerts-hint">{t("{price}, billed by Twilio from the account balance.", { price: t("$1.15 a month") })}</div>
         </>}
       </> : step === 2 ? <>
         <p className="alerts-wizard-title">{t("The phone that rings")}</p>
@@ -335,7 +335,7 @@ export function PhoneConnectDialog(props: {
         <PhoneTestLine test={currentTest} to={normalizedTo} />
         <div className="alerts-hint">{t("Calls are billed by Twilio per minute. One alert rings up to {count} times if Got it isn't pressed.", { count: URGENT_ALERT_CALL_ATTEMPTS })}</div>
       </>}
-      {error && !alertsTwilioNeedsIdentity(error) ? <div className="gen-row-error" role="alert">{t(error)}</div> : null}
+      {error && !alertsTwilioNeedsIdentity(error) ? <div className="gen-row-error" role="alert">{tMessage(error)}</div> : null}
     </AlertsWizard>
   );
 }

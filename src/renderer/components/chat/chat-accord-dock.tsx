@@ -63,7 +63,7 @@ interface StageOpeners {
 function Stage(props: { stage: AccordStage; participants?: ChatParticipant[]; machines: MachineListResult; open: StageOpeners }): JSX.Element {
   useLocale();
   const { stage, open } = props;
-  const detail = useSessionsViewText()(stage.detail ?? "");
+  const detail = useSessionsViewText()(t(stage.detail ?? ""));
   const openVersion = stage.key === "publish" ? open.version : undefined;
   return (
     <li className={`chat-accord-progress-stage is-${stage.state}`}>
@@ -72,7 +72,7 @@ function Stage(props: { stage: AccordStage; participants?: ChatParticipant[]; ma
         {openVersion
           ? <button type="button" className="chat-accord-progress-label is-link" onClick={openVersion}><span className="sr-only">{`${t("Open")} `}</span>{t(stage.label)}</button>
           : <span className="chat-accord-progress-label">{t(stage.label)}</span>}
-        {detail && <span className="chat-accord-progress-detail">{t(detail)}</span>}
+        {detail && <span className="chat-accord-progress-detail">{detail}</span>}
         {stage.members.length > 0 && (
           <span className="member-chips">
             {stage.members.map((member) => {
@@ -170,7 +170,7 @@ export function ChatAccordCard(props: {
           {version && (
             <div className="chat-accord-progress-note">
               <span className="chat-accord-progress-note-text">
-                <span className="chat-accord-progress-note-head">{t(appText(accordProgressNoteHead(version)))}</span>
+                <span className="chat-accord-progress-note-head">{appText(t(accordProgressNoteHead(version)))}</span>
                 {version.note && <span className="chat-accord-progress-note-body">{version.note}</span>}
               </span>
               <button

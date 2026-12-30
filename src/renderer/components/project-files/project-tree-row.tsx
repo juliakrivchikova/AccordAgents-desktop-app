@@ -5,14 +5,14 @@ import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
 import { opensAsFolder, sortsAsFolder } from "../../../shared/projectTree";
 import type { ProjectTreeEntryKind, ProjectTreeGitStatus } from "../../../shared/types";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, tMessage, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { FileTypeIcon } from "../files/file-type-icon";
 import { moreRowLabel, type TreeRow } from "./project-tree-rows";
 
 export const TREE_ROW_HEIGHT = 24;
 const INDENT = 12;
 
-const STATUS_LABELS: Record<ProjectTreeGitStatus, string> = { M: "Modified", U: "Untracked" };
+const STATUS_LABELS: Record<ProjectTreeGitStatus, AppText> = { M: "Modified", U: "Untracked" };
 
 /** The row's id for aria-activedescendant: paths can hold any character. */
 export function treeRowId(treeId: string, index: number): string {
@@ -61,7 +61,7 @@ export const ProjectTreeRowView = memo(function ProjectTreeRowView({ row, treeId
     return (
       <div className={`pt-row pt-note${row.tone === "error" ? " is-error" : ""}`} style={{ ...style, paddingLeft: 4 + INDENT * row.depth + 18 }} role="none">
         <Guides depth={row.depth} />
-        <span className="pt-name">{t(row.text)}</span>
+        <span className="pt-name">{tMessage(row.text)}</span>
       </div>
     );
   }

@@ -8,6 +8,9 @@ export interface SideStatus {
   tone: "success" | "link" | "danger" | "info" | "warning" | "muted";
 }
 
+/** What a card says about its row, one line each. */
+type SideCardField = "Author" | "Branch" | "By" | "Checks" | "Diff" | "Elapsed" | "Owner" | "Review" | "Source" | "Time" | "Updated";
+
 interface SidePanelHoverCardProps {
   testId: string;
   icon: Icon;
@@ -15,7 +18,7 @@ interface SidePanelHoverCardProps {
   number?: number;
   status: SideStatus;
   title: string;
-  fields?: Record<string, ReactNode>;
+  fields?: Partial<Record<SideCardField, ReactNode>>;
   comparison?: ReactNode;
   summary?: string;
   children: JSX.Element;
@@ -32,15 +35,15 @@ export const SidePanelHoverCard = ({
         className="chat-agent-card chat-side-card" data-testid={testId}>
         <header className="chat-side-card-head">
           <Icon size={14} aria-hidden />
-          <span className="chat-side-card-category">{t(category)}</span>
+          <span className="chat-side-card-category">{category}</span>
           {number !== undefined && <span>#{number}</span>}
-          <span className={`chat-side-status is-${status.tone}`}>{t(status.label)}</span>
+          <span className={`chat-side-status is-${status.tone}`}>{status.label}</span>
         </header>
         <strong className="chat-agent-card-title">{title}</strong>
         {fields && (
           <dl>
-            {Object.entries(fields).map(([key, value]) => value && (
-              <Fragment key={key}><dt>{t(key)}</dt><dd>{value}</dd></Fragment>
+            {(Object.keys(fields) as SideCardField[]).map((key) => fields[key] && (
+              <Fragment key={key}><dt>{t(key)}</dt><dd>{fields[key]}</dd></Fragment>
             ))}
           </dl>
         )}

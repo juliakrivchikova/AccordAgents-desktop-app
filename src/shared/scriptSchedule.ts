@@ -1,3 +1,5 @@
+import { type AppText, appSentence } from "./i18n/appText";
+
 /** Schedules for scheduled scripts: a fixed interval, or a five-field cron
  *  expression evaluated in the User's IANA time zone (never the host's, so a
  *  machine running in UTC fires "weekdays at 17:00" at the User's 17:00).
@@ -274,11 +276,8 @@ export function scriptLateGraceMs(schedule: ScriptSchedule): number {
 }
 
 /** The schedule in words, for cards and Settings. */
-export function describeScriptSchedule(schedule: ScriptSchedule): string {
-  if (schedule.kind === "interval") {
-    return describeInterval(schedule.everySeconds);
-  }
-  return `${describeCron(schedule.expression)} (${schedule.timeZone})`;
+export function describeScriptSchedule(schedule: ScriptSchedule): AppText {
+  return appSentence(schedule.kind === "interval" ? describeInterval(schedule.everySeconds) : `${describeCron(schedule.expression)} (${schedule.timeZone})`);
 }
 
 function describeInterval(seconds: number): string {
