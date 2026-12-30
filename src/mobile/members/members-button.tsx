@@ -30,7 +30,7 @@ export const MembersButton = ({ chat }: { chat: Chat }): JSX.Element => {
         {count > 0 && <span className={sessions ? "text-ui-link tabular-nums" : "tabular-nums"}>{count}</span>}
       </Button>
       <Layer name="members">
-        {() => sessions ? <SessionsSheet chat={chat} rows={sessions} accord={accord} /> : <MembersSheet chat={chat} rows={memberRowsOf(open, Date.now())} />}
+        {() => sessions ? <SessionsSheet chat={chat} rows={sessions} /> : <MembersSheet chat={chat} rows={memberRowsOf(open, Date.now())} />}
       </Layer>
     </>
   );

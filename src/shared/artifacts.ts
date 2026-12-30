@@ -86,6 +86,11 @@ export function artifactTextPieces(text: string): ArtifactTextPiece[] {
   return pieces;
 }
 
+/** A plain text in words alone, its documents by their names: for a line that opens something itself, so its documents are no links. */
+export function artifactTextWords(text: string): string {
+  return artifactTextPieces(text).map((piece) => ("artifactId" in piece ? piece.label ?? "document" : piece.text)).join("");
+}
+
 export function computeArtifactApproval(
   requiredSigners: string[],
   headSignatures: ArtifactSignature[]

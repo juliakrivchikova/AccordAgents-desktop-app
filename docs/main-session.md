@@ -1444,7 +1444,7 @@ once, in the main session's text, which every CLI's main session gets.
     2026-11-22 and Accord v2 `docs/design/side-panel-v2/`;
     `chat-members-panel.tsx`, `chat-agent-row.tsx`, `side-panel/`): 28px
     headers and single-line rows divided by subtle hairlines, with no middle-dot
-    separators; the chat's latest Accord as a row; then Tasks (when present);
+    separators; the chat's Accords, a row each; then Tasks (when present);
     then collapsible Agents (open by default without tasks, folded by default
     with tasks, remembering explicit per-chat choices) with quiet running and
     waiting counters in the header, listing the sessions the main session
@@ -1539,7 +1539,19 @@ once, in the main session's text, which every CLI's main session gets.
     `isMainTimelineMessage` and shows neither the row nor the card;
   - the Accord: above the composer one quiet line (Accord · its name ·
     where it stands) that opens the whole card in the side panel; the
-    classic view keeps the pinned card;
+    classic view keeps the pinned card. That line is the newest Accord's,
+    once it has a document. The side panel, and the phone's Sessions sheet,
+    list every Accord that is not over, the newest first, from its launch
+    on (the User, 2026-12-30: two ran and neither was there;
+    `listedAccordsOf`), her cross above the composer or not, and the chat's
+    newest one also when it is finished (on the phone until she closes it).
+    Before its document a row is its subject's first line and "Drafts 0/2".
+    Such an Accord is listed only while it goes on (`accordLaunchGoesOn`):
+    its facilitator's reply in the launch's thread (or in that of a message
+    that joined the turn) runs or waits in the queue, or the facilitator is
+    to be called on it again (answers to its request, a card for the User,
+    its own compaction). With a document it is over once every signature is
+    in or the document is archived;
   - pages: the main timeline stops loading older pages by itself after two
     pages that added nothing to it ("Load older messages" goes on); "Load
     older" in a member's session goes on until a message of that member
