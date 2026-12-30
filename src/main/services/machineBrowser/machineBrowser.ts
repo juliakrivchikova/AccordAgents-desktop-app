@@ -5,7 +5,7 @@ import type {
   MachineBrowserAsk, MachineBrowserChat, MachineBrowserNews, MachineBrowserSettings, MachinePickedElement, MachineTabCommand
 } from "../../../shared/machineBrowser";
 import { BrowserStore } from "../browser/browserStore";
-import { ChatTabs, type ChatBrowser, type ChatTabList } from "../browser/chatBrowser";
+import { ChatTabs, type ChatBrowser, type ChatTabList, type PageElsewhere } from "../browser/chatBrowser";
 import type { DevServers } from "../browser/devServers";
 import { PageControl } from "../browser/pageControl";
 import { ProjectServers } from "../browser/projectServers";
@@ -218,6 +218,11 @@ export class MachineBrowser implements ChatBrowser {
 
   tabs(conversationId: string): readonly ChromeTab[] {
     return this.chats.of(conversationId).tabs;
+  }
+
+  /** The computer does not tell a machine of the chat's other tabs (docs/parity-requirements.md). */
+  elsewhere(): readonly PageElsewhere[] {
+    return [];
   }
 
   activeTab(conversationId: string): ChromeTab | undefined {

@@ -10,7 +10,7 @@ import {
 import { browserSession, clearBrowsingData } from "./browserSession";
 import { BrowserStore, type StoredTab } from "./browserStore";
 import { BrowserTab } from "./browserTab";
-import { ChatTabs, type ChatBrowser, type ChatTabList, type ListedTab } from "./chatBrowser";
+import { ChatTabs, type ChatBrowser, type ChatTabList, type ListedTab, type PageElsewhere } from "./chatBrowser";
 import { DevServers } from "./devServers";
 import { MachinePage, type MachinePageDependencies } from "./machinePage";
 import { pixelsPerPoint } from "./machinePageWindows";
@@ -200,6 +200,10 @@ export class BrowserService implements ChatBrowser {
   /** Those on this computer: a member here uses no other. */
   tabs(conversationId: string): readonly BrowserTab[] {
     return this.chats.of(conversationId).tabs.filter((tab): tab is BrowserTab => tab instanceof BrowserTab);
+  }
+
+  elsewhere(conversationId: string): readonly PageElsewhere[] {
+    return this.machineTabs.membersPages(conversationId);
   }
 
   activeTab(conversationId: string): BrowserTab | undefined {

@@ -150,6 +150,35 @@ test("after a restart the panel comes up for a member's new page only, in front 
   }
 });
 
+test("members here are told of the pages members opened there, never of the User's own", async () => {
+  const { tabs, list, link } = computer();
+  const meet = (to: MachineTabs, openedAt = 1): void => to.take("vm", { type: "chats", chats: [{ conversationId: CHAT, tabs: [
+    { ...page("a"), byMember: true, openedAt }, { ...page("clicked"), byMember: true }, { ...page("empty", ""), byMember: true }, page("hers")
+  ] }] });
+  const told = (of = tabs): unknown[] => of.membersPages(CHAT).map(({ id, url, device, connected, front }) => [id, url, device, connected, front]);
+  meet(tabs);
+  const clicked = ["clicked", "https://clicked.example/", "team-vm", true, false];
+  assert.deepEqual(told(), [["a", "https://a.example/", "team-vm", true, true], clicked]);
+  const tab = list.of(CHAT).tabs.find(({ id }) => id === "a") as MachineTab;
+  // The same address again is the member's page still, another one is hers.
+  await tabs.command(CHAT, tab, { type: "open", address: "https://a.example/" });
+  assert.equal(told().length, 2);
+  await tabs.command(CHAT, tab, { type: "open", address: "https://bank.example/" });
+  meet(tabs);
+  assert.deepEqual(told(), [clicked]);
+
+  // Whose they are holds after a restart, before the machine is back and also if its program forgot it.
+  const restarted = computer(...(list.of(CHAT).tabs as MachineTab[]).map((item) => item.stored()));
+  assert.deepEqual(told(restarted.tabs), []);
+  meet(tabs, 2);
+  const again = computer(...(list.of(CHAT).tabs as MachineTab[]).map((item) => item.stored()));
+  assert.deepEqual(told(again.tabs), [["a", "https://a.example/", "team-vm", false, false]]);
+  link(false);
+  assert.deepEqual(told().map((of) => (of as unknown[])[3]), [false, false]);
+  tabs.take("vm", { type: "chat", chat: { conversationId: CHAT, tabs: [page("hers")] } });
+  assert.deepEqual(told(), []);
+});
+
 test("a machine's program that keeps no openedAt still brings the panel up, a newer one does so once", () => {
   const { tabs, shows, greet } = computer();
   greet("a");

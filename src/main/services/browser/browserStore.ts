@@ -19,6 +19,8 @@ export interface StoredMachineTab extends StoredTab {
   machineId: string;
   /** What the machine, away since, was not told of yet: the tab itself, or only its new address. */
   untold?: "tab" | "address";
+  /** MachineTab.usersPage. */
+  usersPage?: boolean;
 }
 
 export interface StoredChatTabs {
@@ -66,9 +68,9 @@ function storedChat(value: unknown): StoredChatTabs | undefined {
   const machineTabs = items(value.machineTabs).flatMap((item): NonNullable<StoredChatTabs["machineTabs"]> => {
     const tab = storedTab(item);
     if (!tab) return [];
-    const { machineId, at, untold } = item as Record<string, unknown>;
+    const { machineId, at, untold, usersPage } = item as Record<string, unknown>;
     return typeof machineId === "string" && typeof at === "number"
-      ? [{ ...tab, machineId, at, ...(untold === "tab" || untold === "address" ? { untold } : {}) }] : [];
+      ? [{ ...tab, machineId, at, ...(untold === "tab" || untold === "address" ? { untold } : {}), ...(usersPage === true ? { usersPage } : {}) }] : [];
   });
   if (tabs.length === 0 && machineTabs.length === 0) return undefined;
   return { tabs, ...(machineTabs.length ? { machineTabs } : {}), ...(typeof value.activeTabId === "string" ? { activeTabId: value.activeTabId } : {}) };

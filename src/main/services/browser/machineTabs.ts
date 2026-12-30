@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isBrowserPageUrl, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserServerCommand, type BrowserTabMachine, type BrowserTabState } from "../../../shared/browser";
 import type { MachineBrowserAsk, MachineBrowserChat, MachineBrowserNews, MachinePickedElement, MachineTabCommand } from "../../../shared/machineBrowser";
-import type { ChatTabs, ListedTab } from "./chatBrowser";
+import type { ChatTabs, ListedTab, PageElsewhere } from "./chatBrowser";
 import type { MachineTabStore, StoredMachineTab } from "./browserStore";
 
 /** A machine that went away is waited for this long before its pages say so. */
@@ -45,6 +45,8 @@ export class MachineTab implements ListedTab {
   readonly id: string;
   /** The last page a member opened in it that the panel came up for. */
   openedAt?: number;
+  /** The User went to another address in it since a member opened its page. */
+  usersPage = false;
 
   constructor(readonly machineId: string, private known: BrowserTabState, private readonly machine: () => BrowserTabMachine,
     public untold?: StoredMachineTab["untold"]) {
@@ -67,13 +69,14 @@ export class MachineTab implements ListedTab {
 
   /** What was asked for shows at once; the machine's own word replaces it. */
   expect(url: string): void {
+    if (url !== this.known.url) this.usersPage = true;
     this.known = { ...this.known, url, title: "", favicon: undefined, problem: undefined, loading: true };
   }
 
   stored(): StoredMachineTab {
-    const { known: { id, url, title }, machineId, openedAt, untold } = this;
+    const { known: { id, url, title }, machineId, openedAt, untold, usersPage } = this;
     // Some addresses are not opened again (a blob: one); the tab is there still, and so is what the panel came up for.
-    return { id, url: isBrowserPageUrl(url) ? url : "", title, machineId, ...(openedAt ? { openedAt } : {}), ...(untold ? { untold } : {}) };
+    return { id, url: isBrowserPageUrl(url) ? url : "", title, machineId, ...(openedAt ? { openedAt } : {}), ...(untold ? { untold } : {}), ...(usersPage ? { usersPage } : {}) };
   }
 }
 
@@ -91,10 +94,22 @@ export class MachineTabs {
 
   constructor(private readonly deps: MachineTabsDependencies) {}
 
-  restore({ machineId, untold, openedAt, ...tab }: StoredMachineTab): MachineTab {
+  restore({ machineId, untold, openedAt, usersPage = false, ...tab }: StoredMachineTab): MachineTab {
     const restored = this.tab(machineId, { ...tab, loading: false, canGoBack: false, canGoForward: false }, untold);
     restored.openedAt = openedAt;
+    restored.usersPage = usersPage;
     return restored;
+  }
+
+  /** The pages members have open there. After a restart `openedAt` still tells them from the User's. */
+  membersPages(conversationId: string): PageElsewhere[] {
+    const { tabs, activeTabId } = this.deps.tabs.of(conversationId);
+    return tabs.flatMap((tab) => {
+      if (!(tab instanceof MachineTab) || tab.usersPage || tab.openedAt === undefined && !this.deps.tabs.openerOf(tab.id)) return [];
+      const { id, url, title } = tab.state();
+      const { name, link } = this.placeOf(tab.machineId);
+      return url ? [{ id, url, title, device: name, connected: link === "connected", front: id === activeTabId }] : [];
+    });
   }
 
   /** The machine a new tab beside `front` opens on. */
@@ -295,6 +310,7 @@ export class MachineTabs {
       } else list.add(conversationId, tab, { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
       if (openedAt === undefined || openedAt === tab.openedAt) continue;
       tab.openedAt = openedAt;
+      tab.usersPage = false;
       if (!opened || openedAt > opened.openedAt!) opened = tab;
     }
     this.deps.changed(conversationId);
