@@ -150,6 +150,30 @@ test("after a restart the panel comes up for a member's new page only, in front 
   }
 });
 
+test("members here are told of the pages members opened there, never of the User's own", async () => {
+  const { tabs, list, link } = computer();
+  const meet = (): void => tabs.take("vm", { type: "chats", chats: [{ conversationId: CHAT, tabs: [
+    { ...page("a"), byMember: true, openedAt: 1, membersPage: true }, page("hers"),
+    // The User went on in it; and a program from before does not say whose a page is.
+    { ...page("bank"), byMember: true, openedAt: 1, membersPage: false }, { ...page("old"), byMember: true, openedAt: 1 }
+  ] }] });
+  const told = (of = tabs): unknown[] => of.membersPages(CHAT).map(({ id, url, device, connected }) => [id, url, device, connected]);
+  const restarted = (): unknown[] => told(computer(...(list.of(CHAT).tabs as MachineTab[]).map((item) => item.stored())).tabs);
+  meet();
+  assert.deepEqual(told(), [["a", "https://a.example/", "team-vm", true]]);
+  assert.deepEqual(restarted(), [["a", "https://a.example/", "team-vm", false]]);
+
+  // What she types while the machine is away is hers, whatever a member opened there meanwhile.
+  link(false);
+  await tabs.command(CHAT, list.of(CHAT).tabs.find(({ id }) => id === "a") as MachineTab, { type: "open", address: "https://bank.example/" });
+  assert.deepEqual([told(), restarted()], [[], []]);
+  link(true);
+  meet();
+  assert.deepEqual(told(), []);
+  tabs.take("vm", { type: "chat", chat: { conversationId: CHAT, tabs: [{ ...page("a"), membersPage: true }] } });
+  assert.deepEqual(told(), [["a", "https://a.example/", "team-vm", true]]);
+});
+
 test("a machine's program that keeps no openedAt still brings the panel up, a newer one does so once", () => {
   const { tabs, shows, greet } = computer();
   greet("a");

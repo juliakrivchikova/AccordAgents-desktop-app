@@ -63,7 +63,8 @@ export class PageControl {
   /** Keys on their way to the page. */
   private keys = 0;
 
-  constructor(private readonly tab: PageTab) {
+  /** `leads`: a member's action, not over yet, does what may lead the page elsewhere. */
+  constructor(private readonly tab: PageTab, private readonly leads?: (action: { readonly over: boolean }) => void) {
     tab.onCdp((method, params) => {
       if (method === "Page.javascriptDialogOpening") this.answerDialog(params.type, params.message);
       if (method === "Page.fileChooserOpened") this.note("The page asked for a file. Give it one with app_browser_upload.");
@@ -177,7 +178,7 @@ export class PageControl {
   }
 
   async hover(point: PagePoint): Promise<void> {
-    await this.takeInput();
+    await this.takeInput(false);
     await this.mouse("mouseMoved", point);
     await delay(SETTLE_MS);
   }
@@ -196,7 +197,7 @@ export class PageControl {
   }
 
   async scroll(point: PagePoint, deltaX: number, deltaY: number): Promise<void> {
-    await this.takeInput();
+    await this.takeInput(false);
     await this.mouse("mouseWheel", point, { deltaX, deltaY });
     await delay(SETTLE_MS);
   }
@@ -328,16 +329,17 @@ export class PageControl {
   }
 
   /** The page gets the action's input: what it does next is that action's doing. */
-  private drive(): void {
+  private drive(leads = true): void {
     this.check();
     this.driver = this.action.getStore();
+    if (leads && this.driver) this.leads?.(this.driver);
   }
 
   /** Makes a page off the screen take input as one in front of the User:
    *  Chromium drops it before the page is drawn once and holds it back while
    *  the page is hidden. */
-  private async takeInput(): Promise<void> {
-    this.drive();
+  private async takeInput(leads = true): Promise<void> {
+    this.drive(leads);
     if (!this.tab.takesInput()) await this.picture({ quality: SCREENSHOT_QUALITY });
     await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   }
