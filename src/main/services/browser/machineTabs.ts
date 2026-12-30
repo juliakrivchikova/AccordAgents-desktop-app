@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isBrowserPageUrl, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserServerCommand, type BrowserTabMachine, type BrowserTabState } from "../../../shared/browser";
 import type { MachineBrowserAsk, MachineBrowserChat, MachineBrowserNews, MachinePickedElement, MachineTabCommand } from "../../../shared/machineBrowser";
-import type { ChatTabs, ListedTab } from "./chatBrowser";
+import type { ChatTabs, ListedTab, PageElsewhere } from "./chatBrowser";
 import type { MachineTabStore, StoredMachineTab } from "./browserStore";
 
 /** A machine that went away is waited for this long before its pages say so. */
@@ -45,6 +45,8 @@ export class MachineTab implements ListedTab {
   readonly id: string;
   /** The last page a member opened in it that the panel came up for. */
   openedAt?: number;
+  /** MachineBrowserTab.membersPage. */
+  membersPage = false;
 
   constructor(readonly machineId: string, private known: BrowserTabState, private readonly machine: () => BrowserTabMachine,
     public untold?: StoredMachineTab["untold"]) {
@@ -60,20 +62,22 @@ export class MachineTab implements ListedTab {
     return { ...rest, machine, loading: machine.link === "connecting" && Boolean(known.url), canGoBack: false, canGoForward: false };
   }
 
-  take(state: BrowserTabState): void {
+  take(state: BrowserTabState, membersPage: boolean): void {
+    this.membersPage = membersPage;
     this.known = { ...state, id: this.id, machine: undefined };
     if (this.untold === "tab") this.untold = undefined;
   }
 
   /** What was asked for shows at once; the machine's own word replaces it. */
   expect(url: string): void {
+    this.membersPage = false;
     this.known = { ...this.known, url, title: "", favicon: undefined, problem: undefined, loading: true };
   }
 
   stored(): StoredMachineTab {
-    const { known: { id, url, title }, machineId, openedAt, untold } = this;
+    const { known: { id, url, title }, machineId, openedAt, untold, membersPage } = this;
     // Some addresses are not opened again (a blob: one); the tab is there still, and so is what the panel came up for.
-    return { id, url: isBrowserPageUrl(url) ? url : "", title, machineId, ...(openedAt ? { openedAt } : {}), ...(untold ? { untold } : {}) };
+    return { id, url: isBrowserPageUrl(url) ? url : "", title, machineId, ...(openedAt ? { openedAt } : {}), ...(untold ? { untold } : {}), ...(membersPage ? { membersPage } : {}) };
   }
 }
 
@@ -91,10 +95,22 @@ export class MachineTabs {
 
   constructor(private readonly deps: MachineTabsDependencies) {}
 
-  restore({ machineId, untold, openedAt, ...tab }: StoredMachineTab): MachineTab {
+  restore({ machineId, untold, openedAt, membersPage = false, ...tab }: StoredMachineTab): MachineTab {
     const restored = this.tab(machineId, { ...tab, loading: false, canGoBack: false, canGoForward: false }, untold);
     restored.openedAt = openedAt;
+    restored.membersPage = membersPage;
     return restored;
+  }
+
+  /** The pages members have open there. Of a program that does not say whose a page is, none: it may be the User's. */
+  membersPages(conversationId: string): PageElsewhere[] {
+    const { tabs, activeTabId } = this.deps.tabs.of(conversationId);
+    return tabs.flatMap((tab) => {
+      if (!(tab instanceof MachineTab) || !tab.membersPage) return [];
+      const { id, url, title } = tab.state();
+      const { name, link } = this.placeOf(tab.machineId);
+      return url ? [{ id, url, title, device: name, connected: link === "connected", front: id === activeTabId }] : [];
+    });
   }
 
   /** The machine a new tab beside `front` opens on. */
@@ -284,15 +300,18 @@ export class MachineTabs {
     const own = list.of(conversationId).tabs.filter((tab): tab is MachineTab => tab instanceof MachineTab && tab.machineId === machineId);
     for (const tab of own) if (tab.untold !== "tab" && !tabs.some(({ id }) => id === tab.id)) list.remove(conversationId, tab.id);
     let opened: MachineTab | undefined;
-    for (const { byMember, windowOf, openedAt, ...state } of tabs) {
+    for (const { byMember, windowOf, openedAt, membersPage = false, ...state } of tabs) {
       if (this.deps.store.has(machineId, state.id)) continue;
       const known = own.find(({ id }) => id === state.id);
       const tab = known ?? this.tab(machineId, state);
       if (known) {
         // An address it was not told of yet is the one she is shown.
-        if (known.untold !== "address") known.take(state);
+        if (known.untold !== "address") known.take(state, membersPage);
         if (byMember) list.setOpener(state.id, A_MEMBER);
-      } else list.add(conversationId, tab, { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
+      } else {
+        tab.membersPage = membersPage;
+        list.add(conversationId, tab, { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
+      }
       if (openedAt === undefined || openedAt === tab.openedAt) continue;
       tab.openedAt = openedAt;
       if (!opened || openedAt > opened.openedAt!) opened = tab;

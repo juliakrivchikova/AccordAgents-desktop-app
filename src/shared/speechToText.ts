@@ -5,6 +5,17 @@ import type { AppText } from "./i18n/appText";
  * how the recognized text goes into the message being written.
  */
 
+/** The speech models to choose from: Whisper, the most accurate, until the
+ *  User picks TinyASR, which is light (the User, 2026-12-30). */
+export type SpeechModelId = "whisper" | "tinyasr";
+export const SPEECH_MODELS: readonly SpeechModelId[] = ["whisper", "tinyasr"];
+export const DEFAULT_SPEECH_MODEL: SpeechModelId = "whisper";
+export const SPEECH_MODEL_NAMES: Record<SpeechModelId, string> = { whisper: "Whisper", tinyasr: "TinyASR" };
+
+export function isSpeechModel(value: unknown): value is SpeechModelId {
+  return typeof value === "string" && (SPEECH_MODELS as readonly string[]).includes(value);
+}
+
 /** Whisper large-v3-turbo, the multilingual model, at a pinned revision. */
 export const SPEECH_MODEL_FILE = "ggml-large-v3-turbo.bin";
 export const SPEECH_MODEL_URL =
@@ -235,9 +246,10 @@ export function formatSpeechElapsed(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** Whisper's names for languages ("russian"), as the engine reports them. */
+/** A language with the model that named it: Whisper's names
+ *  ("whisper:russian") and TinyASR's codes ("tinyasr:zh-Hans"). */
 export function isSpeechLanguage(value: unknown): value is string {
-  return typeof value === "string" && /^[a-z][a-z ]{1,24}$/i.test(value);
+  return typeof value === "string" && /^[a-z]+:\p{L}[\p{L} _-]{1,24}$/u.test(value);
 }
 
 /** The pieces' text as one paragraph. */

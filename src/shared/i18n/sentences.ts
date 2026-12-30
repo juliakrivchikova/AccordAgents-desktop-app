@@ -275,5 +275,6 @@ export const APP_MESSAGES: readonly Template[] = [
   "Copying the project to the cloud · {percent}%",
   "Worker terminated with {count} cleanup warning(s).",
   "{name} is managed by AccordAgents or the operating system and cannot be configured manually.",
-  "Cannot open: {reason}"
+  "Cannot open: {reason}",
+  "The {model} download was interrupted."
 ];

@@ -79,6 +79,8 @@ export class PageInputQueue {
   }
 
   private async play(input: PageInput): Promise<void> {
+    // A click or a key may lead the page elsewhere.
+    if (input.type !== "wheel" && !(input.type === "mouse" && input.action === "move")) this.tab.actedOn("user");
     switch (input.type) {
       case "mouse": {
         const { x, y, buttons, modifiers } = input;

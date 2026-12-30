@@ -5,7 +5,7 @@ import { normalizeChatAgentPermissions } from "../../../shared/agentPermissions"
 import type { BrowserTabState } from "../../../shared/browser";
 import type { AppMcpActor } from "../appMcp";
 import type { AppToolAnswer } from "../appMcp/handlerTypes";
-import type { ChatBrowser } from "./chatBrowser";
+import type { ChatBrowser, PageElsewhere } from "./chatBrowser";
 import type { OpenOutcome, PageTab } from "./pageTab";
 import { BrowserTools } from "./browserTools";
 import { PageControl } from "./pageControl";
@@ -73,11 +73,13 @@ function setUp(urls: string[] = []) {
   const preferences = { keepCookies: true, membersMayUse: true, allowedSites: ["allowed.dev"] };
   const controls = new Map<PageTab, PageControl>();
   const openers = new Map<string, string>();
+  const elsewhere: PageElsewhere[] = [];
   const browser: ChatBrowser = {
     preferences: () => preferences,
     projectRoot: async () => tmpdir(),
     chatFolder: () => tmpdir(),
     tabs: () => tabs,
+    elsewhere: () => elsewhere,
     activeTab: () => tabs[0],
     showsUsersPage: () => !openers.has(tabs[0]?.id ?? ""),
     openerOf: (tabId) => openers.get(tabId),
@@ -123,7 +125,7 @@ function setUp(urls: string[] = []) {
     tabs.push(tab);
     browser.control(from).pageOpened(tab);
   };
-  return { tools, tabs, preferences, asked, opened, shown, popup, user, server };
+  return { tools, browser, tabs, elsewhere, preferences, asked, opened, shown, popup, user, server };
 }
 
 const member = (participantId = "p1"): AppMcpActor => ({
@@ -197,6 +199,33 @@ test("a member closes and takes over only tabs of its own", async () => {
   assert.deepEqual(tabs.map(({ url }) => url), ["https://allowed.dev/mine", "https://allowed.dev/one", "https://allowed.dev/two"]);
   await tools.call(member("p1"), "app_browser_tabs", { action: "close", tabId: own });
   assert.equal(tabs.length, 2);
+});
+
+test("a member learns of the pages members opened on another device, by their site where it was not let, and uses none", async () => {
+  const { tools, tabs, elsewhere, browser } = setUp();
+  const list = async (): Promise<string> => words(await tools.call(member(), "app_browser_tabs", { action: "list" }));
+  const nothing = "The browser has no tabs. Open a page with app_browser_navigate.";
+  assert.equal(await list(), nothing);
+  const there = { title: "Its title", device: "team-vm", connected: true, front: false };
+  elsewhere.push({ ...there, id: "one", url: "https://allowed.dev/one", front: true }, { ...there, id: "two", url: "https://private.dev/reset?token=1", connected: false }, { ...there, id: "three", url: "file:///home/me/page.html" });
+  const told = [
+    "User also sees these tabs in this chat's browser. They are open on another device, so you cannot use them from here:",
+    '- one: https://allowed.dev/one "Its title" (on team-vm; opened by a member there, in front)',
+    "- two: a page of private.dev (on team-vm, which is not connected now; opened by a member there)",
+    "- three: a page of team-vm (on team-vm; opened by a member there)"
+  ].join("\n");
+  assert.equal(await list(), `The browser has no tabs on the device you run on.\n\n${told}`);
+  await assert.rejects(tools.call(member(), "app_browser_read", { what: "text" }), { message: `No page is open on the device you run on.\n\n${told}` });
+  for (const action of ["select", "close"]) {
+    await assert.rejects(tools.call(member(), "app_browser_tabs", { action, tabId: "one" }), { message: "Tab one is open on team-vm. User sees it in this chat's browser, but you cannot use it from here." });
+  }
+  await assert.rejects(tools.call(member(), "app_browser_navigate", { url: "https://allowed.dev/", tabId: "none" }), /There is no tab none/);
+
+  await tools.call(member(), "app_browser_navigate", { url: "https://allowed.dev/own" });
+  assert.equal(await list(), `- ${tabs[0]!.id}: https://allowed.dev/own (opened by you, in front)\n\n${told}`);
+  // One of those there is in front: the page here is there to be named.
+  browser.activeTab = () => undefined;
+  await assert.rejects(tools.call(member("p2"), "app_browser_read", { what: "text" }), /Say which tab/);
 });
 
 test("of a page that did not open a member learns only its site; one it may use it opens again", async () => {

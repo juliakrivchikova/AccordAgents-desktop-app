@@ -369,9 +369,11 @@ log("Running TypeScript checks");
 run("npm", ["run", "typecheck"]);
 
 log("Building macOS arm64 distributables with Electron Forge");
-// A release never ships without the speech-to-text engine: its build fails
-// instead of skipping when cmake is missing or the source cannot be fetched.
+// A release never ships without the speech-to-text engines: their builds fail
+// instead of skipping when cmake or rustc is missing or the source cannot be
+// fetched.
 process.env.ACCORDAGENTS_REQUIRE_WHISPER = "1";
+process.env.ACCORDAGENTS_REQUIRE_TINYASR = "1";
 // Nor without Antigravity's native MCP proxy: its build fails instead of
 // skipping when rustc is missing or the built program fails its self-check.
 process.env.ACCORDAGENTS_REQUIRE_GEMINI_MCP_PROXY = "1";
