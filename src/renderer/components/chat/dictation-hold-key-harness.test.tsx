@@ -4,12 +4,12 @@ import { createRoot } from "react-dom/client";
 
 import type { SpeechToTextState } from "../../../shared/types";
 import { DictationHoldKey, HOLD_TO_DICTATE_MS } from "./dictation-hold-key";
-import { installFakes, type Fakes } from "./dictation-harness.test";
+import { READY, installFakes, type Fakes } from "./dictation-harness.test";
 
 /** Mounting and driving the hold key in tests. */
 
 export function ready(holdKey: SpeechToTextState["holdKey"] = "option"): SpeechToTextState {
-  return { status: "ready", modelInstalled: true, downloadedBytes: 1, totalBytes: 1, holdKey };
+  return { ...READY, holdKey };
 }
 
 export async function wait(ms: number): Promise<void> {

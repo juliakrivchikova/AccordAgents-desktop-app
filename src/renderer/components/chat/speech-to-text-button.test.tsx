@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import type { SpeechToTextState } from "../../../shared/types";
-import { installFakes } from "./dictation-harness.test";
+import { READY, installFakes } from "./dictation-harness.test";
 import { SpeechToTextButton, useComposerDictation, type UseComposerDictationOptions } from "./speech-to-text-button";
 
 assert.ok(
@@ -12,7 +12,6 @@ assert.ok(
   "this test needs a DOM installed before its imports — run it via `npm run test:renderer-components`"
 );
 
-const READY: SpeechToTextState = { status: "ready", modelInstalled: true, downloadedBytes: 1, totalBytes: 1, holdKey: "option" };
 
 async function settle(): Promise<void> {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });

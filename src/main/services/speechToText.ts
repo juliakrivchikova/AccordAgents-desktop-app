@@ -1,98 +1,71 @@
-import { createHash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import {
+  DEFAULT_SPEECH_HOLD_KEY,
+  DEFAULT_SPEECH_MODEL,
   SPEECH_MAX_SECONDS,
   SPEECH_MIN_SECONDS,
-  SPEECH_MODEL_BYTES,
-  SPEECH_MODEL_FILE,
-  SPEECH_MODEL_SHA256,
-  SPEECH_MODEL_URL,
-  DEFAULT_SPEECH_HOLD_KEY,
+  SPEECH_MODEL_NAMES,
   cleanTranscript,
   isSpeechHoldKey,
-  formatSpeechBytes,
+  isSpeechModel,
   speechWavIsSilent,
   speechWavSeconds
 } from "../../shared/speechToText";
-import type { SpeechHoldKey } from "../../shared/speechToText";
-import type { SpeechToTextState, TranscribeSpeechResult } from "../../shared/types";
-import { freeDiskBytes } from "./diskFree";
-import { ENGINE_DIR_PREFIX, WhisperServerEngine, type SpeechEngine, type SpeechEngineInput, type SpeechPieceContext } from "./whisperServer";
+import type { SpeechHoldKey, SpeechModelId } from "../../shared/speechToText";
+import type { SetSpeechModelRequest, SpeechModelState, SpeechModelSwitch, SpeechToTextState, TranscribeSpeechResult } from "../../shared/types";
+import { SpeechModelStore, type SpeechModelStoreOptions } from "./speechToText/modelStore";
+import type { SpeechModelSetup } from "./speechToText/models";
+import { ENGINE_DIR_PREFIX, type SpeechEngine, type SpeechPieceContext } from "./whisperServer";
 
-type SpeechFetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
-type CreateEngine = (input: SpeechEngineInput) => SpeechEngine;
-
-export interface SpeechToTextServiceOptions {
-  /** Where the model and the on/off choice live (userData/speech-to-text). */
-  dir: string;
-  /** The engine program, or why there is none on this computer. */
-  engine: () => { path: string } | { unavailable: string };
-  fetch: SpeechFetch;
-  model?: { url: string; bytes: number; sha256: string };
-  freeBytes?: (dir: string) => Promise<number>;
-  createEngine?: CreateEngine;
-  /** The model leaves memory this long after the last dictation. */
-  idleMs?: number;
-  /** A download that gets no bytes for this long is stopped. */
-  stallMs?: number;
-  progressIntervalMs?: number;
-  log?: (event: string, payload: Record<string, unknown>) => void;
+export interface SpeechToTextServiceOptions extends Pick<SpeechModelStoreOptions, "dir" | "fetch" | "freeBytes" | "stallMs" | "progressIntervalMs" | "log"> {
+  models: Record<SpeechModelId, SpeechModelSetup>;
 }
 
 interface StoredChoice {
   enabled: boolean;
-  holdKey?: SpeechHoldKey;
+  holdKey: SpeechHoldKey;
+  model: SpeechModelId;
+  /** The model to change to once it is downloaded. */
+  next?: SetSpeechModelRequest;
+  /** Files of the chosen model she stopped the download of (for a language
+   *  added to this Mac): they are not started again by themselves. */
+  declined?: string[];
 }
 
-/** An error whose message is already a sentence for the User. */
-class SpeechError extends Error {}
-
-const DISK_MARGIN_BYTES = 200 * 1024 * 1024;
-const DEFAULT_STALL_MS = 60_000;
-const DEFAULT_PROGRESS_INTERVAL_MS = 250;
 /** Recordings an earlier version left in the temporary folder by a crash. */
 const STALE_RECORDING_MS = 60 * 60 * 1000;
 const TEMP_PREFIX = "accordagents-speech-";
-/** She chose: loaded when she presses the microphone, gone 10 minutes after
- *  the last dictation. */
-const DEFAULT_ENGINE_IDLE_MS = 10 * 60 * 1000;
 
 /**
- * Speech to text on this computer: the User's on/off choice, the Whisper
- * model download (resumable, checked before use), and recognition of one
- * recording at a time by the engine program the app ships.
+ * Speech to text on this computer: the User's on/off choice and speech model,
+ * and recognition of one recording at a time by the model's program, which
+ * the app ships. While another model is being downloaded, the chosen one
+ * keeps working; the change happens once the new one is ready.
  */
 export class SpeechToTextService {
-  private readonly modelPath: string;
-  private readonly partialPath: string;
   private readonly choicePath: string;
-  private readonly model: { url: string; bytes: number; sha256: string };
+  private readonly stores: Record<SpeechModelId, SpeechModelStore>;
+  /** One engine per model for the app's life (programs do not move). */
+  private readonly engines = new Map<SpeechModelId, SpeechEngine>();
   private readonly listeners = new Set<(state: SpeechToTextState) => void>();
   private loaded?: Promise<void>;
-  private enabled = false;
-  private holdKey: SpeechHoldKey = DEFAULT_SPEECH_HOLD_KEY;
-  private modelInstalled = false;
-  private phase: "idle" | "downloading" | "verifying" = "idle";
-  private downloadedBytes = 0;
-  private error?: string;
-  private download?: { controller: AbortController; done: Promise<void> };
+  private choice: StoredChoice = { enabled: false, holdKey: DEFAULT_SPEECH_HOLD_KEY, model: DEFAULT_SPEECH_MODEL };
   private transcriptions: Promise<unknown> = Promise.resolve();
-  private engine?: SpeechEngine;
+  /** Why the change to a downloaded model did not go through. */
+  private changeError?: string;
   /** Turning off is under way: nothing may start the engine again. */
   private turningOff = false;
-  /** Turning on and off run one at a time, so a quick on-off-on never
-   *  removes a download another action has just started. */
+  /** Turning on and off and changing the model run one at a time, so a quick
+   *  on-off-on never removes a download another action has just started. */
   private actions: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly options: SpeechToTextServiceOptions) {
-    this.model = options.model ?? { url: SPEECH_MODEL_URL, bytes: SPEECH_MODEL_BYTES, sha256: SPEECH_MODEL_SHA256 };
-    this.modelPath = path.join(options.dir, SPEECH_MODEL_FILE);
-    this.partialPath = `${this.modelPath}.partial`;
     this.choicePath = path.join(options.dir, "settings.json");
+    this.stores = { whisper: this.createStore("whisper"), tinyasr: this.createStore("tinyasr") };
   }
 
   onState(listener: (state: SpeechToTextState) => void): () => void {
@@ -111,27 +84,72 @@ export class SpeechToTextService {
     return !this.turningOff && this.snapshot().status === "ready";
   }
 
+  /** Turns it on, downloading the model if needed, or resumes a download. */
   enable(): Promise<SpeechToTextState> {
     return this.serialize(async () => {
-      const engine = this.options.engine();
-      if ("unavailable" in engine) return this.snapshot();
-      if (!this.enabled) await this.saveChoice(true);
-      if (!this.modelInstalled && !this.download) {
-        this.startDownload();
+      const { enabled, model, next } = this.choice;
+      if (this.unavailable(model)) return;
+      if (!enabled) await this.save({ enabled: true });
+      if (next && this.store.usable) {
+        this.stores[next.model].start();
+        await this.finishChange();
+        return;
       }
-      this.emit();
-      return this.snapshot();
+      // The old model was removed outside the app: nothing to wait with.
+      if (next) await this.change(next);
+      if (this.choice.declined) await this.save({ declined: undefined });
+      this.store.start();
     });
   }
 
-  /** Stops a download and removes what arrived. A model that finished in
-   *  the meantime is kept: nothing she downloaded is thrown away by a race. */
-  cancelDownload(): Promise<SpeechToTextState> {
-    return this.serialize(() => this.turnOff(false));
+  /**
+   * Changes the speech model. When speech to text works now and the other
+   * model is not here yet, it is downloaded first and the current one keeps
+   * working meanwhile.
+   */
+  setModel(request: SetSpeechModelRequest): Promise<SpeechToTextState> {
+    return this.serialize(async () => {
+      const unavailable = this.unavailable(request.model);
+      if (unavailable) throw new Error(unavailable);
+      // Asked again for the same one, its download goes on from where it is.
+      if (this.choice.next?.model !== request.model) await this.dropNext();
+      if (request.model === this.choice.model) return;
+      const target = this.stores[request.model];
+      if (!this.store.complete) await this.store.cancel();
+      if (this.snapshot().status === "ready" && !target.complete) {
+        await this.save({ next: request });
+        target.start();
+        return;
+      }
+      await this.change(request);
+      if (this.choice.enabled) target.start();
+    });
   }
 
+  /** Stops the download that runs beside the working model (another model,
+   *  or a language added to this Mac) and removes what arrived. The working
+   *  model stays on, also when the download ended a moment before. */
+  cancelDownload(): Promise<SpeechToTextState> {
+    return this.serialize(async () => {
+      if (this.choice.next) return this.dropNext();
+      if (!this.choice.enabled || !this.store.usable || this.store.complete) return;
+      await this.store.cancel();
+      if (!this.store.complete) await this.save({ declined: this.store.missing });
+    });
+  }
+
+  /** Turns it off, also in the middle of the first download: what arrived of
+   *  it is removed, and a model that is whole is kept unless asked. */
   disable(request: { deleteModel: boolean }): Promise<SpeechToTextState> {
     return this.serialize(() => this.turnOff(request.deleteModel));
+  }
+
+  /** The key held to dictate; kept whether speech to text is on or off. */
+  setHoldKey(holdKey: unknown): Promise<SpeechToTextState> {
+    return this.serialize(async () => {
+      if (!isSpeechHoldKey(holdKey)) throw new Error("That key cannot be used to dictate.");
+      if (holdKey !== this.choice.holdKey) await this.save({ holdKey });
+    });
   }
 
   /**
@@ -140,90 +158,131 @@ export class SpeechToTextService {
    */
   async prepare(): Promise<void> {
     await this.load();
-    const engine = this.options.engine();
-    if ("unavailable" in engine || !this.isReadyNow()) return;
-    this.engineFor(engine.path).prepare().catch((error: unknown) => {
+    if (!this.isReadyNow()) return;
+    this.engine().prepare().catch((error: unknown) => {
       this.options.log?.("speech.prepare-failed", { message: error instanceof Error ? error.message : String(error) });
     });
   }
 
   /** Frees the model's memory now (the app is quitting). */
   shutdown(): Promise<void> {
-    return this.stopEngine("app-quit");
-  }
-
-  /** One engine for the app's life (its program does not move meanwhile). */
-  private engineFor(serverPath: string): SpeechEngine {
-    if (!this.engine) {
-      const create = this.options.createEngine ?? ((input) => new WhisperServerEngine({ ...input, log: this.options.log }));
-      this.engine = create({ serverPath, modelPath: this.modelPath, idleMs: this.options.idleMs ?? DEFAULT_ENGINE_IDLE_MS });
-    }
-    return this.engine;
-  }
-
-  private async stopEngine(reason: string): Promise<void> {
-    await this.engine?.stop(reason);
-  }
-
-  private async turnOff(deleteModel: boolean): Promise<SpeechToTextState> {
-    // Before anything is awaited: a dictation or microphone press arriving
-    // meanwhile must not load the model again.
-    this.turningOff = true;
-    try {
-      return await this.turnOffNow(deleteModel);
-    } finally {
-      this.turningOff = false;
-    }
-  }
-
-  private async turnOffNow(deleteModel: boolean): Promise<SpeechToTextState> {
-    await this.stopEngine("turned-off");
-    await this.stopDownload();
-    await rm(this.partialPath, { force: true });
-    this.downloadedBytes = 0;
-    if (deleteModel) {
-      await rm(this.modelPath, { force: true });
-      this.modelInstalled = false;
-    }
-    this.error = undefined;
-    await this.saveChoice(false);
-    this.options.log?.("speech.disabled", { deleteModel });
-    this.emit();
-    return this.snapshot();
-  }
-
-  private serialize<T>(action: () => Promise<T>): Promise<T> {
-    const run = this.actions.then(async () => {
-      await this.load();
-      return action();
-    });
-    this.actions = run.catch(() => undefined);
-    return run;
-  }
-
-  /** The key held to dictate; kept whether speech to text is on or off. */
-  setHoldKey(holdKey: unknown): Promise<SpeechToTextState> {
-    return this.serialize(async () => {
-      if (!isSpeechHoldKey(holdKey)) throw new Error("That key cannot be used to dictate.");
-      if (holdKey !== this.holdKey) await this.saveChoice(this.enabled, holdKey);
-      this.emit();
-      return this.snapshot();
-    });
+    return this.stopEngines("app-quit");
   }
 
   /** Recognizes one recording, or one piece of a long one. Recordings wait
    *  for each other: one engine at a time holds the model in memory. */
   async transcribe(audio: Uint8Array, context: SpeechPieceContext = {}): Promise<TranscribeSpeechResult> {
     await this.load();
-    const run = this.transcriptions.then(() => this.transcribeNow(audio, context), () => this.transcribeNow(audio, context));
+    return this.inTurn(() => this.transcribeNow(audio, context));
+  }
+
+  private get store(): SpeechModelStore {
+    return this.stores[this.choice.model];
+  }
+
+  private createStore(model: SpeechModelId): SpeechModelStore {
+    const { dir, fetch, freeBytes, stallMs, progressIntervalMs, log, models } = this.options;
+    return new SpeechModelStore({
+      dir, fetch, freeBytes, stallMs, progressIntervalMs,
+      files: models[model].files,
+      folder: models[model].folder,
+      log: (event, payload) => log?.(event, { model, ...payload }),
+      onChange: () => this.emit(),
+      onComplete: () => { void this.serialize(() => this.finishChange()); }
+    });
+  }
+
+  private unavailable(model: SpeechModelId): string | undefined {
+    const program = this.options.models[model].program();
+    return "unavailable" in program ? program.unavailable : undefined;
+  }
+
+  private engine(): SpeechEngine {
+    const { model } = this.choice;
+    const running = this.engines.get(model);
+    if (running) return running;
+    const program = this.options.models[model].program();
+    if ("unavailable" in program) throw new Error(program.unavailable);
+    const engine = this.options.models[model].createEngine(program.path, this.stores[model]);
+    this.engines.set(model, engine);
+    return engine;
+  }
+
+  private async stopEngines(reason: string): Promise<void> {
+    await Promise.all([...this.engines.values()].map((engine) => engine.stop(reason)));
+  }
+
+  private serialize(action: () => Promise<void>): Promise<SpeechToTextState> {
+    const run = this.actions.then(async () => {
+      await this.load();
+      await action();
+      this.emit();
+      return this.snapshot();
+    });
+    this.actions = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Runs after the recordings already being recognized. */
+  private inTurn<T>(action: () => Promise<T>): Promise<T> {
+    const run = this.transcriptions.then(action);
     this.transcriptions = run.catch(() => undefined);
     return run;
   }
 
+  /** Changes to the model she asked for once every file of it is here. */
+  private async finishChange(): Promise<void> {
+    const { next } = this.choice;
+    if (!next || !this.stores[next.model].complete) return;
+    try {
+      await this.change(next);
+    } catch (error) {
+      this.changeError = `${SPEECH_MODEL_NAMES[next.model]} is downloaded, but the change could not be saved. Check the free disk space and try again.`;
+      this.options.log?.("speech.change-failed", { message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private async change({ model, deletePrevious }: SetSpeechModelRequest): Promise<void> {
+    const previous = this.choice.model;
+    // Never in the middle of a recording: it ends with the model it began.
+    await this.inTurn(async () => {
+      await this.save({ model, next: undefined, declined: undefined });
+      await this.engines.get(previous)?.stop("model-changed");
+      if (deletePrevious) await this.stores[previous].remove();
+      this.options.log?.("speech.model-changed", { model, deletePrevious });
+    });
+  }
+
+  /** Gives up a change of model that waits for its download. */
+  private async dropNext(): Promise<void> {
+    const { next } = this.choice;
+    if (!next) return;
+    await this.save({ next: undefined });
+    await this.stores[next.model].cancel();
+  }
+
+  private async turnOff(deleteModels: boolean): Promise<void> {
+    // Before anything is awaited: a dictation or microphone press arriving
+    // meanwhile must not load the model again.
+    this.turningOff = true;
+    try {
+      await this.stopEngines("turned-off");
+      for (const store of Object.values(this.stores)) {
+        if (deleteModels) await store.remove();
+        else await store.cancel();
+      }
+      await this.save({ enabled: false, next: undefined, declined: undefined });
+      this.options.log?.("speech.disabled", { deleteModels });
+    } finally {
+      this.turningOff = false;
+    }
+  }
+
   private async transcribeNow(audio: Uint8Array, context: SpeechPieceContext): Promise<TranscribeSpeechResult> {
-    const engine = this.options.engine();
-    if ("unavailable" in engine) throw new Error(engine.unavailable);
-    if (!this.enabled || !this.modelInstalled || this.turningOff) {
+    const { model } = this.choice;
+    const unavailable = this.unavailable(model);
+    if (unavailable) throw new Error(unavailable);
+    if (!this.choice.enabled || !this.store.usable || this.turningOff) {
       throw new Error("Speech to text is not ready. Turn it on in Settings › General.");
     }
     const length = speechWavSeconds(audio);
@@ -232,50 +291,90 @@ export class SpeechToTextService {
     if (length.seconds > SPEECH_MAX_SECONDS + 5) {
       throw new Error(`The recording is longer than ${SPEECH_MAX_SECONDS / 60} minutes. Record it in parts.`);
     }
-    if (await this.fileSize(this.modelPath) !== this.model.bytes) {
+    await this.store.refresh();
+    if (!this.store.usable) {
       // Removed outside the app: say so instead of failing every dictation.
-      this.modelInstalled = false;
-      await this.stopEngine("model-missing");
+      await this.engines.get(model)?.stop("model-missing");
       this.emit();
       throw new Error("The speech model is missing. Turn speech to text off and on in Settings › General to download it again.");
     }
     const startedAt = Date.now();
-    const speechEngine = this.engineFor(engine.path);
-    const warm = speechEngine.isWarm();
+    const engine = this.engine();
+    const warm = engine.isWarm();
+    // Each model names languages its own way, so a name goes out marked with
+    // its model: a recording that began with the other one has its language
+    // found again.
+    const mark = `${model}:`;
+    const language = context.language?.startsWith(mark) ? context.language.slice(mark.length) : undefined;
     try {
       // For recognition once the model is loaded (loading has its own limit):
       // several times slower than real time is already broken, and a hung
       // engine must not hold every later recording in the queue for long.
       const timeoutMs = 2 * 60 * 1000 + Math.ceil(length.seconds) * 1000;
-      const heard = await speechEngine.transcribe(audio, timeoutMs, context);
+      const heard = await engine.transcribe(audio, timeoutMs, { ...context, language });
       const text = cleanTranscript(heard.text);
       this.options.log?.("speech.transcribed", {
+        model,
         seconds: Math.round(length.seconds * 10) / 10,
         ms: Date.now() - startedAt,
         warm,
         characters: text.length
       });
-      return { text, ...(heard.language ? { language: heard.language } : {}) };
+      return { text, ...(heard.language ? { language: `${mark}${heard.language}` } : {}) };
     } catch (error) {
-      this.options.log?.("speech.transcribe-failed", { message: error instanceof Error ? error.message : String(error) });
+      this.options.log?.("speech.transcribe-failed", { model, message: error instanceof Error ? error.message : String(error) });
       throw new Error("Speech could not be recognized. Try again.");
     }
   }
 
   private snapshot(): SpeechToTextState {
-    const engine = this.options.engine();
+    const { store } = this;
+    const { enabled, holdKey, model } = this.choice;
+    const switching = this.switching();
     const base = {
-      holdKey: this.holdKey,
-      modelInstalled: this.modelInstalled,
-      downloadedBytes: this.modelInstalled && this.phase === "idle" ? this.model.bytes : this.downloadedBytes,
-      totalBytes: this.model.bytes
+      enabled,
+      holdKey,
+      model,
+      models: { whisper: this.modelState("whisper"), tinyasr: this.modelState("tinyasr") },
+      ...(switching ? { switching } : {}),
+      modelInstalled: store.complete,
+      downloadedBytes: store.downloadedBytes,
+      totalBytes: store.totalBytes
     };
-    if ("unavailable" in engine) return { ...base, status: "unavailable", error: engine.unavailable };
-    if (this.phase === "downloading") return { ...base, status: "downloading" };
-    if (this.phase === "verifying") return { ...base, status: "verifying" };
-    if (!this.enabled) return { ...base, status: "off" };
-    if (this.modelInstalled) return { ...base, status: "ready" };
-    return { ...base, status: "interrupted", error: this.error ?? "The download was interrupted." };
+    const unavailable = this.unavailable(model);
+    if (unavailable) return { ...base, status: "unavailable", error: unavailable };
+    if (!store.usable && store.phase !== "idle") return { ...base, status: store.phase };
+    if (!enabled) return { ...base, status: "off" };
+    if (store.usable) return { ...base, status: "ready" };
+    return { ...base, status: "interrupted", error: store.error ?? "The download was interrupted." };
+  }
+
+  private modelState(model: SpeechModelId): SpeechModelState {
+    const store = this.stores[model];
+    const unavailable = this.unavailable(model);
+    return {
+      downloadBytes: store.totalBytes,
+      diskBytes: store.diskBytes,
+      installed: store.complete,
+      languages: this.options.models[model].languages,
+      ...(unavailable ? { unavailable } : {})
+    };
+  }
+
+  /** What downloads beside the working model: the one to change to, or what
+   *  the working one lacks for a language added to this Mac. */
+  private switching(): SpeechModelSwitch | undefined {
+    const { enabled, next } = this.choice;
+    const model = next?.model ?? this.choice.model;
+    const store = this.stores[model];
+    if (!next && (!enabled || !store.usable || store.complete)) return undefined;
+    const base = { model, downloadedBytes: store.downloadedBytes, totalBytes: store.totalBytes };
+    if (store.phase !== "idle") return { ...base, status: store.phase };
+    // Whole, and about to be changed to.
+    if (store.complete && !this.changeError) return { ...base, status: "verifying" };
+    if (!next && !store.error && !this.undeclined) return { ...base, status: "declined" };
+    const error = (store.complete ? this.changeError : store.error) ?? `The ${SPEECH_MODEL_NAMES[model]} download was interrupted.`;
+    return { ...base, status: "interrupted", error };
   }
 
   private emit(): void {
@@ -291,169 +390,66 @@ export class SpeechToTextService {
 
   private load(): Promise<void> {
     this.loaded ??= (async () => {
-      try {
-        const stored = JSON.parse(await readFile(this.choicePath, "utf8")) as Partial<StoredChoice>;
-        this.enabled = stored.enabled === true;
-        this.holdKey = isSpeechHoldKey(stored.holdKey) ? stored.holdKey : DEFAULT_SPEECH_HOLD_KEY;
-      } catch {
-        this.enabled = false;
-      }
-      this.modelInstalled = await this.fileSize(this.modelPath) === this.model.bytes;
-      this.downloadedBytes = this.modelInstalled ? this.model.bytes : await this.fileSize(this.partialPath) ?? 0;
+      const stored = await readFile(this.choicePath, "utf8").then(readChoice, () => undefined);
+      if (stored) this.choice = stored;
+      await Promise.all(Object.values(this.stores).map((store) => store.refresh()));
       await removeStaleRecordings();
+      const { enabled, model, next } = this.choice;
+      // The Mac's languages may have changed to ones it does not know.
+      if (next && this.unavailable(next.model)) this.choice.next = undefined;
+      // A change whose download had finished. It waits for this load, so it
+      // cannot be awaited here.
+      else if (next) void this.serialize(() => this.finishChange());
+      // What the model lacks for a language added to this Mac since.
+      else if (enabled && this.store.usable && !this.unavailable(model) && this.undeclined) this.store.start(this.choice.declined);
     })();
     return this.loaded;
   }
 
+  /** Whether the chosen model lacks a file she did not stop the download of. */
+  private get undeclined(): boolean {
+    return this.store.missing.some((file) => !this.choice.declined?.includes(file));
+  }
+
   /** Saved first, then applied: a failed save leaves the app as it was. */
-  private async saveChoice(enabled: boolean, holdKey: SpeechHoldKey = this.holdKey): Promise<void> {
+  private async save(change: Partial<StoredChoice>): Promise<void> {
+    const choice = { ...this.choice, ...change };
     await mkdir(this.options.dir, { recursive: true });
-    const stored: StoredChoice = { enabled, holdKey };
-    await writeFile(this.choicePath, `${JSON.stringify(stored)}\n`);
-    this.enabled = enabled;
-    this.holdKey = holdKey;
-  }
-
-  private async fileSize(file: string): Promise<number | undefined> {
-    try {
-      return (await stat(file)).size;
-    } catch {
-      return undefined;
-    }
-  }
-
-  private startDownload(): void {
-    const controller = new AbortController();
-    this.phase = "downloading";
-    this.error = undefined;
-    const done = this.runDownload(controller).finally(() => {
-      if (this.download?.controller === controller) this.download = undefined;
-      this.phase = "idle";
-      this.emit();
-    });
-    this.download = { controller, done };
-  }
-
-  private async stopDownload(): Promise<void> {
-    const download = this.download;
-    if (!download) return;
-    download.controller.abort(new Error("cancelled"));
-    await download.done;
-  }
-
-  private async runDownload(controller: AbortController): Promise<void> {
-    const signal = controller.signal;
-    const startedAt = Date.now();
-    let stalled = false;
-    let stallTimer: NodeJS.Timeout | undefined;
-    const armStallTimer = (): void => {
-      if (stallTimer) clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => {
-        stalled = true;
-        controller.abort(new Error("stalled"));
-      }, this.options.stallMs ?? DEFAULT_STALL_MS);
-    };
-    try {
-      await mkdir(this.options.dir, { recursive: true });
-      let have = await this.fileSize(this.partialPath) ?? 0;
-      if (have > this.model.bytes) {
-        await rm(this.partialPath, { force: true });
-        have = 0;
-      }
-      this.downloadedBytes = have;
-      const free = await (this.options.freeBytes ?? freeDiskBytes)(this.options.dir);
-      const needed = this.model.bytes - have + DISK_MARGIN_BYTES;
-      if (free < needed) {
-        throw new SpeechError(`Not enough free disk space: the speech model needs ${formatSpeechBytes(needed)} free, and ${formatSpeechBytes(free)} is free.`);
-      }
-      this.options.log?.("speech.download-started", { resumeFrom: have });
-      this.emit();
-      if (have < this.model.bytes) {
-        armStallTimer();
-        const response = await this.options.fetch(this.model.url, {
-          headers: have > 0 ? { Range: `bytes=${have}-` } : {},
-          signal
-        });
-        let append = false;
-        if (response.status === 206 && have > 0 && contentRangeStart(response.headers.get("content-range")) === have) {
-          append = true;
-        } else if (response.status === 200) {
-          have = 0;
-        } else {
-          await response.body?.cancel().catch(() => undefined);
-          if (response.status === 206 || response.status === 416) {
-            // It did not continue where this download stopped: start over next time.
-            await rm(this.partialPath, { force: true });
-            this.downloadedBytes = 0;
-          }
-          throw new SpeechError(`The download failed: the server answered ${response.status}. Try again.`);
-        }
-        if (!response.body) throw new SpeechError("The download failed: the server sent nothing.");
-        const file = await open(this.partialPath, append ? "a" : "w");
-        this.downloadedBytes = have;
-        let lastProgressAt = 0;
-        try {
-          const reader = response.body.getReader();
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            armStallTimer();
-            have += value.byteLength;
-            if (have > this.model.bytes) throw new SpeechError("The download failed: the file is larger than expected.");
-            await file.write(value);
-            this.downloadedBytes = have;
-            const now = Date.now();
-            if (now - lastProgressAt >= (this.options.progressIntervalMs ?? DEFAULT_PROGRESS_INTERVAL_MS)) {
-              lastProgressAt = now;
-              this.emit();
-            }
-          }
-        } finally {
-          await file.close();
-        }
-        if (stallTimer) clearTimeout(stallTimer);
-        if (have !== this.model.bytes) {
-          throw new SpeechError("The download stopped before it finished.");
-        }
-      }
-      this.phase = "verifying";
-      this.emit();
-      const digest = await sha256File(this.partialPath, signal);
-      if (digest !== this.model.sha256) {
-        await rm(this.partialPath, { force: true });
-        this.downloadedBytes = 0;
-        throw new SpeechError("The downloaded model is damaged and was removed. Try again.");
-      }
-      await rename(this.partialPath, this.modelPath);
-      this.modelInstalled = true;
-      this.downloadedBytes = this.model.bytes;
-      this.options.log?.("speech.download-finished", { seconds: Math.round((Date.now() - startedAt) / 1000) });
-    } catch (error) {
-      if (signal.aborted && !stalled) {
-        this.options.log?.("speech.download-cancelled", { downloadedBytes: this.downloadedBytes });
-        return;
-      }
-      this.error = stalled
-        ? "The download stopped: no data was arriving. Check the connection and resume."
-        : error instanceof SpeechError
-          ? error.message
-          : (error as NodeJS.ErrnoException)?.code === "ENOSPC"
-            ? "The disk is full. Free some space and resume the download."
-            : "The download stopped. Resume continues from where it stopped.";
-      this.options.log?.("speech.download-failed", {
-        message: this.error,
-        cause: error instanceof Error ? error.message : String(error),
-        downloadedBytes: this.downloadedBytes
-      });
-    } finally {
-      if (stallTimer) clearTimeout(stallTimer);
-    }
+    // Put in place whole: a full disk must not leave an empty file.
+    await writeFile(`${this.choicePath}.new`, `${JSON.stringify(choice)}\n`);
+    await rename(`${this.choicePath}.new`, this.choicePath);
+    this.choice = choice;
+    if ("next" in change) this.changeError = undefined;
   }
 }
 
-/** Where the engine program is: beside the asar in the app, dist/whisper in
- *  a checkout. Only Apple Silicon Macs have one. */
-export function resolveSpeechEngine(input: {
+function readChoice(text: string): StoredChoice | undefined {
+  try {
+    const stored = JSON.parse(text) as Partial<StoredChoice>;
+    const model = isSpeechModel(stored.model) ? stored.model : DEFAULT_SPEECH_MODEL;
+    const { next } = stored;
+    return {
+      enabled: stored.enabled === true,
+      holdKey: isSpeechHoldKey(stored.holdKey) ? stored.holdKey : DEFAULT_SPEECH_HOLD_KEY,
+      model,
+      ...(Array.isArray(stored.declined) ? { declined: stored.declined.filter((file) => typeof file === "string") } : {}),
+      ...(isSpeechModel(next?.model) && next.model !== model ? { next: { model: next.model, deletePrevious: next.deletePrevious === true } } : {})
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The programs that run the models, as `folder/name`. */
+export const SPEECH_PROGRAMS: Record<SpeechModelId, string> = {
+  whisper: path.join("whisper", "whisper-server"),
+  tinyasr: path.join("tinyasr", "accordagents-tinyasr")
+};
+
+/** Where a model's program is: beside the asar in the app, in dist in a
+ *  checkout. Only Apple Silicon Macs have them. */
+export function resolveSpeechProgram(input: {
+  model: SpeechModelId;
   platform: NodeJS.Platform;
   arch: string;
   packaged: boolean;
@@ -467,8 +463,8 @@ export function resolveSpeechEngine(input: {
   // A signed app never runs another program picked by its environment.
   const candidate = (input.packaged ? undefined : input.override?.trim())
     || (input.packaged
-      ? path.join(input.resourcesPath, "whisper", "whisper-server")
-      : path.join(input.appPath, "dist", "whisper", "whisper-server"));
+      ? path.join(input.resourcesPath, SPEECH_PROGRAMS[input.model])
+      : path.join(input.appPath, "dist", SPEECH_PROGRAMS[input.model]));
   if (!existsSync(candidate)) {
     return { unavailable: "Speech to text is not included in this build of the app." };
   }
@@ -489,19 +485,4 @@ async function removeStaleRecordings(): Promise<void> {
     const info = await stat(file).catch(() => undefined);
     if (info && now - info.mtimeMs > STALE_RECORDING_MS) await rm(file, { recursive: true, force: true }).catch(() => undefined);
   }
-}
-
-function contentRangeStart(header: string | null): number | undefined {
-  const match = /^bytes (\d+)-\d+\/\d+$/.exec(header?.trim() ?? "");
-  return match ? Number(match[1]) : undefined;
-}
-
-function sha256File(file: string, signal: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash("sha256");
-    const stream = createReadStream(file, { signal });
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(hash.digest("hex")));
-  });
 }
