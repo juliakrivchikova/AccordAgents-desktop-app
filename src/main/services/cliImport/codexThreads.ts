@@ -88,7 +88,7 @@ async function codexHistoryEntries(request: CodexRequest, threadId: string, upda
   }
   const entries: CliImportHistoryEntry[] = [];
   const lastReplyOfTurn = new Map<string, number>();
-  for await (const record of pages(request, "thread/items/list", { threadId, sortDirection: "asc" })) {
+  for await (const record of historyItems(request, threadId)) {
     const item = asRecord(record.item);
     const turnId = typeof record.turnId === "string" ? record.turnId : undefined;
     const at = isoTime(numberOr(record.completedAtMs) ?? numberOr(record.startedAtMs) ?? (turnId ? turns.get(turnId)?.atMs : undefined) ?? updatedAtMs)!;
@@ -106,6 +106,28 @@ async function codexHistoryEntries(request: CodexRequest, threadId: string, upda
     if (turns.get(turnId)?.ended) entries[index]!.cut = turnId;
   }
   return entries;
+}
+
+// Some app-servers (including 0.167) advertise items/list but only return
+// items inside full turns. Never replay a partially read item stream.
+async function* historyItems(request: CodexRequest, threadId: string): AsyncGenerator<Record<string, unknown>> {
+  const params = { threadId, sortDirection: "asc" };
+  let started = false;
+  try {
+    for await (const record of pages(request, "thread/items/list", params)) {
+      started = true;
+      yield record;
+    }
+    return;
+  } catch (error) {
+    if (started || !(error instanceof Error) || error.message !== "thread/items/list is not supported yet") throw error;
+  }
+  for await (const turn of pages(request, "thread/turns/list", { ...params, itemsView: "full" })) {
+    for (const item of Array.isArray(turn.items) ? turn.items : []) {
+      const value = asRecord(item);
+      if (value) yield { item: value, turnId: turn.id, startedAtMs: value.startedAtMs, completedAtMs: value.completedAtMs };
+    }
+  }
 }
 
 /** Its interactive threads (no source filter), the archived left out. */
