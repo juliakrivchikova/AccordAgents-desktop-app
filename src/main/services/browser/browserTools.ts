@@ -378,8 +378,10 @@ export class BrowserTools implements AppBrowserTools {
 
   private openTab(call: Call): PageTab {
     const tab = this.targetTab(call);
-    if (!tab?.state().url) throw new Error(this.nothingHere(call, "No page is open", "Open one with app_browser_navigate."));
-    return tab;
+    if (tab?.state().url) return tab;
+    const others = this.deps.browser.tabs(call.actor.conversationId).some((item) => item.state().url);
+    throw new Error(others ? "Say which tab: app_browser_tabs lists them, name one by its tabId. Or open a page with app_browser_navigate."
+      : this.nothingHere(call, "No page is open", "Open one with app_browser_navigate."));
   }
 
   /** The page of the call's tab, once the member may use it: whose page it is

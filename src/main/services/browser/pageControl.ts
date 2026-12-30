@@ -63,7 +63,8 @@ export class PageControl {
   /** Keys on their way to the page. */
   private keys = 0;
 
-  constructor(private readonly tab: PageTab) {
+  /** `drives`: a member gives the page input. */
+  constructor(private readonly tab: PageTab, private readonly drives?: () => void) {
     tab.onCdp((method, params) => {
       if (method === "Page.javascriptDialogOpening") this.answerDialog(params.type, params.message);
       if (method === "Page.fileChooserOpened") this.note("The page asked for a file. Give it one with app_browser_upload.");
@@ -331,6 +332,7 @@ export class PageControl {
   private drive(): void {
     this.check();
     this.driver = this.action.getStore();
+    this.drives?.();
   }
 
   /** Makes a page off the screen take input as one in front of the User:

@@ -39,6 +39,8 @@ export interface ChromeTabOptions {
   id: string;
   url: string;
   title?: string;
+  /** Of an earlier start: its page was one a member led to. */
+  membersPage?: boolean;
   /** One that a page opened: it is there already. */
   page?: ChromePage;
   /** A new page of the machine's Chrome, held back until its `run`. */
@@ -100,6 +102,10 @@ export class ChromeTab implements PageTab {
   /** The load on its way that has not answered yet, as Chromium numbers it. */
   private coming?: string;
   private history = { back: false, forward: false };
+  /** Whether the page that comes next is a member's doing, not the User's. */
+  private membersLead = false;
+  /** Where members led the tab. */
+  private readonly membersUrls = new Set<string>();
   /** The addresses of the frames within the page. */
   private readonly frames = new Map<string, string>();
   private readonly errorsTold = new Set<string>();
@@ -110,6 +116,10 @@ export class ChromeTab implements PageTab {
     this.id = options.id;
     this.url = options.url;
     this.title = options.title ?? "";
+    if (options.membersPage) {
+      this.membersLead = true;
+      this.noteCome();
+    }
     if (options.page) this.adopt(options.page);
   }
 
@@ -127,6 +137,21 @@ export class ChromeTab implements PageTab {
       ...(this.viewport ? { viewport: this.viewport } : {}),
       ...(this.colorScheme ? { colorScheme: this.colorScheme } : {})
     };
+  }
+
+  /** MachineBrowserTab.membersPage. */
+  membersPage(): boolean {
+    return this.opening !== undefined && this.membersLead || this.membersUrls.has(withoutSignIn(this.target().url));
+  }
+
+  /** A member acts on the page. One on its way already is still of whoever asked for it. */
+  membersTurn(): void {
+    if (!this.isLoading()) this.membersLead = true;
+  }
+
+  /** The User acts on it: where that leads is hers. */
+  usersTurn(): void {
+    this.membersLead = false;
   }
 
   pageUrl(): string {
@@ -181,7 +206,7 @@ export class ChromeTab implements PageTab {
 
   reload(ignoreCache = false): void {
     // One that failed, crashed or never came has no page to reload: opened again.
-    if (this.problem || this.opening || !this.live) this.openSoon(this.target().url);
+    if (this.problem || this.opening || !this.live) void this.goTo(this.target().url).catch(() => undefined);
     else this.tell("Page.reload", { ignoreCache });
   }
 
@@ -195,8 +220,20 @@ export class ChromeTab implements PageTab {
     this.options.onChanged();
   }
 
+  /** A member's. */
   async open(url: string, signal?: AbortSignal): Promise<OpenOutcome> {
     signal?.throwIfAborted();
+    this.membersLead = true;
+    return this.goTo(url, signal);
+  }
+
+  /** The User's, who does not wait for it: the tab itself says what went wrong. */
+  openSoon(url: string): void {
+    this.usersTurn();
+    void this.goTo(url).catch(() => undefined);
+  }
+
+  private goTo(url: string, signal?: AbortSignal): Promise<OpenOutcome> {
     if (this.opening) this.opening.replaced = true;
     const opening: Opening = this.opening = { url, title: "" };
     this.problem = undefined;
@@ -208,11 +245,6 @@ export class ChromeTab implements PageTab {
     const stop = (): void => { if (this.opening === opening) this.stop(); };
     signal?.addEventListener("abort", stop, { once: true });
     return this.comes.finally(() => signal?.removeEventListener("abort", stop));
-  }
-
-  /** The same where nobody waits for it: the tab itself says what went wrong. */
-  openSoon(url: string): void {
-    void this.open(url).catch(() => undefined);
   }
 
   /** The User sees the page at this size, or does not any more. */
@@ -445,6 +477,8 @@ export class ChromeTab implements PageTab {
         // A site's certificate is refused before there is a page to say so.
         if (!isDownload && (this.failure || !aborted)) this.failAt(opening.url, this.failure ?? errorText!);
         else {
+          // The page before it stays, whoever's it is.
+          this.membersLead = this.membersPage();
           this.options.onChanged();
           return "none";
         }
@@ -560,9 +594,17 @@ export class ChromeTab implements PageTab {
   private cameTo(page: ChromePage, url: string): void {
     this.url = url;
     this.opening = undefined;
+    this.noteCome();
     this.options.onNavigated();
     this.options.onChanged();
     void this.readHistory(page).catch(() => undefined);
+  }
+
+  /** Where the page goes by itself from here is of the same one it is. */
+  private noteCome(): void {
+    const url = withoutSignIn(this.url);
+    if (this.membersLead) this.membersUrls.add(url);
+    else this.membersLead = this.membersUrls.has(url);
   }
 
   /** Its title and icon as the page has them now, and as it changes them. */
@@ -593,6 +635,8 @@ export class ChromeTab implements PageTab {
   }
 
   private go(step: -1 | 1): void {
+    // Whose the page there is, its address says.
+    this.membersLead = false;
     const page = this.live;
     if (!page) return this.start();
     void this.readHistory(page).then(([back, forward]) => {
@@ -623,6 +667,7 @@ export class ChromeTab implements PageTab {
   private failAt(url: string, failure: string): void {
     const reason = failure.replace(/^net::/, "");
     this.url = url;
+    this.noteCome();
     this.fail(loadProblem(reason, "The machine"), reason === NO_SIGN_IN);
   }
 

@@ -8,6 +8,8 @@ import type { Workshop } from "./workshop";
 
 /** What a page does within this of her input is her doing. */
 const HER_DOING_MS = 5_000;
+/** What may lead the page elsewhere, beside her input. */
+const LEADING: ReadonlySet<PageViewAsk["type"]> = new Set(["picked", "dialog", "drop", "paste-files", "sign-in"]);
 /** A member's own action answers its dialog first. */
 const DIALOG_WAIT_MS = 100;
 /** Of a picture she copies, as the site has it. */
@@ -66,6 +68,7 @@ export class PageView {
   }
 
   take(ask: PageViewAsk, bytes: Uint8Array): void {
+    if (LEADING.has(ask.type)) this.look?.tab.usersTurn();
     switch (ask.type) {
       case "watch": return this.watch(ask);
       case "leave": return this.left();

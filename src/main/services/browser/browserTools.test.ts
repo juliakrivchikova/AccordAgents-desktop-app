@@ -125,7 +125,7 @@ function setUp(urls: string[] = []) {
     tabs.push(tab);
     browser.control(from).pageOpened(tab);
   };
-  return { tools, tabs, elsewhere, preferences, asked, opened, shown, popup, user, server };
+  return { tools, browser, tabs, elsewhere, preferences, asked, opened, shown, popup, user, server };
 }
 
 const member = (participantId = "p1"): AppMcpActor => ({
@@ -202,7 +202,7 @@ test("a member closes and takes over only tabs of its own", async () => {
 });
 
 test("a member learns of the pages members opened on another device, by their site where it was not let, and uses none", async () => {
-  const { tools, tabs, elsewhere } = setUp();
+  const { tools, tabs, elsewhere, browser } = setUp();
   const list = async (): Promise<string> => words(await tools.call(member(), "app_browser_tabs", { action: "list" }));
   const nothing = "The browser has no tabs. Open a page with app_browser_navigate.";
   assert.equal(await list(), nothing);
@@ -223,6 +223,9 @@ test("a member learns of the pages members opened on another device, by their si
 
   await tools.call(member(), "app_browser_navigate", { url: "https://allowed.dev/own" });
   assert.equal(await list(), `- ${tabs[0]!.id}: https://allowed.dev/own (opened by you, in front)\n\n${told}`);
+  // One of those there is in front: the page here is there to be named.
+  browser.activeTab = () => undefined;
+  await assert.rejects(tools.call(member("p2"), "app_browser_read", { what: "text" }), /Say which tab/);
 });
 
 test("of a page that did not open a member learns only its site; one it may use it opens again", async () => {

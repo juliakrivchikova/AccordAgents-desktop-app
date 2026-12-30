@@ -45,8 +45,8 @@ export class MachineTab implements ListedTab {
   readonly id: string;
   /** The last page a member opened in it that the panel came up for. */
   openedAt?: number;
-  /** The User went to another address in it since a member opened its page. */
-  usersPage = false;
+  /** MachineBrowserTab.membersPage. */
+  membersPage = false;
 
   constructor(readonly machineId: string, private known: BrowserTabState, private readonly machine: () => BrowserTabMachine,
     public untold?: StoredMachineTab["untold"]) {
@@ -62,21 +62,22 @@ export class MachineTab implements ListedTab {
     return { ...rest, machine, loading: machine.link === "connecting" && Boolean(known.url), canGoBack: false, canGoForward: false };
   }
 
-  take(state: BrowserTabState): void {
+  take(state: BrowserTabState, membersPage: boolean): void {
+    this.membersPage = membersPage;
     this.known = { ...state, id: this.id, machine: undefined };
     if (this.untold === "tab") this.untold = undefined;
   }
 
   /** What was asked for shows at once; the machine's own word replaces it. */
   expect(url: string): void {
-    if (url !== this.known.url) this.usersPage = true;
+    this.membersPage = false;
     this.known = { ...this.known, url, title: "", favicon: undefined, problem: undefined, loading: true };
   }
 
   stored(): StoredMachineTab {
-    const { known: { id, url, title }, machineId, openedAt, untold, usersPage } = this;
+    const { known: { id, url, title }, machineId, openedAt, untold, membersPage } = this;
     // Some addresses are not opened again (a blob: one); the tab is there still, and so is what the panel came up for.
-    return { id, url: isBrowserPageUrl(url) ? url : "", title, machineId, ...(openedAt ? { openedAt } : {}), ...(untold ? { untold } : {}), ...(usersPage ? { usersPage } : {}) };
+    return { id, url: isBrowserPageUrl(url) ? url : "", title, machineId, ...(openedAt ? { openedAt } : {}), ...(untold ? { untold } : {}), ...(membersPage ? { membersPage } : {}) };
   }
 }
 
@@ -94,18 +95,18 @@ export class MachineTabs {
 
   constructor(private readonly deps: MachineTabsDependencies) {}
 
-  restore({ machineId, untold, openedAt, usersPage = false, ...tab }: StoredMachineTab): MachineTab {
+  restore({ machineId, untold, openedAt, membersPage = false, ...tab }: StoredMachineTab): MachineTab {
     const restored = this.tab(machineId, { ...tab, loading: false, canGoBack: false, canGoForward: false }, untold);
     restored.openedAt = openedAt;
-    restored.usersPage = usersPage;
+    restored.membersPage = membersPage;
     return restored;
   }
 
-  /** The pages members have open there. After a restart `openedAt` still tells them from the User's. */
+  /** The pages members have open there. Of a program that does not say whose a page is, none: it may be the User's. */
   membersPages(conversationId: string): PageElsewhere[] {
     const { tabs, activeTabId } = this.deps.tabs.of(conversationId);
     return tabs.flatMap((tab) => {
-      if (!(tab instanceof MachineTab) || tab.usersPage || tab.openedAt === undefined && !this.deps.tabs.openerOf(tab.id)) return [];
+      if (!(tab instanceof MachineTab) || !tab.membersPage) return [];
       const { id, url, title } = tab.state();
       const { name, link } = this.placeOf(tab.machineId);
       return url ? [{ id, url, title, device: name, connected: link === "connected", front: id === activeTabId }] : [];
@@ -299,18 +300,20 @@ export class MachineTabs {
     const own = list.of(conversationId).tabs.filter((tab): tab is MachineTab => tab instanceof MachineTab && tab.machineId === machineId);
     for (const tab of own) if (tab.untold !== "tab" && !tabs.some(({ id }) => id === tab.id)) list.remove(conversationId, tab.id);
     let opened: MachineTab | undefined;
-    for (const { byMember, windowOf, openedAt, ...state } of tabs) {
+    for (const { byMember, windowOf, openedAt, membersPage = false, ...state } of tabs) {
       if (this.deps.store.has(machineId, state.id)) continue;
       const known = own.find(({ id }) => id === state.id);
       const tab = known ?? this.tab(machineId, state);
       if (known) {
         // An address it was not told of yet is the one she is shown.
-        if (known.untold !== "address") known.take(state);
+        if (known.untold !== "address") known.take(state, membersPage);
         if (byMember) list.setOpener(state.id, A_MEMBER);
-      } else list.add(conversationId, tab, { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
+      } else {
+        tab.membersPage = membersPage;
+        list.add(conversationId, tab, { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
+      }
       if (openedAt === undefined || openedAt === tab.openedAt) continue;
       tab.openedAt = openedAt;
-      tab.usersPage = false;
       if (!opened || openedAt > opened.openedAt!) opened = tab;
     }
     this.deps.changed(conversationId);
