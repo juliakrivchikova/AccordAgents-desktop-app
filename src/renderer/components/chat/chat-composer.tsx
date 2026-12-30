@@ -218,6 +218,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       ref={rootRef}
       className={["chat-composer", props.className].filter(Boolean).join(" ")}
       data-testid={props.testId}
+      data-in-use={dictation.phase !== "idle" || undefined}
       {...{ [DICTATION_SESSION_ATTRIBUTE]: props.dictationSession ?? props.conversationId ?? "" }}
     >
       {props.status}
@@ -272,6 +273,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         />
         <ResizableTextarea
           ref={textareaRef}
+          data-kept=""
           value={props.draft}
           className={[
             "border-0 bg-transparent text-sm leading-normal shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent",

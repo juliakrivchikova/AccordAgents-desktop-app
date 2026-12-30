@@ -196,7 +196,6 @@ export class BrowserTools implements AppBrowserTools {
         const tab = this.tabById(call, string(input.tabId, "tabId"));
         browser.selectTab(conversationId, tab.id);
         this.lastTabs.set(memberKey(call.actor), tab.id);
-        browser.showPanel(conversationId);
         return say(`Tab ${tab.id} is in front.`);
       }
       case "close": {
@@ -286,7 +285,7 @@ export class BrowserTools implements AppBrowserTools {
     // The tab may have been closed while User answered.
     const tab = reused && browser.tabs(actor.conversationId).includes(reused) ? reused : this.newTab(call, "");
     this.lastTabs.set(memberKey(actor), tab.id);
-    browser.showPanel(actor.conversationId);
+    browser.showPanel(actor.conversationId, tab.id);
     const before = tab.pageNumber();
     // Whose page was there before does not matter: nothing of it is read.
     const { value: outcome, notes } = await browser.control(tab).acting(
@@ -400,6 +399,7 @@ export class BrowserTools implements AppBrowserTools {
         opened: (item) => {
           tabs.push(item);
           this.deps.browser.setOpener(item.id, memberKey(actor));
+          this.deps.browser.showPanel(actor.conversationId, item.id);
         }
       });
       return [...value, ...notes.flatMap(say), ...tabs.flatMap(({ id }) => say(`It opened a new tab, tabId ${id}.`))];

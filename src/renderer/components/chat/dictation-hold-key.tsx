@@ -64,6 +64,13 @@ export function DictationHoldKey(): JSX.Element | null {
       setResult((previous) => ({ id: (previous?.id ?? 0) + 1, text, reason }));
     }
   });
+  const dictating = dictation.phase !== "idle";
+  // Its panel stays while the words are on their way to it (sidePanelInUse).
+  useEffect(() => {
+    const field = dictating ? deliveryRef.current.target?.element : undefined;
+    field?.setAttribute("data-in-use", "");
+    return () => field?.removeAttribute("data-in-use");
+  }, [dictating]);
   const dictationRef = useRef(dictation);
   dictationRef.current = dictation;
 

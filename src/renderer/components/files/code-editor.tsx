@@ -226,5 +226,6 @@ export default function CodeEditor(props: {
     });
   }, [props.line, props.column, props.filename]);
 
-  return <div ref={hostRef} className="file-code-editor" data-testid="file-code-editor" />;
+  // Edits outlive the editor (file-edit-buffers.ts); the rest typed in it is a search.
+  return <div ref={hostRef} className="file-code-editor" data-testid="file-code-editor" data-kept="" />;
 }

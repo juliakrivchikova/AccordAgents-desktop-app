@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { BrowserCommand, BrowserDevServers, BrowserEvent, BrowserServerCommand, BrowserTabMachine, BrowserTabState } from "../../../shared/browser";
+import { isBrowserPageUrl, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserServerCommand, type BrowserTabMachine, type BrowserTabState } from "../../../shared/browser";
 import type { MachineBrowserAsk, MachineBrowserChat, MachineBrowserNews, MachinePickedElement, MachineTabCommand } from "../../../shared/machineBrowser";
 import type { ChatTabs, ListedTab } from "./chatBrowser";
 import type { MachineTabStore, StoredMachineTab } from "./browserStore";
@@ -28,6 +28,8 @@ export interface MachineTabsDependencies {
   store: MachineTabStore;
   changed(conversationId: string): void;
   emit(event: BrowserEvent): void;
+  /** A member opened a page: the chat's panel comes up with its tab. */
+  show(conversationId: string, tabId?: string): void;
   savePicture(conversationId: string, url: string, jpeg: Buffer): Promise<void>;
   log(event: string, payload: Record<string, unknown>): void;
 }
@@ -41,6 +43,8 @@ interface Waiting {
 /** A tab whose page a machine's Chrome has, as the panel lists it. */
 export class MachineTab implements ListedTab {
   readonly id: string;
+  /** The last page a member opened in it that the panel came up for. */
+  openedAt?: number;
 
   constructor(readonly machineId: string, private known: BrowserTabState, private readonly machine: () => BrowserTabMachine,
     public untold?: StoredMachineTab["untold"]) {
@@ -67,8 +71,9 @@ export class MachineTab implements ListedTab {
   }
 
   stored(): StoredMachineTab {
-    const { known: { id, url, title }, machineId, untold } = this;
-    return { id, url, title, machineId, ...(untold ? { untold } : {}) };
+    const { known: { id, url, title }, machineId, openedAt, untold } = this;
+    // Some addresses are not opened again (a blob: one); the tab is there still, and so is what the panel came up for.
+    return { id, url: isBrowserPageUrl(url) ? url : "", title, machineId, ...(openedAt ? { openedAt } : {}), ...(untold ? { untold } : {}) };
   }
 }
 
@@ -86,8 +91,10 @@ export class MachineTabs {
 
   constructor(private readonly deps: MachineTabsDependencies) {}
 
-  restore({ machineId, untold, ...tab }: StoredMachineTab): MachineTab {
-    return this.tab(machineId, { ...tab, loading: false, canGoBack: false, canGoForward: false }, untold);
+  restore({ machineId, untold, openedAt, ...tab }: StoredMachineTab): MachineTab {
+    const restored = this.tab(machineId, { ...tab, loading: false, canGoBack: false, canGoForward: false }, untold);
+    restored.openedAt = openedAt;
+    return restored;
   }
 
   /** The machine a new tab beside `front` opens on. */
@@ -128,7 +135,7 @@ export class MachineTabs {
         this.greeted.add(machineId);
         this.machinesChanged();
         return this.takeAll(machineId, news.chats);
-      case "chat": return this.takeChat(machineId, news.chat);
+      case "chat": return void this.takeChat(machineId, news.chat);
       case "front": {
         const front = this.deps.tabs.active(news.conversationId);
         const there = front instanceof MachineTab && front.machineId === machineId;
@@ -137,7 +144,9 @@ export class MachineTabs {
         if (this.deps.tabs.select(news.conversationId, news.tabId)) this.deps.changed(news.conversationId);
         return;
       }
-      case "show": return this.deps.emit({ type: "show", conversationId: news.conversationId });
+      case "show":
+        // A program that names the tab said so with its `openedAt`.
+        return news.tabId || this.forgotten.has(news.conversationId) ? undefined : this.deps.show(news.conversationId);
       case "servers": return this.deps.emit({ type: "servers", conversationId: news.conversationId, machineId, servers: news.servers });
       case "saved": return this.deps.emit({ type: "saved", conversationId: news.conversationId, name: news.name, machine: this.nameOf(machineId), ...(news.failed ? { failed: true } : {}) });
       case "picture":
@@ -258,26 +267,39 @@ export class MachineTabs {
           void this.ask(machineId, { type: "tab", conversationId: chat.conversationId, tabId: id, command: { type: "close" } }).catch(this.notDone);
         }
       }
-      this.takeChat(machineId, chat);
+      const front = this.deps.tabs.active(chat.conversationId);
+      const opened = this.takeChat(machineId, chat);
+      // Whose a tab from before the app started is, the machine just said.
+      const reading = front && front === this.deps.tabs.active(chat.conversationId) && this.deps.tabs.showsUsersPage(chat.conversationId);
+      // Opened while the two were apart: in front, where it would have come.
+      if (opened && !reading) this.take(machineId, { type: "front", conversationId: chat.conversationId, tabId: opened.id });
       this.tellWanted(machineId, chat.conversationId);
     }
   }
 
-  private takeChat(machineId: string, { conversationId, tabs }: MachineBrowserChat): void {
-    if (this.forgotten.has(conversationId)) return;
+  /** The page a member opened last, of those the panel did not come up for yet. */
+  private takeChat(machineId: string, { conversationId, tabs }: MachineBrowserChat): MachineTab | undefined {
+    if (this.forgotten.has(conversationId)) return undefined;
     const list = this.deps.tabs;
     const own = list.of(conversationId).tabs.filter((tab): tab is MachineTab => tab instanceof MachineTab && tab.machineId === machineId);
     for (const tab of own) if (tab.untold !== "tab" && !tabs.some(({ id }) => id === tab.id)) list.remove(conversationId, tab.id);
-    for (const { byMember, windowOf, ...state } of tabs) {
+    let opened: MachineTab | undefined;
+    for (const { byMember, windowOf, openedAt, ...state } of tabs) {
       if (this.deps.store.has(machineId, state.id)) continue;
       const known = own.find(({ id }) => id === state.id);
+      const tab = known ?? this.tab(machineId, state);
       if (known) {
         // An address it was not told of yet is the one she is shown.
         if (known.untold !== "address") known.take(state);
         if (byMember) list.setOpener(state.id, A_MEMBER);
-      } else list.add(conversationId, this.tab(machineId, state), { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
+      } else list.add(conversationId, tab, { background: true, windowOf, ...(byMember ? { opener: A_MEMBER } : {}) });
+      if (openedAt === undefined || openedAt === tab.openedAt) continue;
+      tab.openedAt = openedAt;
+      if (!opened || openedAt > opened.openedAt!) opened = tab;
     }
     this.deps.changed(conversationId);
+    if (opened) this.deps.show(conversationId, opened.id);
+    return opened;
   }
 
   /** What the User did to its tabs while it was away. */

@@ -17,6 +17,8 @@ export interface ChatApprovalOption {
 export function ChatApprovalOptions(props: {
   options: ChatApprovalOption[];
   selectedIndex: number;
+  /** The one the card starts with. */
+  defaultIndex: number;
   submitting: boolean;
   appText: (text: string) => string;
   /** Skip or Cancel next to Submit: its label, and what it answers. */
@@ -35,6 +37,7 @@ export function ChatApprovalOptions(props: {
         role="listbox"
         tabIndex={0}
         aria-label="Approval options"
+        data-in-use={selectedIndex !== props.defaultIndex || undefined}
         onKeyDown={props.onKeyDown}
       >
         {options.map((option, index) => (

@@ -127,7 +127,7 @@ export function ChatClaudePlanApprovalCard(props: {
             {isPlan ? <MarkdownText content={shown} /> : <p className="chat-plan-approval-placeholder">{shown}</p>}
           </div>
           <p className="chat-plan-approval-question">{CLAUDE_PLAN_APPROVAL_QUESTION}</p>
-          <div className="chat-approval-options" role="listbox" tabIndex={0} aria-label="Approval options" onKeyDown={handleOptionsKeyDown}>
+          <div className="chat-approval-options" role="listbox" tabIndex={0} aria-label="Approval options" data-in-use={selectedIndex !== 0 || undefined} onKeyDown={handleOptionsKeyDown}>
             {options.map((option, index) => (
               <button
                 type="button"

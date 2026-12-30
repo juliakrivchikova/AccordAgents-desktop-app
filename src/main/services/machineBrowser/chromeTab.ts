@@ -64,6 +64,8 @@ interface Opening {
  *  is first shown or used. */
 export class ChromeTab implements PageTab {
   readonly id: string;
+  /** MachineBrowserTab.openedAt. */
+  openedAt?: number;
   records = new TabRecords();
   /** Its dialog, while the page waits on one. */
   dialog?: PageDialog;

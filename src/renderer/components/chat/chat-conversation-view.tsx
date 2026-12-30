@@ -18,6 +18,7 @@ import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-p
 import { PictureViewer } from "../files/picture-viewer";
 import { ChatConversationTimeline } from "./chat-conversation-timeline";
 import { CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY } from "../../lib/chat-split-sizing";
+import { markTyped } from "../../lib/unsaved-text";
 import { useSidePanelMotion } from "../../lib/use-panel-motion";
 import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { ChatViewHeaderContext } from "./chat-view-switch";
@@ -202,6 +203,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             }
             viewport.dismissMessageFocus(event.target);
           }}
+          // Beside the chat: what is typed there may go with its panel (sidePanelInUse).
+          onInput={(event) => { if (!(event.target as Element).closest(".chat-main, .topbar-chat-title")) markTyped(event); }}
         >
           <ChatViewHeaderContext.Provider value={headerState}>{props.topBar}</ChatViewHeaderContext.Provider>
           <div className="chat-main">

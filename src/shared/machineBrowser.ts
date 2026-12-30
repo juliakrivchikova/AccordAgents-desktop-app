@@ -25,6 +25,10 @@ export interface MachineBrowserSettings {
 export interface MachineBrowserTab extends BrowserTabState {
   /** A member opened it, not the User. */
   byMember?: boolean;
+  /** When a member last opened a page in it for the User to see. One the
+   *  computer has not seen yet brings the chat's panel up, also of a page
+   *  opened while the two were apart. */
+  openedAt?: number;
   /** A window the page of that tab opened, a sign-in for example: it is in front again once this one closes. */
   windowOf?: string;
 }
@@ -41,8 +45,8 @@ export type MachineBrowserNews =
   | { type: "chat"; chat: MachineBrowserChat }
   /** A member or a page brought this tab to the front. */
   | { type: "front"; conversationId: string; tabId: string }
-  /** A member opened a page: the chat's panel comes up when nothing else is open there. */
-  | { type: "show"; conversationId: string }
+  /** The same as a tab's new `openedAt`, between two of which one is from before it: only a program that keeps it names the tab. */
+  | { type: "show"; conversationId: string; tabId?: string }
   | { type: "servers"; conversationId: string; servers: BrowserDevServers }
   /** The picture of a page for its card in the chat, which the machine does not keep. */
   | { type: "picture"; conversationId: string; url: string; jpeg: string }

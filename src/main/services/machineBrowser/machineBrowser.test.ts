@@ -295,6 +295,25 @@ test("sign-ins that are not kept start empty with the program and stay while it 
   assert.deepEqual(chromes.map(({ start }) => start.profile), ["kept", "fresh", "kept", "temporary"]);
 });
 
+test("a page a member opened while the computer was away is told of as they meet, also by the program started again", async (t) => {
+  const { browser, dataDir, news, open } = await machine(t);
+  await open("a", "https://a.example/");
+  browser.showPanel(CHAT, "a");
+  news.length = 0;
+  const openedAt = (from: MachineBrowser): unknown => {
+    from.greet();
+    const told = news.at(-1)!;
+    return told.type === "chats" && told.chats[0]?.tabs[0]?.openedAt;
+  };
+  const told = openedAt(browser);
+  assert.equal(typeof told, "number");
+  await browser.quit();
+  assert.equal(openedAt(new MachineBrowser({
+    dataDir, projectRoot: async () => dataDir, chatFolder: () => dataDir, supported: () => true, tell: (item) => { news.push(item); return true; },
+    openViewRoom: async () => { throw new Error("nobody looks"); }, log: () => undefined
+  })), told);
+});
+
 test("a deleted chat's pages close, and its tabs are forgotten", async (t) => {
   const { browser, chrome, dataDir, news, open, watch } = await machine(t);
   await open("a", "https://a.example/");

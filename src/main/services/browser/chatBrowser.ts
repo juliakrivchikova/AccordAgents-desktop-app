@@ -27,8 +27,8 @@ export interface ChatBrowser {
   openerOf(tabId: string): string | undefined;
   setOpener(tabId: string, member: string): void;
   control(tab: PageTab): PageControl;
-  /** A member opened a page here: the User may see it. */
-  showPanel(conversationId: string): void;
+  /** A member opened a page in this tab: the chat's panel comes up with it. */
+  showPanel(conversationId: string, tabId: string): void;
   /** The page as its card in the chat shows it. `shown`: the address the card
    *  names and which of the tab's pages that was. */
   keepPicture(conversationId: string, tab: PageTab, shown: { url: string; page: number }): Promise<void>;

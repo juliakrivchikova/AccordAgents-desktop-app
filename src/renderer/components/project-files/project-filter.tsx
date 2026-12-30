@@ -95,6 +95,7 @@ export const ProjectFilterBar = (props: {
         <MagnifyingGlassIcon size={14} className="pt-filter-icon" aria-hidden />
         <Input
           autoFocus
+          data-kept=""
           value={filter.query}
           onChange={(event) => filter.setQuery(event.target.value)}
           onKeyDown={onKeyDown}

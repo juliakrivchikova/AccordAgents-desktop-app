@@ -367,6 +367,8 @@ const bridge: AppBridge = {
   browserPreferences: () => ipcRenderer.invoke("browser:preferences"),
   updateBrowserPreferences: (update: BrowserPreferencesUpdate) => ipcRenderer.invoke("browser:update-preferences", update),
   clearBrowserData: (machineId?: string) => ipcRenderer.invoke("browser:clear-data", machineId),
+  browserShows: () => ipcRenderer.invoke("browser:shows"),
+  browserShown: (conversationId) => ipcRenderer.invoke("browser:shown", conversationId),
   browserMachines: () => ipcRenderer.invoke("browser:machines"),
   askMachinePage: (tabId: string, ask: MachinePageAsk, files: unknown[] = []) => ipcRenderer.invoke("browser:on-page", tabId, ask, files.map(pathForFile)),
   onMachinePageEvent: (callback: (event: MachinePageEvent) => void) => {

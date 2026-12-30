@@ -1,7 +1,7 @@
 import type { WindowAppearanceSync } from "../appearance";
 import type { AgentsAfterRestart, CutMember } from "../cutMembers";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
-import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserStill } from "../browser";
+import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserShow, BrowserSlot, BrowserStill } from "../browser";
 import type { MachinePageAsk, MachinePageEvent } from "../pageView";
 import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
@@ -269,6 +269,10 @@ export interface AppBridge {
   updateBrowserPreferences(update: BrowserPreferencesUpdate): Promise<BrowserPreferences>;
   /** `machineId`: of the browser there. */
   clearBrowserData(machineId?: string): Promise<void>;
+  /** The chats members opened pages in whose panel did not come up yet. */
+  browserShows(): Promise<BrowserShow[]>;
+  /** The chat's panel came up, or has nothing left to show. */
+  browserShown(conversationId: string): Promise<void>;
   /** The machines that have a browser of their own. */
   browserMachines(): Promise<string[]>;
   /** What the User does on the page of a machine's tab, and its live picture (shared/pageView.ts). */

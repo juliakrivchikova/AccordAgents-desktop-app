@@ -90,7 +90,7 @@ function setUp(urls: string[] = []) {
       return tab;
     },
     closeTab: (_conversationId, id) => { tabs.splice(tabs.findIndex((tab) => tab.id === id), 1); },
-    showPanel: () => undefined,
+    showPanel: (_conversationId, tabId) => { shown.push(tabId); },
     keepPicture: async () => undefined,
     devServers: {
       find: async () => ({ name: "web" }), isRunning: () => true, readLogs: () => "its output", failure: () => "It exited.",
@@ -104,6 +104,7 @@ function setUp(urls: string[] = []) {
   };
   const asked: string[] = [];
   const opened: string[] = [];
+  const shown: string[] = [];
   const user = { answers: () => "deny" };
   const server = { ready: async () => true };
   const tools = new BrowserTools({
@@ -122,7 +123,7 @@ function setUp(urls: string[] = []) {
     tabs.push(tab);
     browser.control(from).pageOpened(tab);
   };
-  return { tools, tabs, preferences, asked, opened, popup, user, server };
+  return { tools, tabs, preferences, asked, opened, shown, popup, user, server };
 }
 
 const member = (participantId = "p1"): AppMcpActor => ({
@@ -211,7 +212,7 @@ test("of a page that did not open a member learns only its site; one it may use 
 });
 
 test("a page a member's click led to gets its card, one of another site only once the member may use it", async () => {
-  const { tools, tabs, opened, popup } = setUp(["https://allowed.dev/"]);
+  const { tools, tabs, opened, shown, popup } = setUp(["https://allowed.dev/"]);
   const [tab] = tabs;
   const click = () => tools.call(member(), "app_browser_computer", { action: "left_click", coordinate: [5, 5] });
   const read = () => tools.call(member(), "app_browser_read", { what: "text" });
@@ -228,8 +229,10 @@ test("a page a member's click led to gets its card, one of another site only onc
 
   tab!.go("https://allowed.dev/");
   tab!.onSend = (method, { type }) => { if (type === "mouseReleased") popup(tab!, new FakeTab("popup", "https://allowed.dev/popup")); };
+  assert.deepEqual(shown, [], "the panel does not come up for a page that goes on in its tab");
   assert.match(words(await click()), /new tab, tabId popup/);
   assert.equal(opened.at(-1), "https://allowed.dev/popup");
+  assert.deepEqual(shown, ["popup"]);
   await tools.call(member(), "app_browser_tabs", { action: "close", tabId: "popup" });
 
   // One that answers only after the click is over gets its card then.

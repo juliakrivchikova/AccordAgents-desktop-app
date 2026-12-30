@@ -158,6 +158,13 @@ In `src/main/services`, most of them a facade and a folder of parts:
   `WebContentsView` drawn over the slot the panel reports
   (`src/renderer/components/browser/use-page-slot.ts`). It lies above all HTML,
   so while a menu or a dialog covers it the panel shows a still of the page.
+  A chat whose member opened a page is kept (`shows`) until the window brought
+  the browser up there: there may be no window at that moment. The browser takes
+  the place of whatever the side panel shows, with that page in front, and Back
+  returns what was there; one that is up already keeps its page. This holds except
+  while the User types there or something in it is not saved or sent
+  (`src/renderer/lib/unsaved-text.ts`): the panel stays, and the Browser button
+  has a dot.
   `devServers.ts` runs what the project's `.claude/launch.json` lists
   (`launchConfig.ts`) and stops it when the app quits. `browserTools.ts` is the
   same browser for members (`app_browser_*`), `memberAccess.ts` which pages they

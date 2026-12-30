@@ -169,7 +169,9 @@ function ArtifactRevisionSurface(props: {
   onCancel: () => void;
   onSubmit: (content: string, note: string | undefined) => void;
 }): JSX.Element {
-  const [content, setContent] = useState(props.initialContent);
+  // A newer version may come meanwhile; the edit is of this one.
+  const [initial] = useState(props.initialContent);
+  const [content, setContent] = useState(initial);
   const [note, setNote] = useState("");
   // Preview renders the unsaved edit; it never leaves revise mode or drops the edit.
   const [preview, setPreview] = useState(false);
@@ -221,6 +223,7 @@ function ArtifactRevisionSurface(props: {
         className="artifact-content-edit-textarea"
         aria-label={`Artifact content for v${props.baseVersion + 1}`}
         hidden={preview}
+        data-unsaved={content !== initial || undefined}
         value={content}
         onChange={(event) => setContent(event.target.value)}
       />

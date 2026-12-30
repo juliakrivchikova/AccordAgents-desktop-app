@@ -263,9 +263,13 @@ export class MachineBrowser implements ChatBrowser {
     return control;
   }
 
-  showPanel(conversationId: string): void {
+  /** Kept with the tab: a computer that is away now sees it once it is back. */
+  showPanel(conversationId: string, tabId: string): void {
+    const tab = this.chats.of(conversationId).tabs.find(({ id }) => id === tabId);
+    if (tab) tab.openedAt = Date.now();
+    this.remember(conversationId);
     this.tellNow(conversationId);
-    this.deps.tell({ type: "show", conversationId });
+    this.deps.tell({ type: "show", conversationId, tabId });
   }
 
   async keepPicture(conversationId: string, tab: ChromeTab, shown: { url: string; page: number }): Promise<void> {
@@ -393,7 +397,11 @@ export class MachineBrowser implements ChatBrowser {
 
   private restore(conversationId: string): ChatTabList<ChromeTab> {
     const saved = this.store.chats.get(conversationId);
-    const tabs = saved?.tabs.map((tab) => this.makeTab(conversationId, tab)) ?? [];
+    const tabs = saved?.tabs.map((stored) => {
+      const tab = this.makeTab(conversationId, stored);
+      tab.openedAt = stored.openedAt;
+      return tab;
+    }) ?? [];
     return { tabs, activeTabId: tabs.find(({ id }) => id === saved?.activeTabId)?.id ?? tabs[0]?.id };
   }
 
@@ -403,7 +411,7 @@ export class MachineBrowser implements ChatBrowser {
     if (tabs.length === 0) this.store.chats.delete(conversationId);
     else {
       this.store.chats.set(conversationId, {
-        tabs: tabs.map((tab) => { const { id, url, title } = tab.state(); return { id, url, title }; }), ...(activeTabId ? { activeTabId } : {})
+        tabs: tabs.map((tab) => { const { id, url, title } = tab.state(); return { id, url, title, openedAt: tab.openedAt }; }), ...(activeTabId ? { activeTabId } : {})
       });
     }
     this.store.save();
@@ -413,7 +421,9 @@ export class MachineBrowser implements ChatBrowser {
     const { tabs } = this.chats.of(conversationId);
     return {
       conversationId,
-      tabs: tabs.map((tab) => ({ ...tab.state(), windowOf: this.chats.windowOf(tab.id), ...(this.chats.openerOf(tab.id) ? { byMember: true } : {}) }))
+      tabs: tabs.map((tab) => ({
+        ...tab.state(), windowOf: this.chats.windowOf(tab.id), openedAt: tab.openedAt, ...(this.chats.openerOf(tab.id) ? { byMember: true } : {})
+      }))
     };
   }
 

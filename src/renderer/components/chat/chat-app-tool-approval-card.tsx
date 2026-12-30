@@ -353,6 +353,7 @@ function GenericChatAppToolApprovalCard(props: {
             <ChatApprovalOptions
               options={options}
               selectedIndex={selectedIndex}
+              defaultIndex={defaultIndex}
               submitting={props.submitting}
               appText={appText}
               skipLabel={showCodexCancel || chatApprovalShowsGenericSkip(codexRequest) ? (showCodexCancel ? "Cancel" : "Skip") : undefined}

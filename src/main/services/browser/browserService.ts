@@ -3,9 +3,9 @@ import type { BrowserWindow, LoadURLOptions } from "electron";
 import type { MachineBrowserAsk, MachineBrowserNews } from "../../../shared/machineBrowser";
 import type { MachinePageAsk, MachinePageEvent } from "../../../shared/pageView";
 import {
-  browserAddress, browserSiteFromInput,
+  browserAddress, browserSiteFromInput, isShowOpen,
   type BrowserChatState, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserPickedElement, type BrowserPreferences, type BrowserPreferencesUpdate,
-  type BrowserServerCommand, type BrowserSlot, type BrowserStill
+  type BrowserServerCommand, type BrowserShow, type BrowserSlot, type BrowserStill
 } from "../../../shared/browser";
 import { browserSession, clearBrowsingData } from "./browserSession";
 import { BrowserStore, type StoredTab } from "./browserStore";
@@ -72,7 +72,8 @@ export class BrowserService implements ChatBrowser {
     this.machineTabs = new MachineTabs({
       machines: deps.machines, send: deps.askMachine, tabs: this.chats, store: this.store, emit: deps.emit, log: deps.log,
       changed: (conversationId) => this.changed(conversationId),
-      savePicture: (conversationId, url, jpeg) => this.savePicture(conversationId, url, jpeg)
+      savePicture: (conversationId, url, jpeg) => this.savePicture(conversationId, url, jpeg),
+      show: (conversationId, tabId) => this.showPanel(conversationId, tabId)
     });
     this.machinePage = new MachinePage({
       window: deps.window, openRoom: deps.openViewRoom, invite: (machineId) => this.machineTabs.view(machineId), emit: deps.emitPage, openOutside: deps.openOutside, log: deps.log,
@@ -248,9 +249,26 @@ export class BrowserService implements ChatBrowser {
     return control;
   }
 
-  /** A member opened a page here: the User may see it. */
-  showPanel(conversationId: string): void {
-    this.deps.emit({ type: "show", conversationId });
+  /** Kept until the window brought it up: there may be none now, or one still loading. */
+  showPanel(conversationId: string, tabId?: string): void {
+    this.store.shows.set(conversationId, tabId);
+    this.store.save();
+    this.deps.emit({ type: "show", conversationId, tabId });
+  }
+
+  /** The panels still to come up. Not for a page closed meanwhile: those left may be the User's. */
+  panelsToShow(): BrowserShow[] {
+    const shows = [...this.store.shows].map(([conversationId, tabId]): BrowserShow => ({ conversationId, tabId }));
+    return shows.filter((show) => {
+      const open = isShowOpen(show, this.chats.of(show.conversationId).tabs);
+      if (!open) this.panelShown(show.conversationId);
+      return open;
+    });
+  }
+
+  /** The chat's panel came up, or there is nothing left to show in it. */
+  panelShown(conversationId: string): void {
+    if (this.store.shows.delete(conversationId)) this.store.save();
   }
 
   forgetChat(conversationId: string): void {

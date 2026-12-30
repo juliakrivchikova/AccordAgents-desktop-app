@@ -4,7 +4,7 @@ import type { BrowserEvent } from "../../../shared/browser";
 import type { MachineBrowserAsk } from "../../../shared/machineBrowser";
 import type { StoredMachineTab } from "./browserStore";
 import { ChatTabs, type ListedTab } from "./chatBrowser";
-import { MachineTabs, type BrowserMachine } from "./machineTabs";
+import { MachineTabs, type BrowserMachine, type MachineTab } from "./machineTabs";
 
 const CHAT = "chat";
 const page = (id: string, url = `https://${id}.example/`) => ({ id, url, title: id, loading: false, canGoBack: false, canGoForward: false });
@@ -15,10 +15,11 @@ function computer(...stored: StoredMachineTab[]) {
   let machines = [vm];
   const asked: MachineBrowserAsk[] = [];
   const events: BrowserEvent[] = [];
+  const shows: Array<string | undefined> = [];
   const closed = new Set<string>();
   const list = new ChatTabs<ListedTab>(() => ({ tabs: stored.map((tab) => tabs.restore(tab)) }));
   const tabs: MachineTabs = new MachineTabs({
-    machines: () => machines, tabs: list, changed: () => undefined, emit: (event) => events.push(event), savePicture: async () => undefined, log: () => undefined,
+    machines: () => machines, tabs: list, changed: () => undefined, emit: (event) => events.push(event), show: (_id, tabId) => shows.push(tabId), savePicture: async () => undefined, log: () => undefined,
     send: async (_machineId, requestId, ask) => {
       asked.push(ask);
       tabs.take("vm", { type: "answer", requestId });
@@ -35,7 +36,7 @@ function computer(...stored: StoredMachineTab[]) {
   };
   const greet = (...ids: string[]): void => tabs.take("vm", { type: "chats", chats: ids.length ? [{ conversationId: CHAT, tabs: ids.map((id) => page(id)) }] : [] });
   const shown = () => list.of(CHAT).tabs.map((tab) => { const { id, url, loading, machine } = tab.state(); return { id, url, loading, link: machine?.link }; });
-  return { tabs, list, asked, events, link, greet, shown, remove: () => { machines = []; tabs.machinesChanged(); } };
+  return { tabs, list, asked, events, shows, link, greet, shown, remove: () => { machines = []; tabs.machinesChanged(); } };
 }
 
 test("a machine that goes away is waited for, then its pages say so, and they come back with it", (t) => {
@@ -108,4 +109,63 @@ test("a window that turns out to be a member's is not taken for the User's page"
   assert.ok(list.showsUsersPage(CHAT));
   chat(true);
   assert.ok(!list.showsUsersPage(CHAT));
+});
+
+test("a page a member opened while the two were apart brings the panel up as they meet, once", () => {
+  const { tabs, list, shows, link, greet } = computer();
+  const meet = (...of: Array<ReturnType<typeof page> & { openedAt?: number; byMember?: true }>): void =>
+    tabs.take("vm", { type: "chats", chats: [{ conversationId: CHAT, tabs: of }] });
+  greet();
+  link(false);
+  link(true);
+  meet({ ...page("a"), openedAt: 1 }, { ...page("b"), openedAt: 2 });
+  assert.deepEqual([shows, list.active(CHAT)?.id], [["b"], "b"]);
+  // She closed the panel: neither meeting again nor a page from before is a reason.
+  meet({ ...page("a"), openedAt: 1 }, { ...page("b"), openedAt: 2, byMember: true }, page("c"));
+  assert.deepEqual(shows, ["b"]);
+  // Another page in the same tab is.
+  meet({ ...page("a", "https://next.example/"), openedAt: 3 }, { ...page("b"), openedAt: 2 });
+  assert.deepEqual([shows, list.active(CHAT)?.id], [["b", "a"], "a"]);
+});
+
+test("after a restart the panel comes up for a member's new page only, in front of its older one", () => {
+  const meet = (tabs: MachineTabs, ...of: Array<ReturnType<typeof page> & { openedAt: number }>): void =>
+    tabs.take("vm", { type: "chats", chats: [{ conversationId: CHAT, tabs: of.map((tab) => ({ ...tab, byMember: true })) }] });
+  // The second address is not opened again: its tab is known all the same.
+  for (const url of ["https://a.example/", "blob:https://a.example/1"]) {
+    const old = { ...page("a", url), openedAt: 3 };
+    const before = computer();
+    meet(before.tabs, old);
+    const restarted = (): ReturnType<typeof computer> => {
+      const app = computer(...(before.list.of(CHAT).tabs as MachineTab[]).map((tab) => tab.stored()));
+      app.list.select(CHAT, "a");
+      return app;
+    };
+    const same = restarted();
+    meet(same.tabs, old);
+    assert.deepEqual(same.shows, []);
+    const { tabs, list, shows } = restarted();
+    meet(tabs, old, { ...page("b"), openedAt: 4 });
+    assert.deepEqual([shows, list.active(CHAT)?.id], [["b"], "b"]);
+  }
+});
+
+test("a machine's program that keeps no openedAt still brings the panel up, a newer one does so once", () => {
+  const { tabs, shows, greet } = computer();
+  greet("a");
+  tabs.take("vm", { type: "show", conversationId: CHAT });
+  assert.deepEqual(shows, [undefined]);
+  tabs.take("vm", { type: "chat", chat: { conversationId: CHAT, tabs: [{ ...page("a"), openedAt: 1 }] } });
+  tabs.take("vm", { type: "show", conversationId: CHAT, tabId: "a" });
+  assert.deepEqual(shows, [undefined, "a"]);
+});
+
+test("a tab she closed while its machine was away brings no panel up", async () => {
+  const { tabs, list, shows, link, greet } = computer();
+  greet("a");
+  link(false);
+  await tabs.command(CHAT, list.of(CHAT).tabs[0] as MachineTab, { type: "close" });
+  link(true);
+  tabs.take("vm", { type: "chats", chats: [{ conversationId: CHAT, tabs: [{ ...page("a"), openedAt: 1 }] }] });
+  assert.deepEqual([shows, list.of(CHAT).tabs], [[], []]);
 });

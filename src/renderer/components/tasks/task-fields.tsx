@@ -182,6 +182,9 @@ const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undef
       className="task-field-input h-6.5 max-w-55 border-transparent bg-transparent px-1.5 hover:bg-ui-row-hover focus-visible:border-ui-border focus-visible:bg-ui-bg"
       inputMode={props.field.kind === "number" ? "decimal" : undefined}
       aria-label={props.field.name}
+      // Saved as the focus leaves it.
+      data-kept=""
+      data-in-use={(draft !== undefined && draft !== saved) || undefined}
       value={draft ?? saved}
       placeholder="—"
       onChange={(event) => setDraft(event.target.value)}

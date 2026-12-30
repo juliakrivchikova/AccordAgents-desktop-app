@@ -8,10 +8,10 @@ import type {
 } from "../../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
+import { markTyped } from "../../../lib/unsaved-text";
 import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
 import { taskCardMember, taskCards, type TaskCard } from "../task-cards-data";
 import { TaskWaitCards } from "../task-wait-cards";
-import { markTyped } from "./unsaved-text";
 
 /** Messages of a chat the panel reads its cards from: the newest. */
 const CHAT_WINDOW = 60;

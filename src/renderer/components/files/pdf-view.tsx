@@ -163,6 +163,7 @@ export function PdfView(props: { data: Uint8Array; revision: number }): JSX.Elem
         <form className="file-viewer-search" role="search" onSubmit={(event) => { event.preventDefault(); find(); }}>
           <MagnifyingGlassIcon size={13} aria-hidden />
           <input
+            data-kept=""
             value={query}
             placeholder="Find in PDF"
             aria-label="Find in PDF"
