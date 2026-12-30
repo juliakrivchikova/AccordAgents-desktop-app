@@ -18,7 +18,7 @@ import type {
   SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
 import type { AgentsAfterRestart } from "../../../shared/cutMembers";
-import { t, useLocale } from "../../lib/i18n";
+import { type AppText, t, useLocale } from "../../lib/i18n";
 import { IconButton } from "../primitives";
 import { TopBarPlanUsage } from "../chat/plan-usage/top-bar-plan-usage";
 import { TitleRowControls } from "../shell/title-row-controls";
@@ -33,6 +33,18 @@ import { AlertsSettingsSection } from "./alerts-settings-section";
 import { MemorySettingsSection } from "./memory-settings-section";
 
 export type SettingsSection = "general" | "appearance" | "machines" | "environment" | "scripts" | "alerts" | "saved-prompts" | "plugins" | "memory";
+
+const SECTION_TITLES: Record<SettingsSection, AppText> = {
+  general: "General",
+  appearance: "Appearance",
+  machines: "Machines",
+  environment: "Environment",
+  scripts: "Scheduled Tasks",
+  alerts: "Alerts",
+  "saved-prompts": "Prompts",
+  plugins: "Plugins & Skills",
+  memory: "Memory"
+};
 
 export function SettingsView(props: {
   section: SettingsSection;
@@ -74,22 +86,8 @@ export function SettingsView(props: {
     setPageSection(props.section);
     setMachinePage(undefined);
   }
-  const rawTitle = props.section === "general"
-    ? "General"
-    : props.section === "appearance"
-      ? "Appearance"
-    : props.section === "machines"
-      ? machinePage?.title ?? "Machines"
-    : props.section === "environment"
-      ? "Environment"
-    : props.section === "scripts"
-      ? "Scheduled Tasks"
-    : props.section === "alerts"
-      ? "Alerts"
-      : props.section === "saved-prompts"
-        ? "Prompts"
-        : props.section === "plugins" ? "Plugins & Skills" : "Memory";
-  const title = rawTitle;
+  // A machine's page is titled by the machine's own name.
+  const title = props.section === "machines" && machinePage ? machinePage.title : t(SECTION_TITLES[props.section]);
   const sectionClass = props.section === "memory" ? "settings-view-roles" : "";
   return (
     <section className={`settings-view ${sectionClass}`}>

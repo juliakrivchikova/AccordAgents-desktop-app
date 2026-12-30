@@ -202,15 +202,16 @@ export function sessionsViewText(text: string, names: SessionsViewNames | undefi
  * sessions view shows it: only the app's own paragraphs (those that start with
  * the member's handle, as every failure and stop line does, or say a Stop was
  * not confirmed for it) name nobody by handle; what the member wrote before
- * it failed stays its own words.
+ * it failed stays its own words. `say` words the app's paragraphs in the
+ * app's language.
  */
-export function sessionsViewReplyText(content: string, authorHandle: string | undefined, names: SessionsViewNames | undefined): string {
+export function sessionsViewReplyText(content: string, authorHandle: string | undefined, names: SessionsViewNames | undefined, say = (text: string) => text): string {
   if (!names || typeof content !== "string" || !content.includes("@")) return content;
   const own = cleanHandle(authorHandle);
   if (!own) return content;
   const escaped = own.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const appMade = new RegExp(`^\\s*(?:@${escaped}(?![A-Za-z0-9_-])|Stop not confirmed for @${escaped}(?![A-Za-z0-9_-]))`, "i");
-  return content.split(/(\n{2,})/).map((part) => (appMade.test(part) ? sessionsViewText(part, names) : part)).join("");
+  return content.split(/(\n{2,})/).map((part) => (appMade.test(part) ? say(sessionsViewText(part, names)) : part)).join("");
 }
 
 /** A tool's own request, worded by its CLI's ask: a Claude tool ("Use Bash:

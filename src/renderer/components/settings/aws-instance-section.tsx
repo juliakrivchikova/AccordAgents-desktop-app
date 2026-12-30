@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { AWS_WORKER_INSTANCE_TYPE_OPTIONS } from "../../../shared/cloudRuns";
 import type { AwsWorkerOperationSnapshot } from "../../../shared/types";
 import { AwsCommandBox, AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
@@ -111,7 +111,7 @@ function AwsTypeDialog(props: { open: boolean; control: AwsWorkerControl; onClos
       </>}
     >
       <label className="gen-aws-field">
-        <span>{t("Type")}</span>
+        <span>{tc("aws", "Type")}</span>
         <AppSelect
           className="w-full"
           value={type}

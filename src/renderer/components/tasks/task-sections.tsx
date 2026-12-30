@@ -4,7 +4,7 @@ import { ArrowUpRightIcon, CaretRightIcon, CheckCircleIcon, CircleIcon, DotsThre
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
-import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { taskDayLabel, taskLinkPlace } from "../../../shared/taskView";
 import type { TaskHistoryEntry, TaskLink, TaskPlanStep } from "../../../shared/tasks";
 import { ExternalLink } from "../content/markdown-text";
@@ -28,7 +28,7 @@ export const TaskPlan = (props: { plan: readonly TaskPlanStep[] }): JSX.Element 
   useLocale();
   return (
     <section className="task-section" data-testid="task-plan">
-      <TaskSectionHead title={t("Plan")}>
+      <TaskSectionHead title={tc("task", "Plan")}>
         <span className="task-section-count">{props.plan.filter((step) => step.status === "completed").length}/{props.plan.length}</span>
       </TaskSectionHead>
       <TaskPlanSteps plan={props.plan} />

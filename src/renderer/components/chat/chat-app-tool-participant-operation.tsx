@@ -7,7 +7,7 @@ import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant, mapChatAvatarIdToKind } from "./chat-avatars";
 import { ChatMemberMark, ChatProviderMark, useChatSessionsPresentation } from "./chat-member-mark";
-import { CHAT_AGENT_MODE_OPTIONS, chatAgentModeLabel, chatProviderOptionId, chatProviderOptionPatch, chatProviderOptions } from "./chat-participant-drafts";
+import { chatAgentModeLabel, chatAgentModeOptions, chatProviderOptionId, chatProviderOptionPatch, chatProviderOptions } from "./chat-participant-drafts";
 import { cliProviderHostDefaultModel, cliProviderHostForParticipant } from "../../../shared/cliProviderHosts";
 import { isRoleOfferedForNewMembers } from "../../../shared/mainSession";
 import {
@@ -180,7 +180,7 @@ export function ChatAppToolParticipantChangeOperation(props: {
                 label={t("Mode")}
                 value={chatAgentModeLabel(participant.agentMode, participant.kind)}
                 current={normalizeChatAgentMode(participant.agentMode)}
-                options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+                options={chatAgentModeOptions()}
                 onSelect={(value) => patchParticipant({ agentMode: value as ChatAgentMode })}
               />
               {customAccess && <ChatAppToolInlinePermissionsRow participant={participant} onChange={(permissions) => patchParticipant({ permissions })} />}
@@ -253,7 +253,7 @@ export function ChatAppToolExistingParticipantSpec(props: {
         label={t("Mode")}
         value={chatAgentModeLabel(mode)}
         current={mode}
-        options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+        options={chatAgentModeOptions()}
         onSelect={(value) => props.onOverride({ agentMode: value as ChatAgentMode })}
       />
       {mode === "default" && <ChatAppToolInlinePermissionsRow participant={permissionParticipant} onChange={(next) => props.onOverride({ permissions: next })} />}

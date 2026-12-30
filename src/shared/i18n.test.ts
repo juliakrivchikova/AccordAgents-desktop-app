@@ -3,6 +3,8 @@ import test from "node:test";
 import { normalizeAppLanguage, resolveAppLanguage, resolveSystemLocale, setActiveLocale, t, tc, tMessage, tOwn, appSentence } from "./i18n";
 import { zhCNDictionary } from "./i18n/zhCN";
 import { zhTWDictionary } from "./i18n/zhTW";
+import { ownStepText } from "./sessionsActivity";
+import { sessionsViewNames, sessionsViewReplyText } from "./sessionsViewText";
 
 test("system languages resolve to Simplified, Traditional or English", () => {
   assert.equal(resolveSystemLocale(["zh-Hans-CN"]), "zh-CN");
@@ -65,6 +67,24 @@ test("somebody else's text stays word for word, whatever words of the app it has
       assert.equal(tOwn("Settings", "This Mac"), "Settings", "a machine she named Settings");
       assert.ok(t("Cannot open: {reason}", { reason: "Settings" }).endsWith("Settings"), "a value is put in as it came");
       assert.ok(t(appSentence("Waiting for @settings")).endsWith("@settings"));
+    }
+  } finally {
+    setActiveLocale("en");
+  }
+});
+
+test("among a turn's rows and a stopped reply only the app's own words are translated", () => {
+  const names = sessionsViewNames("main", [["drew", "Settings"]]);
+  try {
+    for (const locale of ["zh-CN", "zh-TW"] as const) {
+      setActiveLocale(locale);
+      const starting = ownStepText({ kind: "status", text: "Starting Claude Code" });
+      assert.ok(starting && t(starting) !== starting);
+      assert.equal(ownStepText({ kind: "status", text: "Starting the tests" }), undefined);
+      assert.equal(ownStepText({ kind: "shell", text: "Starting Codex" }), undefined);
+      const stopped = (text: string, who: string): string => sessionsViewReplyText(text, who, names, tMessage);
+      assert.equal(stopped("Stopped by user.\n\n@main stopped by user.", "main"), `Stopped by user.\n\n${t("Stopped by user.")}`, "its own words before the stop stay");
+      assert.ok(stopped("@drew stopped by user.", "drew").startsWith("“Settings” "), "a member's title stays as she gave it");
     }
   } finally {
     setActiveLocale("en");

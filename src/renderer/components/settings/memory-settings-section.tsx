@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
-import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
+import { type AppText, t, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 import type { MemoryNoteSummary, MemoryScope, MemorySettingsListRequest, MemorySettingsListResult, MemoryWrittenKind } from "../../../shared/memory";
 import { errorText } from "../../app/conversation-helpers";
@@ -12,13 +12,13 @@ import { Delayed } from "@/components/ui/delayed";
 type KindFilter = "all" | MemoryWrittenKind;
 type ScopeFilter = "all" | MemoryScope;
 
-const KIND_TABS: Array<{ key: KindFilter; label: string }> = [
+const KIND_TABS: Array<{ key: KindFilter; label: AppText }> = [
   { key: "all", label: "All" },
   { key: "runbook", label: "Runbooks" },
   { key: "article", label: "Articles" }
 ];
 
-const SCOPE_TABS: Array<{ key: ScopeFilter; label: string }> = [
+const SCOPE_TABS: Array<{ key: ScopeFilter; label: AppText }> = [
   { key: "all", label: "Everywhere" },
   { key: "global", label: "Global" },
   { key: "project", label: "Project" },
@@ -93,14 +93,14 @@ export function MemorySettingsSection(): JSX.Element {
         </label>
         <span className="roles-count" data-testid="memory-settings-count">{count}</span>
         <div className="roles-toolbar-spacer" />
-        <SettingsFilterTabs label={t("Note kinds")} tabs={KIND_TABS} selected={kind} onSelect={setKind} testId="memory-settings-kind" />
+        <SettingsFilterTabs label={t("Note kinds")} tabs={KIND_TABS.map(({ key, label }) => ({ key, label: t(label) }))} selected={kind} onSelect={setKind} testId="memory-settings-kind" />
       </div>
       <div className="roles-toolbar memory-settings-filters">
-        <SettingsFilterTabs label={t("Where notes are kept")} tabs={SCOPE_TABS} selected={scope} onSelect={setScope} testId="memory-settings-scope" />
+        <SettingsFilterTabs label={t("Where notes are kept")} tabs={SCOPE_TABS.map(({ key, label }) => ({ key, label: t(label) }))} selected={scope} onSelect={setScope} testId="memory-settings-scope" />
         <div className="roles-toolbar-spacer" />
         <SettingsFilterTabs
           label={t("Archived notes")}
-          tabs={[{ key: "active", label: t("Active") }, { key: t("archived"), label: t("Archived") }]}
+          tabs={[{ key: "active", label: t("Active") }, { key: "archived", label: t("Archived") }]}
           selected={archived ? "archived" : "active"}
           onSelect={(key) => setArchived(key === "archived")}
           testId="memory-settings-state"

@@ -186,7 +186,7 @@ export function ScriptSettingsItem(props: {
             </Button>
           )}
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void toggleRuns()}>
-            <ClockCounterClockwiseIcon size={14} aria-hidden /> {t(showRuns ? "Hide history" : "History")}
+            <ClockCounterClockwiseIcon size={14} aria-hidden /> {tc("script", showRuns ? "Hide history" : "History")}
           </Button>
           {confirmDelete ? (
             <>

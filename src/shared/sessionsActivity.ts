@@ -31,9 +31,11 @@ export const PHONE_ACTIVITY_ROW_CHARS = 120;
 const THINKING_LABEL = /^(thinking|reasoning)\b/i;
 /** A thought its CLI folds ("Thought for 6s"): the row says so and opens to what it thought. */
 export const THOUGHT_LABEL = /^thought for\b/i;
-/** The app's own words among steps' rows: what it calls a thought. Any other
- *  row is a CLI's or an agent's text and is shown as it came. */
+/** The app's own words among steps' rows: what it calls a thought, and a CLI
+ *  it starts (`startingRow`). Any other row is a CLI's or an agent's text and
+ *  is shown as it came. */
 export function ownStepText({ kind, text }: SessionsActivityRow): AppText | undefined {
+  if (kind === "status") return text === "Starting Claude Code" || text === "Starting Codex" ? text : undefined;
   if (kind !== "thinking") return undefined;
   return text === "Thinking" ? text : /^Thought for \d+[hms]( \d+[ms])*$/.test(text) ? appSentence(text) : undefined;
 }

@@ -69,10 +69,10 @@ export const zhTWSentences = {
   "{who} wants to connect {server}": "{who} 想要連接 {server}",
   "{who} needs you to sign in to {server}": "{who} 需要你登入 {server}",
   "{who} can't reach {server}": "{who} 無法連接 {server}",
-  "Connect adds this server to the CLI on {who}'s machine for all projects. If it needs a sign-in, that comes next. Connect only a server you trust.": "點選「連接」會將此伺服器加入 {who} 所在機器的 CLI，並套用至所有專案。如需登入，將於下一步進行。請僅連接你信任的伺服器。",
-  "Connect adds this server to the CLI for all projects. If it needs a sign-in, that comes next. Connect only a server you trust.": "點選「連接」會將此伺服器加入 CLI，並套用至所有專案。如需登入，將於下一步進行。請僅連接你信任的伺服器。",
-  "Connect adds this server to {cli} on {who}'s machine for all projects. If it needs a sign-in, that comes next. Connect only a server you trust.": "點選「連接」會將此伺服器加入 {who} 所在機器的 {cli}，並套用至所有專案。如需登入，將於下一步進行。請僅連接你信任的伺服器。",
-  "Connect adds this server to {cli} for all projects. If it needs a sign-in, that comes next. Connect only a server you trust.": "點選「連接」會將此伺服器加入 {cli}，並套用至所有專案。如需登入，將於下一步進行。請僅連接你信任的伺服器。",
+  "Connect adds this server to the CLI on {who}'s machine for all projects. If it needs a sign-in, that comes next. Connect only a server you trust.": "點選「連線」會將此伺服器加入 {who} 所在機器的 CLI，並套用至所有專案。如需登入，將於下一步進行。請僅連接你信任的伺服器。",
+  "Connect adds this server to the CLI for all projects. If it needs a sign-in, that comes next. Connect only a server you trust.": "點選「連線」會將此伺服器加入 CLI，並套用至所有專案。如需登入，將於下一步進行。請僅連接你信任的伺服器。",
+  "Connect adds this server to {cli} on {who}'s machine for all projects. If it needs a sign-in, that comes next. Connect only a server you trust.": "點選「連線」會將此伺服器加入 {who} 所在機器的 {cli}，並套用至所有專案。如需登入，將於下一步進行。請僅連接你信任的伺服器。",
+  "Connect adds this server to {cli} for all projects. If it needs a sign-in, that comes next. Connect only a server you trust.": "點選「連線」會將此伺服器加入 {cli}，並套用至所有專案。如需登入，將於下一步進行。請僅連接你信任的伺服器。",
   "Connecting {server}…": "正在連接 {server}…",
   "Reconnecting {server}…": "正在重新連接 {server}…",
   "Connected to {server}.": "已連接到 {server}。",
@@ -168,8 +168,8 @@ export const zhTWSentences = {
   "1 pressed at {when}. Calls work.": "已於 {when} 按下 1，電話來電可正常使用。",
   "Answered at {when}, but calls now ask for 1. Call again?": "已於 {when} 接聽，但現在來電需要按 1 確認。是否再次撥打？",
   "The call didn't go through: {reason} Call again?": "來電未能接通：{reason} 是否再次撥打？",
-  "Tested {when} · Got it pressed": "已於 {when} 測試 · 已按下「收到」",
-  "Test message sent {when} · press Got it on it": "測試訊息已於 {when} 傳送 · 請在訊息上按「收到」",
+  "Tested {when} · Got it pressed": "已於 {when} 測試 · 已按下「知道了」",
+  "Test message sent {when} · press Got it on it": "測試訊息已於 {when} 傳送 · 請在訊息上按「知道了」",
   "Tested {when} · 1 pressed": "已於 {when} 測試 · 已按下 1",
   "Tested {when} by answering · calls now ask for 1, so test again": "已於 {when} 接聽測試 · 現在來電需要按 1，請重新測試",
   "Test {when}: its result never came. Call again": "{when} 的測試未傳回結果，請再次撥打",
@@ -290,5 +290,6 @@ export const zhTWSentences = {
   "Called {servers}": "呼叫了 {servers}",
   "Ran {count} shell command": "執行了 {count} 個指令",
   "Ran {count} shell commands": "執行了 {count} 個指令",
-  "Yes, allow it to use {tool} in this chat": "是，允許它在目前對話中使用 {tool}"
+  "Yes, allow it to use {tool} in this chat": "是，允許它在目前對話中使用 {tool}",
+  "{ownMode} (Plan)": "{ownMode}（規劃）"
 };

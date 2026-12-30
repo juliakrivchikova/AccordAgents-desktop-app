@@ -45,6 +45,9 @@ export const APP_SENTENCES: readonly Template[] = [
   "{count} command",
   "{count} commands",
   "Thought for {ownTime}",
+  "{ownMode} (Plan)",
+  "{count} earlier activity omitted.",
+  "{count} earlier activities omitted.",
   "Searched for {count} pattern",
   "Searched for {count} patterns",
   "Read {count} file",
@@ -268,6 +271,8 @@ export const APP_SENTENCES: readonly Template[] = [
 /** Messages of the app that reach a screen as plain text (tMessage), told from
  *  anybody else's by their own words, whatever the values are. */
 export const APP_MESSAGES: readonly Template[] = [
+  "{name} stopped by user.",
+  "{name} was interrupted: the chat was archived.",
   "Runtime update to {version} waits for the machine to be idle; a member started work while the update was being staged.",
   "Runtime update to {version} pending; it starts when the machine is connected and idle.",
   "Runtime update failed: {reason}",

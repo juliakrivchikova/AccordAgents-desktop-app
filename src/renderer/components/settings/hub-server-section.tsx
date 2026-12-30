@@ -5,7 +5,7 @@ import { AwsCommandBox, AwsDialog } from "./aws-dialog";
 import { ADMIN_COMMAND_TEXT, AwsPasteField, cleanError } from "./aws-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import { takeServerSetupRequest } from "../../app/server-setup-request";
 
 const STEP_LABELS: Record<HubSetupStep, AppText> = {
@@ -225,7 +225,7 @@ export function HubServerSection(): JSX.Element {
               return (
                 <li key={step} className={className}>
                   <span aria-hidden>{done ? "✓" : index === failedStep ? "✕" : index + 1}</span>
-                  <span>{t(STEP_LABELS[step])}</span>
+                  <span>{tc("server", STEP_LABELS[step])}</span>
                 </li>
               );
             })}

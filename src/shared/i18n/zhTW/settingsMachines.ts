@@ -83,7 +83,7 @@ export const zhTWSettingsMachines = {
   "Server": "伺服器",
   "Machines": "機器",
   "Name": "名稱",
-  "Type": "執行個體類型",
+  "aws\u0004Type": "執行個體類型",
   "Region": "區域",
   "AWS region": "AWS 區域",
   "Terminal": "終端機",

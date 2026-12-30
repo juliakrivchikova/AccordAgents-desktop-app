@@ -624,5 +624,16 @@ export const zhTWChatAndComposer = {
   "not used yet": "尚未使用",
   "the computer": "電腦",
   "busy": "忙碌中",
-  "Forked to a new chat: {title}": "已分支到新對話：{title}"
+  "Forked to a new chat: {title}": "已分支到新對話：{title}",
+  "Forking to a new chat…": "正在分支至新對話…",
+  "Starting Claude Code": "正在啟動 Claude Code",
+  "Starting Codex": "正在啟動 Codex",
+  "Earlier stream output omitted.": "已省略較早的串流輸出。",
+  "{count} earlier activity omitted.": "已省略 {count} 則較早的活動。",
+  "{count} earlier activities omitted.": "已省略 {count} 則較早的活動。",
+  "Stopped by user.": "已由使用者停止。",
+  "It was interrupted: the chat was archived.": "已中斷：對話已封存。",
+  "{name} stopped by user.": "{name} 已由使用者停止。",
+  "{name} was interrupted: the chat was archived.": "{name} 已中斷：對話已封存。",
+  "Default effort": "預設推理強度"
 };

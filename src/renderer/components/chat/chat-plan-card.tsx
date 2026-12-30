@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CaretRightIcon, CheckCircleIcon, ListChecksIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import type { TaskPlanStep } from "../../../shared/tasks";
 import { TaskPlanSteps } from "../tasks/task-sections";
 
@@ -68,7 +68,7 @@ export const ChatPlanCard = (props: ChatPlanCardProps): JSX.Element | null => {
           ) : (
             <ListChecksIcon size={14} className="chat-plan-card-icon" aria-hidden="true" />
           )}
-          <span className="chat-plan-card-title">{t("Plan")}</span>
+          <span className="chat-plan-card-title">{tc("task", "Plan")}</span>
           <span className="chat-plan-card-count">{countLabel}</span>
           {preview && <span className="chat-plan-card-preview">{preview}</span>}
         </span>

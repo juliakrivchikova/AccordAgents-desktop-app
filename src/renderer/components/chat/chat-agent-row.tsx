@@ -21,7 +21,7 @@ export const formatCompactDuration = sessionsCompactDuration;
  *  its hover card. */
 function LiveElapsed(props: { since: string; compact?: boolean }): JSX.Element {
   const ms = useStreamingElapsedSeconds(props.since) * 1000;
-  return <>{props.compact ? formatCompactDuration(ms) : formatWorkedDuration(ms)}</>;
+  return <>{t(props.compact ? formatCompactDuration(ms) : formatWorkedDuration(ms))}</>;
 }
 
 /** The states a row's dot shows (the User, 2026-11-22): it runs (pulsing)
@@ -66,7 +66,7 @@ function RowMeta(props: { row: ChatAgentRowData; environmentPending: boolean }):
   const { row } = props;
   const time = row.status === "running" && row.since
     ? <LiveElapsed since={row.since} compact />
-    : row.durationMs !== undefined ? formatCompactDuration(row.durationMs) : undefined;
+    : row.durationMs !== undefined ? t(formatCompactDuration(row.durationMs)) : undefined;
   return (
     <span className="chat-agent-meta">
       {/* New environment variables wait for its background tasks: the
@@ -91,7 +91,7 @@ export function ChatAgentCard(props: { row: ChatAgentRowData; detail: string; ba
   const { row } = props;
   const time = row.status === "running" && row.since
     ? <LiveElapsed since={row.since} />
-    : row.durationMs !== undefined ? formatWorkedDuration(row.durationMs) : undefined;
+    : row.durationMs !== undefined ? t(formatWorkedDuration(row.durationMs)) : undefined;
   const background = props.backgroundTasks > 0
     ? props.backgroundTasks === 1
       ? t("{count} background task", { count: props.backgroundTasks })

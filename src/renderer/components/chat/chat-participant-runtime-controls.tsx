@@ -17,7 +17,7 @@ import type {
 } from "../../../shared/types";
 import { chatParticipantDisplayName } from "../conversation/conversation-display";
 import {
-  CHAT_AGENT_MODE_OPTIONS,
+  chatAgentModeOptions,
   chatAgentModeLabel,
   chatCliProviderLabel,
   chatInheritedCliSettingLabel,
@@ -90,6 +90,7 @@ export function ParticipantRuntimeControls(props: {
   // requestParticipants is independent of agent mode, so it gets its own
   // always-visible control below rather than living only in the Custom-access panel.
   const requestPermission = normalizedPermissions.requestParticipants;
+  const modeOptions = chatAgentModeOptions();
   const permissionOptions = PARTICIPANT_REQUEST_PERMISSION_OPTIONS.map((option) => ({ ...option, label: t(option.label) }));
   const requestPermissionLabel = permissionOptions.find((option) => option.value === requestPermission)?.label ?? t("Always ask");
   const roleManageDefault = normalizeChatRoleManagementPermission(props.roleParticipantDefaults?.manageRolesParticipants);
@@ -148,9 +149,9 @@ export function ParticipantRuntimeControls(props: {
             value={mode}
             disabled={controlsDisabled}
             // A never-asking mode, set from the sessions view, is shown as it is.
-            options={(CHAT_AGENT_MODE_OPTIONS.some((option) => option.value === mode)
-              ? CHAT_AGENT_MODE_OPTIONS
-              : [...CHAT_AGENT_MODE_OPTIONS, { value: mode, label: chatAgentModeLabel(mode, participant.kind) }]).map((option) => ({ ...option, label: option.label }))}
+            options={modeOptions.some((option) => option.value === mode)
+              ? modeOptions
+              : [...modeOptions, { value: mode, label: chatAgentModeLabel(mode, participant.kind) }]}
             onChange={(value) => update({ agentMode: value as ChatAgentMode })}
           />
         </div>

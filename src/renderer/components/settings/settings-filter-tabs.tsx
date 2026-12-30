@@ -5,6 +5,7 @@ import { useLocale } from "@/renderer/lib/i18n";
  *  one track, the chosen one raised. */
 export function SettingsFilterTabs<T extends string>(props: {
   label: string;
+  /** Labels as they are shown: the caller translates them. */
   tabs: ReadonlyArray<{ key: T; label: string }>;
   selected: T;
   onSelect: (key: T) => void;

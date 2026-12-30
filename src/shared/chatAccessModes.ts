@@ -408,13 +408,13 @@ export function memberAccessModeLabel(
   kind: ChatProviderKind,
   agentMode: ChatAgentMode | undefined,
   permissions: ChatAgentPermissions | undefined
-): string | undefined {
+): AppText | undefined {
   const own = inCliOwnMode(kind, agentMode, permissions);
   const option =
     selectedChatAccessOption(kind, own.agentMode, own.permissions) ??
     (own.agentMode === "default" ? chatAccessModeSet(kind).options.find((candidate) => candidate.agentMode === "default") : undefined);
   if (!option) return undefined;
-  return codexPlanModeOn(kind, own.agentMode, own.permissions) ? `${option.label} (Plan)` : option.label;
+  return codexPlanModeOn(kind, own.agentMode, own.permissions) ? appSentence(`${option.label} (Plan)`) : option.label;
 }
 
 /** Rights set from the classic controls (Read Files, Edit Files, Run Shell,

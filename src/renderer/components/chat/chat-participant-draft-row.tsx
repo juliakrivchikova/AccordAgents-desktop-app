@@ -37,7 +37,7 @@ import {
 } from "./chat-participant-config-panel";
 import type { ChatParticipantDraft } from "./chat-participant-drafts";
 import {
-  CHAT_AGENT_MODE_OPTIONS,
+  chatAgentModeOptions,
   WORKFLOW_MANAGER_ROLE_ID,
   activeChatRoleConfigs,
   chatParticipantHost,
@@ -154,7 +154,7 @@ export function ChatParticipantDraftRow(props: {
           value={props.draft.agentMode}
           placeholder={t("Select mode")}
           ariaLabel={t("Member agent mode")}
-          options={CHAT_AGENT_MODE_OPTIONS.map((option) => ({ ...option, label: option.label }))}
+          options={chatAgentModeOptions()}
           onValueChange={(value) => props.onChange(updateChatParticipantDraft(props.draft, props.settings, { agentMode: value as ChatAgentMode }))}
         />
       </FormRow>

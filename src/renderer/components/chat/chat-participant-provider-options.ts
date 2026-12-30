@@ -123,11 +123,10 @@ export function chatProviderOptionPatch(
   return { kind: chatProviderKind(optionId, current.kind), hostId: undefined };
 }
 
-export const CHAT_AGENT_MODE_OPTIONS: Array<{ value: ChatAgentMode; label: string }> = [
-  { value: "default", label: chatAgentModeLabel("default") },
-  { value: "plan", label: chatAgentModeLabel("plan") },
-  { value: "auto", label: chatAgentModeLabel("auto") }
-];
+/** The access modes the classic controls offer, in the language shown now. */
+export function chatAgentModeOptions(): Array<{ value: ChatAgentMode; label: string }> {
+  return (["default", "plan", "auto"] as const).map((value) => ({ value, label: chatAgentModeLabel(value) }));
+}
 
 export function chatProviderSupportsCloudRun(kind: ChatProviderKind | undefined): boolean {
   return isCloudCliKind(kind);

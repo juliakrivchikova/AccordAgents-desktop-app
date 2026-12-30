@@ -16,7 +16,7 @@ import {
 import { AlertsWizard, alertRequest } from "./alerts-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 const TWILIO_CONSOLE = "https://console.twilio.com/";
 const TWILIO_VERIFIED = "https://console.twilio.com/us1/develop/phone-numbers/manage/verified";
@@ -328,7 +328,7 @@ export function PhoneConnectDialog(props: {
       </> : <>
         <p className="alerts-wizard-title">{t("Make sure it rings")}</p>
         <div className="alerts-route">
-          <span><small>{t("From")}</small><b>{from}</b></span>
+          <span><small>{tc("call", "From")}</small><b>{from}</b></span>
           <ArrowRightIcon size={15} aria-hidden />
           <span><small>{t("To")}</small><b>{normalizedTo ?? to}</b></span>
         </div>

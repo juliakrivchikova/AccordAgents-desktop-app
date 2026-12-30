@@ -221,7 +221,7 @@ export function AgentAvatarWithDetails(props: {
 function fallbackProfile(props: { spec: AvatarSpec; contextUsage?: AgentContextUsage; sessionId?: string; handle?: string }): ParticipantProfile {
   const rows: ParticipantProfile["rows"] = [];
   if (props.contextUsage) {
-    rows.push({ label: t("Context"), value: formatContextUsageLabel(props.contextUsage) });
+    rows.push({ label: t("Context"), value: t(formatContextUsageLabel(props.contextUsage)) });
   }
   return { handle: props.handle ?? props.spec.label, rows, sessionId: props.sessionId, avatar: props.spec };
 }

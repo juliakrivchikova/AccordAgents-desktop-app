@@ -2,7 +2,7 @@ import { CheckIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import type { HubAlertResult, UrgentAlertSettingsView, UrgentAlertUserRequest } from "../../../shared/urgentAlerts";
 
 // What the Alerts page and its two connect dialogs share: asking the server,
@@ -111,7 +111,7 @@ export function AlertsWizard(props: {
         <DialogFooter>
           {props.onBack || props.note ? (
             <span className="alerts-wizard-left">
-              {props.onBack ? <Button type="button" variant="outline" size="sm" disabled={props.backDisabled} onClick={props.onBack} data-testid="alerts-wizard-back">{t("Back")}</Button> : null}
+              {props.onBack ? <Button type="button" variant="outline" size="sm" disabled={props.backDisabled} onClick={props.onBack} data-testid="alerts-wizard-back">{tc("wizard", "Back")}</Button> : null}
               {props.note ? <span className="gen-aws-dialog-note">{typeof props.note === "string" ? props.note : props.note}</span> : null}
             </span>
           ) : null}

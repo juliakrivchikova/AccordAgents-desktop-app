@@ -4,7 +4,7 @@ import { PlusIcon, ArrowsClockwiseIcon, MagnifyingGlassIcon, TrashIcon } from "@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { t, useLocale, type ResolvedLocale } from "@/renderer/lib/i18n";
+import { type AppText, t, useLocale, type ResolvedLocale } from "@/renderer/lib/i18n";
 import { agentEnvironmentKeyValidationError, normalizeAgentEnvironmentKey } from "../../../shared/agentEnvironment";
 import type {
   AgentEnvironmentSnapshot,
@@ -20,7 +20,7 @@ import { Delayed } from "@/components/ui/delayed";
 
 type EnvironmentFilter = "all" | "custom" | "automatic";
 
-const FILTER_TABS: Array<{ key: EnvironmentFilter; label: string }> = [
+const FILTER_TABS: Array<{ key: EnvironmentFilter; label: AppText }> = [
   { key: "all", label: "All" },
   { key: "custom", label: "Custom" },
   { key: "automatic", label: "Automatic" }
@@ -143,7 +143,7 @@ export function EnvironmentSettingsSection(props: {
         </label>
         <span className="roles-count" data-testid="env-count">{snapshot ? t("{count} shown", { count: visible.length }) : loading ? <Delayed>{t("Loading")}</Delayed> : ""}</span>
         <div className="roles-toolbar-spacer" />
-        <SettingsFilterTabs label={t("Variable filters")} tabs={FILTER_TABS} selected={filter} onSelect={setFilter} testId="env-filter" />
+        <SettingsFilterTabs label={t("Variable filters")} tabs={FILTER_TABS.map(({ key, label }) => ({ key, label: t(label) }))} selected={filter} onSelect={setFilter} testId="env-filter" />
         <Button type="button" className="roles-new-button" data-testid="env-new" onClick={() => setCreating(true)}>
           <PlusIcon size={15} aria-hidden />
           {t("New variable")}

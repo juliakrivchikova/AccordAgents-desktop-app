@@ -168,8 +168,8 @@ export const zhCNSentences = {
   "1 pressed at {when}. Calls work.": "已于 {when} 按下 1，电话呼叫可正常使用。",
   "Answered at {when}, but calls now ask for 1. Call again?": "已于 {when} 接听，但现在呼叫需要按 1 确认。是否再次呼叫？",
   "The call didn't go through: {reason} Call again?": "呼叫未能接通：{reason} 是否再次呼叫？",
-  "Tested {when} · Got it pressed": "已于 {when} 测试 · 已按下“收到”",
-  "Test message sent {when} · press Got it on it": "测试消息已于 {when} 发送 · 请在消息上按“收到”",
+  "Tested {when} · Got it pressed": "已于 {when} 测试 · 已按下“知道了”",
+  "Test message sent {when} · press Got it on it": "测试消息已于 {when} 发送 · 请在消息上按“知道了”",
   "Tested {when} · 1 pressed": "已于 {when} 测试 · 已按下 1",
   "Tested {when} by answering · calls now ask for 1, so test again": "已于 {when} 接听测试 · 现在呼叫需要按 1，请重新测试",
   "Test {when}: its result never came. Call again": "{when} 的测试未返回结果，请再次呼叫",
@@ -290,5 +290,6 @@ export const zhCNSentences = {
   "Called {servers}": "调用了 {servers}",
   "Ran {count} shell command": "运行了 {count} 条命令",
   "Ran {count} shell commands": "运行了 {count} 条命令",
-  "Yes, allow it to use {tool} in this chat": "是，允许它在当前对话中使用 {tool}"
+  "Yes, allow it to use {tool} in this chat": "是，允许它在当前对话中使用 {tool}",
+  "{ownMode} (Plan)": "{ownMode}（规划）"
 };

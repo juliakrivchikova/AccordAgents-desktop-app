@@ -49,7 +49,7 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
       state.railViewRef.current === railViewAtClick &&
       (state.openConversationRequestRef.current === openRequestAtClick || state.openConversationTargetRef.current === conversationId);
     // Checking its CLI can take a moment: said at once, gone once it is made.
-    const notice = laterLoadingNotice("Forking to a new chat…");
+    const notice = laterLoadingNotice(t("Forking to a new chat…"));
     let created: Conversation;
     try {
       const result = await window.consensus.createChatConversation({

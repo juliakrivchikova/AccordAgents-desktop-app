@@ -214,7 +214,7 @@ export const zhCNPanelsAndTasks = {
   "{count} members": "{count} 位成员",
   "{count} member: {handles}": "{count} 位成员：{handles}",
   "{count} members: {handles}": "{count} 位成员：{handles}",
-  "Plan": "计划",
+  "task\u0004Plan": "计划",
   "Plan: {done} of {total} steps done": "计划：已完成 {done}/{total} 步",
   "{count} done": "已完成 {count} 步",
   "Completed": "已完成",

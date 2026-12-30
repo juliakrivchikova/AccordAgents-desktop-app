@@ -3,7 +3,7 @@ import { CalendarDotsIcon, CheckIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
-import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
+import { t, tc, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant } from "../../../shared/types";
 import type { ChatScriptChangeRequest } from "../../../shared/scripts";
 import { avatarForParticipant } from "../avatar/avatar";
@@ -29,7 +29,7 @@ function scriptApprovalTitle(handle: string, request: ChatScriptChangeRequest): 
 }
 
 function scriptApprovedEnding(request: ChatScriptChangeRequest, schedule: AppText | undefined, withoutCard: boolean): string {
-  const done = t(request.op === "delete" ? "Deleted" : request.op === "disable" ? "Switched off" : request.op === "enable" ? "Switched on"
+  const done = tc("change", request.op === "delete" ? "Deleted" : request.op === "disable" ? "Switched off" : request.op === "enable" ? "Switched on"
     : !withoutCard ? "Approved" : request.op === "create" ? "Created" : "Updated");
   return schedule ? `${done} · ${t(schedule)}` : done;
 }

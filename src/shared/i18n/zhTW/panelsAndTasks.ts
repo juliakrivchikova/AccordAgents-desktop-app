@@ -214,7 +214,7 @@ export const zhTWPanelsAndTasks = {
   "{count} members": "{count} 位成員",
   "{count} member: {handles}": "{count} 位成員：{handles}",
   "{count} members: {handles}": "{count} 位成員：{handles}",
-  "Plan": "計畫",
+  "task\u0004Plan": "計畫",
   "Plan: {done} of {total} steps done": "計畫：已完成 {done}/{total} 步",
   "{count} done": "已完成 {count} 步",
   "Completed": "已完成",

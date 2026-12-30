@@ -83,7 +83,7 @@ export const zhCNSettingsMachines = {
   "Server": "服务器",
   "Machines": "机器",
   "Name": "名称",
-  "Type": "实例类型",
+  "aws\u0004Type": "实例类型",
   "Region": "区域",
   "AWS region": "AWS 区域",
   "Terminal": "终端",

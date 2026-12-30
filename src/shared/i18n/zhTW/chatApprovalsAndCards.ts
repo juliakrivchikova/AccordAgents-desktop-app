@@ -594,7 +594,7 @@ export const zhTWChatApprovalsAndCards = {
   "Deleted": "已刪除",
   "Switched off": "已停用",
   "Switched on": "已啟用",
-  "Updated": "已更新",
+  "change\u0004Updated": "已更新",
   "Approve and run": "核准並執行",
   "Approve change": "核准變更",
   "Delete task": "刪除工作",

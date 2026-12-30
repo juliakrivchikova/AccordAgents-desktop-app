@@ -1,6 +1,6 @@
 import { ShieldCheckIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { type AppText, t, useLocale } from "@/renderer/lib/i18n";
 import {
   effectiveChatAgentPermissionsForProvider,
   normalizeChatAgentMode,
@@ -21,7 +21,7 @@ import { chatAgentModeLabel } from "./chat-participant-drafts";
 import { COMPACTION_RIGHT_OPTIONS, compactionRightLabel, compactionRightOption, compactionRightSummary, useChatCompactionRight } from "./chat-compaction-right";
 import { ChatParticipantInlineSelectRow, ChatParticipantSpecRow } from "./chat-participant-inline-pickers";
 
-const PARTICIPANT_REQUEST_PERMISSION_OPTIONS: Array<{ value: ChatParticipantRequestPermission; label: string }> = [
+const PARTICIPANT_REQUEST_PERMISSION_OPTIONS: Array<{ value: ChatParticipantRequestPermission; label: AppText }> = [
   { value: "ask", label: "Always ask approval" },
   { value: "allow", label: "Allow without approval" },
   { value: "deny", label: "Deny" }
@@ -94,7 +94,7 @@ export function ChatParticipantInlineRequestParticipantsRow(props: {
       label={t("Request members")}
       value={value}
       current={current}
-      options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
+      options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS.map(({ value: id, label }) => ({ value: id, label: t(label) }))}
       onSelect={(requestParticipants) => props.onChange({ ...permissions, requestParticipants: requestParticipants as ChatParticipantRequestPermission })}
     />
   );
@@ -113,7 +113,7 @@ export function ChatParticipantInlineRequestCompactionRow(props: {
       label={t("Request compaction")}
       value={compactionRightLabel(stored, undefined, right)}
       current={compactionRightOption(stored)}
-      options={[...COMPACTION_RIGHT_OPTIONS]}
+      options={COMPACTION_RIGHT_OPTIONS.map(({ value, label }) => ({ value, label: t(label) }))}
       onSelect={(requestCompaction) => props.onChange({
         ...normalizeChatAgentPermissions(props.participant.permissions),
         requestCompaction: requestCompaction as ChatParticipantRequestPermission
@@ -138,7 +138,7 @@ export function ChatParticipantInlineManageRolesParticipantsRow(props: {
       label={t("Manage roles & members")}
       value={participantRequestPermissionLabel(resolution.effective)}
       current={current}
-      options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
+      options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS.map(({ value: id, label }) => ({ value: id, label: t(label) }))}
       onSelect={(manageRolesParticipants) =>
         props.onChange({
           ...permissions,

@@ -624,5 +624,16 @@ export const zhCNChatAndComposer = {
   "not used yet": "尚未使用",
   "the computer": "电脑",
   "busy": "忙碌中",
-  "Forked to a new chat: {title}": "已分叉到新对话：{title}"
+  "Forked to a new chat: {title}": "已分叉到新对话：{title}",
+  "Forking to a new chat…": "正在分叉到新对话…",
+  "Starting Claude Code": "正在启动 Claude Code",
+  "Starting Codex": "正在启动 Codex",
+  "Earlier stream output omitted.": "已省略较早的流式输出。",
+  "{count} earlier activity omitted.": "已省略 {count} 条较早的活动。",
+  "{count} earlier activities omitted.": "已省略 {count} 条较早的活动。",
+  "Stopped by user.": "已由用户停止。",
+  "It was interrupted: the chat was archived.": "已中断：对话已归档。",
+  "{name} stopped by user.": "{name} 已由用户停止。",
+  "{name} was interrupted: the chat was archived.": "{name} 已中断：对话已归档。",
+  "Default effort": "默认推理强度"
 };

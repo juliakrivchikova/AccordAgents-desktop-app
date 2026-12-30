@@ -46,7 +46,7 @@ export const BoardViewMenu = ({ view, changeView, fields }: BoardViewMenuProps):
         <fieldset className="tasks-board-view-checks">
           <legend>{t("On cards")}</legend>
           {CARD_PROPERTY_IDS.map((id) => (
-            <MenuCheck key={id} label={t(CARD_PROPERTIES[id])} checked={view.show[id]} onChange={(on) => changeView({ show: { ...view.show, [id]: on } })} />
+            <MenuCheck key={id} label={tc("task", CARD_PROPERTIES[id])} checked={view.show[id]} onChange={(on) => changeView({ show: { ...view.show, [id]: on } })} />
           ))}
           {[...fields].map(([key, name]) => (
             <MenuCheck key={key} label={name} checked={!hidden.includes(key)}
