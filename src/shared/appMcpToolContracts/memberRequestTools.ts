@@ -252,7 +252,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
           },
           "url": {
             "type": "string",
-            "description": "Only to connect a server your CLI does not have yet: its https address."
+            "description": "Only to connect a server your CLI does not have yet: its https address (streamable HTTP, not SSE), never one that holds a key."
           },
           "reason": {
             "type": "string",

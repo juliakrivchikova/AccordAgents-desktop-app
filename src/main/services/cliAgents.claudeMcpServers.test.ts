@@ -11,6 +11,8 @@ function fakeClaude() {
   const sent: Array<Record<string, unknown>> = [];
   const commands: string[][] = [];
   let failure: string | undefined;
+  /** The one command that fails; each when not said. */
+  let failing: string | undefined;
   let stdout = "";
   const servers = new ClaudeMcpServers({
     cwd: "/project",
@@ -25,11 +27,13 @@ function fakeClaude() {
     }
   }, async (args, cwd) => {
     commands.push([...args, `in ${cwd}`]);
-    const result = { command: "claude", args, stdout, stderr: failure ?? "", exitCode: failure ? 1 : 0 };
-    if (failure) throw new CommandError("claude exited with code 1", result as never);
+    const fails = failure && (!failing || args.includes(failing));
+    const result = { command: "claude", args, stdout, stderr: fails ? failure : "", exitCode: fails ? 1 : 0 };
+    if (fails) throw new CommandError("claude exited with code 1", result as never);
     return result as never;
   });
-  return { servers, sent, commands, live, say: (words: string) => { stdout = words; failure = undefined; }, fail: (words: string) => { failure = words; } };
+  return { servers, sent, commands, live, say: (words: string) => { stdout = words; failure = undefined; }, fail: (words: string) => { failure = words; failing = undefined; },
+    failOnly: (command: string, words: string, others: string) => { failure = words; failing = command; stdout = others; } };
 }
 
 test("each server connected in the process keeps the ones before it, and only its own is taken back", async () => {
@@ -50,7 +54,9 @@ test("what the settings hold is asked of the CLI, in the member's folder", async
   assert.deepEqual(await claude.servers.saved("one"), { url: "https://one.test/mcp" });
   assert.deepEqual(claude.commands[0], ["mcp", "get", "one", "in /project"]);
   claude.say("one:\n  Scope: User config\n  Type: http\n  URL: https://one.test/mcp\n  Headers:\n    Authorization: [REDACTED]\n");
-  assert.deepEqual(await claude.servers.saved("one"), { url: "https://one.test/mcp", ownHeaders: true }, "a key only the CLI itself uses");
+  assert.deepEqual(await claude.servers.saved("one"), { url: "https://one.test/mcp", onlyAtStart: true }, "a key only the CLI itself uses");
+  claude.say("one:\n  Scope: User config\n  Type: sse\n  URL: https://one.test/sse\n");
+  assert.equal((await claude.servers.saved("one"))?.onlyAtStart, true, "the live process is given streamable HTTP servers only");
   claude.say("local:\n  Scope: Local config\n  Type: stdio\n  Command: node\n");
   assert.deepEqual(await claude.servers.saved("local"), {}, "a command server is a server of that name");
   claude.fail('No MCP server named "none". Configured servers: one');
@@ -65,4 +71,7 @@ test("a server is kept with Claude Code's own command, and its refusal is passed
   assert.deepEqual(claude.commands[0], ["mcp", "add", "--transport", "http", "--scope", "user", "one", "https://one.test/mcp", "in /project"]);
   claude.fail("MCP server one already exists in user config\n");
   await assert.rejects(claude.servers.save("one", "https://one.test/mcp"), /^Error: MCP server one already exists in user config$/);
+  claude.failOnly("add", "timed out", "one:\n  Scope: User config\n  Type: http\n  URL: https://one.test/mcp\n");
+  await claude.servers.save("one", "https://one.test/mcp");
+  await assert.rejects(claude.servers.save("one", "https://other.test/mcp"), /timed out/, "another server of that name");
 });

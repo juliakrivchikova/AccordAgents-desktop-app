@@ -1,4 +1,4 @@
-import type { ChatConnectorSignInRequest } from "./types";
+import type { ChatAppToolApproval, ChatConnectorSignInRequest } from "./types";
 
 /**
  * A member asking the User to sign in to an MCP server (a claude.ai connector
@@ -50,8 +50,10 @@ const MAX_CONNECTOR_LENGTH = 200;
 const MAX_REASON_LENGTH = 300;
 const MAX_SUGGESTIONS = 8;
 const MAX_SERVER_ADDRESS_LENGTH = 1000;
-/** A parameter of an address that carries a key (`api_key`, `accessToken`). */
-const KEY_PARAMETER = /[?&]([^=&]*(?:key|token|secret|password))(?=[=&]|$)/i;
+/** A parameter of an address that carries a key by its name (`api_key`,
+ *  `accessToken`, `auth`). One in the path has no name to know it by: the
+ *  tool's description asks for no such address. */
+const KEY_PARAMETER = /[?&]((?:[^=&]*[_-])?(?:api|access|auth|client|bearer)?(?:key|token|secret|password|passwd|auth|authorization|credentials?|pat|sig|signature))(?=[=&]|$)/i;
 /** What both CLIs take as a name (`claude mcp add`, `codex mcp add`), never read as an option. */
 const NEW_SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -239,6 +241,27 @@ export function connectorCardTitle(who: string, request: Pick<ChatConnectorSignI
 export function newServerCardHint(who: string, request: Pick<ChatConnectorSignInRequest, "cli">, onMachine: boolean): string {
   return `Connect adds this server to ${request.cli ?? "the CLI"}${onMachine ? ` on ${who}'s machine` : ""} for all projects. ` +
     "If it needs a sign-in, that comes next. Connect only a server you trust.";
+}
+
+/** What came of an answered card: a word or two for its line, and the whole
+ *  of it for its tooltip. */
+export function connectorSignInEnding(approval: Pick<ChatAppToolApproval, "status" | "consumedAt" | "error">, request: ChatConnectorSignInRequest): { ended: string; detail: string } {
+  const adding = request.action === "add";
+  if (approval.status === "approved") {
+    if (!approval.consumedAt) {
+      return adding
+        ? { ended: "Connecting", detail: `Connecting ${request.connector}…` }
+        : { ended: "Reconnecting", detail: `Reconnecting ${request.connector}…` };
+    }
+    if (approval.error) return { ended: "Not connected", detail: approval.error };
+    return adding
+      ? { ended: "Added", detail: `Added ${request.connector} (${request.serverUrl}).` }
+      : { ended: "Connected", detail: `Connected to ${request.connector}.` };
+  }
+  if (approval.status === "denied") {
+    return { ended: "Not now", detail: adding ? `Not now. ${request.connector} was not added.` : `Not now. ${request.connector} stays as it was.` };
+  }
+  return { ended: "Closed", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };
 }
 
 export function connectorSignInSummary(handle: string, request: Pick<ChatConnectorSignInRequest, "connector" | "action" | "serverUrl">): string {

@@ -13,13 +13,14 @@ export type NewServerOutcome =
   /** Not added, with what the member is told. */
   | { added: false; result: Record<string, unknown> };
 
-/** For a server the settings hold with a key that this member's process, started
- *  before it was added, does not have: the app never handles the key. */
-export function savedWithKey(cli: string, name: string): Record<string, unknown> {
+/** For a server the settings hold with a key (or over SSE) that this member's
+ *  process, started before it was added, does not have: the app never handles
+ *  the key. */
+export function connectsAtStart(cli: string, name: string): Record<string, unknown> {
   return {
     status: "restart_needed",
     connector: name,
-    message: `${cli} has ${name} in its settings with headers of its own, but this member's process started before that and does not see it. ` +
+    message: `${cli} has ${name} in its settings, but this member's process started before that and does not see it. ` +
       "Tell the User to restart you (Restart in your menu in the chat); its tools are there after that."
   };
 }
@@ -58,6 +59,7 @@ export async function addMcpServer(
     // Looked at again: the card may have waited long.
     saved = await servers.saved(name);
     if (saved && !sameMcpServerAddress(saved.url, url)) return { added: false, result: serverNameTaken(cli, name) };
+    if (saved?.onlyAtStart) return { added: false, result: connectsAtStart(cli, name) };
     const server = await servers.connect(name, url, signal);
     if (signal?.aborted) return await notAdded("the member's turn stopped");
     if (server.status !== "connected" && server.status !== "needs-auth") {

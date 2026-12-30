@@ -62,6 +62,8 @@ export class AppServerMcpSignIn implements CodexMcpSignIn {
   private readonly startErrors = new Map<string, string>();
   /** Servers written to Codex's settings here, for taking them back. */
   private readonly written = new Set<string>();
+  /** The threads did not take the last change of the settings yet. */
+  private reloadDue = false;
 
   constructor(
     private readonly codex: Pick<AppServerModules, "connection" | "thread" | "tools">,
@@ -102,6 +104,7 @@ export class AppServerMcpSignIn implements CodexMcpSignIn {
   async server(name: string): Promise<McpServerStatus | undefined> {
     const threadId = this.codex.thread.threadId;
     if (!threadId || !this.codex.thread.initialized) return undefined;
+    if (this.reloadDue) await this.reloadServers().catch(() => undefined);
     const answer = asRecord(await this.codex.connection.sendRequest("mcpServerStatus/list",
       { threadId, serverName: name, detail: "toolsAndAuthOnly" }, SERVER_STATUS_TIMEOUT_MS).catch(() => undefined));
     const entry = (Array.isArray(answer?.data) ? answer.data : []).map(asRecord).find((item) => item && stringField(item, "name") === name);
@@ -192,7 +195,7 @@ export class AppServerMcpSignIn implements CodexMcpSignIn {
     if (!this.written.has(name)) return;
     try {
       await this.writeServer(name, null);
-      // A thread that does not hear it only keeps a server that does not answer.
+      // Not taken by the threads now: before Codex is next asked about them.
       await this.reloadServers().catch(() => undefined);
     } catch {
       // This process ended meanwhile, as Stop ends it: `codex mcp remove`.
@@ -213,6 +216,8 @@ export class AppServerMcpSignIn implements CodexMcpSignIn {
   }
 
   private async reloadServers(): Promise<void> {
+    this.reloadDue = true;
     await this.codex.connection.sendRequest("config/mcpServer/reload", {}, CONFIG_TIMEOUT_MS);
+    this.reloadDue = false;
   }
 }

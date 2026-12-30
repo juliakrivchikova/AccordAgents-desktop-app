@@ -1,4 +1,4 @@
-import { parseMcpServerStatuses, type McpServerStatus } from "../../../../shared/connectorSignIn";
+import { parseMcpServerStatuses, sameMcpServerAddress, type McpServerStatus } from "../../../../shared/connectorSignIn";
 import { CommandError, type CommandResult } from "../../command";
 import type { MemberMcpServers, SavedMcpServer, WarmAgentEntry } from "../types";
 
@@ -32,7 +32,7 @@ export class ClaudeMcpServers implements MemberMcpServers {
     try {
       const { stdout } = await this.runClaude(["mcp", "get", name], this.entry.cwd, CLAUDE_MCP_COMMAND_TIMEOUT_MS);
       const url = /^\s*URL:\s*(\S+)\s*$/m.exec(stdout)?.[1];
-      return { ...(url ? { url } : {}), ...(/^\s*Headers:/m.test(stdout) ? { ownHeaders: true } : {}) };
+      return { ...(url ? { url } : {}), ...(/^\s*(?:Headers:|Type:\s*sse\b)/m.test(stdout) ? { onlyAtStart: true } : {}) };
     } catch (error) {
       if (/no mcp server/i.test(commandWords(error))) return undefined;
       throw new Error(commandWords(error));
@@ -55,7 +55,10 @@ export class ClaudeMcpServers implements MemberMcpServers {
     try {
       await this.runClaude(["mcp", "add", "--transport", "http", "--scope", NEW_SERVER_SCOPE, name, url], this.entry.cwd, CLAUDE_MCP_COMMAND_TIMEOUT_MS);
     } catch (error) {
-      throw new Error(commandWords(error));
+      // Kept all the same: by this command before it failed, or by another
+      // member's meanwhile.
+      const saved = await this.saved(name).catch(() => undefined);
+      if (!sameMcpServerAddress(saved?.url, url)) throw new Error(commandWords(error));
     }
   }
 

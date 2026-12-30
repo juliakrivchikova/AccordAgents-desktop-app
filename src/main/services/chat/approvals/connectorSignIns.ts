@@ -8,7 +8,7 @@ import {
   matchMcpServer, parseConnectorSignInInput, parseMcpServerStatuses, sameMcpServerAddress, signInReturnAddress, signInReturnsToMemberComputer, type McpServerStatus
 } from "../../../../shared/connectorSignIn";
 import { deliverSignInReturn } from "./signInReturn";
-import { addMcpServer, asSentence, savedWithKey, serverNameTaken, type McpSignInStart, type NewServerOutcome } from "./newMcpServers";
+import { addMcpServer, asSentence, connectsAtStart, serverNameTaken, type McpSignInStart, type NewServerOutcome } from "./newMcpServers";
 import type { CodexMcpSignIn, MemberMcpServers } from "../../cliAgents/types";
 import { chatAppToolApprovals, newAppToolApproval, reconnectConnectorForMember, upsertAppToolApproval } from "./approvalRecords";
 import type { ToolPermissionDecision } from "./types";
@@ -295,7 +295,7 @@ export class ConnectorSignIns {
     if (!settings) throw new Error("this member's process ended.");
     const saved = await settings.saved(name);
     if (saved && !sameMcpServerAddress(saved.url, url)) return serverNameTaken(cli.name, name);
-    if (saved?.ownHeaders) return savedWithKey(cli.name, name);
+    if (saved?.onlyAtStart) return connectsAtStart(cli.name, name);
     const asked = await this.askOnCard(caller, { kind: "connectorSignIn", connector: name, action: "add", serverUrl: url, cli: cli.name, ...(caller.reason ? { reason: caller.reason } : {}) });
     if (!isAnsweredCard(asked)) return asked;
     const { approval } = asked;

@@ -7,7 +7,7 @@ import type {
   ChatAppToolApproval, ChatConnectorSignInRequest, ChatParticipant
 } from "../../../shared/types";
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
-import { connectorCardTitle, connectorSignInHost, newServerCardHint, signInReturnAddress, signInReturnTarget } from "../../../shared/connectorSignIn";
+import { connectorCardTitle, connectorSignInEnding, connectorSignInHost, newServerCardHint, signInReturnAddress, signInReturnTarget } from "../../../shared/connectorSignIn";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -15,27 +15,6 @@ import { avatarForChatParticipant } from "./chat-avatars";
 import { ChatMemberMark } from "./chat-member-mark";
 import { ChatTime } from "./chat-time";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
-
-/** What came of an answered card: a word or two for its line, and the whole
- *  of it for its tooltip. */
-function connectorSignInEnding(approval: ChatAppToolApproval, request: ChatConnectorSignInRequest): { ended: string; detail: string } {
-  const adding = request.action === "add";
-  if (approval.status === "approved") {
-    if (!approval.consumedAt) {
-      return adding
-        ? { ended: "Connecting", detail: `Connecting ${request.connector}…` }
-        : { ended: "Reconnecting", detail: `Reconnecting ${request.connector}…` };
-    }
-    if (approval.error) return { ended: "Not connected", detail: approval.error };
-    return adding
-      ? { ended: "Added", detail: `Added ${request.connector} (${request.serverUrl}).` }
-      : { ended: "Connected", detail: `Connected to ${request.connector}.` };
-  }
-  if (approval.status === "denied") {
-    return { ended: "Not now", detail: adding ? `Not now. ${request.connector} was not added.` : `Not now. ${request.connector} stays as it was.` };
-  }
-  return { ended: "Closed", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };
-}
 
 /** Cards whose Sign in was pressed in this window: the card asks for Done
  *  next, also after it was drawn again (another chat opened meanwhile). */

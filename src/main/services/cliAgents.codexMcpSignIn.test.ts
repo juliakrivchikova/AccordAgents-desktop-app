@@ -46,6 +46,7 @@ function fakeServer(initialized = true) {
           else config[name] = params.value;
           return {};
         }
+        if (method === "config/mcpServer/reload" && answers.reloadFails) throw new Error("timed out");
         if (method === "config/mcpServer/reload") return {};
         throw new Error(`unexpected ${method}`);
       }
@@ -144,6 +145,19 @@ test("a new server is written to Codex's settings and started in the running thr
   assert.deepEqual(await signIn.saved("local"), {}, "a plugin's command server");
   assert.equal(await signIn.saved("nope"), undefined);
   assert.deepEqual(sent.find((item) => item.method === "config/read")?.params, { includeLayers: false, cwd: "/project" }, "the project's own settings count");
+});
+
+test("threads that did not take the change are told again before Codex is asked about them", async () => {
+  const { signIn, sent, answers } = fakeServer();
+  answers.fresh = { name: "fresh", runtimeStatus: "connected", added: true };
+  await signIn.connect("fresh", "https://fresh.test/mcp");
+  answers.reloadFails = true;
+  await signIn.disconnect("fresh");
+  answers.reloadFails = false;
+  sent.length = 0;
+  await signIn.server("fresh");
+  await signIn.server("fresh");
+  assert.deepEqual(sent.map((item) => item.method), ["config/mcpServer/reload", "mcpServerStatus/list", "mcpServerStatus/list"]);
 });
 
 test("a process that ended (Stop) leaves nothing: Codex's own command takes the server back", async () => {

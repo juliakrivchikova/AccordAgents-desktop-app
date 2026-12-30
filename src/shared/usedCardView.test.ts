@@ -141,3 +141,17 @@ test("the phone's used card stands under the reply that asked it, its plan cut s
   // A card that leaves no line has no phone line either.
   assert.equal(usedApprovalCard(approval({ resumeContext: { runId: "run-1", triggerMessageId: "u1" } }), messages), undefined);
 });
+
+test("a connector's used card ends on the phone in the desktop's words, with why it is not connected", () => {
+  const messages = [{ id: "r1", role: "participant", participantId: "drew", content: "", createdAt: at(1), metadata: { runId: "run-1" } } as ChatMessage];
+  const card = (extra: Partial<ChatAppToolApproval>) => usedApprovalCard(approval({
+    toolName: "app_connector_sign_in", resumeContext: { runId: "run-1", triggerMessageId: "u1" }, consumedAt: at(3),
+    request: { kind: "connectorSignIn", connector: "example", action: "add", serverUrl: "https://mcp.example.com/mcp" } as ChatAppToolApproval["request"], ...extra
+  }), messages);
+  assert.deepEqual([card({})?.title, card({})?.outcome], ["example", "Added"]);
+  const failed = card({ error: "Codex could not connect example: no answer. Nothing was added." });
+  assert.equal(failed?.outcome, "Not connected");
+  assert.deepEqual([failed?.used?.by, card({})?.used?.by], [undefined, "you"], "\"Added by you\", never \"Not connected by you\"");
+  assert.deepEqual(failed?.used?.details, ["https://mcp.example.com/mcp", "Codex could not connect example: no answer. Nothing was added."]);
+  assert.equal(card({ status: "denied" })?.outcome, "Not now");
+});

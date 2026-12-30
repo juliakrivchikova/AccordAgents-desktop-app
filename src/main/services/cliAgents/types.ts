@@ -300,9 +300,9 @@ export type ClaudePermissionDenialLayer =
 export interface SavedMcpServer {
   /** Its address, when it is reached by one. */
   url?: string;
-  /** It has headers of its own (a key): only the CLI itself connects it, as
-   *  it starts. */
-  ownHeaders?: boolean;
+  /** It has headers of its own (a key) or another transport: only the CLI
+   *  itself connects it, as it starts. */
+  onlyAtStart?: boolean;
 }
 
 /** The MCP servers of a member's CLI, for adding one by its address

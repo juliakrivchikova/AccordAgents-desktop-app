@@ -130,12 +130,21 @@ test("a name the CLI has for another address is refused with no card, and stays 
 
 test("the same server, saved with a key after this member started: no card, the member asks for a restart", async () => {
   const { service, storage, mcp } = testService({});
-  mcp.saved.example = { url: URL, ownHeaders: true };
+  mcp.saved.example = { url: URL, onlyAtStart: true };
   const result = await service.requestConnectorSignInFromTool(actor(), ASK);
   assert.equal(result.status, "restart_needed");
   assert.match(String(result.message), /Restart in your menu/);
   assert.equal(approvals(storage).length, 0);
   assert.deepEqual(mcp.log, []);
+
+  // Saved so while the card waited.
+  const waiting = testService({});
+  const asking = waiting.service.requestConnectorSignInFromTool(actor(), ASK);
+  const card = await waitForCard(waiting.storage);
+  waiting.mcp.saved.example = { url: URL, onlyAtStart: true };
+  await answer(waiting.service, card.id, true);
+  assert.equal((await asking).status, "restart_needed");
+  assert.deepEqual(waiting.mcp.log, []);
 });
 
 test("the same server turned off in Codex: the member hears that, with no card", async () => {
@@ -313,10 +322,10 @@ test("the phone's card shows the same words and the whole address", async () => 
 test("only a plain https address without a key is taken, http only on this computer", () => {
   assert.equal(newMcpServerAddress(" https://mcp.example.com/mcp#top "), URL);
   assert.equal(newMcpServerAddress("http://localhost:8080/mcp"), "http://localhost:8080/mcp");
-  assert.equal(newMcpServerAddress("https://mcp.example.com/mcp?project=a&keys_only=1"), "https://mcp.example.com/mcp?project=a&keys_only=1");
+  assert.equal(newMcpServerAddress("https://mcp.example.com/mcp?project=a&monkey=1"), "https://mcp.example.com/mcp?project=a&monkey=1");
   assert.equal(newMcpServerAddress("http://[::1]:8080/mcp"), "http://[::1]:8080/mcp");
   assert.equal(newMcpServerAddress("https://mcp.exаmple.com/mcp"), "https://mcp.xn--exmple-4nf.com/mcp", "a look-alike letter is shown for what it is");
-  for (const bad of ["mcp.example.com", "http://mcp.example.com/mcp", "http://localhost.example.com/mcp", "http://127.0.0.1.example.com/", "file:///etc/passwd", "javascript:alert(1)", "https://user:key@mcp.example.com/", "https://mcp.example.com/mcp?api_key=1", "https://mcp.example.com/mcp?accessToken=1", "https://mcp.example.com/?a=${ANTHROPIC_API_KEY}", "https://mcp.example.com/${HOME}", "https://mcp.example.com/?a=$\n{HOME}"]) {
+  for (const bad of ["mcp.example.com", "http://mcp.example.com/mcp", "http://localhost.example.com/mcp", "http://127.0.0.1.example.com/", "file:///etc/passwd", "javascript:alert(1)", "https://user:key@mcp.example.com/", "https://mcp.example.com/mcp?api_key=1", "https://mcp.example.com/mcp?accessToken=1", "https://mcp.example.com/mcp?a=1&auth=1", "https://mcp.example.com/?a=${ANTHROPIC_API_KEY}", "https://mcp.example.com/${HOME}", "https://mcp.example.com/?a=$\n{HOME}"]) {
     assert.throws(() => newMcpServerAddress(bad), bad);
   }
   assert.throws(() => parseConnectorSignInInput({ connector: "--scope", url: URL }), /letters, digits/);
