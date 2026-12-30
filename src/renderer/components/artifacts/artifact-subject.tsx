@@ -3,7 +3,7 @@ import { t, useLocale } from "@/renderer/lib/i18n";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
 import { MemberChipContent, StatusPill, memberChipClassName } from "../members/member-chips";
-import { ArtifactLinkedText } from "../content/markdown-links";
+import { LinkedText } from "../content/markdown-links";
 import { useMachineList } from "../chat/use-cli-start-defaults";
 
 // Under the document's header: what the document answers or is about (its
@@ -92,7 +92,7 @@ function SubjectText(props: { text: string; inert?: boolean }): JSX.Element {
   }, [props.text, expanded]);
   return (
     <>
-      <p ref={ref} className={`artifact-subject-text${expanded ? " is-expanded" : ""}`}><ArtifactLinkedText text={props.text} inert={props.inert} /></p>
+      <p ref={ref} className={`artifact-subject-text${expanded ? " is-expanded" : ""}`}><LinkedText text={props.text} inert={props.inert} /></p>
       {(overflows || expanded) && (
         <button type="button" className="artifact-subject-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
           {t(expanded ? "Show less" : "Show all")}

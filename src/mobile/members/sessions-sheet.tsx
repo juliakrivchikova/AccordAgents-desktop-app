@@ -14,38 +14,40 @@ import { Row, Rows } from "../kit/row";
 import { Sheet } from "../kit/sheet";
 import { Empty } from "../kit/status";
 import type { Chat } from "../protocol/chats";
-import type { Accord } from "../view/documents";
 import { placesOf, type SessionRow } from "../view/members";
 import { wordsIn } from "../view/names";
 import { isChatRead } from "../view/rows";
+import { accordsListed } from "../view/sessions";
 import { StopMember, WorkState } from "./work-state";
 
 interface SessionsProps {
   chat: Chat;
   rows: readonly SessionRow[];
-  accord?: Accord;
 }
 
 const FOLDS = [["previous", "Previous agents"], ["removed", "Removed"]] as const;
 
 /** What works beside the main session. Before the chat's messages are here nobody knows what an agent does, nor its task. */
-export const SessionsSheet = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
+export const SessionsSheet = ({ chat, rows }: SessionsProps): JSX.Element => {
   const { data, queue } = usePhone();
   const entries = useStore(queue.state, (state) => state.entries);
   const opened = useStore(data.opened, (chats) => chats[chat.id]);
   return (
     <Sheet title="Sessions">
-      {isChatRead(chat.id, opened?.page, entries) ? <Sessions chat={chat} rows={rows} accord={accord} />
+      {isChatRead(chat.id, opened?.page, entries) ? <Sessions chat={chat} rows={rows} />
         : <ReadState loading="Loading the sessions" failed="The sessions did not load" load={opened?.newest ?? IDLE} onRetry={() => data.readNewest(chat.id)} />}
     </Sheet>
   );
 };
 
-/** The open Accord, then the agents. */
-const Sessions = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
+/** The Accords, then the agents. */
+const Sessions = ({ chat, rows }: SessionsProps): JSX.Element => {
   const nav = useNav();
   const names = useNames();
-  const { folds } = usePhone();
+  const { folds, sessions, documents } = usePhone();
+  const known = useStore(sessions);
+  const written = useStore(documents);
+  const accords = known?.chat.id === chat.id ? accordsListed(known, written) : [];
   const unfolded = useStore(folds.opened);
   const [held, setHeld] = useState(() => placesOf([], rows));
   const places = placesOf(held, rows);
@@ -68,13 +70,15 @@ const Sessions = ({ chat, rows, accord }: SessionsProps): JSX.Element => {
       ))}
     </Rows>
   );
-  if (rows.length === 0 && !accord) return <Empty icon={UsersIcon} title="No sessions yet" />;
+  if (rows.length === 0 && accords.length === 0) return <Empty icon={UsersIcon} title="No sessions yet" />;
   const current = rowsIn("current");
   return (
     <div className="flex flex-col gap-3">
-      {accord && (
+      {accords.length > 0 && (
         <Rows>
-          <Row start={<AccordMergeIcon className="size-5" />} caption="Accord" title={accord.progress.title} note={wordsIn(names, accordProgressStatus(accord.progress))} onClick={() => open({ kind: "accord", chatId: chat.id, launchId: accord.launchId })} />
+          {accords.map(({ launchId, progress }) => (
+            <Row key={launchId} start={<AccordMergeIcon className="size-5" />} caption="Accord" title={<span className="line-clamp-2">{progress.title}</span>} note={wordsIn(names, accordProgressStatus(progress))} onClick={() => open({ kind: "accord", chatId: chat.id, launchId })} />
+          ))}
         </Rows>
       )}
       {current.length > 0 && list("Agents", current)}

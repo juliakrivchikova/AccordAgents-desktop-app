@@ -54,7 +54,7 @@ export function ChatViewRightPanels(props: {
      *  and the members whose Stop is on its way (useWaitingTaskStops). */
     onStopWaitingTask?: (participantId: string) => void;
     stoppingWaits?: ReadonlySet<string>;
-    latestAccord?: DockedAccord;
+    listedAccords: DockedAccord[];
     onOpenAccord: (launchId: string) => void;
     accordNeedsAgent?: boolean;
     renderMemberSettings?: (participantId: string) => ReactNode;
@@ -143,7 +143,7 @@ export function ChatViewRightPanels(props: {
           onStopRuns={sessions.onStopRuns}
           onStopWaitingTask={sessions.onStopWaitingTask}
           stoppingWaits={sessions.stoppingWaits}
-          latestAccord={sessions.latestAccord}
+          listedAccords={sessions.listedAccords}
           onOpenAccord={sessions.onOpenAccord}
           accordNeedsAgent={sessions.accordNeedsAgent}
           renderMemberSettings={sessions.renderMemberSettings}

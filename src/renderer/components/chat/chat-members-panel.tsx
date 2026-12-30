@@ -38,8 +38,8 @@ export interface ChatMembersPanelProps {
   mainSessionId?: string;
   /** The chat's tasks, on top; its Agents fold under them. */
   tasks?: ChatTasksSectionProps;
-  /** The chat's latest Accord, listed first: a row that opens it. */
-  accord?: DockedAccord;
+  /** The chat's Accords listed with its members (listedAccordsOf), first: a row each, which opens it. */
+  accords?: readonly DockedAccord[];
   onOpenAccord?: (launchId: string) => void;
   rows: { current: readonly SessionsMemberRow[]; previous: readonly SessionsMemberRow[] };
   /** The CLIs the main session gives tasks to: every one ready here on Settings'
@@ -205,9 +205,11 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
         </div>
       </header>
       <div className="chat-thread-body chat-members-body" data-testid="chat-members-body">
-        {props.accord && props.onOpenAccord && (
+        {props.accords && props.accords.length > 0 && (
           <div className="chat-side-section">
-            <ChatAccordRow launch={props.accord} plain testId="chat-members-accord" onOpen={() => props.onOpenAccord?.(props.accord!.launchId)} />
+            {props.accords.map((accord) => (
+              <ChatAccordRow key={accord.launchId} launch={accord} plain testId="chat-members-accord" onOpen={() => props.onOpenAccord?.(accord.launchId)} />
+            ))}
           </div>
         )}
         {props.tasks && <ChatTasksSection {...props.tasks} fold={tasksFold} />}
