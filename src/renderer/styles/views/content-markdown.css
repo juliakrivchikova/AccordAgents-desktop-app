@@ -1,5 +1,30 @@
 /* content markdown styles. Keep token-driven; migrate rules into components as views are extracted. */
 
+.chat-visualization {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.chat-visualization:popover-open {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  border-radius: var(--ui-radius-12);
+  box-shadow: var(--ui-shadow-lg);
+}
+
+.chat-visualization::backdrop {
+  background: var(--ui-overlay);
+}
+
 .message {
   display: grid;
   grid-template-columns: 50px 1fr;

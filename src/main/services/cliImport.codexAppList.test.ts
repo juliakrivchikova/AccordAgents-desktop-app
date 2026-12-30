@@ -75,6 +75,12 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     const data = fixture.threads.filter((thread) => message.params.archived !== false || !thread.archived).map(({ archived, ...thread }) => thread);
     send({ id: message.id, result: { data, nextCursor: null } });
   } else if (message.method === "project/list") send({ id: message.id, result: { data: fixture.projects, nextCursor: null } });
+  else if (message.method === "thread/read") send({ id: message.id, result: { thread: fixture.threads[0] } });
+  else if (message.method === "thread/items/list") send({ id: message.id, error: { code: -32600, message: "thread/items/list is not supported yet" } });
+  else if (message.method === "thread/turns/list") {
+    const items = message.params.itemsView === "full" ? [{ type: "agentMessage", text: "Reply" }] : [];
+    send({ id: message.id, result: { data: [{ id: "turn", items, status: "completed" }] } });
+  }
   else send({ id: message.id, error: { code: -32601, message: "unknown method " + message.method } });
 });
 `;
@@ -106,6 +112,8 @@ test("Codex: the threads the Codex app lists, under the project it lists each in
     assert.deepEqual(byId.get(threadId(index)), expected, row.name);
   });
   assert.equal(threads.length, rows.filter((row) => row.listed).length);
+  const history = await reader({ CODEX_HOME: home }).readHistory(threadId(0));
+  assert.deepEqual(history.entries, [{ role: "assistant", text: "Reply", at: new Date(UPDATED_AT * 1000).toISOString(), cut: "turn" }]);
 
   await assert.rejects(reader({ CODEX_HOME: path.join(scratch, "no-app") }).list(), { message: "The Codex app keeps no threads on this computer" });
 });
