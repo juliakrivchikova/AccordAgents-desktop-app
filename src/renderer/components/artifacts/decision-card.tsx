@@ -5,12 +5,14 @@ import { Markdown, type MarkdownParts } from "@/components/content/markdown";
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { Textarea } from "@/components/ui/textarea";
+import { DOCUMENT_INLINE } from "../../../shared/documentText";
 import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
 import { useMarkdownParts } from "../content/markdown-text";
 import { STOP_ID } from "./artifact-changes";
 import { ArtifactDecisionsContext, type CardAnswer } from "./artifact-decisions";
+import { PaperPicture } from "./paper-picture";
 
 /** What is chosen on the card: what she is writing, else what waits, else what she decided. */
 function chosenOf({ draft, waiting, made }: CardAnswer): Pick<DecisionAnswer, "option" | "words"> | undefined {
@@ -161,10 +163,15 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
 
 const drawCard = (card: DecisionCard): JSX.Element => <DecisionCardView card={card} />;
 
-/** How a paper is drawn: as a message is, with its questions as cards. */
+/** How a paper is drawn: as a message is, with its questions as cards and its pictures in their places. */
 export const usePaperParts = (): MarkdownParts => {
   const parts = useMarkdownParts();
-  return useMemo(() => ({ ...parts, card: drawCard }), [parts]);
+  return useMemo(() => ({
+    ...parts,
+    card: drawCard,
+    inline: { ...parts.inline, ...DOCUMENT_INLINE },
+    piece: (piece) => (piece.type === "picture" ? <PaperPicture name={piece.name} label={piece.label} /> : parts.piece(piece))
+  }), [parts]);
 };
 
 /** A paper as it only reads: a draft, a text being edited. */

@@ -4,7 +4,7 @@ import type {
   PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest, ReadArtifactRequest, RenameArtifactRequest,
   ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest, SetArtifactArchivedRequest, SetArtifactRationaleRequest,
   SignArtifactRequest,
-  AskLockedChangeRequest, LockArtifactTextRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, UpdateArtifactAccessRequest,
+  AddArtifactFileRequest, AddedArtifactFile, AskLockedChangeRequest, LockArtifactTextRequest, RemoveArtifactFileRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, UpdateArtifactAccessRequest,
   WithdrawArtifactDraftRequest
 } from "../../shared/types";
 import type { HubArtifactRestore } from "../../shared/hubOps";
@@ -88,6 +88,14 @@ export class ArtifactService {
 
   restore(actorRaw: string, request: HubArtifactRestore): Promise<ArtifactResult<ArtifactReadResult>> {
     return this.modules.artifactLocks.restore(actorRaw, request);
+  }
+
+  addFile(actorRaw: string, request: AddArtifactFileRequest): Promise<ArtifactResult<AddedArtifactFile>> {
+    return this.modules.artifactFiles.add(actorRaw, request);
+  }
+
+  removeFile(actorRaw: string, request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.artifactFiles.remove(actorRaw, request);
   }
 
   listDrafts(

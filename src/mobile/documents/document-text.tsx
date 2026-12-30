@@ -5,6 +5,7 @@ import type { ArtifactLock } from "../../shared/types";
 import { MessageText } from "../chat/message-text";
 import { PRESENCE_NAME } from "../data/presence";
 import { DecisionCardView, drawDecision } from "./decision-card";
+import { drawPicture } from "./document-files";
 
 /** The text of a document, its questions to her as cards. `locks`: with its current version, for the changes of locked text that are asked for. */
 export const DocumentText = ({ text, chatId, locks }: { text: string; chatId: string; locks?: readonly ArtifactLock[] }): JSX.Element => {
@@ -19,7 +20,7 @@ export const DocumentText = ({ text, chatId, locks }: { text: string; chatId: st
       drawIn: () => null
     };
   }, [text, locks]);
-  return <div className="text-reading"><MessageText asWritten text={text} chatId={chatId} card={drawDecision} notes={notes} /></div>;
+  return <div className="text-reading"><MessageText asWritten text={text} chatId={chatId} card={drawDecision} picture={drawPicture} notes={notes} /></div>;
 };
 
 /** Why locked text should change, and what of it does. */

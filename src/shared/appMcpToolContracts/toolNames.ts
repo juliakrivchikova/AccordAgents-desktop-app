@@ -1,3 +1,4 @@
+export const APP_ARTIFACT_ADD_FILE_TOOL = "app_artifact_add_file";
 export const APP_ARTIFACT_CREATE_TOOL = "app_artifact_create";
 export const APP_ARTIFACT_DIFF_TOOL = "app_artifact_diff";
 export const APP_ARTIFACT_DRAFT_LIST_TOOL = "app_artifact_draft_list";
@@ -10,6 +11,7 @@ export const APP_ARTIFACT_DRAFT_WITHDRAW_TOOL = "app_artifact_draft_withdraw";
 export const APP_ARTIFACT_LIST_TOOL = "app_artifact_list";
 export const APP_ARTIFACT_PUBLISH_TOOL = "app_artifact_publish";
 export const APP_ARTIFACT_READ_TOOL = "app_artifact_read";
+export const APP_ARTIFACT_READ_FILE_TOOL = "app_artifact_read_file";
 export const APP_ARTIFACT_RENAME_TOOL = "app_artifact_rename";
 export const APP_ARTIFACT_REQUEST_CHANGE_TOOL = "app_artifact_request_change";
 export const APP_ARTIFACT_REVISE_TOOL = "app_artifact_revise";
@@ -160,6 +162,8 @@ export const APP_ARTIFACT_TOOL_NAMES = [
   APP_ARTIFACT_CREATE_TOOL,
   APP_ARTIFACT_REVISE_TOOL,
   APP_ARTIFACT_REQUEST_CHANGE_TOOL,
+  APP_ARTIFACT_ADD_FILE_TOOL,
+  APP_ARTIFACT_READ_FILE_TOOL,
   APP_ARTIFACT_RENAME_TOOL,
   APP_ARTIFACT_SIGN_TOOL,
   APP_ARTIFACT_SET_ACCESS_TOOL,

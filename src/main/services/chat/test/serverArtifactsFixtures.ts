@@ -229,7 +229,7 @@ export async function setup(t: test.TestContext, conversation: Conversation, opt
   await until(async () => (await machineLink.status())?.ready, (ready) => ready === true);
 
   return {
-    dir, desktopDb, hubDb: path.join(dir, "hub.sqlite3"), hubStorage, ops, desktopStorage, machineStorage, desktopChat, machineChat, desktopArtifacts, machineArtifacts,
+    dir, hubUrl, desktopDb, hubDb: path.join(dir, "hub.sqlite3"), hubStorage, ops, desktopStorage, machineStorage, desktopChat, machineChat, desktopArtifacts, machineArtifacts,
     desktopLink, machineLink, desktopIdentity, machineIdentity, page, desktopTool, machineTool, between,
     stopHub: async () => { await hub.server.close(); },
     startHub: async () => { hub = await serve(hub.port); }

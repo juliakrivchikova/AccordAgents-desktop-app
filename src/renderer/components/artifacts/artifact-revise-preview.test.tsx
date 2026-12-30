@@ -4,6 +4,7 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { PublishedArtifactReadResult } from "../../../shared/types";
 import { ArtifactDetailView } from "./artifact-detail";
+import { NO_PAPER_FILES } from "./artifact-drafts.test-helpers";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const NOW = "2026-09-19T12:00:00.000Z";
@@ -41,7 +42,7 @@ test("revise preview renders the unsaved edit without leaving revise mode", () =
   const props: Parameters<typeof ArtifactDetailView>[0] = {
     detail: publishedDetail("original"), drafts: [], mode: "revise", busy: false, canEdit: true, canSign: false,
     alreadySigned: false, reviseBase: 1, showDiff: false, onStartRevise: noop,
-    onSubmitRevise: (content, note) => { saved.push([content, note]); },
+    files: NO_PAPER_FILES, onSubmitRevise: async (content, note) => { saved.push([content, note]); return true; },
     onCancelForm: () => { cancelled += 1; }, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
@@ -73,7 +74,7 @@ test("the rationale shows apart from the signed text, under the current version 
   const noop = (): void => undefined;
   const props: Parameters<typeof ArtifactDetailView>[0] = {
     detail: { ...publishedDetail("Yes."), rationale: "Because **logs**." }, drafts: [], mode: "view", busy: false, canEdit: true, canSign: false,
-    alreadySigned: false, reviseBase: 1, showDiff: false, onStartRevise: noop, onSubmitRevise: noop,
+    alreadySigned: false, reviseBase: 1, showDiff: false, onStartRevise: noop, files: NO_PAPER_FILES, onSubmitRevise: async () => true,
     onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);

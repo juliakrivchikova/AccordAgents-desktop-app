@@ -4,6 +4,7 @@ import path from "node:path";
 import { ChatSearchService } from "../main/services/chatSearch";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../shared/appMcpToolContracts";
 import { deviceIdForPublicKey } from "../main/services/hubAuth";
+import { ArtifactStore } from "../main/services/artifactStore";
 import { StorageService } from "../main/services/storage";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { HubOps } from "./hubOps";
@@ -261,6 +262,7 @@ export function composeHub(options: {
       .filter((device) => device.role === "machine" && device.machineId)
       .map((device) => [device.machineId as string, device.name])),
     openDecisions: (conversationId) => ops.artifacts.store.openDecisions(conversationId),
+    paperFiles: (conversationId) => ops.artifacts.store.files(conversationId),
     log
   });
   const phoneApi = phone;
@@ -445,11 +447,18 @@ async function pinNamedBodies(storage: StorageService): Promise<void> {
   const hub = storage.hub();
   if (await hub.document(BLOB_PINS_DONE_KEY)) return;
   const blobs = storage.deviceEventBlobs();
-  await blobs.pin(await hub.namedPictureHashes(), "attachment");
+  await blobs.pin(await namedAttachmentHashes(storage), "attachment");
   const catalog = (await hub.document("composer-catalog"))?.value as { avatars?: Record<string, { blob?: unknown }> } | undefined;
   const avatars = Object.values(catalog?.avatars ?? {}).map((entry) => entry?.blob).filter(isDeviceEventBlobReference).map((blob) => blob.blobHash);
   if (avatars.length > 0) await blobs.pin(avatars, "catalog");
   await hub.setDocument(BLOB_PINS_DONE_KEY, { at: new Date().toISOString() }, new Date().toISOString());
+}
+
+/** The bodies the chats' messages and papers name. */
+async function namedAttachmentHashes(storage: StorageService): Promise<string[]> {
+  const database = storage.sqlExecutor();
+  const files = await new ArtifactStore(database.path, "sqlite3", database).files();
+  return [...await storage.hub().namedPictureHashes(), ...files.flatMap(({ hubBlob }) => (hubBlob ? [hubBlob.blobHash] : []))];
 }
 
 const BLOB_PINS_DONE_KEY = "blob-pins-v1";
@@ -462,7 +471,7 @@ async function renewPicturePins(storage: StorageService): Promise<void> {
   const hub = storage.hub();
   const last = Date.parse(((await hub.document(PICTURE_PINS_RENEWED_KEY))?.value as { at?: string } | undefined)?.at ?? "");
   if (Number.isFinite(last) && Date.now() - last < PICTURE_PINS_RENEW_MS) return;
-  await storage.deviceEventBlobs().pinOnly(await hub.namedPictureHashes(), "attachment");
+  await storage.deviceEventBlobs().pinOnly(await namedAttachmentHashes(storage), "attachment");
   await hub.setDocument(PICTURE_PINS_RENEWED_KEY, { at: new Date().toISOString() }, new Date().toISOString());
 }
 

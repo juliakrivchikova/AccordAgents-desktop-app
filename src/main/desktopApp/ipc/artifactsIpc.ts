@@ -1,8 +1,10 @@
-import { ipcMain } from "electron";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { app, dialog, ipcMain } from "electron";
 import type {
-  ArtifactReadResult, ArtifactResult, CreateArtifactRequest, DiffArtifactRequest, ListArtifactsRequest, ListArtifactDraftsRequest,
+  AddArtifactFileInput, ArtifactReadResult, ArtifactResult, CreateArtifactRequest, DiffArtifactRequest, ListArtifactsRequest, ListArtifactDraftsRequest,
   LockArtifactTextRequest, PublishArtifactRequest,
-  ReadArtifactRequest, ReadArtifactDraftRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest,
+  ReadArtifactRequest, ReadArtifactDraftRequest, ReadChatAttachmentRequest, RemoveArtifactFileRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest,
   SaveArtifactDraftRequest, SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest,
   UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest
 } from "../../../shared/types";
@@ -53,6 +55,22 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("artifacts:restored-seen", (_event, request: { conversationId: string; artifactId: string }) =>
     desktopApp.artifactService.seenRestored(request));
+
+  ipcMain.handle("artifacts:files:add", (_event, { file, ...paper }: AddArtifactFileInput) =>
+    desktopApp.chatService.paperFiles.add(ARTIFACT_USER_MEMBER, paper, file));
+
+  ipcMain.handle("artifacts:files:remove", (_event, request: RemoveArtifactFileRequest) =>
+    desktopApp.artifactService.removeFile(ARTIFACT_USER_MEMBER, request));
+
+  ipcMain.handle("artifacts:files:save", async (_event, request: ReadChatAttachmentRequest): Promise<void> => {
+    const { filename } = await desktopApp.chatService.storedAttachment(request);
+    const options = { defaultPath: path.join(app.getPath("downloads"), path.basename(filename)) };
+    const { canceled, filePath } = desktopApp.mainWindow ? await dialog.showSaveDialog(desktopApp.mainWindow, options) : await dialog.showSaveDialog(options);
+    if (canceled || !filePath) return;
+    const { localPath } = await desktopApp.chatService.resolveChatAttachmentPath(request);
+    // Its bytes alone: the app's own copy is read-only.
+    await writeFile(filePath, await readFile(localPath));
+  });
 
   ipcMain.handle("artifacts:drafts:list", (_event, request: ListArtifactDraftsRequest) =>
     desktopApp.artifactService.listDrafts(ARTIFACT_USER_MEMBER, request));

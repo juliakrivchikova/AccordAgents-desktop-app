@@ -1,4 +1,4 @@
-import { type ArtifactDraftRow, type ArtifactRow, listText, parseAudiencePolicy, parseDecisions, parseLocks, parseStringArray } from "./artifactRows";
+import { type ArtifactDraftRow, type ArtifactRow, listText, parseAudiencePolicy, parseDecisions, parseFiles, parseLocks, parseStringArray } from "./artifactRows";
 import { sqlString } from "./sqlText";
 import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord } from "./types";
 
@@ -33,7 +33,7 @@ export const decisionsUpdateSql = (id: string, decisions: ArtifactRecord["decisi
   `update artifacts set decisions_json = ${sqlString(listText(decisions))} where id = ${sqlString(id)} and (${condition});`;
 
 export function recordFromRow(row: ArtifactRow): ArtifactRecord {
-  const [locks, decisions] = [parseLocks(row.locksJson), parseDecisions(row.decisionsJson)];
+  const [locks, decisions, files] = [parseLocks(row.locksJson), parseDecisions(row.decisionsJson), parseFiles(row.filesJson)];
   return {
     id: row.id,
     conversationId: row.conversationId,
@@ -57,7 +57,8 @@ export function recordFromRow(row: ArtifactRow): ArtifactRecord {
     ...(row.rationale ? { rationale: row.rationale } : {}),
     ...(row.subject ? { subject: row.subject } : {}),
     ...(locks.length ? { locks } : {}),
-    ...(decisions.length ? { decisions } : {})
+    ...(decisions.length ? { decisions } : {}),
+    ...(files.length ? { files } : {})
   };
 }
 

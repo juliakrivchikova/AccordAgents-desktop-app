@@ -55,6 +55,9 @@ const drawPiece = (piece: MarkdownPiece): ReactNode => {
       return <ChatLink conversationId={piece.conversationId} label={piece.label} />;
     case "fileLink":
       return <FileLink path={piece.path} label={piece.label} line={piece.line} column={piece.column} />;
+    // Only a paper reads pictures (decision-card.tsx).
+    case "picture":
+      return piece.label || piece.name;
     case "externalLink":
       return <ExternalLink url={piece.url} label={piece.label} />;
   }

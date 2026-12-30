@@ -11,6 +11,7 @@ import type { UrgentAlertView } from "../shared/urgentAlerts";
 import { documentWords } from "../shared/documentWords";
 import { askedLockOf, lockedChangeAnswer } from "../shared/lockedChange";
 import { lockedTextOf } from "../shared/lockedText";
+import { missingPictures } from "../shared/paperFiles";
 import type {
   ArtifactDraftAudiencePolicyByAuthor,
   ArtifactResult,
@@ -21,11 +22,13 @@ import type {
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
 import type { ChatService } from "./services/chat";
+import { paperFileForTool } from "./services/chat/attachments/paperFiles";
 import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
 import type { ChatArtifactsRequest } from "../shared/memory";
 import { callTaskTool, isTaskChangeTool, taskAccessNow, type TaskServerAccess } from "./services/taskTools";
 import { APP_MEMORY_WRITE_TOOL } from "../shared/appMcpToolContracts";
 import {
+  APP_ARTIFACT_ADD_FILE_TOOL,
   APP_ARTIFACT_CREATE_TOOL,
   APP_ARTIFACT_DRAFT_LIST_TOOL,
   APP_ARTIFACT_DRAFT_READ_TOOL,
@@ -37,6 +40,7 @@ import {
   APP_ARTIFACT_DIFF_TOOL,
   APP_ARTIFACT_LIST_TOOL,
   APP_ARTIFACT_PUBLISH_TOOL,
+  APP_ARTIFACT_READ_FILE_TOOL,
   APP_ARTIFACT_READ_TOOL,
   APP_ARTIFACT_RENAME_TOOL,
   APP_ARTIFACT_REQUEST_CHANGE_TOOL,
@@ -207,6 +211,9 @@ export function wireArtifactToolHandler(
         error: { code: "access_denied", message: error instanceof Error ? error.message : String(error) }
       };
     }
+    const args = request && typeof request === "object" && !Array.isArray(request) ? request as Record<string, unknown> : {};
+    if (toolName === APP_ARTIFACT_ADD_FILE_TOOL) return chatService.paperFiles.addForTool(actor, member, args);
+    if (toolName === APP_ARTIFACT_READ_FILE_TOOL) return chatService.paperFiles.readForTool(actor, member, args);
     // Another chat of this chat's project: its documents are read from the
     // User's server, which holds them all (the User, 2026-12-13); every other
     // action stays with the member's own chat.
@@ -261,23 +268,32 @@ function isCollectingCreate(request: unknown): boolean {
   return Boolean(request) && typeof request === "object" && (request as Record<string, unknown>).initialState === "collecting_drafts";
 }
 
-/** What a member gets of a document's locks and questions: the locked text itself with what it asked to change in it, and each question with what the User answered. */
+/** What a member gets of a paper besides its text: the locked text itself with
+ *  what it asked to change in it, each question with what the User answered,
+ *  and its files by their names, with the pictures the text names and has not. */
 function asMemberReads(answer: unknown): unknown {
-  const read = answer as ArtifactResult<Partial<PublishedArtifactReadResult> | undefined>;
-  if (!read.ok || !read.value?.version || !(read.value.locks || read.value.decisions)) return answer;
-  const { locks, decisions, ...value } = read.value;
-  const document = locks && documentWords(read.value.version.content);
+  const read = answer as ArtifactResult<Partial<PublishedArtifactReadResult> & { result?: unknown } | undefined>;
+  if (!read.ok || !read.value) return answer;
+  // A paper of another chat stands inside the answer about that chat.
+  if (read.value.result) return { ...read, value: { ...read.value, result: (asMemberReads({ ok: true, value: read.value.result }) as { value: unknown }).value } };
+  if (!read.value.version) return answer;
+  const { locks, decisions, files, ...value } = read.value;
+  const { content } = read.value.version;
+  const document = locks && documentWords(content);
   const stateOf = (made: DecisionAnswer | undefined) => ({
     state: made ? "decided" : "open", ...(made ? { answer: made.option ?? made.words, inHerOwnWords: made.option === undefined, decidedAt: made.at } : {})
   });
   const inText = decisions?.filter(({ id }) => !askedLockOf(locks, { decisionId: id }));
+  const missing = missingPictures(content, files);
   return { ok: true, value: {
     ...value,
     ...(document ? { lockedText: locks!.map((lock) => ({
       id: lock.id, text: lockedTextOf(document, lock.passage),
       ...(lock.asked ? { changeAsked: { newText: lock.asked.to, askedBy: lock.asked.by, ...stateOf(lockedChangeAnswer(lock, decisions)) } } : {})
     })) } : {}),
-    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...stateOf(answer) })) } : {})
+    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...stateOf(answer) })) } : {}),
+    ...(files ? { files: files.map(paperFileForTool) } : {}),
+    ...(missing.length ? { missingPictures: { names: missing, note: `The text names these pictures and the paper does not have them, so the User sees an empty place: add each with ${APP_ARTIFACT_ADD_FILE_TOOL} under this name.` } } : {})
   } };
 }
 

@@ -90,7 +90,8 @@ export class ArtifactDatabase {
       ["rationale", "alter table artifacts add column rationale text;"],
       ["subject", "alter table artifacts add column subject text;"],
       ["locks_json", "alter table artifacts add column locks_json text;"],
-      ["decisions_json", "alter table artifacts add column decisions_json text;"]
+      ["decisions_json", "alter table artifacts add column decisions_json text;"],
+      ["files_json", "alter table artifacts add column files_json text;"]
     ] as const;
     for (const [name, sql] of additions) {
       await this.ensureArtifactColumn(name, sql);

@@ -1,5 +1,6 @@
 import { isArtifactDecision, isArtifactLock } from "../../../shared/hubOps";
-import type { ArtifactDecision, ArtifactLock } from "../../../shared/types";
+import { isArtifactFile } from "../../../shared/paperFiles";
+import type { ArtifactDecision, ArtifactFile, ArtifactLock } from "../../../shared/types";
 import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactRecord, ArtifactVersionSourceRecord } from "./types";
 
 export interface ArtifactRow {
@@ -24,6 +25,7 @@ export interface ArtifactRow {
   subject: string | null;
   locksJson: string | null;
   decisionsJson: string | null;
+  filesJson: string | null;
 }
 
 export interface ArtifactDraftRow {
@@ -68,9 +70,10 @@ function parseRows<T>(json: string | null, isRow: (value: unknown) => value is T
 
 export const parseLocks = (json: string | null): ArtifactLock[] => parseRows(json, isArtifactLock);
 export const parseDecisions = (json: string | null): ArtifactDecision[] => parseRows(json, isArtifactDecision);
+export const parseFiles = (json: string | null): ArtifactFile[] => parseRows(json, isArtifactFile);
 
-/** A column's value: nothing where nothing is locked or asked. */
-export const listText = (rows: readonly (ArtifactLock | ArtifactDecision)[] | undefined): string | undefined => (rows?.length ? JSON.stringify(rows) : undefined);
+/** A column's value: nothing where the list is empty. */
+export const listText = (rows: readonly (ArtifactLock | ArtifactDecision | ArtifactFile)[] | undefined): string | undefined => (rows?.length ? JSON.stringify(rows) : undefined);
 
 export function parseAudiencePolicy(json: string): ArtifactRecord["audiencePolicyByAuthor"] {
   try {
@@ -121,7 +124,8 @@ export const ARTIFACT_SELECT = `
     rationale,
     subject,
     locks_json as locksJson,
-    decisions_json as decisionsJson
+    decisions_json as decisionsJson,
+    files_json as filesJson
   from artifacts
 `;
 

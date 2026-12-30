@@ -1,4 +1,5 @@
 import type { Passage } from "./chatComments";
+import type { ChatFileAttachment, ChatFileInput } from "./messages";
 
 // --- Artifacts -------------------------------------------------------------
 // Named, versioned, signable work products scoped to one chat. Artifacts live
@@ -128,6 +129,17 @@ export interface DecisionAnswer {
   confirmation?: PhoneConfirmation;
 }
 
+/** A file of a paper: a picture that stands in its text, or one listed under it (paperFiles.ts). */
+export interface ArtifactFile extends ChatFileAttachment {
+  /** Of a picture, when they could be told. */
+  width?: number;
+  height?: number;
+  /** The member, by handle, or the User. */
+  addedBy: string;
+  /** A version's text shows it: it is part of the text, not of the list. */
+  inText?: true;
+}
+
 /** A question of the current version. Without an answer it waits for the User. */
 export interface ArtifactDecision {
   id: string;
@@ -213,6 +225,8 @@ export interface PublishedArtifactReadResult {
   locks?: ArtifactLock[];
   /** Its questions and what the User answered; only with the current version. */
   decisions?: ArtifactDecision[];
+  /** Its files, the same with every version. */
+  files?: ArtifactFile[];
 }
 
 export interface ArtifactDraftSummary {
@@ -366,6 +380,26 @@ export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
 
 export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
   lockId: string;
+}
+
+/** Puts a file whose bytes this device holds into a paper. */
+export interface AddArtifactFileRequest extends ArtifactReferenceRequest {
+  file: ChatFileAttachment & Pick<ArtifactFile, "width" | "height">;
+}
+
+/** The same as the User gives it, with its bytes. */
+export interface AddArtifactFileInput extends ArtifactReferenceRequest {
+  file: ChatFileInput;
+}
+
+/** The paper and the file as it is in it: its name may differ from the one asked for. */
+export interface AddedArtifactFile {
+  artifactId: string;
+  file: ArtifactFile;
+}
+
+export interface RemoveArtifactFileRequest extends ArtifactReferenceRequest {
+  fileId: string;
 }
 
 /** Asks the User to let a locked text change, or (`withdraw`) asks no more. */

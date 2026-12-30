@@ -1,4 +1,4 @@
-import type { ArtifactDecision, ArtifactLock } from "../../../shared/types";
+import type { ArtifactDecision, ArtifactFile, ArtifactLock } from "../../../shared/types";
 
 /** Runs this store's SQL through another connection (the server's own
  *  database session) instead of a sqlite3 process per statement. */
@@ -35,10 +35,12 @@ export interface ArtifactRecord {
   locks?: ArtifactLock[];
   /** The questions of the head version, with what the User answered. */
   decisions?: ArtifactDecision[];
+  /** Its files, of every version. */
+  files?: ArtifactFile[];
 }
 
-/** What is kept beside the head version, measured on it. */
-export type HeadMarks = Pick<ArtifactRecord, "locks" | "decisions">;
+/** What is kept beside the head version, measured on it; without `files` they stay as they are. */
+export type HeadMarks = Pick<ArtifactRecord, "locks" | "decisions" | "files">;
 
 export interface ArtifactDraftRecord {
   id: string;

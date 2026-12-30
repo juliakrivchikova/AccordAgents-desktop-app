@@ -103,7 +103,7 @@ export class ToolCalls {
       if (!this.mcp.toolHandlers.artifactToolHandler) {
         throw new Error("Artifact tools are not available.");
       }
-      return toolTextResult(await this.mcp.toolHandlers.artifactToolHandler(actor, record.name, record.arguments));
+      return toolImageResult(await this.mcp.toolHandlers.artifactToolHandler(actor, record.name, record.arguments));
     }
     if (record.name === APP_URGENT_ALERT_TOOL) {
       if (!this.mcp.toolHandlers.urgentAlertToolHandler) {

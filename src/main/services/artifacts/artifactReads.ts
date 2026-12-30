@@ -77,7 +77,7 @@ export class ArtifactReads {
     const subject = record.subject ? { subject: record.subject } : {};
     const rationale = record.rationale ? { rationale: record.rationale } : {};
     const { locks, decisions } = version === record.headVersion ? record : {};
-    const marks = { ...(locks ? { locks } : {}), ...(decisions ? { decisions } : {}) };
+    const marks = { ...(locks ? { locks } : {}), ...(decisions ? { decisions } : {}), ...(record.files ? { files: record.files } : {}) };
     if (!request.includeHistory) {
       return ok({ lifecycle: "published", summary, version: versionContent, ...subject, ...rationale, ...marks, sources });
     }

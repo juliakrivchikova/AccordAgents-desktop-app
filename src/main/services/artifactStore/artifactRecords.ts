@@ -1,7 +1,7 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
 import { openDecisionCount } from "../../../shared/decisionCards";
-import type { ArtifactDecision, ArtifactLock, OpenDecisions } from "../../../shared/types";
-import { ARTIFACT_SELECT, type ArtifactRow, listText, parseDecisions } from "./artifactRows";
+import type { ArtifactDecision, ArtifactFile, ArtifactLock, OpenDecisions } from "../../../shared/types";
+import { ARTIFACT_SELECT, type ArtifactRow, listText, parseDecisions, parseFiles } from "./artifactRows";
 import {
   deletePendingOperationSql, insertEventSql, insertOperationSql, operationAppliedSql, operationIdentitySql, operationPendingSql,
   recordFromRow
@@ -234,6 +234,26 @@ export class ArtifactRecords {
       ${alsoCommitSql ?? ""}
       commit;
     `);
+  }
+
+  /** A file came or went: no version of the document. */
+  async updateFiles(id: string, files: readonly ArtifactFile[], updatedAt: string, alsoCommitSql?: string): Promise<void> {
+    await this.store.artifactDatabase.init();
+    await this.store.artifactDatabase.runSql(`
+      begin immediate;
+      update artifacts set files_json = ${sqlString(listText(files))}, updated_at = ${sqlString(updatedAt)} where id = ${sqlString(id)};
+      ${alsoCommitSql ?? ""}
+      commit;
+    `);
+  }
+
+  /** The files of every document, or of one chat's. */
+  async files(conversationId?: string): Promise<ArtifactFile[]> {
+    await this.store.artifactDatabase.init();
+    const rows = await this.store.artifactDatabase.queryJson<Pick<ArtifactRow, "filesJson">>(
+      `select files_json as filesJson from artifacts where files_json is not null${conversationId === undefined ? "" : ` and conversation_id = ${sqlString(conversationId)}`};`
+    );
+    return rows.flatMap(({ filesJson }) => parseFiles(filesJson));
   }
 
   async touch(id: string, updatedAt: string): Promise<void> {

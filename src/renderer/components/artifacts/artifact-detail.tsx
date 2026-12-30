@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { ArrowDownIcon, CheckIcon, EyeIcon, ClockCounterClockwiseIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { useMemo, useRef } from "react";
+import { ArrowDownIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
 import { artifactMemberLabel, decisionsNeeded } from "../../../shared/artifacts";
@@ -7,13 +7,14 @@ import { useArtifactChanges, useTextStops, type ArtifactChanges, type OpenedArti
 import { ArtifactContentSurface } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
+import { ArtifactRevisionSurface } from "./artifact-revision";
 import { ArtifactText } from "./artifact-text";
-import { PaperText } from "./decision-card";
+import { PaperFilesList } from "./paper-files-list";
+import { PaperFilesContext } from "./paper-picture";
 import { TextHint } from "./text-actions";
-import { IconButton } from "../primitives";
+import type { PaperFiles } from "./use-paper-files";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
-import { useTabSlide } from "@/components/ui/use-tab-slide";
 
 export interface ArtifactCompareState {
   fromVersion: number;
@@ -70,15 +71,18 @@ export function ArtifactDetailView(props: {
   compare?: ArtifactCompareState;
   showDiff: boolean;
   locking?: ArtifactLocking;
+  files: PaperFiles;
   onStartRevise: () => void;
-  onSubmitRevise: (content: string, note: string | undefined) => void;
+  onSubmitRevise: (content: string, note: string | undefined) => Promise<boolean>;
   onCancelForm: () => void;
   onSign: () => void;
   onShowVersion: (version: number) => void;
   onShowDiffChange: (showDiff: boolean) => void;
   onRetryDrafts: () => void;
 }): JSX.Element {
-  const { detail } = props;
+  const { detail, files: { files, adding, add } } = props;
+  const { conversationId } = detail.summary;
+  const paper = useMemo(() => ({ conversationId, files }), [conversationId, files]);
   // The version or draft on screen is picked in the panel header.
   const selectedDraft = props.selectedDraftId ? props.drafts.find((draft) => draft.id === props.selectedDraftId) : undefined;
   const selectedDraftContent = selectedDraft?.hasContent ? selectedDraft as ArtifactDraftContent : undefined;
@@ -99,7 +103,7 @@ export function ArtifactDetailView(props: {
   const stops = useTextStops(body);
 
   return (
-    <>
+    <PaperFilesContext.Provider value={paper}>
     {reading && (changes || decisions.open > 0) && <TextStrip decisions={decisions.open} changes={changes} onNext={stops.next} />}
     <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Artifact details">
       {selectedDraft || viewingOlder ? (
@@ -137,6 +141,7 @@ export function ArtifactDetailView(props: {
           key={`revise-${detail.summary.id}`}
           baseVersion={props.reviseBase}
           initialContent={detail.version.version === detail.summary.headVersion ? detail.version.content : ""}
+          files={props.files}
           busy={props.busy}
           onCancel={props.onCancelForm}
           onSubmit={props.onSubmitRevise}
@@ -192,91 +197,14 @@ export function ArtifactDetailView(props: {
                   locking={viewingOlder ? undefined : props.locking}
                 />
               </ArtifactDecisionsContext.Provider>
+              <PaperFilesList content={detail.version.content} files={files} adding={adding} onAdd={props.canEdit && !viewingOlder ? add : undefined} />
             </ArtifactContentSurface>
           )}
         </>
       )}
     </div>
     {reading && props.locking?.lock && <TextHint />}
-    </>
-  );
-}
-
-function ArtifactRevisionSurface(props: {
-  baseVersion: number;
-  initialContent: string;
-  busy: boolean;
-  onCancel: () => void;
-  onSubmit: (content: string, note: string | undefined) => void;
-}): JSX.Element {
-  // A newer version may come meanwhile; the edit is of this one.
-  const [initial] = useState(props.initialContent);
-  const [content, setContent] = useState(initial);
-  const [note, setNote] = useState("");
-  // Preview renders the unsaved edit; it never leaves revise mode or drops the edit.
-  const [preview, setPreview] = useState(false);
-  const modeTabs = useTabSlide<HTMLDivElement>(preview ? "preview" : "edit");
-  return (
-    <div className="artifact-content-surface artifact-edit-surface" data-testid="artifact-revision-content">
-      <div className="artifact-content-fabs artifact-edit-fabs">
-        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label="Artifact edit mode">
-          <button
-            type="button"
-            className={preview ? "is-selected" : undefined}
-            role="tab"
-            aria-selected={preview}
-            data-testid="artifact-revise-preview-toggle"
-            onClick={() => setPreview(true)}
-          >
-            <EyeIcon size={14} aria-hidden /> Preview
-          </button>
-          <button
-            type="button"
-            className={!preview ? "is-selected" : undefined}
-            role="tab"
-            aria-selected={!preview}
-            data-testid="artifact-revise-edit-toggle"
-            onClick={() => setPreview(false)}
-          >
-            <PencilSimpleIcon size={14} aria-hidden /> Edit
-          </button>
-        </div>
-        <IconButton floating label="Cancel editing" icon={XIcon} onClick={props.onCancel} />
-        <IconButton
-          floating
-          label={`Save as v${props.baseVersion + 1}`}
-          icon={CheckIcon}
-          disabled={props.busy || !content}
-          onClick={() => props.onSubmit(content, note.trim() ? note : undefined)}
-        />
-      </div>
-      {preview && (
-        <div className="artifact-content-markdown" data-testid="artifact-revise-preview">
-          {content.trim()
-            ? <PaperText content={content} />
-            : <span className="artifact-revise-preview-empty">Nothing to preview yet.</span>}
-        </div>
-      )}
-      {/* Hidden rather than unmounted so undo history, caret and scroll survive Preview. */}
-      <textarea
-        id="artifact-revise-content"
-        className="artifact-content-edit-textarea"
-        aria-label={`Artifact content for v${props.baseVersion + 1}`}
-        hidden={preview}
-        data-unsaved={content !== initial || undefined}
-        value={content}
-        onChange={(event) => setContent(event.target.value)}
-      />
-      <label className="artifact-revision-note">
-        <span>Revision note</span>
-        <input
-          value={note}
-          aria-label="Revision note"
-          placeholder="Optional"
-          onChange={(event) => setNote(event.target.value)}
-        />
-      </label>
-    </div>
+    </PaperFilesContext.Provider>
   );
 }
 

@@ -17,6 +17,7 @@ import type {
 } from "../shared/hubOps";
 import {
   ARTIFACT_USER_MEMBER,
+  type AddArtifactFileRequest,
   type AskLockedChangeRequest,
   type ArtifactError,
   type ArtifactResult,
@@ -26,6 +27,7 @@ import {
   type LockArtifactTextRequest,
   type PublishArtifactRequest,
   type RenameArtifactRequest,
+  type RemoveArtifactFileRequest,
   type ReplaceArtifactDraftRequest,
   type ReviseArtifactRequest,
   type SaveArtifactDraftRequest,
@@ -209,6 +211,8 @@ export class HubArtifacts {
       case "artifact.lock": return this.rules.lock(actor, request as unknown as LockArtifactTextRequest);
       case "artifact.unlock": return this.rules.unlock(actor, request as unknown as UnlockArtifactTextRequest);
       case "artifact.ask": return this.rules.askLockedChange(actor, request as unknown as AskLockedChangeRequest);
+      case "artifact.file.add": return this.rules.addFile(actor, request as unknown as AddArtifactFileRequest);
+      case "artifact.file.remove": return this.rules.removeFile(actor, request as unknown as RemoveArtifactFileRequest);
       case "artifact.restore": return this.rules.restore(actor, request as unknown as HubArtifactRestore);
       case "artifact.rationale": return this.rules.setRationale(actor, request as unknown as SetArtifactRationaleRequest);
     }

@@ -42,7 +42,11 @@ import type {
   SignArtifactRequest,
   SubmitArtifactDraftRequest,
   UnlockArtifactTextRequest,
+  AddArtifactFileRequest,
+  AddedArtifactFile,
+  ArtifactFile,
   AskLockedChangeRequest,
+  RemoveArtifactFileRequest,
   UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest,
   WithdrawArtifactDraftRequest
@@ -59,6 +63,8 @@ import type { HubOpOutcome } from "./hubOpsClient";
  *  taken back and reported as not made (Д13). Under the minute a member's
  *  command line gives a tool call. */
 export const ARTIFACT_SERVER_WAIT_MS = 45_000;
+/** The User waits for a large file to go up a slow line; a tool call cannot. */
+const USER_FILE_WAIT_MS = 5 * 60_000;
 /** How long an accepted action waits for this device's copy to show it, so
  *  the caller's next read sees its own change. */
 export const ARTIFACT_COPY_WAIT_MS = 15_000;
@@ -88,7 +94,7 @@ export interface ArtifactServerLink {
 /** The document actions the tools and the window call. The same on the
  *  computer and on every machine (parity requirement 1). */
 export type ArtifactOperations = Pick<ArtifactService,
-  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" | "lock" | "unlock" | "askLockedChange" |
+  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" | "lock" | "unlock" | "askLockedChange" | "addFile" | "removeFile" |
   "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish">;
 
 /** What a document's chat note is filed under besides its own text. */
@@ -267,6 +273,23 @@ export class ArtifactClient implements ArtifactOperations {
     return this.write("artifact.ask", actor, request, (answer, member) => this.readBack(member, request, answer));
   }
 
+  /** Its bytes, kept on this device, go to the server first (serverFiles.ts). */
+  addFile(actor: string, request: AddArtifactFileRequest): Promise<ArtifactResult<AddedArtifactFile>> {
+    return this.write("artifact.file.add", actor, request, async (answer) => {
+      const file = await this.file(request.conversationId, request.file.id);
+      return file && answer?.artifactId ? { ok: true, value: { artifactId: answer.artifactId, file } } : notFound("The file is not in the paper.");
+    }, normalizeArtifactMember(actor) === ARTIFACT_USER_MEMBER ? USER_FILE_WAIT_MS : undefined);
+  }
+
+  removeFile(actor: string, request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.file.remove", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  /** A file of any of a chat's papers. */
+  async file(conversationId: string, fileId: string): Promise<ArtifactFile | undefined> {
+    return (await this.deps.store.files(conversationId)).find(({ id }) => id === fileId);
+  }
+
   /**
    * The User's answers at this computer to changes of her locked text, about
    * to be sent. One that allows a change she confirms herself (`confirm`, with
@@ -338,7 +361,8 @@ export class ArtifactClient implements ArtifactOperations {
     kind: HubArtifactOpKind,
     actorRaw: string,
     request: unknown,
-    readBack: (answer: HubArtifactAnswer | undefined, actor: string) => Promise<ArtifactResult<T>>
+    readBack: (answer: HubArtifactAnswer | undefined, actor: string) => Promise<ArtifactResult<T>>,
+    waitMs = ARTIFACT_SERVER_WAIT_MS
   ): Promise<ArtifactResult<T>> {
     if (!isRequest(request)) return invalid("A request is required.");
     const conversationId = request.conversationId;
@@ -352,7 +376,7 @@ export class ArtifactClient implements ArtifactOperations {
     }
     const op = { opId: newOpId(), kind, conversationId, actor, request: wireRequest(request) } as HubOp;
     const started = Date.now();
-    const outcome = await link.write(op, this.deps.serverWaitMs ?? ARTIFACT_SERVER_WAIT_MS);
+    const outcome = await link.write(op, this.deps.serverWaitMs ?? waitMs);
     this.log("artifact.server.answer", { kind, conversationId, opId: op.opId, status: outcome.status, ms: Date.now() - started,
       ...(outcome.status === "rejected" ? { reason: outcome.reason } : {}) });
     if (outcome.status === "unconfirmed") return unavailable(outcome.reason);

@@ -21,6 +21,7 @@ import { ArtifactsPanelHeader } from "./artifacts-panel-header";
 import { ArtifactSubject } from "./artifact-subject";
 import { useArtifactAccessDismiss } from "./use-artifact-access-dismiss";
 import { useArtifactMutations, type PanelMode } from "./use-artifact-mutations";
+import { usePaperFiles } from "./use-paper-files";
 import { useArtifactViewActions } from "./use-artifact-view-actions";
 import { Delayed } from "@/components/ui/delayed";
 export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
@@ -202,6 +203,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     setRenaming,
     setListStatus
   });
+  const files = usePaperFiles({ conversationId: props.conversationId, detail, clearTransient, setDetail, setError });
   // A background refresh can bring a new head while Changes is open; recompute the diff for it.
   const shownVersion = detail?.lifecycle === "published" ? detail.version.version : undefined;
   useEffect(() => {
@@ -373,8 +375,9 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           compare={compare}
           showDiff={showDiff}
           locking={locking}
+          files={files}
           onStartRevise={() => void startRevise()}
-          onSubmitRevise={(content, note) => void submitRevise(content, note)}
+          onSubmitRevise={submitRevise}
           onCancelForm={() => { setMode("view"); clearTransient(); }}
           onSign={() => void submitSign()}
           onShowVersion={showVersion}

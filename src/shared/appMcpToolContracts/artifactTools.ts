@@ -1,5 +1,5 @@
 import {
-  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_LIST_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_RENAME_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL,
+  APP_ARTIFACT_ADD_FILE_TOOL, APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_LIST_TOOL, APP_ARTIFACT_READ_FILE_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_RENAME_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL,
   APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_ACCESS_TOOL, APP_ARTIFACT_SET_ARCHIVED_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL, APP_ARTIFACT_SIGN_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
@@ -18,6 +18,8 @@ const DECISION_HELP = "A question the User has to decide goes into the text as a
   "She sees a card there, picks an option (2 to 12, each with what choosing it means) or answers in her own words, and the answer comes to you as her message. " +
   "The id is the block's own and stays the same in every version; recommended is the number of the option you advise, if any. " +
   "Use it when several things have to be decided or one needs the text around it; a single short question stays an ordinary question in the chat.";
+/** How a picture gets into the text (paperFiles.ts). */
+const PICTURE_HELP = " A picture stands in the text where the text names it, as ![what it shows](file name.png); the file itself is put into the paper with app_artifact_add_file, before or after.";
 /** Said again where the text is written: the description above is read long before. */
 const CONTENT_QUESTIONS = " What the User has to decide is asked in it with decision blocks (see app_artifact_create).";
 
@@ -54,7 +56,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read Artifact",
-      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked, each with its id: only the User lets it change, a revision must keep it exactly as it is, and app_artifact_request_change asks her to let it change. decisions lists the questions the current version asks her, each open or decided with her answer. Pass conversationId to read an artifact of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
+      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked, each with its id: only the User lets it change, a revision must keep it exactly as it is, and app_artifact_request_change asks her to let it change. decisions lists the questions the current version asks her, each open or decided with her answer. files lists the pictures of its text and the files attached to it: app_artifact_read_file reads one. Pass conversationId to read an artifact of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -128,7 +130,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     desktop: {
       "title": "Create Artifact",
       "description": "Create a durable artifact. Omit initialState (or use published) for an ordinary v1 artifact. Use collecting_drafts with a roster, per-author audience policy, and stable operationId to collect private drafts before publishing v1. " +
-        DECISION_HELP,
+        DECISION_HELP + PICTURE_HELP,
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -345,6 +347,72 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    name: APP_ARTIFACT_ADD_FILE_TOOL,
+    policyOrder: 16.6,
+    effect: "app-managed",
+    desktop: {
+      "title": "Add a File to a Paper",
+      "description": "Put a file into a paper: a picture its text shows (a screenshot where it helps the User understand), or a file attached to it, listed under the text and opened from there. Any type, up to 25 MB; PNG, JPEG, WebP, GIF and SVG can stand in the text. The answer gives the name the file has in the paper (a number is added when another file has that name) and, for a picture, the markdown that shows it: put it into the text with app_artifact_revise. A text may name the picture before the file is added. Adding a file makes no new version. Owner and contributors only; the User alone removes files.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          ...artifactRef(),
+          "sourcePath": {
+            "type": "string",
+            "description": "Path of the file inside the selected repository, absolute or relative to it. A file from elsewhere: copy it into the repository first, and delete the copy afterwards."
+          },
+          "filename": {
+            "type": "string",
+            "description": "Name to show, with its extension. Defaults to the file's own name. Give a readable one: the User sees it."
+          }
+        },
+        "required": [
+          "sourcePath"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    name: APP_ARTIFACT_READ_FILE_TOOL,
+    policyOrder: 13.5,
+    effect: "app-managed",
+    desktop: {
+      "title": "Read a File of a Paper",
+      "description": "Read a picture or an attached file of a paper (files in app_artifact_read): a picture comes as an image, a text file as its text, any other file as a path on this device. Pass conversationId for a paper of another chat of this chat's project.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "Optional id of another chat of this chat's project (this chat when omitted)."
+          },
+          ...artifactRef(),
+          "file": {
+            "type": "string",
+            "description": "The file's name in the paper, or its id."
+          }
+        },
+        "required": [
+          "file"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
         "openWorldHint": false
       }
     },

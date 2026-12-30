@@ -91,9 +91,10 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
     setAccessOpen(false);
     setMode("revise");
   }
-  async function submitRevise(content: string, note: string | undefined): Promise<void> {
+  /** True once the new version is there. */
+  async function submitRevise(content: string, note: string | undefined): Promise<boolean> {
     if (!detail || detail.lifecycle !== "published" || detail.summary.archivedAt) {
-      return;
+      return false;
     }
     const value = await run(() => window.consensus.reviseArtifact({
       conversationId: args.conversationId,
@@ -115,6 +116,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       setDetail(value);
       void loadDetail(value.summary.id);
     }
+    return value !== undefined;
   }
   async function changeLocks(change: (at: ArtifactReferenceRequest) => Promise<ArtifactResult<ArtifactReadResult>>): Promise<boolean> {
     if (!detail) return false;

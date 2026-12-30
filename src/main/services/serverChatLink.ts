@@ -933,7 +933,9 @@ export class ServerChatLink {
     for (const row of rows.operations) add("operations", row);
     if (bytes > 0) pages.push(page);
     for (let index = 0; index < pages.length; index += 1) {
-      const answer = await client.writeOps([{ opId: newOpId(), kind: "artifact.import", conversationId, rows: pages[index] }]);
+      const op: HubOp = { opId: newOpId(), kind: "artifact.import", conversationId, rows: pages[index]! };
+      await this.putPictures([op], client);
+      const answer = await client.writeOps([op]);
       const result = answer.results[0];
       if (!result) throw new Error(`The server did not answer for the documents of chat ${conversationId}.`);
       if (result.status === "rejected") return { pages: index, refusal: result.reason };

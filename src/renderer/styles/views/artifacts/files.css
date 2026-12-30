@@ -1,0 +1,165 @@
+/* What a paper holds beside its words: pictures in their places in the text
+   and, under it, its files (paper-picture.tsx, paper-files-list.tsx).
+   Approved mockup: docs/design/comments-and-decisions, 11. */
+
+.paper-picture {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text-3);
+  font: inherit;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.paper-picture:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.paper-picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* A mark on the words of a picture is a frame around it. */
+:is(.added-text, .commented-text, .locked-text) > .paper-picture {
+  outline: 3px solid color-mix(in srgb, var(--ui-success) 42%, transparent);
+  outline-offset: 1px;
+}
+
+.commented-text > .paper-picture {
+  outline-color: color-mix(in srgb, var(--ui-primary) 42%, transparent);
+}
+
+.locked-text > .paper-picture {
+  outline-color: color-mix(in srgb, var(--ui-text) 16%, transparent);
+}
+
+.paper-picture-failed,
+.paper-picture-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-13);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.paper-picture-missing {
+  box-sizing: border-box;
+  border: 1px dashed var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  vertical-align: middle;
+}
+
+:is(.paper-picture-failed, .paper-picture-missing) > svg {
+  flex: none;
+}
+
+.paper-picture-missing > small {
+  flex: none;
+  font-size: var(--ui-fs-12);
+}
+
+.paper-files {
+  display: grid;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.paper-files > h5 {
+  margin: 0 0 4px;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.paper-files > ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paper-files > .task-add {
+  min-height: 28px;
+}
+
+.paper-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--ui-text);
+  font-size: 13px;
+}
+
+.paper-file > small {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.paper-file-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.paper-file-name > svg {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.paper-file-name > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.paper-file-name {
+  cursor: pointer;
+}
+
+button.paper-file-name:hover {
+  background: var(--ui-row-hover);
+}
+
+button.paper-file-name:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Under the text being written: always in sight, a long list scrolls in its own place. */
+.artifact-edit-surface > .paper-files {
+  flex: none;
+  max-height: 40%;
+  margin: 0 22px 0 17px;
+  padding-bottom: 12px;
+  overflow-y: auto;
+}

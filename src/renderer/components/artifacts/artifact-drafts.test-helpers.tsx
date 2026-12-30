@@ -2,6 +2,7 @@ import type { AppBridge, ArtifactDraftView, ArtifactError, ArtifactReadResult, A
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadArtifactDetail } from "./artifact-detail-loader";
+import type { PaperFiles } from "./use-paper-files";
 
 /** The artifacts panel's source with the parts it is cut into, read as one
  *  text, for the tests that check what the panel's code does. */
@@ -12,6 +13,11 @@ export function artifactsPanelSource(): string {
     "use-artifact-draft-selection-guard.ts", "use-artifact-mutations.ts", "use-artifact-view-actions.ts"
   ].map((file) => readFileSync(resolve("src/renderer/components/artifacts", file), "utf8")).join("\n");
 }
+
+/** A paper without files, for the tests of its text. */
+export const NO_PAPER_FILES: PaperFiles = {
+  files: [], adding: [], isEdited: false, add: async () => [], takeOut: () => undefined, endEdit: async () => undefined
+};
 
 export const NOW = "2026-07-13T12:00:00.000Z";
 

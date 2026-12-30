@@ -8,6 +8,7 @@ import {
   artifactApprovalShortLabel, artifactMemberLabel, artifactNameKey, artifactReference, computeArtifactApproval,
   normalizeArtifactMember, normalizeArtifactMemberList, normalizeArtifactName
 } from "../../../shared/artifacts";
+import { withPicturesOf } from "../../../shared/paperFiles";
 import { carriedDecisions } from "./artifactDecisions";
 import { archivedMutationError, artifactEvent, canManageAccess, requireContributor } from "./artifactRules";
 import { fail, invalid } from "./results";
@@ -101,7 +102,9 @@ export class ArtifactChanges {
       const accepted = await this.artifacts.artifactMutations.commit(
         { conversationId: request.conversationId, artifactId: record.id, event },
         artifactRevisionExistsSql(record.id, versionEventId),
-        (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql, { locks: locks.value, decisions: decisions.value })
+        (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql, {
+          locks: locks.value, decisions: decisions.value, ...(record.files ? { files: withPicturesOf(request.content, record.files) } : {})
+        })
       );
       if (!accepted) {
         // Another writer advanced the head between our read and the guarded

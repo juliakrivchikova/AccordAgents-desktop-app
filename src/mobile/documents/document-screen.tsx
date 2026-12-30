@@ -1,5 +1,5 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { decisionsNeeded } from "../../shared/artifacts";
 import { linkedTextWords } from "../../shared/markdownInline";
 import { useNav, usePhone } from "../app/nav";
@@ -17,6 +17,7 @@ import type { Chat } from "../protocol/chats";
 import { isUnreached } from "../protocol/failures";
 import { wordsIn } from "../view/names";
 import { Contributors } from "./contributors";
+import { DocumentFiles, DocumentFilesContext } from "./document-files";
 import { DocumentText } from "./document-text";
 import { DocumentVersions, versionsOf } from "./document-versions";
 import { LinkedText } from "./linked-text";
@@ -64,10 +65,12 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
   const text = useRef<HTMLDivElement>(null);
   useStillText(body, text);
   const versions = versionsOf(state, names);
+  const { files } = state.record;
+  const held = useMemo(() => ({ chatId: chat.id, files: files ?? [] }), [chat.id, files]);
   const failed = failureIn(load);
   const failure = failed && !isUnreached(failed) ? { text: "Could not refresh", onRetry: read } : undefined;
   return (
-    <>
+    <DocumentFilesContext.Provider value={held}>
       <Header title={reading.name} detail={wordsIn(names, reading.status)} failure={failure} refreshing={isRefreshing}
         tools={versions.length > 1 && <IconButton icon={ClockCounterClockwiseIcon} label="Versions" onClick={() => nav.show({ name: "document-versions" })} />} />
       {open > 0 && <p className="shrink-0 border-b border-ui-border px-4 py-2.5 text-note text-ui-warning">{decisionsNeeded(open)}</p>}
@@ -76,7 +79,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
           <About document={document} chat={chat} />
           {content === undefined
             ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The document appears once it is published." />
-            : <div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={state.record.locks} /></DecidingContext.Provider></div>}
+            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={state.record.locks} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">
               <h2 className="pb-1 text-heading">Details{reading.asksSignatures && <span className="font-normal text-ui-text-2"> (not signed)</span>}</h2>
@@ -94,7 +97,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
         </Foot>
       )}
       <DocumentVersions documentId={state.record.id} chatId={chat.id} versions={versions} />
-    </>
+    </DocumentFilesContext.Provider>
   );
 };
 

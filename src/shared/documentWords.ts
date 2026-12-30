@@ -1,5 +1,5 @@
 import { commonRuns, type CommonRun } from "./commonRuns";
-import { documentText, textsOfBlock, type DocumentText, type PlacedBlock } from "./documentText";
+import { DOCUMENT_INLINE, documentText, textsOfBlock, type DocumentText, type PlacedBlock } from "./documentText";
 import type { MarkdownBlock } from "./markdownBlocks";
 import { inlineNodeText, parseMarkdownInline, type MarkdownInlineNode } from "./markdownInline";
 
@@ -29,6 +29,7 @@ function styleOf(node: MarkdownInlineNode): string {
     case "chatLink": return `chat ${node.conversationId}`;
     case "fileLink": return `file ${node.path}:${node.line ?? ""}:${node.column ?? ""}`;
     case "externalLink": return `link ${node.url}`;
+    case "picture": return `picture ${node.name}`;
     default: return node.type;
   }
 }
@@ -66,7 +67,7 @@ function wordsOf({ text, blocks }: DocumentText, anyBlock: boolean): DocumentWor
         if (block.type === "code") return take(item, anyBlock ? ", " : style, !anyBlock);
         item.split("\n").forEach((line, row) => {
           if (row > 0) take("\n", style, false);
-          takeNodes(parseMarkdownInline(line), style);
+          takeNodes(parseMarkdownInline(line, DOCUMENT_INLINE), style);
         });
       });
     }

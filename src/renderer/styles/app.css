@@ -54,6 +54,7 @@
 @import "./views/artifacts/decisions.css" layer(components);
 @import "./views/artifacts/actions.css" layer(components);
 @import "./views/artifacts/editor.css" layer(components);
+@import "./views/artifacts/files.css" layer(components);
 @import "./views/artifacts/proposals.css" layer(components);
 @import "./views/artifacts/panel-layout.css" layer(components);
 @import "./views/artifacts/reading.css" layer(components);

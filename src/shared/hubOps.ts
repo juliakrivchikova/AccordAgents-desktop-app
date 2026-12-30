@@ -13,8 +13,9 @@
  * device any more (Д10), only the request that carries it.
  */
 
-import type { ArtifactDecision, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, PhoneConfirmation } from "./types";
+import type { ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, PhoneConfirmation } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
+import { isArtifactFile } from "./paperFiles";
 import { isRecord } from "./stableJson";
 
 /** Protocol version of operations and the feed. A device that speaks an older
@@ -65,6 +66,8 @@ export type HubArtifactOpKind =
   | "artifact.lock"
   | "artifact.unlock"
   | "artifact.ask"
+  | "artifact.file.add"
+  | "artifact.file.remove"
   | "artifact.restore";
 
 export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
@@ -84,6 +87,8 @@ export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.lock",
   "artifact.unlock",
   "artifact.ask",
+  "artifact.file.add",
+  "artifact.file.remove",
   "artifact.restore"
 ];
 
@@ -526,6 +531,7 @@ export interface HubArtifactRecord {
   locks?: ArtifactLock[];
   /** The questions of the head version, with what the User answered. */
   decisions?: ArtifactDecision[];
+  files?: ArtifactFile[];
 }
 
 /** One immutable revision, without its body. `originalVersion` is the number
@@ -854,7 +860,8 @@ function isArtifactRecord(value: unknown): value is HubArtifactRecord {
     isText(value.createdAt, 64) && isText(value.updatedAt, 64) && isOptionalText(value.archivedAt, 64) &&
     isOptionalText(value.originMessageId, 256) && [value.rationale, value.subject].every((text) => text === undefined || typeof text === "string") &&
     (value.locks === undefined || (Array.isArray(value.locks) && value.locks.every(isArtifactLock))) &&
-    (value.decisions === undefined || (Array.isArray(value.decisions) && value.decisions.every(isArtifactDecision)));
+    (value.decisions === undefined || (Array.isArray(value.decisions) && value.decisions.every(isArtifactDecision))) &&
+    (value.files === undefined || (Array.isArray(value.files) && value.files.every(isArtifactFile)));
 }
 
 export function isArtifactDecision(value: unknown): value is ArtifactDecision {

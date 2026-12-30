@@ -1,6 +1,6 @@
 import { decisionCardOf } from "./decisionCards";
 import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
-import { markdownInlinePlainText } from "./markdownInline";
+import { markdownInlinePlainText, type MarkdownInlineOptions } from "./markdownInline";
 import type { DecisionCard, Passage } from "./types";
 
 /**
@@ -12,6 +12,9 @@ export interface DocumentText {
   text: string;
   blocks: readonly PlacedBlock[];
 }
+
+/** How a line of a paper is read, the same by everyone who counts its words or draws it. */
+export const DOCUMENT_INLINE: MarkdownInlineOptions = { pictures: true };
 
 /** One block of the content and where its words stand in the text. */
 export interface PlacedBlock {
@@ -47,7 +50,7 @@ export function textsOfBlock(block: MarkdownBlock): readonly string[] {
 
 /** A text of a block as it reads; each line is markdown by itself, code is as written. */
 const wordsOf = (block: MarkdownBlock, text: string): string =>
-  block.type === "code" ? text : text.split("\n").map(markdownInlinePlainText).join("\n");
+  block.type === "code" ? text : text.split("\n").map((line) => markdownInlinePlainText(line, DOCUMENT_INLINE)).join("\n");
 
 function placed(blocks: readonly MarkdownBlock[], from: number): DocumentText {
   let text = "";

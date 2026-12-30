@@ -12,7 +12,9 @@ export type MarkdownInlineNode =
   | { type: "artifactLink"; artifactId: string; label?: string }
   | { type: "chatLink"; conversationId: string; label: string }
   | { type: "fileLink"; path: string; label: string; line?: number; column?: number }
-  | { type: "externalLink"; url: string; label: string };
+  | { type: "externalLink"; url: string; label: string }
+  /** Only where `pictures` asks for it: a file of the paper, by its name as written. */
+  | { type: "picture"; name: string; label: string };
 
 export interface FileLinkTarget {
   path: string;
@@ -41,6 +43,11 @@ const CHAT_LINKS_RE = new RegExp(CHAT_LINK_RE_SOURCE, "g");
 const CHAT_LINKS_OR_CODE_RE = new RegExp(`${CHAT_LINK_RE_SOURCE}|\`[^\`]+\``, "g");
 const MARKDOWN_EXTERNAL_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/iy;
 const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
+// `![words](file name)`: a name may hold spaces and brackets that close. What
+// stands on the web is a link as before: a paper loads nothing from there.
+const PICTURE_RE = /!\[([^\]\n]*)\]\((?!\s*<?(?:[a-z][a-z0-9+.-]*:\/\/|data:|#))(<[^>\n]{1,1000}>|(?:[^()\n]|\([^()\n]*\)){1,1000})\)/iy;
+/** The title markdown lets stand after the address. */
+const PICTURE_TITLE_RE = /\s+(?:"[^"]*"|'[^']*')$/;
 const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
 // One that stays as written ends where a link with words begins.
 const WRITTEN_URL_RE = /https?:\/\/(?:(?!\[[^\]\n]+\]\((?:https?:\/\/|artifact:\/\/|#(?:msg|artifact|chat):))[^\s<>])+/iy;
@@ -111,6 +118,8 @@ export interface MarkdownInlineOptions {
   emphasis?: boolean;
   /** A bare web address and a link to a file stay as written (the phone); without it both are links. */
   keepsAddresses?: boolean;
+  /** `![words](file name)` is a picture (a paper); without it the sign and the link stay. */
+  pictures?: boolean;
 }
 
 function isWordBoundary(previous: string): boolean {
@@ -124,7 +133,7 @@ function isCommandBoundary(previous: string): boolean {
 export function parseMarkdownInline(text: string, options: MarkdownInlineOptions = {}): MarkdownInlineNode[] {
   const nodes: MarkdownInlineNode[] = [];
   const nextTokenStart = tokenStartFinder(text, [
-    ...(options.recognizedCommand === "goal" ? ["/goal"] : []), ...(options.emphasis ? ["*"] : []), ...TOKEN_STARTS
+    ...(options.recognizedCommand === "goal" ? ["/goal"] : []), ...(options.emphasis ? ["*"] : []), ...(options.pictures ? ["!["] : []), ...TOKEN_STARTS
   ]);
   let index = 0;
 
@@ -165,6 +174,16 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       if (command) {
         nodes.push({ type: "command", command: "goal" });
         index += command[0].length;
+        continue;
+      }
+    }
+
+    if (options.pictures && text[index] === "!") {
+      const picture = matchAt(PICTURE_RE, text, index);
+      const name = picture?.[2]!.trim().replace(PICTURE_TITLE_RE, "").replace(/^<(.*)>$/, "$1").trim();
+      if (picture && name) {
+        nodes.push({ type: "picture", name, label: picture[1]!.trim() });
+        index += picture[0].length;
         continue;
       }
     }
@@ -297,8 +316,8 @@ export function linkedTextWords(text: string): string {
 
 /** What a line of markdown shows, as text: a link by its label, code and
  *  bold by their text (a checklist item's length, its box's label). */
-export function markdownInlinePlainText(text: string): string {
-  return parseMarkdownInline(text).map(inlineNodeText).join("");
+export function markdownInlinePlainText(text: string, options?: MarkdownInlineOptions): string {
+  return parseMarkdownInline(text, options).map(inlineNodeText).join("");
 }
 
 export function inlineNodeText(node: MarkdownInlineNode): string {
@@ -321,6 +340,8 @@ export function inlineNodeText(node: MarkdownInlineNode): string {
     case "fileLink":
     case "externalLink":
       return node.label;
+    case "picture":
+      return node.label || node.name;
   }
 }
 

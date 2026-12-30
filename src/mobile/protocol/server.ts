@@ -71,7 +71,8 @@ export const createServer = (options: {
       get(readComposer, "/v1/phone/composer", { conversationId, query, content: draft.slice(0, COMPOSER_DRAFT_MAX_CHARS) }),
     newChat: (fork?: { conversationId: string; participantId: string }, timeoutMs?: number) =>
       get(readNewChat, "/v1/phone/new-chat", fork ? { forkOf: fork.conversationId, participantId: fork.participantId } : {}, { timeoutMs }),
-    attachment: (conversationId: string, messageId: string, attachmentId: string) =>
+    /** A file of a message; without one, of a document in the chat. */
+    attachment: (conversationId: string, messageId: string | undefined, attachmentId: string) =>
       get(readMedia, "/v1/phone/attachment", { conversationId, messageId, attachmentId }),
     avatar: (conversationId: string, avatarId: string) => get(readMedia, "/v1/phone/avatar", { conversationId, avatarId }),
     notices: () => get(readNotices, NOTICES_PATH),

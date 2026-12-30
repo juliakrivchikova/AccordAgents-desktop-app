@@ -307,9 +307,11 @@ export class ChatReadTools {
           "AttachmentReadDenied. Problem: there is no such attachment in that chat. Cause: the attachment id is absent from the chat named. Fix: call app_chat_list_attachments with conversationId for the ids of that chat."
         );
       }
-      return this.attachmentToolResult(other.conversationId, requester.id, {
-        messageId: entry.messageId, sequence: entry.sequence, author: entry.author, threadId: entry.threadId
-      }, entry.attachment as unknown as ChatAttachment, { chatTitle: other.chatTitle, otherChat: true });
+      return {
+        conversationId: other.conversationId, chatTitle: other.chatTitle, requesterParticipantId: requester.id,
+        messageId: entry.messageId, sequence: entry.sequence, author: entry.author, threadId: entry.threadId,
+        ...await this.attachmentForTool(other.conversationId, entry.attachment as unknown as ChatAttachment, false)
+      };
     }
     const record = visibleAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
     if (!record) {
@@ -323,37 +325,24 @@ export class ChatReadTools {
         "AttachmentReadDenied. Problem: this attachment is not visible to the current member turn. Cause: the attachment id is absent, belongs to another conversation, or is newer than this turn snapshot. Fix: call app_chat_list_attachments for visible attachment IDs (with conversationId for another chat of this project), or ask User to resend the file."
       );
     }
-    return this.attachmentToolResult(conversation.id, requester.id, {
-      messageId: record.message.id, sequence: record.sequence, author: messageAuthor(record.message), threadId: record.message.metadata?.threadId
-    }, record.attachment);
+    return {
+      conversationId: conversation.id, requesterParticipantId: requester.id,
+      messageId: record.message.id, sequence: record.sequence, author: messageAuthor(record.message), threadId: record.message.metadata?.threadId,
+      ...await this.attachmentForTool(conversation.id, record.attachment, true)
+    };
   }
 
   /** What reading one attachment gives: a picture as base64, a text file as
-   *  its start, a binary as the path it is on this device. */
-  private async attachmentToolResult(
-    conversationId: string,
-    requesterId: string,
-    where: { messageId: string; sequence: number; author: string; threadId?: unknown },
-    attachment: ChatAttachment,
-    other?: { chatTitle: string; otherChat: true }
-  ): Promise<Record<string, unknown>> {
-    const head = {
-      conversationId,
-      ...(other ? { chatTitle: other.chatTitle } : {}),
-      requesterParticipantId: requesterId,
-      messageId: where.messageId,
-      sequence: where.sequence,
-      author: where.author,
-      threadId: where.threadId,
-      attachment: chatAttachmentForTool(attachment)
-    };
+   *  its start, a binary as the path it is on this device. `exports`:
+   *  app_chat_export_attachment copies it (one of the member's own chat). */
+  async attachmentForTool(conversationId: string, attachment: ChatAttachment, exports: boolean): Promise<Record<string, unknown>> {
+    const head = { attachment: chatAttachmentForTool(attachment) };
     if (isChatImageAttachment(attachment)) {
       return { ...head, dataBase64: await this.chat.attachments.readAttachmentBase64(conversationId, attachment) };
     }
     const canonicalPath = await this.chat.attachments.ensureAttachmentOnDisk(conversationId, attachment);
     const localPath = await this.chat.attachments.ensureWorkingCopyOnDisk(conversationId, attachment);
-    // app_chat_export_attachment copies out of the member's own chat only.
-    const binaryNote = `This file is stored on disk at ${localPath}. Inspect it directly with your file or shell tools${other ? "." : ", or copy it into the repository with app_chat_export_attachment."}`;
+    const binaryNote = `This file is stored on disk at ${localPath}. Inspect it directly with your file or shell tools${exports ? ", or copy it into the repository with app_chat_export_attachment." : "."}`;
     if (isKnownBinaryChatAttachment(attachment.filename, attachment.mimeType)) {
       return { ...head, localPath, binary: true, note: binaryNote };
     }
@@ -364,7 +353,7 @@ export class ChatReadTools {
         ...head,
         localPath,
         textContent: text,
-        ...(truncated ? { truncated: true, note: `Showing the start of this text file. Inspect localPath directly${other ? "" : " or export it with app_chat_export_attachment"} for the rest.` } : {})
+        ...(truncated ? { truncated: true, note: `Showing the start of this text file. Inspect localPath directly${exports ? " or export it with app_chat_export_attachment" : ""} for the rest.` } : {})
       };
     }
     return { ...head, localPath, binary: true, note: binaryNote };

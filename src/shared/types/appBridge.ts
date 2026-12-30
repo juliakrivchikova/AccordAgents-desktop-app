@@ -17,6 +17,7 @@ import type { AgentDetectionRequest, AgentHealth, CliSignInKind, CliSignInState 
 import type {
   ArtifactDiffResult, ArtifactDraftContent, ArtifactDraftSummary, ArtifactDraftView, ArtifactReadResult, ArtifactResult,
   ArtifactSummary, ArtifactsUpdatedEvent, CollectingArtifactReadResult, CreateArtifactRequest, DiffArtifactRequest,
+  AddArtifactFileInput, AddedArtifactFile, RemoveArtifactFileRequest,
   ListArtifactDraftsRequest, ListArtifactsRequest, LockArtifactTextRequest, PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest,
   ReadArtifactRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest,
   SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactAccessRequest,
@@ -411,6 +412,11 @@ export interface AppBridge {
   lockArtifactText(request: LockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>>;
   /** After the User's finger or password; error "not_confirmed" without it. */
   unlockArtifactText(request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** Error "server_unavailable": not confirmed, it may still arrive. */
+  addArtifactFile(request: AddArtifactFileInput): Promise<ArtifactResult<AddedArtifactFile>>;
+  removeArtifactFile(request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** Saves a paper's file where the User says in the system's window. */
+  saveArtifactFile(request: ReadChatAttachmentRequest): Promise<void>;
   /** The User read what was undone in her locked text (ArtifactSummary.restored). */
   artifactRestoredSeen(request: { conversationId: string; artifactId: string }): Promise<void>;
   listArtifactDrafts(request: ListArtifactDraftsRequest): Promise<ArtifactResult<ArtifactDraftView[]>>;

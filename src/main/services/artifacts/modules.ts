@@ -1,6 +1,7 @@
 import type { ArtifactServiceDeps } from "./dependencies";
 import { ArtifactChanges } from "./artifactChanges";
 import { ArtifactDrafts } from "./artifactDrafts";
+import { ArtifactFiles } from "./artifactFiles";
 import { ArtifactLocks } from "./artifactLocks";
 import { ArtifactLookups } from "./artifactLookups";
 import { ArtifactMutations } from "./artifactMutations";
@@ -12,6 +13,7 @@ export interface ArtifactModules {
   readonly artifactReads: ArtifactReads;
   readonly artifactPublishing: ArtifactPublishing;
   readonly artifactChanges: ArtifactChanges;
+  readonly artifactFiles: ArtifactFiles;
   readonly artifactLocks: ArtifactLocks;
   readonly artifactDrafts: ArtifactDrafts;
   readonly artifactMutations: ArtifactMutations;
@@ -24,6 +26,7 @@ export function createArtifactModules(deps: ArtifactServiceDeps): ArtifactModule
   modules.artifactReads = new ArtifactReads(modules, deps);
   modules.artifactPublishing = new ArtifactPublishing(modules, deps);
   modules.artifactChanges = new ArtifactChanges(modules, deps);
+  modules.artifactFiles = new ArtifactFiles(modules, deps);
   modules.artifactLocks = new ArtifactLocks(modules, deps);
   modules.artifactDrafts = new ArtifactDrafts(modules, deps);
   modules.artifactMutations = new ArtifactMutations(deps);

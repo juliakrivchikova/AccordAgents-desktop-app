@@ -146,7 +146,7 @@ export class ArtifactVersions {
      *  A caller uses it for the chat event that makes the change visible to
      *  other peers: a failure here loses both, never one. */
     alsoCommitSql?: string,
-    /** The locked text and the questions of the new version. */
+    /** The locked text and the questions of the new version, and the files with it. */
     marks: HeadMarks = {}
   ): Promise<boolean> {
     await this.store.artifactDatabase.init();
@@ -162,7 +162,7 @@ export class ArtifactVersions {
       ${revisionProjectionInsertSql(revision)}
       update artifacts
       set head_version = ${version}, updated_at = ${sqlString(record.createdAt)}, locks_json = ${sqlString(listText(marks.locks))},
-        decisions_json = ${sqlString(listText(marks.decisions))}
+        decisions_json = ${sqlString(listText(marks.decisions))}${marks.files ? `, files_json = ${sqlString(listText(marks.files))}` : ""}
       where id = ${id} and head_version = ${expected} and exists(select 1 from artifact_version_projection where artifact_id = ${id} and version_event_id = ${sqlString(revision.versionEventId)});
       ${event ? `
         insert into artifact_event_outbox (
