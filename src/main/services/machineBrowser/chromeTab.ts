@@ -1,4 +1,4 @@
-import { isLocalHost, withoutSignIn, type BrowserColorScheme, type BrowserTabState, type BrowserViewport } from "../../../shared/browser";
+import { isBrowserPageUrl, isLocalHost, withoutSignIn, type BrowserColorScheme, type BrowserTabState, type BrowserViewport } from "../../../shared/browser";
 import type { PagePoint } from "../../../shared/pageView";
 import { loadProblem, lookCommands, UNSEEN_SIZE } from "../browser/pageLooks";
 import { pictureSize, type OpenOutcome, type PageTab, type PictureRequest } from "../browser/pageTab";
@@ -49,7 +49,7 @@ export interface ChromeTabOptions {
   /** The theme a page is shown in when the tab has none of its own. */
   colorScheme(): BrowserColorScheme | undefined;
   onChanged(): void;
-  /** The tab's address changed: its chat's tabs are written down. */
+  /** The address or title it shows changed: its chat's tabs are written down. */
   onNavigated(): void;
   /** What its page would have shown in a window of its own. */
   onTold(told: GuardTold): void;
@@ -80,23 +80,31 @@ export class ChromeTab implements PageTab {
   private page?: Promise<ChromePage>;
   /** The same, once it is there. */
   private live?: ChromePage;
+  /** It is being set up: then it opens the address asked for by that time. */
+  private starting = false;
   private drag?: PageDrag;
   private guard?: PageGuard;
   /** The page that is there; before the tab starts, the one it will open.
    *  With the sign-in in its address, which nothing outside the tab is given. */
   private url: string;
   private title: string;
+  /** Nothing came to the page yet: `url` is where the tab was before it started. */
+  private empty = false;
   private opening?: Opening;
   /** Settles once the page asked for last came, failed, or turned out to be none. */
   private comes: Promise<OpenOutcome> = Promise.resolve("shown");
   private favicon?: string;
   private problem?: string;
+  /** The problem of the page that is there while another is on its way: it holds again if none comes. */
+  private aside?: { problem: string; wantsSignIn: boolean };
   /** Its page was taken away with the browser, not by a fault of its own. */
   private lost = false;
   /** It did not open without a name and a password. */
   private wantsSignIn = false;
   /** Chromium's name of what the last load failed with. */
   private failure?: string;
+  /** The same of the last one that failed, also once another set out. */
+  private failed?: { loader: string; reason: string; byMember: boolean };
   private viewport?: BrowserViewport;
   private colorScheme?: BrowserColorScheme;
   private shown?: ShownSize;
@@ -116,6 +124,8 @@ export class ChromeTab implements PageTab {
   private asked?: Led;
   /** Who acted on the page last since it came. */
   private acts?: "user" | { readonly over: boolean };
+  /** Back or Forward was asked for, until its load begins. */
+  private leaves = false;
   /** It is on its way back or forward within its document. */
   private moving = false;
   /** The addresses of the frames within the page. */
@@ -165,7 +175,14 @@ export class ChromeTab implements PageTab {
   }
 
   pageUrl(): string {
-    return withoutSignIn(this.url);
+    return this.empty ? "" : withoutSignIn(this.page ? this.url : this.target().url);
+  }
+
+  /** What the program's next start opens: the page that is there, as on the
+   *  computer. One on its way may turn out to be none. */
+  kept(): { url: string; title: string; byMember: boolean } {
+    const { url, title, byMember } = isBrowserPageUrl(this.url) ? this.own() : this.target();
+    return { url: isBrowserPageUrl(url) ? withoutSignIn(url) : "", title, byMember };
   }
 
   isAt(url: string): boolean {
@@ -227,6 +244,7 @@ export class ChromeTab implements PageTab {
     this.favicon = undefined;
     this.dropPage();
     this.url = withoutSignIn(this.url);
+    if (this.opening) this.opening.url = withoutSignIn(this.opening.url);
     this.options.onChanged();
   }
 
@@ -244,15 +262,19 @@ export class ChromeTab implements PageTab {
   private goTo({ url, byMember }: Led, signal?: AbortSignal): Promise<OpenOutcome> {
     if (this.opening) this.opening.replaced = true;
     const opening: Opening = this.opening = { url, title: "", byMember };
-    this.problem = undefined;
-    this.lost = false;
-    // One that starts now opens it by itself.
-    if (this.live) this.load(this.live, opening);
-    else this.start();
+    this.setAside();
+    // One that starts opens it by itself.
+    if (this.live && !this.starting) this.load(this.live, opening);
+    else {
+      this.aside = undefined;
+      this.lost = false;
+      this.start();
+    }
+    this.options.onNavigated();
     this.options.onChanged();
     const stop = (): void => { if (this.opening === opening) this.stop(); };
     signal?.addEventListener("abort", stop, { once: true });
-    return this.comes.finally(() => signal?.removeEventListener("abort", stop));
+    return this.comes.finally(() => signal?.removeEventListener("abort", stop)).then((outcome) => opening.replaced ? "replaced" : outcome);
   }
 
   /** The User sees the page at this size, or does not any more. */
@@ -420,24 +442,25 @@ export class ChromeTab implements PageTab {
     if (this.problem) return Promise.reject(new Error(this.problem));
     this.records = new TabRecords();
     const page: Promise<ChromePage> = this.page = this.options.openPage().then(async (opened) => {
+      if (this.page === page) await this.takeOn(opened);
       if (this.page !== page) {
         opened.close();
         throw new Error("The page was closed.");
       }
-      await this.takeOn(opened);
       return opened;
     });
     const target = this.target();
-    this.url = "";
-    if (target.url) {
-      const opening = this.opening ??= target;
-      this.comes = page.then((opened) => {
-        // Another was asked for while the page started.
-        this.load(opened, this.opening ?? opening);
-        return this.comes;
-      });
-      this.comes.catch(() => undefined);
-    }
+    this.empty = true;
+    this.starting = true;
+    if (target.url) this.opening ??= target;
+    this.comes = page.then((opened) => {
+      this.starting = false;
+      // Another may have been asked for while the page started.
+      if (!this.opening) return "shown";
+      this.load(opened, this.opening);
+      return this.comes;
+    });
+    this.comes.catch(() => undefined);
     page.catch((error: Error) => {
       if (this.page !== page) return;
       this.dropPage();
@@ -478,7 +501,7 @@ export class ChromeTab implements PageTab {
   private load(page: ChromePage, opening: Opening): void {
     this.failure = undefined;
     this.asked = opening;
-    this.comes = page.send<{ errorText?: string; isDownload?: boolean }>("Page.navigate", { url: opening.url }, 0).then(async ({ errorText, isDownload }) => {
+    this.comes = page.send<{ errorText?: string; isDownload?: boolean; loaderId?: string }>("Page.navigate", { url: opening.url }, 0).then(async ({ errorText, isDownload, loaderId }) => {
       if (opening.replaced) return "replaced";
       this.asked = undefined;
       const aborted = isDownload || errorText === "net::ERR_ABORTED";
@@ -487,15 +510,48 @@ export class ChromeTab implements PageTab {
         // A site's certificate is refused before there is a page to say so.
         if (!isDownload && (this.failure || !aborted)) this.failAt(opening, this.failure ?? errorText!);
         else {
-          this.options.onChanged();
+          this.staysAt(page, opening, isDownload);
           return "none";
         }
       }
+      // It is within the page that was there, by an address written another way (`#:~:text=…`).
+      if (this.opening === opening && !loaderId) this.cameTo(page, opening.url, opening.byMember);
       await this.loaded();
       // Whoever waited is told the page with its title, which may be on its way still.
       await this.readHistory(page).catch(() => undefined);
       return opening.replaced ? "replaced" : "shown";
     }, (): OpenOutcome => opening.replaced ? "replaced" : "shown");
+  }
+
+  /** What was asked for has no page, or was stopped: the tab is where it was. */
+  private staysAt(page: ChromePage, none: Opening, isDownload = false): void {
+    this.holdsAgain();
+    // Its own page was not opened since the tab started.
+    if (this.empty && this.url) {
+      if (!sameAddress(this.url, none.url)) this.load(page, this.opening = this.target());
+      else if (isDownload) this.url = this.title = "";
+      // There is nothing to show, and it says so: whoever wants the page opens it again.
+      else return this.failAt(none, "ERR_ABORTED");
+    }
+    this.options.onNavigated();
+    this.options.onChanged();
+  }
+
+  /** Another page is on its way. */
+  private setAside(): void {
+    if (this.problem) this.aside = { problem: this.problem, wantsSignIn: this.wantsSignIn };
+    this.problem = undefined;
+  }
+
+  /** None came, unless one is on its way still: the next address, or Back, pressed meanwhile. */
+  private holdsAgain(): void {
+    if (this.opening || this.coming || this.leaves) return;
+    if (this.aside) ({ problem: this.problem, wantsSignIn: this.wantsSignIn } = this.aside);
+    this.aside = undefined;
+    // The page there is Chrome's own, which would try the address again and
+    // again, as the browser on the User's computer does not, and tell of nothing
+    // when it fails again. Told before that page has loaded, it goes on.
+    if (this.problem) this.tell("Page.stopLoading");
   }
 
   /** The page has loaded, or stopped trying. */
@@ -522,12 +578,13 @@ export class ChromeTab implements PageTab {
     switch (method) {
       case "Page.frameStartedNavigating":
         if (!own) break;
+        this.leaves = false;
         this.moving = params.navigationType === "historySameDocument";
         if (!this.moving && params.navigationType !== "sameDocument") {
           this.coming = params.loaderId;
           // Chromium may tell of one twice.
           if (params.loaderId !== this.next?.loader) this.next = { loader: params.loaderId, byMember: this.isMembers(params.url, params.navigationType) };
-          this.problem = undefined;
+          this.setAside();
           this.failure = undefined;
         }
         break;
@@ -537,6 +594,8 @@ export class ChromeTab implements PageTab {
         break;
       case "Page.frameStoppedLoading":
         if (!own) break;
+        // It may be the page before that stopped, with another on its way.
+        this.holdsAgain();
         this.coming = undefined;
         this.endLoad();
         this.options.onChanged();
@@ -544,12 +603,22 @@ export class ChromeTab implements PageTab {
       case "Network.loadingFailed":
         if (params.requestId !== this.coming) break;
         this.coming = undefined;
-        this.failure ??= params.errorText;
+        // One that was stopped did not fail.
+        if (params.canceled) break;
+        this.failure ??= params.errorText as string;
+        this.failed = { loader: params.requestId, reason: this.failure, byMember: this.next?.byMember === true };
         break;
       case "Page.frameNavigated": this.navigated(page, params.frame); break;
       case "Page.navigatedWithinDocument":
         if (!own) this.frames.set(params.frameId, params.url);
-        else this.cameTo(page, params.url, this.isMembers(params.url));
+        else if (this.moving || (this.opening ? sameAddress(this.opening.url, params.url) : !this.problem)) this.cameTo(page, params.url, this.isMembers(params.url));
+        // The page that is there goes on while another is on its way. The one
+        // before a refused certificate does too, but the tab is not there.
+        else if (!this.problem && !this.aside) {
+          this.isAtNow({ url: params.url, byMember: this.isMembers(params.url) });
+          this.options.onNavigated();
+          void this.readHistory(page).catch(() => undefined);
+        }
         break;
       case "Page.frameDetached": this.frames.delete(params.frameId); break;
       case "Security.certificateError": this.answerCertificate(page, params); break;
@@ -584,11 +653,18 @@ export class ChromeTab implements PageTab {
       return;
     }
     this.frames.clear();
-    this.coming = undefined;
-    if (frame.unreachableUrl) {
-      this.opening = undefined;
+    const { unreachableUrl: url } = frame;
+    // Another was asked for since the one that failed.
+    const passed = url !== undefined && (this.asked !== undefined || this.coming !== undefined && this.coming !== frame.loaderId);
+    if (!passed) this.coming = undefined;
+    if (url) {
+      const failed = this.failed?.loader === frame.loaderId ? this.failed : undefined;
+      const byMember = !passed && this.cameByMember(url);
+      if (!passed) this.opening = undefined;
       // The answer to the address asked for may have said why already.
-      if (this.failure || !this.problem) this.failAt({ url: frame.unreachableUrl, byMember: this.cameByMember(frame.unreachableUrl) }, this.failure ?? "ERR_FAILED");
+      if (!this.problem || !sameAddress(this.url, url)) this.failAt({ url, byMember: failed?.byMember ?? byMember }, failed?.reason ?? this.failure ?? "ERR_FAILED");
+      // It says so again if that one does not come.
+      if (passed) this.setAside();
       void this.readHistory(page).catch(() => undefined);
       return;
     }
@@ -606,6 +682,7 @@ export class ChromeTab implements PageTab {
   private cameTo(page: ChromePage, url: string, byMember: boolean, fragment = ""): void {
     this.isAtNow({ url, byMember }, url + fragment);
     this.opening = undefined;
+    this.problem = undefined;
     this.options.onNavigated();
     this.options.onChanged();
     void this.readHistory(page).catch(() => undefined);
@@ -614,6 +691,8 @@ export class ChromeTab implements PageTab {
   /** `whole`: with its `#…`, by which the history knows it. */
   private isAtNow({ url, byMember }: Led, whole = url): void {
     this.url = url;
+    this.empty = false;
+    this.aside = undefined;
     this.byMember = byMember;
     if (byMember) this.membersUrls.add(whole);
     else this.membersUrls.delete(whole);
@@ -671,10 +750,17 @@ export class ChromeTab implements PageTab {
   private go(step: -1 | 1): void {
     const page = this.live;
     if (!page) return this.start();
+    this.leaves = true;
+    const stays = (): void => {
+      if (this.live !== page) return;
+      this.leaves = false;
+      this.holdsAgain();
+      this.options.onChanged();
+    };
     void this.readHistory(page).then(([back, forward]) => {
-      if (step < 0 ? !this.history.back : !this.history.forward) return;
+      if (step < 0 ? !this.history.back : !this.history.forward) return stays();
       return page.send("Page.navigateToHistoryEntry", { entryId: (step < 0 ? back : forward)!.id }, 0);
-    }).catch(() => undefined);
+    }).catch(stays);
   }
 
   /** A dev server's own certificate is self-signed; any other bad one is refused. */
@@ -700,6 +786,7 @@ export class ChromeTab implements PageTab {
     const reason = failure.replace(/^net::/, "");
     this.isAtNow(at);
     this.fail(loadProblem(reason, "The machine"), reason === NO_SIGN_IN);
+    this.options.onNavigated();
   }
 
   private fail(problem: string, wantsSignIn = false): void {
@@ -709,13 +796,15 @@ export class ChromeTab implements PageTab {
     this.options.onChanged();
   }
 
-  /** Ends the page and keeps its address: the tab's next use starts it anew. */
+  /** Ends the page and keeps its address, and the one on its way: the tab's next use starts it anew. */
   private dropPage(): void {
-    const target = this.target();
     const page = this.live;
     this.live = undefined;
     this.page = undefined;
-    this.opening = undefined;
+    this.starting = false;
+    this.leaves = false;
+    // Not the same one: its page has nothing to say about it any more.
+    this.opening &&= { ...this.opening };
     this.coming = undefined;
     this.asked = undefined;
     this.next = undefined;
@@ -723,15 +812,19 @@ export class ChromeTab implements PageTab {
     this.history = { back: false, forward: false };
     this.frames.clear();
     this.errorsTold.clear();
-    this.isAtNow(target);
-    this.title = target.title;
+    this.isAtNow(this.own());
     this.endLoad();
     page?.close();
   }
 
   /** Where the tab is or is going to be: what the User is shown. */
   private target(): Opening {
-    return this.opening ?? { url: this.url, title: this.title, byMember: this.byMember };
+    return this.opening ?? this.own();
+  }
+
+  /** Without what is on its way. */
+  private own(): Opening {
+    return { url: this.url, title: this.title, byMember: this.byMember };
   }
 
   private tell(method: string, params?: Record<string, unknown>): void {
