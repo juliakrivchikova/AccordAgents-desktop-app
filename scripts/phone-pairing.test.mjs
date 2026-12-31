@@ -325,6 +325,8 @@ async function pairAgain(phone, hub) {
   await asks(phone, hostOf(hub));
   await phone.pairing.answer("Pair again");
   await eventually(async () => assert.equal((await hub.phones()).length, 1));
+  // The server knows the phone before the phone has its answer and goes to its chats.
+  await eventually(async () => assert.notEqual(await phone.screen(), PAIRING_SCREEN));
 }
 
 for (const where of ["on New chat", "with the search open"]) {
