@@ -44,10 +44,10 @@ export function details(page, { shows, turnTo, tapThere }) {
           const links = see.blocks(article).filter(({ is }) => is === "words").flatMap(({ node }) => see.all("button, a", node));
           return links.find((node) => see.words(node) === text) ?? links[0];
         }, words);
-        await shows("document");
+        await shows("paper");
       },
       read: () => page.run((see) => {
-        if (see.front().getAttribute("aria-label") !== "Document") return undefined;
+        if (see.front().getAttribute("aria-label") !== "Paper") return undefined;
         const { title, state, subject, text, details } = see.document();
         const stage = see.all("[role=status]", see.front()).map((node) => see.words(node)).find((said) => /^Signed \d/.test(said));
         const about = !subject ? "" : subject.getAttribute("aria-expanded") === "true" ? see.words(document.getElementById(subject.getAttribute("aria-controls"))) : see.words(subject).replace(/^Subject /, "");
@@ -85,7 +85,7 @@ export function details(page, { shows, turnTo, tapThere }) {
       /** Opens its own screen (a chat led by a main session), and what that says. */
       open: () => turnTo("inside a chat", () => page.tap((see) => see.accordDock()?.head)),
       read: () => page.run((see) => see.words(see.front())),
-      openDocument: () => page.tap((see) => see.control("Open document", see.front())),
+      openDocument: () => page.tap((see) => see.control("Open paper", see.front())),
       close: () => page.tap((see) => see.control({ match: "^Close Accord\\b" }, see.accordDock()?.all)),
       /** Its steps, where it is open: `state` is "done", "active" or "todo", and `who` has each member of the step with whether it did its part. */
       stages: () => page.run((see) => [...(see.one("ol[aria-label='Accord progress']", see.front())?.children ?? [])].map((step) => ({

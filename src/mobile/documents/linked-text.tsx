@@ -11,7 +11,7 @@ export const LinkedText = ({ text, chatId }: { text: string; chatId: string }): 
       case "text":
         return piece.text;
       case "artifactLink":
-        return <button type="button" className="inline select-text text-start text-ui-link underline wrap-anywhere" onClick={() => nav.go({ kind: "document", chatId, documentId: piece.artifactId })}>{piece.label ?? "document"}</button>;
+        return <button type="button" className="inline select-text text-start text-ui-link underline wrap-anywhere" onClick={() => nav.go({ kind: "document", chatId, documentId: piece.artifactId })}>{piece.label ?? "paper"}</button>;
       case "externalLink":
         return <WebLink url={piece.url} label={piece.label} />;
     }

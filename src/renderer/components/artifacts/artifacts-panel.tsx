@@ -243,12 +243,12 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         className="artifacts-panel-resizer"
         role="separator"
         tabIndex={0}
-        aria-label={t("Resize artifacts panel")}
+        aria-label={t("Resize papers panel")}
         aria-orientation="vertical"
         aria-valuemin={resizeLimits.min}
         aria-valuemax={resizeLimits.max}
         aria-valuenow={panelWidth}
-        title={t("Resize artifacts panel")}
+        title={t("Resize papers panel")}
         onPointerDown={startResize}
         onKeyDown={resizeWithKeyboard}
         onDoubleClick={resetWidth}
@@ -345,18 +345,18 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         />
       ) : !props.selectedId ? (
         props.loading && props.artifacts.length === 0 ? (
-          <div className="artifacts-panel-body artifacts-empty"><Delayed>{t("Loading artifacts…")}</Delayed></div>
+          <div className="artifacts-panel-body artifacts-empty"><Delayed>{t("Loading papers…")}</Delayed></div>
         ) : (
           <div className="artifacts-panel-body">
             <ArtifactsList
               artifacts={visibleArtifacts}
               onSelect={props.onSelect}
-              emptyMessage={listStatus === "archived" ? t("No archived artifacts.") : undefined}
+              emptyMessage={listStatus === "archived" ? t("No archived papers.") : undefined}
             />
           </div>
         )
       ) : !detail ? (
-        <div className="artifacts-panel-body artifacts-empty"><Delayed>{t("Loading artifact…")}</Delayed></div>
+        <div className="artifacts-panel-body artifacts-empty"><Delayed>{t("Loading paper…")}</Delayed></div>
       ) : detail.lifecycle === "collecting_drafts" ? (
         <ArtifactDraftInbox detail={detail} selectedDraftId={selectedDraft?.id} />
       ) : (

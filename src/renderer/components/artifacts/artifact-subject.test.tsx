@@ -90,7 +90,7 @@ test("a document the subject points to shows as its link with its current name, 
     );
   });
   const text = shown(renderer!)?.text;
-  assert.equal(text, "The plan\nContext: version 10 of Pythia plan, see **notes** and artifact");
+  assert.equal(text, "The plan\nContext: version 10 of Pythia plan, see **notes** and paper");
   assert.doesNotMatch(text ?? "", /#artifact|\]\(/);
   const links = renderer!.root.findAll(hasClass("artifact-link"));
   assert.equal(links.length, 2);

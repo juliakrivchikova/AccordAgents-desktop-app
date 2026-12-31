@@ -171,7 +171,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
         }));
       }
     } catch (error) {
-      console.error("Failed to list artifacts.", error);
+      console.error("Failed to list papers.", error);
       if (generation === refreshGeneration.current && conversationIdRef.current === targetConversationId) {
         setArtifactsState((current) => ({
           conversationId: targetConversationId,

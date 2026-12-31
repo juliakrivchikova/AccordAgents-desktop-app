@@ -62,7 +62,7 @@ test("draft MCP tools expose lifecycle operations without caller-controlled iden
   const replace = definitions.find((candidate) => candidate.name === APP_ARTIFACT_DRAFT_REPLACE_TOOL);
   assert.match(replace?.title ?? "", /Editable/);
   assert.match(replace?.description ?? "", /does not submit or freeze/i);
-  assert.match(replace?.description ?? "", /Submit Artifact Draft/);
+  assert.match(replace?.description ?? "", /Submit Paper Draft/);
 
   const archive = definitions.find((candidate) => candidate.name === APP_ARTIFACT_SET_ARCHIVED_TOOL);
   assert.match(JSON.stringify(archive?.inputSchema), /"archived"/);

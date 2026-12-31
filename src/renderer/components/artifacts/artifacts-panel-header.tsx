@@ -51,7 +51,7 @@ export function ArtifactsPanelHeader(props: {
     <div className="artifacts-panel-title-block">
       {props.renaming && detail ? (
         <div className="artifact-rename-row">
-          <input value={props.renameValue} onChange={(event) => props.onRenameValueChange(event.target.value)} aria-label={t("New artifact name")} />
+          <input value={props.renameValue} onChange={(event) => props.onRenameValueChange(event.target.value)} aria-label={t("New paper name")} />
           <button type="button" className="artifact-primary-action" disabled={props.busy || !props.renameValue.trim()} onClick={props.onSubmitRename}>{t("Save")}</button>
           <button type="button" className="artifact-secondary-action" onClick={props.onCancelRename}>{t("Cancel")}</button>
         </div>
@@ -96,19 +96,19 @@ export function ArtifactsPanelHeader(props: {
         </>
       ) : (
         <h3 className="artifacts-panel-title">
-          <span>{mode === "create" ? t("New artifact") : selectedId ? props.detailTitle : t("Artifacts")}</span>
+          <span>{mode === "create" ? t("New paper") : selectedId ? props.detailTitle : t("Papers")}</span>
         </h3>
       )}
     </div>
     {!selectedId && mode !== "create" && (
       <IconButton
-        label={t("New artifact")}
+        label={t("New paper")}
         icon={FilePlusIcon}
-        tooltip={t("New artifact")}
+        tooltip={t("New paper")}
         onClick={props.onNew}
       />
     )}
-    <IconButton label={t("Close artifacts")} icon={XIcon} onClick={props.onClose} />
+    <IconButton label={t("Close papers")} icon={XIcon} onClick={props.onClose} />
   </div>
   );
 }

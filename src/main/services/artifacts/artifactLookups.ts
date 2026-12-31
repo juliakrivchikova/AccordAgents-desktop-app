@@ -50,7 +50,7 @@ export class ArtifactLookups {
     if (id) {
       const record = await this.deps.store.getById(id);
       if (!record || record.conversationId !== conversationId) {
-        return fail({ code: "not_found", message: `No artifact with id ${id} in this chat.` });
+        return fail({ code: "not_found", message: `No paper with id ${id} in this chat.` });
       }
       return ok(record);
     }
@@ -60,7 +60,7 @@ export class ArtifactLookups {
     }
     const record = await this.deps.store.getByName(conversationId, artifactNameKey(normalizedName));
     if (!record) {
-      return fail({ code: "not_found", message: `No artifact named "${normalizedName}" in this chat.` });
+      return fail({ code: "not_found", message: `No paper named "${normalizedName}" in this chat.` });
     }
     return ok(record);
   }
@@ -92,7 +92,7 @@ export class ArtifactLookups {
   async summaryResult(artifactId: string): Promise<ArtifactResult<ArtifactSummary>> {
     const record = await this.deps.store.getById(artifactId);
     if (!record) {
-      return fail({ code: "not_found", message: "Artifact not found." });
+      return fail({ code: "not_found", message: "Paper not found." });
     }
     const headSignatures = (await this.deps.store.listSignatures(record.id))
       .filter((signature) => signature.version === record.headVersion);

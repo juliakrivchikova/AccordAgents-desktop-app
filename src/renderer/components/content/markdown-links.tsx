@@ -86,7 +86,7 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
   useLocale();
   const artifacts = useContext(ArtifactsContext);
   const summary = artifacts?.byId.get(artifactId);
-  const name = summary?.name ?? label ?? t("artifact");
+  const name = summary?.name ?? label ?? t("paper");
   // Opening another document would drop an edit in progress: the name only.
   if (inert) {
     return (
@@ -96,8 +96,8 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
     );
   }
   const title = summary
-    ? t('Open artifact "{name}" · {status}', { name: summary.name, status: t(artifactSummaryStatusLabel(summary)) })
-    : t("Artifact reference");
+    ? t('Open paper "{name}" · {status}', { name: summary.name, status: t(artifactSummaryStatusLabel(summary)) })
+    : t("Paper reference");
   const activate = (): void => {
     artifacts?.openArtifact(artifactId);
   };

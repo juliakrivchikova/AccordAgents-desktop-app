@@ -292,7 +292,7 @@ export function linkedTextPieces(text: string): LinkedTextPiece[] {
 
 /** The same text in words alone: for a line that opens something itself, so there are no links in it. */
 export function linkedTextWords(text: string): string {
-  return linkedTextPieces(text).map((piece) => (piece.type === "text" ? piece.text : piece.label ?? "document")).join("");
+  return linkedTextPieces(text).map((piece) => (piece.type === "text" ? piece.text : piece.label ?? "paper")).join("");
 }
 
 /** What a line of markdown shows, as text: a link by its label, code and
@@ -316,7 +316,7 @@ function inlineNodeText(node: MarkdownInlineNode): string {
     case "messageLink":
       return node.label ?? "↳ message";
     case "artifactLink":
-      return node.label ?? "artifact";
+      return node.label ?? "paper";
     case "chatLink":
     case "fileLink":
     case "externalLink":

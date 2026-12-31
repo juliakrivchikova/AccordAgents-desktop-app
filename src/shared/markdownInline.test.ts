@@ -215,5 +215,5 @@ test("a plain text has a message's links to documents and web addresses, and eve
   for (const [text, expected] of Object.entries(cases)) assert.equal(drawn(text), expected, text);
   const written = "**bold** *own* `code` @ana [c](/chat.ts:12) [m](#msg:m1) #msg:m2 [t](#chat:c1) javascript:alert(1) www.a.com 2 * 3";
   assert.deepEqual(linkedTextPieces(written), [{ type: "text", text: written }]);
-  assert.equal(linkedTextWords("[PR 41](https://a.com/41), [the plan](#artifact:p1), #artifact:p2, https://a.com"), "PR 41, the plan, document, https://a.com");
+  assert.equal(linkedTextWords("[PR 41](https://a.com/41), [the plan](#artifact:p1), #artifact:p2, https://a.com"), "PR 41, the plan, paper, https://a.com");
 });

@@ -187,13 +187,13 @@ function App(): JSX.Element {
         // The sessions view unifies Artifacts and Files inside its Side panel.
         <ChatClassicOnly>
           <IconButton
-            label={t("Artifacts")}
+            label={t("Papers")}
             icon={FilesIcon}
             data-artifacts-trigger="true"
             pressed={artifacts.panelOpen && !artifacts.fileTarget}
             // While a file is shown, the button switches the panel to artifacts.
             onClick={() => (artifacts.panelOpen && !artifacts.fileTarget ? artifacts.closePanel() : artifacts.openPanel())}
-            tooltip={t("Artifacts: durable shared documents (plans, QA cases, decisions) with versions and sign-off")}
+            tooltip={t("Papers: lasting shared texts (plans, QA cases, decisions) with versions and sign-off")}
           />
           {rosterMenu()}
         </ChatClassicOnly>

@@ -44,7 +44,7 @@ function ArtifactMarkdownEditor(props: {
     <div className="artifact-content-editor">
       <div className="artifact-content-editor-head">
         <label className="artifact-content-editor-label" htmlFor={props.id}>{props.label}</label>
-        <span className="artifact-content-preview-toggle" aria-label={t("Artifact content editor mode")}>
+        <span className="artifact-content-preview-toggle" aria-label={t("Paper content editor mode")}>
           <button type="button" className={preview ? "is-selected" : ""} onClick={() => setPreview(true)}>
             <EyeIcon size={14} aria-hidden /> {t("Preview")}
           </button>
@@ -250,10 +250,10 @@ export function AccessArtifactForm(props: {
   }
 
   return (
-    <div className="artifact-access-popover" role="dialog" aria-label={t("Manage artifact access")}>
+    <div className="artifact-access-popover" role="dialog" aria-label={t("Manage paper access")}>
       <div className="aap-head">
         <strong>{t("Manage access")}</strong>
-        <span>{t(props.readOnly ? "Archived — restore it to change access" : "Who can read or edit this artifact")}</span>
+        <span>{t(props.readOnly ? "Archived — restore it to change access" : "Who can read or edit this paper")}</span>
       </div>
       <div className="aap-list">
         {memberRows.map((member) => {
@@ -285,7 +285,7 @@ export function AccessArtifactForm(props: {
                 )}
               </span>
               <div className="aap-perms">
-                <button type="button" className="aap-perm on" aria-pressed="true" title={t("All chat members can read artifacts")}>
+                <button type="button" className="aap-perm on" aria-pressed="true" title={t("All chat members can read papers")}>
                   <FileTextIcon size={13} aria-hidden /> {t("Read")}
                 </button>
                 <button

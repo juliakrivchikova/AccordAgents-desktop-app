@@ -101,7 +101,7 @@ export class ToolCalls {
     const record = params as { name?: unknown; arguments?: unknown };
     if (typeof record.name === "string" && (APP_ARTIFACT_TOOL_NAMES as readonly string[]).includes(record.name)) {
       if (!this.mcp.toolHandlers.artifactToolHandler) {
-        throw new Error("Artifact tools are not available.");
+        throw new Error("Paper tools are not available.");
       }
       return toolTextResult(await this.mcp.toolHandlers.artifactToolHandler(actor, record.name, record.arguments));
     }

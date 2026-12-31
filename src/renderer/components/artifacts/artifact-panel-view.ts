@@ -24,7 +24,7 @@ export function deriveArtifactPanelView(props: {
   const isArchived = Boolean(detail?.summary.archivedAt);
   const canManageArtifact = detail ? me === ARTIFACT_USER_MEMBER || detail.summary.owner === me : false;
   const canEdit = detail && !isArchived ? me === ARTIFACT_USER_MEMBER || detail.summary.owner === me || detail.summary.contributors.includes(me) : false;
-  const detailTitle = detail?.summary.name ?? selectedSummary?.name ?? "Artifact";
+  const detailTitle = detail?.summary.name ?? selectedSummary?.name ?? "Paper";
   const activeArtifacts = props.artifacts.filter((artifact) => !artifact.archivedAt);
   const archivedArtifacts = props.artifacts.filter((artifact) => artifact.archivedAt);
   const visibleArtifacts = listStatus === "archived" ? archivedArtifacts : activeArtifacts;

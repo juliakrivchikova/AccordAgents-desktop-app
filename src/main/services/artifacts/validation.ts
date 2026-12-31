@@ -11,20 +11,20 @@ export function isVersionNumber(value: unknown): value is number {
 
 export function validateName(name: string): string | undefined {
   if (!name) {
-    return "Artifact name is required.";
+    return "Paper name is required.";
   }
   if (name.length > ARTIFACT_NAME_MAX_LENGTH) {
-    return `Artifact name must be at most ${ARTIFACT_NAME_MAX_LENGTH} characters.`;
+    return `Paper name must be at most ${ARTIFACT_NAME_MAX_LENGTH} characters.`;
   }
   return undefined;
 }
 
 export function validateContent(content: unknown): string | undefined {
   if (typeof content !== "string" || content.length === 0) {
-    return "Artifact content must be a non-empty string.";
+    return "Paper content must be a non-empty string.";
   }
   if (Buffer.byteLength(content, "utf8") > ARTIFACT_CONTENT_MAX_BYTES) {
-    return `Artifact content is limited to ${Math.floor(ARTIFACT_CONTENT_MAX_BYTES / 1024)} KB per version.`;
+    return `Paper content is limited to ${Math.floor(ARTIFACT_CONTENT_MAX_BYTES / 1024)} KB per version.`;
   }
   return undefined;
 }
@@ -194,7 +194,7 @@ export function normalizeDraftReaders(
   const allowed = new Set(policy.allowedReaders);
   const forbidden = readers.filter((reader) => !allowed.has(reader));
   if (forbidden.length > 0) {
-    return `Draft readers are forbidden by the artifact audience policy: ${forbidden.join(", ")}.`;
+    return `Draft readers are forbidden by the paper audience policy: ${forbidden.join(", ")}.`;
   }
   const readerSet = new Set(readers);
   const missing = policy.requiredReaders.filter((reader) => !readerSet.has(reader));

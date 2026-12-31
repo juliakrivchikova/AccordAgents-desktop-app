@@ -6,7 +6,8 @@ import { type AppText, appSentence } from "./i18n/appText";
 // v4 — note"), because that sentence is what members read as chat context;
 // only the screen turns it into a card, on the desktop and on the phone alike.
 // Notes already in the User's chats have the same sentences (unchanged since
-// 2026-07-11), so they become cards too.
+// 2026-07-11, except that they said "artifact" where a paper is now named),
+// so they become cards too.
 
 export type ArtifactNoteAction =
   | "created"
@@ -35,11 +36,15 @@ export interface ArtifactNoteCard {
 
 const ACTION_BY_PHRASE: Record<string, ArtifactNoteAction> = {
   "created draft collection": "created-collection",
+  "created paper": "created",
   "created artifact": "created",
   revised: "revised",
+  "renamed paper": "renamed",
   "renamed artifact": "renamed",
   signed: "signed",
+  "archived paper": "archived",
   "archived artifact": "archived",
+  "restored paper": "restored",
   "restored artifact": "restored",
   "submitted a draft to": "submitted-draft",
   "withdrew a draft from": "withdrew-draft",
@@ -127,7 +132,7 @@ export function parseArtifactNoteCard(content: unknown): ArtifactNoteCard | unde
   if (actor === ARTIFACT_USER_MEMBER && match[1] !== "User") {
     return undefined;
   }
-  return { actor, action, artifactId, label: match[3]!.trim() || "artifact", ...tail };
+  return { actor, action, artifactId, label: match[3]!.trim() || "paper", ...tail };
 }
 
 /** The verb the card shows after who did it: "revised", "submitted a draft". */

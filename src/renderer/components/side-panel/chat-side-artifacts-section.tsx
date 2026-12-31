@@ -82,7 +82,7 @@ export const ChatSideArtifactsSection = ({
 
   return (
     <SidePanelSection
-      title={t("Artifacts")}
+      title={t("Papers")}
       count={active.length}
       fold={fold}
       loading={loading}
@@ -93,8 +93,8 @@ export const ChatSideArtifactsSection = ({
         <IconButton
           size="xs"
           icon={PlusIcon}
-          label={t("New artifact")}
-          tooltip={t("New artifact")}
+          label={t("New paper")}
+          tooltip={t("New paper")}
           data-testid="chat-side-artifacts-new"
           onClick={onCreateArtifact}
         />

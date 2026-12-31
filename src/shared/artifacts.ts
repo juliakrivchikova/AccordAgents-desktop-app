@@ -61,7 +61,7 @@ export function artifactNameKey(name: string): string {
 // label is a convenience snapshot and the renderer substitutes the current
 // name at display time, so renames never break or redirect references.
 export function artifactReference(artifactId: string, label: string): string {
-  const safeLabel = label.replace(/[\[\]\n\r]/g, " ").replace(/\s+/g, " ").trim() || "artifact";
+  const safeLabel = label.replace(/[\[\]\n\r]/g, " ").replace(/\s+/g, " ").trim() || "paper";
   return `[${safeLabel}](#artifact:${artifactId})`;
 }
 

@@ -82,7 +82,7 @@ const MembersMenu = (props: ChatComposerMenusProps) => {
 const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[] }) => {
   useLocale();
   const { artifacts, visibleFileOptions: files } = props;
-  const label = artifacts.length === 0 ? t("Project files") : files.length === 0 ? t("Artifacts") : t("Artifacts and project files");
+  const label = artifacts.length === 0 ? t("Project files") : files.length === 0 ? t("Papers") : t("Papers and project files");
   return (
     <ComposerPopup>
       <ComposerPopupList
@@ -94,7 +94,7 @@ const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[]
         {(onHover) => (
           <>
             {/* No counts: both lists hold only the best matches, not all of them. */}
-            {artifacts.length > 0 && <ComposerPopupGroup title={t("Artifacts")} />}
+            {artifacts.length > 0 && <ComposerPopupGroup title={t("Papers")} />}
             {artifacts.map((artifact, index) => {
               const statusLabel = t(artifactSummaryStatusLabel(artifact));
               return (

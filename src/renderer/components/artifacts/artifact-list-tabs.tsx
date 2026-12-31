@@ -12,7 +12,7 @@ export function ArtifactListTabs(props: {
   useLocale();
   const track = useTabSlide<HTMLDivElement>(props.status);
   return (
-    <div ref={track} className="artifact-list-tabs" role="tablist" aria-label={t("Artifact status")}>
+    <div ref={track} className="artifact-list-tabs" role="tablist" aria-label={t("Paper status")}>
       <button
         type="button"
         className={`artifact-list-tab${props.status === "active" ? " is-active" : ""}`}
