@@ -471,6 +471,11 @@ export class HubOpsClient {
     });
   }
 
+  /** Whether an operation of this kind is not answered yet: a request may be carrying it, even one taken back. */
+  async isSending(kind: HubOp["kind"], conversationId: string): Promise<boolean> {
+    return (await this.options.store.forConversation(conversationId)).some((row) => row.kind === kind);
+  }
+
   /**
    * The writer stops waiting for an operation: taken back when nothing sent
    * it yet; left alone while a request carries it (its answer comes);

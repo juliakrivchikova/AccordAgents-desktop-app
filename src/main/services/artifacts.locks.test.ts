@@ -49,6 +49,18 @@ test("locks that meet become one; only the User sets and removes them", async (t
   expectOk(await revise("gera", 1, "All new."));
 });
 
+test("text around a piece a member asks to change is locked once the User answered that", async (t) => {
+  const { h, at, lock } = await documentWith(t);
+  expectOk(await lock("action: messages"));
+  const [asking] = expectPublished(expectOk(await h.service.read("user", at))).locks!;
+  expectOk(await h.service.askLockedChange("gera", { ...at, lockId: asking.id, to: "step: messages" }));
+  assert.match(expectError(await lock("one action: messages and"), "invalid_request").message, /^@gera asks to change a part of this text/);
+  const open = expectOk(await h.service.read("user", at));
+  assert.deepEqual([quotes(open), open.summary.openDecisions], [["action: messages"], 1]);
+  expectOk(await h.service.askLockedChange("gera", { ...at, lockId: asking.id, withdraw: true }));
+  assert.deepEqual(quotes(expectOk(await lock("one action: messages and"))), ["one action: messages and"]);
+});
+
 test("text selected in a version that is no longer the current one is not locked", async (t) => {
   const { h, at, revise } = await documentWith(t);
   const { version } = expectPublished(expectOk(await h.service.read("user", at)));

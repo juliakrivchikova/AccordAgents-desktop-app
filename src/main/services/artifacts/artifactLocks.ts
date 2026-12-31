@@ -38,6 +38,9 @@ export class ArtifactLocks {
       if (!place) return invalid("Select the text to lock.");
       const locks = record.locks ?? [];
       if (locks.some(({ passage }) => passage.from <= place.from && passage.to >= place.to)) return ok(undefined);
+      // What it meets becomes one lock with it: a question about the words of one of them would be lost.
+      const asking = locks.find((lock) => lock.asked && !lockedChangeAnswer(lock, record.decisions) && lock.passage.from < place.to && lock.passage.to > place.from);
+      if (asking) return invalid(`@${asking.asked!.by} asks to change a part of this text. Answer that first, then lock the rest.`);
       return ok(withLock(content, locks, { id: randomUUID(), setAt: this.artifacts.artifactMutations.now(), passage: place }));
     });
   }

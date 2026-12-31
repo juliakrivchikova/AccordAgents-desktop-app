@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { openAgreedText } from "../desktopApp/agreedTextFile";
 import { documentWords } from "../../shared/documentWords";
 import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChange";
 import type { ArtifactReadResult, ArtifactResult, ChangedPiece, DecisionPlace, PhoneConfirmation, PublishedArtifactReadResult } from "../../shared/types";
 import { APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
+import type { ArtifactServerLink } from "./artifactClient";
 import { decisionsUpdateSql } from "./artifactStore";
-import { localChat, published, setup, until } from "./chat/test/serverArtifactsFixtures";
+import { documents, localChat, published, setup, until } from "./chat/test/serverArtifactsFixtures";
 import { runCommand } from "./command";
 import { createDeviceIdentity } from "./deviceIdentity";
 import { systemSqliteExecutable } from "./sqliteCli";
@@ -16,17 +18,18 @@ const CONTENT = "Saved in one action: messages and pictures.\n\nIt stands in the
 const chat = "chat-locks";
 
 /** What a program with a terminal does around the app. */
-const sql = (dbPath: string, statements: string) => runCommand(systemSqliteExecutable(), ["-bail", dbPath], { input: statements, primeLoginShellEnv: false });
+const sql = (dbPath: string, statements: string) => runCommand(systemSqliteExecutable(), ["-bail", "-cmd", ".timeout 5000", dbPath], { input: statements, primeLoginShellEnv: false });
 /** Writes other words into the current version's body, in place. */
 const rewrite = (dbPath: string, from: string, to: string) => sql(dbPath, `
-  drop trigger artifact_revision_immutable;
+  drop trigger if exists artifact_revision_immutable;
   update artifact_revisions set content = replace(content, '${from}', '${to}');`);
 
 /** A document of @drew's (a cloud member) with "one action" locked by the User. */
-async function lockedDocument(t: test.TestContext) {
-  const file: { text?: string } = {};
+async function lockedDocument(t: test.TestContext, desktopWaitMs?: number) {
+  const file: { text?: string; unread?: boolean } = {};
   const phone = createDeviceIdentity("2026-12-31T01:00:00.000Z");
-  const h = await setup(t, localChat(chat), { phone, agreedText: { load: async () => file.text, save: async (text) => { file.text = text; } } });
+  const agreedText = { load: async () => { if (file.unread) throw new Error("locked"); return file.text; }, save: async (text: string) => { file.text = text; } };
+  const h = await setup(t, localChat(chat), { phone, agreedText, desktopWaitMs });
   const created = published(await h.desktopTool("taylor", chat, APP_ARTIFACT_CREATE_TOOL, { name: "Plan", content: CONTENT, contributors: ["drew"] }));
   const at = { conversationId: chat, artifactId: created.summary.id };
   const from = documentWords(CONTENT).text.indexOf("one action");
@@ -35,7 +38,16 @@ async function lockedDocument(t: test.TestContext) {
   await until(async () => file.text ?? "", (text) => text.includes(lock.id));
   const read = async () => published(await h.desktopArtifacts.read("user", at));
   const onServer = async () => (await h.ops.artifacts.store.heldHeads([at.artifactId]))[0];
-  return { h, at, lock, file, read, onServer, phone };
+  /** The app started again: only the file and the databases are left of what it knew. */
+  let running = h.desktopArtifacts;
+  const restart = () => {
+    const before = running as unknown as { guard?: unknown; link: ArtifactServerLink };
+    before.guard = undefined;
+    const client = running = documents(h.desktopStorage, h.desktopDb, h.desktopChat, "desktop", undefined, agreedText, phone);
+    client.setServerLink(before.link);
+    return { check: () => client.checkLockedText(), seen: () => client.seenRestored(at), read: async () => published(await client.read("user", at)) };
+  };
+  return { h, at, lock, file, read, onServer, phone, restart };
 }
 const undone = [[{ kind: "removed", text: "one" }, { kind: "added", text: "two" }, { text: " action" }]];
 const undoneIn = ({ summary }: PublishedArtifactReadResult): ChangedPiece[][] | undefined => summary.restored?.changes.map(({ pieces }) => pieces);
@@ -120,6 +132,109 @@ test("without the server the computer's copy is put right by itself, and the ser
   await h.startHub();
   await until(async () => { await h.desktopArtifacts.checkLockedText(); return onServer(); }, (now) => now.revision.content === CONTENT);
   assert.deepEqual(undoneIn(await read()), undone);
+});
+
+test("the file with the agreed text taken away or replaced around the app: the server's word is taken for it, and the User is told", async (t) => {
+  const { h, lock, file, onServer, restart } = await lockedDocument(t);
+  file.text = undefined;
+  const app = restart();
+  await app.check();
+  assert.deepEqual((await app.read()).summary.restored, { ...(await app.read()).summary.restored, version: 1, changes: [], unverified: true });
+  await app.seen();
+  await rewrite(h.desktopDb, "one action", "two action");
+  assert.deepEqual(undoneIn(await app.read()), undone, "guarded again");
+  await app.seen();
+
+  await rewrite(h.desktopDb, "one action", "two action");
+  file.text = JSON.stringify({ agreed: [] });
+  const again = restart();
+  await again.check();
+  const after = await until(again.read, ({ version }) => version.content === CONTENT);
+  assert.deepEqual(undoneIn(after), undone);
+  assert.equal(after.summary.restored?.unverified, true, "which of the two is right the app cannot tell");
+  assert.equal((await onServer()).revision.content, CONTENT);
+  assert.ok(file.text!.includes(lock.id));
+});
+
+test("an older file put back in its place does not make another program's text the agreed one", async (t) => {
+  const { h, at, file, lock, onServer, restart } = await lockedDocument(t);
+  file.text = JSON.stringify({ agreed: [], undone: [], allowed: [], released: [], lost: [] });
+  await sql(h.desktopDb, "update artifacts set name = 'Other';");
+  const app = restart();
+  await app.check();
+  const { summary, locks } = await app.read();
+  assert.deepEqual([summary.name, summary.restored?.unverified, locks], ["Plan", true, [lock]], "the server's word");
+  assert.equal((await onServer()).record.name, "Plan");
+  // One the server has no lock on is not put back there from this copy.
+  await sql(h.hubDb, `update artifacts set locks_json = null where id = '${at.artifactId}';`);
+  file.text = undefined;
+  const again = restart();
+  await again.check();
+  assert.equal((await onServer()).record.locks, undefined);
+  assert.equal((await again.read()).locks, undefined);
+});
+
+test("while the file with the agreed text cannot be read nothing is taken for agreed or written over it", async (t) => {
+  const { h, lock, file, restart } = await lockedDocument(t);
+  const kept = file.text;
+  await rewrite(h.desktopDb, "one action", "two action");
+  file.unread = true;
+  const app = restart();
+  await app.check();
+  await app.read().catch(() => undefined);
+  assert.equal(file.text, kept);
+  file.unread = false;
+  const after = await app.read();
+  assert.equal(after.version.content, CONTENT);
+  assert.deepEqual(undoneIn(after), undone);
+  assert.deepEqual(after.locks?.map(({ id }) => id), [lock.id]);
+});
+
+test("a lock taken off without an answer of the server: its text is guarded until the server tells", async (t) => {
+  const { h, at, lock, read, onServer } = await lockedDocument(t, 3_000);
+  const { link } = h.desktopArtifacts as unknown as { link: ArtifactServerLink };
+  await h.stopHub();
+  const offline = await h.desktopArtifacts.unlock("user", { ...at, lockId: lock.id });
+  assert.equal(offline.ok ? "taken off" : offline.error.code, "server_unavailable");
+  for (const db of [h.desktopDb, h.hubDb]) await rewrite(db, "one action", "two action");
+  assert.equal((await read()).version.content, CONTENT);
+  await h.startHub();
+  await until(async () => { await h.desktopArtifacts.checkLockedText(); return onServer(); }, ({ revision }) => revision.content === CONTENT);
+  const back = await read();
+  assert.deepEqual(undoneIn(back), undone);
+  assert.deepEqual(back.locks, [lock]);
+  assert.deepEqual((await onServer()).record.locks, [lock]);
+  await h.desktopArtifacts.seenRestored(at);
+
+  // Taken off the copy by another program while the User's own word had no answer.
+  const write = link.write.bind(link);
+  link.write = async () => { throw new Error("The database is busy."); };
+  await assert.rejects(h.desktopArtifacts.unlock("user", { ...at, lockId: lock.id }));
+  link.write = write;
+  await sql(h.desktopDb, "update artifacts set locks_json = null;");
+  const put = await until(async () => { await h.desktopArtifacts.checkLockedText(); return read(); }, ({ locks }) => Boolean(locks));
+  assert.deepEqual(put.summary.restored?.changes, [{ lockId: lock.id, pieces: [] }]);
+  await h.desktopArtifacts.seenRestored(at);
+
+  link.write = async (op, waitMs) => { await write(op, waitMs); return { status: "unconfirmed", reason: "The answer was lost." }; };
+  assert.ok(!(await h.desktopArtifacts.unlock("user", { ...at, lockId: lock.id })).ok);
+  link.write = write;
+  await h.desktopArtifacts.checkLockedText();
+  const off = await until(read, ({ locks }) => !locks);
+  assert.equal(off.summary.restored, undefined);
+  assert.equal((await onServer()).record.locks, undefined);
+});
+
+test("the file with the agreed text counts only as this app sealed it", () => {
+  const sealer = (key: string, available = true) => ({
+    available: () => available, seal: (text: string) => `${key}:${text}`,
+    open: (sealed: string) => { if (!available || !sealed.startsWith(`${key}:`)) throw new Error("not mine"); return sealed.slice(key.length + 1); }
+  });
+  assert.equal(openAgreedText("sealed:mine:text", sealer("mine")), "text");
+  assert.equal(openAgreedText("text", sealer("mine")), undefined, "written by another program");
+  assert.equal(openAgreedText("sealed:other:text", sealer("mine")), undefined);
+  assert.throws(() => openAgreedText("sealed:mine:text", sealer("mine", false)));
+  assert.equal(openAgreedText("text", sealer("mine", false)), "text", "no secret store on this computer");
 });
 
 test("a change the User allowed here or on her phone stays, once; one allowed in the database alone is undone", async (t) => {

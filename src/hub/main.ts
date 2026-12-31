@@ -94,6 +94,8 @@ function finish(result: unknown): Promise<never> {
 
 /** Who the hub's pushes say they come from. */
 const PUSH_SUBJECT = "mailto:push@accordagents.com";
+/** Changes of a paper that write nothing into its chat (`artifact.import`: the User answered its questions, or it was put back whole). */
+const PAPER_CHANGES_WITHOUT_NOTE = ["artifact.rationale", "artifact.restore", "artifact.unlock", "artifact.ask", "artifact.file.add", "artifact.file.remove", "artifact.import"];
 
 export function hubId(dir = userDataPath()): string {
   const file = path.join(dir, "hub-id.json");
@@ -180,10 +182,9 @@ export function composeHub(options: {
   let rungBatch: string | undefined;
   ops.onApplied(({ entry, conversation, previous }) => {
     const effect = entry.effect;
-    // A document changed: no chat did (its note is a message of its own). A
-    // rationale, text put back and a question about locked text have no note:
-    // a phone showing the document, or its card in the chat, learns of them here.
-    if (effect.kind.startsWith("artifact.") && !["artifact.rationale", "artifact.restore", "artifact.unlock", "artifact.ask"].includes(effect.kind)) return;
+    // A document changed: no chat did (its note is a message of its own). What
+    // has no note a phone showing the document, or its card in the chat, learns of here.
+    if (effect.kind.startsWith("artifact.") && !PAPER_CHANGES_WITHOUT_NOTE.includes(effect.kind)) return;
     feed.note(entry.conversationId);
     // A card raised for the User rings the phone once: raised again while
     // it waits (what it shows changed), it keeps the moment it was raised.

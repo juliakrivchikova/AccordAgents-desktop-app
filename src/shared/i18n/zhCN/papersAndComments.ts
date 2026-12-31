@@ -45,6 +45,8 @@ export const zhCNPapersAndComments = {
   "The lock is back. AccordAgents can't tell which program removed it.": "该锁定已恢复。AccordAgents 无法判断是哪个程序移除了它。",
   "Locks were removed outside the app": "多处锁定在应用外被移除",
   "The locks are back. AccordAgents can't tell which program removed them.": "这些锁定已恢复。AccordAgents 无法判断是哪个程序移除了它们。",
+  "Check the locked text": "请检查锁定文本",
+  "Its record was removed or replaced outside the app, so AccordAgents can't tell whether the text is as you locked it.": "其记录在应用外被移除或替换，因此 AccordAgents 无法判断该文本是否仍与你锁定时一致。",
   "Undone change": "已撤销的更改",
   "Undone changes": "已撤销的更改",
   "Change locked text?": "更改锁定文本？",

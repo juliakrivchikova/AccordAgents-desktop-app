@@ -182,6 +182,8 @@ export interface RestoredLockedText {
   /** The version that is the current one again. */
   version: number;
   changes: UndoneChange[];
+  /** Not undone: the app's own record of the locked text was removed or replaced around it, so only she can tell whether the text is as she locked it. */
+  unverified?: true;
 }
 
 export interface ArtifactSummary {

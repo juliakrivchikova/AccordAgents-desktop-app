@@ -45,6 +45,8 @@ export const zhTWPapersAndComments = {
   "The lock is back. AccordAgents can't tell which program removed it.": "該鎖定已還原。AccordAgents 無法判斷是哪個程式移除了它。",
   "Locks were removed outside the app": "多處鎖定在應用程式外遭到移除",
   "The locks are back. AccordAgents can't tell which program removed them.": "這些鎖定已還原。AccordAgents 無法判斷是哪個程式移除了它們。",
+  "Check the locked text": "請檢查鎖定文字",
+  "Its record was removed or replaced outside the app, so AccordAgents can't tell whether the text is as you locked it.": "其記錄在應用程式外遭到移除或取代，因此 AccordAgents 無法判斷該文字是否仍與你鎖定時一致。",
   "Undone change": "已復原的變更",
   "Undone changes": "已復原的變更",
   "Change locked text?": "變更鎖定文字？",

@@ -19,8 +19,9 @@ async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promi
     markArtifactSeen(id, headVersion);
     return undefined;
   }
-  const before = await bridge.readArtifact({ conversationId, artifactId: id, version: seen });
-  return before.ok && before.value.lifecycle === "published" ? before.value.version : undefined;
+  // Without it (damaged around the app) the current one is read as it is.
+  const before = await bridge.readArtifact({ conversationId, artifactId: id, version: seen }).catch(() => undefined);
+  return before?.ok && before.value.lifecycle === "published" ? before.value.version : undefined;
 }
 
 export async function loadArtifactDetail(options: {

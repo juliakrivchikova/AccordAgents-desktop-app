@@ -127,7 +127,7 @@ export function ChatArtifactNoteCard(props: {
               </span>
               {card.note && <span className="chat-artifact-note-body">{card.note}</span>}
             </span>
-            {summary?.restored && version === summary.restored.version && <span className="chat-artifact-note-badge is-danger">{t("Locked text restored")}</span>}
+            {summary?.restored && version === summary.restored.version && <span className="chat-artifact-note-badge is-danger">{t(summary.restored.unverified ? "Check the locked text" : "Locked text restored")}</span>}
             {summary?.openDecisions !== undefined && version === summary.headVersion && <span className="chat-artifact-note-badge is-waiting">{t(decisionsNeeded(summary.openDecisions))}</span>}
             {progress && <ArtifactNoteMarks progress={progress} />}
           </button>

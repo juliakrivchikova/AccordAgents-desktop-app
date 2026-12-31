@@ -83,6 +83,8 @@ export interface ArtifactServerLink {
   /** Resolves true once this device's copy holds the server's order through
    *  `seq`. */
   applied(seq: number, timeoutMs: number): Promise<boolean>;
+  /** Whether an action of this kind may still reach the server from here. */
+  isSending(kind: HubArtifactOpKind, conversationId: string): Promise<boolean>;
   /** A chat's documents as the server holds them (no revision bodies). */
   conversationArtifacts(conversationId: string): Promise<HubArtifactState[]>;
   /** One document (undefined: the server has none). */
@@ -263,9 +265,12 @@ export class ArtifactClient implements ArtifactOperations {
 
   async unlock(actor: string, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
     if (request.artifactId) await this.guard?.release(request.lockId, request.artifactId);
-    const answer = await this.write("artifact.unlock", actor, request, (kept, member) => this.readBack(member, request, kept));
-    // Not confirmed is not refused: the server may still take the lock off.
-    if (!answer.ok && answer.error.code !== "server_unavailable") await this.guard?.hold(request.lockId, request.conversationId);
+    const answer = await this.write("artifact.unlock", actor, request, (kept, member) => this.readBack(member, request, kept)).catch(async (error: unknown) => {
+      await this.guard?.unsure(request.lockId);
+      throw error;
+    });
+    // Not confirmed is not refused: the server may have taken the lock off.
+    if (!answer.ok) await (answer.error.code === "server_unavailable" ? this.guard?.unsure(request.lockId) : this.guard?.hold(request.lockId, request.conversationId));
     return answer;
   }
 

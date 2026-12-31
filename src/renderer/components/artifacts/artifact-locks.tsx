@@ -66,10 +66,11 @@ export const LockedChange = ({ content, lock }: { content: string; lock: AskedLo
 };
 
 /** Locked text, or its lock, was changed around the app: it is back, and this is what stood there. */
-export const RestoredText = ({ restored: { at, changes }, onSeen }: { restored: RestoredLockedText; onSeen: () => void }): JSX.Element => {
+export const RestoredText = ({ restored: { at, changes, unverified }, onSeen }: { restored: RestoredLockedText; onSeen: () => void }): JSX.Element => {
   useLocale();
   const reworded = changes.filter(({ pieces }) => pieces.length > 0);
-  const [title, back]: [AppText, AppText] = reworded.length ? ["Locked text was changed outside the app", "The text you locked is back. AccordAgents can't tell which program changed it."]
+  const [title, back]: [AppText, AppText] = unverified ? ["Check the locked text", "Its record was removed or replaced outside the app, so AccordAgents can't tell whether the text is as you locked it."]
+    : reworded.length ? ["Locked text was changed outside the app", "The text you locked is back. AccordAgents can't tell which program changed it."]
     : changes.length === 1 ? ["A lock was removed outside the app", "The lock is back. AccordAgents can't tell which program removed it."]
       : ["Locks were removed outside the app", "The locks are back. AccordAgents can't tell which program removed them."];
   return (

@@ -128,6 +128,7 @@ export class ServerChatLink {
       deviceId: () => this.deviceIdValue,
       write: (op, waitMs) => this.writeArtifact(op, waitMs),
       applied: async (seq, timeoutMs) => this.ops ? this.ops.waitApplied(seq, timeoutMs) : false,
+      isSending: async (kind, conversationId) => await this.ops?.isSending(kind, conversationId) ?? false,
       conversationArtifacts: async (conversationId) => (await this.requireClient().artifacts(conversationId)).artifacts,
       // A document the server does not have is said so in an answer; a
       // request that failed (a server without this route answers 404) is an
